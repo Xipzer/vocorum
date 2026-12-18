@@ -2,8 +2,15 @@
 .login {
   height: 100%;
   display: grid;
-  place-items: center;
-  padding: 24px;
+  place-items: safe center;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+}
+/* A fixed-height page does not shrink when the keyboard adds a bottom margin. */
+html[data-kb-overlay] .login[data-kb-room] {
+  height: calc(100% - var(--kb-up, 0px));
 }
 .login-card {
   width: 100%;

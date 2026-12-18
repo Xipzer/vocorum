@@ -101,20 +101,25 @@ test.skipIf(!ready)('scheduling "@silent " text asks for a silent message withou
   await p.context().close()
 }, 45_000)
 
-test.skipIf(!ready)('the app icon badge shows the inbox count and clears with it', async () => {
+test.skipIf(!ready)('the app icon and tab title follow the same inbox count without losing the channel name', async () => {
   const p = await open(`#/c/${demo.website.id}`, 1584, 991, () => {
     const w = window as unknown as { badges: Array<number | null> }
     w.badges = []
     Object.assign(navigator, { setAppBadge: async (n: number) => void w.badges.push(n), clearAppBadge: async () => void w.badges.push(null) })
   })
   const last = () => p.evaluate(() => (window as unknown as { badges: Array<number | null> }).badges.at(-1))
-  const inbox = async () => Number((await p.locator('.inbox-button .num').textContent({ timeout: 1000 }).catch(() => '0')) ?? 0)
-  // The inbox count can still be arriving after the first badge; wait until the badge and the count agree.
+  const inbox = () => p.locator('.inbox-button').evaluate(button => Number(button.querySelector('.num')?.textContent ?? 0))
+  // Opening the channel reads its previous mentions only when history is
+  // visible. Both counts can agree on the old total before that happens.
+  await p.locator('.messages .message').last().waitFor()
   await expect.poll(async () => (await last()) !== undefined && (await last()) === ((await inbox()) || null), { timeout: 15_000 }).toBe(true)
   const before = await inbox()
+  const place = (await p.title()).replace(/^\(\d+\) /, '')
+  expect(place).toContain(`#${demo.website.name}`)
   await demo.kimaki.send(`<@${t.config.ownerUserId}> one more thing.`)
   await expect.poll(last, { timeout: 15_000 }).toBe(before + 1)
   expect(await inbox()).toBe(before + 1)
+  await expect.poll(() => p.title()).toBe(`(${before + 1}) ${place}`)
   await p.context().close()
 }, 45_000)
 
@@ -231,7 +236,9 @@ async function holdState(p: Page) {
   }
 }
 const readTo = async (channelId: string) => (await t.hub.store.readState(t.config.ownerUserId))[channelId]
-const seenLocally = (p: Page, channelId: string) => p.evaluate((id) => JSON.parse(localStorage.getItem('seen') ?? '{}')[id] as string | undefined, channelId)
+const seenLocally = (p: Page, channelId: string) => p.evaluate(({ id, key }) => JSON.parse(localStorage.getItem(key) ?? '{}')[id] as string | undefined, {
+  id: channelId, key: `seen:${t.config.botUserId}:${t.config.ownerUserId}`,
+})
 
 test.skipIf(!ready)('a message read as it lands stays read when a state reload taken before it comes in afterwards', async () => {
   const thread = await demo.kimaki.threads.create({ name: 'Read during a reload' })
@@ -261,6 +268,8 @@ test.skipIf(!ready)('a read still on its way to the hub is not undone by a state
   await p.locator('.chat-history .message', { hasText: 'Earlier line 4' }).waitFor()
   // Opening read the thread to its end; the hub has that position for the snapshot to carry.
   await expect.poll(() => readTo(thread.id), { timeout: 15_000 }).toBe(last.id)
+  const badge = p.locator('.rail-item.active .rail-badge')
+  const before = await badge.allTextContents()
   // The next read request leaves the page and is held before the hub sees it.
   let sent!: () => void, pass!: () => void
   const leaving = new Promise<void>((resolve) => (sent = resolve))
@@ -270,14 +279,17 @@ test.skipIf(!ready)('a read still on its way to the hub is not undone by a state
     await passed
     await route.continue()
   })
-  const message = await thread.send('Read as it lands, the receipt still on its way.')
+  const message = await thread.send(`<@${t.config.ownerUserId}> Read as it lands, the receipt still on its way.`)
   await p.locator(`#m-${message.id}`).waitFor()
   await leaving
-  const release = await holdState(p)
-  await release()
-  expect(await seenLocally(p, thread.id)).toBe(message.id)
-  expect(await row.getAttribute('class')).not.toContain('unread')
-  pass()
+  try {
+    const release = await holdState(p)
+    await release()
+    expect(await seenLocally(p, thread.id)).toBe(message.id)
+    expect(await row.getAttribute('class')).not.toContain('unread')
+    // An old mention count is no more current than the old read position.
+    expect(await badge.allTextContents()).toEqual(before)
+  } finally { pass() }
   await expect.poll(() => readTo(thread.id), { timeout: 15_000 }).toBe(message.id)
   await p.context().close()
 }, 45_000)

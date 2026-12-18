@@ -3,6 +3,7 @@
 // a copyable block, Accept / Accept Always / Deny, and once decided, what was decided.
 
 import { useState } from 'react'
+import { useCopyMark } from './clipboard.tsx'
 import type { Component } from './api.ts'
 import type { Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
@@ -44,7 +45,7 @@ const OUTCOMES = {
 
 export function PermissionCard({ ask, components, interact }: { ask: PermissionAsk; components?: Component[]; interact: Interact }) {
   const [busy, setBusy] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopyMark()
   const what = ASKS[ask.type] ?? { title: `Allow ${ask.type.replace(/_/g, ' ')}?`, icon: 'key' as const }
   const buttons = (components ?? []).flatMap((row) => (row.type === 1 ? (row['components'] ?? []) : [])).filter((c: Component) => c.type === 2 && c['custom_id'] && !c['disabled'])
   const id = (kind: string) => buttons.find((b: Component) => String(b['custom_id']).startsWith(`permission_${kind}:`))?.['custom_id'] as string | undefined
@@ -54,10 +55,10 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
     void interact({ type: 'button', customId }).finally(() => setBusy(null))
   }
   const decided = ask.outcome ? OUTCOMES[ask.outcome] : null
-  const open = !decided && buttons.length > 0
+  const open = !decided && Boolean(id('once') || id('always') || id('reject'))
   const text = ask.patterns.join('\n')
   return (
-    <div className={`approval${open ? ' open' : ''}${decided ? ` ${decided.tone}` : ''}`}>
+    <div className={`approval${open ? ' open' : ''}${decided ? ` ${decided.tone}` : ''}`} data-edge={open ? 'waiting' : undefined}>
       <div className="approval-head">
         <Icon name={what.icon} size={16} />
         <b>{what.title}</b>
@@ -69,31 +70,27 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
           <code>{text}</code>
           <button
             className="icon-button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(text)
-              setCopied(true)
-              window.setTimeout(() => setCopied(false), 1200)
-            }}
-            aria-label="Copy"
-            title={copied ? 'Copied' : 'Copy'}
+            onClick={() => void copy(text)}
+            aria-label={copied === text ? 'Copied' : 'Copy'}
+            title={copied === text ? 'Copied' : 'Copy'}
           >
-            <Icon name={copied ? 'check' : 'copy'} size={16} />
+            <Icon name={copied === text ? 'check' : 'copy'} size={16} />
           </button>
         </div>
       )}
       {open ? (
         <div className="approval-actions">
-          <button className="button success" disabled={Boolean(busy)} onClick={() => press(id('once'))}>
+          {id('once') && <button className="button success" disabled={Boolean(busy)} onClick={() => press(id('once'))}>
             Accept
-          </button>
+          </button>}
           {id('always') && (
             <button className="button" disabled={Boolean(busy)} onClick={() => press(id('always'))} title="Accept this and similar requests from now on">
               Always allow
             </button>
           )}
-          <button className="button" disabled={Boolean(busy)} onClick={() => press(id('reject'))}>
+          {id('reject') && <button className="button" disabled={Boolean(busy)} onClick={() => press(id('reject'))}>
             Deny
-          </button>
+          </button>}
         </div>
       ) : (
         decided && (

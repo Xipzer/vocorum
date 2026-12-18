@@ -1,0 +1,51 @@
+/* A locked thread's banner under the header (LockedBanner.tsx), as Discord's iPhone app draws it (film,
+   12 Dec, 350.9 s): one step lighter than the chat, edge to edge, the line in muted text at 16 px from the
+   left, Unlock on the right in a quiet button one step lighter again. */
+.locked-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 10px 16px;
+  background: color-mix(in srgb, var(--backdrop, var(--bg-2)), #fff 4%);
+  color: var(--text-muted);
+  font: 400 14px/18px var(--font);
+}
+.locked-banner > span {
+  flex: 1;
+  min-width: 0;
+}
+.locked-banner .locked-unlock {
+  flex: none;
+  height: 28px;
+  padding: 0 14px;
+  background: color-mix(in srgb, var(--backdrop, var(--bg-2)), #fff 8%);
+  color: var(--text-muted);
+  font: var(--fw-semibold) 14px/18px var(--font);
+}
+/* Phone: leave room between the notice and the action. Unlock's touch area
+   reaches beyond the visible button, within the banner. */
+@media (max-width: 767px) {
+  .locked-banner {
+    min-height: 70px;
+    padding-right: 32px;
+    color: var(--text);
+    font-size: 15px;
+  }
+  .locked-banner .locked-unlock {
+    position: relative;
+    height: 32px;
+    color: var(--text-strong);
+  }
+  .locked-banner .locked-unlock::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+}
+@media (hover: hover) {
+  .locked-banner .locked-unlock:hover:not(:disabled) {
+    color: var(--text-strong);
+  }
+}

@@ -6,9 +6,15 @@
 import UIKit
 import WebKit
 
+// Keep the scroll view visible to UIKit's status-bar gesture, but never take a
+// touch meant for the web view. A transparent background needs no alpha fade.
+private final class StatusTarget: UIScrollView {
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
+}
+
 final class StatusTap: NSObject, UIScrollViewDelegate {
   private weak var webview: WKWebView?
-  private let catcher = UIScrollView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+  private let catcher = StatusTarget(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
 
   init(webview: WKWebView) {
     self.webview = webview
@@ -17,8 +23,10 @@ final class StatusTap: NSObject, UIScrollViewDelegate {
     webview.scrollView.scrollsToTop = false
     catcher.scrollsToTop = true
     catcher.delegate = self
-    catcher.isUserInteractionEnabled = false
-    catcher.alpha = 0.01
+    catcher.backgroundColor = .clear
+    catcher.accessibilityElementsHidden = true
+    catcher.showsVerticalScrollIndicator = false
+    catcher.contentInsetAdjustmentBehavior = .never
     // A scroll view that can scroll up, or iOS skips it.
     catcher.contentSize = CGSize(width: 1, height: 3)
     catcher.contentOffset = CGPoint(x: 0, y: 1)

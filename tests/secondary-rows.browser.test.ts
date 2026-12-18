@@ -1,0 +1,165 @@
+import { snowflake } from '../src/config.ts'
+import type { Locator, Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
+
+let f: Fold, note: string
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  const thread = await f.demo.website.threads.create({ name: 'Archive notes review' })
+  await thread.send(`<@${f.owner}> Review the archive notes`)
+  await thread.send(`<@${f.owner}> Check the drawing`)
+  await f.hub.search.flush()
+  note = (await f.demo.kimaki.send('Look at the final preview')).id
+  const buttons = ['once', 'always', 'reject'].map((kind, i) => ({ type: 2, custom_id: `permission_${kind}:demo`, label: ['Accept', 'Always allow', 'Deny'][i], style: [3, 2, 4][i] }))
+  await f.demo.kimaki.send({ content: '⚠️ **Permission Required**\n**Type:** `read`\n**Pattern:** `preview/notes.txt`\n**From:** `archive-preview`', components: [{ type: 1, components: buttons }] } as never)
+}, 60_000)
+afterAll(async () => { if (f) await f.stop() })
+
+async function phone(theme: string) {
+  const p = await f.page({ width: 320, height: 568 }, { theme, chatFont: '24' }, { touch: true, ios: true })
+  if (engine === 'webkit') await pairedEvents(f, p)
+  const message = { id: note, channel_id: f.demo.kimaki.id, pinned: true, content: 'Look at the final preview', author: { id: snowflake(), username: 'ArchiveReviewAssistant' }, timestamp: '2024-09-18T12:44:05.000Z', attachments: [], embeds: [] }
+  const bookmark = { message, channel: { id: message.channel_id, name: 'design-review', type: 0 }, saved_at: new Date().toISOString() }
+  await p.route('**/client/channels/*/pins', r => r.fulfill({ json: { messages: [message] } }))
+  await p.route('**/client/bookmarks', r => r.fulfill({ json: { bookmarks: [bookmark] } }))
+  const calls: string[] = []
+  await p.route(/\/client\/(?:uploads|interactions|mentions\/dismiss|bookmarks\/.*|channels\/\d+\/pins\/\d+)$/, r => {
+    calls.push(r.request().method())
+    return r.fulfill({ status: 409, json: { error: 'Fixture refused the action' } })
+  })
+  await f.go(p, `#/c/${message.channel_id}`)
+  // Chat size alone doesn't enlarge the panel controls.
+  await p.addStyleTag({ content: `:is(.pin .result-head b,.pin .result-head .num,.cm-place,.cm-server,.cm-time,.reminder-text,.reminder-when,.reminder-where,.share-file span,.approval-head b,.approval-from,.approval-actions button,.approval-code code) { font-size:24px !important; line-height:1.2 !important }` })
+  return { p, calls }
+}
+
+async function hit(button: Locator) {
+  // Measure where the control rests: a sheet still sliding in (slow under load) is not there yet.
+  await button.evaluate(async el => {
+    const moving = document.getAnimations().filter(a => {
+      const target = a.effect instanceof KeyframeEffect ? a.effect.target : null
+      return a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime as number) && target instanceof Element && target.contains(el)
+    })
+    await Promise.allSettled(moving.map(a => a.finished))
+    el.scrollIntoView({ block: 'center' })
+  })
+  expect(await button.evaluate(el => {
+    const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2
+    return [0, -21, 21].every(d => el.contains(document.elementFromPoint(x + d, y)) && el.contains(document.elementFromPoint(x, y + d)))
+  })).toBe(true)
+}
+
+async function fits(row: Locator, selector: string) {
+  expect(await row.evaluate((el, s) => {
+    const r = el.getBoundingClientRect(), labels = [...el.querySelectorAll<HTMLElement>(s)]
+    return labels.length > 0 && labels.every(label => {
+      const b = label.getBoundingClientRect()
+      return b.width > 0 && b.left >= r.left - 1 && b.right <= Math.min(innerWidth, r.right) + 1 && label.scrollWidth <= label.clientWidth + 1
+    })
+  }, selector)).toBe(true)
+}
+
+async function disclose(p: Page, row: Locator, name: string, labels: string) {
+  const toggle = row.getByRole('button', { name: /^Actions for / }), action = row.getByRole('button', { name, exact: true })
+  await fits(row, labels)
+  expect(await action.count()).toBe(0)
+  await hit(toggle)
+  if (engine === 'chromium') {
+    const c = await p.context().newCDPSession(p)
+    const b = (await row.boundingBox())!
+    const drag = async (steps: number[]) => {
+      const point = (dx: number) => ({ x: b.x + b.width / 2 + dx, y: b.y + b.height / 2 })
+      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(0)] })
+      for (const dx of steps) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(dx)] })
+      await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    await drag([-26, -78, -3])
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false')
+    await drag([-26, -78])
+    await c.detach()
+    expect(await toggle.getAttribute('aria-expanded')).toBe('true')
+    await fits(row, labels)
+    await hit(action)
+    await p.keyboard.press('Alt+ArrowLeft')
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false')
+  }
+  await toggle.focus()
+  await p.keyboard.press('Enter')
+  await p.keyboard.press('Tab')
+  expect(await action.evaluate(el => el === document.activeElement)).toBe(true)
+  await hit(action)
+  await p.keyboard.press('Escape')
+  expect(await toggle.evaluate(el => el === document.activeElement)).toBe(true)
+}
+
+for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!behaviour)(`Pinned author, date and Jump stay reachable beside Unpin disclosure, ${theme}`, async () => {
+    const { p, calls } = await phone(theme)
+    try {
+      await p.locator('.chat-header .chat-title').tap()
+      await p.getByRole('tab', { name: 'Pins' }).tap()
+      const row = p.locator('.pin .result-head'), jump = row.getByRole('button', { name: 'Jump to message' })
+      await disclose(p, row, 'Unpin', 'b,.num')
+      await hit(jump)
+      await jump.tap()
+      await p.locator(`#m-${note}.highlight`).waitFor()
+      expect(calls).toEqual([])
+    } finally { await p.context().close() }
+  }, 40_000)
+
+  test.skipIf(!behaviour)(`Inbox: saved controls and a compact group keep their labels, ${theme}`, async () => {
+    const { p, calls } = await phone(theme)
+    try {
+      await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.user-panel > .inbox-button').tap()
+      const panel = p.locator('.inbox-panel')
+      await panel.getByRole('tab', { name: 'For you' }).tap()
+      const saved = panel.locator('.reminder-row')
+      await fits(saved, 'time,.reminder-where')
+      await saved.getByRole('button', { name: /^Actions for bookmark/ }).tap()
+      for (const name of ['Remind me', 'Remove bookmark']) await hit(saved.getByRole('button', { name, exact: true }))
+      await p.keyboard.press('Escape')
+      await panel.getByRole('tab', { name: 'Mentions' }).tap()
+      await panel.getByRole('button', { name: 'Group mentions' }).tap()
+      const head = panel.locator('.mentions-page .cm-group-head').first()
+      await disclose(p, head, 'Dismiss all here', '.cm-place,.cm-server')
+      expect(await panel.locator('.cm-row').count()).toBe(2)
+      expect(calls).toEqual([])
+    } finally { await p.context().close() }
+  }, 40_000)
+
+  test.skipIf(!behaviour)(`Share to: only the deliberately removed file leaves the draft, ${theme}`, async () => {
+    const { p, calls } = await phone(theme)
+    const names = ['Archive notes.txt', 'Archive notes revision with unread figures and corrections.txt']
+    try {
+      await p.evaluate(async files => {
+        const cache = await caches.open('vocorum-share')
+        await cache.put('/share/meta', Response.json({ files: files.length, text: 'Keep this caption' }))
+        for (const [i, name] of files.entries()) await cache.put(`/share/file/${i}`, new Response('Notes', { headers: { 'content-type': 'text/plain', 'x-name': encodeURIComponent(name) } }))
+        location.hash = '#/share'
+      }, names)
+      const list = p.getByRole('list', { name: 'Attachments' }), rows = list.getByRole('listitem')
+      await fits(rows.last(), 'span[title]')
+      await disclose(p, rows.first(), `Remove ${names[0]}`, 'span[title]')
+      expect(await rows.count()).toBe(2)
+      await rows.first().getByRole('button', { name: /^Actions for/ }).tap()
+      await rows.first().getByRole('button', { name: `Remove ${names[0]}` }).tap()
+      expect(await rows.allTextContents()).toEqual([names[1]])
+      expect(await p.locator('.share-message textarea').inputValue()).toBe('Keep this caption')
+      expect(calls).toEqual([])
+    } finally { await p.context().close() }
+  }, 40_000)
+
+  test.skipIf(!behaviour)(`Permission prompt keeps all decisions directly reachable, ${theme}`, async () => {
+    const { p, calls } = await phone(theme)
+    try {
+      const card = p.locator('.approval.open')
+      await fits(card, '.approval-head b,.approval-from,code')
+      for (const name of ['Accept', 'Always allow', 'Deny', 'Copy']) await hit(card.getByRole('button', { name, exact: true }))
+      expect(calls).toEqual([])
+    } finally { await p.context().close() }
+  }, 40_000)
+}

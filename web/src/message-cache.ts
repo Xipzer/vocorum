@@ -23,6 +23,7 @@ const SAVE_AFTER_MS = 1500
 type Entry = { key: string; owner: string; channelId: string; savedAt: number; bytes: number; messages: Message[] }
 
 let owner: string | null = null
+let generation = 0
 let opened: Promise<IDBDatabase> | undefined
 // This owner's pages, read once when the app signs in, so a chat can be drawn from them at once.
 const pages = new Map<string, Message[]>()
@@ -33,10 +34,12 @@ let timer = 0
 const available = () => typeof indexedDB !== 'undefined'
 function database() {
   return (opened ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const r = indexedDB.open(DB, 1)
-    r.onupgradeneeded = () => {
-      const store = r.result.createObjectStore(STORE, { keyPath: 'key' })
-      store.createIndex('owner', 'owner')
+    const r = indexedDB.open(DB, 2)
+    r.onupgradeneeded = ({ oldVersion }) => {
+      const store = oldVersion ? r.transaction!.objectStore(STORE) : r.result.createObjectStore(STORE, { keyPath: 'key' })
+      if (!oldVersion) store.createIndex('owner', 'owner')
+      // A save needs the age and size of the other pages, never their message bodies.
+      store.createIndex('bounds', ['owner', 'channelId', 'savedAt', 'bytes'])
     }
     // A newer build in another tab may upgrade it: let go rather than block that tab.
     r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opened = undefined }; resolve(r.result) }
@@ -53,6 +56,10 @@ const lastOwner = () => { try { return localStorage.getItem(OWNER) } catch { ret
 /** Signed in as `who` on this hub: this person's kept pages are read, and kept from now on. */
 export function openMessages(who: string) {
   if (!available() || owner === who) return ready
+  // Snapshot pending writes under their original owner before switching.
+  if (timer) window.clearTimeout(timer)
+  if (due.size) void write()
+  const target = ++generation
   owner = who
   try { localStorage.setItem(OWNER, who) } catch {}
   pages.clear()
@@ -60,7 +67,9 @@ export function openMessages(who: string) {
     const db = await database()
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
     const all = await new Promise<Entry[]>((resolve, reject) => { const r = store.index('owner').getAll(who); r.onsuccess = () => resolve(r.result as Entry[]); r.onerror = () => reject(r.error) })
-    for (const e of prune(all, store)) pages.set(e.channelId, e.messages)
+    if (target === generation && owner === who) for (const e of prune(all, store)) {
+      if (!pages.has(e.channelId)) pages.set(e.channelId, e.messages)
+    }
     await done(tx)
   })().catch(() => {})
   return ready
@@ -81,7 +90,26 @@ export function keepPage(channelId: string, list: Message[]) {
   if (!owner || !available()) return
   const shown = list.filter((m) => !m.local && !m.pending && !m.private_reply && !m.board_carrier && !m.local_voice)
   if (!shown.length) return
-  const page = shown.slice(-KEEP_MESSAGES)
+  savePage(channelId, shown.slice(-KEEP_MESSAGES))
+}
+
+// The in-place refresh retains rows older than the hub's newest page.
+// Apply deletes to the saved page too, even when this chat isn't mounted.
+export function removeKeptMessages(channelId: string, ids: readonly string[]) {
+  if (!owner || !ids.length) return
+  const target = generation
+  const remove = () => {
+    const page = pages.get(channelId)
+    if (!page?.length || generation !== target) return
+    const gone = new Set(ids)
+    const kept = page.filter(m => !gone.has(m.id))
+    if (kept.length !== page.length) savePage(channelId, kept)
+  }
+  if (pages.has(channelId)) remove()
+  else void ready.then(remove)
+}
+
+function savePage(channelId: string, page: Message[]) {
   pages.set(channelId, page)
   due.set(channelId, page)
   if (!timer) timer = window.setTimeout(() => void write(), SAVE_AFTER_MS)
@@ -100,9 +128,20 @@ async function write() {
   try {
     const db = await database()
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
-    for (const e of entries) store.put(e)
-    const all = await new Promise<Entry[]>((resolve, reject) => { const r = store.index('owner').getAll(who); r.onsuccess = () => resolve(r.result as Entry[]); r.onerror = () => reject(r.error) })
-    prune(all, store)
+    for (const e of entries) {
+      if (e.messages.length) store.put(e)
+      else store.delete(e.key)
+    }
+    const range = IDBKeyRange.bound([who], [who, []])
+    const sizes: Array<Omit<Entry, 'messages'>> = []
+    const cursor = store.index('bounds').openKeyCursor(range)
+    cursor.onsuccess = () => {
+      const row = cursor.result
+      if (!row) { prune(sizes, store); return }
+      const [owner, channelId, savedAt, bytes] = row.key as [string, string, number, number]
+      sizes.push({ key: String(row.primaryKey), owner, channelId, savedAt, bytes })
+      row.continue()
+    }
     await done(tx)
   } catch {
     // The device would not keep it (full, private browsing): the chat loads from the hub as before.
@@ -110,13 +149,13 @@ async function write() {
 }
 
 // Within the bounds, newest first; what falls outside is deleted, here and in memory.
-function prune(all: Entry[], store: IDBObjectStore) {
+function prune<T extends Omit<Entry, 'messages'>>(all: T[], store: IDBObjectStore) {
   const fresh = Date.now() - KEEP_DAYS * 86_400_000
-  const kept: Entry[] = []
+  const kept: T[] = []
   let bytes = 0
   for (const e of [...all].sort((a, b) => b.savedAt - a.savedAt)) {
     if (kept.length < KEEP_CHATS && e.savedAt >= fresh && bytes + e.bytes <= MAX_BYTES) { kept.push(e); bytes += e.bytes }
-    else { store.delete(e.key); pages.delete(e.channelId) }
+    else { store.delete(e.key); if (e.owner === owner) pages.delete(e.channelId) }
   }
   return kept
 }

@@ -65,6 +65,7 @@ test('search finds text, phrases, components and files, with filters, and follow
   expect((await search('has:attachment')).total).toBe(3)
   expect((await phone.json('/client/state')).features).toContain('search-media')
   expect((await search('footer from:me')).total).toBe(1)
+  expect((await phone.json('/client/state')).features).toContain('search-tools')
   expect((await search('footer author:bot')).results.map((r: { message: { id: string } }) => r.message.id)).toEqual([answer.id])
   expect((await search('footer author:user')).total).toBe(1)
   expect((await search('footer from:me author:bot')).total).toBe(0)
@@ -80,6 +81,36 @@ test('search finds text, phrases, components and files, with filters, and follow
   await answer.delete()
   expect((await search('rewritten')).total).toBe(0)
   expect((await search('')).total).toBe(0)
+})
+
+test('relevance ranks text only on request, within the same channel and across pages', async () => {
+  const room = await general.threads.create({ name: 'Timetables' })
+  const frequent = await room.send('Tram tram tram tram')
+  const recent = await room.send('A tram from the station to the harbour departs at noon')
+  await general.send('Tram tram tram tram tram')
+  await t.hub.search.flush()
+  const first = async (options: string) => (await phone.json(`/client/search?q=tram&channel_id=${room.id}${options}`)).results[0].message.id
+  expect(await first('')).toBe(recent.id)
+  expect(await first('&order=relevance')).toBe(frequent.id)
+  expect(await first('&order=relevance&offset=1')).toBe(recent.id)
+  expect(await first('&order=oldest')).toBe(frequent.id)
+})
+
+test('the search location bounds explicit channel alternatives and includes child threads', async () => {
+  const room = await general.guild.channels.create({ name: 'orchard', type: 0 })
+  const thread = await room.threads.create({ name: 'Harvest' })
+  await general.send('Conference pears')
+  await room.send('Conference agenda')
+  await thread.send('Conference attendees')
+  await t.hub.search.flush()
+  const within = (id: string, words: string) => phone.json(`/client/search?channel_id=${id}&q=${encodeURIComponent(words)}`)
+  expect((await within(room.id, 'conference')).total).toBe(2)
+  expect((await within(room.id, 'conference in:general')).total).toBe(0)
+  expect((await within(room.id, `conference in:general in:${thread.id}`)).total).toBe(1)
+  expect((await search('conference in:general in:orchard')).total).toBe(3)
+  expect((await within(thread.id, 'conference')).total).toBe(1)
+  expect((await phone.fetch(`/client/search?q=conference&channel_id=${room.id}&guild_id=${room.guildId}`)).status).toBe(400)
+  expect((await phone.fetch('/client/search?q=conference&channel_id=0')).status).toBe(404)
 })
 
 test('a voice note is not a file: has:file leaves it out, and audio sent as a file stays', async () => {
@@ -160,6 +191,11 @@ test('an index from before version 4 (a copy of the text, text ids) is replaced,
   expect(found.results[0].snippet).toMatch(/\*\*migration\*\*/)
 })
 
+test('a search highlight cannot split a hidden value and reveal it', () => {
+  const line = ['FIXTURE', 'PASSWORD'].join('_') + '=' + 'sample'.repeat(4)
+  expect(snippet(`Before\n${line}\nAfter`, parseQuery('sample after'))).toBe('Before\n••••••\n**After**')
+})
+
 test('snippets mark prefix hits and phrases, and cut long text around the first hit', () => {
   expect(snippet('Deployed the hub and ran the tests', parseQuery('deploy test'))).toBe('**Deployed** the hub and ran the **tests**')
   expect(snippet('it said no text here', parseQuery('"no text"'))).toBe('it said **no text** here')
@@ -182,4 +218,15 @@ test('a snippet keeps a mention whole and the marks around uncut text', () => {
   expect(cut.startsWith('…')).toBe(true)
   expect(cut).toContain('<@123456789> v0 v1 **v2**')
   expect(cut).not.toMatch(/(^|[^@<!&#\d])\d{9}>/)
+})
+
+test('a snippet distinguishes literal tags from live ones even when both code edges are clipped', () => {
+  const query = parseQuery('grove')
+  expect(snippet('`<@71> <#72>` Grove <@71> <#72>', query)).toBe('\\<@71> \\<#72> **Grove** <@71> <#72>')
+  expect(snippet('\\<@71> \\\\<#72> Grove', query)).toBe('\\<@71> \\\\<#72> **Grove**')
+  expect(snippet('`raw_value <#72>`', parseQuery('raw_value'))).toBe('**raw\\_value** \\<#72>')
+  for (const ticks of ['`', '``', '```']) {
+    const source = `${ticks}one two three <@!71> Grove <#72> four five six seven${ticks}`
+    expect(snippet(source, query, 4)).toBe('…\\<@!71> **Grove** \\<#72> four…')
+  }
 })

@@ -1,5 +1,5 @@
-// The inbox bell's red count sits on the bell's top-right corner, as Discord and most apps draw
-// it, on a desktop and on a phone: it covers the glyph's top-right quarter, and neither the bell
+// The inbox bell's red count sits on the same lower-right corner as the other user panel counts
+// on desktop web and on a phone: it covers the glyph's lower-right quarter, and neither the bell
 // nor anything else in the user panel moves or changes size when the count comes and goes.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -42,7 +42,7 @@ async function ask(n: number) {
   }
 }
 
-check('the bell\'s count overlaps the bell\'s top-right and moves nothing, on a desktop and a phone', async () => {
+check('the bell\'s count overlaps the bell\'s lower-right and moves nothing, on a desktop and a phone', async () => {
   const pages = await Promise.all((['desktop', 'phone'] as const).map(async (name) => {
     const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce', ...(name === 'phone' ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 800 } }) })
     const k = owner.cookie!.indexOf('=')
@@ -65,13 +65,12 @@ check('the bell\'s count overlaps the bell\'s top-right and moves nothing, on a 
       await expect.poll(() => bell.locator('.num').textContent(), { timeout: 15_000 }).toBe(text)
       const badge = (await bell.locator('.num').boundingBox())!
       const glyph = (await bell.locator('svg').boundingBox())!
-      // The top-right quarter of the bell's glyph.
-      const quarter = { x: glyph.x + glyph.width / 2, y: glyph.y, right: glyph.x + glyph.width, bottom: glyph.y + glyph.height / 2 }
-      expect(badge.x < quarter.right && badge.x + badge.width > quarter.x && badge.y < quarter.bottom && badge.y + badge.height > quarter.y, `${name} ${text} over the top-right quarter`).toBe(true)
-      // A single digit is centred on the glyph's top-right corner; a wider count stays inside the panel.
+      const quarter = { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2, right: glyph.x + glyph.width, bottom: glyph.y + glyph.height }
+      expect(badge.x < quarter.right && badge.x + badge.width > quarter.x && badge.y < quarter.bottom && badge.y + badge.height > quarter.y, `${name} ${text} over the lower-right quarter`).toBe(true)
+      expect(await bell.getAttribute('aria-label')).toBe(`Inbox: ${asked} waiting for you`)
       if (text.length === 1) {
         expect(Math.abs(badge.x + badge.width / 2 - (glyph.x + glyph.width * 0.9)), `${name} ${text} across`).toBeLessThan(1.5)
-        expect(Math.abs(badge.y + badge.height / 2 - glyph.y), `${name} ${text} down`).toBeLessThan(1.5)
+        expect(Math.abs(badge.y + badge.height / 2 - quarter.bottom), `${name} ${text} down`).toBeLessThan(1.5)
       }
       const panel = (await bell.locator('xpath=..').boundingBox())!
       // How much of the glyph's box the badge covers. A wide count may cover no more than 21%, what

@@ -70,15 +70,16 @@ test.skipIf(!ready)('pair, chat, modal, slash command, phone layout, passkey sig
   const code = await hub.store.createPairing('chromium')
   await page.getByLabel('Pairing code').fill(code)
   await page.getByText('Pair this device').click()
-  // Signed in, it opens where it is sent (not the Dashboard by itself, though a session waits);
-  // the Dashboard's rail entry takes him there.
+  // Pairing keeps the chat in place. Waiting sessions open inside Agents.
   await page.locator('.sidebar .channel').first().waitFor()
   expect(await page.evaluate(() => location.hash)).not.toBe('#/overview')
-  await page.getByRole('button', { name: /^Dashboard/ }).first().click()
-  await page.getByRole('heading', { name: /Needs you/ }).waitFor()
-  await page.screenshot({ path: path.join(shots, '2a-overview.png') })
-
-  await page.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' }).click()
+  await page.getByRole('button', { name: /^Agents\b/ }).click()
+  const agents = page.locator('.agents-panel')
+  await agents.getByRole('tab', { name: 'Waiting' }).click()
+  await agents.getByRole('heading', { name: /Needs you/ }).waitFor()
+  await page.screenshot({ path: path.join(shots, '2a-agents.png') })
+  await agents.locator('.ov-main', { hasText: 'Fix footer on short turns' }).click()
+  await agents.waitFor({ state: 'detached' })
   await page.getByText('Found it').waitFor()
   await expect.poll(() => page.getByText('Reconnecting…').count()).toBe(0)
   await page.screenshot({ path: path.join(shots, '2-thread.png') })

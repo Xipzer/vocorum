@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { AttachmentBuilder, type Message, type ThreadChannel } from 'discord.js'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, ready, shots, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 // A generic two-page PDF written by hand: a heading and a line on each page, in Helvetica, which
 // the file names but does not carry (pdf.js draws it from the app's bundled standard fonts).
@@ -44,6 +44,265 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const pop = (p: Page) => p.locator('.workspace-pop')
+
+async function publishDoc(id: string, content: Buffer | Uint8Array, type = 'application/pdf') {
+  const result = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${id}`, {
+    method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': type, 'x-ws-kind': 'doc', 'x-ws-title': id }, body: new Uint8Array(content),
+  })
+  expect(result.status).toBe(200)
+}
+
+for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!behaviour)(`read and return: Next then Escape before the enlarged page is measured, ${theme}`, async () => {
+    const id = `quick-${theme}`
+    await publishDoc(id, report(12))
+    const p = await f.page('desktop', { theme })
+    try {
+      // A slide can be current before its first layout notification. Deliver
+      // the opener's measurement but hold later ones until the viewer closes.
+      await p.addInitScript(() => {
+        let measured = false
+        window.ResizeObserver = class extends ResizeObserver {
+          constructor(run: ResizeObserverCallback) {
+            super((entries, observer) => {
+              if (entries.some(e => e.target.matches('.lightbox-stage'))) {
+                if (measured) return
+                measured = true
+              }
+              run(entries, observer)
+            })
+          }
+        }
+      })
+      await f.go(p, `#/c/${work.id}?w=${id}`)
+      const panel = pop(p), pager = panel.locator('.pdf-pager .num')
+      const draft = p.locator('.composer textarea').first()
+      await draft.fill('Keep the diagram question')
+      const seven = panel.locator('[data-page="7"]')
+      await seven.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await seven.locator('img').waitFor()
+      // Return the real enlarged bitmap after a different file has opened.
+      await seven.evaluate(el => {
+        const thumbnail = el.clientWidth * devicePixelRatio
+        const encode = HTMLCanvasElement.prototype.toBlob
+        HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+          if (this.width <= thumbnail + 1 || !document.querySelector('.lightbox')) return encode.call(this, done, type, quality)
+          HTMLCanvasElement.prototype.toBlob = encode
+          encode.call(this, blob => {
+            if (!blob) throw new Error('No enlarged PDF bitmap')
+            window.addEventListener('release-pdf-bitmap', () => done(blob), { once: true })
+            el.setAttribute('data-bitmap-ready', '')
+          }, type, quality)
+        }
+      })
+      await seven.click()
+      const viewer = p.locator('.lightbox')
+      await panel.locator('[data-bitmap-ready]').waitFor()
+      await viewer.getByRole('button', { name: 'Next', exact: true }).click()
+      await p.keyboard.press('Escape')
+      await viewer.waitFor({ state: 'detached' })
+      await expect.poll(() => pager.evaluate(el => [el.textContent, document.activeElement?.getAttribute('data-page')])).toEqual(['8 / 12', '8'])
+      await panel.locator('.wsp-title').click()
+      await p.locator('.sheet-item', { hasText: 'report.pdf' }).click()
+      await expect.poll(() => pager.innerText()).toBe('1 / 2')
+      await p.evaluate(() => window.dispatchEvent(new Event('release-pdf-bitmap')))
+      await expect.poll(async () => (await pages(p)).filter(ink => ink > 50).length).toBe(2)
+      expect(await pager.innerText()).toBe('1 / 2')
+      expect(await viewer.count()).toBe(0)
+      await panel.locator('.wsp-title').click()
+      await p.locator('.sheet-item', { hasText: 'Back' }).click()
+      await expect.poll(() => pager.innerText()).toBe('8 / 12')
+      expect(await draft.inputValue()).toBe('Keep the diagram question')
+    } finally { await p.context().close() }
+  }, 30_000)
+
+  test.skipIf(!behaviour)(`read and return: keyboard steps in the viewer survive Escape and a trip to another file, ${theme}`, async () => {
+    const id = `manual-${theme}`
+    await publishDoc(id, report(12))
+    const p = await f.page('desktop', { theme })
+    try {
+      await f.go(p, `#/c/${work.id}?w=${id}`)
+      const draft = p.locator('.composer textarea').first()
+      await draft.fill('Question about the diagram')
+      const panel = pop(p), pager = panel.locator('.pdf-pager .num')
+      const seven = panel.locator('[data-page="7"]')
+      await seven.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await seven.locator('img').waitFor()
+      await seven.focus()
+      await p.keyboard.press('Enter')
+      const viewer = p.locator('.lightbox')
+      await viewer.waitFor()
+      await p.keyboard.press('ArrowRight')
+      await expect.poll(() => viewer.getAttribute('aria-label')).toContain('page 8 of 12')
+      // Wait for page eight to be drawn at the enlarged resolution, not its thumbnail.
+      const enlarged = viewer.locator('.lightbox-stage img').first()
+      await expect.poll(() => enlarged.evaluate((img: HTMLImageElement) => img.naturalWidth >= Math.floor(img.getBoundingClientRect().width) && img.naturalWidth > 1)).toBe(true)
+      await p.keyboard.press('Escape')
+      await viewer.waitFor({ state: 'detached' })
+      await expect.poll(async () => [await pager.innerText(), await p.evaluate(() => document.activeElement?.getAttribute('data-page'))]).toEqual(['8 / 12', '8'])
+      await panel.locator('.wsp-title').click()
+      await p.locator('.sheet-item', { hasText: 'report.pdf' }).click()
+      await expect.poll(() => pager.innerText()).toBe('1 / 2')
+      await panel.locator('.wsp-title').click()
+      await p.locator('.sheet-item', { hasText: 'Back' }).click()
+      await panel.locator('[data-page="12"]').waitFor({ state: 'attached' })
+      await panel.locator('.pdf-page img').first().waitFor()
+      expect(await pager.innerText()).toBe('8 / 12')
+      await p.keyboard.press('Escape')
+      await panel.waitFor({ state: 'detached' })
+      expect(await draft.inputValue()).toBe('Question about the diagram')
+    } finally { await p.context().close() }
+  }, 30_000)
+
+  test.skipIf(!behaviour)(`read and return: link renewal during enlargement keeps the same page and a fresh download, ${theme}`, async () => {
+    const id = `renew-${theme}`
+    await publishDoc(id, report(9))
+    const p = await f.page('desktop', { theme })
+    try {
+      await f.go(p, `#/c/${work.id}?w=${id}`)
+      const page = pop(p).locator('[data-page="5"]')
+      await page.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await page.locator('img').waitFor()
+      await page.click()
+      const viewer = p.locator('.lightbox')
+      await viewer.waitFor()
+      await p.route(`**/client/threads/${work.id}/workspace`, async r => {
+        const response = await r.fetch(), json = await response.json()
+        const item = json.items.find((i: { id: string }) => i.id === id)
+        item.versions[0].url += '&signed-again=1'
+        await r.fulfill({ response, json })
+      })
+      f.hub.events.send('WORKSPACE_ITEM', { thread_id: work.id, id })
+      await pop(p).locator('.wsp-head a[download][href*="signed-again"]').waitFor({ state: 'attached' })
+      expect(await viewer.count()).toBe(1)
+      expect(await viewer.getAttribute('aria-label')).toContain('page 5 of 9')
+      expect(await viewer.getByRole('link', { name: 'Download' }).getAttribute('href')).toContain('signed-again=1')
+      await p.keyboard.press('Escape')
+      await viewer.waitFor({ state: 'detached' })
+      expect(await pop(p).locator('.pdf-pager .num').innerText()).toBe('5 / 9')
+    } finally { await p.context().close() }
+  }, 30_000)
+
+  test.skipIf(!behaviour)(`read and return: same-name image and PDF versions use their own viewers and download targets, ${theme}`, async () => {
+    const p = await f.page('desktop', { theme }), id = `formats-${theme}`
+    try {
+      const png = (width: number) => p.screenshot({ clip: { x: 0, y: 0, width, height: 42 } })
+      await publishDoc(id, await png(60), 'image/png')
+      await publishDoc(id, report(5))
+      await publishDoc(id, await png(110), 'image/png')
+      await f.go(p, `#/c/${work.id}?w=${id}@3`)
+      const panel = pop(p), download = panel.locator('.wsp-head a[download]')
+      const image = panel.locator('img.look-image')
+      await image.waitFor()
+      expect(await panel.getByRole('button', { name: 'Compare with the previous version' }).count()).toBe(0)
+      await image.click()
+      const viewer = p.locator('.lightbox')
+      await viewer.waitFor()
+      await p.keyboard.press('ArrowLeft')
+      const big = viewer.locator('.lightbox-stage img').first()
+      await expect.poll(() => big.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(60)
+      expect(await viewer.getByRole('link', { name: 'Download' }).getAttribute('download')).toBe(`${id}.png`)
+      await p.keyboard.press('Escape')
+      await viewer.waitFor({ state: 'detached' })
+      await panel.getByRole('button', { name: 'Older version' }).click()
+      await expect.poll(() => download.getAttribute('download')).toBe(`${id}.pdf`)
+      await expect.poll(() => panel.locator('.pdf-page').count()).toBe(5)
+      expect(await image.count()).toBe(0)
+      await panel.getByRole('button', { name: 'Older version' }).click()
+      await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(60)
+      expect(await download.getAttribute('download')).toBe(`${id}.png`)
+    } finally { await p.context().close() }
+  }, 30_000)
+}
+
+test.skipIf(!ready)('renewing document links retains the page of the same PDF version', async () => {
+  const p = await f.page('desktop')
+  try {
+    const put = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/reader`, {
+      method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/pdf', 'x-ws-kind': 'doc', 'x-ws-title': 'Reader' }, body: report(12),
+    })
+    expect(put.status).toBe(200)
+    await f.go(p, `#/c/${work.id}?w=reader`)
+    const pager = pop(p).locator('.pdf-pager .num')
+    const page = pop(p).locator('[data-page="7"]')
+    await page.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await expect.poll(() => pager.innerText()).toBe('7 / 12')
+    await page.locator('img').waitFor()
+    const url = `**/client/threads/${work.id}/workspace`
+    await p.route(url, async r => {
+      const response = await r.fetch()
+      const body = await response.json()
+      for (const item of body.items) if (item.id === 'reader') {
+        item.title = 'Reader updated'
+        item.versions[0].url += '&renewed=1'
+      }
+      await r.fulfill({ response, json: body })
+    })
+    f.hub.events.send('WORKSPACE_ITEM', { thread_id: work.id, id: 'reader' })
+    await pop(p).getByText('Reader updated', { exact: true }).first().waitFor()
+    await pop(p).locator('.pdf-page img').first().waitFor()
+    expect(await pager.innerText()).toBe('7 / 12')
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!ready)('a slow image version cannot display or open the previous picture under the new label', async () => {
+  const p = await f.page('desktop')
+  const gate = Promise.withResolvers<void>()
+  try {
+    for (const width of [60, 90]) {
+      const body = new Uint8Array(await p.screenshot({ clip: { x: 0, y: 0, width, height: 40 } }))
+      const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/figure`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'image/png', 'x-ws-kind': 'doc', 'x-ws-title': 'Figure' }, body })
+      expect(r.status).toBe(200)
+    }
+    await f.go(p, `#/c/${work.id}?w=figure@1`)
+    const picture = pop(p).locator('img.look-image')
+    const width = () => picture.evaluate(el => (el as HTMLImageElement).naturalWidth)
+    await expect.poll(width).toBe(60)
+    const started = Promise.withResolvers<void>()
+    await p.route('**/*', async r => {
+      if (r.request().resourceType() === 'image' && r.request().url().includes('figure')) { started.resolve(); await gate.promise }
+      await r.continue()
+    })
+    await pop(p).getByRole('button', { name: 'Newer version' }).click()
+    await started.promise
+    expect.soft(await width()).toBe(0)
+    gate.resolve()
+    await expect.poll(width).toBe(90)
+  } finally { gate.resolve(); await p.context().close() }
+})
+
+for (const size of ['desktop','phone','tablet'] as const) for (const theme of ['vocorum','dark']) {
+  test.skipIf(!ready)(`version changes retain each reading position and draft, ${size} ${theme}`, async () => {
+    const item = `guide-${size}-${theme}`
+    for (const count of [12, 3]) {
+      const result = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${item}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/pdf', 'x-ws-kind': 'doc', 'x-ws-title': 'Guide' }, body: report(count) })
+      expect(result.status).toBe(200)
+    }
+    const p = await f.page(size === 'tablet' ? { width: 834, height: 1194 } : size, { theme }, { touch: size !== 'desktop', ios: size !== 'desktop' })
+    try {
+      await f.go(p, `#/c/${work.id}`)
+      const draft = p.locator('.composer textarea').first()
+      await draft.fill('Review page seven later')
+      await p.evaluate(hash => { location.hash = hash }, `#/c/${work.id}?w=${item}@1`)
+      const pager = pop(p).locator('.pdf-pager .num')
+      const page = pop(p).locator('[data-page="7"]')
+      await page.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await expect.poll(() => pager.innerText()).toBe('7 / 12')
+      await page.locator('img').waitFor()
+      await pop(p).getByRole('button', { name: 'Newer version' }).click()
+      await expect.poll(() => pager.innerText()).toBe('1 / 3')
+      await pop(p).getByRole('button', { name: 'Older version' }).click()
+      await page.waitFor({ state: 'attached' })
+      await pop(p).locator('.pdf-page img').first().waitFor()
+      if (stage) await p.screenshot({ path: `${shots}/${stage}-guide-${size}-${theme}.png`, animations: 'disabled' })
+      expect.soft(await pager.innerText()).toBe('7 / 12')
+      if (size === 'phone') await p.keyboard.press('Escape')
+      else await pop(p).getByRole('button', { name: 'Close', exact: true }).click()
+      await pop(p).waitFor({ state: 'detached' })
+      expect(await draft.inputValue()).toBe('Review page seven later')
+    } finally { await p.context().close() }
+  })
+}
 // Each page as drawn: loaded, and how many of its pixels are ink (a white page has none).
 const pages = (p: Page) =>
   pop(p).locator('.pdf-page').evaluateAll((all) =>

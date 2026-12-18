@@ -100,7 +100,7 @@ test.skipIf(!ready)('WebKit: the Mentions page keeps its place when a mention ab
   await p.getByRole('radio', { name: 'All', exact: true }).click()
   await steady(
     p,
-    p.locator('.messages:has(.mentions-page)'),
+    p.locator('.inbox-panel .panel-body:has(.mentions-page)'),
     p.locator('.mentions-page .cm-row', { hasText: 'note 05' }).first(),
     async () => {
       // The page lists mentions as read when it opens; what changes it live is another device

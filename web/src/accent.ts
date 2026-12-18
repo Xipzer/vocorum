@@ -8,6 +8,8 @@
 // under Vocorum only (the base sheet's data-accent=pink rule, which Discord's themes overrule), so
 // a device that once picked a Vocorum accent does not turn cyan or pink under Dark.
 
+import { useShownTheme } from './themes.ts'
+
 /** The presets, in the picker's order. */
 export const ACCENT_PRESETS = { blurple: '#5865f2', cyan: '#00d2ff', pink: '#ff2e88', green: '#028546', violet: '#8b5cf6', white: '#f2f3f5' } as const
 export type AccentPreset = keyof typeof ACCENT_PRESETS
@@ -26,7 +28,7 @@ export function savedAccent(): string | null {
 /** The older Vocorum-only accent: pink, or null (cyan was that theme's own). */
 export const oldAccent = (): 'pink' | null => (localStorage.getItem(OLD) === 'pink' ? 'pink' : null)
 /** The preset the theme shows when nothing is chosen. */
-export const themeAccent = (): AccentPreset => (document.documentElement.dataset['theme'] ? 'blurple' : (oldAccent() ?? 'cyan'))
+export const themeAccent = (theme = document.documentElement.dataset['theme'] ?? 'vocorum'): AccentPreset => (theme === 'vocorum' ? (oldAccent() ?? 'cyan') : 'blurple')
 export const accentHex = (value: string) => ACCENT_PRESETS[value as AccentPreset] ?? value
 
 /** One accent a picker offers: `value` is what saveAccent takes (a preset's name, or his hex). */
@@ -37,7 +39,11 @@ export const ACCENT_SWATCHES: AccentChoice[] = (Object.keys(ACCENT_PRESETS) as A
 export const accentChoices = (saved = savedAccent()): AccentChoice[] =>
   saved && !(saved in ACCENT_PRESETS) ? [...ACCENT_SWATCHES, { id: 'custom', name: 'Custom', hex: saved, value: saved }] : ACCENT_SWATCHES
 /** The choice shown as on: his preset, custom for a colour of his own, else the theme's own. */
-export const chosenAccent = (saved = savedAccent()): AccentChoice['id'] => (saved === null ? themeAccent() : saved in ACCENT_PRESETS ? (saved as AccentPreset) : 'custom')
+export const chosenAccent = (saved = savedAccent(), theme?: string): AccentChoice['id'] => (saved === null ? themeAccent(theme) : saved in ACCENT_PRESETS ? (saved as AccentPreset) : 'custom')
+
+export function useChosenAccent(saved: string | null) {
+  return chosenAccent(saved, useShownTheme())
+}
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
 /** The ink that reads better on the colour: near-black or white, by contrast. */

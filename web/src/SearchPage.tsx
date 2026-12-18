@@ -1,50 +1,68 @@
 // Search, as Discord's: full screen on a phone with the field focused, scoped to where it was
 // opened (a server: "Search in <server>"; a channel: an "in: #name" chip, × widens it to the
 // server). Tabs under the field: a server's Recent, Members, Channels, Media, Pins, Links, Files;
-// a channel's Members, Media, Pins, Threads, Links, Files. Recent keeps his past searches on this
-// device, each with ×, and Clear all, then Suggested channels. Members and Channels narrow as he
-// types and pick a from: or in: filter; Media, Pins, Links and Files are the hub's has: searches;
-// any other tab with words shows the messages that match.
+// a channel's Members, Media, Pins, Threads, Links, Files. Once he types, Messages (n) comes first
+// and is chosen. Recent keeps his past searches on this device, each with ×, and Clear all, then
+// Suggested channels. Members and Channels narrow as he types and pick a from: or in: filter;
+// Media, Pins, Links and Files are the hub's has: searches.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { api, type SearchResult } from './api.ts'
+import { ApiError, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
+import { can, P } from './perms.ts'
 import { Avatar } from './Avatar.tsx'
+import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
-import { FileRows, hasOf as findsHas, LinkRows, MediaGrid, tilesOf, useMediaSearch, useResultAuthor } from './Finds.tsx'
+import { SwipeRow } from './SwipeRow.tsx'
+import { FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
+import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
 import { Empty, Panel, Snippet, useWhere, when, type Jump } from './Panels.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
-import { DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
+import { byId, DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
+import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
-import { plain } from './text.ts'
-import { isPhone } from './viewport.ts'
+import { dateTime, plain } from './text.ts'
+import { isPhone, useDesktop } from './viewport.ts'
+import { listen } from './perf.ts'
 import { snowflakeTime } from './thread-list.ts'
 
 export type SearchScope = { guildId?: string | null; channelId?: string | null }
-type Tab = 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'
-const LABEL: Record<Tab, string> = { recent: 'Recent', members: 'Members', channels: 'Channels', media: 'Media', pins: 'Pins', threads: 'Threads', links: 'Links', files: 'Files' }
+type Tab = 'messages' | 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'
+const LABEL: Record<Tab, string> = { messages: 'Messages', recent: 'Recent', members: 'Members', channels: 'Channels', media: 'Media', pins: 'Pins', threads: 'Threads', links: 'Links', files: 'Files' }
 const SERVER_TABS: Tab[] = ['recent', 'members', 'channels', 'media', 'pins', 'links', 'files']
 const CHANNEL_TABS: Tab[] = ['members', 'media', 'pins', 'threads', 'links', 'files']
+// With words typed, as Discord's: Messages first (with its count) and chosen, then what else they
+// find, the lists of people and channels last.
+const SERVER_TYPED: Tab[] = ['messages', 'media', 'links', 'files', 'pins', 'members', 'channels']
+const CHANNEL_TYPED: Tab[] = ['messages', 'media', 'links', 'files', 'pins', 'threads', 'members']
 const HAS: Partial<Record<Tab, string>> = { media: 'has:image', pins: 'has:pin', links: 'has:link', files: 'has:file' }
 // Media, Links and Files ask what a channel page's tabs ask (Finds.tsx).
 const hasOf = (tab: Tab, media: boolean) => (tab === 'media' || tab === 'links' || tab === 'files' ? findsHas(tab, media) : HAS[tab])
 const PREVIEW = 6
+const SORT = { newest: 'Newest', oldest: 'Oldest', relevance: 'Most Relevant' } as const
 
 // Past searches, newest first, on this device only.
-const RECENT_KEY = 'recent-searches'
+// Unscoped entries from older versions have no verifiable owner.
+import { navigationViewer } from './navigation-viewer.ts'
+const recentKey = () => {
+  const state = store.data.state
+  return state && `recent-searches:${navigationViewer(state)}`
+}
 const RECENT_MAX = 20
 export const recentSearches = {
   list: (): string[] => {
     try {
-      const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as unknown
+      const key = recentKey()
+      if (!key) return []
+      const v = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown
       return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
     } catch {
       return []
     }
   },
   save(list: string[]) {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX)))
+    const key = recentKey()
+    if (key) localStorage.setItem(key, JSON.stringify(list.slice(0, RECENT_MAX)))
   },
   add(q: string) {
     const t = q.trim()
@@ -62,120 +80,316 @@ function active(iso: number) {
   return `Active ${years} ${years === 1 ? 'year' : 'years'} ago`
 }
 
+type ResultPlace = { id: string; y: number; top: number; focused: boolean; parked?: boolean; restored?: number; through?: number; loaded?: number }
+// A phone jump unmounts Search. Keep only the intent and coordinates for
+// one return to this route and grant. Re-read the results, never the excerpt.
+let returnSearch: { from: string; scope: SearchScope; access?: number; q: string; tab: Tab; sort: SearchOrder; inChannel: string | null; at: ResultPlace } | undefined
+store.onViewerChange(() => { returnSearch = undefined })
+
 export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} }: { onClose: () => void; onJump: Jump; onOpen?: (id: string) => void; initial?: string; scope?: SearchScope }) {
-  const state = useStore((d) => d.state)
+  const [resume] = useState(() => {
+    const r = returnSearch
+    if (!initial && r && r.from === location.hash && r.access === store.data.accessVersion &&
+        r.scope.guildId === scope.guildId && r.scope.channelId === scope.channelId) return r
+  })
+  useLayoutEffect(() => { returnSearch = undefined }, [])
+  const state = useSearchState()
   const lasts = useLasts()
   const where = useWhere()
-  const [inChannel, setInChannel] = useState<string | null>(scope.channelId ?? null)
+  const [inChannel, setInChannel] = useState<string | null>(resume ? resume.inChannel : scope.channelId ?? null)
   const channel = inChannel ? (store.channel(inChannel) ?? null) : null
   // A direct message is its own place: the field names the person, as Discord's "Search in @name".
   const dm = channel ? isDm(channel) : false
-  const guildId = scope.guildId && scope.guildId !== DM_GUILD ? scope.guildId : null
+  // A desktop result can take the reader to another server without closing
+  // this search. Only an explicit new search scope may redirect the query.
+  const [origin] = useState(scope.guildId)
+  const guildId = scope.guildId === null || !origin || origin === DM_GUILD ? null : origin
   const guildName = guildId ? (store.guilds().find((g) => g.id === guildId)?.name ?? (state?.guild.id === guildId ? state.guild.name : null)) : null
-  const tabs = channel ? CHANNEL_TABS : SERVER_TABS
-  const [tab, setTab] = useState<Tab>(tabs[0]!)
-  // On a computer, as Discord's: the header's search field is the one typed in, and the panel holds
-  // the results. Where there is no header field (no chat open), the panel keeps it; and where the
-  // header's field is not shown: an iPad's header is the phone's, with Search alone at its end.
-  const [slot, setSlot] = useState<Element | null>(null)
-  useLayoutEffect(() => {
-    const header = isPhone() ? null : document.querySelector('section.chat .header-search')
-    if (header?.getClientRects().length) setSlot(header)
-  }, [])
-  useEffect(() => {
-    if (!tabs.includes(tab)) setTab(tabs[0]!)
-  }, [channel?.id])
-  const [q, setQ] = useState(initial)
-  const [recent, setRecent] = useState(recentSearches.list)
-  const [order, setOrder] = useState<'newest' | 'oldest'>('newest')
-  const [results, setResults] = useState<SearchResult[]>([])
-  const [total, setTotal] = useState<number | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const input = useRef<HTMLInputElement>(null)
-  const seq = useRef(0)
-  const [retries, setRetries] = useState(0)
+  const [q, setQ] = useState(resume?.q ?? initial)
   const text = q.trim()
+  const tabs = text ? (channel ? CHANNEL_TYPED : SERVER_TYPED) : channel ? CHANNEL_TABS : SERVER_TABS
+  // The tab he picked, while it is one of these; else Messages once he types, else the first. (The
+  // first tab was chosen for him and kept as he typed: a channel's Members, its words' messages under it.)
+  const [picked, setTab] = useState<Tab | null>(resume?.tab ?? null)
+  const tab: Tab = picked && tabs.includes(picked) ? picked : tabs[0]!
+  // The results and their field share a lifetime. A jump replaces the chat
+  // header, and a narrow window can cover it with the results themselves.
+  const desktop = useDesktop()
+  const [history, setRecent] = useState(recentSearches.list)
+  // A recent in: filter can itself name a private thread. Resolve every
+  // directed term against this viewer's listed places, including on reload.
+  const recent = useMemo(() => {
+    if (tab !== 'recent' || !state) return []
+    const places = [...state.channels, ...state.threads]
+    return history.filter(s => searchPlaces(s).every(key => places.some(c => called(c, key))))
+  }, [history, tab, state])
+  const [sort, setSort] = useState<SearchOrder>(resume?.sort ?? 'newest')
+  const [filtering, setFiltering] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const recalled = useRef<{ value: string; y: number; guildId: string | null } | null>(null)
+  // A second shortcut can widen an existing channel search without losing its text.
+  const entryScope = useRef({ channel: scope.channelId, guildId })
+  useLayoutEffect(() => {
+    if (scope.channelId !== entryScope.current.channel || guildId !== entryScope.current.guildId) setInChannel(scope.channelId ?? null)
+    entryScope.current = { channel: scope.channelId, guildId }
+  }, [scope.channelId, guildId])
+  // A place picked inside Search can disappear independently of the chat.
+  // Never reissue its words against a wider scope. Release it once cleared.
+  useLayoutEffect(() => {
+    if (inChannel && !channel && !q) setInChannel(null)
+  }, [inChannel, channel, q])
 
   // The server's channels, readable ones with messages, the most recently active first.
   const guildChannels = useMemo(
     () =>
-      (state?.channels ?? [])
+      (dm || (inChannel && !channel) ? [] : state?.channels ?? [])
         .filter((c) => (!guildId || c.guild_id === guildId) && c.guild_id !== DM_GUILD && (c.type === 0 || c.type === 5 || c.type === 15))
         .sort((a, b) => Number(BigInt(lasts[b.id] ?? '0') - BigInt(lasts[a.id] ?? '0'))),
-    [state?.channels, guildId, lasts],
+    [state?.channels, guildId, lasts, dm, inChannel, channel],
   )
-  const people = useMemo(() => (state ? peopleIn(state, channel ?? guildChannels[0]) : []), [state, channel, guildChannels])
+  // Activity can reorder the channel suggestions. It cannot choose which
+  // server's members appear, or widen an empty/refreshing server to everyone.
+  const people = useMemo(() => {
+    if (!state) return []
+    if (inChannel) {
+      const listed = byId(state.channels, inChannel) ?? byId(state.threads, inChannel)
+      return listed ? peopleIn(state, listed) : []
+    }
+    if (guildId) return guildChannels[0] ? peopleIn(state, guildChannels[0]) : []
+    if (!state.members) return state.users
+    const ids = new Set([state.me.id])
+    const guilds = new Set(guildChannels.map(c => c.guild_id ?? state.guild.id))
+    for (const id of guilds) for (const m of state.members[id] ?? []) ids.add(m.user_id)
+    for (const dm of state.private_channels ?? []) for (const u of dm.recipients ?? []) ids.add(u.id)
+    return state.users.filter(u => ids.has(u.id))
+  }, [state, inChannel, guildId, guildChannels])
   const threads = useMemo(() => (channel ? (state?.threads ?? []).filter((t) => t.parent_id === channel.id && THREAD_TYPES.has(t.type)) : []), [state?.threads, channel])
+  const matchedThreads = tab === 'threads' ? threads.filter(t => matchesTitle(t, text.toLowerCase())) : []
   const like = (s: string) => !text || s.toLowerCase().includes(text.toLowerCase())
   const matchedPeople = people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`))
 
-  // What goes to the hub: his words, the tab's has:, and where: the channel, else the server's
-  // channels (and their threads), else everything he can see (Ctrl+Shift+F).
+  // The place stays separate from the words: multiple explicit in: terms mean
+  // any of those channels. Older hubs only understand the in: form.
   const mediaFeature = useMediaSearch()
-  const scoped = (words: string, on: Tab = tab) => {
-    const where = channel ? [`in:${channel.id}`] : guildId ? guildChannels.map((c) => `in:${c.id}`) : []
-    return [words, hasOf(on, mediaFeature), ...where].filter(Boolean).join(' ')
-  }
+  const tools = state?.features?.includes('search-tools') === true
+  const rankable = desktop && tools && hasSearchWords(text)
+  const order = sort === 'relevance' && !rankable ? 'newest' : sort
+  const canScope = state?.features?.includes('search-scope')
+  const within = useMemo<SearchWithin | undefined>(() => {
+    if (!canScope) return
+    if (inChannel) return { channel_id: inChannel }
+    if (guildId) return { guild_id: guildId }
+  }, [canScope, inChannel, guildId])
+  // Activity reorders suggestions, but only membership changes a legacy
+  // server query. No readable channels must never mean search everywhere.
+  const legacy = useMemo(() => {
+    if (canScope) return ''
+    if (inChannel) return `in:${inChannel}`
+    if (!guildId) return ''
+    return guildChannels.map(c => `in:${c.id}`).sort().join(' ') || null
+  }, [canScope, inChannel, guildId, guildChannels])
+  const scoped = (words: string, on: Tab = tab) => legacy === null ? '' : [words, hasOf(on, mediaFeature), legacy].filter(Boolean).join(' ')
   // The filter being typed (its key and what follows), for its suggestions.
-  const typing = /(?:^|\s)(from|in|has|mentions|pinned|during|before|after):(\S*)$/i.exec(q)
-  // Words search messages on every tab (Members and Channels list their matches above them); a
-  // filter with nothing after its colon yet waits for its value.
-  const searching = !(typing && !typing[2]) && (Boolean(HAS[tab]) || Boolean(text))
-  const words = text.replace(/(^|\s)pinned:true(?=\s|$)/gi, '$1has:pin')
+  const typing = /(?:^|\s)(from|in|has|mentions|pinned|during|before|after):("[^"]*|\S*)$/i.exec(q)
+  // Words search messages on Messages, and narrow Media, Pins, Links and Files; Members, Channels and
+  // Threads list what matches. A filter with nothing after its colon yet waits for its value.
+  const searching = !(typing && !typing[2]) && (Boolean(HAS[tab]) || (tab === 'messages' && Boolean(text)))
+  const words = searchWords(text)
   const query = searching ? scoped(words) : ''
+  const cards = desktop && (tab === 'messages' || tab === 'pins')
+  const found = useFinds(query, order, 250, within, cards && tools)
+  const { busy, error } = found
+  const access = useStore(d => d.accessVersion)
+  // The search response can predate a deletion, move or change of access.
+  // Never borrow a title from a hit whose destination is no longer listed.
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())
+  const [denied, setDenied] = useState<ReadonlySet<string>>(() => new Set())
+  const paging = useRef<{ visible: Set<string>; changed: boolean } | null>(null)
+  useLayoutEffect(() => () => { paging.current = null }, [query, order, within, tab, access])
+  useLayoutEffect(() => setDenied(new Set()), [access])
+  useLayoutEffect(() => {
+    const off = store.onEvent((type, data) => {
+      const ids: string[] = type === 'MESSAGE_DELETE' ? [data.id] : type === 'MESSAGE_DELETE_BULK' ? data.ids : []
+      if (!ids.length) return
+      const pending = paging.current
+      if (pending && ids.some(id => pending.visible.has(id))) pending.changed = true
+      const focused = body.current?.querySelector<HTMLElement>('[data-result]:focus')?.dataset.result
+      if (focused && ids.includes(focused)) input.current?.focus({ preventScroll: true })
+      setGone(old => new Set([...old, ...ids]))
+    })
+    return () => void off()
+  }, [])
+  const destination = (r: SearchResult) => {
+    const id = r.channel.id
+    if (!state || id !== r.message.channel_id || gone.has(r.message.id) || denied.has(id)) return
+    const c = byId(state.threads, id) ?? byId(state.channels, id)
+    if (!c || !can(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY, c)) return
+    if (inChannel ? id !== inChannel && !(THREAD_TYPES.has(c.type) && c.parent_id === inChannel)
+      : guildId && (c.guild_id ?? state.guild.id) !== guildId) return
+    return c
+  }
+  // Offset pages can overlap when a newer hit arrives. Keep the first
+  // object for each ID, but let the pager count every consumed wire row.
+  const unique = useMemo(() => {
+    const seen = new Set<string>()
+    return found.results.filter(({ message }) => {
+      if (seen.has(message.id)) return false
+      seen.add(message.id)
+      return true
+    })
+  }, [found.results])
+  const results = unique.filter(destination)
+  const total = legacy === null && searching ? 0 : found.total === null ? null : Math.max(0, found.total - (unique.length - results.length))
+  const numbered = desktop && found.numbered
+  const resultPlace = useRef<ResultPlace | null>(null)
+  // Focus parked in Search belongs to the old hit only until the reader
+  // uses or leaves the field. Even a caret move or an edit that trims to
+  // the same query counts. Keep the scroll anchor independently.
+  const claimField = () => {
+    const at = resultPlace.current
+    if (at?.parked) at.focused = false
+  }
+  useLayoutEffect(() => {
+    resultPlace.current = null
+    const el = body.current
+    if (!el) return
+    el.scrollTop = 0
+    if (tab !== 'recent') return
+    const at = recalled.current
+    recalled.current = null
+    if (!at || at.guildId !== guildId) return
+    const row = el.querySelectorAll('.search-recent-text')[recent.indexOf(at.value)]
+    if (row) el.scrollTop = row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y
+  }, [query, order, within, tab, found.page])
+  useLayoutEffect(() => {
+    if (resume) resultPlace.current = { ...resume.at }
+  }, [resume])
+  // Messages' count on its tab, kept while another tab is looked at for the same words.
+  const checking = useStore(d => Boolean(d.pendingAccess))
+  const rememberResult = () => {
+    const el = body.current
+    if (!el) return
+    const focused = el.querySelector<HTMLElement>('[data-result]:focus')
+    if (!focused && !el.scrollTop) return
+    const top = el.getBoundingClientRect().top
+    const row = focused ?? Array.from(el.querySelectorAll<HTMLElement>('[data-result]')).find(r => r.getBoundingClientRect().bottom > top)
+    if (row) resultPlace.current = { id: row.dataset.result!, y: row.getBoundingClientRect().top - top, top: el.scrollTop, focused: !!focused }
+  }
+  const turnPage = async (load: () => Promise<void>) => {
+    if (busy || paging.current) return
+    const pending = { visible: new Set(results.map(r => r.message.id)), changed: false }
+    paging.current = pending
+    // The numbered controls unmount while loading. Keep typing in Search.
+    if (document.activeElement?.closest('.search-pages, .search-error, .search-body .more')) input.current?.focus({ preventScroll: true })
+    await load()
+    if (paging.current !== pending) return
+    paging.current = null
+    if (!pending.changed || store.data.accessVersion !== access) return
+    // A visible deletion invalidates this offset. Restart once for this
+    // explicit page turn, never in response to the refresh itself.
+    rememberResult()
+    await found.go(0)
+  }
+  const pager = { ...found, go: (n: number) => turnPage(() => found.go(n)), more: () => turnPage(found.more) }
+  useLayoutEffect(() => {
+    // Read geometry before useFinds removes the old grant's rows. Keep
+    // only the message ID, never the old result or its list index.
+    let version = store.data.accessVersion
+    const off = store.subscribe(() => {
+      if (version === store.data.accessVersion) return
+      version = store.data.accessVersion
+      rememberResult()
+    })
+    return () => void off()
+  }, [])
+  // Discard the uncommitted picker, which may still name withdrawn choices.
+  useLayoutEffect(() => setFiltering(false), [access])
+  useLayoutEffect(() => {
+    // The final hit on a numbered page can disappear while reading it.
+    // Offset zero is terminal, including if no matches remain anywhere.
+    if (found.page && !busy && !error && !results.length && !checking) {
+      if (document.activeElement === document.body) input.current?.focus({ preventScroll: true })
+      void found.go(0)
+    }
+  }, [found.page, busy, error, results.length, checking])
+  useLayoutEffect(() => {
+    const el = body.current, at = resultPlace.current
+    if (!at || !el) return
+    const row = el.querySelector<HTMLElement>(`[data-result="${CSS.escape(at.id)}"]`)
+    if (busy || (!row && checking)) {
+      // Results are absent while permissions settle. Typing must still go
+      // to Search. A change to the query cancels this saved place above.
+      if (at.focused && document.activeElement === document.body) {
+        input.current?.focus({ preventScroll: true })
+        at.parked = true
+      }
+      return
+    }
+    // Rebuild at most the range the reader had loaded. Stop on a short,
+    // failed or non-advancing page; a different query clears this place.
+    const loaded = found.results.length
+    if (at.through && !error && loaded > (at.loaded ?? 0) && loaded < Math.min(at.through, found.total ?? 0)) {
+      at.loaded = loaded
+      void found.more()
+      return
+    }
+    resultPlace.current = null
+    if (at.focused && (document.activeElement === document.body || (at.parked && document.activeElement === input.current))) {
+      (row ?? input.current)?.focus({ preventScroll: true })
+    }
+    if (!row) { el.scrollTop = at.top; return }
+    if (at.restored !== undefined && el.scrollTop !== at.restored) return
+    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y
+    // Fresh results can arrive before the directory supplies full labels.
+    // Recheck their geometry once, unless the reader has moved in between.
+    if (checking) resultPlace.current = { ...at, restored: el.scrollTop }
+  }, [results, busy, checking])
+  const [counted, setCounted] = useState<{ query: string; within?: SearchWithin; access?: number; n: string } | null>(null)
+  const messagesQuery = text ? scoped(words, 'messages') : ''
+  const messagesCount = counted && counted.access === access && counted.query === messagesQuery && counted.within === within ? counted.n : null
 
   // The field takes focus as search opens, and gives it back to what had it as search goes (the
   // layers' one rule): Escape from a search started in the message box types there again.
   const [opener] = useState(focusNow)
   useEffect(() => () => focusBack(opener), [opener])
-  useEffect(() => input.current?.focus(), [slot])
+  useEffect(() => input.current?.focus(), [])
   useEffect(() => {
-    if (!query) {
-      setResults([])
-      setTotal(null)
-      return
-    }
-    const id = ++seq.current
-    const timer = window.setTimeout(async () => {
-      setBusy(true)
-      try {
-        const page = await api.search(query, 0, order)
-        if (id !== seq.current) return
-        setResults(page.results)
-        setTotal(page.total)
-        setError(null)
-      } catch (e) {
-        if (id === seq.current) setError(e instanceof Error ? e.message : String(e))
-      } finally {
-        if (id === seq.current) setBusy(false)
-      }
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [query, order, retries])
+    if (total !== null && query === messagesQuery) setCounted({ query, within, access, n: `${total}${found.capped ? '+' : ''}` })
+  }, [query, messagesQuery, within, access, total, found.capped])
 
   // Recent, with nothing typed: the newest pictures and videos here, as Discord's Photos & Media.
   const previewQuery = tab === 'recent' && !text ? scoped('', 'media') : ''
-  const [preview, setPreview] = useState<SearchResult[]>([])
-  useEffect(() => {
-    if (!previewQuery) return
-    let live = true
-    api.search(previewQuery, 0, 'newest').then((page) => live && setPreview(page.results), () => {})
-    return () => void (live = false)
-  }, [previewQuery])
+  const preview = useFinds(previewQuery, 'newest', 0, within).results.filter(destination)
 
   // Suggestions for the filter being typed: people, channels, what a message has, days.
   const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10)
   // A person (from:, mentions:) carries their id for the avatar, as Discord's rows: picture, display name, username.
   const suggestions: Array<{ value: string; label: string; hint?: string; user?: string }> = (() => {
     if (!typing) return []
-    const [, key, part] = typing as unknown as [string, string, string]
+    const [, key, raw] = typing as unknown as [string, string, string]
+    const part = raw.replace(/^"|"$/g, '')
     const like = (s: string) => s.toLowerCase().includes(part.toLowerCase())
     switch (key.toLowerCase()) {
       case 'from':
         return people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`)).slice(0, 8).map((u) => ({ value: u.username, label: u.global_name ?? u.username, hint: u.username, user: u.id }))
-      case 'in':
-        return guildChannels.filter((c) => like(c.name ?? '')).slice(0, 8).map((c) => ({ value: c.name ?? c.id, label: `#${plain(c.name ?? '')}` }))
+      case 'in': {
+        const channels = guildChannels.filter(c => like(c.name ?? '')).slice(0, 8).map(c => ({ value: c.name ?? c.id, label: `#${plain(c.name ?? '')}` }))
+        if (!part || !state || dm || channels.length === 8) return channels
+        const lower = part.toLowerCase()
+        const options = state.threads.filter(t => (!guildId || t.guild_id === guildId) &&
+          (!inChannel || t.parent_id === inChannel || t.id === inChannel) && matchesTitle(t, lower))
+        // A name can also select a channel or another thread's earlier
+        // title. Only use the ID when a readable literal cannot pin the choice.
+        const places = [...state.channels, ...state.threads]
+        return [...channels, ...options.slice(0, 8 - channels.length).map(t => {
+          const name = t.name ?? '', key = name.toLowerCase()
+          const unique = name && !/^#|"/.test(name) && !places.some(c => c.id !== t.id && called(c, key))
+          const parent = byId(state.channels, t.parent_id ?? '')?.name
+          const server = !guildId && store.guilds().find(g => g.id === t.guild_id)?.name
+          return { value: unique ? name : t.id, label: plain(name), hint: [parent, server].filter(Boolean).join(' · ') }
+        })]
+      }
       case 'has':
         return (mediaFeature ? ['link', 'file', 'image', 'video', 'media', 'pin'] : ['link', 'file', 'image', 'pin']).filter(like).map((v) => ({ value: v, label: v }))
       case 'mentions':
@@ -186,39 +400,34 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         return [{ value: day(0), label: 'today', hint: day(0) }, { value: day(1), label: 'yesterday', hint: day(1) }, { value: day(7), label: 'a week ago', hint: day(7) }].filter((d) => like(d.hint) || like(d.label))
     }
   })()
-  const takeSuggestion = (value: string) => {
-    setQ(q.replace(/(\S*)$/, (token) => `${token.slice(0, token.indexOf(':') + 1)}${value} `))
+  // A filter searches messages, not the names in the picker it came from.
+  // Media, Links, Files and Pins already show filtered messages.
+  const applyFilter = (value: string) => {
+    if (tab === 'members' || tab === 'channels' || tab === 'threads') setTab('messages')
+    setQ(value)
     input.current?.focus()
+  }
+  const takeSuggestion = (value: string) => {
+    if (typing) applyFilter(`${q.slice(0, q.length - typing[2]!.length)}${filterValue(value)} `)
   }
   // The filters as a sheet (the button in the field), each starting its key in the field.
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
-  const addKey = (key: string) => {
-    setQ((v) => `${v.trimEnd() ? `${v.trimEnd()} ` : ''}${key}`)
-    input.current?.focus()
-  }
+  const addKey = (key: string) => applyFilter(`${q.trimEnd() ? `${q.trimEnd()} ` : ''}${key}`)
   const FILTERS: Array<[string, string]> = [['From a member', 'from:'], ['In a channel', 'in:'], ['Has a link, file or image', 'has:'], ['Mentions me', 'mentions:me '], ['Pinned', 'pinned:true '], ['During a day', 'during:'], ['Before a day', 'before:'], ['After a day', 'after:']]
   const filters = (at: SheetAt) =>
     setSheet({ at, title: 'Search options', groups: [FILTERS.map(([label, key]) => ({ label, run: () => addKey(key) }))] })
-  const retry = () => setRetries((n) => n + 1)
-
-  const more = async () => {
-    setBusy(true)
-    const page = await api.search(query, results.length, order).catch(() => null)
-    setBusy(false)
-    if (page) setResults([...results, ...page.results])
+  const sortMenu = (at: SheetAt) => {
+    const orders: SearchOrder[] = rankable ? ['newest', 'oldest', 'relevance'] : ['newest', 'oldest']
+    setSheet({ at, title: 'Sort', groups: [orders.map(o => ({ label: SORT[o], radio: true, checked: o === order, run: () => setSort(o) }))] })
   }
   const remember = (s = text) => {
     recentSearches.add(s)
     setRecent(recentSearches.list())
   }
   const forget = (s: string | null) => {
-    recentSearches.save(s === null ? [] : recent.filter((x) => x !== s))
+    recentSearches.save(s === null ? [] : recentSearches.list().filter((x) => x !== s))
     setRecent(recentSearches.list())
-  }
-  // A picked person or channel narrows the words: from:<name> or the channel's own scope.
-  const addFilter = (token: string) => {
-    setQ(`${token} `)
-    input.current?.focus()
+    input.current?.focus({ preventScroll: true })
   }
 
   const userName = (raw: string) => {
@@ -227,74 +436,230 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   }
   const channelName = (id: string) => (state?.channels.find((c) => c.id === id) ?? state?.threads.find((c) => c.id === id))?.name ?? null
   const author = useResultAuthor()
+  // A cold jump belongs to the search until the first page is ready. Reuse
+  // the reader's cache without selecting the channel or marking it read.
+  const [opening, setOpening] = useState<{ hit: SearchResult; from: string; ready: boolean } | null>(null)
+  const [retry, setRetry] = useState<SearchResult | null>(null)
+  const request = useRef(0)
+  const page = useStore(d => opening ? d.messages[opening.hit.channel.id] : undefined)
+  useLayoutEffect(() => {
+    const off = store.onEvent((type, data) => {
+      if (type !== 'MESSAGE_UPDATE' || !query || access !== store.data.accessVersion) return
+      const hit = results.find(r => r.message.id === data.id)
+      if (!hit) return
+      // Even a matching edit needs a fresh snippet and ranking. An old
+      // jump must not open a row that has since stopped matching.
+      request.current++
+      setOpening(null)
+      setRetry(null)
+      rememberResult()
+      if (resultPlace.current && !found.offset) resultPlace.current.through = found.results.length
+      paging.current = null
+      void found.go(found.page)
+    })
+    return () => void off()
+  }, [query, access, results])
+  useLayoutEffect(() => {
+    const cancel = () => {
+      request.current++
+      setOpening(null)
+      setRetry(null)
+    }
+    cancel()
+    window.addEventListener('hashchange', cancel)
+    return () => { window.removeEventListener('hashchange', cancel); request.current++ }
+  }, [q, tab, order, within, found.page, access])
   const open = (r: SearchResult) => {
-    remember(q.trim() || undefined)
-    onJump(r.channel.id, r.message.id)
+    if (!destination(r) || store.data.accessVersion !== access || opening?.hit === r) return
+    const mine = ++request.current, from = location.hash
+    setRetry(null)
+    const id = r.channel.id
+    const existing = store.data.messages[id]
+    const ready = !!existing && !existing.initialFailed && !existing.staleFrom
+    setOpening({ hit: r, from, ready })
+    if (ready) return
+    void store.loadMessages(id, { refresh: !!existing?.initialFailed, inPlace: true }).then(() => {
+      if (mine === request.current) setOpening({ hit: r, from, ready: true })
+    }, e => {
+      if (mine !== request.current || store.data.accessVersion !== access) return
+      setOpening(null)
+      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) setDenied(old => new Set(old).add(id))
+      else setRetry(r)
+    })
   }
+  useLayoutEffect(() => {
+    if (!opening) return
+    const { hit, from, ready } = opening
+    const valid = from === location.hash && destination(hit) && (results.includes(hit) || preview.includes(hit))
+    if (valid && !ready) return
+    if (valid && (!page || page.loading || page.initialPending)) return
+    request.current++
+    setOpening(null)
+    if (!valid || store.data.accessVersion !== access) return
+    if (page?.initialFailed || page?.staleFrom) return setRetry(hit)
+    if (!page?.hasMore && !page?.list.some(m => m.id === hit.message.id && m.channel_id === hit.channel.id)) {
+      setGone(old => new Set(old).add(hit.message.id))
+      return
+    }
+    remember(q.trim() || undefined)
+    const el = body.current, row = el?.querySelector<HTMLElement>(`[data-result="${CSS.escape(hit.message.id)}"]`)
+    if (isPhone() && el && row && q) {
+      returnSearch = { from, scope, access, q, tab, sort, inChannel,
+        at: { id: hit.message.id, y: row.getBoundingClientRect().top - el.getBoundingClientRect().top,
+          top: el.scrollTop, focused: true, parked: true, through: found.results.length } }
+    }
+    onJump(hit.channel.id, hit.message.id)
+  }, [opening, page, results, preview, access])
 
+  // The field is one line that scrolls sideways, as Discord's: the in: chip is its start and goes off
+  // to the left as he types, so the caret and his last words always show. The input is as wide as
+  // what it holds (its placeholder when empty), so the line scrolls rather than the input in it.
+  const line = useRef<HTMLSpanElement>(null)
+  const measure = useRef<CanvasRenderingContext2D | null>(null)
+  const placeholder = dm ? `Search in @${dmName(channel!, state?.me.id ?? '')}` : channel ? 'Search' : guildName ? `Search in ${guildName}` : 'Search messages'
+  const chip = Boolean(inChannel && !dm)
+  const fit = () => {
+    const el = input.current, row = line.current
+    if (!el || !row) return
+    const style = getComputedStyle(el)
+    const ctx = (measure.current ??= document.createElement('canvas').getContext('2d'))
+    if (!ctx) return
+    ctx.font = style.font
+    const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+    // A caret's width past the end, so the last letter is not under it.
+    el.style.width = `${Math.ceil(ctx.measureText(el.value || el.placeholder).width + pad) + 2}px`
+    el.scrollLeft = 0
+    const at = el.selectionStart ?? el.value.length
+    const left = el.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft + parseFloat(style.paddingLeft)
+    const caret = left + (el.value ? ctx.measureText(el.value.slice(0, at)).width : 0)
+    const room = row.clientWidth
+    // Empty: the placeholder whole; else the caret in view, a little in from the edge.
+    if (!el.value) row.scrollLeft = Math.max(0, left + ctx.measureText(el.placeholder).width + 2 - room)
+    else if (caret + 2 > row.scrollLeft + room) row.scrollLeft = caret + 2 - room
+    else if (caret - 2 < row.scrollLeft) row.scrollLeft = Math.max(0, caret - 2)
+    row.classList.toggle('scrolled', row.scrollLeft > 0)
+  }
+  useLayoutEffect(fit, [q, placeholder, chip])
+  useEffect(() => {
+    const row = line.current
+    void document.fonts?.ready.then(fit)
+    const resized = new ResizeObserver(() => fit())
+    if (row) resized.observe(row)
+    const off = row ? listen(row, 'scroll', () => row.classList.toggle('scrolled', row.scrollLeft > 0)) : undefined
+    return () => (resized.disconnect(), off?.())
+  }, [])
+  // Clearing the words or scope is separate from closing the whole panel.
+  const clear = q
+    ? { label: 'Clear search', run: () => (setQ(''), setTab(null), setSort('newest'), input.current?.focus()) }
+    : chip
+      ? { label: 'Search the whole server', run: () => (setInChannel(null), input.current?.focus()) }
+      : null
+  const options = (
+    <button className="icon-button search-options" onClick={(e) => filters(below(e.currentTarget, 'end'))} aria-label="Search options" title="Search options">
+      <Icon name="filter" size={18} />
+    </button>
+  )
   const field = (
-    <label className="search search-page-field">
+    <label className={`search search-page-field${q ? '' : ' blank'}`}>
       <Icon name="search" size={18} />
-      {channel && !dm && (
-        <span className="search-chip">
-          <span>in:</span>
-          <span className="search-chip-name">{where({ id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null })}</span>
-          <button className="icon-button" onClick={() => setInChannel(null)} aria-label="Search the whole server" title="Search the whole server">
-            <Icon name="close" size={14} />
-          </button>
-        </span>
-      )}
-      <input
-        ref={input}
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') remember()
-          if (e.key === 'Backspace' && !q && channel && !dm) setInChannel(null)
-        }}
-        placeholder={dm ? `Search in @${dmName(channel!, state?.me.id ?? '')}` : channel ? 'Search' : guildName ? `Search in ${guildName}` : 'Search messages'}
-        aria-label="Search messages"
-        enterKeyHint="search"
-      />
+      <span className="search-line" ref={line}>
+        {chip && (
+          <span className="search-chip">
+            <span>in:</span>
+              <span className="search-chip-name">{channel ? where({ id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }) : 'Unknown channel'}</span>
+          </span>
+        )}
+        <input
+          ref={input}
+          value={q}
+          onPointerDown={claimField}
+          onBlur={claimField}
+          onCompositionStart={claimField}
+          onInput={claimField}
+          onChange={(e) => setQ(e.target.value)}
+          onSelect={fit}
+          onKeyDown={(e) => {
+            claimField()
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) remember()
+            if (e.key === 'Backspace' && !q && chip) setInChannel(null)
+          }}
+          placeholder={placeholder}
+          aria-label="Search messages"
+          enterKeyHint="search"
+        />
+      </span>
       {busy && <i className="search-spinner" role="status" aria-label="Searching" />}
-      {q ? (
-        <button className="icon-button" onClick={() => setQ('')} aria-label="Clear search">
-          <Icon name="close" size={16} />
+      {clear && (
+        <button className="icon-button search-clear" onClick={clear.run} aria-label={clear.label} title={clear.label}>
+          <Icon name="clear" size={18} />
         </button>
-      ) : slot ? (
-        <button className="icon-button" onClick={onClose} aria-label="Close search">
-          <Icon name="close" size={16} />
-        </button>
-      ) : null}
-      <button className="icon-button" onClick={(e) => filters(below(e.currentTarget, 'end'))} aria-label="Search options" title="Search options">
-        <Icon name="filter" size={18} />
-      </button>
+      )}
     </label>
   )
 
   const previewTiles = tilesOf(preview).slice(0, PREVIEW)
   const grid = (items: ReturnType<typeof tilesOf>) => <MediaGrid items={items} onOpen={open} author={author} />
   const suggested = guildChannels.filter((c) => lasts[c.id]).slice(0, 3)
+  const count = total !== null ? `${total.toLocaleString()}${found.capped ? '+' : ''} ${total === 1 ? 'result' : 'results'}` : busy ? 'Searching…' : null
+  const result = (r: SearchResult) => {
+    const { message: m } = r
+    // Search may have started before a rename. The current directory owns
+    // the title both when the response arrives and on subsequent updates.
+    const latest = destination(r)!
+    const place = { id: latest.id, name: latest.name ?? null, type: latest.type, parent_id: latest.parent_id ?? null }
+    const name = author(r)
+    const thread = THREAD_TYPES.has(place.type)
+    const parent = thread && place.parent_id ? channelName(place.parent_id) : null
+    const context = where(place)
+    // plain() has already resolved live names and restored literal tags.
+    // Only server hits carry highlight delimiters.
+    const excerpt = r.snippet
+      ? <Snippet text={r.snippet} source={m.content} userName={userName} channelName={channelName} />
+      : <span className="snippet">{plain(m.content, userName, channelName).slice(0, cards ? 600 : 200) || m.attachments?.map(a => a.filename).join(', ') || 'View message'}</span>
+    const avatar = <Avatar id={m.author.id} name={name} size="inline" />
+    return <button key={m.id} data-result={m.id} className="result" aria-busy={opening?.hit === r} onClick={() => open(r)}>
+      <span className="result-where" title={context}>{cards ? <>
+        <Icon name={thread ? 'thread' : 'hash'} size={16} />
+        <b>{plain(place.name ?? '') || 'Conversation'}</b>
+        {parent && <span><Icon name="hash" size={14} />{plain(parent)}</span>}
+      </> : context}</span>
+      <span className="search-message">
+        {cards && avatar}
+        <span className="result-head">
+          {!cards && avatar}
+          <b style={{ color: messageAuthorColor(state, store.channel(place.id), m.author) }}>{name}</b>
+          {cards && m.author.bot && <BotTag />}
+          <time className="num" dateTime={m.timestamp}>{cards ? dateTime(m.timestamp) : when(m.timestamp)}</time>
+          {cards && m.pinned && <Icon name="pin" size={14} />}
+        </span>
+        {excerpt}
+        {cards && <span className="search-jump">Jump</span>}
+      </span>
+    </button>
+  }
 
   return (
-    <Panel title={slot ? null : field} kind="search" onClose={onClose}>
-      {slot && createPortal(field, slot)}
+    <Panel title={field} extra={desktop ? null : options} kind="search" onClose={onClose}>
       <div className="search-tabs" role="tablist" aria-label="Search in">
         {tabs.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={`search-tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
+          <button key={t} role="tab" aria-selected={tab === t} aria-label={desktop && t === 'messages' && messagesCount !== null ? `Messages (${messagesCount})` : undefined} className={`search-tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
             {LABEL[t]}
+            {!desktop && t === 'messages' && messagesCount !== null && <span className="search-tab-count num">{` (${messagesCount})`}</span>}
           </button>
         ))}
       </div>
-      <div className="panel-body search-body">
-        {error && (
-          <div className="error panel-pad search-error">
-            <span>{error}</span>
-            <button className="button" onClick={retry}>
-              Retry
-            </button>
-          </div>
-        )}
+      {desktop && <div className="search-toolbar">
+        <b className="num" role="status">{searching ? count : 'Search'}</b>
+        <button aria-haspopup="dialog" onClick={() => setFiltering(true)}><Icon name="filter" size={16} />Filters</button>
+        {searching && <button aria-haspopup="menu" title={`Sort: ${SORT[order]}`} onClick={e => sortMenu(below(e.currentTarget, 'end'))}>
+          <Icon name="arrowDown" size={16} className={order === 'oldest' ? 'reverse' : undefined} />{order === 'newest' ? 'Sort' : SORT[order]}
+        </button>}
+      </div>}
+      <div className="panel-body search-body" ref={body}>
+        {retry && destination(retry) && <div className="error panel-pad search-error" role="alert">
+          <span>Could not open that message.</span>
+          <button className="button" onClick={() => open(retry)}>Retry</button>
+        </div>}
         {typing && suggestions.length > 0 && (
           <div className="search-suggest" role="listbox" aria-label="Search options">
             <div className="search-head">{`${typing[1]!.toLowerCase()}:`}</div>
@@ -320,15 +685,22 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                   </button>
                 </div>
                 {recent.map((s) => (
-                  <div key={s} className="search-recent">
-                    <button className="search-recent-text" onClick={() => setQ(s)}>
+                  <SwipeRow key={s} className="search-recent" label={s} actions={
+                    <button type="button" className="icon-button danger" onClick={() => forget(s)} aria-label={`Remove ${s}`} title="Remove">
+                      <Icon name="close" size={16} />
+                    </button>
+                  }>
+                  <button className="search-recent-text" onClick={e => {
+                    const el = body.current
+                    if (el) recalled.current = { value: s, y: e.currentTarget.getBoundingClientRect().top - el.getBoundingClientRect().top, guildId }
+                    // Focus synchronously while this activation still owns the keyboard.
+                    input.current?.focus({ preventScroll: true })
+                    setQ(s)
+                  }}>
                       <Icon name="clock" size={18} />
                       <span>{s}</span>
                     </button>
-                    <button className="icon-button" onClick={() => forget(s)} aria-label={`Remove ${s}`} title="Remove">
-                      <Icon name="close" size={16} />
-                    </button>
-                  </div>
+                  </SwipeRow>
                 ))}
               </>
             )}
@@ -360,9 +732,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           <>
             <div className="search-head">{`Members — ${matchedPeople.length}`}</div>
             {matchedPeople
-              .slice(0, text ? 5 : 100)
+              .slice(0, 100)
               .map((u) => (
-                <button key={u.id} className="search-place" onClick={() => addFilter(`from:${u.username}`)}>
+                <button key={u.id} className="search-place" onClick={() => applyFilter(`from:${u.username} `)}>
                   <Avatar id={u.id} name={u.global_name ?? u.username} size="panel" />
                   <span>
                     <b>{u.global_name ?? u.username}</b>
@@ -372,13 +744,15 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               ))}
           </>
         )}
+        {(tab === 'members' || tab === 'channels') && text && !typing && (tab === 'members' ? matchedPeople.length : guildChannels.filter((c) => like(c.name ?? '')).length) === 0 && (
+          <Empty icon="search" title="No results">{`No ${tab} match these words.`}</Empty>
+        )}
         {tab === 'channels' && (
           <>
             {guildChannels
               .filter((c) => like(c.name ?? ''))
-              .slice(0, text ? 5 : undefined)
               .map((c) => (
-                <button key={c.id} className="search-place" onClick={() => (setInChannel(c.id), setQ(''))}>
+                <button key={c.id} className="search-place" onClick={() => (setInChannel(c.id), setQ(''), input.current?.focus())}>
                   <Icon name="hash" size={22} />
                   <span>
                     <b>{plain(c.name ?? '')}</b>
@@ -388,10 +762,10 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               ))}
           </>
         )}
-        {tab === 'threads' && !text && (
+        {tab === 'threads' && !suggestions.length && (
           <>
-            {threads.length === 0 && <Empty icon="thread" title="No threads">Threads in this channel show here.</Empty>}
-            {threads.map((t) => (
+            {matchedThreads.length === 0 && <Empty icon="thread" title="No threads">{text ? 'No thread here is named so.' : 'Threads in this channel show here.'}</Empty>}
+            {matchedThreads.map((t) => (
               <button key={t.id} className="search-place" onClick={() => onOpen?.(t.id)}>
                 <Icon name="thread" size={20} />
                 <span>
@@ -404,16 +778,16 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         )}
         {searching && (
           <>
-            <div className="panel-meta">
-              <span className="num">{busy && total === null ? 'Searching…' : `${total ?? 0} ${total === 1 ? 'result' : 'results'}`}</span>
+            {!desktop && <div className="panel-meta">
+              <span className="num">{count}</span>
               <span className="panel-tabs">
                 {(['newest', 'oldest'] as const).map((o) => (
-                  <button key={o} className={`tab${order === o ? ' on' : ''}`} onClick={() => setOrder(o)}>
+                  <button key={o} className={`tab${order === o ? ' on' : ''}`} onClick={() => setSort(o)}>
                     {o === 'newest' ? 'Newest' : 'Oldest'}
                   </button>
                 ))}
               </span>
-            </div>
+            </div>}
             {tab === 'media' ? (
               grid(tilesOf(results))
             ) : tab === 'links' ? (
@@ -421,27 +795,18 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             ) : tab === 'files' ? (
               <FileRows results={results} onOpen={open} />
             ) : (
-              results.map((r) => (
-                <button key={r.message.id} className="result" onClick={() => open(r)}>
-                  <span className="result-where">{where(r.channel)}</span>
-                  <span className="result-head">
-                    <Avatar id={r.message.author.id} name={author(r)} size="inline" />
-                    <b style={{ color: messageAuthorColor(state, store.channel(r.channel.id), r.message.author) }}>{author(r)}</b>
-                    <span className="num">{when(r.message.timestamp)}</span>
-                  </span>
-                  <Snippet text={r.snippet ?? plain(r.message.content, userName, channelName).slice(0, 200)} userName={userName} channelName={channelName} />
-                </button>
-              ))
+              results.map(result)
             )}
-            {total !== null && results.length < total && (
-              <button className="button more" disabled={busy} onClick={() => void more()}>
-                Load more
-              </button>
-            )}
-            {total === 0 && !busy && <Empty icon="search" title="No results">Try fewer words or another tab.</Empty>}
+            {!numbered && <SearchPaging found={pager} />}
+            {total === 0 && !busy && !error && <Empty icon="search" title="No results">Try fewer words or another tab.</Empty>}
           </>
         )}
       </div>
+      {numbered && <ResultPages found={pager} />}
+      {filtering && <SearchFilters query={q} advanced={tools} media={mediaFeature}
+        people={people.map(u => ({ value: u.username, label: u.global_name ? `${u.global_name} (@${u.username})` : u.username }))}
+        channels={guildChannels.flatMap(c => c.name ? [{ value: c.name, label: `#${plain(c.name)}` }] : [])}
+        onApply={value => { setTab(null); setQ(value) }} onClose={() => setFiltering(false)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </Panel>
   )

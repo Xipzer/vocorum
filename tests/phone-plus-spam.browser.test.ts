@@ -47,8 +47,8 @@ const keyboard = `(() => {
   document.addEventListener('focusout', (e) => { if (field(e.target)) setTimeout(() => say(0), 50) })
 })()`
 
-const app = async () => {
-  const p = await f.page('phone', {}, { touch: true, ios: FEATURES })
+const app = async (theme = 'vocorum') => {
+  const p = await f.page('phone', { theme }, { touch: true, ios: FEATURES })
   await p.context().addInitScript(bridge)
   await p.context().addInitScript(keyboard)
   await p.context().route('**/app/photos/thumb/**', (route) => route.fulfill({ contentType: 'image/png', body: icon }))
@@ -61,26 +61,87 @@ const app = async () => {
 }
 const plus = (p: Page) => p.locator('.composer .icon-button.attach')
 
+for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`phone app: attachment glyph redirects continuously across keyboard and emoji (${theme})`, async () => {
+  const p = await app(theme)
+  try {
+    await p.locator('.composer textarea').tap()
+    await p.waitForTimeout(600)
+    const trace = await p.evaluate(async () => {
+      const button = document.querySelector<HTMLButtonElement>('.composer .attach')!
+      const emoji = document.querySelector<HTMLButtonElement>('.composer .emoji-button')!
+      const rows = []
+      const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve))
+      const start = await frame()
+      for (const [target, ms] of [[button, 520], [button, 520], [button, 100], [button, 80], [button, 160], [emoji, 100], [button, 500], [button, 520]] as const) {
+        target.click()
+        const at = performance.now()
+        do {
+          const t = await frame()
+          const glyph = button.querySelector('svg')!
+          const m = new DOMMatrix(getComputedStyle(glyph).transform)
+          const angle = Math.atan2(m.b, m.a) * 180 / Math.PI
+          rows.push({ t: t - start, angle, open: button.classList.contains('on'), top: button.getBoundingClientRect().top, keyboard: document.documentElement.dataset['kb'], emoji: emoji.getAttribute('aria-expanded') === 'true', drawer: document.querySelector('.attach-sheet')?.getBoundingClientRect().top })
+        } while (performance.now() - at < ms)
+      }
+      return rows
+    })
+    if (film) { fs.mkdirSync(film, { recursive: true }); fs.writeFileSync(path.join(film, `${theme}.json`), JSON.stringify(trace)) }
+    expect(Math.max(...trace.map(r => r.top)) - Math.min(...trace.map(r => r.top))).toBeLessThan(2)
+    expect(trace.some(r => r.emoji)).toBe(true)
+    expect(Math.max(...trace.map(r => r.angle))).toBeCloseTo(45)
+    // Both directions draw intermediate positions. The reference clock is design
+    // evidence, not a requirement on a particular browser's frame schedule.
+    for (const open of [true, false]) {
+      const middle = trace.filter(r => r.open === open && r.angle > 5 && r.angle < 40)
+      expect(new Set(middle.map(r => Math.round(r.angle))).size).toBeGreaterThan(2)
+    }
+    // A 45 degree turn should never cover a tenth of the arc in one 60 Hz frame.
+    for (const [i, row] of trace.entries()) {
+      const prev = trace[i - 1]
+      if (!prev) continue
+      const delta = (row.angle - prev.angle) * (row.open ? 1 : -1)
+      expect(delta).toBeGreaterThanOrEqual(-0.05)
+      expect(delta / Math.max(1, (row.t - prev.t) * 0.06)).toBeLessThan(4.5)
+      // The first callback can sample the transition at time zero. Require
+      // movement by the next frame, still in the newly requested direction.
+      if (row.open !== prev.open) expect((trace[i + 1]!.angle - prev.angle) * (row.open ? 1 : -1)).toBeGreaterThan(0)
+    }
+    expect(trace.at(-1)!.angle).toBeCloseTo(0)
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    for (const end of [45, 0]) {
+      await plus(p).tap()
+      expect(await plus(p).locator('svg').evaluate(el => {
+        const m = new DOMMatrix(getComputedStyle(el).transform)
+        return Math.atan2(m.b, m.a) * 180 / Math.PI
+      })).toBeCloseTo(end)
+    }
+  } finally { await p.context().close() }
+})
+
 // Every frame from now: where the + is drawn, and where the drawer is. And every press and click
-// on the page, with what it landed on.
+// that reached the page's own handlers (heard as it bubbles to the window: one the app swallowed
+// on its way down did nothing), with what it landed on.
 const watch = (p: Page) => p.evaluate(() => {
-  const w = window as unknown as { __seen: { frames: Array<{ t: number; plus: number | null; drawer: number | null }>; hits: string[]; stop: boolean } }
+  const w = window as unknown as { __seen: { frames: Array<{ t: number; plus: number | null; drawer: number | null; angle: number }>; hits: string[]; stop: boolean } }
   w.__seen = { frames: [], hits: [], stop: false }
   const t0 = performance.now()
   const name = (el: EventTarget | null) => (el instanceof Element ? `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}` : String(el))
   for (const type of ['pointerdown', 'click']) window.addEventListener(type, (e) => {
     const t = e.target as Element
     if (!t.closest?.('.composer .icon-button.attach, .attach-sheet')) w.__seen.hits.push(`${type} ${name(t)} at ${Math.round((e as MouseEvent).clientX)},${Math.round((e as MouseEvent).clientY)} +${Math.round(e.timeStamp - t0)}ms`)
-  }, true)
+  })
   const tick = (t: number) => {
     if (w.__seen.stop) return
-    w.__seen.frames.push({ t, plus: document.querySelector('.composer .icon-button.attach')?.getBoundingClientRect().top ?? null, drawer: document.querySelector('.attach-sheet')?.getBoundingClientRect().top ?? null })
+    const svg = document.querySelector('.composer .attach > svg')!
+    const m = new DOMMatrix(getComputedStyle(svg).transform)
+    const angle = Math.atan2(m.b, m.a) * 180 / Math.PI
+    w.__seen.frames.push({ t, angle, plus: svg.parentElement!.getBoundingClientRect().top, drawer: document.querySelector('.attach-sheet')?.getBoundingClientRect().top ?? null })
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
 })
 const seen = (p: Page) => p.evaluate(() => {
-  const w = window as unknown as { __seen: { frames: Array<{ t: number; plus: number | null; drawer: number | null }>; hits: string[]; stop: boolean } }
+  const w = window as unknown as { __seen: { frames: Array<{ t: number; plus: number | null; drawer: number | null; angle: number }>; hits: string[]; stop: boolean } }
   w.__seen.stop = true
   return w.__seen
 })
@@ -134,6 +195,11 @@ test.skipIf(!behaviour)('phone, as the app: + tapped ten times fast stays under 
       await Promise.all(shots)
       await p.waitForTimeout(1200)
       const { frames, hits } = await seen(p)
+      if (film) fs.writeFileSync(path.join(film, `${round}.json`), JSON.stringify(frames))
+      for (const [i, row] of frames.entries()) {
+        const prev = frames[i - 1]
+        if (prev) expect(Math.abs(row.angle - prev.angle) / Math.max(1, (row.t - prev.t) * 0.06)).toBeLessThan(4.5)
+      }
       // Nothing but the + (and the drawer) was pressed or clicked.
       expect.soft(hits, `${round}: presses and clicks off the +`).toEqual([])
       // The + stood where the finger is in every frame: the box never left it.
@@ -147,3 +213,73 @@ test.skipIf(!behaviour)('phone, as the app: + tapped ten times fast stays under 
     }
   } finally { await p.context().close() }
 }, 90_000)
+
+// Devices' frame reader on the same film (199.92 to 200.57, 202.30 to 202.95, 204.45 to 204.65):
+// a tap while the drawer was on its way out sent the keyboard down and brought no drawer; the box
+// fell with the X still shown. The drawer comes back instead, from where it is, in the same frames.
+test.skipIf(!behaviour)('phone, as the app: + tapped while the drawer goes to the keyboard brings it back from where it is, the box still', async () => {
+  const p = await app()
+  try {
+    await plus(p).tap()
+    await p.locator('.attach-sheet').waitFor()
+    await p.waitForTimeout(700)
+    const r = (await plus(p).boundingBox())!
+    const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2)
+    const drawerAt = await p.locator('.attach-sheet').evaluate((el) => el.getBoundingClientRect().top)
+    await watch(p)
+    // Closed to the keyboard, then opened again 140 ms later: the keyboard is on its way up.
+    await spam(p, x, y, [140])
+    await p.waitForTimeout(1200)
+    const { frames, hits } = await seen(p)
+    expect(hits, 'presses and clicks off the +').toEqual([])
+    expect(frames.filter((fr) => fr.plus === null || Math.abs(fr.plus - r.y) > 2).length, 'frames with the + away from the finger').toBe(0)
+    // The drawer never left the page, and is back where it stood, open.
+    expect(frames.filter((fr) => fr.drawer === null).length, 'frames with no drawer').toBe(0)
+    expect(Math.round(await p.locator('.attach-sheet').evaluate((el) => el.getBoundingClientRect().top))).toBe(Math.round(drawerAt))
+    expect(await plus(p).getAttribute('aria-expanded')).toBe('true')
+    expect(await p.evaluate(() => document.documentElement.dataset['kb'])).toBe('closed')
+  } finally { await p.context().close() }
+}, 60_000)
+
+// His film, 204.70: a double tap meant for a layer that had just closed reacted to the message
+// behind it. A layer on its way out still holds a finger that comes down on what is drawn of it.
+test.skipIf(!behaviour)('phone, as the app: a double tap on a sheet sliding away does not react to the message behind it', async () => {
+  for (let i = 0; i < 14; i++) await f.demo.kimaki.send(`Line ${i} of a chat long enough to fill the screen behind the sheet.`)
+  const p = await app()
+  try {
+    await p.waitForTimeout(500)
+    const view = await p.evaluate(() => innerHeight)
+    // A message low on the screen, which the sheet will cover as it slides away.
+    const low = (await p.locator('.chat-history .message').evaluateAll((els, view) => els.map((el) => el.getBoundingClientRect()).filter((b) => b.top > view * 0.55 && b.bottom < view * 0.85).map((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 })), view))[0]!
+    expect(low, 'a message low on the screen').toBeTruthy()
+    const high = (await p.locator('.chat-history .message').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).filter((b) => b.top > 120).map((b) => ({ x: b.left + 60, y: b.top + 12 }))))[0]!
+    const cdp = await p.context().newCDPSession(p)
+    const touch = async (pt: { x: number; y: number }, ms = 0) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pt.x, y: pt.y }] })
+      if (ms) await p.waitForTimeout(ms)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    await touch(high, 700)
+    await p.locator('.sheet-layer.phone .sheet').waitFor()
+    await p.waitForTimeout(500)
+    const reacted = () => p.locator('.chat-history .reaction.me').count()
+    const before = await reacted()
+    await watch(p)
+    // Tapped away over the backdrop, then a double tap where the sheet still is, sliding down.
+    await touch({ x: 200, y: 60 })
+    await p.waitForTimeout(20)
+    await touch(low)
+    await p.waitForTimeout(60)
+    await touch(low)
+    await p.waitForTimeout(1000)
+    const { hits } = await seen(p)
+    expect(hits.filter((h) => h.includes('message')), 'presses and clicks on the messages behind').toEqual([])
+    expect(await reacted(), 'reactions given').toBe(before)
+    expect(await p.locator('.sheet-layer').count()).toBe(0)
+    // With nothing over it, the same double tap reacts, as it should.
+    await touch(low)
+    await p.waitForTimeout(60)
+    await touch(low)
+    await expect.poll(reacted).toBe(before + 1)
+  } finally { await p.context().close() }
+}, 60_000)

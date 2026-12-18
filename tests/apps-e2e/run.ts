@@ -57,6 +57,7 @@ async function until<T>(what: string, fn: () => Promise<T>, timeoutMs = 30_000):
     try {
       const value = await fn()
       if (value) return value as NonNullable<T>
+      last = undefined // A successful poll supersedes an earlier connection error during startup.
     } catch (e) {
       last = e
     }
@@ -105,6 +106,7 @@ try {
   if (win?.occupied) skip('installs', beside)
   else if (win) await check('installs', async () => `version ${win.installWindows(app)}`)
   const link = await hub.pairLink(`e2e ${platform}`)
+  if (win) await win.waitForEnrolment(link, hub.hub.privateListener!.files.cert)
   const paired = args.only !== 'update' && await check('pairs and signs in', async () => {
     run = linux ? await linux.launchLinux({ app, link }) : await win!.launchWindows({ link })
     await until('the channel list', () => run!.eval<boolean>(`Boolean(document.querySelector('.sidebar .channel'))`), 90_000)
@@ -134,12 +136,25 @@ try {
     })
     if (win?.occupied) skip('shows a native notification', beside)
     else await check('shows a native notification', async () => {
-      // As if the window were in the background: the hub only alerts devices not in use.
-      await page.eval(`window.__TAURI_INTERNALS__.invoke('set_focus', { focus: { channel_id: null, visible: false } })`)
-      await sleep(1500)
-      const text = `e2e alert ${tag}`
-      await channel.send(`<@${hub.ownerId}> ${text}`)
-      await until('the notification', () => page.notified(text), 20_000)
+      // Hide through the page: its delayed focus report after navigation can overwrite a
+      // direct set_focus call. Wait for the hub to see this app hidden, not disconnected.
+      await page.eval(`(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+        document.dispatchEvent(new Event('visibilitychange'))
+      })()`)
+      try {
+        await until('the app in the background', async () =>
+          hub.hub.events.connections().some((c) => c.kind === 'app' && c.userId === hub.ownerId && c.channelId === channel.id && !c.visible) &&
+          hub.hub.presence.visibleDevices(hub.ownerId).size === 0)
+        const text = `e2e alert ${tag}`
+        await channel.send(`<@${hub.ownerId}> ${text}`)
+        await until('the notification', () => page.notified(text), 20_000)
+      } finally {
+        await page.eval(`(() => {
+          delete document.visibilityState
+          document.dispatchEvent(new Event('visibilitychange'))
+        })()`)
+      }
     })
     await check(`memory with the window open stays under ${budget.open} MB`, async () => {
       await page.eval(`location.hash = '#/c/${channel.id}'`)

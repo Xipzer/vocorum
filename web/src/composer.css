@@ -18,7 +18,6 @@
   list-style: none;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  scrollbar-width: thin;
 }
 .upload-tile {
   position: relative;
@@ -449,6 +448,27 @@
   position: absolute;
   inset: -18px -2px -6px -22px;
 }
+/* A failed thumbnail is itself Retry. Give Remove a separate 44pt cell
+   beside it, so neither target extends over the other or the next file. */
+.upload-thumb.failed {
+  box-sizing: content-box;
+  padding-right: 44px;
+}
+.upload-thumb.failed .upload-thumb-remove {
+  inset: 0 0 0 auto;
+  margin-block: auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 0;
+  background: transparent;
+}
+.upload-thumb.failed .upload-thumb-remove::before {
+  content: none;
+}
+.upload-thumb.failed .upload-thumb-remove svg {
+  border-radius: 50%;
+  background: var(--text-muted);
+}
 
 /* Edit image stands apart at the footer's start, as a way out rather than a choice of Save. */
 .upload-editor .upload-edit-image {
@@ -462,6 +482,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+.footer-line.voice-recovery { flex-wrap: wrap; gap: 6px; }
+.voice-recovery-copy { display: flex; flex-wrap: wrap; column-gap: 8px; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .voice-recovery-copy { flex-basis: 100%; }
+  .voice-recovery > .button { flex: 1 0 auto; padding-inline: 10px; }
 }
 .footer-line.command-receipt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; height: auto; font-size: 13px; }
 .command-receipt small { color: var(--text-faint); font-variant-numeric: tabular-nums; }
@@ -573,12 +599,18 @@
     pointer-events: none;
     visibility: visible;
   }
-  /* Under the files' row, the line has the box's room beneath it and the row above: the chat
-     fades out over its last 22pt above the row instead, where it is cut. */
+  /* Let the chat continue behind the thumbnails. Their top is 6px below the
+     old clip, so the last 48px of this 60px overlap fade from 6px inside
+     the image row. Matching padding keeps the last message above the tray.
+     Mask the chat alone so the pictures and their controls stay clear. */
+  .chat:has(> .chat-foot > .footer > .upload-row) > .chat-history {
+    --tray-overlap: 60px;
+    margin-bottom: calc(var(--kb-spacer, 0px) - var(--tray-overlap));
+    padding-bottom: calc(16px + var(--tray-overlap));
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
+  }
   .footer:has(> .upload-row) > .status-line::before {
-    top: calc(-22px - var(--stack-h, 77px));
-    bottom: calc(100% + var(--stack-h, 77px));
-    background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--backdrop, var(--bg-2)) 42%, transparent));
+    content: none;
   }
 }
 
@@ -620,13 +652,15 @@
 .composer .send-ring circle {
   transition: stroke-dasharray 120ms linear;
 }
-/* Over the lock the arrow stands alone, as in Discord: while a finger holds, Send's square gives
-   way to the shut lock by how near the lock the finger is (--rec-shut, Composer.tsx), not on a
-   clock, so nothing is ever caught half faded. */
+/* Keep the lower glyph visible. Over the bin it loses its accent fill. */
+.composer:has(.rec-trash.over) .mic.send {
+  --rec-fill: transparent;
+  --rec-ink: var(--text-muted);
+}
 .composer .mic.send,
 .composer .mic.send:is(:hover, :active):not(:disabled) {
-  background: color-mix(in srgb, var(--send-fill) calc(100% - 100% * var(--rec-shut, 0)), transparent);
-  color: color-mix(in srgb, #fff calc(100% - 100% * var(--rec-shut, 0)), var(--text-muted));
+  background: var(--rec-fill, var(--send-fill));
+  color: var(--rec-ink, #fff);
 }
 
 /* The recording bar, measured from Discord on iPhone: a bin where the + was, a 5.3pt red
@@ -701,6 +735,14 @@
   color: var(--text);
   pointer-events: none;
 }
+/* The lock floats. Fit the player beside its 56px square instead of moving
+   history up on press and down on release. Keep the lane on the return trip. */
+.chat:has(.chat-foot .mic.send) .chat-history .voice-message {
+  max-width: calc(100% - 64px);
+}
+@media (max-width: 380px) {
+  .chat:has(.chat-foot .mic.send) .chat-history .voice-message { gap: 4px; }
+}
 .rec-lock {
   position: absolute;
   right: 4px;
@@ -723,15 +765,13 @@
   border-radius: 10px;
   background: var(--bg-3);
   color: var(--text-strong);
-  opacity: calc(1 - var(--rec-shut, 0));
-  scale: calc(1 - 0.15 * var(--rec-shut, 0));
 }
+.rec-lock.on .rec-pill { opacity: 0; }
 @property --rec-up { syntax: '<number>'; inherits: true; initial-value: 1; }
 .rec-up {
   opacity: var(--rec-up);
 }
-/* Over it, past the lock: a 56pt accent square, padlock shut, centred over Send and 48pt higher;
-   it comes in (scale and opacity) as the pill gives way, with the finger's last 24pt to the lock. */
+/* Switch the two glyphs together at the actual lock boundary. */
 .rec-shut {
   position: absolute;
   left: calc(50% - 28px);
@@ -743,9 +783,9 @@
   border-radius: 12px;
   background: var(--accent);
   color: #fff;
-  opacity: var(--rec-shut, 0);
-  scale: calc(0.6 + 0.4 * var(--rec-shut, 0));
+  opacity: 0;
 }
+.rec-lock.on .rec-shut { opacity: 1; }
 .rec-shut > svg {
   width: 32px;
   height: 32px;
@@ -766,10 +806,15 @@
 .composer:has(.rec-lock) .rec-lock {
   transition-duration: 0ms;
 }
+/* Keep Send above the status line's hit targets through lock and release. */
+.composer .mic.send {
+  position: relative;
+  top: auto; /* The sticky draft controls' 8px inset would move a relative button down. */
+  z-index: 4;
+}
 @media (min-width: 768px) {
-  /* The draft scrolls here on a tablet. While holding the mic there is no
-     textarea, and the hint and lock must be able to rise above the bar. */
-  .composer:has(.rec-lock) {
+  /* During recording the draft scroller must not clip the floating controls. */
+  .composer:has(.mic.send) {
     overflow: visible;
   }
   .rec-tip {
@@ -938,7 +983,8 @@ html[data-kb-overlay] .chat > .chat-header {
    place and motion: at its half height it stands lower by a `translate` of its own (Sheet.tsx,
    styles/13-sheets-menus.css). Written on the sheet, the keyboard's rise was that same property:
    it replaced the half height, and in the iPhone app a half sheet opened at its whole height. */
-html[data-kb-overlay] .sheet-layer.phone {
+html[data-kb-overlay] .sheet-layer.phone,
+html[data-kb-overlay] .sidebar.open > .user-panel {
   translate: 0 calc(-1 * var(--kb-over, var(--kb-up, 0px)));
   transition: translate var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
 }
@@ -948,4 +994,18 @@ html[data-kb-overlay] .sheet-layer.phone {
    stretched in the app's row both end there, and a dialog centred in its layer centres above it. */
 html[data-kb-overlay] [data-kb-room] {
   margin-bottom: var(--kb-up, 0px);
+}
+/* Keep the frame fixed. Both scrollers follow the same curve as the bar,
+   including on the way down when the room marker is removed. */
+html[data-kb-overlay] .sidebar.open[data-kb-room] { margin-bottom: 0; }
+html[data-kb-overlay] .sidebar.open > :is(.rail, .side-main) {
+  --kb-up: inherit;
+  margin-bottom: var(--kb-up);
+  transition: margin-bottom var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
+}
+/* The rail fade travels with the dock. A covered server must not be a
+   touch target through the gaps around the floating card. */
+html[data-kb-overlay] .sidebar.open.with-rail > .side-main::before { pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-kb-overlay] .sidebar.open > .user-panel { transition: none; }
 }

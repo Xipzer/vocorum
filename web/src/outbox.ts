@@ -22,16 +22,19 @@
 // the message names them by id, shows them in its row while it waits, and a resend with the same
 // nonce never posts them twice.
 import { ApiError, api, type Attachment, type Message } from './api.ts'
-import { deliveryFields, type Delivery } from './busy-contract.ts'
+import { deliveryFields, deliveryOf, type Delivery } from './busy-contract.ts'
 import { writeDraft, readDraft, type DraftFile } from './draft.ts'
-import { loadFiles, saveFiles } from './voiceDraft.ts'
+import { fileRevision, loadFiles, saveFiles } from './voiceDraft.ts'
 import { photoLibrary } from './photos.ts'
 import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
-import { snowflakeGt, store } from './store.ts'
+import { matchesLegacySend, snowflakeGt, store } from './store.ts'
+import { sendFeedback } from './haptics.ts'
+import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { ownsUnsent } from './unsent.ts'
 
 export type Outgoing = {
+  owner: string
   nonce: string
   author: string
   channelId: string
@@ -62,9 +65,56 @@ const PREFIX = 'outbox:send:'
 const CLAIMED = 'outbox:claimed'
 export const RETRY_MS = [1_000, 3_000, 10_000, 30_000] as const
 
-function legacy(): Outgoing[] {
-  const rows: unknown = JSON.parse(localStorage.getItem(LEGACY) ?? '[]')
-  return Array.isArray(rows) ? rows : []
+// A damaged entry must neither hide its neighbours nor be deleted as a side effect of reading them.
+function stored(key: string) {
+  const raw = localStorage.getItem(key)
+  if (raw) try { return JSON.parse(raw) } catch { /* leave the original in place */ }
+}
+
+// Replaying part of an intent can turn a queued reply into an interruption,
+// bypass a refusal, or send text without the files that belong with it.
+function complete(o: Outgoing | null): o is Outgoing {
+  const id = (v: unknown) => typeof v === 'string' && /^\d+$/.test(v)
+  if (!o || o.owner !== sender() || !id(o.nonce) || !id(o.author) || !id(o.channelId) || typeof o.content !== 'string') return false
+  if (o.after !== undefined && !id(o.after)) return false
+  if (o.delivery !== undefined && o.delivery !== 'queue' && o.delivery !== 'fork') return false
+  if (o.flags !== undefined && !Number.isSafeInteger(o.flags)) return false
+  if (o.reply !== undefined && (!id(o.reply?.id) || typeof o.reply.ping !== 'boolean')) return false
+  if ([o.final, o.secretOk, o.tried].some(v => v !== undefined && typeof v !== 'boolean')) return false
+  if (o.final && !o.failed || o.failed !== undefined && (typeof o.failed !== 'string' || !o.failed)) return false
+  const files = o.attachments
+  if (files !== undefined && (!Array.isArray(files) || files.some(a => !id(a?.id) || typeof a.filename !== 'string' || !a.filename || !Number.isFinite(a.size) || typeof a.url !== 'string'))) return false
+  if (o.fileKey !== undefined && (!files?.length || (o.fileKey !== `send:${sender()}:${o.nonce}` && !installedFile(o)))) return false
+  if (o.descriptions !== undefined && (!o.descriptions || typeof o.descriptions !== 'object' || Array.isArray(o.descriptions) || Object.entries(o.descriptions).some(([key, value]) => typeof value !== 'string' || !files?.some(a => a.id === key)))) return false
+  return Boolean(o.content || files?.length)
+}
+
+// Only split a successfully parsed legacy array, at its top-level commas.
+// Keep the other entries verbatim, including nested arrays and number precision.
+function legacyParts(raw: string) {
+  const parts: string[] = []
+  let depth = 0, start = raw.indexOf('[') + 1
+  for (const match of raw.matchAll(/"(?:[^"\\]|\\.)*"|[\[\]{},]/g)) {
+    const token = match[0]
+    if (token === '[' || token === '{') depth++
+    if (depth === 1 && (token === ',' || token === ']')) {
+      parts.push(raw.slice(start, match.index))
+      start = match.index! + 1
+    }
+    if (token === ']' || token === '}') depth--
+  }
+  return parts
+}
+
+// Installed file sends have a guild, author and nonce in the staging key.
+// Never infer an owner from channel id, author alone, or the currently visible guild.
+function installedFile(row: Outgoing) {
+  const state = store.data.state
+  return state?.input_guild_id && row.author === state.me.id && row.fileKey === `send:${state.input_guild_id}:${state.me.id}:${row.nonce}`
+}
+function recoverEntry(row: Outgoing) {
+  if (!row || row.owner !== undefined || !installedFile(row)) return row
+  return { ...row, owner: sender()!, failed: row.failed || 'Recovered attachment. Check the chat before retrying.' }
 }
 
 // One atomic storage write per intent. Never hold the network lock to append,
@@ -74,27 +124,40 @@ const read = (): Outgoing[] => {
     const records: Outgoing[] = []
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(PREFIX)) continue
-      const raw = localStorage.getItem(key)
-      if (raw) records.push(JSON.parse(raw) as Outgoing)
+      const row = recoverEntry(stored(key))
+      if (complete(row) && PREFIX + row.nonce === key) records.push(row)
     }
     records.sort((a, b) => a.nonce.length - b.nonce.length || a.nonce.localeCompare(b.nonce))
-    return [...legacy(), ...records]
+    const old = stored(LEGACY)
+    return Array.isArray(old) ? [...old.map(recoverEntry).filter(complete), ...records] : records
   } catch { return [] }
 }
-const update = (nonce: string, change: (o: Outgoing) => Outgoing | null) => {
+// An obsolete action returns undefined: leave the current record byte-for-byte intact.
+const update = (nonce: string, change: (o: Outgoing) => Outgoing | null | undefined) => {
   const key = PREFIX + nonce
   const raw = localStorage.getItem(key)
-  if (raw) {
-    const next = change(JSON.parse(raw) as Outgoing)
+  const entry = raw ? recoverEntry(stored(key)) : null
+  if (complete(entry) && entry.nonce === nonce) {
+    const next = change(entry)
+    if (next === undefined) return
     if (next) localStorage.setItem(key, JSON.stringify(next))
     else localStorage.removeItem(key)
-    return
+    return true
   }
-  const old = legacy()
-  if (!old.some((o) => o.nonce === nonce)) return
-  const next = old.flatMap((o) => o.nonce !== nonce ? [o] : (change(o) ?? []))
-  if (next.length) localStorage.setItem(LEGACY, JSON.stringify(next))
+  const original = localStorage.getItem(LEGACY)
+  if (!original) return
+  let old: unknown
+  try { old = JSON.parse(original) } catch { return }
+  if (!Array.isArray(old)) return
+  const index = old.findIndex(o => complete(recoverEntry(o)) && o.nonce === nonce)
+  if (index < 0) return
+  const replacement = change(recoverEntry(old[index]))
+  if (replacement === undefined) return
+  const next = legacyParts(original)
+  next.splice(index, 1, ...(replacement ? [JSON.stringify(replacement)] : []))
+  if (next.length) localStorage.setItem(LEGACY, `[${next.join(',')}]`)
   else localStorage.removeItem(LEGACY)
+  return true
 }
 
 /** Not refused: the hub could not be reached, or was restarting, or asked to wait. */
@@ -111,15 +174,308 @@ export const nonceNow = () => {
 
 export const sender = () => {
   const state = store.data.state
-  return state && `${state.guild.id}:${state.me.id}`
+  return state && inputOwner(state)
 }
+const activeWriter = (owner: string, generation: number) =>
+  generation === inputGeneration() && owner === writer() && owner === sender() && currentInput()
 export const once = (nonce: string) => ({ nonce, enforce_nonce: true })
 export async function exclusive<T>(name: string, run: () => Promise<T>): Promise<T> {
   return navigator.locks ? await navigator.locks.request(name, run) : await run()
 }
 
+// A PATCH cannot be replayed unattended: the message may since have changed.
+// Save the proposed words, never permission to send a secret. Only the editor
+// holding this version may replace or clear it, including across windows.
+const volatileEdits = new Map<string, string | null>()
+// Bind the reviewed revision to the proposed words in one storage write.
+// Older plain strings have no proof of having seen a later edit.
+const editTag = '\0edit:1:'
+export type EditProposal = { text: string; stamp: string | null; attempt?: string; queueItem?: string; basedOn?: string }
+const packEdit = (edit: EditProposal) => editTag + JSON.stringify(edit)
+export const sameEdit = (a: EditProposal | null, b: EditProposal | null) =>
+  a === b || (a !== null && b !== null && a.text === b.text && a.stamp === b.stamp && a.attempt === b.attempt && a.queueItem === b.queueItem && a.basedOn === b.basedOn)
+function unpackEdit(raw: string | null): EditProposal | null {
+  if (raw === null) return null
+  if (raw.startsWith(editTag)) try {
+    const { text, stamp, attempt, queueItem, basedOn } = JSON.parse(raw.slice(editTag.length))
+    if (typeof text === 'string' && (stamp === null || typeof stamp === 'string') &&
+      [attempt, queueItem, basedOn].every(v => v === undefined || typeof v === 'string')) return { text, stamp, attempt, queueItem, basedOn }
+  } catch { /* legacy text */ }
+  return { text: raw, stamp: null }
+}
+// Only the configured guild and authenticated viewer can identify an installed
+// attempt. Keep the old key for locking and any staged command bytes.
+function installedSender() {
+  const s = store.data.state
+  return s?.input_guild_id ? `${s.input_guild_id}:${s.me.id}` : undefined
+}
+export function editDraft(channel: string, id: string) {
+  const generation = inputGeneration()
+  const primary = `outbox:edit:${sender()}:${channel}:${id}`
+  const legacy = installedSender() && `outbox:edit:${installedSender()}:${channel}:${id}`
+  let key = primary
+  try {
+    if (legacy && localStorage.getItem(primary) === null && localStorage.getItem(legacy) !== null) key = legacy
+  } catch { /* The editor keeps its in-memory draft. */ }
+  // A window's unfinished typing is separate from a committed edit another
+  // window may be retrying. It survives reload, but is never auto-submitted.
+  const scratch = `${key}:typing`
+  const typing = (edit: EditProposal | null) => {
+    const value = edit === null ? null : packEdit(edit)
+    try {
+      if (value === null) sessionStorage.removeItem(scratch)
+      else sessionStorage.setItem(scratch, value)
+      volatileEdits.delete(scratch)
+    } catch { volatileEdits.set(scratch, value) }
+  }
+  const read = () => unpackEdit(localStorage.getItem(key))
+  const unfinished = () => unpackEdit(volatileEdits.has(scratch) ? volatileEdits.get(scratch)! : sessionStorage.getItem(scratch))
+  const change = (was: EditProposal | null, next: EditProposal | null, accepted = false) => exclusive(key, async () => {
+    if (generation !== inputGeneration()) throw new Error('The active account changed.')
+    const current = read()
+    // Several windows may receive the same acceptance. The second can retire
+    // its own review, but it must never delete a replacement in shared storage.
+    if (accepted && !current && !next) return
+    if (!sameEdit(current, was)) throw new Error('This edit changed in another window. Keep your words and check the other window.')
+    if (next === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, packEdit(next))
+  })
+  return { read, change, typing, unfinished }
+}
+
+/** Edits can outlive the row that normally offers Review. Only list the
+ *  current author's exact origin and channel, never another viewer's keys. */
+export function editIds(channel: string) {
+  const ids = new Set<string>()
+  const owner = sender()
+  if (!owner || owner !== writer()) return ids
+  const prefix = `outbox:edit:${owner}:${channel}:`
+  const add = (key: string) => {
+    if (!key.startsWith(prefix)) return
+    const id = key.slice(prefix.length).replace(/:typing$/, '')
+    if (/^\d+$/.test(id)) ids.add(id)
+  }
+  try { Object.keys(localStorage).forEach(add) } catch { /* session only */ }
+  try { Object.keys(sessionStorage).forEach(add) } catch { /* memory only */ }
+  volatileEdits.forEach((_, key) => add(key))
+  return ids
+}
+
+// Store the requested direction, not a toggle: an answer can be lost after
+// the server has applied the change. Other emoji on this row are independent.
+type ReactionChange = { emoji: string; on: boolean; nonce: string }
+export function reactionDrafts(channel: string, id: string) {
+  const generation = inputGeneration(), owner = sender(), installed = installedSender()
+  const key = `outbox:react:${owner}:${channel}:${id}`
+  const legacy = installed && `outbox:react:${installed}:${channel}:${id}`
+  const active = () => owner && owner === writer() && generation === inputGeneration() && currentInput()
+  const load = () => {
+    const current: ReactionChange[] = JSON.parse(localStorage.getItem(key) ?? '[]')
+    const saved = legacy && stored(legacy)
+    const old: ReactionChange[] = Array.isArray(saved) && saved.every(r =>
+      typeof r?.emoji === 'string' && r.emoji && typeof r.on === 'boolean' && typeof r.nonce === 'string' && r.nonce
+    ) ? saved : []
+    // The new owner key wins per emoji. A different failed reaction on the same message
+    // can still belong to the prior client. Merely rendering the row changes neither key.
+    const pending = [...current, ...old.filter(r => !current.some(c => c.emoji === r.emoji))]
+    return { current, old, pending }
+  }
+  const read = () => active() ? load().pending : []
+  const write = (target: string, rows: ReactionChange[]) => {
+    if (rows.length) localStorage.setItem(target, JSON.stringify(rows))
+    else localStorage.removeItem(target)
+  }
+  const change = (choose: (rows: ReactionChange[]) => { emoji: string; next?: ReactionChange } | undefined) => {
+    const update = async () => {
+      if (!active()) throw new Error('The active account changed.')
+      const { current, old, pending } = load()
+      const action = choose(pending)
+      if (!action) return
+      const { emoji, next } = action
+      const keep = current.filter(r => r.emoji !== emoji)
+      // Save a replacement first. On dismissal or acceptance, retire the shadowed direction
+      // first so removing the current entry can never uncover it, even across a reload.
+      if (next) write(key, [...keep, next])
+      if (legacy && old.some(r => r.emoji === emoji)) write(legacy, old.filter(r => r.emoji !== emoji))
+      if (!next && keep.length !== current.length) write(key, keep)
+    }
+    return exclusive(key, () => legacy ? exclusive(legacy, update) : update())
+  }
+  const forget = (nonce: string) => change(rows => {
+    const found = rows.find(r => r.nonce === nonce)
+    return found && { emoji: found.emoji }
+  })
+  const send = async (emoji: string, on: boolean, retry?: string) => {
+    const nonce = nonceNow()
+    await change(rows => {
+      if (retry !== undefined && !rows.some(r => r.nonce === retry && r.emoji === emoji && r.on === on)) throw new Error('This reaction has already changed.')
+      return { emoji, next: { emoji, on, nonce } }
+    })
+    if (!active()) throw new Error('The active account changed.')
+    await api.react(channel, id, emoji, on)
+    await forget(nonce)
+  }
+  return { read, forget, send }
+}
+
+// Bot commands have no nonce protocol. Keep the form for review, never queue
+// the operation for automatic resend: a missing answer can mean it ran.
+export type CommandForm = {
+  id: string; name: string; text: string
+  picked: Record<string, { label: string; value: string }>
+  files: Record<string, { name: string; id?: string; uploading: boolean; blob?: Blob }>
+  /** Which attempt this is, sent with it, so the hub can know it again after a restart. `ref`: the
+   *  hub's interaction id from an answer that came back unacknowledged. */
+  attempt?: string; ref?: string
+}
+// Run again unchanged after review, a form is the same attempt. Any edit,
+// pick or newly chosen file makes it a new one he chose after the warning.
+const sameCommand = (a: CommandForm, b: CommandForm) => a.id === b.id && a.name === b.name && a.text === b.text &&
+  JSON.stringify(a.picked) === JSON.stringify(b.picked) && Object.keys(a.files).length === Object.keys(b.files).length &&
+  Object.entries(a.files).every(([k, f]) => b.files[k]?.id === f.id && b.files[k]?.name === f.name)
+// The editable form can change without changing which saved attempt it owns.
+// Keep the exact storage snapshot, including picked values and upload IDs.
+// No stage for text-only forms; null records an upload with no staged source.
+export type CommandRevision = { key: string; raw: string; generation: number; owner: string; stage?: string | null }
+export type RecoveredCommand = CommandForm & { saved: CommandRevision }
+export function commandDrafts(channel: string) {
+  const generation = inputGeneration()
+  const owner = sender() ?? ''
+  const active = () => !!owner && activeWriter(owner, generation)
+  const prefix = `outbox:command:${owner}:${channel}:`
+  const legacy = installedSender() && `outbox:command:${installedSender()}:${channel}:`
+  const owns = (key: string) => [prefix, legacy].some(p => p && key.startsWith(p) && /^\d+$/.test(key.slice(p.length)))
+  const stale = () => new Error('This command was completed, dismissed or replaced in another window. Your text is still here.')
+  const matches = (saved: CommandRevision) => active() && saved.generation === generation && saved.owner === owner &&
+    owns(saved.key) && localStorage.getItem(saved.key) === saved.raw
+  const check = async (saved: CommandRevision) => {
+    if (!matches(saved)) throw stale()
+    if (saved.stage !== undefined && (await fileRevision(saved.key) !== saved.stage || !matches(saved))) throw stale()
+  }
+  const read = async () => {
+    const forms: RecoveredCommand[] = []
+    if (!active()) return forms
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (!owns(key)) continue
+        const raw = localStorage.getItem(key)
+        if (!raw) continue
+        let form: CommandForm & { stage?: string }
+        try { form = JSON.parse(raw) } catch { continue }
+        if (typeof form?.text !== 'string' || typeof form.name !== 'string' || typeof form.id !== 'string') continue
+        if (![form.files, form.picked].every(map => map && typeof map === 'object' && !Array.isArray(map))) continue
+        if (Object.values(form.picked).some(p => typeof p?.label !== 'string' || typeof p.value !== 'string')) continue
+        if (Object.values(form.files).some(f => typeof f?.name !== 'string' || f.uploading !== false || typeof f.id !== 'string')) continue
+        const present = () => active() && localStorage.getItem(key) === raw
+        const staged = Object.keys(form.files).length > 0
+        const stage = staged ? await fileRevision(key, form.stage ? undefined : present).catch(() => undefined) : undefined
+        if ((staged && stage === undefined) || (form.stage !== undefined && stage !== form.stage) || !present()) continue
+        forms.push({ ...form, saved: { key, raw, generation, owner, stage } })
+      }
+    } catch { /* Storage blocked: save below must fail before sending. */ }
+    return active() ? forms : []
+  }
+  // The guarded callback runs only after the staged revision matches, inside
+  // the transaction which releases its bytes. Publish the successor first.
+  const forget = async (saved: CommandRevision, replace?: () => void) => {
+    const remove = () => {
+      if (!matches(saved)) return false
+      replace?.()
+      localStorage.removeItem(saved.key)
+      return true
+    }
+    if (saved.stage !== undefined) await saveFiles(saved.key, [], { expected: saved.stage, current: remove })
+    else if (!remove()) throw stale()
+  }
+  const save = async (key: string, form: CommandForm, previous: CommandRevision | undefined, live: () => boolean) => {
+    const current = () => active() && live() && localStorage.getItem(key) === null && (!previous || matches(previous))
+    if (!current()) throw stale()
+    const original: CommandForm | undefined = previous && JSON.parse(previous.raw)
+    if (original && (original.id !== form.id || original.name !== form.name)) throw stale()
+    const originals = previous?.stage ? await loadFiles(previous.key) : undefined
+    if (previous) await check(previous)
+    if (!current()) throw stale()
+    const sources = Object.entries(form.files).flatMap(([option, file]) => {
+      const old = original?.files[option]
+      const blob = file.blob ?? (old && old.id === file.id && old.name === file.name ? originals?.find(f => f.key === option && f.name === file.name)?.blob : undefined)
+      if (previous?.stage && !blob) throw stale()
+      return blob ? [{ key: option, name: file.name, description: '', spoiler: false, blob }] : []
+    })
+    const stage = sources.length ? crypto.randomUUID() : Object.keys(form.files).length ? null : undefined
+    const attempt = original?.attempt && sameCommand(original, form) ? original.attempt : crypto.randomUUID()
+    const { ref: _ref, ...kept } = form
+    const raw = JSON.stringify({ ...kept, attempt, ...(original?.attempt === attempt && original.ref && { ref: original.ref }), ...(stage && { stage }) }, (k, v) => k === 'blob' && v instanceof Blob ? undefined : v)
+    if (stage) await saveFiles(key, sources, { expected: null, revision: stage, current })
+    const publish = () => {
+      if (!current()) throw stale()
+      localStorage.setItem(key, raw)
+    }
+    try {
+      if (previous) await forget(previous, publish)
+      else publish()
+    } catch (error) {
+      if (stage) await saveFiles(key, [], { expected: stage, current: () => localStorage.getItem(key) === null }).catch(() => {})
+      throw error
+    }
+    const saved = { key, raw, generation, owner, stage }
+    const verify = async () => {
+      await check(saved)
+      if (!live()) throw stale()
+    }
+    return { saved, sources, verify, attempt }
+  }
+  // An answer belongs to its attempt, whoever holds the input when it comes:
+  // the owner's key and exact snapshot are proof enough to settle it.
+  const settle = async (saved: CommandRevision, ref?: string) => {
+    const mine = () => owns(saved.key) && localStorage.getItem(saved.key) === saved.raw
+    if (ref !== undefined) {
+      if (!mine()) return
+      const raw = JSON.stringify({ ...JSON.parse(saved.raw), ref })
+      localStorage.setItem(saved.key, raw)
+      saved.raw = raw
+      return
+    }
+    const remove = () => {
+      if (!mine()) return false
+      localStorage.removeItem(saved.key)
+      return true
+    }
+    if (saved.stage !== undefined) await saveFiles(saved.key, [], { expected: saved.stage, current: remove })
+    else remove()
+  }
+  // A second window can open Review while the first is still waiting for
+  // its receipt. Lock the new key before publishing it and through the reply.
+  const send = async <T extends { acknowledged: boolean; interactionId?: string }>(form: CommandForm, previous: CommandRevision | undefined, dispatch: (saved: Awaited<ReturnType<typeof save>>) => Promise<T>, live = () => true) => {
+    const key = prefix + nonceNow()
+    if (previous?.key === key) throw stale()
+    const run = () => exclusive(key, async () => {
+      const attempt = await save(key, form, previous, live)
+      await attempt.verify()
+      const result = await dispatch(attempt)
+      // Settled even after a handoff: a kept acknowledged attempt would later invite a second run.
+      // An unacknowledged one keeps the hub's reference for after a restart.
+      if (result.acknowledged) await settle(attempt.saved).catch(() => {})
+      else if (result.interactionId) await settle(attempt.saved, result.interactionId).catch(() => {})
+      return result
+    })
+    return previous ? exclusive(previous.key, run) : run()
+  }
+  const dismiss = (saved: CommandRevision) => exclusive(saved.key, () => forget(saved))
+  return { read, check, send, dismiss }
+}
+
 // Who is told when a send of theirs is answered, while this page lives.
-const answers = new Map<string, { sent: (m: Message) => void; refused: (e: Error) => void }>()
+const answers = new Map<string, { intent: Outgoing; sent: (m: Message) => void; refused: (e: Error) => void }>()
+
+// Resolving the original caller and retiring a persisted record are separate:
+// a reply still belongs to its request after another window changed the slot.
+function settle(o: Outgoing, result: Message | Error) {
+  const answer = answers.get(o.nonce)
+  if (!answer || !sameIntent(answer.intent, o)) return
+  answers.delete(o.nonce)
+  if (result instanceof Error) answer.refused(result)
+  else answer.sent(result)
+}
 // A chat's message box, told when a send from it is refused: its words are in its draft again.
 type Refusal = (content: string, error: string, cause: Error, sent: Outgoing, files: DraftFile[]) => void
 const boxes = new Map<string, Set<Refusal>>()
@@ -135,21 +491,22 @@ export function onRefused(channelId: string, listener: Refusal) {
 
 /** Sends a typed message, now or when the hub can be reached. Shows it at once. The promise
  *  settles if this page is still open when the hub answers. */
-type Intent = Omit<Outgoing, 'nonce' | 'author' | 'after'>
+type Intent = Omit<Outgoing, 'nonce' | 'author' | 'after' | 'owner'>
 type Commit = { saved: false; error: string } | { saved: true; answer: Promise<Message> }
 export function send(o: Intent, replyTo?: Message, nonce = nonceNow()): Commit {
   const me = store.data.state?.me.id
   if (!me) return { saved: false, error: "Can't reach the hub. Check the connection and try again." }
   const page = store.data.messages[o.channelId]
   const after = page?.list.findLast((m) => !m.local)?.id ?? (store.data.state?.channels.some((c) => c.id === o.channelId) ? store.lasts[o.channelId] : undefined)
-  const entry: Outgoing = { ...o, nonce, author: me, ...(after && { after }) }
+  const entry: Outgoing = { ...o, nonce, author: me, owner: sender()!, ...(after && { after }) }
   try {
     localStorage.setItem(PREFIX + entry.nonce, JSON.stringify(entry))
   } catch {
     return { saved: false, error: 'Could not save this message on this device. Free some space and try again.' }
   }
   store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce, o.attachments)
-  const answer = new Promise<Message>((sent, refused) => answers.set(entry.nonce, { sent, refused }))
+  const answer = new Promise<Message>((sent, refused) => answers.set(entry.nonce, { intent: entry, sent, refused }))
+  sendFeedback(entry.nonce, 'sending')
   void drain()
   return { saved: true, answer }
 }
@@ -167,8 +524,9 @@ export async function returnedFiles(key: string, draft: string, files: DraftFile
 
 // Upload acknowledgement alone is not a message receipt. Persist the sources
 // before publishing the send record. A reload can then rebuild expired uploads.
-export async function sendWithFiles(o: Intent, files: DraftFile[], replyTo?: Message): Promise<Commit> {
-  const owner = sender(), nonce = nonceNow()
+export const attachmentChanged = 'Attachment changed. Review the message and send again.'
+export async function sendWithFiles(o: Intent, files: DraftFile[], replyTo?: Message, changed?: () => boolean): Promise<Commit> {
+  const owner = sender(), nonce = nonceNow(), generation = inputGeneration()
   if (!owner) return { saved: false, error: 'Check the connection and try again.' }
   const fileKey = `send:${owner}:${nonce}`
   try {
@@ -176,9 +534,15 @@ export async function sendWithFiles(o: Intent, files: DraftFile[], replyTo?: Mes
   } catch {
     return { saved: false, error: 'Could not save these attachments on this device. Free some space and try again.' }
   }
-  if (sender() !== owner) {
+  if (!activeWriter(owner, generation)) {
     forgetFiles(fileKey)
     return { saved: false, error: 'The signed-in account changed.' }
+  }
+  // The staging write yields to the editor too. Check again immediately before
+  // publishing the intent. Only this private staging copy can be discarded.
+  if (changed?.()) {
+    forgetFiles(fileKey)
+    return { saved: false, error: attachmentChanged }
   }
   const result = send({ ...o, fileKey }, replyTo, nonce)
   if (!result.saved) forgetFiles(fileKey)
@@ -190,17 +554,24 @@ export const waitingIn = (channelId: string) => read().filter((o) => o.channelId
 
 /** The hub's copy of a message shown sending has come (live, or in a page). */
 export function arrived(nonce: string, m: Message) {
-  // Another window may have drained this record before our echo arrived.
-  const entry = read().find((o) => o.nonce === nonce)
-  if (!answers.has(nonce) && !entry) return
+  if (m.author.id !== store.data.state?.me.id || ((m.flags ?? 0) & (1 << 13))) return
+  const flight = inFlight?.nonce === nonce ? inFlight : undefined
+  const caller = answers.get(nonce)?.intent
+  // A repeat of an already answered request is not a receipt for whatever
+  // now occupies its slot. Another window may still have its own caller.
+  if (!flight && !caller && claimed().includes(m.id)) return
+  const original = flight ?? caller ?? selected(nonce)
+  if (!original || original.owner !== sender() || original.author !== m.author.id || original.channelId !== m.channel_id) return
+  if (flight) inFlight = undefined
+  settle(original, m)
   claim(m.id)
-  update(nonce, () => null)
-  forgetFiles(entry?.fileKey)
-  answers.get(nonce)?.sent(m)
-  answers.delete(nonce)
+  if (!update(nonce, row => sameIntent(row, original) ? null : undefined)) return
+  sendFeedback(nonce, 'success')
+  forgetFiles(original.fileKey)
 }
 
 let running: Promise<void> | null = null
+let inFlight: Outgoing | undefined
 let again = false
 let timer: number | undefined
 let failures = 0
@@ -214,7 +585,7 @@ const retryLater = () => {
 
 async function afterReconnect(o: Outgoing) {
   const state = await api.state().catch(() => undefined)
-  if (!state || state.me.id !== o.author || store.data.state?.me.id !== o.author) return 'wait'
+  if (!state || inputOwner(state) !== o.owner || sender() !== o.owner || state.me.id !== o.author) return 'wait'
   const thread = state.threads.find((c) => c.id === o.channelId)
   const channel = thread ?? state.channels.find((c) => c.id === o.channelId)
   if (!channel) return 'refused'
@@ -234,7 +605,10 @@ export function drain(): Promise<void> {
   const run = async () => {
     do {
       again = false
-      await (locks ? locks.request('vocorum-outbox', sendAll) : sendAll())
+      // The lock may be granted after this window has changed accounts.
+      const generation = inputGeneration()
+      const runOwned = () => generation === inputGeneration() ? sendAll() : undefined
+      await (locks ? locks.request('vocorum-outbox', runOwned) : runOwned())
     } while (again)
   }
   running = run().catch(() => {
@@ -244,24 +618,60 @@ export function drain(): Promise<void> {
 }
 
 async function sendAll() {
+  // A caller can lose its record while waiting for the other window's lock,
+  // before any request starts. There will be no HTTP callback in that case.
+  const owner = inputGeneration()
+  for (const { intent } of answers.values()) {
+    if (activeWriter(intent.owner, owner) && !pending(intent)) settle(intent, new Gone('This send was cancelled.'))
+  }
   for (;;) {
     const me = store.data.state?.me.id
     if (!me) return
+    const generation = inputGeneration()
     const next = read().find((o) => o.author === me && !o.failed)
     if (!next) {
       failures = 0
       return
     }
+    inFlight = next
+    // Keep the caller bound to this attempt, including its own replacement
+    // upload IDs if the hub asks us to rebuild an expired file.
+    const answer = answers.get(next.nonce)
+    if (answer && sameIntent(answer.intent, next)) answer.intent = next
     try {
       const had = next.tried && !keepsNonces() ? await already(next) : undefined
+      if (!activeWriter(next.owner, generation)) return
+      if (!inFlight) continue
+      // Enumerating localStorage is not a snapshot. Another window can
+      // replace or cancel this entry while we read its neighbours.
+      if (!pending(next)) {
+        settle(next, new Gone('This send was cancelled.'))
+        if (read().some(row => row.nonce === next.nonce && !row.failed)) return
+        continue
+      }
       // Marked before it leaves: a page closed or reloaded while it is on its way may have sent
       // it, and the next page asks a hub without nonces before sending it again.
-      if (!had && !next.tried && !keepsNonces()) update(next.nonce, (o) => ({ ...o, tried: true }))
-      const posted = had ?? (await postWithRecovery(next))
+      if (!had && !next.tried && !keepsNonces()) {
+        if (!update(next.nonce, o => sameAttempt(o, next) ? { ...o, tried: true } : undefined)) continue
+      }
+      const posted = had ?? (await postWithRecovery(next, generation))
+      if (!activeWriter(next.owner, generation)) return
       interrupted.delete(next.nonce)
       failures = 0
+      if (!inFlight) continue
+      if (!posted || !pending(next)) {
+        // A late answer must not consume a replacement with the same nonce.
+        if (posted) claim(posted.id)
+        settle(next, posted ?? new Gone('This send was cancelled.'))
+        if (read().some(row => row.nonce === next.nonce)) return
+        store.dropNonce(next.channelId, next.nonce)
+        continue
+      }
       done(next, posted)
     } catch (e) {
+      if (!activeWriter(next.owner, generation)) return
+      if (!inFlight) continue
+      if (!pending(next)) { settle(next, new Gone('This send was cancelled.')); return }
       if (unreached(e)) {
         // It may have arrived (marked above): before it goes again, a hub without nonces is asked.
         interrupted.add(next.nonce)
@@ -270,6 +680,8 @@ async function sendAll() {
       }
       if (stands(e) && interrupted.has(next.nonce)) {
         const check = await afterReconnect(next)
+        if (!activeWriter(next.owner, generation)) return
+        if (!pending(next)) { settle(next, new Gone('This send was cancelled.')); continue }
         if (check === 'wait') { retryLater(); return }
         interrupted.delete(next.nonce)
         // Read the persisted send again: its echo may have arrived while the
@@ -282,7 +694,7 @@ async function sendAll() {
       // Sent before, and deleted since: it is not sent again, and its row goes.
       if (e instanceof ApiError && e.status === 410) gone(next)
       else await refuse(next, e instanceof Error ? e : new Error(String(e)))
-    }
+    } finally { inFlight = undefined }
   }
 }
 
@@ -297,20 +709,19 @@ const post = (o: Outgoing) => api.send(o.channelId, {
   ...(o.secretOk && { secret_ok: true }),
 })
 
-async function postWithRecovery(o: Outgoing) {
+async function postWithRecovery(o: Outgoing, generation: number) {
   try { return await post(o) } catch (e) {
     // Only the explicit file-gone refusal guarantees that no message landed.
     if (!(e instanceof ApiError && e.reason === 'file-gone' && o.fileKey && o.attachments)) throw e
     const files = await loadFiles(o.fileKey)
+    const owned = () => inFlight === o && activeWriter(o.owner, generation) && pending(o)
+    if (!owned()) return
     if (!files || files.length !== o.attachments.length) throw e
     const attachments: Attachment[] = [], descriptions: Record<string, string> = {}
-    const check = () => {
-      if (store.data.state?.me.id !== o.author) throw new Error('The signed-in account changed.')
-    }
     for (const [i, file] of files.entries()) {
       const before = o.attachments[i]!
       const library = file.library && await photoLibrary()
-      check()
+      if (!owned()) return
       const upload = file.blob ? await api.upload(file.blob, before.filename) :
         file.library && library ? await library.upload(file.library.id, before.filename).done : null
       if (!upload) throw new Error('The original attachment is no longer available.')
@@ -318,10 +729,12 @@ async function postWithRecovery(o: Outgoing) {
       if (description) descriptions[upload.id] = description
       attachments.push({ ...upload, description, spoiler: before.spoiler })
     }
-    check()
-    const replacement = { ...o, attachments, descriptions }
-    update(o.nonce, () => replacement)
-    return post(replacement)
+    if (!owned()) return
+    // Persist the replacement on the exact live intent, retaining the tried marker on old
+    // hubs. Re-read it immediately before dispatch: update can find a deleted record.
+    if (!update(o.nonce, row => sameAttempt(row, o) ? { ...row, attachments, descriptions } : undefined)) return
+    Object.assign(o, { attachments, descriptions })
+    if (owned()) return post(o)
   }
 }
 
@@ -336,20 +749,25 @@ const claim = (id: string) => {
 // keeps none) with these words and not one that an earlier send from here turned out to be.
 async function already(o: Outgoing): Promise<Message | undefined> {
   const { messages } = o.after ? await api.messagesAfter(o.channelId, o.after) : await api.messages(o.channelId)
-  const mine = messages.filter((m) => m.author.id === o.author && (!o.after || snowflakeGt(m.id, o.after)))
+  const mine = messages.filter((m) => m.channel_id === o.channelId && m.author.id === o.author && (!o.after || snowflakeGt(m.id, o.after)))
   const byNonce = mine.find((m) => m.nonce === o.nonce)
-  if (byNonce || mine.some((m) => m.nonce)) return byNonce
+  if (byNonce) return byNonce
   const taken = new Set(claimed())
-  return mine.find((m) => m.content === o.content && !taken.has(m.id))
+  const candidates = mine.filter(m => !m.nonce && m.content === o.content && !taken.has(m.id))
+  const exact = candidates.filter(m => matchesLegacySend(m, o.content, o.attachments, o.reply?.id, o.delivery))
+  if (exact.length === 1) return exact[0]
+  if (candidates.length) throw new AmbiguousReceipt('Could not confirm this send. Check the chat before retrying.')
 }
 
+class AmbiguousReceipt extends Error {}
+
 function done(o: Outgoing, posted: Message) {
+  settle(o, posted)
+  if (!update(o.nonce, row => sameAttempt(row, o) ? null : undefined)) return
+  sendFeedback(o.nonce, 'success')
   claim(posted.id)
-  update(o.nonce, () => null)
   forgetFiles(o.fileKey)
   store.confirmNonce(posted, o.nonce)
-  answers.get(o.nonce)?.sent(posted)
-  answers.delete(o.nonce)
 }
 
 export const keepsNonces = () => Boolean(store.data.state?.features?.includes('message-nonce'))
@@ -358,11 +776,11 @@ export const keepsNonces = () => Boolean(store.data.state?.features?.includes('m
 export class Gone extends Error {}
 
 function gone(o: Outgoing) {
-  update(o.nonce, () => null)
+  settle(o, new Gone('This message was sent and has been deleted since'))
+  if (!update(o.nonce, row => sameAttempt(row, o) ? null : undefined)) return
+  sendFeedback(o.nonce, 'cancel')
   forgetFiles(o.fileKey)
   store.dropNonce(o.channelId, o.nonce)
-  answers.get(o.nonce)?.refused(new Gone('This message was sent and has been deleted since'))
-  answers.delete(o.nonce)
 }
 
 // A refusal that the same send meets again every time: he may not write here (403), the chat is
@@ -382,18 +800,32 @@ async function recoverAttachments(o: Outgoing): Promise<DraftFile[]> {
   }))
 }
 
+const sameIntent = (row: Outgoing, o: Outgoing) => row.nonce === o.nonce && row.channelId === o.channelId &&
+  row.author === o.author && row.owner === o.owner && row.fileKey === o.fileKey && row.after === o.after &&
+  row.delivery === o.delivery && row.content === o.content && row.flags === o.flags && row.secretOk === o.secretOk &&
+  row.reply?.id === o.reply?.id && row.reply?.ping === o.reply?.ping &&
+  row.attachments?.length === o.attachments?.length && !row.attachments?.some((a, i) =>
+    a.id !== o.attachments?.[i]?.id || row.descriptions?.[a.id] !== o.descriptions?.[a.id])
+const sameAttempt = (row: Outgoing, o: Outgoing) => !row.failed && sameIntent(row, o)
+function pending(o: Outgoing) {
+  const row = recoverEntry(stored(PREFIX + o.nonce))
+  return row ? complete(row) && sameAttempt(row, o) : read().some(entry => sameAttempt(entry, o))
+}
 async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
-  answers.get(o.nonce)?.refused(error)
-  answers.delete(o.nonce)
+  const generation = inputGeneration()
   // A held send needs its original files back before the guard can offer
   // Cancel. Without a receiving box, keep the recoverable row for Retry.
   const restore = confirmedDenial || heldSpans(error)
   const files = restore && o.attachments?.length ? await recoverAttachments(o).catch(() => []) : []
-  if (o.author !== store.data.state?.me.id) return
+  if (!activeWriter(o.owner, generation) || o.author !== store.data.state?.me.id) return
+  settle(o, error)
+  if (!pending(o)) return
+  sendFeedback(o.nonce, 'error')
   const listening = boxes.get(o.channelId)
   if (!restore || (o.attachments?.length && (!listening?.size || files.length !== o.attachments.length))) {
     const final = stands(error) && !o.fileKey
-    update(o.nonce, (x) => ({ ...x, failed: error.message || 'Message failed to send', ...(final && { final }) }))
+    // An ambiguous legacy lookup stops here. Only the person's explicit Retry may post it.
+    update(o.nonce, (x) => ({ ...x, failed: error.message || 'Message failed to send', ...(final && { final }), ...(error instanceof AmbiguousReceipt && { tried: false }) }))
     store.failNonce(o.channelId, o.nonce, error.message || 'Message failed to send', final)
     return
   }
@@ -403,29 +835,51 @@ async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
   // message box, or into the chat's kept draft when its box is not open.
   if (listening?.size) for (const l of listening) l(o.content, error.message, error, o, files)
   else {
-    const key = `draft:${o.channelId}`
+    const key = draftOf(o.channelId)
     const typed = readDraft(key)
     writeDraft(key, typed ? `${o.content}\n${typed}` : o.content)
     store.notice(error.message)
   }
 }
 
-/** Retry on a failed send: it goes on the list again, sending. */
+// A nonce present in both storage formats is ambiguous. Never let an
+// action for one entry fall through to the other or release its files.
+function selected(nonce: string) {
+  const rows = read().filter(o => o.nonce === nonce)
+  return rows.length === 1 ? rows[0] : undefined
+}
+
+function act(o: Outgoing, generation: number, retrying: boolean) {
+  if (!activeWriter(o.owner, generation) || o.author !== store.data.state?.me.id) return
+  if (!selected(o.nonce)) return
+  const applied = update(o.nonce, x => {
+    if (!sameIntent(x, o) || x.failed !== o.failed || x.final !== o.final || x.tried !== o.tried) return
+    if (!retrying) return null
+    const { failed: _, final: __, ...rest } = x
+    return rest
+  })
+  if (!applied) return
+  if (retrying) {
+    store.failNonce(o.channelId, o.nonce, null)
+    sendFeedback(o.nonce, 'sending')
+    void drain()
+  } else {
+    settle(o, new Gone('This send was cancelled.'))
+    sendFeedback(o.nonce, 'cancel')
+    forgetFiles(o.fileKey)
+    store.dropNonce(o.channelId, o.nonce)
+  }
+}
+
 export function retry(nonce: string) {
-  const o = read().find((x) => x.nonce === nonce)
-  if (!o) return
-  update(nonce, (x) => { const { failed: _, final: __, ...rest } = x; return rest })
-  store.failNonce(o.channelId, nonce, null)
-  void drain()
+  const o = selected(nonce)
+  if (o) act(o, inputGeneration(), true)
 }
 
 /** Delete on a failed send: it is gone, from the list and the chat. */
 export function discard(nonce: string) {
-  const o = read().find((x) => x.nonce === nonce)
-  if (!o) return
-  update(nonce, () => null)
-  forgetFiles(o.fileKey)
-  store.dropNonce(o.channelId, nonce)
+  const o = selected(nonce)
+  if (o) act(o, inputGeneration(), false)
 }
 
 // Others that wait for the hub (files going up) hear when it can be reached again.
@@ -443,7 +897,16 @@ const back = () => {
 if (typeof window !== 'undefined') {
   store.senders.push({ waitingIn, arrived })
   // What a failed row of this list offers (Chat.tsx asks through unsent.ts).
-  ownsUnsent((m) => (m.local && m.nonce && read().some((o) => o.nonce === m.nonce) ? { ...(!m.local_final && { retry: () => retry(m.nonce!) }), discard: () => discard(m.nonce!) } : null))
+  ownsUnsent(m => {
+    if (!m.local || m.local_voice || !m.nonce) return null
+    const o = selected(m.nonce)
+    if (!o || o.channelId !== m.channel_id || o.author !== m.author.id || o.content !== m.content ||
+      o.delivery !== deliveryOf(m) || o.failed !== m.local_failed || (o.attachments?.length ?? 0) !== m.attachments.length ||
+      o.attachments?.some((file, i) => file.id !== m.attachments[i]?.id)) return null
+    // A row or an already open touch sheet may outlive this exact version.
+    const generation = inputGeneration()
+    return { ...(!m.local_final && !o.final && { retry: () => act(o, generation, true) }), discard: () => act(o, generation, false) }
+  })
   // The connection is back (the page's own, or the hub's), or the store has just learnt who he is.
   window.addEventListener('online', back)
   let online = store.data.online, me = store.data.state?.me.id

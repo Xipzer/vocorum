@@ -5,18 +5,46 @@
 // be refused and shows the hub's reason when something still is.
 
 import { qrMatrix } from '../../src/qr.ts'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { copyText, useCopyMark } from './clipboard.tsx'
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
 import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
-import { bits, can, isPrivate, P, PERMISSION_GROUPS } from './perms.ts'
+import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
 import { Sheet, sessionActions, type SheetSpec } from './Sheet.tsx'
-import { store, THREAD_TYPES, usePresence } from './store.ts'
+import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { dayTime } from './text.ts'
+import { useBackEntry, useLayer } from './layers.ts'
 
-const fmtTime = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
+
+type RoleChange = Parameters<typeof api.patchRole>[2]
+const roleChanged = () => new Error('Roles changed. Check the current settings and try again.')
+const confirmsRole = (role: Role, change: RoleChange) =>
+  (Object.keys(change) as Array<keyof RoleChange>).every(key => role[key] === change[key])
+
+// A role's permissions and a member's roles are each sent whole, built from what is on screen. A
+// second change before the first answers would be built without it and drop it on the hub, so each
+// waits for the one before: its controls are off while one is out, on every page that shows them.
+const writing = new Set<string>()
+const writingWatchers = new Set<() => void>()
+let writingVersion = 0
+const watchWriting = (fn: () => void) => (writingWatchers.add(fn), () => void writingWatchers.delete(fn))
+const changeWriting = () => { writingVersion++; for (const fn of writingWatchers) fn() }
+async function oneAtATime<T>(key: string, run: () => Promise<T>) {
+  if (writing.has(key)) throw roleChanged()
+  writing.add(key)
+  changeWriting()
+  try {
+    return await run()
+  } finally {
+    writing.delete(key)
+    changeWriting()
+  }
+}
 
 // The open server, its roles and members, and where the viewer stands in it.
 export function useGuild(state: HubState) {
@@ -26,19 +54,113 @@ export function useGuild(state: HubState) {
   const owner = guild.owner_id ? guild.owner_id === state.me.id : state.hub_owner !== false
   const mine = members.find((m) => m.user_id === state.me.id)?.roles ?? []
   const top = owner ? Infinity : Math.max(0, ...roles.filter((r) => mine.includes(r.id)).map((r) => r.position))
-  const perms = owner || guild.permissions === undefined ? ~0n : bits(guild.permissions)
+  const known = /^\d+$/.test(guild.permissions ?? '')
+  const perms = owner ? ~0n : known ? bits(guild.permissions) : 0n
   const admin = owner || (perms & P.ADMINISTRATOR) !== 0n
+  const positions = new Map(roles.map((r) => [r.id, r.position]))
+  const grantable = (bit: bigint) => admin || (perms & bit) === bit
+  // A reply belongs to the memberships that authorised it, not just the two
+  // user ids. Removal and regrant can reuse both ids while a request is out.
+  const viewer = store.viewerGuard()
+  const access = store.data.viewerVersion
+  const actor = members.find(m => m.user_id === state.me.id)
+  const canRoles = (owner || (known && !!actor)) && can(P.MANAGE_ROLES, null, guild.id)
+  const sameServer = () => {
+    const live = store.data.state
+    return viewer() && live && currentGuild(live).id === guild.id && live.me.id === state.me.id && can(P.MANAGE_ROLES, null, guild.id)
+  }
+  const resolving = () => store.data.pendingAccess?.has('*') || store.data.pendingAccess?.has(guild.id)
+  const checking = useStore(d => !!(d.pendingAccess?.has('*') || d.pendingAccess?.has(guild.id)))
+  useSyncExternalStore(watchWriting, () => writingVersion)
+  const permissionsKey = (role: Role) => `${guild.id}:role:${role.id}`
+  const rolesKey = (member: GuildMember) => `${guild.id}:member:${member.user_id}`
+  // Role replies contain the whole role. Apply only the requested fields to
+  // the original row. A late reply must not reinsert a deleted role or undo
+  // a newer permission, rank or name received over the socket.
+  const editRole = (role: Role, change: RoleChange) => 'permissions' in change ? oneAtATime(permissionsKey(role), () => writeRole(role, change)) : writeRole(role, change)
+  const writeRole = async (role: Role, change: RoleChange) => {
+    const find = () => store.data.state?.roles?.[guild.id]?.find(r => r.id === role.id)
+    const before = find()
+    if (!sameServer() || resolving() || !before || role.position !== before.position || role.permissions !== before.permissions) throw roleChanged()
+    const version = store.data.viewerVersion
+    const reply = await api.patchRole(guild.id, role.id, change)
+    const after = find()
+    if (!sameServer() || !after || reply.id !== role.id || !confirmsRole(reply, change)) throw roleChanged()
+    if (confirmsRole(after, change)) return
+    if (after !== before || resolving() || version !== store.data.viewerVersion) throw roleChanged()
+    store.apply('GUILD_ROLE_UPDATE', { guild_id: guild.id, role: { ...after, ...change } })
+  }
+  const current = (member: GuildMember) => {
+    const live = store.data.state
+    const list = live?.members?.[guild.id]
+    return viewer() && store.data.viewerVersion === access && live?.roles?.[guild.id] === state.roles?.[guild.id] &&
+      list?.find(m => m.user_id === state.me.id) === actor && list?.includes(member)
+  }
+  // Mutations of the role list and assignments need the same server, actor
+  // and hierarchy that authorised the click, including after a menu closes.
+  const authorised = () => {
+    const live = store.data.state
+    return !!live && canRoles && sameServer() && !resolving() && access === store.data.viewerVersion &&
+      live.roles?.[guild.id] === state.roles?.[guild.id] &&
+      live.members?.[guild.id]?.find(m => m.user_id === state.me.id) === actor
+  }
+  const manageable = (role: Role) => role.id !== guild.id && (owner || role.position < top)
+  const reachable = (m: GuildMember) => owner || m.user_id === state.me.id || (m.user_id !== guild.owner_id && top > 0 && m.roles.every(id => (positions.get(id) ?? Infinity) < top))
+  const canGrantRole = (role: Role) => /^\d+$/.test(role.permissions) && grantable(bits(role.permissions))
+  const removeRole = async (role: Role) => {
+    if (!authorised() || !roles.includes(role) || !manageable(role)) throw roleChanged()
+    const reply = await api.deleteRole(guild.id, role.id)
+    if (!sameServer() || reply.deleted !== role.id) throw roleChanged()
+    if (!store.data.state?.roles?.[guild.id]?.some(r => r.id === role.id)) return // already echoed
+    if (!authorised()) throw roleChanged()
+    store.apply('GUILD_ROLE_DELETE', { guild_id: guild.id, role_id: role.id })
+  }
+  const setRoles = (member: GuildMember, next: string[]) => oneAtATime(rolesKey(member), () => writeRoles(member, next))
+  const writeRoles = async (member: GuildMember, next: string[]) => {
+    if (!authorised() || !current(member) || !reachable(member)) throw roleChanged()
+    for (const id of new Set([...member.roles, ...next])) {
+      const adding = next.includes(id)
+      if (member.roles.includes(id) === adding) continue
+      const role = roles.find(r => r.id === id)
+      if (!role || !manageable(role) || (adding && !canGrantRole(role))) throw roleChanged()
+    }
+    // Refusals belong to the same role and membership snapshot as successes.
+    const result = await api.setMemberRoles(guild.id, member.user_id, next).catch(error => {
+      if (authorised() && current(member)) throw error
+      return null
+    })
+    if (!result || !authorised() || !current(member)) return
+    if (result.user_id !== member.user_id || result.roles.length !== next.length || !next.every(id => result.roles.includes(id))) throw roleChanged()
+    // Never replay a user (including an old picture) captured before the write.
+    const user = store.data.state?.users.find(u => u.id === member.user_id)
+    if (user) store.apply('GUILD_MEMBER_UPDATE', { guild_id: guild.id, user, roles: result.roles })
+  }
   return {
+    current,
+    editRole,
+    // A role's permissions, or a member's roles, still on their way to the hub.
+    sendingPermissions: (role: Role) => writing.has(permissionsKey(role)),
+    sendingRoles: (member: GuildMember) => writing.has(rolesKey(member)),
+    authorised,
+    removeRole,
+    sameServer,
+    resolving,
+    checking,
+    setRoles,
     guild,
     roles,
     members,
     owner,
     everyone: roles.find((r) => r.id === guild.id),
     // Roles the viewer may edit, assign or remove: below their highest.
-    manageable: (role: Role) => role.id !== guild.id && (owner || role.position < top),
+    manageable,
     // Bits the viewer may hand out.
-    grantable: (bit: bigint) => admin || (perms & bit) === bit,
-    canRoles: can(P.MANAGE_ROLES, null, guild.id),
+    grantable,
+    // Both editors change the same membership. Self edits still obey role rank.
+    // An unresolved rank is not evidence that the member ranks below us.
+    reachable,
+    canGrantRole,
+    canRoles,
     canServer: can(P.MANAGE_GUILD, null, guild.id),
   }
 }
@@ -65,26 +187,59 @@ function QrCode({ text }: { text: string }) {
   )
 }
 
-export function CodeCard({ code, expires, note, qr }: { code: string; expires: number; note: string; qr?: boolean }) {
-  const [copied, setCopied] = useState(false)
+export function CodeCard({ code, expires, note, qr, current }: { code: string; expires: number; note: string; qr?: boolean; current?: () => boolean }) {
+  const link = qr ? `${shareOrigin()}/#pair=${code}` : null
+  // A prompt may outlive this receipt. Copy and Share supersede each
+  // other here, in addition to the clipboard's global latest-write check.
+  const card = useRef<HTMLDivElement>(null)
+  const attempt = useRef(0)
+  const [expired, setExpired] = useState<number>()
+  useLayoutEffect(() => {
+    // An open card can outlast its pairing, including while Share is open.
+    // Check the wall clock on use too: a hidden window can delay timers.
+    let timer: number
+    const check = () => {
+      window.clearTimeout(timer)
+      const remaining = expires - Date.now()
+      if (remaining > 0) timer = window.setTimeout(check, Math.min(remaining, 2_147_483_647))
+      else setExpired(expires)
+    }
+    check()
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      attempt.current++
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [code, expires])
+  if (expired === expires || !(Date.now() < expires)) return <div className="settings-item-note" role="status">This code expired. Make a new one in Members.</div>
+  const begin = () => {
+    const id = ++attempt.current
+    return () => id === attempt.current && Date.now() < expires && !!card.current?.isConnected &&
+      !card.current.closest('[inert], [aria-hidden="true"], [data-leaving]') && (!current || current())
+  }
+  const copy = (text: string) => copyText(text, text === code ? 'Code copied' : 'Invite link copied', begin())
+  const share = async (url: string) => {
+    const valid = begin()
+    if (!valid()) return
+    try { await navigator.share({ url }) }
+    catch (e) {
+      if (valid() && !(e instanceof DOMException && e.name === 'AbortError')) store.notice('Could not share the invite. Try Copy link.')
+    }
+  }
   return (
-    <div className="settings-code" role="status">
-      {qr && <QrCode text={`${shareOrigin()}/#pair=${code}`} />}
+    <div ref={card} className="settings-code" role="status">
+      {link && <QrCode text={link} />}
       <div className="settings-code-row">
         <code aria-label="Pairing code">{code}</code>
-        <button
-          className="button small"
-          onClick={() =>
-            void navigator.clipboard?.writeText(code).then(() => {
-              setCopied(true)
-              window.setTimeout(() => setCopied(false), 1500)
-            })
-          }
-        >
-          <Icon name="copy" size={16} />
-          {copied ? 'Copied' : 'Copy'}
+        <button className="button small" onClick={() => void copy(code)}>
+          <Icon name="copy" size={16} /> Copy
         </button>
       </div>
+      {link && <div className="action-row">
+        {typeof navigator.share === 'function' && <button className="button small" onClick={() => void share(link)}><Icon name="share" size={16} /> Share invite</button>}
+        <button className="button small" onClick={() => void copy(link)}><Icon name="link" size={16} /> Copy link</button>
+      </div>}
       <div className="settings-item-note">Expires {fmtTime(expires)}. {note}</div>
     </div>
   )
@@ -115,20 +270,22 @@ function PermissionSwitches({ value, editable, grantable, onChange }: { value: b
 
 function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildCtx; role: Role; onBack: () => void }) {
   const everyone = role.id === ctx.guild.id
-  const editable = ctx.canRoles && (everyone || ctx.manageable(role))
+  // Creating or updating a role refreshes permissions. Keep the editor open
+  // during that check, but only offer actions that can actually be accepted.
+  const allowed = ctx.canRoles && (everyone || ctx.manageable(role))
+  const editable = allowed && !ctx.checking
+  // Keep the same role and unfinished name in view while read-only. Losing
+  // permission cancels the confirmation, never the user's typing.
   const feedback = useFeedback()
   const [color, setColor] = useState<string | null>(null)
-  const [deleting, setDeleting] = useState(false)
-  const apply = (r: Role) => store.apply('GUILD_ROLE_UPDATE', { guild_id: ctx.guild.id, role: r })
-  const patch = (body: Parameters<typeof api.patchRole>[2], done?: string) => void feedback.run(() => api.patchRole(ctx.guild.id, role.id, body).then(apply), done)
+  const [deleting, setDeleting] = useState<Role | null>(null)
+  if (deleting && (!editable || deleting !== role)) setDeleting(null)
+  const patch = (body: RoleChange, done?: string) => void feedback.run(() => ctx.editRole(role, body), done)
   const holders = ctx.members.filter((m) => m.roles.includes(role.id))
-  const others = ctx.members.filter((m) => !m.roles.includes(role.id))
+  const others = ctx.members.filter((m) => !m.roles.includes(role.id) && ctx.reachable(m))
   const user = (id: string) => state.users.find((u) => u.id === id)
   const setHolder = (m: GuildMember, on: boolean) =>
-    void feedback.run(async () => {
-      const r = await api.setMemberRoles(ctx.guild.id, m.user_id, on ? [...m.roles, role.id] : m.roles.filter((x) => x !== role.id))
-      store.apply('GUILD_MEMBER_UPDATE', { guild_id: ctx.guild.id, user: user(m.user_id), roles: r.roles })
-    })
+    void feedback.run(() => ctx.setRoles(m, on ? [...m.roles, role.id] : m.roles.filter((x) => x !== role.id)))
   const current = role.color ? hex(role.color) : null
   return (
     <>
@@ -136,11 +293,11 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
         <Icon name="back" size={16} /> Roles
       </button>
       <Page title={everyone ? '@everyone' : role.name}>
-        {!editable && <p className="settings-note">{ctx.canRoles ? 'This role is at or above your highest role, so you can only look.' : 'You need Manage roles to change roles.'}</p>}
+        {!allowed && <p className="settings-note">{ctx.canRoles ? 'This role is at or above your highest role, so you can only look.' : 'You need Manage roles to change roles.'}</p>}
         <Feedback text={feedback.text} />
         {!everyone && (
           <Group title="Display">
-            <TextSetting label="Role name" value={role.name} max={100} disabled={!editable} onSave={(v) => api.patchRole(ctx.guild.id, role.id, { name: v }).then(apply)} />
+            <TextSetting target={`role:${ctx.guild.id}:${role.id}`} saveMode="recover" label="Role name" value={role.name} max={100} disabled={!editable} onSave={(v) => ctx.editRole(role, { name: v })} />
             <Item stack label="Role colour" note="Members use the colour of the highest role they have on the roles list.">
               <ColourChoice label="Role colour" value={color ?? current} disabled={!editable} onChange={(c) => (setColor(c), patch({ color: c ? parseInt(c.slice(1), 16) : 0 }))} />
             </Item>
@@ -152,7 +309,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
             </Item>
           </Group>
         )}
-        <PermissionSwitches value={bits(role.permissions)} editable={editable} grantable={ctx.grantable} onChange={(next) => patch({ permissions: String(next) })} />
+        <PermissionSwitches value={bits(role.permissions)} editable={editable && !ctx.sendingPermissions(role)} grantable={ctx.grantable} onChange={(next) => patch({ permissions: String(next) })} />
         {!everyone && (
           <Group title={`Members · ${holders.length}`}>
             {holders.length === 0 && <p className="settings-empty">Nobody has this role yet.</p>}
@@ -163,19 +320,22 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
                   <div className="settings-item-text">
                     <div className="settings-label">{nameOf(user(m.user_id))}</div>
                   </div>
-                  {editable && (
-                    <button className="button small soft-danger" onClick={() => setHolder(m, false)}>
+                  {editable && ctx.reachable(m) && (
+                    <button className="button small soft-danger" disabled={ctx.sendingRoles(m)} onClick={() => setHolder(m, false)}>
                       Remove
                     </button>
                   )}
                 </div>
               ))}
             </div>
-            {editable && others.length > 0 && (
-              <select className="settings-input settings-select settings-add" aria-label="Add a member to this role" value="" onChange={(e) => e.target.value && setHolder(others.find((m) => m.user_id === e.target.value)!, true)}>
+            {editable && ctx.canGrantRole(role) && others.length > 0 && (
+              <select className="settings-input settings-select settings-add" aria-label="Add a member to this role" value="" onChange={(e) => {
+                const member = others.find(m => m.user_id === e.target.value)
+                if (member) setHolder(member, true)
+              }}>
                 <option value="">Add a member…</option>
                 {others.map((m) => (
-                  <option key={m.user_id} value={m.user_id}>
+                  <option key={m.user_id} value={m.user_id} disabled={ctx.sendingRoles(m)}>
                     {nameOf(user(m.user_id))}
                   </option>
                 ))}
@@ -186,13 +346,12 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
         {!everyone && editable && (
           <Group title="Delete role" note="Members lose what this role gave them. Channel overrides for it go too.">
             {deleting ? (
-              <Confirm text={`Delete ${role.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(false)} onConfirm={() => void feedback.run(async () => {
-                await api.deleteRole(ctx.guild.id, role.id)
-                store.apply('GUILD_ROLE_DELETE', { guild_id: ctx.guild.id, role_id: role.id })
-                onBack()
-              })} />
+              <Confirm text={`Delete ${role.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => {
+                setDeleting(null)
+                void feedback.run(() => ctx.removeRole(role))
+              }} />
             ) : (
-              <button className="button medium soft-danger" onClick={() => setDeleting(true)}>
+              <button className="button medium soft-danger" onClick={() => setDeleting(role)}>
                 Delete role
               </button>
             )}
@@ -205,53 +364,97 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
 
 export function RolesPage({ state }: { state: HubState }) {
   const ctx = useGuild(state)
+  const panel = useRef<HTMLElement>(null)
+  const [origin] = useState(() => ({ guild: ctx.guild.id, viewer: store.viewerGuard() }))
+  const [creating, setCreating] = useState(false)
+  const [moving, setMoving] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
   const feedback = useFeedback()
-  const [menu, setMenu] = useState<SheetSpec | null>(null)
-  const [deleting, setDeleting] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ role: Role; checking: boolean; at: { x: number; y: number } } | null>(null)
+  const [deleting, setDeleting] = useState<Role | null>(null)
+  if (ctx.guild.id !== origin.guild || !origin.viewer()) return <Page title="Roles"><p className="settings-note">Server changed. Reopen settings to manage roles.</p></Page>
+  const writable = ctx.canRoles && !ctx.checking && !moving && !creating
+  if (deleting && (!writable || !ctx.roles.includes(deleting) || !ctx.manageable(deleting))) setDeleting(null)
   const role = editing ? ctx.roles.find((r) => r.id === editing) : undefined
+  if (editing && !role) setEditing(null)
   if (role) return <RoleEditor key={role.id} state={state} ctx={ctx} role={role} onBack={() => setEditing(null)} />
   const list = ctx.roles.filter((r) => r.id !== ctx.guild.id).sort((a, b) => b.position - a.position)
   const count = (r: Role) => ctx.members.filter((m) => m.roles.includes(r.id)).length
-  const create = () =>
+  const create = (source?: Role) => {
+    const el = panel.current
+    const visible = () => el && el === panel.current && el.isConnected && !el.closest('[inert], [aria-hidden="true"], [data-leaving]')
+    if (!visible() || !writable || !ctx.authorised()) return
+    if (source && (!ctx.roles.includes(source) || source.id === ctx.guild.id || !ctx.canGrantRole(source))) return
+    const body = source ? { name: source.name, color: source.color, permissions: source.permissions, hoist: source.hoist, mentionable: source.mentionable } : { name: 'new role' }
+    setCreating(true)
     void feedback.run(async () => {
-      const r = await api.createRole(ctx.guild.id, { name: 'new role' })
-      store.apply('GUILD_ROLE_CREATE', { guild_id: ctx.guild.id, role: r })
-      setEditing(r.id)
-    })
-  // Swap with the neighbour: both must be below the viewer's highest role.
-  const swap = (a: Role, b: Role) =>
+      const r = await api.createRole(ctx.guild.id, body)
+      if (visible() && ctx.sameServer() && ctx.resolving()) await store.loadState()
+      if (!visible() || !ctx.sameServer() || ctx.resolving() || ctx.roles.some(old => old.id === r.id)) throw roleChanged()
+      // The socket can confirm creation first, or even delete it before
+      // the response. Never upsert a missing role into a newer list.
+      const echoed = store.data.state?.roles?.[ctx.guild.id]?.find(row => row.id === r.id)
+      if (!echoed) {
+        if (!ctx.authorised() || r.name !== body.name || r.permissions !== (source?.permissions ?? '0')) throw roleChanged()
+        store.apply('GUILD_ROLE_CREATE', { guild_id: ctx.guild.id, role: r })
+      }
+      if (!source) setEditing(r.id)
+    }, source ? `Duplicated ${source.name}.` : undefined).finally(() => setCreating(false))
+  }
+  // Only the first move (and its own echo) may intervene between the two
+  // writes. Closing or replacing the list retires the second action.
+  const swap = (a: Role, b: Role) => {
+    const list = panel.current
+    if (!list || moving || !ctx.manageable(a) || !ctx.manageable(b)) return
+    setMoving(true)
     void feedback.run(async () => {
-      const first = await api.patchRole(ctx.guild.id, a.id, { position: b.position })
-      const second = await api.patchRole(ctx.guild.id, b.id, { position: a.position })
-      for (const r of [first, second]) store.apply('GUILD_ROLE_UPDATE', { guild_id: ctx.guild.id, role: r })
-    })
+      await ctx.editRole(a, { position: b.position })
+      if (ctx.resolving()) await store.loadState()
+      if (list !== panel.current || !list.isConnected || list.closest('[inert], [aria-hidden="true"], [data-leaving]')) return
+      const live = store.data.state
+      const id = ctx.guild.id
+      const rows = live?.roles?.[id] ?? []
+      const sameOrder = rows.length === ctx.roles.length && ctx.roles.every(old => {
+        const now = rows.find(r => r.id === old.id)
+        return now && now.position === (old === a ? b.position : old.position) && now.permissions === old.permissions && now.name === old.name
+      })
+      const actor = (s: HubState) => s.members?.[id]?.find(m => m.user_id === s.me.id)
+      if (!live || !ctx.sameServer() || !sameOrder || currentGuild(live).owner_id !== ctx.guild.owner_id ||
+          JSON.stringify(actor(live)) !== JSON.stringify(actor(state))) throw roleChanged()
+      await ctx.editRole(b, { position: a.position })
+    }).finally(() => setMoving(false))
+  }
   // A role's right-click menu, as Discord's: Edit, Duplicate, Delete (asks first) and Copy ID.
-  const duplicate = (r: Role) =>
-    void feedback.run(async () => {
-      const copy = await api.createRole(ctx.guild.id, { name: r.name, color: r.color, permissions: r.permissions, hoist: r.hoist, mentionable: r.mentionable })
-      store.apply('GUILD_ROLE_CREATE', { guild_id: ctx.guild.id, role: copy })
-    }, `Duplicated ${r.name}.`)
-  const remove = (r: Role) =>
-    void feedback.run(async () => {
-      await api.deleteRole(ctx.guild.id, r.id)
-      store.apply('GUILD_ROLE_DELETE', { guild_id: ctx.guild.id, role_id: r.id })
-      setDeleting(null)
-    })
-  const roleMenu = (e: React.MouseEvent, r: Role, everyone = false) => {
+  const roleMenu = (e: React.MouseEvent, r: Role) => {
     e.preventDefault()
-    setMenu({
-      at: { x: e.clientX, y: e.clientY },
+    setMenu({ role: r, checking: ctx.checking, at: { x: e.clientX, y: e.clientY } })
+  }
+  // Resolve the actions against current roles and permissions, not the opening click.
+  // A right click immediately after creating a role can land inside the
+  // permission refresh. Keep just the request to inspect that same row.
+  // Previously exposed actions must close as soon as another check starts.
+  const target = menu && ctx.roles.find(r => r.id === menu.role.id)
+  if (menu) {
+    if (!target || (ctx.checking && !menu.checking)) setMenu(null)
+    else if (!ctx.checking && menu.checking) {
+      const same = target.name === menu.role.name && target.position === menu.role.position && target.permissions === menu.role.permissions
+      setMenu(same ? { ...menu, checking: false, role: target } : null)
+    } else if (!menu.checking && target !== menu.role) setMenu(null)
+  }
+  const actions = (r: Role, at: { x: number; y: number }): SheetSpec => {
+    const everyone = r.id === ctx.guild.id
+    return {
+      at,
       title: r.name,
       groups: [
         [
           { label: 'Edit', icon: 'gear', run: () => setEditing(r.id) },
-          ...(!everyone && ctx.canRoles ? [{ label: 'Duplicate', icon: 'copy' as const, run: () => duplicate(r) }] : []),
-          ...(!everyone && ctx.canRoles && ctx.manageable(r) ? [{ label: 'Delete', icon: 'trash' as const, red: true, run: () => setDeleting(r.id) }] : []),
+          ...(!everyone && writable && ctx.canGrantRole(r) ? [{ label: 'Duplicate', icon: 'copy' as const, run: () => create(r) }] : []),
+          ...(!everyone && writable && ctx.manageable(r) ? [{ label: 'Delete', icon: 'trash' as const, red: true, run: () => { if (ctx.authorised()) setDeleting(r) } }] : []),
         ],
-        [{ label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(r.id) }],
+        [{ label: 'Copy ID', icon: 'hash', run: () => void copyText(r.id) }],
       ],
-    })
+    }
   }
   const row = (r: Role, i: number) => (
     <Fragment key={r.id}>
@@ -267,10 +470,10 @@ export function RolesPage({ state }: { state: HubState }) {
       <div className="settings-row-tools">
         {ctx.canRoles && (
           <>
-            <button className="icon-button" disabled={i === 0 || !ctx.manageable(r) || !ctx.manageable(list[i - 1]!)} onClick={() => swap(r, list[i - 1]!)} aria-label={`Move ${r.name} up`} title="Move up">
+            <button className="icon-button" disabled={ctx.checking || moving || i === 0 || !ctx.manageable(r) || !ctx.manageable(list[i - 1]!)} onClick={() => swap(r, list[i - 1]!)} aria-label={`Move ${r.name} up`} title="Move up">
               <Icon name="down" size={16} className="settings-up" />
             </button>
-            <button className="icon-button" disabled={i === list.length - 1 || !ctx.manageable(r) || !ctx.manageable(list[i + 1]!)} onClick={() => swap(r, list[i + 1]!)} aria-label={`Move ${r.name} down`} title="Move down">
+            <button className="icon-button" disabled={ctx.checking || moving || i === list.length - 1 || !ctx.manageable(r) || !ctx.manageable(list[i + 1]!)} onClick={() => swap(r, list[i + 1]!)} aria-label={`Move ${r.name} down`} title="Move down">
               <Icon name="down" size={16} />
             </button>
           </>
@@ -280,7 +483,10 @@ export function RolesPage({ state }: { state: HubState }) {
         </button>
       </div>
     </div>
-    {deleting === r.id && <Confirm text={`Delete ${r.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => remove(r)} />}
+    {deleting === r && <Confirm text={`Delete ${r.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => {
+      setDeleting(null)
+      void feedback.run(() => ctx.removeRole(r))
+    }} />}
     </Fragment>
   )
   return (
@@ -288,17 +494,17 @@ export function RolesPage({ state }: { state: HubState }) {
       <Group
         note="Roles group people and bots and decide what they can do. Higher roles come first; you can manage the ones below your own highest role."
         action={
-          <button className="button small success" disabled={!ctx.canRoles} onClick={create}>
+          <button className="button small success" disabled={!writable} onClick={() => create()}>
             Create role
           </button>
         }
       >
         <Feedback text={feedback.text} />
       </Group>
-      <section className="settings-channel-group" aria-label="Roles">
+      <section ref={panel} className="settings-channel-group" aria-label="Roles" aria-busy={moving}>
         {list.map(row)}
         {ctx.everyone && (
-          <div className="settings-channel" onContextMenu={(e) => roleMenu(e, ctx.everyone!, true)}>
+          <div className="settings-channel" onContextMenu={(e) => roleMenu(e, ctx.everyone!)}>
             <Icon name="members" size={18} />
             <div className="settings-item-text">
               <div className="settings-label">@everyone</div>
@@ -312,66 +518,211 @@ export function RolesPage({ state }: { state: HubState }) {
           </div>
         )}
       </section>
-      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
+      {menu && target && !ctx.checking && <Sheet spec={actions(target, menu.at)} onClose={() => setMenu(null)} />}
     </Page>
   )
 }
 
 // --- members
 
+// Drafts only, never results. Key by the same viewer/device identity as the
+// other settings editors, and by the server that owns this particular form.
+type InviteDraft = { username: string; display: string }
+const inviteDrafts = new Map<string, InviteDraft>()
+const inviting = new Set<string>()
+// Only a submitted invitation can have a matching membership event. The
+// outer command needs this fact, never the recipient or their private code.
+export const InvitePending = createContext<((active: boolean) => void) | null>(null)
+function mayInvite(state: HubState, guildId: string, mounted = false) {
+  const pending = store.data.pendingAccess
+  const guild = state.guilds?.find(g => g.id === guildId)
+  return guildId !== state.admin_guild_id && (mounted || (!pending?.has('*') && !pending?.has(guildId))) &&
+    Boolean(state.members?.[guildId]?.some(m => m.user_id === state.me.id)) &&
+    /^\d+$/.test(guild?.permissions ?? '') && (bits(guild?.permissions) & (P.ADMINISTRATOR | P.MANAGE_GUILD)) !== 0n
+}
+
+// A reconnect can replace a membership without another access event. The
+// member event spells UTC +00:00 and the state read spells it Z. Nick and
+// roles may change without changing the membership.
+const joined = (member: GuildMember) => member.joined_at?.replace(/\+00:00$/, 'Z')
+function inviteMembership(guild: string, actor: GuildMember, username: string) {
+  let recipient: GuildMember | undefined
+  let replyId: string | undefined
+  let readAfterReply: (() => boolean) | undefined
+  let retired = false
+  let previous: GuildMember[] | undefined
+  const observe = () => {
+    const live = store.data.state
+    const members = live?.members?.[guild]
+    if (retired || !live) return
+    const fresh = !recipient && readAfterReply?.()
+    if (members === previous && !fresh) return
+    previous = members
+    const sender = members?.find(m => m.user_id === actor.user_id)
+    if (!sender || joined(sender) !== joined(actor)) { retired = true; return }
+    // A new person's unique username can arrive in the add before the POST
+    // tells us their id. Pin the first join; never adopt a later one.
+    const id = recipient?.user_id ?? replyId ?? live.users.find(u => u.username === username && !u.bot)?.id
+    const member = members?.find(m => m.user_id === id)
+    // The POST commits the add before returning. A fresh snapshot missing
+    // that id retires the receipt even if the add event never reached us.
+    if (!member) {
+      if (recipient || fresh) retired = true
+      return
+    }
+    if (recipient && joined(member) !== joined(recipient)) retired = true
+    else recipient = member
+  }
+  const unsubscribe = store.subscribe(observe)
+  const off = store.onEvent((type, data) => {
+    if (type === 'GUILD_MEMBER_REMOVE' && replyId && data.guild_id === guild && data.user?.id === replyId) retired = true
+  })
+  return {
+    stop() { retired = true; unsubscribe(); off() },
+    bind(id: string) {
+      replyId = id
+      readAfterReply = store.stateReadAfterNow()
+      previous = undefined
+      observe()
+      return () => !retired && (!recipient || recipient.user_id === id)
+    },
+  }
+}
+
 function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
+  const guild = ctx.guild.id
+  const audience = JSON.stringify([store.settingsViewer(), guild])
+  const viewer = store.viewerGuard()
+  const access = useStore(d => d.viewerVersion ?? 0)
+  const progress = useContext(InvitePending)
   const [open, setOpen] = useState(false)
-  const [username, setUsername] = useState('')
-  const [display, setDisplay] = useState('')
-  const [result, setResult] = useState<{ name: string; code: string; expires: number } | null>(null)
-  const feedback = useFeedback()
+  const [draft, setDraft] = useState<InviteDraft>({ username: '', display: '' })
+  const { username, display } = draft
+  const edit = (next: InviteDraft) => {
+    inviteDrafts.set(audience, next)
+    setDraft(next)
+  }
+  const [result, setResult] = useState<{ id: string; username: string; name: string; code: string; expires: number; access: number; sameMembers: () => boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const request = useRef<symbol | null>(null)
+  const feedback = useFeedback({ latestOnly: true })
+  const current = () => {
+    const live = store.data.state
+    return !!live && viewer() && audience === JSON.stringify([store.settingsViewer(), guild]) && currentGuild(live).id === guild && mayInvite(live, guild)
+  }
+  const tracking = useRef<ReturnType<typeof inviteMembership> | null>(null)
+  const active = busy || result !== null
+  useLayoutEffect(() => {
+    if (!active) { tracking.current?.stop(); tracking.current = null }
+  }, [active])
+  useLayoutEffect(() => {
+    if (!progress || !active) return
+    progress(true)
+    return () => progress(false)
+  }, [progress, active])
+  // Adding a member itself refreshes server access. Withhold the private
+  // receipt during the check and match the new membership on the fresh read.
+  const confirmed = result && result.sameMembers() && !ctx.checking && (result.access === access || (
+    result.access + 1 === access && ctx.members.some(m => m.user_id === result.id) &&
+    state.users.some(u => u.id === result.id && u.username === result.username && !u.bot)))
+  useLayoutEffect(() => {
+    if (result && !ctx.checking && !confirmed) setResult(null)
+  }, [result, confirmed, ctx.checking])
+  const dismiss = () => {
+    request.current = null
+    setBusy(false)
+    setOpen(false)
+    setResult(null)
+    feedback.set(null)
+  }
+  const nested = open || result !== null
+  const entry = useBackEntry(nested, dismiss)
+  useLayer(nested, entry.back)
+  useLayoutEffect(() => () => { request.current = null; tracking.current?.stop() }, [])
   const members = new Set(ctx.members.map((m) => m.user_id))
   const candidates = state.users.filter((u) => !u.bot && !members.has(u.id))
-  const invite = () =>
+  const invite = (source: HTMLElement, person?: string) => {
+    const visible = () => source.isConnected && !source.closest('[inert], [aria-hidden="true"], [data-leaving]')
+    if (request.current || !visible() || !current()) return
+    const live = store.data.state!
+    if (person ? !live.users.some(u => u.id === person && !u.bot) || live.members?.[guild]?.some(m => m.user_id === person) : username.trim().length < 2) return
+    const key = JSON.stringify([audience, person ? 'member' : 'new', person ?? username.trim()])
+    if (inviting.has(key)) return
+    const actor = live.members?.[guild]?.find(m => m.user_id === live.me.id)
+    if (!actor) return
+    tracking.current?.stop()
+    const membership = person ? null : inviteMembership(guild, actor, username.trim())
+    tracking.current = membership
+    inviting.add(key)
+    const token = request.current = Symbol()
+    const valid = () => request.current === token && visible() && current()
+    setBusy(true)
+    setResult(null)
     void feedback.run(async () => {
-      const r = await api.invite(ctx.guild.id, { username: username.trim(), ...(display.trim() && { global_name: display.trim() }) })
-      if (r.code && r.expires_at) setResult({ name: nameOf(r.user), code: r.code, expires: r.expires_at })
-      setUsername('')
-      setDisplay('')
-      setOpen(false)
+      const r = await api.invite(guild, person ? { user_id: person } : { username: username.trim(), ...(display.trim() && { global_name: display.trim() }) })
+      if (request.current !== token || !viewer()) return
+      if (r.user.bot || (person ? r.user.id !== person : r.user.username !== username.trim())) throw new Error('The invitation was not confirmed.')
+      const sameMembers = membership?.bind(r.user.id)
+      if (ctx.resolving()) await store.loadState()
+      if (!valid() || (store.data.viewerVersion ?? 0) > access + 1) return
+      if (sameMembers && !sameMembers()) return
+      const unchanged = inviteDrafts.get(audience) === draft
+      if (!person && unchanged) inviteDrafts.delete(audience)
+      if (person) {
+        await store.loadState()
+        if (valid()) feedback.set({ ok: true, text: 'Added to the server.' })
+        return
+      }
+      if (sameMembers && r.code && r.expires_at) setResult({ sameMembers, id: r.user.id, username: r.user.username, name: nameOf(r.user), code: r.code, expires: r.expires_at, access })
+      if (unchanged) setOpen(false)
+    }).finally(() => {
+      inviting.delete(key)
+      if (request.current === token) { request.current = null; setBusy(false) }
     })
+  }
   return (
     <Group
       title="Invite a person"
-      note="A new account on this hub, with a pairing code for their first device. They join this server; give them roles below."
+      note={`A new account on this hub, with a pairing code for their first device. They join ${ctx.guild.name}; give them roles below.`}
       action={!open && (
-        <button className="button small success" onClick={() => (setOpen(true), setResult(null))}>
+        <button className="button small success" disabled={busy || ctx.checking} onClick={() => {
+          if (!current()) return
+          setDraft(inviteDrafts.get(audience) ?? { username: '', display: '' })
+          feedback.set(null)
+          setOpen(true)
+          setResult(null)
+        }}>
           Invite a person
         </button>
       )}
     >
-      {result && <CodeCard code={result.code} expires={result.expires} note={`Send it to ${result.name}. They open Vocorum on their device and enter it under New device.`} />}
+      {result && confirmed && <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} qr note={`Send it to ${result.name}. They can scan the QR code or enter the code under New device.`} />}
       {open ? (
         <form
           className="settings-create"
           aria-label="Invite a person"
           onSubmit={(e) => {
             e.preventDefault()
-            if (username.trim()) invite()
+            invite(e.currentTarget)
           }}
         >
           <div className="settings-two">
             <label className="settings-field">
               <span className="settings-label">Username</span>
-              <input className="settings-input" value={username} autoFocus maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => setUsername(e.target.value.toLowerCase())} />
+              <input className="settings-input" value={username} autoFocus maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
               <span className="settings-item-note">Letters, digits, dots and underscores.</span>
             </label>
             <label className="settings-field">
               <span className="settings-label">Display name</span>
-              <input className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => setDisplay(e.target.value)} />
+              <input className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
             </label>
           </div>
           <Feedback text={feedback.text} />
           <div className="settings-actions">
-            <button type="button" className="button medium" onClick={() => setOpen(false)}>
+            <button type="button" className="button medium" onClick={() => { inviteDrafts.delete(audience); dismiss() }}>
               Cancel
             </button>
-            <button type="submit" className="button medium success" disabled={username.trim().length < 2}>
+            <button type="submit" className="button medium success" disabled={busy || ctx.checking || username.trim().length < 2}>
               Create invite
             </button>
           </div>
@@ -383,13 +734,8 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
               className="settings-input settings-select"
               aria-label="Add someone already on the hub"
               value=""
-              onChange={(e) =>
-                e.target.value &&
-                void feedback.run(async () => {
-                  await api.invite(ctx.guild.id, { user_id: e.target.value })
-                  await store.loadState()
-                }, 'Added to the server.')
-              }
+              disabled={busy || ctx.checking}
+              onChange={(e) => e.target.value && invite(e.currentTarget, e.target.value)}
             >
               <option value="">Add someone already on the hub…</option>
               {candidates.map((u) => (
@@ -409,28 +755,60 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
 function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; member: GuildMember }) {
   const user = state.users.find((u) => u.id === member.user_id)
   const feedback = useFeedback()
-  const [removing, setRemoving] = useState(false)
+  const [removing, setRemoving] = useState<{ current: () => boolean } | null>(null)
   const me = member.user_id === state.me.id
   const isOwner = ctx.guild.owner_id === member.user_id
   const status = usePresence(member.user_id)?.status ?? (me ? 'online' : 'offline')
   const held = ctx.roles.filter((r) => member.roles.includes(r.id)).sort((a, b) => b.position - a.position)
-  const addable = ctx.roles.filter((r) => ctx.manageable(r) && !member.roles.includes(r.id) && (ctx.grantable(bits(r.permissions)) || bits(r.permissions) === 0n))
-  const setRoles = (roles: string[]) =>
-    void feedback.run(async () => {
-      const r = await api.setMemberRoles(ctx.guild.id, member.user_id, roles)
-      store.apply('GUILD_MEMBER_UPDATE', { guild_id: ctx.guild.id, user, roles: r.roles })
-    })
+  const editRoles = ctx.canRoles && !ctx.checking && ctx.reachable(member)
+  const addable = ctx.roles.filter((r) => ctx.manageable(r) && !member.roles.includes(r.id) && ctx.canGrantRole(r))
+  const setRoles = (roles: string[]) => void feedback.run(() => ctx.setRoles(member, roles))
+  const canRemove = !ctx.checking && !isOwner && (me || ctx.canServer)
+  // The row is keyed by user id, but a confirmation belongs to the
+  // membership, roles and authority at the time Remove was first pressed.
+  const stillAllowed = () => {
+    const live = store.data.state
+    if (!live || ctx.resolving() || !ctx.current(member)) return false
+    const guild = currentGuild(live)
+    return guild.id === ctx.guild.id && guild.owner_id === ctx.guild.owner_id &&
+      guild.owner_id !== member.user_id && (me || can(P.MANAGE_GUILD, null, guild.id))
+  }
   const remove = () =>
     void feedback.run(async () => {
-      await api.removeMember(ctx.guild.id, member.user_id)
+      if (!removing?.current()) return
+      const result = await api.removeMember(ctx.guild.id, member.user_id).catch(error => {
+        if (removing.current()) throw error
+        return null
+      })
+      if (!removing.current() || result?.removed !== member.user_id) return
       if (me) return location.reload()
       store.apply('GUILD_MEMBER_REMOVE', { guild_id: ctx.guild.id, user })
     })
-  const canRemove = !isOwner && (me || ctx.canServer)
+  if (removing && (!canRemove || !removing.current())) setRemoving(null)
   // Someone imported from Discord who has no device yet: the owner sends them a first code.
-  const [welcome, setWelcome] = useState<{ code: string; expires_at: number } | null>(null)
-  const canWelcome = Boolean(user?.pending) && state.hub_owner !== false
-  const sendWelcome = () => void feedback.run(async () => setWelcome(await api.welcome(member.user_id)))
+  const [welcome, setWelcome] = useState<{ code: string; expires_at: number; current: () => boolean } | null>(null)
+  const [welcoming, setWelcoming] = useState(false)
+  const canWelcome = Boolean(user?.pending) && state.hub_owner !== false && !ctx.checking
+  const currentWelcome = () => {
+    const live = store.data.state
+    return !!live && live.hub_owner !== false && !ctx.resolving() && !!ctx.current(member) &&
+      currentGuild(live).id === ctx.guild.id && !!live.users.find(u => u.id === member.user_id)?.pending
+  }
+  // The same row can survive loss and restoration of owner access. Drop
+  // its old receipt permanently, including one still awaiting a response.
+  if (welcome && !welcome.current()) setWelcome(null)
+  const sendWelcome = () => {
+    if (welcoming || !currentWelcome()) return
+    setWelcoming(true)
+    void feedback.run(async () => {
+      try {
+        const reply = await api.welcome(member.user_id)
+        if (currentWelcome()) setWelcome({ ...reply, current: currentWelcome })
+      } catch (e) {
+        if (currentWelcome()) throw e
+      }
+    }).finally(() => setWelcoming(false))
+  }
   return (
     <div className="settings-member">
       <div className="settings-member-main">
@@ -445,25 +823,25 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
             {user?.bot && <span className="settings-tag">Bot</span>}
             {me && <span className="settings-tag">You</span>}
           </div>
-          <div className="settings-item-note">{user?.pending ? `${user.username} · Not joined yet` : user?.username}</div>
+          <div className="settings-item-note">{user?.pending ? `${user.username} · Not yet on Vocorum` : user?.username}</div>
         </div>
         {canWelcome && !welcome && (
-          <button className="button small" onClick={sendWelcome}>
+          <button className="button small" disabled={welcoming} onClick={sendWelcome}>
             Welcome
           </button>
         )}
         {canRemove && !removing && (
-          <button className="button small soft-danger" onClick={() => setRemoving(true)}>
+          <button className="button small soft-danger" onClick={() => setRemoving({ current: stillAllowed })}>
             {me ? 'Leave' : 'Remove'}
           </button>
         )}
       </div>
-      {welcome && <CodeCard code={welcome.code} expires={welcome.expires_at} qr note={`Send it to ${nameOf(user)}. They open Vocorum on their device and enter it under New device.`} />}
+      {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} qr note={`Send it to ${nameOf(user)}. They open Vocorum on their device and enter it under New device.`} />}
       {removing && (
         <Confirm
           text={me ? `Leave ${ctx.guild.name}? You will need an invite to come back.` : `Remove ${nameOf(user)} from ${ctx.guild.name}? They lose access to its channels.`}
           action={me ? 'Leave' : 'Remove'}
-          onCancel={() => setRemoving(false)}
+          onCancel={() => setRemoving(null)}
           onConfirm={remove}
         />
       )}
@@ -472,15 +850,15 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           <span key={r.id} className="settings-chip">
             <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
             {r.name}
-            {ctx.canRoles && ctx.manageable(r) && (
-              <button onClick={() => setRoles(member.roles.filter((x) => x !== r.id))} aria-label={`Remove ${r.name} from ${nameOf(user)}`} title="Remove role">
+            {editRoles && ctx.manageable(r) && (
+              <button disabled={ctx.sendingRoles(member)} onClick={() => setRoles(member.roles.filter((x) => x !== r.id))} aria-label={`Remove ${r.name} from ${nameOf(user)}`} title="Remove role">
                 <Icon name="close" size={12} />
               </button>
             )}
           </span>
         ))}
-        {ctx.canRoles && addable.length > 0 && (
-          <select className="settings-chip-add" aria-label={`Add a role to ${nameOf(user)}`} value="" onChange={(e) => e.target.value && setRoles([...member.roles, e.target.value])}>
+        {editRoles && addable.length > 0 && (
+          <select className="settings-chip-add" aria-label={`Add a role to ${nameOf(user)}`} disabled={ctx.sendingRoles(member)} value="" onChange={(e) => e.target.value && setRoles([...member.roles, e.target.value])}>
             <option value="">+ Role</option>
             {addable.map((r) => (
               <option key={r.id} value={r.id}>
@@ -505,7 +883,7 @@ export function MembersPage({ state }: { state: HubState }) {
   const shown = q ? sorted.filter((m) => { const u = user(m.user_id); return [u?.global_name, u?.username, m.nick].some((n) => n?.toLowerCase().includes(q)) }) : sorted
   return (
     <Page title="Members">
-      {ctx.canServer && <InvitePerson ctx={ctx} state={state} />}
+      {mayInvite(state, ctx.guild.id, true) && <InvitePerson key={store.settingsViewer()} ctx={ctx} state={state} />}
       <Group title={`Members · ${sorted.length}`}>
         <label className="settings-search settings-members-search">
           <Icon name="search" size={16} />
@@ -537,9 +915,9 @@ export function ServerPermissionsPage({ state }: { state: HubState }) {
       {everyone && (
         <PermissionSwitches
           value={bits(everyone.permissions)}
-          editable={ctx.canRoles}
+          editable={ctx.canRoles && !ctx.checking && !ctx.sendingPermissions(everyone)}
           grantable={ctx.grantable}
-          onChange={(next) => void feedback.run(() => api.patchRole(ctx.guild.id, everyone.id, { permissions: String(next) }).then((r) => store.apply('GUILD_ROLE_UPDATE', { guild_id: ctx.guild.id, role: r })))}
+          onChange={(next) => void feedback.run(() => ctx.editRole(everyone, { permissions: String(next) }))}
         />
       )}
       {extra.length > 0 && (
@@ -573,11 +951,25 @@ const TRI: Array<{ id: Tri; label: string; path: string }> = [
   { id: 'allow', label: 'Allow', path: 'm6.5 12.5 3.5 3.5 7.5-8' },
 ]
 
-function TriState({ label, value, disabled, onChange }: { label: string; value: Tri; disabled: boolean; onChange: (v: Tri) => void }) {
+function TriState({ label, value, disabled, pending, onChange }: { label: string; value: Tri; disabled: boolean; pending: boolean; onChange: (v: Tri) => void }) {
+  // A group is one Tab stop. Keep focus while a write is acknowledged,
+  // but block further changes until access has settled.
+  const move = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    if (disabled || pending || e.repeat) return
+    const next = (i + step + TRI.length) % TRI.length
+    e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
+    if (TRI[next]!.id !== value) onChange(TRI[next]!.id)
+  }
   return (
     <div className="settings-tri" role="radiogroup" aria-label={label}>
-      {TRI.map((t) => (
-        <button key={t.id} role="radio" aria-checked={value === t.id} aria-label={`${t.label} ${label}`} title={t.label} className={`settings-tri-${t.id}${value === t.id ? ' on' : ''}`} disabled={disabled} onClick={() => value !== t.id && onChange(t.id)}>
+      {TRI.map((t, i) => (
+        <button key={t.id} role="radio" aria-checked={value === t.id} aria-label={`${t.label} ${label}`} title={t.label} className={`settings-tri-${t.id}${value === t.id ? ' on' : ''}`}
+          tabIndex={value === t.id ? 0 : -1} disabled={disabled} aria-disabled={pending || undefined}
+          onKeyDown={(e) => move(e, i)} onClick={() => !pending && value !== t.id && onChange(t.id)}>
           <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d={t.path} />
           </svg>
@@ -587,21 +979,62 @@ function TriState({ label, value, disabled, onChange }: { label: string; value: 
   )
 }
 
+type Subject = Pick<Overwrite, 'id' | 'type'>
+const subjectKey = (t: Subject) => `${t.type}:${t.id}`
+const sameOverrides = (left: Overwrite[], right: Overwrite[]) => left.length === right.length && left.every(a =>
+  right.some(b => a.id === b.id && a.type === b.type && a.allow === b.allow && a.deny === b.deny))
+
+// Mirror the hub's overwrite checks: channel permissions govern the bits,
+// server membership and rank govern the people and roles they apply to.
+function overrideScope(state: HubState, channel: Channel) {
+  const guildId = channel.guild_id ?? state.guild.id
+  const guild: Pick<Guild, 'id' | 'owner_id'> | undefined = state.guilds?.find(g => g.id === guildId) ?? (state.guild.id === guildId ? state.guild : undefined)
+  const members = new Map(state.members?.[guildId]?.map(m => [m.user_id, m]))
+  const positions = new Map(state.roles?.[guildId]?.map(r => [r.id, r.position]))
+  const actor = members.get(state.me.id)
+  const owner = guild?.owner_id === state.me.id
+  const rank = (id: string) => positions.get(id)
+  const top = Math.max(0, ...(actor?.roles ?? []).map(id => rank(id) ?? 0))
+  const perms = permissionsIn(channel)
+  const grant = (bit: bigint) => owner || (perms !== null && ((perms & P.ADMINISTRATOR) !== 0n || (perms & bit) === bit))
+  const editable = Boolean(guild && (actor || owner) && grant(P.MANAGE_ROLES))
+  const exists = (t: Subject) => t.type === 0 ? t.id === guildId || positions.has(t.id) : members.has(t.id)
+  const reachable = (t: Subject) => {
+    if (!editable || !exists(t)) return false
+    if (owner) return true
+    if (t.type === 0) return t.id === guildId || (rank(t.id) ?? Infinity) < top
+    return t.id === state.me.id || (t.id !== guild?.owner_id && top > 0 && members.get(t.id)!.roles.every(id => (rank(id) ?? Infinity) < top))
+  }
+  return { editable, exists, reachable, grant }
+}
+
 export function ChannelPermissionsPage({ state, channel }: { state: HubState; channel: Channel }) {
   const guildId = channel.guild_id ?? state.guild.id
   const roles = state.roles?.[guildId] ?? []
   const members = state.members?.[guildId] ?? []
   const overwrites = channel.permission_overwrites ?? []
-  const editable = can(P.MANAGE_ROLES, channel)
-  const feedback = useFeedback()
-  const [selected, setSelected] = useState(guildId)
+  const scope = overrideScope(state, channel)
+  const resolving = useStore(d => d.pendingAccess?.has(guildId) || d.pendingAccess?.has('*'))
+  const [busy, setBusy] = useState(false)
+  const editable = scope.editable && !busy && !resolving
+  const feedback = useFeedback({ latestOnly: true })
+  const [selected, setSelected] = useState<string | null>(`0:${guildId}`)
+  const [review, setReview] = useState<{ revision: string; current: () => boolean } | null>(null)
+  const selection = useRef(0)
+  const panel = useRef<HTMLDivElement>(null)
+  const choose = (value: string | null) => {
+    selection.current++
+    setReview(null)
+    feedback.set(null)
+    setSelected(value)
+  }
   if (THREAD_TYPES.has(channel.type)) {
     const parent = store.channel(channel.parent_id ?? '')
     return (
       <Page title="Permissions">
         <Group note={`Threads follow the permissions of ${parent ? `#${parent.name}` : 'their channel'}.`}>
           {parent && (
-            <button className="button medium" onClick={() => sessionActions.channelSettings?.(parent.id)}>
+            <button className="button medium" onClick={() => sessionActions.channelSettings?.(parent.id, 'permissions')}>
               Open #{parent.name} permissions
             </button>
           )}
@@ -611,62 +1044,166 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   }
   const user = (id: string) => state.users.find((u) => u.id === id)
   const label = (o: { id: string; type: 0 | 1 }) => (o.type === 0 ? (o.id === guildId ? '@everyone' : (roles.find((r) => r.id === o.id)?.name ?? 'Deleted role')) : nameOf(user(o.id)))
-  const targets: Array<{ id: string; type: 0 | 1 }> = [{ id: guildId, type: 0 }, ...overwrites.filter((o) => o.id !== guildId).map((o) => ({ id: o.id, type: o.type }))]
-  const target = targets.find((t) => t.id === selected) ?? targets[0]!
-  const ow = overwrites.find((o) => o.id === target.id)
+  const targets: Subject[] = [{ id: guildId, type: 0 }, ...overwrites.filter(o => o.id !== guildId && scope.exists(o))]
+  const target = targets.find(t => subjectKey(t) === selected)
+  // Losing a subject must never redirect the next click to @everyone, or
+  // silently reselect a replacement with the same id.
+  if (selected && !target) setSelected(null)
+  const ow = overwrites.find(o => subjectKey(o) === selected)
   const allow = bits(ow?.allow)
   const deny = bits(ow?.deny)
-  const applyResult = (r: { channel_id: string; permission_overwrites: Overwrite[] }) => store.apply('CHANNEL_PERMISSIONS_UPDATE', r)
-  const put = (t: { id: string; type: 0 | 1 }, a: bigint, d: bigint) => api.setOverwrite(channel.id, t.id, { type: t.type, allow: String(a), deny: String(d) }).then(applyResult)
-  const set = (bit: bigint, v: Tri) => void feedback.run(() => put(target, v === 'allow' ? allow | bit : allow & ~bit, v === 'deny' ? deny | bit : deny & ~bit))
+  const viewer = store.viewerGuard()
+  const visible = () => viewer() && panel.current?.isConnected && !panel.current.closest('[inert], [aria-hidden="true"], [data-leaving]')
+  const run = (work: () => Promise<void>) => {
+    if (!editable || !visible()) return
+    setReview(null)
+    setBusy(true)
+    void feedback.run(work).finally(() => setBusy(false))
+  }
+  const write = async (t: Subject, body: Omit<Overwrite, 'id'> | null) => {
+    const live = store.data.state
+    const access = store.data.viewerVersion
+    const here = store.channel(channel.id)
+    if (!live || !here || !visible() || !overrideScope(live, here).reachable(t)) return false
+    const result = await api.setOverwrite(channel.id, t.id, body)
+    // The response contains the entire list. A newer channel or membership
+    // snapshot supersedes it, including our own event echoed before the reply.
+    const now = store.data.state
+    if (!visible() || !now || access !== store.data.viewerVersion || result.channel_id !== channel.id || store.channel(channel.id) !== here ||
+        now.members?.[guildId] !== live.members?.[guildId] || now.roles?.[guildId] !== live.roles?.[guildId]) return false
+    store.apply('CHANNEL_PERMISSIONS_UPDATE', result)
+    return true
+  }
+  const put = (t: Subject, a: bigint, d: bigint) => write(t, { type: t.type, allow: String(a), deny: String(d) })
+  const set = (bit: bigint, v: Tri) => run(async () => {
+    if (target && scope.grant(bit)) await put(target, v === 'allow' ? allow | bit : allow & ~bit, v === 'deny' ? deny | bit : deny & ~bit)
+  })
   const everyoneOw = overwrites.find((o) => o.id === guildId)
   const privateNow = isPrivate(channel)
   // Private: you keep access first, then @everyone loses View channel.
   const setPrivate = (on: boolean) =>
-    void feedback.run(async () => {
+    run(async () => {
       const ea = bits(everyoneOw?.allow)
       const ed = bits(everyoneOw?.deny)
       if (on) {
+        const choice = selection.current
         const mine = overwrites.find((o) => o.id === state.me.id)
-        await put({ id: state.me.id, type: 1 }, bits(mine?.allow) | P.VIEW_CHANNEL, bits(mine?.deny) & ~P.VIEW_CHANNEL)
+        const self: Overwrite = { id: state.me.id, type: 1, allow: String(bits(mine?.allow) | P.VIEW_CHANNEL), deny: String(bits(mine?.deny) & ~P.VIEW_CHANNEL) }
+        const expected = [...overwrites.filter(o => o.id !== self.id), self]
+        const sent = await put(self, bits(self.allow), bits(self.deny))
+        if (!visible() || choice !== selection.current) return
+        // Only the expected self grant may intervene. An unrelated change,
+        // even to a different subject, requires reviewing the audience again.
+        if (!sent && store.data.pendingAccess) {
+          if (!sameOverrides(expected, store.channel(channel.id)?.permission_overwrites ?? [])) return
+          await store.loadState()
+        }
+        const current = store.channel(channel.id)
+        const live = store.data.state
+        if (!visible() || !live || !current || choice !== selection.current || !sameOverrides(expected, current.permission_overwrites ?? [])) return
+        const latest = overrideScope(live, current)
+        if (!latest.editable || !latest.grant(P.VIEW_CHANNEL)) return
+        // A refresh can replace every object even for our own echo. Compare
+        // the actual audience rather than treating that as a new decision.
+        const audience = (s: HubState) => JSON.stringify([
+          s.members?.[guildId]?.map(m => [m.user_id, m.joined_at, m.roles]),
+          s.roles?.[guildId]?.map(r => [r.id, r.position, r.permissions]),
+        ])
+        if (audience(live) !== audience(state)) throw new Error('Server access changed. Check the audience and try again.')
         await put({ id: guildId, type: 0 }, ea & ~P.VIEW_CHANNEL, ed | P.VIEW_CHANNEL)
       } else if (ea === 0n && (ed & ~P.VIEW_CHANNEL) === 0n) {
-        await api.setOverwrite(channel.id, guildId, null).then(applyResult)
+        await write({ id: guildId, type: 0 }, null)
       } else {
         await put({ id: guildId, type: 0 }, ea, ed & ~P.VIEW_CHANNEL)
       }
     })
-  const missingRoles = roles.filter((r) => r.id !== guildId && !targets.some((t) => t.id === r.id))
-  const missingMembers = members.filter((m) => !targets.some((t) => t.id === m.user_id))
+  const missingRoles = roles.filter(r => scope.reachable({ id: r.id, type: 0 }) && !targets.some(t => t.id === r.id))
+  const missingMembers = members.filter(m => scope.reachable({ id: m.user_id, type: 1 }) && !targets.some(t => t.id === m.user_id))
   const add = (value: string) => {
     const [type, id] = value.split(':') as ['0' | '1', string]
-    void feedback.run(async () => {
+    const choice = selection.current
+    run(async () => {
       await put({ id, type: type === '0' ? 0 : 1 }, 0n, 0n)
-      setSelected(id)
+      if (visible() && choice === selection.current && store.channel(channel.id)?.permission_overwrites?.some(o => subjectKey(o) === value)) choose(value)
     })
   }
   const items = PERMISSION_GROUPS.map((g) => ({ ...g, items: g.items.filter((p) => p.channel) })).filter((g) => g.items.length)
+  const category = state.channels.find(c => c.id === channel.parent_id && c.type === 4 && (c.guild_id ?? state.guild.id) === guildId)
+  const source = category?.permission_overwrites
+  const canSync = category && source && channel.permission_overwrites && [0, 2, 5, 15].includes(channel.type) &&
+    scope.editable && overrideScope(state, category).editable
+  const matches = source && sameOverrides(overwrites, source)
+  if (review && (!canSync || resolving || !review.current())) setReview(null)
+  const sync = (confirm: boolean) => {
+    if (!canSync || matches || (confirm && !review?.current())) return
+    const version = store.data.viewerVersion, choice = selection.current
+    const current = () => viewer() && version === store.data.viewerVersion && choice === selection.current &&
+      !store.data.pendingAccess?.has(guildId) && !store.data.pendingAccess?.has('*') &&
+      store.channel(channel.id) === channel && store.channel(category.id) === category &&
+      store.data.state?.members?.[guildId] === state.members?.[guildId] && store.data.state?.roles?.[guildId] === state.roles?.[guildId]
+    if (!current()) return
+    run(async () => {
+      const refresh = () => {
+        if (viewer() && version === store.data.viewerVersion) store.apply('ACCESS_CHANGED', { guild_id: guildId })
+      }
+      if (confirm && review) {
+        // Even an uncertain write may change our own access. Re-read instead
+        // of installing a whole permissions list or retrying the write.
+        try { await api.syncCategory(channel.id, review.revision) } finally { refresh() }
+      } else {
+        try {
+          const result = await api.reviewCategory(channel.id)
+          if (!visible() || !current()) return
+          if (result.channel_id !== channel.id || result.category_id !== category.id || !result.revision ||
+              result.channel !== channel.name || result.category !== category.name ||
+              !sameOverrides(overwrites, result.before) || !sameOverrides(source, result.source)) throw new Error('Permissions changed. Review again.')
+          setReview({ revision: result.revision, current })
+        } catch (e) {
+          if (!visible() || !current()) return
+          refresh()
+          throw e
+        }
+      }
+    })
+  }
+  const changes = () => {
+    const value = (o: Overwrite | undefined, bit: bigint) => bits(o?.allow) & bit ? 'Allow' : bits(o?.deny) & bit ? 'Deny' : 'Inherit'
+    const subjects = new Map([...overwrites, ...source!].map(o => [subjectKey(o), o]))
+    return [...subjects].map(([key, subject]) => {
+      const from = overwrites.find(o => subjectKey(o) === key), to = source!.find(o => subjectKey(o) === key)
+      if (from && to && sameOverrides([from], [to])) return null
+      const lines = items.flatMap(g => g.items).filter(p => value(from, p.bit) !== value(to, p.bit)).map(p =>
+        `${p.label}: ${value(from, p.bit)} → ${value(to, p.bit)}`)
+      return <Item key={key} label={`${!to ? 'Remove' : !from ? 'Add' : 'Change'} ${subject.type ? 'member' : 'role'}: ${label(subject)}`} note={lines.join(' · ') || 'No explicit permissions'} />
+    })
+  }
   return (
     <Page title="Permissions">
+      {canSync && <Group title="Category permissions" note={matches ? `Permissions match ${category.name}. Future changes are separate.` : `Copy permissions from ${category.name} to #${channel.name} once. Future changes are separate.`}>
+        {!matches && (review && review.current() && editable ? <>
+          {changes()}
+          <Confirm text={`Replace all overrides on #${channel.name}? Removing a denial can give people access to this channel and its history.`} action="Sync permissions" onCancel={() => setReview(null)} onConfirm={() => sync(true)} />
+        </> : <button className="button medium" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>)}
+      </Group>}
       <Group>
-        <Item label="Private channel" note={channel.type === 4 ? 'Only the roles and members you pick can see this category and channels that follow it.' : 'Only the roles and members you pick can see this channel.'}>
-          <Switch label="Private channel" checked={privateNow} disabled={!editable} onChange={setPrivate} />
+        <Item label="Private channel" note={channel.type === 4 ? 'This changes the category only. Sync individual channels from their Permissions page.' : 'Only the roles and members you pick can see this channel.'}>
+          <Switch label="Private channel" checked={privateNow} disabled={!editable || !scope.grant(P.VIEW_CHANNEL)} onChange={setPrivate} />
         </Item>
-        {!editable && <p className="settings-note">You need Manage roles in this channel to change its permissions.</p>}
+        {!scope.editable && <p className="settings-note">You need Manage roles in this channel to change its permissions.</p>}
         <Feedback text={feedback.text} />
       </Group>
       <Group title="Advanced permissions" note="Override what a role or member can do here. Inherit follows the server’s roles.">
-        <div className="settings-overwrites">
+        <div className="settings-overwrites" ref={panel}>
           <div className="settings-targets" role="listbox" aria-label="Roles and members">
             <div className="settings-targets-head">Roles and members</div>
             {targets.map((t) => (
-              <button key={t.id} role="option" aria-selected={t.id === target.id} className="settings-target" onClick={() => setSelected(t.id)}>
+              <button key={subjectKey(t)} role="option" aria-selected={t === target} className="settings-target" onClick={() => choose(subjectKey(t))}>
                 {t.type === 0 ? <i className="settings-role-dot" style={{ background: roleColor(roles.find((r) => r.id === t.id)) ?? 'var(--text-faint)' }} aria-hidden="true" /> : <Avatar id={t.id} name={label(t)} size="inline" version={user(t.id)?.avatar} />}
                 <span>{label(t)}</span>
               </button>
             ))}
-            {editable && (missingRoles.length > 0 || missingMembers.length > 0) && (
-              <select className="settings-input settings-target-add" aria-label="Add a role or member" value="" onChange={(e) => e.target.value && add(e.target.value)}>
+            {scope.editable && (missingRoles.length > 0 || missingMembers.length > 0) && (
+              <select className="settings-input settings-target-add" disabled={!editable} aria-label="Add a role or member" value="" onChange={(e) => e.target.value && add(e.target.value)}>
                 <option value="">Add a role or member…</option>
                 {missingRoles.length > 0 && (
                   <optgroup label="Roles">
@@ -689,13 +1226,12 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
               </select>
             )}
           </div>
-          <div>
+          {!target ? <p className="settings-note">Choose a role or member.</p> : <div>
             <div className="settings-overwrite-head">
               <span className="settings-heading">{label(target)}</span>
-              {editable && target.id !== guildId && (
-                <button className="button small soft-danger" onClick={() => void feedback.run(async () => {
-                  await api.setOverwrite(channel.id, target.id, null).then(applyResult)
-                  setSelected(guildId)
+              {scope.reachable(target) && target.id !== guildId && (
+                <button className="button small soft-danger" disabled={!editable || !scope.grant(deny)} onClick={() => run(async () => {
+                  await write(target, null)
                 })}>
                   Remove
                 </button>
@@ -706,12 +1242,12 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
                 <div className="settings-subheading">{g.title}</div>
                 {g.items.map((p) => (
                   <Item key={p.label} label={p.label} note={p.note}>
-                    <TriState label={p.label} value={(allow & p.bit) !== 0n ? 'allow' : (deny & p.bit) !== 0n ? 'deny' : 'neutral'} disabled={!editable} onChange={(v) => set(p.bit, v)} />
+                    <TriState label={p.label} value={(allow & p.bit) !== 0n ? 'allow' : (deny & p.bit) !== 0n ? 'deny' : 'neutral'} disabled={!scope.reachable(target) || !scope.grant(p.bit)} pending={!editable} onChange={(v) => set(p.bit, v)} />
                   </Item>
                 ))}
               </div>
             ))}
-          </div>
+          </div>}
         </div>
       </Group>
     </Page>
@@ -775,34 +1311,48 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
   const [name, setName] = useState(inline?.name ?? '')
   // A code was made at least once: when none is shown now, it expired or was cancelled.
   const [made, setMade] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopyMark()
   const [now, setNow] = useState(Date.now())
   const feedback = useFeedback()
-  const start = (named = '') =>
+  const [making, setMaking] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
+  const start = (named = name.trim()) => {
+    if (making) return
+    setMaking(true)
     void feedback.run(async () => {
       setAdded(null)
+      setDismissed(false)
       setCode(await api.pairDevice(named))
       setMade(true)
       setNow(Date.now())
-    })
+    }).finally(() => setMaking(false))
+  }
   // The countdown, and word from the hub once the code is used.
   useEffect(() => {
-    if (!code) return
-    const tick = window.setInterval(() => (Date.now() >= code.expires_at ? setCode(null) : setNow(Date.now())), 1000)
+    if (!code || making) return
+    let active = true, reading = false
+    const tick = window.setInterval(() => {
+      if (Date.now() >= code.expires_at) { active = false; setCode(null) }
+      else setNow(Date.now())
+    }, 1000)
     const ask = window.setInterval(
-      () =>
+      () => {
+        if (!active || reading) return
+        reading = true
         void api.pairingOutcome(code.code).then((o) => {
-          if (o.state === 'ready') return
+          if (!active || o.state === 'ready') return
+          active = false
           setCode(null)
           if (o.state === 'used') {
             setAdded(o.device ?? 'The new device')
             onAdded?.()
           }
-        }, () => {}),
+        }, () => {}).finally(() => { reading = false })
+      },
       2000,
     )
-    return () => (window.clearInterval(tick), window.clearInterval(ask))
-  }, [code, onAdded])
+    return () => { active = false; window.clearInterval(tick); window.clearInterval(ask) }
+  }, [code, making, onAdded])
   // The card asks for its code as it appears.
   const asked = useRef(false)
   useEffect(() => {
@@ -818,7 +1368,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
       <div className="add-device-card">
         <div className="add-device-card-head">
           <b>Add a device</b>
-          <span role="status">{added ? `${added} was added.` : code && !code.qr ? '' : code ? 'Waiting for the device…' : made ? 'The code expired.' : 'Making a code…'}</span>
+          <span role="status">{added ? `${added} was added.` : making ? 'Making a code…' : code && !code.qr ? '' : code ? 'Waiting for the device…' : feedback.text ? 'Could not make a code.' : made ? 'The code expired.' : 'Making a code…'}</span>
         </div>
       {code && !code.qr && (
         <p className="settings-item-note">No other device can reach this hub yet: it is open on its own computer only. It needs a private network between your devices first, such as Tailscale. Ask your AI agent on this computer to add your devices to Vocorum.</p>
@@ -852,11 +1402,11 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
           </div>
         </div>
       )}
-      {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied} onCopy={() => void navigator.clipboard?.writeText(code.app_link ?? code.qr!).then(() => (setCopied(true), window.setTimeout(() => setCopied(false), 1500)))} onRename={() => start(name.trim())} />}
-        {!code && (added || made) && (
+      {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied === (code.app_link ?? code.qr)} onCopy={() => void copy(code.app_link ?? code.qr!)} onRename={() => start(name.trim())} />}
+        {!code && (added || made || feedback.text) && (
           <div className="settings-add-actions">
             {!added && (
-              <button className="button small success" onClick={() => start(name.trim())}>
+              <button className="button small success" disabled={making} onClick={() => start(name.trim())}>
                 New code
               </button>
             )}
@@ -873,12 +1423,13 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
       title="Add a device"
       note={code ? undefined : 'Your phone, tablet or another computer. It scans a code or types it, and is signed in as you.'}
       action={!code && (
-        <button className="button small success" onClick={() => start()}>
+        <button className="button small success" disabled={making} onClick={() => start()}>
           Add a device
         </button>
       )}
     >
       {added && <p className="settings-added" role="status">{added} was added.</p>}
+      {!added && !code && (making || made) && <p className="settings-item-note" role="status">{making ? 'Making a code…' : dismissed ? 'Setup closed. The code can still be used until it expires.' : 'The code expired. Add a device to try again.'}</p>}
       {code && !code.qr && (
         <p className="settings-item-note">No other device can reach this hub yet: it is open on its own computer only. It needs a private network between your devices first, such as Tailscale. Ask your AI agent on this computer to add your devices to Vocorum.</p>
       )}
@@ -899,7 +1450,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
                   Open in app
                 </a>
               )}
-              <button className="link-button settings-quiet" onClick={() => setCode(null)}>
+              <button className="link-button settings-quiet" disabled={making} onClick={() => { setDismissed(true); setCode(null) }}>
                 Cancel
               </button>
             </div>
@@ -911,7 +1462,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
           </div>
         </div>
       )}
-      {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied} onCopy={() => void navigator.clipboard?.writeText(code.app_link ?? code.qr!).then(() => (setCopied(true), window.setTimeout(() => setCopied(false), 1500)))} onRename={() => start(name.trim())} />}
+      {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied === (code.app_link ?? code.qr)} onCopy={() => void copy(code.app_link ?? code.qr!)} onRename={() => start(name.trim())} />}
       <Feedback text={feedback.text} />
     </Group>
   )

@@ -1,0 +1,53 @@
+export function replicaLevel(seconds: number | null, failed: boolean) {
+  return failed || seconds === null || seconds > 3600 ? 'red' : seconds > 300 ? 'amber' : 'green'
+}
+
+type Proof = { ok: boolean; at: number; seconds: number }
+
+export function checkedProof(proof: Proof | null | undefined, latest: number, hasCopy: boolean): Proof | null {
+  if (!proof || typeof proof.ok !== 'boolean' || (proof.ok && !hasCopy)) return null
+  if (!Number.isSafeInteger(proof.at) || proof.at <= 0 || proof.at > latest) return null
+  if (!Number.isFinite(proof.seconds) || proof.seconds < 0) return null
+  return { ok: proof.ok, at: proof.at, seconds: proof.seconds }
+}
+
+type Copy = {
+  cutAt: number | null
+  ageSeconds: number | null
+  level: ReturnType<typeof replicaLevel>
+  verify: Proof | null
+}
+type Sample = Copy & { received: number }
+export type ReplicaReports = Record<string, Copy>
+export type ReplicaSamples = Record<string, Sample>
+
+// Start with the hub's age. Only elapsed time comes from the client, so changing
+// the device clock or reopening Services can't make a stopped copy look fresh.
+export function replicaAge(copy: Sample, now: number) {
+  return copy.ageSeconds === null ? null : copy.ageSeconds + Math.floor(Math.max(0, now - copy.received) / 1000)
+}
+
+// Cuts and restore results arrive independently. A new cut isn't evidence of a
+// successful restore. Resolve proof by its own time, with failure winning ties.
+export function sampleReplicas(previous: ReplicaSamples | undefined, reports: ReplicaReports | undefined, now: number): ReplicaSamples | undefined {
+  if (!reports) return undefined
+  return Object.fromEntries(Object.entries(reports).map(([name, report]) => {
+    const last = previous?.[name]
+    const { cutAt, ageSeconds } = report
+    // Older hubs also round age down to seconds. The end of that second is
+    // the latest credible proof time, regardless of the device wall clock.
+    const observed = cutAt !== null && ageSeconds !== null ? cutAt + ageSeconds * 1000 + 999 : null
+    let verify = checkedProof(report.verify, observed ?? Infinity, observed !== null)
+    const prior = last?.verify
+    if (prior && verify && prior.at > verify.at) verify = prior
+    if (prior?.ok === false && (!verify || prior.at === verify.at)) verify = prior
+    // Replaying the same or an older cut must not reset time spent offline.
+    // An explicit missing copy, however, always replaces the last observation.
+    const elapsed = last ? replicaAge(last, now) : null
+    const keepClock = last && last.cutAt !== null && cutAt !== null && last.cutAt >= cutAt &&
+      elapsed !== null && ageSeconds !== null && elapsed >= ageSeconds
+    const clock = keepClock ? last : { cutAt, ageSeconds: observed === null ? null : ageSeconds, received: now }
+    const level = replicaLevel(keepClock ? elapsed : clock.ageSeconds, verify?.ok === false || (!verify && report.level === 'red'))
+    return [name, { ...clock, verify, level }]
+  }))
+}

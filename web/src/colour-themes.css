@@ -1,0 +1,241 @@
+/* Appearance reads these swatches in order (themes.ts). Each colour theme uses
+   the text, controls and native colour scheme of its light or dark base. */
+
+:root[data-theme-gradient='mint-apple'] {
+  --theme-name: 'Mint Apple';
+  --theme-base: light;
+  --theme-gradient: linear-gradient(180deg, #56b69f 6.15%, #63bc61 48.7%, #9eca67 93.07%);
+  --theme-tint: #e8ffcc;
+  --theme-ink: #004c3a;
+}
+
+:root[data-theme-gradient='citrus-sherbert'] {
+  --theme-name: 'Citrus Sherbert';
+  --theme-base: light;
+  --theme-gradient: linear-gradient(180deg, #f3b336 31.1%, #ee8558 67.09%);
+  --theme-tint: #ffeecc;
+  --theme-ink: #4c1700;
+}
+
+:root[data-theme-gradient='retro-raincloud'] {
+  --theme-name: 'Retro Raincloud';
+  --theme-base: light;
+  --theme-gradient: linear-gradient(148.71deg, #3a7ca1 5.64%, #7f7eb9 26.38%, #7f7eb9 49.92%, #3a7ca1 73.12%);
+  --theme-tint: #ccedff;
+  --theme-ink: #005280;
+}
+
+:root[data-theme-gradient='hanami'] {
+  --theme-name: 'Hanami';
+  --theme-base: light;
+  --theme-gradient: linear-gradient(38.08deg, #efaab3 3.56%, #efd696 35.49%, #a6daa2 68.78%);
+  --theme-tint: #d0ffcc;
+  --theme-ink: #4c000a;
+}
+
+:root[data-theme-gradient='sunrise'] {
+  --theme-name: 'Sunrise';
+  --theme-base: light;
+  --theme-gradient: linear-gradient(154.19deg, #9f4175 8.62%, #c49064 48.07%, #a6953d 76.04%);
+  --theme-tint: #fff7cc;
+  --theme-ink: #4c002a;
+}
+
+:root[data-theme-gradient='cotton-candy'] {
+  --theme-name: 'Cotton Candy';
+  --theme-base: light;
+  --theme-gradient: linear-gradient(180.14deg, #f4abb8 8.5%, #b1c2fc 94.28%);
+  --theme-tint: #ccd8ff;
+  --theme-ink: #4c000e;
+}
+
+:root[data-theme-gradient='lofi-vibes'] {
+  --theme-name: 'Lofi Vibes';
+  --theme-base: light;
+  --theme-gradient: linear-gradient(179.52deg, #a4c0f7 7.08%, #a9e4e8 34.94%, #b0e2b8 65.12%, #cfdfa2 96.23%);
+  --theme-tint: #f2ffcc;
+  --theme-ink: #002b80;
+}
+
+:root[data-theme-gradient='desert-khaki'] {
+  --theme-name: 'Desert Khaki';
+  --theme-base: light;
+  --theme-gradient: linear-gradient(38.99deg, #e7dbd0 12.92%, #dfd0b2 32.92%, #e0d6a3 52.11%);
+  --theme-tint: #ffe4cc;
+  --theme-ink: #4c4000;
+}
+
+:root[data-theme-gradient='sunset'] {
+  --theme-name: 'Sunset';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(141.68deg, #48288c 27.57%, #db7f4b 71.25%);
+  --theme-tint: #08001a;
+  --theme-ink: #ffefe5;
+}
+
+:root[data-theme-gradient='chroma-glow'] {
+  --theme-name: 'Chroma Glow';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(128.92deg, #0eb5bf 3.94%, #4c0ce0 26.1%, #a308a7 39.82%, #9a53ff 56.89%, #218be0 76.45%);
+  --theme-tint: #000e1a;
+  --theme-ink: #e5feff;
+}
+
+:root[data-theme-gradient='forest'] {
+  --theme-name: 'Forest';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(162.27deg, #142215 11.2%, #2d4d39 29.93%, #454c32 48.64%, #5a7c58 67.85%, #a98e4b 83.54%);
+  --theme-tint: #001a02;
+  --theme-ink: #fff8e5;
+}
+
+:root[data-theme-gradient='crimson-moon'] {
+  --theme-name: 'Crimson Moon';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(64.92deg, #950909 16.17%, #000000 72%);
+  --theme-tint: #1a0000;
+  --theme-ink: #ffe5e5;
+}
+
+:root[data-theme-gradient='midnight-blurple'] {
+  --theme-name: 'Midnight Blurple';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(48.17deg, #5348ca 11.21%, #140730 61.92%);
+  --theme-tint: #08001a;
+  --theme-ink: #a299ff;
+}
+
+:root[data-theme-gradient='mars'] {
+  --theme-name: 'Mars';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(170.82deg, #895240 14.61%, #8f4343 74.62%);
+  --theme-tint: #1a0600;
+  --theme-ink: #ffece5;
+}
+
+:root[data-theme-gradient='dusk'] {
+  --theme-name: 'Dusk';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(180deg, #665069 12.84%, #91a3d1 85.99%);
+  --theme-tint: #16001a;
+  --theme-ink: #99b6ff;
+}
+
+:root[data-theme-gradient='under-the-sea'] {
+  --theme-name: 'Under the Sea';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(179.14deg, #647962 1.91%, #588575 48.99%, #6a8482 96.35%);
+  --theme-tint: #021a00;
+  --theme-ink: #e5fffd;
+}
+
+:root[data-theme-gradient='retro-storm'] {
+  --theme-name: 'Retro Storm';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(148.71deg, #3a7ca1 5.64%, #58579a 26.38%, #58579a 49.92%, #3a7ca1 73.12%);
+  --theme-tint: #00101a;
+  --theme-ink: #99daff;
+}
+
+:root[data-theme-gradient='neon-nights'] {
+  --theme-name: 'Neon Nights';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(180deg, #01a89e 0%, #7d60ba 50%, #b43898 100%);
+  --theme-tint: #1a0014;
+  --theme-ink: #e5fffd;
+}
+
+:root[data-theme-gradient='strawberry-lemonade'] {
+  --theme-name: 'Strawberry Lemonade';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(161.03deg, #af1a6c 18.79%, #c26b20 49.76%, #e7a525 80.72%);
+  --theme-tint: #1a000e;
+  --theme-ink: #fff6e5;
+}
+
+:root[data-theme-gradient='aurora'] {
+  --theme-name: 'Aurora';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(239.16deg, #062053 10.39%, #191fbb 26.87%, #13929a 48.31%, #218573 64.98%, #051a81 92.5%);
+  --theme-tint: #00091a;
+  --theme-ink: #99aaff;
+}
+
+:root[data-theme-gradient='sepia'] {
+  --theme-name: 'Sepia';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(69.98deg, #857664 14.14%, #5b4421 60.35%);
+  --theme-tint: #1a0f00;
+  --theme-ink: #fff3e5;
+}
+
+:root[data-theme-gradient='blurple-twilight'] {
+  --theme-name: 'Blurple Twilight';
+  --theme-base: dark;
+  --theme-gradient: linear-gradient(47.61deg, #2c3fe7 11.18%, #261d83 64.54%);
+  --theme-tint: #02001a;
+  --theme-ink: #99a3ff;
+}
+
+/* The gradient is painted once across the whole window, the title bar included,
+   as Discord's. Only the contents scroll. Translucent veils keep the text legible:
+   the frame's on the title bar and the whole sidebar (rail, and the corner the
+   list's round edge leaves), the list's step over it (the list reads as --colour-list),
+   the chat's own. Rules are tints of what they lie on, never a plain theme's grey. */
+:root[data-theme-gradient] {
+  --colour-frame: rgb(0 0 0 / 0.70);
+  --colour-list: rgb(0 0 0 / 0.75);
+  /* Over the frame's 0.70 the list's step gives 0.75: 1 - 0.25 / 0.30. */
+  --colour-list-step: rgb(0 0 0 / 0.167);
+  --colour-chat: rgb(0 0 0 / 0.80);
+  --colour-header: rgb(0 0 0 / 0.25);
+  --colour-card: color-mix(in oklab, var(--bg-3) 67%, var(--theme-tint));
+  --colour-float: color-mix(in oklab, var(--float-bg) 67%, var(--theme-tint));
+  --colour-text: color-mix(in oklab, var(--text) 80%, var(--theme-ink));
+  --colour-muted: color-mix(in oklab, var(--text-muted) 80%, var(--theme-ink));
+  --colour-panel: color-mix(in oklab, var(--panel-bg) 67%, var(--theme-tint));
+  --colour-composer: color-mix(in oklab, var(--composer-bg) 67%, var(--theme-tint));
+}
+:root[data-theme-gradient][data-theme='light'] {
+  --colour-frame: rgb(255 255 255 / 0.65);
+  --colour-list: rgb(255 255 255 / 0.70);
+  /* Over the frame's 0.65 the list's step gives 0.70: 1 - 0.30 / 0.35. */
+  --colour-list-step: rgb(255 255 255 / 0.143);
+  --colour-chat: rgb(255 255 255 / 0.85);
+  --colour-header: transparent;
+}
+/* Above the plain themes' own rules (theme-discord-*.css), on a computer and a phone.
+   Discord's frame rule on a colour theme is white at about 5% (measured on Crimson Moon:
+   #252 over #250202 at the list's left and top edges). */
+:root[data-theme-gradient]:not([data-theme='light']) {
+  --frame-line: rgb(255 255 255 / 0.05);
+  --list-panel-line: var(--frame-line);
+}
+:root[data-theme-gradient][data-theme='light'] {
+  --frame-line: rgb(0 0 0 / 0.08);
+  --list-panel-line: var(--frame-line);
+}
+/* Resolve the mixes on the root first, then inherit them into the application
+   and its portals. A menu stays opaque even over a bright gradient. */
+:root[data-theme-gradient] body {
+  --bg-3: var(--colour-card);
+  --float-bg: var(--colour-float);
+  --panel-bg: var(--colour-panel);
+  --composer-bg: var(--colour-composer);
+  --text: var(--colour-text);
+  --text-muted: var(--colour-muted);
+}
+/* The window's gradient, held to the window's lower left: a column that starts there (the
+   sidebar, which a phone lays over the chat) repaints it in place, so no layer under it shows. */
+:root[data-theme-gradient] {
+  --window-gradient: var(--theme-gradient) left bottom / 100vw 100vh no-repeat;
+  --rail-blend: linear-gradient(var(--colour-list-step) 0 0), linear-gradient(var(--colour-frame) 0 0), var(--window-gradient);
+}
+:root[data-theme-gradient] #root { background: var(--window-gradient), var(--bg-1); }
+:root[data-theme-gradient] .app { background: none; }
+:root[data-theme-gradient] .titlebar { background: var(--colour-frame); }
+:root[data-theme-gradient] .sidebar { background: linear-gradient(var(--colour-frame) 0 0), var(--window-gradient); }
+:root[data-theme-gradient] .sidebar .rail { background-color: transparent; }
+:root[data-theme-gradient] .sidebar .side-main { background-color: var(--colour-list-step); }
+:root[data-theme-gradient]:not([data-wallpaper='on']) .chat { background-color: var(--colour-chat); }
+:root[data-theme-gradient] .chat > .chat-header { background-color: var(--colour-header); }

@@ -5,6 +5,7 @@
 // roles below your highest one, and never grant a permission you lack
 // yourself (the guild owner and Administrators excepted).
 
+import { createHmac, randomBytes } from 'node:crypto'
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
@@ -26,6 +27,8 @@ const bits = (value: unknown, field: string) => {
 }
 
 export class Members {
+  private readonly reviewKey = randomBytes(32)
+
   constructor(private readonly hub: Hub) {}
 
   private get prisma() {
@@ -51,6 +54,7 @@ export class Members {
     if ((params = match('/client/guilds/:id/roles', pathname)) && method === 'POST') return this.createRole(v, params['id']!, await readJson(req))
     if ((params = match('/client/guilds/:id/roles/:role', pathname)) && method === 'PATCH') return this.updateRole(v, params['id']!, params['role']!, await readJson(req))
     if ((params = match('/client/guilds/:id/roles/:role', pathname)) && method === 'DELETE') return this.deleteRole(v, params['id']!, params['role']!)
+    if ((params = match('/client/channels/:id/category-sync', pathname)) && (method === 'GET' || method === 'POST')) return this.categorySync(req, v, params['id']!, method === 'POST' ? await readJson(req) : undefined)
     if ((params = match('/client/channels/:id/permissions/:target', pathname)) && (method === 'PUT' || method === 'DELETE')) return this.setOverwrite(v, params['id']!, params['target']!, method === 'PUT' ? await readJson(req) : null)
     return undefined
   }
@@ -249,6 +253,58 @@ export class Members {
   }
 
   // --- channel overwrites (Discord's "Manage Permissions" is Manage Roles in the channel)
+
+  // The client confirms a review. It never supplies a source or a list of grants.
+  private async categorySync(req: http.IncomingMessage, v: Viewer, id: string, body?: Record<string, unknown>) {
+    if (body !== undefined && (!body || typeof body['revision'] !== 'string' || Object.keys(body).length !== 1)) throw new HttpError(400, 'Review the permissions first')
+    const { access, store } = this.hub
+    const view = await access.view(v.userId)
+    const channel = await access.viewable(v.userId, id, P.MANAGE_ROLES)
+    const guildId = channel.guildId
+    if (!guildId || !view.listed.has(id) || ![0, 2, 5, 15].includes(channel.type) || !channel.parentId || !view.listed.has(channel.parentId)) throw new HttpError(404, 'No available category')
+    const category = await access.viewable(v.userId, channel.parentId, P.MANAGE_ROLES)
+    if (category.type !== 4 || category.guildId !== guildId) throw new HttpError(404, 'No available category')
+    const actor = await this.me(v, guildId, 0n)
+    const perms = view.listed.get(id)!
+    const rows = await store.overwrites()
+    const list = (key: string) => (rows.get(key) ?? []).sort((a, b) => a.id.localeCompare(b.id))
+    const before = list(id), source = list(category.id)
+    const stale = () => new HttpError(409, 'Permissions or category changed. Review the current settings again.')
+    for (const target of new Set([...before, ...source].map(o => o.id))) {
+      const a = before.find(o => o.id === target), b = source.find(o => o.id === target)
+      const type = (a ?? b)!.type
+      if (a && b && a.type !== b.type) throw stale()
+      if (a?.allow === b?.allow && a?.deny === b?.deny) continue
+      if (type === 0) {
+        const role = await this.role(guildId, target)
+        if (target !== guildId) this.below(actor, role.position)
+      } else if (type === 1) {
+        if (!await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: target } } })) throw new HttpError(404, 'Unknown member')
+        await this.reachable(v, actor, guildId, target)
+      } else throw stale()
+      // Clearing a deny can grant access just as setting an allow can.
+      const changed = (bits(a?.allow ?? '0', 'allow') ^ bits(b?.allow ?? '0', 'allow')) |
+        (bits(a?.deny ?? '0', 'deny') ^ bits(b?.deny ?? '0', 'deny'))
+      if ((changed & (~ALL | P.ADMINISTRATOR | P.MANAGE_GUILD)) || (b && (BigInt(b.allow) & BigInt(b.deny)))) throw new HttpError(403, 'These overrides cannot be synced here')
+      // An imported channel overwrite cannot make a server administrator.
+      this.checkGrant({ owner: actor.owner, perms: perms & ~P.ADMINISTRATOR }, 0n, changed)
+    }
+    const device = await this.hub.auth.requireDevice(req)
+    if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(403, 'Account changed')
+    this.hub.checkIdentity(req, v.userId)
+    if (!access.isCurrent(view)) throw stale()
+    const review = { channel_id: id, category_id: category.id, channel: channel.name, category: category.name, before, source }
+    const revision = createHmac('sha256', this.reviewKey).update(JSON.stringify([
+      v.userId, device.id, view.version, guildId, channel.type, review,
+    ])).digest('hex')
+    if (body === undefined) return { ...review, revision }
+    if (body['revision'] !== revision || JSON.stringify(before) === JSON.stringify(source)) throw stale()
+    if (!await store.copyOverwrites(id, category.id, before, source, device.id, () => access.isCurrent(view))) throw stale()
+    access.invalidate()
+    this.hub.events.send('CHANNEL_PERMISSIONS_UPDATE', { channel_id: id, guild_id: guildId, permission_overwrites: source }, { channelId: id })
+    this.hub.events.send('ACCESS_CHANGED', { guild_id: guildId }, { guildId })
+    return { channel_id: id, category_id: category.id }
+  }
 
   // { type: 0 role | 1 member, allow, deny } or null to remove.
   private async setOverwrite(v: Viewer, channelId: string, targetId: string, body: Record<string, unknown> | null) {

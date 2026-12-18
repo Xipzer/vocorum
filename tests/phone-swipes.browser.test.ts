@@ -102,7 +102,7 @@ function recordSlides() {
           points.push({ p: at / duration, list: Math.round(x('.sidebar')?.x ?? NaN), chat: Math.round(x('.app > .chat')?.x ?? NaN), panelX: panel ? Math.round(panel.x) : null, panelY: panel ? Math.round(panel.y) : null, top: top?.matches('.sidebar') ? 'list' : top?.matches('.side-panel') ? 'panel' : 'chat' })
           for (const a of copies) a.cancel()
         }
-        w.slides.push({ props: [...new Set(parts.flatMap(({ keyframes }) => (Array.isArray(keyframes) ? keyframes : []).flatMap((k) => Object.keys(k))))].sort(), duration: Number(parts[0]!.timing.duration), easing: String(parts[0]!.timing.easing), parts: parts.map(({ el }) => (el.matches('.sidebar') ? 'list' : el.matches('.side-panel') ? 'panel' : el.matches('.app > .chat') ? 'chat' : 'members')), points })
+        w.slides.push({ props: [...new Set(parts.flatMap(({ keyframes }) => (Array.isArray(keyframes) ? keyframes : []).flatMap((k) => Object.keys(k).filter((key) => !['offset', 'easing', 'composite'].includes(key)))))].sort(), duration: Number(parts[0]!.timing.duration), easing: String(parts[0]!.timing.easing), parts: parts.map(({ el }) => (el.matches('.sidebar') ? 'list' : el.matches('.side-panel') ? 'panel' : el.matches('.app > .chat') ? 'chat' : 'members')), points })
       })
     }
     group.push({ el: this, keyframes, timing })
@@ -458,8 +458,9 @@ test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back
   // In place it wears no edge shadow: that is only for the slide.
   expect(await page.locator('.side-panel').evaluate((el) => (el as HTMLElement).style.boxShadow)).toBe('')
   const pushed = slideOf(await slides(page), 'panel')
-  // The slide animates only what the compositor runs by itself: nothing painted on each frame.
-  expect(pushed.props).toEqual(['filter', 'transform'])
+  // The slide animates only what the compositor runs by itself: nothing painted on each frame
+  // (the opacity is its edge shadow's, which goes with it: edge.ts).
+  expect(pushed.props).toEqual(['filter', 'opacity', 'transform'])
   const sliding = pushed.points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20)
   expect(sliding.length, 'points with Search on its way in').toBeGreaterThan(3)
   // The chat beneath drifts a third as far the other way.
@@ -468,7 +469,7 @@ test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back
   await page.locator('.side-panel').waitFor({ state: 'detached' })
   expect(await still()).toEqual([null, null, 0])
   const popped = slideOf(await slides(page), 'panel')
-  expect(popped.props).toEqual(['filter', 'transform'])
+  expect(popped.props).toEqual(['filter', 'opacity', 'transform'])
   expect(popped.points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20).length, 'points with Search on its way out').toBeGreaterThan(3)
   // In place again, the chat wears nothing from the slide.
   expect(await page.evaluate(() => { const s = document.querySelector<HTMLElement>('.app > .chat')!; return [s.style.boxShadow, getComputedStyle(s).filter, getComputedStyle(s).transform] })).toEqual(['', 'none', 'none'])
@@ -547,13 +548,13 @@ test.skipIf(!ready)('swipe left on the list brings the chat back in from the rig
   await page.context().close()
 })
 
-test.skipIf(!ready)('a panel opened from the list (Scheduled from the user panel) pushes over the list, which lies still beneath it, and a swipe takes it off', async () => {
+test.skipIf(!ready)('a panel opened from the list (Inbox from the user panel) pushes over the list, which lies still beneath it, and a swipe takes it off', async () => {
   const page = await phone()
   await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
   await page.waitForTimeout(500)
   await slides(page)
-  await page.locator('.user-panel > .scheduled-button').tap()
+  await page.locator('.user-panel > .inbox-button').tap()
   await page.locator('.side-panel').waitFor()
   await rest(page)
   expect([Math.round((await box(page, '.side-panel'))!.x), Math.round((await box(page, '.sidebar'))!.x)]).toEqual([0, 0])

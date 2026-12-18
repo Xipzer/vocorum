@@ -4,7 +4,7 @@
 // cancellation hears it and the output device can be chosen.
 
 import { useSyncExternalStore } from 'react'
-import { busy } from './busy.ts'
+import { hold } from './busy.ts'
 import { native, nativeVoiceSocket } from './native.ts'
 import { droppedInApp, newPlayout, playFrame, type Playout, type PlayoutStats } from './playout.ts'
 
@@ -39,17 +39,19 @@ let ui: VoiceUi = {
   since: null,
 }
 const listeners = new Set<() => void>()
+let releaseCall: (() => void) | undefined
 const set = (patch: Partial<VoiceUi>) => {
   ui = { ...ui, ...patch }
-  if (ui.status === 'idle') busy.delete('call')
-  else busy.add('call')
+  if (ui.status === 'idle') {
+    releaseCall?.()
+    releaseCall = undefined
+  } else releaseCall ??= hold('call')
   for (const l of listeners) l()
 }
-export const useVoice = () =>
-  useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => ui,
-  )
+const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l))
+export const useVoice = () => useSyncExternalStore(subscribe, () => ui)
+// The rail follows the connection, not each change of speaker or volume.
+export const useCallChannel = () => useSyncExternalStore(subscribe, () => ui.status === 'connected' ? ui.channelId : null)
 
 const hasEncoder = typeof window !== 'undefined' && 'AudioEncoder' in window
 const hasDecoder = typeof window !== 'undefined' && 'AudioDecoder' in window
@@ -62,6 +64,8 @@ type Session = {
   mix: GainNode
   player: HTMLAudioElement
   stream: MediaStream | null
+  retrying?: boolean
+  inputWatch?: AbortController
   source: MediaStreamAudioSourceNode | null
   capture: AudioWorkletNode | null
   encoder: AudioEncoder | null
@@ -134,11 +138,19 @@ export async function setOutput(deviceId: string) {
   await (session?.player as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | undefined)?.setSinkId?.(deviceId).catch(() => {})
 }
 export async function outputs() {
-  const devices = await navigator.mediaDevices?.enumerateDevices().catch(() => [])
-  return (devices ?? []).filter((d) => d.kind === 'audiooutput')
+  const devices = canPickOutput ? await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) : []
+  // Before permission the browser can report several anonymous devices.
+  // Never ask for microphone access just to populate the speaker list.
+  const speakers = (devices ?? []).filter(d => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default')
+  return [
+    { id: 'default', label: 'System default' },
+    ...speakers.map((d, i) => ({ id: d.deviceId, label: d.label || `Speaker ${i + 1}` })),
+  ]
 }
 
 function stopCapture(s: Session) {
+  s.inputWatch?.abort()
+  s.inputWatch = undefined
   s.stream?.getTracks().forEach((t) => t.stop())
   s.stream = null
   s.source?.disconnect()
@@ -157,12 +169,14 @@ function stopCapture(s: Session) {
 function captureFailed(s: Session) {
   if (session !== s || !s.stream) return
   stopCapture(s)
-  set({ listenOnly: true, error: 'Microphone capture is unavailable. You can still listen. Leave voice and join again to retry.', speaking: { ...ui.speaking, [s.meId]: false } })
+  set({ listenOnly: true, error: 'Microphone capture is unavailable. You can still listen. Retry in Voice settings.', speaking: { ...ui.speaking, [s.meId]: false } })
   sendState() // If still connecting, onopen sends the same effective mute.
 }
 
 function stopOutput({ player, ctx }: Output) {
   player.pause()
+  const output = player.srcObject
+  if (output && 'getTracks' in output) output.getTracks().forEach(track => track.stop())
   player.srcObject = null
   void ctx.close()
 }
@@ -179,6 +193,49 @@ export function leave() {
     stopOutput(s)
   }
   set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null })
+}
+
+const openInput = (id?: string) => navigator.mediaDevices.getUserMedia({ audio: {
+  ...(id && { deviceId: { exact: id } }), noiseSuppression: ui.noise === 'standard', echoCancellation: true, autoGainControl: true, channelCount: 1,
+} })
+
+const denied = 'No microphone access. You can still listen. Allow microphone access, then retry in Voice settings.'
+
+// Bind the choices to the call that opened the menu. Even a new call in
+// the same room cannot receive a late permission result or menu action.
+export async function inputRetries() {
+  const s = session
+  if (!s || !ui.listenOnly) return []
+  const devices = await navigator.mediaDevices?.enumerateDevices?.().catch(() => [])
+  if (session !== s || !ui.listenOnly) return []
+  const inputs = (devices ?? []).filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default')
+  return [
+    { label: 'Retry microphone', retry: () => retryInput(s) },
+    ...inputs.map((d, i) => ({ label: `Retry with ${d.label || `Microphone ${i + 1}`}`, retry: () => retryInput(s, d.deviceId) })),
+  ]
+}
+
+async function retryInput(s: Session, id?: string) {
+  if (session !== s || !ui.listenOnly || s.retrying || s.stream) return
+  s.retrying = true
+  try {
+    const stream = await openInput(id)
+    if (session !== s) {
+      stream.getTracks().forEach(track => track.stop())
+      return
+    }
+    s.stream = stream
+    await startCapture(s, stream)
+    if (session !== s || s.stream !== stream) return
+    // Selecting an input restores capture, not consent to transmit. Keep
+    // the mute already seen by the other participants until explicit Unmute.
+    set({ listenOnly: false, mute: true, error: null })
+    sendState()
+  } catch {
+    if (session !== s) return
+    if (s.stream) captureFailed(s)
+    else set({ error: denied })
+  } finally { s.retrying = false }
 }
 
 export async function join(channelId: string, meId: string) {
@@ -200,9 +257,9 @@ export async function join(channelId: string, meId: string) {
   pending = attempt
   let stream: MediaStream | null = null
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: ui.noise === 'standard', echoCancellation: true, autoGainControl: true, channelCount: 1 } })
+    stream = await openInput()
   } catch {
-    if (pending === attempt) set({ listenOnly: true, error: 'No microphone access, so you can listen but not talk. Allow the microphone for this site, then join again.' })
+    if (pending === attempt) set({ listenOnly: true, error: denied })
   }
   if (pending !== attempt) {
     stream?.getTracks().forEach((t) => t.stop())
@@ -251,34 +308,42 @@ export async function join(channelId: string, meId: string) {
   }
 
   if (stream) {
-    try { await startCapture(s, stream) } catch { captureFailed(s) }
+    try { await startCapture(s, stream) } catch { if (s.stream === stream) captureFailed(s) }
   }
 }
 
 async function startCapture(s: Session, stream: MediaStream) {
+  // Permission withdrawal and a disconnected device can end the track
+  // without a worklet error. Retire only this input, keeping playout alive.
+  const input = stream.getAudioTracks()[0]
+  if (!input || input.readyState === 'ended') return captureFailed(s)
+  const watch = s.inputWatch = new AbortController()
+  const lost = () => { if (s.stream === stream) captureFailed(s) }
+  input.addEventListener('ended', lost, { signal: watch.signal })
   await s.ctx.audioWorklet.addModule('/voice-worklet.js')
-  if (session !== s) return
+  if (session !== s || s.stream !== stream) return
+  if (input.readyState !== 'live') return lost()
   s.source = s.ctx.createMediaStreamSource(stream)
   const capture = new AudioWorkletNode(s.ctx, 'voice-capture')
   s.capture = capture
-  capture.onprocessorerror = () => captureFailed(s)
+  capture.onprocessorerror = lost
   s.source.connect(capture)
   if (hasEncoder) {
     s.encoder = new AudioEncoder({
       output: (chunk) => {
-        if (session !== s || !s.capture) return
+        if (session !== s || s.capture !== capture || input.readyState !== 'live' || ui.mute || ui.listenOnly) return
         const frame = new Uint8Array(chunk.byteLength + 1)
         chunk.copyTo(frame.subarray(1))
         if (s.ws.readyState === WebSocket.OPEN) s.ws.send(frame)
       },
       error: () => {
-        s.encoder = null
+        if (s.capture === capture) s.encoder = null
       },
     })
     s.encoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 32000, opus: { frameDuration: 20000 } } as AudioEncoderConfig)
   }
   capture.port.onmessage = (e: MessageEvent<{ pcm: Float32Array<ArrayBuffer>; level: number }>) => {
-    if (session !== s || s.capture !== capture) return
+    if (session !== s || s.capture !== capture || input.readyState !== 'live') return
     mic = e.data.level
     const talking = !ui.mute && !ui.listenOnly && e.data.level > SPEAKING_LEVEL
     s.quietFrames = talking ? 0 : s.quietFrames + 1

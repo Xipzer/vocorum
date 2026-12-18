@@ -41,6 +41,13 @@ export type Schedule = {
 const MAX_PER_PERSON = 100
 const MAX_WAIT_MS = 60 * 60_000
 
+// The receipt written with the message identifies this occurrence, not the
+// whole series. Cancellation and retry must look for exactly the same key.
+const occurrence = (s: Schedule) => ({
+  channelId: s.channel_id, authorId: s.user_id,
+  nonce: crypto.createHash('sha256').update(`${s.id}\0${s.next_at}`).digest('base64url').slice(0, 25),
+})
+
 // --- cron (minute hour day-of-month month day-of-week; UTC like Kimaki routines, or in a time zone)
 
 // Day of week 0-7, where 7 is Sunday again.
@@ -146,11 +153,28 @@ function reminderOf(s: Schedule) {
 export class Schedules {
   private timer: NodeJS.Timeout | null = null
   private running: Promise<void> = Promise.resolve()
+  private readonly changes = new Map<string, Promise<void>>()
 
   constructor(private readonly hub: Hub) {}
 
   private get db() {
     return this.hub.store.db
+  }
+
+  // Only the same person's same schedule waits for an in-flight post and its
+  // result. Never hold a database transaction across a message send.
+  private async inOrder<T>(userId: string, id: string, change: () => Promise<T>): Promise<T> {
+    const key = `${userId}:${id}`
+    const earlier = this.changes.get(key)
+    const next = Promise.withResolvers<void>()
+    this.changes.set(key, next.promise)
+    try {
+      await earlier
+      return await change()
+    } finally {
+      next.resolve()
+      if (this.changes.get(key) === next.promise) this.changes.delete(key)
+    }
   }
 
   async start() {
@@ -205,25 +229,39 @@ export class Schedules {
 
   // Runs everything due now (also used by tests).
   async runDue(now = Date.now()) {
-    for (const s of await this.rows("status = 'pending' AND next_at <= ? ORDER BY next_at", [now])) {
-      let result = 'ok'
-      let failed = false
-      // Only for a person who can still sign in: removing someone or revoking
-      // their last device ends their schedules too.
-      if (!(await this.hasDevice(s.user_id))) {
-        await this.db.execute({ sql: "UPDATE schedules SET status = 'failed', next_at = NULL, last_run_at = ?, last_result = ? WHERE id = ?", args: [now, 'No signed-in device', s.id] })
-        continue
-      }
-      try {
-        result = await this.fire(s)
-      } catch (error) {
-        failed = true
-        result = error instanceof Error ? error.message : String(error)
-      }
-      const next = s.cron ? nextCron(s.cron, Math.max(now, s.next_at ?? now), s.zone) : null
-      const status = next !== null ? 'pending' : failed ? 'failed' : 'done'
-      await this.db.execute({ sql: 'UPDATE schedules SET status = ?, next_at = ?, last_run_at = ?, last_result = ? WHERE id = ?', args: [status, next, now, result.slice(0, 500), s.id] })
-      this.changed(s.user_id, s.id)
+    const pending = await this.rows("status = 'pending' AND next_at <= ? ORDER BY next_at", [now])
+    if (!pending.length) return
+    // Take eligibility once for the sweep, outside the per-schedule lock.
+    // Cancellation can still win while this snapshot is being collected.
+    const eligible = new Set((await this.hub.store.listDevices()).filter(d => !d.revokedAt).map(d => this.hub.userOf(d)))
+    for (const due of pending) {
+      const at = due.next_at
+      if (at === null) continue
+      await this.inOrder(due.user_id, due.id, async () => {
+        // The sweep is a snapshot. Cancellation, a move or a previous sweep
+        // can have retired this precise time while eligibility was checked.
+        const [s] = await this.rows("id = ? AND user_id = ? AND status = 'pending' AND next_at = ?", [due.id, due.user_id, at])
+        if (!s) return
+        // The last device can be revoked after selection, including while
+        // another post is finishing. Recheck this owner at dispatch.
+        if (!eligible.has(s.user_id) || !await this.hasDevice(s.user_id)) {
+          await this.db.execute({ sql: "UPDATE schedules SET status = 'failed', next_at = NULL, last_run_at = ?, last_result = ? WHERE id = ? AND status = 'pending' AND next_at = ?", args: [now, 'No signed-in device', s.id, at] })
+          this.changed(s.user_id, s.id)
+          return
+        }
+        let result: string
+        let failed = false
+        try {
+          result = await this.fire(s)
+        } catch (error) {
+          failed = true
+          result = error instanceof Error ? error.message : String(error)
+        }
+        const next = s.cron ? nextCron(s.cron, Math.max(now, at), s.zone) : null
+        const status = next !== null ? 'pending' : failed ? 'failed' : 'done'
+        await this.db.execute({ sql: "UPDATE schedules SET status = ?, next_at = ?, last_run_at = ?, last_result = ? WHERE id = ? AND status = 'pending' AND next_at = ?", args: [status, next, now, result.slice(0, 500), s.id, at] })
+        this.changed(s.user_id, s.id)
+      })
     }
   }
 
@@ -237,7 +275,7 @@ export class Schedules {
       // One message per occurrence. Its send carries an id made of the schedule and the time it
       // was due, so the same due time run again (the hub stopped after posting and before the
       // schedule moved on) posts nothing new.
-      const nonce = crypto.createHash('sha256').update(`${s.id}\0${s.next_at}`).digest('base64url').slice(0, 25)
+      const { nonce } = occurrence(s)
       try {
         const message = await this.hub.api.postMessage(viewer, s.channel_id, { content: s.content, flags: s.flags, nonce, enforce_nonce: true, ...(s.delivery && { delivery: s.delivery }) })
         return `posted ${message.id}`
@@ -261,9 +299,28 @@ export class Schedules {
   }
 
   private changed(userId: string, id: string) {
-    void this.rows('id = ?', [id])
-      .then((rows) => this.withMessages(userId, rows))
-      .then(([s]) => s && this.hub.events.send('SCHEDULE_UPDATE', s, { userId }))
+    // A late pending update must not put a cancelled repeat back in Agents.
+    void this.inOrder(userId, id, async () => {
+      const [s] = await this.withMessages(userId, await this.rows('id = ? AND user_id = ?', [id, userId]))
+      if (s) this.hub.events.send('SCHEDULE_UPDATE', s, { userId })
+    })
+  }
+
+  private async cancel(userId: string, id: string) {
+    const [s] = await this.rows("id = ? AND user_id = ? AND kind = 'message'", [id, userId])
+    // A restart can leave a committed send whose schedule still looks pending.
+    // Keep that occurrence's receipt even if the user stops all future ones.
+    const posted = s?.status === 'pending' && s.next_at !== null ? await this.hub.twin.sentBefore(occurrence(s)) : null
+    const result = posted && s
+      ? await this.db.execute({ sql: "UPDATE schedules SET status = ?, next_at = NULL, last_run_at = next_at, last_result = ? WHERE id = ? AND user_id = ? AND status = 'pending' AND next_at = ?", args: [s.cron ? 'cancelled' : 'done', `posted ${posted}`, id, userId, s.next_at] })
+      : await this.db.execute({ sql: "UPDATE schedules SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE 'dismissed' END, next_at = NULL WHERE id = ? AND user_id = ? AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))", args: [id, userId] })
+    if (result.rowsAffected) {
+      this.arm()
+      this.changed(userId, id)
+    }
+    if (s?.status === 'done' || (posted && !s?.cron)) throw new HttpError(404, 'This message has already been posted.')
+    if (!result.rowsAffected) throw new HttpError(404, 'Unknown schedule')
+    return { cancelled: id }
   }
 
   // The message a reminder is about, as a short excerpt, when the person can still see it.
@@ -372,22 +429,22 @@ export class Schedules {
     const params = match('/client/schedules/:id', pathname)
     // Cancels a pending one; a reminder that already fired is dismissed (done on every device).
     if (params && method === 'DELETE') {
-      const result = await this.db.execute({ sql: "UPDATE schedules SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE 'dismissed' END, next_at = NULL WHERE id = ? AND user_id = ? AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))", args: [params['id']!, v.userId] })
-      if (result.rowsAffected === 0) throw new HttpError(404, 'Unknown schedule')
-      this.arm()
-      this.changed(v.userId, params['id']!)
-      return { cancelled: params['id'] }
+      const id = params['id']!
+      return this.inOrder(v.userId, id, () => this.cancel(v.userId, id))
     }
     // A new time: snoozes a fired reminder (back to pending) or moves a pending one-off.
     if (params && method === 'PATCH') {
       const body = await readJson(req)
       const at = typeof body['at'] === 'number' ? body['at'] : typeof body['at'] === 'string' ? Date.parse(body['at']) : NaN
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
-      const result = await this.db.execute({ sql: "UPDATE schedules SET status = 'pending', next_at = ? WHERE id = ? AND user_id = ? AND cron IS NULL AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))", args: [at, params['id']!, v.userId] })
-      if (result.rowsAffected === 0) throw new HttpError(404, 'Unknown schedule')
-      this.arm()
-      this.changed(v.userId, params['id']!)
-      return (await this.withMessages(v.userId, await this.rows('id = ?', [params['id']!])))[0]
+      const id = params['id']!
+      return this.inOrder(v.userId, id, async () => {
+        const result = await this.db.execute({ sql: "UPDATE schedules SET status = 'pending', next_at = ? WHERE id = ? AND user_id = ? AND cron IS NULL AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))", args: [at, id, v.userId] })
+        if (result.rowsAffected === 0) throw new HttpError(404, 'Unknown schedule')
+        this.arm()
+        this.changed(v.userId, id)
+        return (await this.withMessages(v.userId, await this.rows('id = ?', [id])))[0]
+      })
     }
     throw new HttpError(404, 'Not found')
   }

@@ -3,6 +3,7 @@
 // INTO its own pixels by the wheel, a double click or tap, and two fingers; it moves by a drag;
 // Escape, a tap beside it and a swipe down close it. Kit v2 on (and so a Briefing); v1 is served
 // immutable and stays as it was.
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -260,6 +261,11 @@ check('kit v1 stays as it was: its pictures are not taken over', async () => {
 
 check("the kit's viewer and its gestures are the app's pinch.ts and kit-viewer.ts with their types taken out", async () => {
   // @ts-expect-error a plain ES module without types
-  const { kitShared } = await import('../scripts/kit-shared.mjs')
+  const { kitShared, FROZEN } = await import('../scripts/kit-shared.mjs')
   for (const [file, text] of Object.entries(kitShared() as Record<string, string>)) expect(fs.readFileSync(file, 'utf8'), file).toBe(text)
+  // Published versions are never regenerated: their files stay as they were served.
+  for (const [file, sum] of Object.entries(FROZEN as Record<string, string>)) {
+    const bytes = fs.readFileSync(path.resolve(import.meta.dirname, '../web/workspace-kit', file))
+    expect(createHash('sha256').update(bytes).digest('hex'), file).toBe(sum)
+  }
 })

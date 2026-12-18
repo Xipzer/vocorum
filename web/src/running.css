@@ -7,14 +7,12 @@
 .run-select, .run-bar { font: 500 14px/20px var(--font); }
 .run-bar button { height: 32px; padding: 0 8px; border-radius: var(--r-control); }
 .run-bar button:hover, .run-model button:hover { background: var(--fill-hover); color: var(--text-strong); }
-.run-bar .run-kill, .run-tools .run-kill:hover { color: var(--danger-text); }
 .run-bar { flex-wrap: wrap; }
-.run-bar small { flex-basis: 100%; padding: 0 8px 6px; font: 400 12px/16px var(--font); color: var(--text-muted); }
 :is(.run-bar,.run-tools) button:disabled { color: var(--text-faint); opacity: var(--disabled-opacity); }
 .run-group { gap: 8px; margin-top: 6px; min-height: 32px; max-width: 100%; color: var(--text-faint); font: 500 12px/16px var(--font); overflow-wrap: anywhere; }
 .run-group b { color: var(--text-muted); font: 600 14px/18px var(--font); }
 .run-group:hover b { color: var(--text-strong); }
-.run-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, min(38%, 248px)) 90px; column-gap: 8px; align-items: center; padding-block: 7px; }
+.run-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, min(38%, 248px)) 60px; column-gap: 8px; align-items: center; padding-block: 7px; }
 .run-row[data-selected=true] { background: var(--fill-selected); }
 .run-row .ov-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .run-row .ov-line { margin: 0; overflow-wrap: anywhere; }
@@ -28,6 +26,10 @@
 .run-row .ov-age { visibility: visible; }
 .run-tools { opacity: 0; pointer-events: none; }
 .run-tools .icon-button { width: 30px; height: 30px; }
+/* Stop ends work, so it carries a hint of the danger colour; Dismiss only hides the row and stays neutral. */
+.run-tools [aria-label="Stop"]:enabled { color: color-mix(in srgb, var(--danger-text) 55%, var(--text-muted)); }
+.run-tools [aria-label="Stop"]:enabled:is(:hover, :focus-visible) { color: var(--danger-text); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.run-tools [aria-label="Dismiss"]:is(:hover, :focus-visible) { color: var(--text-strong); background: var(--fill-hover); }
 .run-row:is(:hover,:focus-within) .run-tools { opacity: 1; pointer-events: auto; }
 .run-row:is(:hover,:focus-within):has(.run-tools) .ov-age { visibility: hidden; }
 .run-model { color: var(--text-muted); font: 500 13px/18px var(--font); }
@@ -36,18 +38,61 @@
 .run-model .provider-mark { flex: none; }
 .run-model button:not(:first-child) { flex: none; }
 @container runs (width < 560px) {
-  .run-row { grid-template-columns: 20px minmax(0, 1fr) 90px; }
-  .run-row .ov-age, .run-tools { grid-area: 1/3; }
-  .run-model { grid-area: 2/2/3/-1; margin-left: -6px; }
+  .run-row { grid-template-columns: 20px minmax(0, 1fr) 60px; }
+  .run-row .ov-age { grid-area: 1/3; }
+  /* The checkbox and the row's actions sit on the card's middle, across the words and the model line. */
+  .run-pick, .run-tools { grid-row: 1 / span 2; }
+  .run-tools { grid-column: 3; align-self: center; }
+  .run-model { grid-area: 2/2/3/3; margin-left: -6px; }
   .run-head { flex-wrap: wrap; gap: 0; }
   .run-bar { order: 1; width: 100%; justify-content: space-between; }
 }
 @media (pointer: coarse) {
   .run-row { grid-template-columns: 20px minmax(0, 1fr) auto; padding-block: 8px 2px; }
-  .run-pick { grid-row: 1/3; margin-inline: -10px; align-items: start; padding-top: 4px; }
+  .run-pick { grid-row: 1/3; margin-inline: -10px; }
   .run-tools { display: none; }
   .run-row .ov-age { grid-area: 1/3; align-self: start; }
   .run-model { grid-area: 2/2/3/-1; margin-left: -6px; }
   .run-group, .run-select, .run-bar button, .run-model button { min-height: 44px; }
   .run-bar .icon-button { width: 44px; }
 }
+
+/* Keep time visible even on a touch device that latches :hover. Only
+   Dismiss slides away. Stop stays beside the run's other controls. */
+.ov-item .ov-swipe .ov-age, .run-row.run-touch .ov-swipe .ov-age { visibility: visible; margin-right: 0; }
+.ov-rail-dismiss { min-height: 44px; padding-inline: var(--control-pad); color: var(--text-strong); font: 600 14px/20px var(--font); }
+.ov-swipe .swipe-row-face { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.ov-swipe .swipe-row-content { display: contents; }
+/* A second line leaves room below the time for the accessible actions button.
+   The answer buttons still span the card. Done can be a single line. */
+.ov-item:not(.run-row) .ov-swipe {
+  /* Leave a gap between the timestamp and the revealed action rail. */
+  & .ov-main { padding-right: 6px; }
+  & .swipe-row-toggle { grid-area: 1/2; }
+  & .swipe-row-content > :not(.ov-main) { grid-column: 1 / -1; }
+  &:has(.ov-line) .swipe-row-toggle { grid-area: 2/2; }
+  &:has(.ov-line) .ov-main { grid-column: 1 / -1; }
+  & .swipe-row-content > .ov-line:first-of-type { grid-column: 1; }
+}
+@media (max-width: 767px) {
+  /* The old upward extension of Open to answer intercepted the bottom of
+     Actions. Give it its own 44px row instead of sharing the question's. */
+  .ov-swipe .ov-open { min-height: 44px; margin-top: 0; }
+  .ov-swipe .ov-open::after { content: none; }
+  /* Keep the last choice's hit extension above the disclosed controls. */
+  .ov-swipe .ov-choices { margin-bottom: 6px; }
+  .ov-swipe:has(.ov-choices) { margin-bottom: -6px; }
+}
+.run-row.run-touch { display: block; }
+.run-touch .swipe-row-face { grid-template-columns: 20px minmax(0, 1fr) auto auto; column-gap: 8px; }
+.run-touch .swipe-row-content > :not(.run-pick,.ov-main,.run-model,.ov-age,.run-tools) { grid-column: 2 / -1; }
+.run-touch .run-pick { grid-area: 1/1/3/2; }
+/* The checkbox sits on the card's middle; the working dot stays beside the title. */
+.run-touch .run-pick > .st { align-self: start; margin-top: 6px; }
+.run-touch .ov-main { grid-area: 1/2/2/4; }
+.run-touch .ov-age { grid-area: 1/4; align-self: start; }
+.run-touch .run-model { grid-area: 2/2; min-width: 0; margin-left: -6px; }
+.run-touch .run-tools { display: flex; grid-area: 2/3; opacity: 1; pointer-events: auto; }
+.run-touch .run-tools [aria-label="Stop"]:enabled { color: color-mix(in srgb, var(--danger-text) 80%, var(--text-strong)); }
+.run-touch .run-tools button { min-width: 44px; min-height: 44px; font-weight: 600; }
+.run-touch .swipe-row-toggle { grid-area: 2/4; }

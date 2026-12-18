@@ -4,6 +4,7 @@
 import { api, toReminder, type Reminder } from './api.ts'
 import type { SheetAt, SheetSpec } from './Sheet.tsx'
 import { store } from './store.ts'
+import { clock } from './text.ts'
 
 const at9 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0, 0, 0)
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes())
@@ -11,7 +12,7 @@ const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), 
 // "15:40", "Tomorrow 09:00", "Mon 09:00", "3 Dec 09:00": the time a reminder is for.
 export function remindTime(ms: number, now = Date.now()): string {
   const d = new Date(ms)
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+  const time = clock(d)
   const today = new Date(now)
   const days = Math.round((at9(d).getTime() - at9(today).getTime()) / 86_400_000)
   if (days === 0) return time
@@ -35,16 +36,19 @@ export function remindOptions(now = new Date()): { label: string; at: number }[]
 }
 
 // The menu: pick a time; for an existing reminder it moves (snooze), else one is made.
-export function remindSheet(at: SheetAt, target: { channelId: string; messageId?: string } | { reminder: Reminder }, onError: (text: string) => void, onDone?: (r: Reminder) => void): SheetSpec {
+export function remindSheet(at: SheetAt, target: ({ channelId: string; messageId?: string } | { reminder: Reminder }) & { current?: () => boolean }, onError: (text: string) => void, onDone?: (r: Reminder) => void): SheetSpec {
   // Later on a fired reminder snoozes the same one.
+  const viewer = store.viewerGuard()
+  const current = () => viewer() && (target.current?.() ?? true)
   const set = (when: number) =>
-    void ('reminder' in target ? api.snooze(target.reminder.id, when) : api.remind({ channel_id: target.channelId, ...(target.messageId && { message_id: target.messageId }), at: when }))
+    current() && void ('reminder' in target ? api.snooze(target.reminder.id, when) : api.remind({ channel_id: target.channelId, ...(target.messageId && { message_id: target.messageId }), at: when }))
       .then((s) => {
+        if (!current()) return
         const r = toReminder(s)
         store.upsertReminder(r)
         onDone?.(r)
       })
-      .catch((e: Error) => onError(e.message))
+      .catch((e: Error) => { if (current()) onError(e.message) })
   return {
     at,
     title: 'reminder' in target ? 'Remind me again' : 'Remind me',
@@ -70,7 +74,7 @@ export function cronLabel(cron: string, nextAt: number | null): string {
   const [m, h, dom, mon, dow] = cron.split(/\s+/)
   if (!nextAt || dom !== '*' || mon !== '*' || !/^\d+$/.test(m ?? '') || !/^\d+$/.test(h ?? '')) return `Repeats (${cron})`
   const next = new Date(nextAt)
-  const time = next.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+  const time = clock(next)
   if (dow === '*') return `Every day at ${time}`
   const days = (dow ?? '').split(',')
   if (days.length === 5) return `Weekdays at ${time}`

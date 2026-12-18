@@ -43,6 +43,176 @@ async function channelSettings(id: string, size: 'desktop' | 'phone' = 'desktop'
 }
 const radio = (d: ReturnType<Page['locator']>, name: string | RegExp) => d.getByRole('radio', { name })
 
+test.skipIf(!behaviour)('the first steps ask before copying, wait for the hub, and report a failed change', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  const answer = Promise.withResolvers<void>()
+  try {
+    await rewriteState(p, s => ({ ...s, machines: [] }))
+    const writes: boolean[] = []
+    await p.route('**/client/discord-copy', async route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { hub: false, channels: {} } })
+      writes.push(route.request().postDataJSON().copy)
+      await answer.promise
+      if (writes.length === 2) return route.fulfill({ status: 403, json: { error: 'Could not change copying' } })
+      return route.fulfill({ json: { hub: writes.at(-1), channels: {} } })
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const draft = p.locator('.composer textarea').first()
+    await draft.fill('Keep this draft')
+    const steps = p.locator('.channel-start .welcome-steps')
+    const sw = steps.getByRole('switch', { name: 'Copy conversations to Discord' })
+    const ask = steps.getByRole('alertdialog', { name: 'Copy to Discord' })
+    await sw.click()
+    expect(await ask.isVisible()).toBe(true)
+    await ask.getByRole('button', { name: 'Cancel' }).click()
+    expect(writes).toEqual([])
+    expect(await sw.isChecked()).toBe(false)
+    await sw.click()
+    await ask.getByRole('button', { name: 'Turn on' }).click()
+    await expect.poll(() => writes.length).toBe(1)
+    expect(await sw.isChecked()).toBe(false)
+    expect(await sw.isDisabled()).toBe(true)
+    answer.resolve()
+    await expect.poll(() => sw.isChecked()).toBe(true)
+    await sw.click()
+    await steps.getByRole('alert').waitFor()
+    expect(await sw.isChecked()).toBe(true)
+    await sw.click()
+    await expect.poll(() => sw.isChecked()).toBe(false)
+    expect(writes).toEqual([true, false, false])
+    expect(await draft.inputValue()).toBe('Keep this draft')
+  } finally { answer.resolve(); await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a server manager without hub ownership can see the welcome but not the copy setting', async () => {
+  const p = await f.page('desktop')
+  try {
+    await rewriteState(p, s => ({ ...s, channels: [], threads: [], hub_owner: false }))
+    let reads = 0
+    await p.route('**/client/discord-copy', r => { reads++; return r.fulfill({ json: { hub: false, channels: {} } }) })
+    await p.goto(f.origin)
+    const steps = p.locator('.welcome-steps')
+    await steps.getByRole('button', { name: /Add a device/ }).click({ trial: true })
+    expect(reads).toBe(0)
+    expect(await steps.getByRole('switch').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('the welcome keeps the copy decision reachable on a short phone', async () => {
+  await f.hub.discordCopy.set('hub', false)
+  const p = await f.page('phone', {}, { ios: true })
+  try {
+    await p.setViewportSize({ width: 320, height: 568 })
+    await rewriteState(p, s => ({ ...s, channels: [], threads: [] }))
+    await p.goto(`${f.origin}/#/`)
+    const welcome = p.locator('.welcome')
+    const sw = welcome.getByRole('switch')
+    await sw.waitFor()
+    expect((await welcome.getByRole('heading').boundingBox())!.y).toBeGreaterThanOrEqual(0)
+    await sw.tap()
+    const cancel = welcome.getByRole('button', { name: 'Cancel' })
+    await cancel.scrollIntoViewIfNeeded()
+    // A locator tap would scroll the control back even if frame pinning
+    // had just moved it away. Check a real hit after the scroll settles.
+    const point = await cancel.evaluate(async el => {
+      await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+      const b = el.getBoundingClientRect()
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    })
+    expect(point.y).toBeLessThan(p.viewportSize()!.height)
+    await p.touchscreen.tap(point.x, point.y)
+    await cancel.waitFor({ state: 'detached' })
+    expect(copy().hub).toBe(false)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a delayed first-steps read cannot undo a newer change made in Server settings', async () => {
+  const p = await f.page('desktop')
+  const release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>()
+  let first = true
+  try {
+    await rewriteState(p, s => ({ ...s, machines: [] }))
+    await p.route('**/client/discord-copy', async route => {
+      if (first) {
+        first = false
+        started.resolve()
+        await release.promise
+      }
+      await route.fulfill({ json: { hub: route.request().method() === 'GET', channels: {} } })
+    })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await started.promise
+    await p.locator('.side-title').click()
+    await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+    const settings = p.getByRole('dialog', { name: 'Server settings' })
+    const sw = settings.getByRole('switch', { name: 'Copy conversations to Discord' })
+    await sw.click()
+    await expect.poll(() => sw.isChecked()).toBe(false)
+    const reply = p.waitForResponse('**/client/discord-copy')
+    release.resolve()
+    await (await reply).finished()
+    await p.keyboard.press('Escape')
+    await settings.waitFor({ state: 'detached' })
+    const welcome = p.locator('.welcome-steps').getByRole('switch')
+    await welcome.click({ trial: true })
+    expect(await welcome.isChecked()).toBe(false)
+  } finally { release.resolve(); await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a parent enabled elsewhere cannot silently start copying when a channel follows again', async () => {
+  const room = f.demo.website.id
+  await f.hub.discordCopy.set('hub', false)
+  await f.hub.discordCopy.set(room, false)
+  const { p, dialog } = await channelSettings(room)
+  try {
+    const follow = dialog.locator('.settings-radio', { hasText: 'Same as the' })
+    expect(await follow.innerText()).toContain('Currently off')
+    const writes: unknown[] = []
+    p.on('request', r => {
+      if (r.url().endsWith('/client/discord-copy') && r.method() === 'PUT') writes.push(r.postDataJSON())
+    })
+    await f.hub.discordCopy.set('hub', true)
+    await follow.click()
+    const ask = dialog.getByRole('alertdialog', { name: 'Copy to Discord' })
+    expect(await ask.isVisible()).toBe(true)
+    await ask.getByRole('button', { name: 'Cancel' }).click()
+    expect(writes).toEqual([])
+    expect(copy().channels[room]).toBe(false)
+    await follow.click()
+    await ask.getByRole('button', { name: 'Follow' }).click()
+    await expect.poll(() => room in copy().channels).toBe(false)
+    expect(writes).toEqual([{ scope: room, copy: null }])
+    expect(await f.hub.discordCopy.copies(room)).toBe(true)
+  } finally {
+    await p.context().close()
+    await f.hub.discordCopy.set(room, null)
+    await f.hub.discordCopy.set('hub', false)
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('thread consent follows the hub decision when only the grandparent has an override', async () => {
+  const parent = f.demo.kimaki
+  const id = f.demo.thread.id
+  const category = parent.parentId!
+  await f.hub.discordCopy.set('hub', true)
+  await f.hub.discordCopy.set(category, false)
+  expect(await f.hub.discordCopy.copies(id)).toBe(true)
+  await f.hub.discordCopy.set(id, false)
+  const { p, dialog } = await channelSettings(id)
+  try {
+    const follow = dialog.locator('.settings-radio', { hasText: 'Same as the channel' })
+    expect(await follow.innerText()).toContain('Currently on')
+    await follow.click()
+    await dialog.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+    expect(copy().channels[id]).toBe(false)
+  } finally {
+    await p.context().close()
+    await f.hub.discordCopy.set(id, null)
+    await f.hub.discordCopy.set(category, null)
+    await f.hub.discordCopy.set('hub', false)
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('Server settings: the hub’s switch; on asks first, Cancel keeps it off, Turn on sets it; off at once', async () => {
   await f.hub.discordCopy.set('hub', false)
   const { p, dialog } = await serverSettings()
@@ -76,6 +246,7 @@ test.skipIf(!behaviour)('channel and thread settings: Same as (with its value no
   await dialog.locator('.settings-radio', { hasText: /^Off$/ }).click()
   await expect.poll(() => copy().channels[f.demo.website.id]).toBe(false)
   await dialog.locator('.settings-radio', { hasText: 'Same as the' }).click()
+  await dialog.getByRole('alertdialog', { name: 'Copy to Discord' }).getByRole('button', { name: 'Follow' }).click()
   await expect.poll(() => f.demo.website.id in copy().channels).toBe(false)
   await p.context().close()
   // A thread follows its channel, and says so.

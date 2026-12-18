@@ -128,8 +128,12 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
   const [colour, setColour] = useState(PEN_COLOURS.find((c) => c.label === 'Cyan')!.value)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [saving, setSaving] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const pending = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => pending.current?.abort(), [file])
+  const cancel = () => { pending.current?.abort(); onClose() }
   const layer = useRef<HTMLDivElement>(null)
-  useModal(root, onClose, { hold: true, layer })
+  useModal(root, cancel, { hold: true, layer })
 
   useEffect(() => {
     if (!file) return
@@ -205,20 +209,21 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
     return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]
   }
   type Handle = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w'
-  const gesture = useRef<{ kind: 'pen' | 'move' | 'corner'; corner?: Handle; from: [number, number]; start: Shape } | null>(null)
+  const gesture = useRef<{ pointer: number; kind: 'pen' | 'move' | 'corner'; corner?: Handle; from: [number, number]; start: Shape } | null>(null)
   const down = (e: React.PointerEvent, kind: 'pen' | 'move' | 'corner', corner?: Handle) => {
     e.preventDefault()
     e.stopPropagation()
+    if (gesture.current || saving) return
     // Held to the end even when the finger leaves the element (a pointer that cannot be held is
     // still followed while it is over it).
     try { (e.currentTarget as Element).setPointerCapture(e.pointerId) } catch { /* not an active pointer */ }
     const from = at(e)
-    gesture.current = { kind, corner, from, start: shape }
+    gesture.current = { pointer: e.pointerId, kind, corner, from, start: shape }
     if (kind === 'pen') setShape({ ...shape, strokes: [...shape.strokes, { color: colour, width: pen.px / Math.max(1, Math.min(size.w, size.h)), points: [from] }] })
   }
   const move = (e: React.PointerEvent) => {
     const g = gesture.current
-    if (!g) return
+    if (!g || g.pointer !== e.pointerId) return
     const [x, y] = at(e)
     if (g.kind === 'pen') return setShape((s) => ({ ...s, strokes: s.strokes.map((k, i) => (i === s.strokes.length - 1 ? { ...k, points: [...k.points, [x, y] as [number, number]] } : k)) }))
     const c = g.start.crop, dx = x - g.from[0], dy = y - g.from[1]
@@ -247,21 +252,27 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
     }
     setShape((s) => ({ ...s, crop: { x: left ? fx - w : fx, y: top ? fy - h : fy, w, h } }))
   }
-  const up = () => {
+  const up = (e: React.PointerEvent) => {
     const g = gesture.current
+    if (!g || g.pointer !== e.pointerId) return
     gesture.current = null
-    if (!g) return
+    if (e.type === 'pointercancel') return setShape(g.start)
     setHistory((h) => [...h, g.start])
     setFuture([])
   }
 
   const done = async () => {
-    if (!img || !file || saving) return
+    if (!img || !file || pending.current || gesture.current) return
+    const request = pending.current = new AbortController()
+    setSaveFailed(false)
     setSaving(true)
     try {
-      onDone(await render(img, shape, file))
+      const result = await render(img, shape, file)
+      if (!request.signal.aborted) onDone(result)
     } catch {
-      setFailed(true)
+      if (request.signal.aborted) return
+      pending.current = null
+      setSaveFailed(true)
       setSaving(false)
     }
   }
@@ -271,11 +282,12 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
     <div ref={layer} className="image-editor-layer">
       <div ref={root} className="image-editor" role="dialog" aria-modal="true" aria-label="Edit image" tabIndex={-1}>
         <div className="image-editor-head">
-          <button className="button" onClick={onClose}>Cancel</button>
+          <button className="button" onClick={cancel}>Cancel</button>
           <span className="image-editor-title">Edit image</span>
           <button className="button success" onClick={() => void done()} disabled={!img || saving || !changed}>Done</button>
         </div>
-        <div ref={stage} className="image-editor-stage">
+        {saveFailed && <div role="alert">The picture could not be saved. Your edits are still here. Try Done again.</div>}
+        <div ref={stage} className="image-editor-stage" inert={saving}>
           {failed && <p className="image-editor-failed" role="alert">This picture could not be opened here.</p>}
           {!failed && !img && <p className="image-editor-loading" role="status">Opening the picture…</p>}
           {img && size.w > 0 && (
@@ -291,7 +303,7 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
             </div>
           )}
         </div>
-        <div className="image-editor-tools">
+        <div className="image-editor-tools" inert={saving}>
           {mode === 'crop' ? (
             <div className="image-editor-row" role="radiogroup" aria-label="Shape">
               {RATIOS.map((r) => (

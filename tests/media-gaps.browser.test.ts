@@ -116,36 +116,40 @@ test.skipIf(!ready)('2. an attachment\'s alt text is its picture\'s alt', async 
       badges: [await page.locator(`#m-${described.id} .alt-badge`).count(), await page.locator(`#m-${plain.id} .alt-badge`).count()],
       opened: null as string | null,
     }
-    // No ALT badge, as in Discord unless a person turns image descriptions on.
-    if (r.badges[0]) {
-      await page.locator(`#m-${described.id} .alt-badge`).click()
-      r.opened = await page.locator(`#m-${described.id} .alt-text`).textContent()
-      if (shots) await page.locator(`#m-${described.id}`).screenshot({ path: path.join(shots, `2-alt-text-badge-open-${phone ? 'phone' : '1440'}.png`), animations: 'disabled' })
-    }
+    await page.locator(`#m-${described.id} .alt-badge`).click()
+    const dialog = page.getByRole('dialog', { name: 'Image description' })
+    r.opened = await dialog.locator('.alt-text').textContent()
+    expect(await page.locator('.lightbox').count()).toBe(0)
+    if (shots) await dialog.screenshot({ path: path.join(shots, `2-alt-text-badge-open-${phone ? 'phone' : '1440'}.png`), animations: 'disabled' })
     return r
   })
-  for (const r of Object.values(seen)) expect(r).toEqual({ described: 'Builds per day, rising from 3 to 11', plain: 'plain.png', badges: [0, 0], opened: null })
+  for (const r of Object.values(seen)) expect(r).toEqual({ described: 'Builds per day, rising from 3 to 11', plain: 'plain.png', badges: [1, 0], opened: 'Builds per day, rising from 3 to 11' })
 }, 90_000)
 
 test.skipIf(!ready)('3. a link preview with a large picture is as wide as the picture; a thumbnail stays a thumbnail', async () => {
+  const reference = await demo.website.send('<callout accent="#f59e0b">\nPreview reference\n</callout>')
   const host = await demo.website.send({ content: 'Pictures for the previews', files: [new AttachmentBuilder(png(1200, 630, GREEN), { name: 'og.png' }), new AttachmentBuilder(png(120, 120, ORANGE), { name: 'icon.png' })] })
   const [og, icon] = [...host.attachments.values()].map((a) => a.url)
   const title = 'Transaction 27k8qPLoxXVXJd1UAsjYUa9ajRu86cido1PJibiM7HGXnrXieLuTez9RNCaSovxu3Ze1LzCj3zRPMBuh4qtuwmSb'
   const large = await demo.website.send({ content: 'https://explorer.example/tx/27k8q', embeds: [{ title, url: 'https://explorer.example/tx/27k8q', description: 'A swap of four tokens over three programs, signed and settled in one block with a small fee.', image: { url: og!, width: 1200, height: 630 } as never }] })
   const small = await demo.website.send({ content: 'https://docs.example/guide', embeds: [{ title: 'The guide', url: 'https://docs.example/guide', description: 'How to set up the hub on one computer, then add phones and laptops over the private network.', thumbnail: { url: icon!, width: 120, height: 120 } as never }] })
   const seen = await scenes([['3-embed-image-large', large], ['3-embed-image-thumbnail', small]], async (page) => ({
+    frame: await rect(page, `#m-${reference.id} .container`),
+    text: await rect(page, `#m-${reference.id} .container > .markdown`),
     card: await rect(page, `#m-${large.id} .embed-card`),
     image: await rect(page, `#m-${large.id} .embed-media img`),
     thumb: await page.locator(`#m-${small.id} .embed-thumb img`).count(),
-    thumbCard: await rect(page, `#m-${small.id} .embed-card`),
+    lane: await rect(page, `#m-${large.id} .embeds`),
   }))
   for (const [where, r] of Object.entries(seen)) {
-    // Discord: the card hugs its picture (400 wide inside a 432 card); the title wraps to it.
-    expect(Math.round(r.image.width), where).toBe(where === '1440' ? 400 : Math.round(r.image.width))
-    expect(Math.round(r.card.right - r.image.right), `${where}: right padding`).toBe(16)
+    // A single image keeps its full size where it fits. Both edges line up
+    // with the content of a normal card, including on a narrow phone.
+    const inset = r.text.x - r.frame.x
+    expect(Math.round(r.image.width), where).toBe(Math.min(400, Math.round(r.lane.width - 2 * inset)))
+    expect(r.image.x - r.card.x, `${where}: left inset`).toBe(inset)
+    expect(r.card.right - r.image.right, `${where}: right inset`).toBe(inset)
     expect(r.thumb, where).toBe(1)
   }
-  expect(Math.round(seen['1440']!.card.width)).toBeLessThanOrEqual(432)
 }, 90_000)
 
 test.skipIf(!ready)('4. a forwarded Components V2 message keeps its text, gallery and buttons', async () => {

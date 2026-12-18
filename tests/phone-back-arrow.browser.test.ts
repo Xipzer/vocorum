@@ -1,0 +1,76 @@
+// The phone and iPad thread header's back control reads as Discord's: a whole left arrow, and the count of what
+// waits elsewhere in a badge beside it, under the arrow, never over it. Checked as a browser and as the app:
+// the arrow's drawn glyph lies whole inside every box that clips it, and the badge's box misses the glyph's box.
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import type { ThreadChannel } from 'discord.js'
+import { behaviour, MODES, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+let thread: ThreadChannel
+let other: ThreadChannel
+
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  thread = await f.demo.kimaki.threads.create({ name: 'Back arrow' })
+  await thread.send('The thread he is reading')
+  // Unread elsewhere with a mention: the back badge counts it.
+  other = await f.demo.kimaki.threads.create({ name: 'Elsewhere' })
+  for (let i = 0; i < 4; i++) await other.send(`<@${f.owner}> waiting ${i}`)
+}, 240_000)
+afterAll(async () => { if (behaviour) await f.stop() })
+
+// FILM_STILLS=<folder>: the header's corner, for the strip against Discord.
+const stills = process.env['FILM_STILLS']
+
+const geometry = (p: Page) => p.evaluate(() => {
+  const button = document.querySelector('.app > .chat > .chat-header .icon-button.menu')!
+  const svg = button.querySelector('svg.phone-only')!
+  const path = svg.querySelector('path')!
+  const badge = button.querySelector('.back-badge')
+  // The glyph as drawn: the path's box with its stroke, in the page.
+  const glyph = path.getBoundingClientRect()
+  const half = parseFloat(getComputedStyle(path).strokeWidth || getComputedStyle(svg).strokeWidth) / 2 * (svg.getBoundingClientRect().width / 24)
+  const g = { left: glyph.left - half, top: glyph.top - half, right: glyph.right + half, bottom: glyph.bottom + half }
+  // Every box between the glyph and the page that clips what it holds.
+  const clips: Array<{ name: string; left: number; top: number; right: number; bottom: number }> = []
+  for (let el: Element | null = svg; el && el !== document.body; el = el.parentElement) {
+    const s = getComputedStyle(el)
+    if (el === svg || s.overflow !== 'visible' || s.clipPath !== 'none') {
+      const r = el.getBoundingClientRect()
+      clips.push({ name: `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`, left: r.left, top: r.top, right: r.right, bottom: r.bottom })
+    }
+  }
+  const b = badge?.getBoundingClientRect()
+  return { glyph: g, clips, badge: b ? { left: b.left, top: b.top, right: b.right, bottom: b.bottom } : null, text: badge?.textContent ?? '' }
+})
+
+for (const [name, mode] of MODES)
+  test.skipIf(!behaviour)(`a phone as ${name}: the back arrow is whole and the badge sits beside it, under it, not over it`, async () => {
+    const p = await f.page('phone', {}, { touch: true, ...mode })
+    try {
+      await f.go(p, `#/c/${thread.id}`)
+      await p.locator('.app > .chat .chat-history .message').first().waitFor()
+      await p.locator('.app > .chat > .chat-header .back-badge').waitFor()
+      const g = await geometry(p)
+      if (stills) await p.screenshot({ path: `${stills}/x089-${mode.ios ? 'app' : 'browser'}.png`, clip: { x: 0, y: 0, width: 390, height: 80 } })
+      for (const c of g.clips) {
+        expect(g.glyph.left, `glyph inside ${c.name}`).toBeGreaterThanOrEqual(c.left - 0.5)
+        expect(g.glyph.top, `glyph inside ${c.name}`).toBeGreaterThanOrEqual(c.top - 0.5)
+        expect(g.glyph.right, `glyph inside ${c.name}`).toBeLessThanOrEqual(c.right + 0.5)
+        expect(g.glyph.bottom, `glyph inside ${c.name}`).toBeLessThanOrEqual(c.bottom + 0.5)
+      }
+      // Discord: the arrow about 16 by 15 pt, a 2 pt stroke; the badge's top under the arrow's shaft, its left past the
+      // arrow's tip, so the badge never covers the glyph.
+      expect(g.glyph.right - g.glyph.left).toBeGreaterThanOrEqual(15)
+      const b = g.badge!
+      const overlap = Math.max(0, Math.min(b.right, g.glyph.right) - Math.max(b.left, g.glyph.left)) * Math.max(0, Math.min(b.bottom, g.glyph.bottom) - Math.max(b.top, g.glyph.top))
+      expect(overlap, `badge ${JSON.stringify(b)} over glyph ${JSON.stringify(g.glyph)}`).toBe(0)
+      expect(b.top).toBeGreaterThanOrEqual(g.glyph.bottom - 0.5)
+      expect(b.left).toBeGreaterThan(g.glyph.left)
+    } finally {
+      await p.context().close()
+    }
+  }, 90_000)

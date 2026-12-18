@@ -8,7 +8,7 @@ import type { Attachment } from '../web/src/api.ts'
 
 const photo = (id: string, name = `${id}.jpg`) => ({ id, kind: 'image' as const, width: 3024, height: 4032, name })
 
-function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; library?: Set<string> | null } = {}) {
+function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; library?: Set<string> | null; offline?: boolean } = {}) {
   const disk = opts.disk ?? new Map<string, KeptFile[]>()
   const hub = opts.hub ?? new Set<string>()
   const there = opts.library === undefined ? new Set(['a', 'b', 'c']) : opts.library
@@ -20,6 +20,7 @@ function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; librar
     fetchBack: async (a): Promise<Fetched> => (hub.has(a.id) ? new Blob() : null),
     keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, structuredClone(f)) : disk.delete(d)) },
     onLost: (_d, name) => lost.push(name),
+    unreached: () => Boolean(opts.offline),
     library: async () => there && {
       thumb: (id) => `/app/photos/thumb/${id}?w=256`,
       still: async (ids) => ids.filter((id) => there.has(id)),
@@ -38,6 +39,60 @@ function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; librar
   const settle = () => new Promise((r) => setTimeout(r, 0))
   return { files, disk, hub, going, lost, settle }
 }
+
+test('progress belongs only to the live upload, never a failed, retried or completed attempt', async () => {
+  const s = setup()
+  const draft = 'draft:a'
+  s.files.addLibrary(draft, photo('a'), 't')
+  const row = () => s.files.list(draft)[0]!
+  s.files.begin(draft)
+  await s.settle()
+  const old = s.going[0]!
+  old.progress(0.75)
+  old.progress(0.25)
+  expect.soft(row().progress).toBe(0.75)
+  old.fail('rejected')
+  await s.files.settled(row().key)
+  old.progress(0.95)
+  expect.soft(row().progress).toBeUndefined()
+  s.files.retry(draft, row().key)
+  await s.settle()
+  const next = s.going[1]!
+  next.progress(0.2)
+  old.progress(1)
+  expect.soft(row().progress).toBe(0.2)
+  next.finish()
+  await s.files.settled(row().key)
+  next.progress(0.6)
+  expect(row().progress).toBeUndefined()
+})
+
+test('changing a waiting photo retires the original send until the revised photo is explicitly sent', async () => {
+  const s = setup({ offline: true })
+  const draft = 'draft:a'
+  s.files.addLibrary(draft, photo('a'), 't')
+  const key = s.files.list(draft)[0]!.key
+  s.files.begin(draft)
+  await s.settle()
+  let retired = false
+  const pending = s.files.settled(key).then(a => { retired = a === null })
+  s.going[0]!.fail('offline')
+  await s.settle()
+  expect(s.files.list(draft)[0]!.waiting).toBe(true)
+  s.files.change(draft, key, { spoiler: true })
+  await s.settle()
+  expect.soft(retired).toBe(true)
+  expect.soft(s.files.list(draft)[0]!.waiting).toBeFalsy()
+  s.files.resume()
+  await s.settle()
+  expect.soft(s.going.length).toBe(1)
+  s.files.begin(draft)
+  await s.settle()
+  expect(s.going[1]!.filename).toBe('SPOILER_a.jpg')
+  s.going[1]!.finish()
+  await pending
+  expect((await s.files.settled(key))?.filename).toBe('SPOILER_a.jpg')
+})
 
 test('a ticked photo is in the draft by its id with the library\'s thumbnail, and nothing goes up until the message is sent', async () => {
   const s = setup()

@@ -4,6 +4,6 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx"
   },
-  "include": ["tests/*.browser.test.ts", "tests/page-fit.ts", "tests/highlight.test.ts", "tests/thread-list.test.ts", "tests/perf.test.ts", "tests/steps.test.ts", "tests/text.test.ts", "tests/board-blocks-render.test.ts", "tests/draft-files.test.ts", "tests/draft-library.test.ts", "tests/resume.test.ts", "tests/mention-fold.test.ts", "tests/telemetry-page.test.ts", "tests/board-read-failure.test.ts", "tests/live-recovery.test.ts", "tests/voice-playout.test.ts", "tests/voice-late.test.ts", "tests/search-links.test.ts", "tests/model-lines.test.ts"],
+  "include": ["tests/*.browser.test.ts", "tests/page-fit.ts", "tests/highlight.test.ts", "tests/thread-list.test.ts", "tests/perf.test.ts", "tests/steps.test.ts", "tests/text.test.ts", "tests/board-blocks-render.test.ts", "tests/draft-files.test.ts", "tests/draft-library.test.ts", "tests/resume.test.ts", "tests/mention-fold.test.ts", "tests/telemetry-page.test.ts", "tests/board-read-failure.test.ts", "tests/live-recovery.test.ts", "tests/voice-playout.test.ts", "tests/voice-late.test.ts", "tests/search-links.test.ts", "tests/model-lines.test.ts", "tests/late-replies.test.ts", "tests/setting-choices.test.ts", "tests/inbox-late.test.ts"],
   "exclude": []
 }

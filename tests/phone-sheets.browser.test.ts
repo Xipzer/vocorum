@@ -47,6 +47,7 @@ afterAll(async () => {
 async function phone(viewport: { width: number; height: number }, reducedMotion: 'reduce' | 'no-preference' = 'reduce', { channel = demo.thread.id, insets }: { channel?: string; insets?: { top: number; bottom: number } } = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 3, hasTouch: true, isMobile: true, serviceWorkers: 'block', reducedMotion })
   const page = await context.newPage()
+  if (process.env['ART_DARK']) await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
   page.setDefaultTimeout(10_000)
   // An iPhone's status bar and home indicator, as the app's web view reports them.
   if (insets) await (await context.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: { ...insets, topMax: insets.top, bottomMax: insets.bottom } })
@@ -54,6 +55,25 @@ async function phone(viewport: { width: number; height: number }, reducedMotion:
   await page.locator('.messages .message').last().waitFor()
   return { page, cdp: await context.newCDPSession(page) }
 }
+test.skipIf(!ready)('X080: the first hold shows all six reactions even while their images are in flight', async () => {
+  const { page, cdp } = await phone({ width: 390, height: 844 }, 'no-preference')
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  try {
+    await page.route('**/emoji/twemoji-17/**', async route => { await gate; await route.continue() })
+    await hold(page, cdp)
+    const tiles = page.locator('.sheet-lead .sheet-quick:not(.add)')
+    const positions = () => tiles.evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()))
+    const before = await positions()
+    expect(before).toHaveLength(6)
+    if (process.env['ART_SHOTS']) await page.screenshot({ path: `${process.env['ART_SHOTS']}/hold.png` })
+    expect(await tiles.evaluateAll(els => els.filter(el => !(el as HTMLElement).innerText && !el.querySelector('img')?.naturalWidth).length)).toBe(0)
+    release()
+    await expect.poll(() => tiles.evaluateAll(els => els.every(el => el.querySelector('img')?.naturalWidth && !(el as HTMLElement).innerText))).toBe(true)
+    expect(await positions()).toEqual(before)
+  } finally { release(); await page.context().close() }
+}, 30_000)
+
 // A finger held on the last message until its sheet opens.
 async function hold(page: Page, cdp: CDPSession, opens = '.sheet-layer.phone .sheet') {
   const b = (await page.locator('.messages .message').last().boundingBox())!
@@ -472,7 +492,7 @@ test.skipIf(!ready)('a phone: a sheet rises opaque while only the dim behind it 
   const at = (t: number) => page.evaluate((t) => {
     for (const a of document.getAnimations()) { a.pause(); a.currentTime = t }
     const layer = document.querySelector('.sheet-layer')!
-    // The dim is the layer's ::before: its black at 72%, times how far its fade has come.
+    // The message sheet leaves 41% of the chat visible after its backdrop settles.
     const dim = getComputedStyle(layer, '::before')
     return { opacity: Number(getComputedStyle(layer).opacity), dim: Number(dim.opacity) * Number(dim.backgroundColor.match(/[\d.]+(?=\))/)?.[0] ?? 1), top: layer.querySelector('.sheet')!.getBoundingClientRect().top }
   }, t)
@@ -484,8 +504,8 @@ test.skipIf(!ready)('a phone: a sheet rises opaque while only the dim behind it 
   expect(early.opacity).toBe(1)
   expect(early.dim).toBeGreaterThan(0)
   expect(early.dim).toBeLessThan(late.dim)
-  expect(late.dim).toBeLessThan(0.72)
-  expect(end.dim).toBeCloseTo(0.72, 2)
+  expect(late.dim).toBeLessThan(end.dim)
+  expect(end.dim).toBeCloseTo(0.59, 2)
   expect(early.top).toBeGreaterThan(end.top)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await page.context().close()
@@ -540,13 +560,14 @@ test.skipIf(!ready)('a phone: the message sheet is Discord\'s iPhone sheet: the 
     await page.waitForTimeout(400)
     // No title: the message is in view.
     expect(await sheet.locator('.sheet-head').isVisible()).toBe(false)
-    // The four quick reactions, then Add reaction at the row's right end; 48pt tiles 12pt apart, 16pt in.
+    // Six reactions and Add share one line, equally spaced inside the two 16pt gutters.
     const tiles = await sheet.locator('.sheet-lead .sheet-quick').evaluateAll((bs) => bs.map((el) => { const r = el.getBoundingClientRect(); return { label: el.getAttribute('aria-label'), x: r.x, right: r.right, w: r.width, h: r.height } }))
-    expect(tiles.map((t) => t.label)).toEqual(['React 👍', 'React ✅', 'React 👀', 'React ❤️', 'Add reaction'])
-    for (const t of tiles) expect([t.w, t.h]).toEqual([48, 48])
+    expect(tiles.map((t) => t.label)).toEqual(['React 👍', 'React ✅', 'React 👀', 'React ❤️', 'React 🎉', 'React 😂', 'Add reaction'])
+    for (const t of tiles) expect(t.h).toBe(48)
     expect(tiles[0]!.x).toBe(16)
-    expect(tiles[1]!.x - tiles[0]!.right).toBe(12)
-    expect(tiles.at(-1)!.right).toBe(viewport.width - 16)
+    const gaps = tiles.slice(1).map((t,i) => t.x - tiles[i]!.right)
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(1)
+    expect(Math.round(tiles.at(-1)!.right)).toBe(viewport.width - 16)
     expect(await sheet.locator('.sheet-double-tap').innerText()).toMatch(/^Double tap a message to\s*Edit$/)
     // The cards, in Discord's order, with what Vocorum adds after Discord's own; Delete Message red.
     const cards = await sheet.locator('.sheet-group').evaluateAll((gs) => gs.map((g) => [...g.querySelectorAll('.sheet-item')].map((i) => (i as HTMLElement).innerText.trim())))
@@ -560,6 +581,10 @@ test.skipIf(!ready)('a phone: the message sheet is Discord\'s iPhone sheet: the 
     ])
     expect(await sheet.locator('.sheet-item', { hasText: 'Delete Message' }).evaluate((el) => el.classList.contains('red'))).toBe(true)
     expect(await sheet.locator('.sheet-item', { hasText: 'Create Reminder' }).locator('.sheet-more').count()).toBe(1)
+    const primary = sheet.locator('.sheet-item', { hasText: /^(Reply|Forward|Copy Text|Mark Unread|Pin Message|Bookmark Message|Create Reminder)$/ })
+    const glyphs = await primary.locator('svg:first-child').evaluateAll(icons => icons.map(icon => icon.getAttribute('fill')))
+    expect(glyphs.length).toBeGreaterThanOrEqual(5)
+    expect(glyphs.every(fill => fill === 'currentColor')).toBe(true)
     if (process.env['SHEET_SHOTS']) for (const theme of ['vocorum', 'dark']) {
       await page.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
       await page.waitForTimeout(200)
@@ -690,6 +715,9 @@ test.skipIf(!ready)('a phone: the emoji picker is a bottom sheet: about 62% tall
   const held = (await picker.locator('.emoji-rail').boundingBox())!
   expect(held.y + held.height).toBeCloseTo(844, 0)
   expect(await laid()).toBe(laidOut)
+  // Held still a moment before it lifts: let go so, it is not thrown (a flick is read from the
+  // finger's speed as it lifts, and the four moves above came at once).
+  await page.waitForTimeout(150)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await expect.poll(async () => (await picker.boundingBox())!.y).toBeCloseTo(box.y, 0)
   // Drawn up by its handle: full height, under the status bar.

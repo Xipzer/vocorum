@@ -13,6 +13,9 @@ const DIST = path.resolve(import.meta.dirname, '../dist/hub.mjs')
 const built = fs.existsSync(DIST)
 // Idle with a large history; measured 135 MB on a real 370k-message hub.
 const BUDGET_MB = 160
+// What the hub holds itself (heap used): where a leak or a heavy addition shows. Measured 32 to 37
+// MB on 12 Dec with every landing of the day in.
+const HEAP_BUDGET_MB = 60
 const MESSAGES = 60_000
 let t: Awaited<ReturnType<typeof startTestHub>>
 let child: ChildProcess | null = null
@@ -62,8 +65,18 @@ test.skipIf(!built)('the built hub idles under its memory budget on a large hist
   // Index the history for search, as a fresh start does in the background.
   await new Promise((r) => setTimeout(r, 15_000))
   const stats = async () => (await (await fetch(`${base}/admin/stats`, { headers: admin })).json()) as { rss: number }
-  const all = (await stats()) as unknown as Record<string, number>
-  const rss = Math.round(all['rss']! / 1048576)
-  console.log(`hub rss with ${MESSAGES} messages: ${rss} MB`, JSON.stringify(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, k.endsWith('Ms') || k === 'uptimeS' || k === 'sockets' ? v : Math.round(v / 1048576)]))))
+  // At rest, not at a moment: one reading swings about 10 MB with allocation timing (147 to 158 MB
+  // for one build on 12 Dec), so the lowest of three readings 2 s apart is checked.
+  const readings: Array<Record<string, number>> = []
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 2_000))
+    readings.push((await stats()) as unknown as Record<string, number>)
+  }
+  const mb = (v: number) => Math.round(v / 1048576)
+  const rss = Math.min(...readings.map((r) => mb(r['rss']!)))
+  const heap = Math.min(...readings.map((r) => mb(r['heapUsed']!)))
+  const all = readings[readings.length - 1]!
+  console.log(`hub rss with ${MESSAGES} messages: ${rss} MB (readings ${readings.map((r) => mb(r['rss']!)).join(', ')}), heap used ${heap} MB`, JSON.stringify(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, k.endsWith('Ms') || k === 'uptimeS' || k === 'sockets' ? v : mb(v)]))))
   expect(rss).toBeLessThan(BUDGET_MB)
+  expect(heap).toBeLessThan(HEAP_BUDGET_MB)
 }, 120_000)

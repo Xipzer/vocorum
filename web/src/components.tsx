@@ -2,7 +2,7 @@
 // Components V2 layout (Container with accent, TextDisplay, Section,
 // Separator, MediaGallery, File, Thumbnail).
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
 import { Markdown, MdTable, keyValueBlock, type MarkdownContext } from './markdown.tsx'
@@ -10,9 +10,9 @@ import { tableShape } from './table-columns.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
-import { Attachments, Gallery, kindOf, type GalleryItem } from './Media.tsx'
+import { archiveLink, Attachments, Gallery, kindOf, unavailableFile, type GalleryItem } from './Media.tsx'
 
-export type Interact = (body: { type: 'button' | 'select'; customId: string; values?: string[] }) => Promise<void | false>
+export type Interact = (body: { type: 'button' | 'select'; customId: string; values?: string[] }, current?: () => boolean) => Promise<void | false>
 
 const BUTTON_STYLES: Record<number, string> = { 1: 'primary', 2: 'secondary', 3: 'success', 4: 'danger', 5: 'link', 6: 'primary' }
 
@@ -32,14 +32,36 @@ export function safeUrl(url: unknown): string | undefined {
 
 // A press waiting for the bot, for the whole message: the pressed button shows dots, every other
 // control is disabled at once and dims, as on Discord.
-const Pending = createContext<{ id: string | null; set: (id: string | null) => void }>({ id: null, set: () => {} })
+const Pending = createContext<{ id: string | null; take: (id: string) => boolean; release: () => void } | null>(null)
+
+export function AnswerScope({ children }: { children: ReactNode }) {
+  const [id, set] = useState<string | null>(null)
+  const held = useRef(false)
+  const value = useMemo(() => ({
+    id,
+    take(next: string) {
+      if (held.current) return false
+      held.current = true
+      set(next)
+      return true
+    },
+    release() { held.current = false; set(null) },
+  }), [id])
+  return <Pending.Provider value={value}>{children}</Pending.Provider>
+}
 
 // Buttons keep the style the bot gave them, as in Discord: primary (accent), secondary
 // (neutral), success (green), danger (red); link buttons open the URL.
 export function Button({ c, interact, disabled, first }: { c: Component; interact: Interact; disabled: boolean; first: boolean }) {
-  const pending = useContext(Pending)
-  const busy = pending.id !== null && pending.id === c['custom_id']
+  const pending = useContext(Pending)!
+  // Retry and a model selector can share the same bot custom_id.
+  const control = useId()
+  const busy = pending.id === control
   const style = BUTTON_STYLES[c['style']] ?? 'secondary'
+  // A bot can reuse a button id for a different choice. Release the row
+  // when that choice goes away, but keep it locked across identical history.
+  const active = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => active.current?.(), [c['id'], c['custom_id'], c['label'], c['emoji']?.id, c['emoji']?.name, style, !!c['disabled']])
   if (style === 'link')
     return (
       <a className="button" href={safeUrl(c['url'])} target="_blank" rel="noreferrer noopener">
@@ -55,9 +77,15 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
       disabled={disabled || c['disabled'] || pending.id !== null}
       onClick={async () => {
         // One request in flight per message: a double click, or another button, must not answer too.
-        if (pending.id !== null) return
-        pending.set(c['custom_id'])
-        await interact({ type: 'button', customId: c['custom_id'] }).finally(() => pending.set(null))
+        if (!pending.take(control)) return
+        const finish = () => {
+          if (active.current !== finish) return
+          active.current = null
+          pending.release()
+        }
+        active.current = finish
+        try { await interact({ type: 'button', customId: c['custom_id'] }, () => active.current === finish) }
+        finally { finish() }
       }}
       aria-label={busy ? `${c['label']}, waiting for an answer` : undefined}
       aria-busy={busy || undefined}
@@ -89,19 +117,33 @@ function firstSelect(components: Component[]): Component | null {
 // command): which select that is, and what to tell once it has opened.
 const OpenFirst = createContext<{ select: Component | null; opened: () => void } | null>(null)
 
-export function Select({ c, interact, disabled, source = c }: { c: Component; interact: Interact; disabled: boolean; /** The component as the message has it, when `c` is a copy. */ source?: Component }) {
+type SelectProps = { c: Component; interact: Interact; disabled: boolean; /** The component as the message has it, when `c` is a copy. */ source?: Component }
+
+// A bot may replace the options before the interaction response arrives.
+// Reset the page's selection, but keep the pending identity on the control
+// so its replacement can receive focus without accepting another answer.
+export function Select(props: SelectProps) {
+  const control = useId()
+  const { c } = props
+  const options: Option[] = c['options'] ?? []
+  const page = JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], options.map(o => [o.value, o.default])])
+  return <SelectPage key={page} {...props} control={control} />
+}
+
+function SelectPage({ c, interact, disabled, source = c, control }: SelectProps & { control: string }) {
   const first = useContext(OpenFirst)
   const opens = Boolean(first && first.select === source && !disabled)
   const options: Option[] = c['options'] ?? []
   const [picked, setPicked] = useState<string[]>(options.filter((o) => o.default).map((o) => o.value))
-  const [busy, setBusy] = useState(false)
+  const pending = useContext(Pending)!
+  const busy = pending.id === control
   const submit = async (values: string[]) => {
-    setBusy(true)
+    if (!pending.take(control)) return
     try {
       if (await interact({ type: 'select', customId: c['custom_id'], values }) !== false) setPicked(values)
-    } finally { setBusy(false) }
+    } finally { pending.release() }
   }
-  return <SelectMenu options={options} min={c['min_values'] ?? 1} max={c['max_values'] ?? 1} placeholder={c['placeholder']} picked={picked} busy={busy} disabled={disabled || c['disabled']} onPick={(values) => void submit(values)} onOpen={opens ? first!.opened : undefined} />
+  return <SelectMenu options={options} min={c['min_values'] ?? 1} max={c['max_values'] ?? 1} placeholder={c['placeholder']} picked={picked} busy={busy} disabled={disabled || c['disabled'] || (pending.id !== null && !busy)} onPick={(values) => void submit(values)} onOpen={opens ? first!.opened : undefined} />
 }
 
 /** A select's trigger and its field-anchored list (a sheet on phones). A modal's optional
@@ -126,7 +168,7 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
   }, [onOpen, disabled])
   const title = placeholder || 'Make a selection'
   // One spec for each opening: a tap that opens it again is a new sheet (Sheet).
-  const spec = useMemo<SheetSpec | null>(() => at && { title, groups: [], at, plain: true }, [title, at])
+  const spec = useMemo<SheetSpec | null>(() => at && { title, groups: [], at, plain: true, half: { shown: 0.526 } }, [title, at])
   const shown = options.filter((o) => picked.includes(o.value)).map((o) => o.label).join(', ')
   return (
     <div className={`select${at ? ' open' : ''}`}>
@@ -222,8 +264,15 @@ function same(url: unknown, a: Attachment) {
 }
 
 // The attachment a gallery entry, File or thumbnail points at: by URL, attachment:// name or id.
-function fileOf(media: { url?: unknown; proxy_url?: unknown } | undefined, files: Attachment[]) {
-  return files.find((a) => same(media?.url, a) || same(media?.proxy_url, a))
+function fileOf(media: { url?: unknown; proxy_url?: unknown } | undefined, files: Attachment[]): Attachment | undefined {
+  const file = files.find((a) => same(media?.url, a) || same(media?.proxy_url, a))
+  if (file) return file
+  // Older component-only records may predate the separate attachments list.
+  const link = typeof media?.url === 'string' && archiveLink(media.url)
+  if (!link) return
+  let filename = link[2]!
+  try { filename = decodeURIComponent(filename) } catch { /* keep the original label */ }
+  return { id: link[1]!, filename, size: 0, url: '' }
 }
 
 // A gallery entry with what its attachment knows: the hub's copy, the size, whether it is gone.
@@ -232,14 +281,15 @@ export function galleryItem(item: { media?: { url?: string; proxy_url?: string; 
   const url = a?.url || item.media?.url || ''
   return {
     url,
-    alt: item.description,
+    alt: item.description ?? a?.description,
     name: item.description || a?.filename || decodeURIComponent(url.split('?')[0]!.split('/').pop() || 'Image'),
+    file: a && !unavailableFile(a) ? { url: a.url, name: a.filename } : undefined,
     size: a?.size,
     width: a?.width ?? item.media?.width,
     height: a?.height ?? item.media?.height,
     video: a ? kindOf(a) === 'video' : /\.(mp4|webm|mov|m4v)$/i.test(url.split('?')[0]!),
     spoiler: Boolean(item.spoiler),
-    missing: a && (a.missing || !a.url) ? a : undefined,
+    missing: a && unavailableFile(a) ? a : undefined,
   }
 }
 
@@ -261,12 +311,12 @@ export function unshown(attachments: Attachment[], components: Component[]): Att
 /** `channelId`: where the message is, so its user, role and channel menus list that server's. */
 /** `files`: the message's attachments, which galleries and File components show in place. */
 export function Components({ onFirstOpened, ...props }: Parameters<typeof ComponentList>[0] & { /** Given: the first usable select opens by itself, then this is called. */ onFirstOpened?: () => void }) {
-  const [id, set] = useState<string | null>(null)
-  const value = useMemo(() => ({ id, set }), [id])
+  const pending = useContext(Pending)
   const first = useMemo(() => (onFirstOpened && !props.disabled ? { select: firstSelect(props.components), opened: onFirstOpened } : null), [onFirstOpened, props.disabled, props.components])
   const outer = useContext(OpenFirst)
   // Always the same tree: an open list survives being told it has opened.
-  return <OpenFirst.Provider value={first ?? outer}><Pending.Provider value={value}><ComponentList {...props} /></Pending.Provider></OpenFirst.Provider>
+  const list = <OpenFirst.Provider value={first ?? outer}><ComponentList {...props} /></OpenFirst.Provider>
+  return pending ? list : <AnswerScope>{list}</AnswerScope>
 }
 
 function ComponentList({ components, ctx, interact, disabled = false, channelId, files = [] }: { components: Component[]; ctx: MarkdownContext; interact: Interact; disabled?: boolean; channelId?: string; files?: Attachment[] }) {
@@ -288,7 +338,7 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
             child.type === 2 ? (
               <Button key={child['custom_id'] ?? index} c={child} interact={interact} disabled={disabled} first={index === 0} />
             ) : (
-              <ComponentView key={child['custom_id'] ?? index} c={child} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />
+              <ComponentView key={index} c={child} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />
             ),
           )}
         </div>
@@ -300,15 +350,13 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
     case 6:
     case 7:
     case 8:
-      // A bot may reuse the custom id for the next page or step. Its new options and
-      // defaults own the trigger; don't carry a selection across an edited response.
       const options: Option[] = c.type === 3 ? c['options'] ?? [] : ctx.selectOptions?.(c.type, c['channel_types'], channelId) ?? []
-      return <Select key={JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], options.map((o) => [o.value, o.default])])} c={{ ...c, options }} source={c} interact={interact} disabled={disabled} />
+      return <Select c={{ ...c, options }} source={c} interact={interact} disabled={disabled} />
     case 9:
       return (
         <div className="section">
           <div className="section-body">
-            <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />
+            <ComponentList components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />
           </div>
           {c['accessory'] && (
             <div>
@@ -319,8 +367,11 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
       )
     case 10:
       return <Markdown text={c['content'] ?? ''} ctx={ctx} />
-    case 11:
-      return <img className="thumbnail" src={c['media']?.url} alt={c['description'] ?? ''} loading="lazy" />
+    case 11: {
+      const a = fileOf(c['media'], files)
+      if (a && unavailableFile(a)) return <Attachments attachments={[{ ...a, description: c['description'] ?? a.description }]} />
+      return <img className="thumbnail" src={a?.url ?? c['media']?.url} alt={c['description'] ?? ''} loading="lazy" />
+    }
     case 12:
       return <Gallery items={(c['items'] ?? []).map((item: Parameters<typeof galleryItem>[0]) => galleryItem(item, files))} />
     case 13: {
@@ -345,7 +396,7 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
       if (drawn && !bar && !c['spoiler']) return drawn
       return (
         <div className={`container${bar ? ' accented' : ''}${c['spoiler'] ? ' spoiler-container' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
-          {drawn || <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
+          {drawn || <ComponentList components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
         </div>
       )
     }

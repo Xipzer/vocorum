@@ -2,15 +2,23 @@
 // One sentence of where things stand; each machine with what it is doing and, while the page is
 // open, its CPU, memory and disk; the sessions (OverviewBody) on the page's own ground; the owner's accounts and keys on the right; and each machine's Kimaki log, read only.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { call } from './api.ts'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { call, type SessionSummary } from './api.ts'
+import { EmbeddedPanels, Empty, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
+import { useKeepTab } from './tab-memory.ts'
+import { extensions } from './extensions.tsx'
+import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
-import { OverviewBody } from './Overview.tsx'
+import { OverviewBody, useWaiting } from './Overview.tsx'
+import { liveRows } from './live-rows.ts'
 import { TerminalPanel } from './Terminal.tsx'
 import { Replicas } from './Replicas.tsx'
-import { authorColor } from './scope.ts'
+import { Avatar, machinePicture } from './Avatar.tsx'
+import { authorColor, machineBotId } from './scope.ts'
 import { store, useMachineName, useStore } from './store.ts'
-import { inOrder, kindLine, share, stateOf, stateText, moment, title, usedLeft, resets, type PlanAccount } from './plans.ts'
+import { device, inOrder, kindLine, named, share, stateOf, stateText, moment, usedLeft, resets, type PlanAccount } from './plans.ts'
+import { CountBadge } from './CountBadge.tsx'
+import { clockSeconds } from './text.ts'
 
 // Hubs that send each machine's numbers and Kimaki log (docs/terminal.md) list these in
 // /client/state features. Until then those parts are not drawn at all.
@@ -148,6 +156,9 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
       <div className="db-machines">
         {machines.map((m) => {
           const s = live[m.name]
+          const name = machineName(m.name)
+          const bot = state && machineBotId(state, m.name)
+          const picture = machinePicture(state, m.name)
           const off = m.online === false
           const cls = off ? 'idle' : m.failed ? 'bad' : m.waiting ? 'warn' : 'ok'
           const words = off ? 'Offline' : m.running ? `${m.running} running` : m.waiting ? `${m.waiting} waiting` : 'Idle'
@@ -156,11 +167,15 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
             <div key={m.name} className={`db-machine ${cls}`} aria-selected={log === m.name}>
               <div className="db-machine-head">
                 <span className="db-machine-icon" aria-hidden="true">
-                  <Icon name="server" size={18} />
+                  {bot || picture ? (
+                    <Avatar id={bot ?? `machine:${m.name}`} name={name} size="panel" src={picture} />
+                  ) : (
+                    <span className="avatar panel">{name.slice(0, 1).toUpperCase()}</span>
+                  )}
                 </span>
                 <span className="db-machine-words">
                   <b className="db-machine-name" style={{ color: state ? authorColor(state, undefined, '', m.name) : undefined }}>
-                    {machineName(m.name)}
+                    {name}
                   </b>
                   <span className="db-machine-state">
                     {words}
@@ -170,7 +185,7 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
               </div>
               {s && !off ? (
                 <div className="db-meters">
-                  <Meter label="CPU" value={cpu!} detail={`${s.cpu.length} cores`}>
+                  <Meter label="CPU" value={cpu!} detail={`${s.cpu.length} ${s.cpu.length === 1 ? 'core' : 'cores'}`}>
                     <Spark values={s.load} />
                   </Meter>
                   <Meter label="Memory" value={pct(s.mem.used, s.mem.total)} detail={`${gb(s.mem.used)} of ${gb(s.mem.total)}`} />
@@ -208,7 +223,8 @@ const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleStrin
 const actionNeeded = (a: PlanAccount) => a.status === 'credit' || (a.status === 'login' && (a.active || a.threads.length > 0))
 const priority = (a: PlanAccount) => actionNeeded(a) ? 0 : a.status === 'limited' || stateOf(a) === 'close' ? 1 : a.active || a.threads.length ? 2 : a.status === 'login' ? 4 : 3
 
-function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
+function AccountRow({ a, all, now }: { a: PlanAccount & Spend; all: PlanAccount[]; now: number }) {
+  const name = named(a, all), on = device(a, all)
   const st = actionNeeded(a) ? 'stopped' : priority(a) === 1 ? 'close' : 'ok'
   const model = a.limited_by?.model?.replace(/^claude-/i, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replaceAll('-', ' ').replace(/^./, c => c.toUpperCase())
   const status = a.status === 'ok' ? (st === 'close' ? 'Near limit' : '')
@@ -221,9 +237,10 @@ function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
         <span className="db-acct-mark" aria-hidden="true">
           <Icon name={a.kind === 'plan' ? 'user' : 'key'} size={14} />
         </span>
-        <span className="db-acct-name" title={title(a)}>
-          {title(a)}
+        <span className="db-acct-name" title={name}>
+          {name}
         </span>
+        {on && <span className="db-acct-on" title={`Saved on ${on}`}>{on}</span>}
         {status && <span className={`db-acct-state ${st}`} title={stateText(a, now)}>{status}</span>}
       </div>
       <div className="db-acct-kind">
@@ -263,7 +280,18 @@ function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
   )
 }
 
-function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; now: number; onOpen: (id: string) => void }) {
+// Activity is available to the owner even before any machine has reported limits.
+function UsageLink({ onOpen }: { onOpen: Open }) {
+  const owner = useStore(d => d.state?.hub_owner === true)
+  if (!owner || !extensions.some(e => e.id === 'usage' && e.Page)) return null
+  return (
+    <button className="link-button" onClick={() => onOpen('x:usage')}>
+      Usage page <Icon name="chevron" size={14} />
+    </button>
+  )
+}
+
+function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; now: number; onOpen: Open }) {
   const [all, setAll] = useState(false)
   const section = useRef<HTMLElement>(null)
   const [capacity, setCapacity] = useState(6)
@@ -290,7 +318,7 @@ function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; n
       </h3>
       <ul className="db-accts">
         {shown.map((a) => (
-          <AccountRow key={a.id} a={a} now={now} />
+          <AccountRow key={a.id} a={a} all={accounts} now={now} />
         ))}
       </ul>
       <div className="db-side-foot">
@@ -299,9 +327,7 @@ function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; n
             {all ? 'Show fewer' : `Show all ${ordered.length}`}
           </button>
         )}
-        <button className="link-button" onClick={() => onOpen('x:usage')}>
-          Usage page <Icon name="chevron" size={14} />
-        </button>
+        <UsageLink onOpen={onOpen} />
       </div>
     </section>
   )
@@ -345,7 +371,7 @@ function Log({ machine, onMachine }: { machine: string | null; onMachine: (m: st
         {quiet ? <div className="db-quiet">{quiet}</div> : lines === null && <div className="db-quiet">Reading…</div>}
         {lines && foldLog(lines).map((l, i) => (
           <div key={i} className={`db-log-line ${l.level}`}>
-            <span className="num">{new Date(l.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+            <span className="num">{clockSeconds(l.at)}</span>
             <span>{l.count > 1 && <b className="db-repeat">×{l.count}</b>}{l.text}</span>
           </div>
         ))}
@@ -355,8 +381,113 @@ function Log({ machine, onMachine }: { machine: string | null; onMachine: (m: st
   )
 }
 
+// Only the visible tab watches a machine, log or account feed.
+type AgentTab = Exclude<SessionSummary['state'], 'idle'> | 'scheduled'
+export const AGENT_TABS: readonly AgentTab[] = ['busy', 'waiting', 'failed', 'done', 'scheduled']
+// `chosen: false`: the tab was picked for him (Waiting while something waits), so it is not his last tab.
+export type DashboardView = { kind: 'agents'; tab?: AgentTab; channelId?: string; chosen?: false } | { kind: 'machines'; tab?: MachineTab }
+export type DashboardKind = DashboardView['kind']
+
+// The alert on Machines and the two counts in Services always describe the same fleet,
+// even when the list below is narrowed to the open thread or agent.
+export function useServiceCounts() {
+  const services = useStore(d => d.services)
+  const failed = services?.filter(s => s.status === 'failed' || s.status === 'restarting').length ?? 0
+  const healthy = services?.filter(s => s.status === 'running' || s.status === 'waiting').length ?? 0
+  const label = [failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ')
+  return { failed, healthy, label }
+}
+
+type MachineTab = 'stats' | 'logs' | 'services' | 'copies' | 'usage'
+export const MACHINE_TABS: readonly MachineTab[] = ['stats', 'logs', 'services', 'copies', 'usage']
+type Open = (id: string) => void
+
+function Stats({ onLog }: { onLog: Open }) {
+  const machines = useStore(d => d.machines)
+  const live = useMachineLive(useFeature(MACHINE_LIVE_FEATURE))
+  const [terminal, setTerminal] = useState<string | null>(null)
+  if (!machines.length) return <Empty icon="monitor" title="No machines connected" />
+  const online = machines.filter(m => m.online !== false).length
+  return <>
+    <h3 className="db-h">{online} of {machines.length} online</h3>
+    <Machines live={live} log={null} onLog={onLog} terminal={terminal} onTerminal={setTerminal} />
+    {terminal && <TerminalPanel key={terminal} machine={terminal} onClose={() => setTerminal(null)} />}
+  </>
+}
+
+function Usage({ onOpen }: { onOpen: Open }) {
+  const accounts = usePlans()
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  if (!accounts?.length) return <Empty icon="key" title="No account usage reported"><UsageLink onOpen={onOpen} /></Empty>
+  return <Accounts accounts={accounts} now={now} onOpen={onOpen} />
+}
+
+function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {
+  const counts = useServiceCounts()
+  const [log, setLog] = useState<string | null>(null)
+  const machines = useStore(d => d.machines)
+  const logs = useFeature(MACHINE_LOG_FEATURE)
+  const copies = useStore(d => Object.keys(d.replicas ?? {}).length)
+  const machine = machines.find(m => m.name === log)?.name ?? machines.find(m => m.online !== false)?.name ?? machines[0]?.name
+  return <>
+    <div className="panel-meta dashboard-tabs"><PanelTabs instant label="Machines" value={tab} onChange={setTab} tabs={[
+      { id: 'stats', label: 'Stats' }, { id: 'logs', label: 'Logs' }, { id: 'services', label: 'Services' }, { id: 'copies', label: 'Copies' }, { id: 'usage', label: 'Usage' },
+    ]} /></div>
+    {tab === 'services' ? <>
+      {counts.label && <div className="service-counts" aria-label={`Services: ${counts.label}`}>
+        {counts.failed > 0 && <span><CountBadge count={counts.failed} /> Needs attention</span>}
+        {counts.healthy > 0 && <span><CountBadge count={counts.healthy} quiet /> Healthy</span>}
+      </div>}
+      <EmbeddedPanels value>{services}</EmbeddedPanels>
+    </> : (
+      <div key={tab} className="panel-body db">
+        {tab === 'stats' && <Stats onLog={name => { setLog(name); setTab('logs') }} />}
+        {tab === 'logs' && (logs && machine ? <Log machine={machine} onMachine={setLog} /> : <Empty icon="feed" title="No machine logs available" />)}
+        {tab === 'copies' && (copies ? <Replicas details /> : <Empty icon="server" title="No hub copies reported" />)}
+        {tab === 'usage' && <Usage onOpen={onOpen} />}
+      </div>
+    )}
+  </>
+}
+
+type DashboardActions = { onClose: () => void; onOpen: Open; onJump: Jump; show: (view: DashboardView) => void }
+function AgentTabs({ tab = 'busy', channelId, onOpen, onJump, onClose, show }: DashboardActions & { tab?: AgentTab; channelId?: string }) {
+  const waiting = useWaiting().length
+  return <>
+    <div className="panel-meta dashboard-tabs"><PanelTabs<AgentTab> instant label="Agents" value={tab} onChange={next => show({ kind: 'agents', tab: next })} tabs={[
+      { id: 'busy', label: 'Running' }, { id: 'waiting', label: <>Waiting <CountBadge count={waiting} /></> }, { id: 'failed', label: 'Failed' }, { id: 'done', label: 'Done' },
+      { id: 'scheduled', label: 'Scheduled' },
+    ]} /></div>
+    {tab === 'scheduled' ? <EmbeddedPanels value>
+      <ScheduledPanel key={channelId ?? 'all'} channelId={channelId} onOpen={onOpen} onJump={onJump} onClose={onClose} />
+    </EmbeddedPanels> : <div key={tab} className="panel-body" {...liveRows}><OverviewBody only={tab} onOpen={onOpen} /></div>}
+  </>
+}
+
+export function DashboardPanel({ view, services, ...actions }: DashboardActions & { view: DashboardView; services: ReactNode }) {
+  const desktop = useDesktop()
+  const viewer = useStore(d => d.viewerVersion ?? 0)
+  const agents = view.kind === 'agents'
+  useKeepTab(view.kind, view.tab ?? (agents ? 'busy' : 'stats'), !(agents && view.chosen === false))
+  return (
+    <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'bolt'} kind={view.kind} anchor={desktop ? `.${view.kind}-button` : undefined} onClose={actions.onClose}>
+      {view.kind === 'agents' ? <AgentTabs {...actions} tab={view.tab} channelId={view.channelId} />
+        : <MachineTabs tab={view.tab} setTab={tab => actions.show({ kind: 'machines', tab })} onOpen={actions.onOpen} services={services} />}
+    </Panel>
+  )
+}
+
 // ---- page ----
 export function DashboardBody({ onOpen }: { onOpen: (id: string) => void }) {
+  const viewer = useStore(d => d.viewerVersion ?? 0)
+  return <ViewerDashboard key={viewer} onOpen={onOpen} />
+}
+
+function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const machines = useStore((d) => d.machines)
   const sessions = useStore((d) => d.sessions)
   const [now, setNow] = useState(Date.now())

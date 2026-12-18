@@ -12,6 +12,7 @@
   animation: card-in var(--card-in) var(--pop-ease);
   /* Discord's desktop settings metrics. The phone layer below sets its own touch sizes. */
   --set-row: 48px;
+  --settings-highlight: color-mix(in srgb, var(--accent) 60%, var(--text-strong));
   --set-row-pad: 12px;
   --set-note-gap: 4px;
   --set-field: 40px;
@@ -47,7 +48,6 @@
   justify-content: flex-end;
   background: var(--bg-1);
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 /* 238px rows; the first row, not its heading, starts level with the page title. */
 .settings-nav {
@@ -137,6 +137,13 @@
 .settings-nav-item > svg {
   flex: none;
 }
+/* Only the leading glyph carries the cue, including on touch. */
+:is(.settings-nav-item, .settings-phone-row):is([data-icon='eye'], [data-icon='key'], [data-icon='shield']) > svg:first-child {
+  color: color-mix(in srgb, var(--ok) 80%, var(--text-muted));
+}
+:is(.settings-nav-item, .settings-phone-row)[data-icon='bell'] > svg:first-child {
+  color: color-mix(in srgb, var(--warn) 75%, var(--text-muted));
+}
 .settings-nav-item > span {
   min-width: 0;
   overflow: hidden;
@@ -149,8 +156,11 @@
   }
 }
 .settings-nav-item[aria-current='page'] {
-  background: var(--sel);
+  background: color-mix(in srgb, var(--accent) 12%, var(--sel));
   color: var(--text-strong);
+}
+.settings-nav-item[aria-current='page'] > svg:first-child {
+  color: var(--settings-highlight);
 }
 .settings-nav-item.red {
   color: var(--danger-text);
@@ -207,7 +217,7 @@
   top: var(--set-sub-pad);
   height: var(--set-beam-h);
   border-radius: var(--settings-beam-w);
-  background: var(--text-strong);
+  background: var(--settings-highlight);
   transform: translateY(calc(var(--at, 0) * (var(--set-sub-row) + var(--set-sub-gap))));
   transition: transform var(--set-beam-ms) var(--ease-out);
 }
@@ -246,7 +256,6 @@
   display: flex;
   align-items: flex-start;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .settings-content {
   flex: 1 1 auto;
@@ -288,6 +297,37 @@
 
 /* User settings: Discord's centred dialog, at most 1400x912 and 40px clear of the window's
    edges; a 252px nav, a 48px header with the page title and close, a 696px column. */
+/* The app strip sits above the scrim. Shade its surface without changing
+   the window's hit regions, the dialog bounds or its modal focus boundary. */
+html[data-chrome]:has(.settings-scrim) .titlebar {
+  background-image: linear-gradient(var(--scrim), var(--scrim));
+}
+html[data-chrome]:has(.settings-scrim) .titlebar-place { color: var(--text-muted); }
+
+/* Server and channel settings own the whole window. Extend the two surfaces
+   to the top, keeping scrolling content below the window controls. */
+html[data-chrome]:has(.settings-window) .titlebar {
+  visibility: hidden;
+}
+.settings-layer:has(> .settings-window) {
+  top: 0;
+}
+.settings-layer:has(> .settings-window) > :is(.settings-side, .settings-main, .settings-push) {
+  border-top: var(--chrome) solid transparent;
+}
+.settings-layer:has(> .settings-window) .settings-tools {
+  margin-left: auto;
+  margin-right: 32px;
+}
+.settings-window {
+  position: absolute;
+  z-index: 2; /* above the compact layout's pushed page */
+  inset: 0 0 auto;
+  height: var(--chrome);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
 .settings-scrim {
   position: fixed;
   inset: var(--window-top, 0px) 0 0;
@@ -366,7 +406,6 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .settings-layer.dialog .settings-content {
   max-width: 776px;
@@ -464,8 +503,15 @@
   border-top: 1px solid var(--line);
 }
 .settings-item.stack {
-  flex-direction: column;
-  align-items: stretch;
+  /* Size the control after its width is known. A column flex item can reserve
+     only the intrinsic height of the square swatches, leaving the hex field
+     outside the row once the swatches stretch to fill their tracks. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.settings-item.stack > .settings-item-control:has(> .colour-choice) {
+  container-type: inline-size;
 }
 /* A phone: a row's buttons go under its label and note, which run to several lines there. */
 .settings-layer.phone .settings-item:has(> .settings-item-text > .settings-item-note):has(> .settings-item-control .button) {
@@ -816,13 +862,20 @@ select.settings-input {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* An app icon's tile: square, the icon itself (its SVG is full-bleed), rounded here. */
+.settings-theme-tile.icon {
+  width: auto;
+  aspect-ratio: 1;
+  border-radius: var(--r-float);
+  background: center / cover no-repeat;
+}
 /* A colour theme's swatch, as Discord's grid: 48 square, 8 apart, its name in its tooltip. */
 .settings-themes.swatches {
-  gap: calc(var(--set-note-gap) * 2);
+  gap: 8px;
 }
 .settings-theme-tile.swatch {
-  width: var(--set-row);
-  height: var(--set-row);
+  width: 48px;
+  height: 48px;
 }
 .settings-theme-label {
   font: 500 14px/18px var(--font);
@@ -931,6 +984,11 @@ select.settings-input {
 .settings-server-icon {
   border-radius: 20px;
 }
+.settings-profile-avatar > .avatar.panel {
+  width: 100%;
+  height: 100%;
+  font: inherit;
+}
 .settings-profile-avatar img,
 .settings-server-icon img {
   width: 100%;
@@ -941,6 +999,7 @@ select.settings-input {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .settings-profile-name b {
   font: 600 20px/24px var(--font);
@@ -1254,6 +1313,120 @@ select.settings-input {
 .settings-phone-row svg {
   color: var(--text-faint);
 }
+/* A row with its glyph, as Discord's iOS settings and action sheets: a 26px glyph centred 28pt in,
+   the label 56pt in, and the rule between rows starting under the label. */
+.settings-phone-row:has(> svg:first-child) {
+  gap: 15px;
+  padding-left: 15px;
+  position: relative;
+}
+.settings-phone-row > svg:first-child {
+  flex: none;
+  color: var(--text-muted);
+}
+.settings-phone-row > span {
+  flex: 1;
+  min-width: 0;
+}
+/* Keep the full value for assistive technology even when the trailing
+   disclosure has to shorten. The label and chevron keep their places. */
+.settings-phone-row[data-icon='palette'][aria-description] > span { min-width: max-content; }
+.settings-phone-row[data-icon='palette'][aria-description] > svg:last-child { order: 1; flex: none; }
+.settings-phone-row[data-icon='palette'][aria-description]::after {
+  content: attr(aria-description);
+  margin-right: -9px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font: 400 14px/20px var(--font);
+}
+.settings-phone-row.red > svg:first-child {
+  color: inherit;
+}
+.settings-phone-row:has(> svg:first-child) + .settings-phone-row:has(> svg:first-child) {
+  border-top: 0;
+}
+.settings-phone-row:has(> svg:first-child) + .settings-phone-row:has(> svg:first-child)::before {
+  content: '';
+  position: absolute;
+  left: 56px;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--group-line);
+}
+/* The profile stays beneath Settings, including while a finger draws it down.
+   Other sheets (e.g. a confirmation within Settings) still open above it. */
+.sheet-layer.phone[inert]:has(.self-sheet) { z-index: 54; }
+.settings-layer.phone.menu-drawer {
+  top: max(16px, calc(env(safe-area-inset-top) + 10px));
+  border-radius: 40px 40px 0 0;
+  background: var(--sheet);
+  box-shadow: 0 0 0 100vmax var(--scrim);
+  animation: settings-rise 460ms cubic-bezier(.2, .8, .2, 1);
+}
+.menu-drawer .settings-push.list:not(.under, .back) { animation: none; }
+.menu-drawer .settings-push.page { background: var(--sheet); }
+/* Move the section and the list beneath it on the same curve. The quick
+   initial travel leaves a longer settle on entry than on the way back. */
+@media (prefers-reduced-motion: no-preference) {
+  .menu-drawer > :is(.settings-push.page, .settings-push.list.under) {
+    animation-duration: 440ms;
+    animation-timing-function: cubic-bezier(.2, .8, .2, 1);
+  }
+  .menu-drawer > :is(.settings-push.page.off, .settings-push.list.back) {
+    animation-duration: 310ms;
+    animation-timing-function: cubic-bezier(.2, .8, .2, 1);
+  }
+}
+.settings-layer.phone.menu-drawer[data-leaving] {
+  animation: settings-fall 217ms ease-in forwards;
+}
+@keyframes settings-rise { from { transform: translateY(100%); } }
+@keyframes settings-fall { to { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .settings-layer.phone.menu-drawer { animation: none; }
+}
+.menu-drawer .settings-phone-head {
+  height: 84px;
+  padding: 8px 20px 0;
+  gap: 20px;
+  grid-template-columns: 44px minmax(0, 1fr) 0;
+  border: 0;
+}
+.menu-drawer .settings-phone-head h1 {
+  font-size: 18px;
+  text-align: left;
+}
+.menu-drawer .settings-phone-list > .settings-search { height: 40px; }
+.menu-drawer .settings-phone-heading {
+  margin: 24px 0 8px;
+  font: 500 16px/20px var(--font);
+  color: var(--text-muted);
+}
+/* A channel's settings on a phone are a sheet, as Discord's Thread Settings: the sheets' surface,
+   its top a little way under the status bar with the sheets' rounded corners, and what it was
+   opened from in view above it, dimmed. Its heads need no room for the status bar. */
+.settings-layer.phone.as-sheet {
+  top: max(16px, env(safe-area-inset-top));
+  border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
+  background: var(--sheet);
+  box-shadow: 0 0 0 100vmax var(--scrim);
+}
+.settings-layer.phone.as-sheet .settings-push.page {
+  background: var(--sheet);
+}
+/* Discord's sheet head: 74pt from the sheet's top to its rule, the title (18) and the arrow centred
+   43pt down. */
+.settings-layer.phone.as-sheet .settings-phone-head {
+  height: 74px;
+  padding-top: 12px;
+}
+.settings-layer.phone.as-sheet .settings-phone-head h1 {
+  font-size: 18px;
+}
 .settings-phone-row.red {
   color: var(--danger-text);
 }
@@ -1531,7 +1704,7 @@ select.settings-input {
     background: var(--hover);
   }
 }
-.settings-tri button:disabled {
+.settings-tri button:is(:disabled, [aria-disabled='true']) {
   cursor: not-allowed;
   opacity: 0.6;
 }
@@ -1544,13 +1717,17 @@ select.settings-input {
 }
 .settings-tri .settings-tri-allow.on {
   background: var(--ok);
-  color: #fff;
+  color: var(--ok-ink);
 }
-.settings-layer.phone .settings-overwrites {
-  grid-template-columns: 1fr;
-}
-.settings-layer.phone .settings-targets {
-  position: static;
+/* Give the permission labels and controls a full row before they run into
+   the close tools at the narrow end of the two-pane layout. */
+@media (max-width: 920px) {
+  .settings-overwrites {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-targets {
+    position: static;
+  }
 }
 .settings-layer.phone .settings-chips {
   padding-left: 0;
@@ -1780,6 +1957,8 @@ select.settings-input {
     position: absolute;
     inset: -4px 0;
   }
+  .updates-page .settings-item-control .button { height: var(--button-h-inline); }
+  .updates-page .settings-item-control .button::after { inset-block: var(--button-hit-inset); }
 }
 
 /* Thread names that last: the first title under the name, and the names in between. */
@@ -1980,9 +2159,6 @@ select.settings-input {
   color: var(--text-muted);
   overflow: hidden;
 }
-.colour-swatch.custom.on {
-  color: #fff;
-}
 .colour-swatch.custom input {
   position: absolute;
   inset: 0;
@@ -2033,9 +2209,9 @@ select.settings-input {
 .colour-hex:focus-within {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-@media (max-width: 767px) {
+@container (width < 446px) {
   .colour-choice {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'big' 'grid' 'hex';
   }
   .colour-grid {

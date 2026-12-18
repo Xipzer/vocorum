@@ -14,6 +14,7 @@ const PULSE: Record<HapticKind, number | number[]> = { selection: 4, light: 6, m
 
 /** Plays a tap now. */
 export function haptic(kind: HapticKind) {
+  if (typeof document === 'undefined' || document.hidden) return
   if (appCan('haptics')) return void invoke('haptic', { kind }).catch(() => {})
   try { navigator.vibrate?.(PULSE[kind]) } catch { /* not allowed here */ }
 }
@@ -22,4 +23,20 @@ export function haptic(kind: HapticKind) {
  *  so the tap is on time. Only the app has anything to prepare. */
 export function prepareHaptic(kind: HapticKind) {
   if (appCan('haptics')) void invoke('haptic_prepare', { kind }).catch(() => {})
+}
+
+// Only sends requested here give feedback. A socket echo, the HTTP receipt and recovery
+// all settle the same nonce. Background history and another device's sends stay quiet.
+const pending = new Map<string, 'sending' | 'uploaded'>()
+export function sendFeedback(nonce: string, stage: 'sending' | 'uploaded' | 'success' | 'error' | 'cancel') {
+  if (stage === 'sending') {
+    if (pending.has(nonce)) return
+    if (pending.size >= 128) pending.delete(pending.keys().next().value!)
+    pending.set(nonce, stage)
+    haptic('light')
+  } else if (stage === 'uploaded') {
+    if (pending.get(nonce) !== 'sending') return
+    pending.set(nonce, stage)
+    haptic('soft')
+  } else if (pending.delete(nonce) && stage !== 'cancel') haptic(stage)
 }

@@ -28,6 +28,14 @@ export const git = (repo: string, args: string[], timeout = 60_000) => run('git'
 
 // Commits as releases, newest first: git log's own arguments say which.
 export async function history(repo: string, ...range: string[]): Promise<Release[]> {
+  // Both update sources ask for a two-dot range. Notes and tests can travel
+  // with a real update but cannot justify restarting a hub on their own.
+  const span = range.find((arg) => /^(?:HEAD|[a-f0-9]{40,64})\.\.[a-f0-9]{40,64}$/.test(arg))
+  if (span) {
+    const paths = range.indexOf('--')
+    const changed = await git(repo, ['diff', '--no-renames', '--name-only', span, ...(paths < 0 ? ['--', '.'] : range.slice(paths)), ':(exclude)apps/desktop/release-notes', ':(exclude)tests'])
+    if (!changed) return []
+  }
   const log = await git(repo, ['log', '--format=%H%x1f%cI%x1f%s%x1f%b%x1e', ...range])
   return log.split('\x1e').map((entry) => entry.trim()).filter(Boolean).map((entry) => {
     const [commit = '', date = '', title = '', body = ''] = entry.split('\x1f')

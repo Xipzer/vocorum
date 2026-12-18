@@ -1,10 +1,4 @@
-// The line above the message box is the agent's (item 89): while an agent works or types in the
-// thread, its words are whole on that line, and each long job running there is only its mark (a ring
-// and its percent, or the amber warn mark when stalled) at the line's end, still a button to its card,
-// with its full words as its name and its tooltip. With no agent at work, the jobs have the line and
-// their words. The switch moves neither the line's height nor the message box. The same holds with
-// the send strip on the line (its count stays at the right end). FOLD_SHOTS takes the stills.
-
+// Jobs share the waiting count and panel, even without a queue.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
@@ -41,15 +35,15 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-type App = { touch?: boolean; ios?: boolean }
-const MODES: ReadonlyArray<readonly [string, App]> = [['a phone browser', { touch: true }], ['the phone app', { touch: true, ios: true }], ['a desktop window', {}]]
-const sizeOf = (app: App): Size => (app.touch ? { width: 390, height: 844 } : 'desktop')
+type App = { touch?: boolean; ios?: boolean; tablet?: boolean }
+const MODES: ReadonlyArray<readonly [string, App]> = [['a phone browser', { touch: true }], ['the phone app', { touch: true, ios: true }], ['the tablet app', { touch: true, ios: true, tablet: true }], ['a desktop window', {}]]
+const sizeOf = (app: App): Size => (app.tablet ? { width: 1024, height: 768 } : app.touch ? { width: 390, height: 844 } : 'desktop')
 
 async function open(size: Size, app: App, storage: Record<string, string> = {}) {
   const p = await f.page(size, storage, app)
   await f.go(p, `#/c/${thread.id}`)
   await p.locator('.composer textarea').first().waitFor()
-  await p.locator('.status-line .job-line').nth(1).waitFor()
+  await p.locator('.status-line .strip-count', { hasText: '2 jobs' }).waitFor()
   return p
 }
 
@@ -71,68 +65,75 @@ const layout = (p: Page) =>
     const line = document.querySelector<HTMLElement>('.app .status-line > .footer-line')!
     const box = document.querySelector<HTMLElement>('.app .footer .composer-box') ?? document.querySelector<HTMLElement>('.app .footer')!
     const rect = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height } }
+    const footer = document.querySelector<HTMLElement>('.app .footer')!
+    const innerEdge = rect(footer).right - parseFloat(getComputedStyle(footer).borderRightWidth)
     const pad = parseFloat(getComputedStyle(line).paddingRight)
     const words = [...line.children].find((el) => el.classList.contains('num') && /is (working|typing)/.test(el.textContent ?? '')) as HTMLElement | undefined
     const count = line.querySelector('.strip-count')
     return {
-      line: { ...rect(line), end: line.getBoundingClientRect().right - pad },
+      // On desktop the count's own inset sits inside the input edge. Touch
+      // keeps the original alignment to the footer's content box.
+      line: { ...rect(line), end: matchMedia('(min-width: 768px) and (pointer: fine)').matches ? innerEdge : rect(line).right - pad },
       lineHeight: Math.round(line.closest('.status-line')!.getBoundingClientRect().height),
       boxTop: Math.round(box.getBoundingClientRect().top),
       words: words && { ...rect(words), scroll: words.scrollWidth, client: words.clientWidth, text: words.textContent },
       count: count && rect(count),
-      jobs: [...line.querySelectorAll<HTMLElement>('.job-line')].map((j) => ({ ...rect(j), text: j.innerText, mode: j.classList.contains('beside') ? 'beside' : 'words', name: j.getAttribute('aria-label'), title: j.getAttribute('title') ?? j.dataset['tip'], warn: Boolean(j.querySelector('svg')), ring: Boolean(j.querySelector('.job-ring')) })),
+      label: count?.textContent,
     }
   })
 
-async function checkWorking(p: Page, strip: boolean) {
+async function checkCount(p: Page, queued: boolean) {
+  const label = queued ? '2 jobs · 1 waiting' : '2 jobs'
+  await expect.poll(async () => (await layout(p)).label).toBe(label)
   const at = await layout(p)
-  // The agent's words, whole and inside the line: on one line where the line has the room; where it
-  // has not (a phone's strip, with "1 waiting" and two marks), they wrap and are never cut.
+  expect(at.count!.right).toBeCloseTo(at.line.end, 0)
+  expect(await p.locator('.status-line .job-ring').count()).toBe(0)
+  return at
+}
+
+async function checkWorking(p: Page, strip: boolean) {
+  const at = await checkCount(p, strip)
   const lines = Math.round(at.words!.height / 16)
   expect(at.words?.text).toMatch(new RegExp(`^${NAME} is working`))
   expect(at.words!.scroll).toBeLessThanOrEqual(at.words!.client)
   expect(at.words!.left).toBeGreaterThanOrEqual(at.line.left)
-  expect(at.words!.right).toBeLessThanOrEqual(at.line.end + 0.5)
-  expect(at.words!.height).toBeLessThanOrEqual(lines * 16 + 1)
-  if (!strip) expect(lines).toBe(1)
-  // Each job only its mark, after the words, at the line's end (before the count, which keeps its place).
-  const models = at.jobs.find((j) => j.name?.startsWith('Model downloads'))!
-  const build = at.jobs.find((j) => j.name?.startsWith('Release build'))!
-  expect([models, build].map((j) => [j.mode, j.text.trim(), j.ring, j.warn])).toEqual([['beside', '49%', true, false], ['beside', '', false, true]])
-  expect(models.name).toBe('Model downloads · 151 of 304.5 GB · 49%')
-  expect(build.name).toMatch(/^Release build · running for \d+ (s|min) · no update since \d{2}:\d{2}$/)
-  for (const j of at.jobs) expect(j.title).toBe(j.name)
-  expect(at.jobs[0]!.left).toBeGreaterThanOrEqual(at.words!.right)
-  expect(at.jobs[1]!.left).toBeGreaterThanOrEqual(at.jobs[0]!.right)
-  const end = strip ? at.count!.left : at.line.end
-  expect(at.jobs[1]!.right).toBeLessThanOrEqual(end + 0.5)
-  expect(end - at.jobs[1]!.right).toBeLessThan(strip ? 12 : 2)
-  if (strip) expect(at.count!.right).toBeCloseTo(at.line.end, 0)
-  for (const j of at.jobs) expect(j.top).toBeGreaterThanOrEqual(at.line.top)
+  expect(at.words!.right).toBeLessThanOrEqual(at.count!.left)
   return { ...at, lines }
 }
 
 async function checkIdle(p: Page, strip: boolean) {
-  await expect.poll(async () => (await layout(p)).jobs.map((j) => j.mode)).toEqual(['words', 'words'])
-  const at = await layout(p)
+  const at = await checkCount(p, strip)
   expect(at.words).toBeUndefined()
-  expect(at.jobs.map((j) => j.text).sort()).toEqual([expect.stringMatching(/^Model downloads · 151 of 304\.5 GB · 49%$/), expect.stringMatching(/^Release build · running for .+ · no update since \d{2}:\d{2}$/)])
-  for (const j of at.jobs) expect(j.right).toBeLessThanOrEqual((strip ? at.count!.left : at.line.end) + 0.5)
-  if (strip) expect(at.count!.right).toBeCloseTo(at.line.end, 0)
   return at
 }
 
 async function tapGoes(p: Page, touch: boolean) {
   const card = p.locator(`#m-${models} .job-card`)
-  const job = p.locator('.status-line .job-line', { has: p.locator('.job-ring') })
+  const count = p.locator('.status-line .strip-count')
+  const queued = (await count.innerText()).includes('waiting')
+  await (touch ? count.tap() : count.click())
+  const jobs = p.getByRole('region', { name: 'Jobs' })
+  await jobs.waitFor()
+  expect(await jobs.locator('.job-line').count()).toBe(2)
+  expect(await jobs.innerText()).toContain('Stalled')
+  expect(await jobs.innerText()).not.toContain('0%')
+  expect(await p.locator('.wait-panel .queue-list').count()).toBe(queued ? 1 : 0)
+  if (queued) await p.locator('.queue-list').getByText('Run the slow tests').waitFor()
+  const job = jobs.getByRole('button', { name: /Model downloads/ })
+  expect(await job.innerText()).toContain('151 done · 153.5 left')
+  // The row opens in place, with its card loaded too; only Jump moves the chat.
   await (touch ? job.tap() : job.click())
+  expect(await job.getAttribute('aria-expanded')).toBe('true')
+  const jump = job.locator('xpath=..').getByRole('button', { name: 'Jump to job in chat' })
+  await (touch ? jump.tap() : (await job.hover(), jump.click()))
+  await jobs.waitFor({ state: 'detached' })
   await expect.poll(() => card.evaluate((c) => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })).toBe(true)
   // Back to the chat's end, where both cards are out of view.
   await p.locator('.messages').first().evaluate((m) => m.scrollTo({ top: m.scrollHeight }))
 }
 
 for (const [where, app] of MODES)
-  test.skipIf(!behaviour)(`an agent at work keeps its words whole and the jobs go to the line's end as their marks; with none, the jobs have their words; nothing moves (${where})`, async () => {
+  test.skipIf(!behaviour)(`jobs alone use one control and jump to the right message (${where})`, async () => {
     const p = await open(sizeOf(app), app)
     try {
       const idle = await checkIdle(p, false)
@@ -151,12 +152,11 @@ for (const [where, app] of MODES)
     }
   }, 120_000)
 
-test.skipIf(!behaviour)('with the send strip on the line: the agent words whole, the jobs\' marks before the count, the count at the right end; with no agent, the jobs\' words and the count', async () => {
+test.skipIf(!behaviour)('jobs and queued messages share a count and open in separate sections', async () => {
   expect((await fromBot('/hub/hello', 'POST', { features: ['delivery'] }))[0]).toBe(200)
   await waitFor(() => f.hub.sessions.summaryOf(thread.id)?.sendChoice === true)
   const from = { kind: 'routine', name: 'Nightly tests' }
   expect((await fromBot(`/hub/queues/${thread.id}`, 'PUT', { seq: 1, items: [{ id: 'q-1', from, text: 'Run the slow tests', queuedAt: Date.now() }], left: [], sleep: null, merge_auto: true }))[0]).toBe(200)
-  const lines: number[] = []
   for (const [, app] of MODES) {
     const p = await open(sizeOf(app), app)
     try {
@@ -173,7 +173,6 @@ test.skipIf(!behaviour)('with the send strip on the line: the agent words whole,
         expect(busy.lineHeight).toBeGreaterThan(idle.lineHeight)
         expect(busy.lineHeight - idle.lineHeight).toBeLessThanOrEqual((busy.lines - 1) * 16)
       }
-      lines.push(busy.lines)
       await tapGoes(p, Boolean(app.touch))
       await stopWork(p)
       const after = await checkIdle(p, true)
@@ -183,12 +182,10 @@ test.skipIf(!behaviour)('with the send strip on the line: the agent words whole,
       await p.context().close()
     }
   }
-  // At 390 the name, "is working", two marks and "1 waiting" take two lines; a desktop, one.
-  expect(lines).toEqual([2, 2, 1])
 }, 240_000)
 
 for (const theme of ['vocorum', 'dark'] as const)
-  for (const [size, app] of [['phone', { touch: true }], ['desktop', {}]] as ReadonlyArray<readonly [string, App]>)
+  for (const [size, app] of [['phone', { touch: true, ios: true }], ['tablet', { touch: true, ios: true, tablet: true }], ['desktop', {}]] as ReadonlyArray<readonly [string, App]>)
     test.skipIf(!stills)(`stills: an agent at work and two jobs, ${size}, ${theme} theme`, async () => {
       const p = await open(sizeOf(app), app, theme === 'dark' ? { theme: 'dark' } : {})
       try {
@@ -208,12 +205,16 @@ test.skipIf(!stills)('stills: the same with the send strip on the line, phone, b
   await waitFor(() => f.hub.sessions.summaryOf(thread.id)?.sendChoice === true)
   expect((await fromBot(`/hub/queues/${thread.id}`, 'PUT', { seq: 1, items: [{ id: 'q-1', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the slow tests', queuedAt: Date.now() }], left: [], sleep: null, merge_auto: true }))[0]).toBe(200)
   for (const theme of ['vocorum', 'dark'] as const) {
-    const p = await open({ width: 390, height: 844 }, { touch: true }, theme === 'dark' ? { theme: 'dark' } : {})
+    const p = await open({ width: 390, height: 844 }, { touch: true, ios: true }, theme === 'dark' ? { theme: 'dark' } : {})
     try {
       await p.locator('.send-strip .strip-count').waitFor()
       await startWork()
       await p.locator('.send-strip', { hasText: 'is working' }).waitFor()
       await still(p, `jobline-strip-working-phone-${theme}`)
+      await p.locator('.strip-count').tap()
+      await p.locator('.waiting-jobs').waitFor()
+      await still(p, `jobline-open-phone-${theme}`)
+      await p.locator('.strip-count').tap()
       await stopWork(p)
       await still(p, `jobline-strip-idle-phone-${theme}`)
     } finally {

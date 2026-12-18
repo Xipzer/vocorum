@@ -1,5 +1,5 @@
 // Whether a thread's agent is working, as one live state per thread: the line above the message box
-// ("Studio is working · 2m 14s"), its time, the header, the live steps and the ways to send
+// ("Studio is working · 2m 14s"), its time, the live steps and the ways to send
 // (SendWay.tsx) all read it, so none of them can say otherwise than the rest or lag behind them.
 // Working while any of these holds: the hub's session summary says busy with a run behind it (its
 // clock, or a step posted moments ago; not an unanswered message, and not a step from long ago,
@@ -25,6 +25,7 @@ export const STEP_FRESH_MS = 18_000
 
 // When this device first saw a run going, for a hub that sends no run clock.
 const seenSince = new Map<string, number>()
+store.onViewerChange(() => seenSince.clear())
 
 /** Who types here now: a bot within its window and the grace after it, a person within its window. */
 function useTypers(channelId: string) {
@@ -97,7 +98,9 @@ export function useWork(channelId: string, row = false): Work {
   const busy = useStore((d) => Boolean(channelId) && isWorking(d.sessions[channelId], evidence))
   if (!busy) seenSince.delete(channelId)
   else if (!seenSince.has(channelId)) seenSince.set(channelId, Date.now())
-  const names = bots.length ? typers.map((t) => t.name) : busy ? [agent ?? 'The agent'] : typers.map((t) => t.name)
+  // An explicit agent stop can outlive its last typing pulse. Keep human
+  // typers, but never turn that retired pulse into a new typing line.
+  const names = busy ? (bots.length ? typers.map(t => t.name) : [agent ?? 'The agent']) : typers.filter(t => !t.bot).map(t => t.name)
   return {
     busy,
     names,

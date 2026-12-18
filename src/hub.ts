@@ -450,7 +450,7 @@ export class Hub {
     // Receipts of sends were kept in the hub's own database before they were written with the
     // message: those made then, or by an older version this hub went back to for a while, count.
     await this.twin.adoptReceipts(await this.store.receipts())
-    this.queues.start()
+    await this.queues.start()
     // The file index is made here; messages from before it are read in the background.
     await timed('file index', () => this.files.init())
     void this.files.fill()
@@ -516,7 +516,7 @@ export class Hub {
     // milliseconds. (Sockets that are cut, and requests cut half-way, read as a fault on the other
     // side: a bot drops what it was sending, an app waits its longest retry delay.)
     await Promise.all([this.privateListener?.pause(DRAIN_MS), this.twin.closeDoors({ drainMs: DRAIN_MS })])
-    await Promise.all([this.events.close(GRACE_MS), this.twin.closeDoors({ graceMs: GRACE_MS })])
+    await Promise.all([this.events.close(GRACE_MS, { update: this.updates.installing() }), this.twin.closeDoors({ graceMs: GRACE_MS })])
     for (const extension of [...this.extensions].reverse()) {
       try {
         await extension.stop?.()

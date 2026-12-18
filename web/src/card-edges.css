@@ -1,24 +1,50 @@
-/* The accent is the card's left edge, as on Discord: it starts at the outer
-   edge and takes the outer radius, so no neutral outline wraps around it. Its
-   inner face stays flat and where it was (5px in). */
-.container.accented, .approval.open, .request-card.pending, .reminder-row.due, .ws-row.ws-waiting, .embed-card, .panel-thread[data-edge] {
-  position: relative;
+/* A card's state is its left edge, as Discord's accented containers: a 4px bar INSIDE the card, its
+   neutral outline running round the outside of it (Xipz, 12 Dec 21:10: "discord's coloured bar is
+   within the container, you can still see the grey outer border around the coloured bar"; measured on
+   his crop: 1px outline, then the 4px bar, its outer side following the card's corner, its inner face
+   flat). One rule for every card: an element with data-edge="<state>" gets it, its colour from the map
+   below. A card with a 1px border lays the bar's layer over its border box (--edge-at: -1px, the
+   default); one whose outline is an inset shadow sets --edge-at: 0. A state never colours the outline.
+     info     the accent: something to know (the app's info tone is its accent; there is no other)
+     running  the accent: under way
+     waiting  amber: waiting on someone (an approval, a decision)
+     stale    amber: no word for a while (a job with no update)
+     done     green
+     failed   red
+     idle     the raised line: not started, skipped
+   A bot's own colour is not a state: an accented container keeps it in --bar. The threads panel
+   has its own words (busy, waiting, failed, unread) and colours in threads-panel.css. */
+.container.accented, .embed-card { position: relative; }
+:where([data-edge]) { position: relative; }
+/* The bar is the inside of the card's outline, painted only on its left: a layer exactly over the card
+   with the card's corners and a transparent 1px border of its own where the card's outline is, its
+   colour clipped to inside that border for 4px. So the colour takes the outline's INNER curve exactly,
+   the outline shows all round it, and nothing of it stands outside (items 124, 113). */
+[data-edge]::before, .container.accented::before, .embed-card::before {
+  content: ''; position: absolute; pointer-events: none;
+  inset: var(--edge-at, -1px);
+  border: 1px solid transparent;
+  border-radius: inherit;
+  background: linear-gradient(to right, var(--edge, var(--line-raised)) 4px, transparent 4px) padding-box;
 }
-.ws-row.ws-waiting, .reminder-row.due {
+[data-edge='info'], [data-edge='running'] { --edge: var(--accent); }
+[data-edge='waiting'], [data-edge='stale'] { --edge: var(--warn); }
+[data-edge='done'] { --edge: var(--ok); }
+[data-edge='failed'] { --edge: var(--danger); }
+[data-edge='idle'] { --edge: var(--line-raised); }
+.container.accented { --edge: var(--bar); }
+.embed-card { --edge: var(--embed-color, var(--line-raised)); }
+/* A due reminder and the Workspace's waiting row become cards while they carry a state. */
+.ws-row[data-edge], .reminder-row.due[data-edge] {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-control);
   box-shadow: none;
   padding-left: 16px;
 }
-.ws-row.ws-waiting { padding-block: 6px; }
-.ws-waiting .ws-row-text { white-space: normal; overflow-wrap: anywhere; }
-.container.accented::before, .approval.open::before, .request-card.pending::before, .reminder-row.due::before, .ws-row.ws-waiting::before, .embed-card::before, .panel-thread[data-edge]::before {
-  content: ''; position: absolute; pointer-events: none;
-  left: -1px; top: -1px; bottom: -1px; width: 5px;
-  border-radius: var(--r-control) 0 0 var(--r-control);
-  background: var(--warn);
-}
-.container.accented::before { background: var(--bar); }
-.ws-row.ws-waiting::before, .reminder-row.due::before { background: var(--accent); }
-/* The embed's perimeter is an inset shadow rather than a layout border. */
-.embed-card::before { inset: 1px auto 1px 1px; border-radius: 3px 0 0 3px; background: var(--embed-color, var(--line-raised)); }
+.ws-row[data-edge] { padding-block: 6px; }
+.ws-row[data-edge] .ws-row-text { white-space: normal; overflow-wrap: anywhere; }
+/* A failed scheduled message or routine stays a row of its list, its text on the same left edge as the
+   rows around it: the edge is drawn on the row itself, inside its own left padding, with no card round it. */
+.reminder-row[data-edge]:not(.due) { --edge-at: 0px; }
+/* The in-app notification's outline is an inset shadow. */
+.notice { --edge-at: 0px; }

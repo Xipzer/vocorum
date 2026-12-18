@@ -26,9 +26,21 @@ export const HOLD_MS = 500
 let down: { x: number; y: number } | null = null
 let won: Gesture | null = null
 const waiting = new Set<() => void>()
+let slideFrom: Element | undefined
+let unblockMove: (() => void) | undefined
 
 function win(kind: Gesture) {
   won = kind
+  // Do not make every touch a blocking one. Chromium holds socket callbacks for
+  // about 100 ms on down if a non-passive move listener is already on its path.
+  if (kind === 'press' || kind === 'layer') {
+    unblockMove ??= listen(window, 'touchmove', blockMove, { capture: true, passive: false })
+  }
+  // A touch that is a move (a scroll of a list, a drawer drawn, a swipe) presses nothing: the
+  // stylesheets light a row under the finger only while this is not on the page (27-states.css).
+  // Lit, a row stayed pressed through the whole scroll or drag it began (his film of 12 Dec,
+  // 495.3 s and 518 to 521 s, rows X109 and X069).
+  if (kind === 'move') document.documentElement.dataset['moving'] = ''
   for (const lost of [...waiting]) lost()
 }
 
@@ -58,11 +70,15 @@ export function seize() {
  *  down while a pinch or a pan still has a finger on the screen waits in vain: that touch is the
  *  move's until every finger is up. Returns what calls the wait off (the finger lifted).
  *  `when`: a reason of the surface's own not to fire, asked before the touch is taken.
- *  `lost`: told when the wait ended because the touch went to another gesture. */
-export function longPress(fire: () => void, options: { ms?: number; when?: () => boolean; lost?: () => void } = {}): () => void {
+ *  `lost`: told when the wait ended because the touch went to another gesture.
+ *  `slideFrom`: a touch-action:none control whose hold is itself a slide. It handles the
+ *  first moves too, but a second finger, selection or layer still ends its wait. */
+export function longPress(fire: () => void, options: { ms?: number; when?: () => boolean; lost?: () => void; slideFrom?: Element } = {}): () => void {
   let timer: number | undefined
+  if (options.slideFrom) slideFrom = options.slideFrom
   const off = () => {
     window.clearTimeout(timer)
+    if (slideFrom === options.slideFrom) slideFrom = undefined
     waiting.delete(taken)
   }
   const taken = () => {
@@ -79,6 +95,245 @@ export function longPress(fire: () => void, options: { ms?: number; when?: () =>
   return off
 }
 
+// A layer on its way out (a sheet sliding down, the + drawer going, a dialog fading) stops taking
+// input at once (inert), and so a finger that came down on what is still drawn of it landed on
+// what is behind it, which the finger could not see: a tap meant for the drawer pressed the chat,
+// and a double tap there reacted to a message (his film of 12 Dec, 17:16:50 to 17:16:54, item
+// 110). What is drawn of such a layer still holds that touch, and does nothing with it: no press,
+// no click, no scroll and no long press behind it. Where it no longer is, the touch is the page's.
+const going = new Set<Element>()
+let unguard: (() => void) | undefined
+function guard(e: TouchEvent) {
+  const t = e.changedTouches[0]
+  if (!t || !onGoing(t)) return
+  seize()
+  if (e.cancelable) e.preventDefault()
+  e.stopImmediatePropagation()
+}
+function blockMove(e: TouchEvent) {
+  if (e.cancelable) e.preventDefault()
+  e.stopImmediatePropagation()
+}
+
+/** `parts` are on their way out: a touch that comes down where one of them is drawn now is
+ *  nobody's. Returns what ends that (they are gone). */
+export function holdTaps(...parts: Element[]): () => void {
+  for (const el of parts) going.add(el)
+  unguard ??= listen(window, 'touchstart', guard, { capture: true, passive: false })
+  return () => {
+    for (const el of parts) going.delete(el)
+    if (!going.size) { unguard?.(); unguard = undefined }
+  }
+}
+
+const onGoing = (at: { clientX: number; clientY: number; target: EventTarget | null }) => {
+  for (const el of going) {
+    if (!el.isConnected) { going.delete(el); continue }
+    const r = el.getBoundingClientRect()
+    if (at.clientX < r.left || at.clientX >= r.right || at.clientY < r.top || at.clientY >= r.bottom) continue
+    // A replacement sheet sits above its leaving sibling. Only its actual
+    // controls are live here; the backdrop and the page remain protected.
+    const next = at.target instanceof Element && at.target.closest('.sheet-layer:not([data-leaving]) > .sheet')?.parentElement
+    const old = el.parentElement
+    if (next && old?.matches('.sheet-layer[data-leaving]') && next.parentElement === old.parentElement &&
+        (old.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING)) continue
+    return true
+  }
+  return false
+}
+
+function clearTouch() {
+  unblockMove?.()
+  unblockMove = undefined
+  down = null
+  won = null
+  delete document.documentElement.dataset['moving']
+}
+function lift(e: TouchEvent) {
+  if (!e.touches.length) clearTouch()
+}
+
+// --- a drag, to its end
+
+// Every drag a finger is making now, by how it ends.
+const drags = new Set<(at: { timeStamp: number }) => void>()
+/** Whatever else ends a touch ends every drag in progress, as a lift would: each finishes or goes
+ *  back by where it is and how fast it was going, at once, never left where the finger was. */
+const interrupt = (at: { timeStamp: number }) => { for (const end of [...drags]) end(at) }
+
+/** A drag a finger is making (a sheet drawn down by pointer events, say): `end` is called once,
+ *  by itself, when something other than the finger's own lift ends the touch: the touch or the
+ *  pointer cancelled, a second finger, the page hidden, the app back from the background. Returns
+ *  what the drag calls when it ends its own way (its lift), after which it is not called. */
+export function dragging(end: (at: { timeStamp: number }) => void): () => void {
+  const once = (at: { timeStamp: number }) => {
+    drags.delete(once)
+    end(at)
+  }
+  drags.add(once)
+  return () => void drags.delete(once)
+}
+
+/** The rest of the touch `e` began, for a drag that follows it (a swipe between screens, a drawer
+ *  drawn, a picture thrown): its moves to `move` and its end to `end`, once, whatever ends it
+ *  (dragging). Heard on the node the touch began on, where its events go to the end of the touch
+ *  even once a render has taken that node out of the page: there the document and every box that
+ *  held it hear nothing more of it, and a drag heard there stood where the finger had left it, a
+ *  fifth of the way across, until another touch (his iPhone, a message row drawn again as a banner
+ *  came in, item 128). Returns what lets the touch go with no end (it was another gesture's). */
+export function followTouch(e: TouchEvent, { move, end }: { move?: (e: TouchEvent) => void; end: (at: { timeStamp: number }) => void }): () => void {
+  const target = e.target instanceof Node ? e.target : document
+  const unhear = () => {
+    offMove()
+    offEnd()
+    offCancel()
+  }
+  const ended = (u: TouchEvent) => {
+    // An end the window did not hear (its node gone from the page) is the arbiter's too.
+    if (!target.isConnected) lift(u)
+    if (u.type !== 'touchcancel' && u.touches.length) return
+    unhear()
+    letGo()
+    end(u)
+  }
+  const offMove = listen(target, 'touchmove', (m) => move?.(m), { passive: false })
+  const offEnd = listen(target, 'touchend', ended)
+  const offCancel = listen(target, 'touchcancel', ended)
+  const letGo = dragging((at) => {
+    unhear()
+    end(at)
+  })
+  return () => {
+    unhear()
+    letGo()
+  }
+}
+
+// Capture reaches the enclosing panel first. Offer the start once, inside out, so only
+// the first willing drawer follows it. Removing that drawer cannot pass the drag on.
+const drawerStarts = new WeakMap<EventTarget, (e: TouchEvent) => boolean>()
+const offered = new WeakSet<TouchEvent>()
+function startDrawer(e: TouchEvent) {
+  if (offered.has(e) || e.touches.length !== 1 || !(e.target instanceof Element)) return
+  if (e.target.closest('input, textarea, select, [contenteditable=true], [role=slider], [data-drag-handle]')) return
+  offered.add(e)
+  for (const node of e.composedPath()) if (drawerStarts.get(node)?.(e)) break
+}
+
+// A sheet can contain a scrolling list and tappable, horizontally swipeable rows. Observe
+// from capture, before a row stops propagation. A browser can cancel the pointer as soon
+// as the list starts scrolling, so follow the original touch all the way to its lift.
+export function drawerPull(host: HTMLElement, begin: (target: Element) => {
+  rise?: number
+  /** Only a return to rest, never an entrance or a committed dismissal. */
+  returning?: Animation
+  /** A resizing sheet moves its edge instead of translating the whole panel. */
+  returnOffset?: number
+  /** A resize handle starts measuring at the first deliberate move. */
+  resizeHandle?: boolean
+  move: (dy: number, event: TouchEvent, first: boolean) => void
+  end: (dy: number, velocity: number, cancelled: boolean) => void
+} | null) {
+  let stop: (() => void) | undefined
+  drawerStarts.set(host, e => {
+    const first = e.touches[0], target = e.target
+    if (!first || !(target instanceof Element) || stop) return false
+    const pull = begin(target)
+    if (!pull) return false
+    const lists: { el: HTMLElement; overflow: string; range: number }[] = []
+    let offset = 0, range = 0
+    if (!target.closest('.grab, .sheet-head, .panel-head')) {
+      for (let el: Element | null = target; el; el = el.parentElement) {
+        const room = el.scrollHeight - el.clientHeight
+        if (el instanceof HTMLElement && room > 0 && /auto|scroll/.test(getComputedStyle(el).overflowY)) {
+          lists.push({ el, overflow: el.style.overflowY, range: room })
+          offset += Math.max(0, el.scrollTop)
+          range += room
+        }
+        if (el === host) break
+      }
+    }
+    // Catch the painted position on contact. The previous animation can otherwise
+    // mask the next inline transform until it finishes, or jump straight to zero.
+    const caught = pull.returning && !offset ? pull.returnOffset ?? Math.max(0, new DOMMatrix(getComputedStyle(host).transform).m42) : 0
+    if (caught) {
+      pull.returning?.cancel()
+      pull.move(caught, e, false)
+    }
+    let y = first.clientY, t = e.timeStamp, dy = caught, v = 0, vertical = false, owned = false
+    const rise = Math.max(-caught, lists.length && lists[0]!.el !== host ? 0 : pull.rise ?? 0)
+    // A resized viewport invalidates the captured edge and list ranges. The
+    // original node may still receive a late lift after its replacement.
+    const width = window.innerWidth, height = window.innerHeight
+    const resized = () => window.innerWidth !== width || window.innerHeight !== height
+    const onResize = () => { if (resized()) stop?.() }
+    window.addEventListener('resize', onResize)
+    const finish = (cancelled: boolean, velocity: number) => {
+      window.removeEventListener('resize', onResize)
+      stop = undefined
+      if (!owned) {
+        // A tap or a horizontal gesture lets the spring resume without a dismissal.
+        if (caught) pull.end(caught, 0, true)
+        return
+      }
+      for (const { el, overflow } of lists) el.style.overflowY = overflow
+      pull.end(dy, velocity, cancelled)
+    }
+    const free = followTouch(e, {
+      move(m) {
+        if (resized()) return stop?.()
+        const point = m.touches[0]
+        if (!point) return
+        if (!vertical) {
+          const x = point.clientX - first.clientX, distance = point.clientY - first.clientY
+          if (Math.hypot(x, distance) <= SLOP) return
+          if (Math.abs(x) >= Math.abs(distance)) return stop?.()
+          vertical = true
+        }
+        // Native scrolling and momentum until the top. Count displacement from the starting
+        // offset, since scrollTop may already include the current event on the compositor.
+        const step = point.clientY - y, elapsed = m.timeStamp - t
+        y = point.clientY
+        t = m.timeStamp
+        const anchor = pull.resizeHandle && !owned && !caught
+        const next = dy + (anchor ? 0 : step) - offset
+        if (!anchor && !owned && !caught && next <= 0 && (!rise || offset > 0)) {
+          offset = Math.min(range, -next)
+          return
+        }
+        if (m.cancelable) m.preventDefault()
+        const taking = !owned
+        if (taking) {
+          owned = true
+          for (const list of lists) list.el.style.overflowY = 'hidden'
+        }
+        // Once a native pan has latched, preventDefault alone cannot stop a second scroll
+        // on reversal. Only the travel left after returning the sheet goes into the list.
+        const previous = offset
+        offset = Math.min(range, Math.max(0, -rise - next))
+        if (taking || offset !== previous) {
+          let rest = offset
+          for (const { el, range } of lists) {
+            el.scrollTop = Math.min(range, rest)
+            rest -= Math.min(range, rest)
+          }
+        }
+        const prior = dy
+        dy = Math.max(-rise, next)
+        v = elapsed > 0 ? (anchor ? step : dy - prior) / elapsed : 0
+        pull.move(dy, m, taking)
+      },
+      end(at) {
+        finish(resized() || !('type' in at && at.type === 'touchend'), at.timeStamp - t < 100 ? v : 0)
+      },
+    })
+    stop = () => { free(); finish(true, 0) }
+    return true
+  })
+  const off = listen(host, 'touchstart', startDrawer, { capture: true, passive: true })
+  return () => { off(); drawerStarts.delete(host); stop?.() }
+}
+
 // A selection inside a field or what is being edited is the field's own, not the page's.
 function ofField(selection: Selection) {
   const active = document.activeElement
@@ -90,10 +345,15 @@ function ofField(selection: Selection) {
 if (typeof window !== 'undefined') {
   // On capture at the window: before every handler of the app's, React's included.
   listen(window, 'touchstart', (e) => {
+    // A second finger ends a drag under way: it settles, as at a lift. (Not the touch's own first
+    // finger: its pointerdown, which comes first, may have begun a drag already.)
+    if (e.touches.length > 1) interrupt(e)
     const t = e.touches[0]!
     if (e.touches.length === 1) {
+      if (down) clearTouch()
       down = { x: t.clientX, y: t.clientY }
       won = null
+      delete document.documentElement.dataset['moving']
       return
     }
     // More than one finger is a pinch, never a press. Fingers that land together come as one
@@ -102,23 +362,36 @@ if (typeof window !== 'undefined') {
     down ??= { x: t.clientX, y: t.clientY }
     if (!won) win('move')
   }, { capture: true, passive: true })
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || !going.size || !onGoing(e)) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }, true)
   listen(window, 'touchmove', (e) => {
     if (!down) return
-    if (won === 'press' || won === 'layer') {
-      if (e.cancelable) e.preventDefault()
-      return e.stopImmediatePropagation()
-    }
+    if (won === 'press' || won === 'layer') return // blockMove owns it
     if (won === 'select') return e.stopImmediatePropagation()
+    if (slideFrom?.contains(e.target as Node)) return
     const t = e.touches[0]
     if (!won && t && Math.hypot(t.clientX - down.x, t.clientY - down.y) > SLOP) win('move')
-  }, { capture: true, passive: false })
-  const lift = (e: TouchEvent) => {
-    if (e.touches.length) return
-    down = null
-    won = null
-  }
+  }, { capture: true, passive: true })
   listen(window, 'touchend', lift, { capture: true, passive: true })
-  window.addEventListener('touchcancel', lift, { capture: true, passive: true })
+  listen(window, 'touchcancel', (e) => {
+    lift(e)
+    interrupt(e)
+  }, { capture: true, passive: true })
+  // The app sent to the background (or brought back from it, the system having kept the touch's
+  // end to itself): no finger is on the page any more.
+  const away = () => {
+    // The OS may keep the lift and cancellation. Retire the pending holds
+    // before clearing down, or their timers can win as a new pen press.
+    for (const lost of [...waiting]) lost()
+    interrupt({ timeStamp: performance.now() })
+    clearTouch()
+  }
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && away())
+  window.addEventListener('pagehide', away)
+  window.addEventListener('vocorum:resumed', away)
   // A touch screen's own long press (Android's contextmenu), for every handler in the app, a
   // usePress and a row's own onContextMenu alike: once the touch is a move's or a layer's it is
   // nobody's, and the browser's menu is refused with it. A selection keeps the browser's.

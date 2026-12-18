@@ -19,6 +19,11 @@
 .sheet-layer.phone::before {
   animation: sheet-dim var(--popsheet-in) var(--popsheet-in-ease);
 }
+/* The message menu leaves about 41% of the underlying conversation visible.
+   Keep the theme tint, changing just the density of this backdrop. */
+.sheet-layer.phone[data-message-actions]::before {
+  background: color-mix(in srgb, var(--scrim) 82%, transparent);
+}
 @keyframes sheet-dim {
   from {
     opacity: 0;
@@ -32,6 +37,12 @@
   border-radius: var(--r-float);
   box-shadow: var(--shadow-float);
   padding: 4px;
+}
+.sheet-layer:not(.phone) .sheet[role='menu'] {
+  /* Match the two 8px gaps and the usable screen that place.ts fits the menu into. */
+  max-height: calc(100dvh - max(var(--window-top, 0px), env(safe-area-inset-top)) - env(safe-area-inset-bottom) - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .sheet-head {
   display: flex;
@@ -108,7 +119,8 @@
   /* Its own layer for as long as it is open: pulled down under a finger it is slid, not drawn again
      at each move. */
   will-change: transform;
-  max-height: 92dvh;
+  max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top)));
+  scroll-padding-bottom: env(safe-area-inset-bottom);
   overflow-y: auto;
 }
 /* A sheet with a half height (spec.half in Sheet.tsx: the message sheet, the emoji picker) is
@@ -123,6 +135,32 @@
   overflow: hidden;
   touch-action: none;
 }
+/* A sheet at the whole height of the screen, as Discord's iPhone app opens his own profile and a
+   channel's page (Profile.tsx selfSheet, Panels.tsx PanelDrawer): its top a little way under the
+   status bar, the screen under it in view (dimmed) above; what it holds scrolls in it. */
+.sheet-layer.phone .sheet.whole {
+  height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* A page in a drawer (Panels.tsx PanelDrawer: a channel's page, the member list) comes up on the
+   drawers' clock, not the pop-up sheets': Discord's members sheet in his film (12 Dec, 390.47-390.84)
+   rises from the foot with a slow deceleration and no overshoot, within 5px of rest at 370 ms. It
+   goes as a pop-up sheet does (Discord's, pulled down: 217 ms, speeding up). */
+/* When settings opens over a channel drawer, the drawer becomes inert but still
+   paints. Keep it under settings (55), with fresh menus above both as usual. */
+[inert] .sheet-layer.phone:has(> .sheet.panel-sheet) {
+  z-index: 54;
+}
+.sheet-layer.phone:has(> .sheet.panel-sheet)::before {
+  animation-duration: var(--sheet-move);
+  animation-timing-function: var(--sheet-ease);
+}
+.sheet-layer.phone .sheet.panel-sheet {
+  animation-duration: var(--sheet-move);
+  animation-timing-function: var(--sheet-ease);
+}
 /* On a touch tablet (an iPad), as Discord's there: the same sheet, centred, as wide as Discord's
    (measured on his iPad: 36% of the screen's width in landscape). */
 .sheet-layer.phone.tablet .sheet {
@@ -133,6 +171,27 @@
 }
 .sheet-layer.phone :is(.grab, .sheet-head) {
   touch-action: none;
+}
+button.drawer-close {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  inset-inline-end: 8px;
+  width: 72px;
+  height: 44px;
+  touch-action: none;
+  background: var(--sheet);
+  color: var(--text-strong);
+  border-radius: var(--r-control);
+}
+.sheet-layer.phone .drawer-close:not(:focus-visible) {
+  inset-inline-end: calc(50% - 36px);
+  background: transparent;
+  font-size: 0;
+}
+button.drawer-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .sheet-layer.phone .grab {
   display: block;
@@ -182,6 +241,18 @@
   font-size: 13px;
   line-height: 18px;
 }
+/* A sheet titled in words alone, as Discord's iPhone menu sheets (Notification Settings, Mute this
+   thread; his film, 12 Dec, 416.3 and 536.0): the title bold and centred, 18pt (160pt wide for
+   "Notification Settings"), and any line under it centred too. One with a picture keeps it beside
+   the title, at the start. */
+.sheet-layer.phone .sheet-head:not(:has(> .sheet-badge)) {
+  justify-content: center;
+  text-align: center;
+}
+.sheet-layer.phone .sheet-head:not(:has(> .sheet-badge)) .sheet-title {
+  font-weight: var(--fw-bold);
+  font-size: 18px;
+}
 /* Discord iOS action sheets: 56pt rows of 16 medium labels, groups 24pt apart, 26px glyphs
    centred 28pt in and labels 56pt in; a row without a glyph starts its label 12pt in. Rules start
    under the label. */
@@ -196,8 +267,8 @@
   margin-bottom: 0;
 }
 .sheet-layer.phone .sheet-item {
-  height: var(--sheet-row-h);
-  padding: 0 16px 0 15px;
+  min-height: var(--sheet-row-h);
+  padding: 8px 16px 8px 15px;
   gap: 15px;
   border-radius: 0;
   font: var(--fw-medium) var(--fs-body) / 20px var(--font);
@@ -206,6 +277,17 @@
 .sheet-layer.phone .sheet-item > svg {
   width: 26px;
   height: 26px;
+}
+@media (pointer: coarse) {
+  .sheet-layer:not(.phone) .sheet[role='menu'] .sheet-item {
+    min-height: 44px;
+  }
+  /* WebKit can move focus with the arrow keys after a tap without matching
+     :focus-visible. Keep the ring inside the row at either scroll edge. */
+  .sheet-layer .sheet[role='menu'] .sheet-item:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
 }
 .sheet-layer.phone .sheet-item:not(:has(> svg)) {
   padding-left: 12px;
@@ -271,17 +353,29 @@
 .choice-empty { display: block; padding: 12px; }
 .sheet-layer.phone .choice-sheet {
   /* About half a portrait screen for a full page of choices, more room in landscape. */
-  max-height: min(90dvh, max(54dvh, 320px)); touch-action: auto; overflow: hidden;
+  max-height: min(87.6dvh, calc(100dvh - env(safe-area-inset-top) - 12px)); touch-action: auto; overflow: hidden;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
 .sheet-layer.phone .choice-sheet :is(.grab, .sheet-head) { flex: none; touch-action: none; }
-.sheet-layer.phone .choice-sheet .sheet-head { position: relative; justify-content: center; padding-inline: 32px; text-align: center; }
-.choice-close { position: absolute; right: 0; top: -10px; display: grid; place-items: center; width: 44px; height: 44px; color: var(--text-faint); }
+.sheet-layer.phone .choice-sheet .sheet-head { position: relative; justify-content: center; text-align: center; }
+/* Drag or tap outside to dismiss. Keep an explicit exit for keyboard and VoiceOver. */
+.choice-close { position: absolute; right: 0; top: -10px; min-height: 44px; padding-inline: 8px; background: var(--sheet); color: var(--text); }
+.choice-close:not(:focus-visible) { clip-path: inset(50%); width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; }
+/* The footer of a multiple selection stays within reach at either height. */
+.sheet-layer.phone .choice-sheet > .choice-foot {
+  --sheet-dy: inherit;
+  background: var(--sheet);
+  transition: translate var(--sheet-move) var(--sheet-ease);
+}
+.sheet-layer.phone .choice-sheet.half > .choice-foot {
+  translate: 0 calc(-1 * clamp(0px, var(--half-down, 0px) + var(--sheet-dy, 0px), var(--half-down, 0px)));
+}
+.sheet-layer.phone .choice-sheet.held > .choice-foot { transition: none; }
 .sheet-layer.phone .choice-options { margin: 0; touch-action: pan-y; }
 /* Discord on iPhone: a 36px handle, 16px labels over 12px descriptions, rows of 54 and 62. */
 .sheet-layer.phone .choice-sheet .grab { width: 36px; }
 .sheet-layer.phone .choice-sheet .sheet-head { padding-bottom: 18px; }
-.sheet-layer.phone .choice-options .sheet-item { height: auto; min-height: 54px; padding: 12px; font-size: 16px; line-height: 20px; }
+.sheet-layer.phone .choice-options .sheet-item { height: auto; min-height: 56px; padding: 12px; font-size: 16px; line-height: 20px; }
 .sheet-layer.phone .choice-options .two-line { min-height: 62px; }
 .sheet-layer.phone .choice-options .sheet-sub-label { margin-top: 2px; font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); }
 .sheet-layer.phone .choice-options .sheet-item + .sheet-item::before { left: 12px; }
@@ -309,12 +403,12 @@
    4pt rule, rows a finger's height with a 1pt rule between, the screen dimmed behind it as behind
    a sheet. */
 .sheet-layer.pop .sheet {
-  width: var(--pop-menu-w);
+  width: var(--pop-menu-w, 220px);
   min-width: 0;
   padding: 0;
   overflow: hidden;
   background: var(--menu-bg, var(--sheet));
-  border-radius: var(--pop-menu-r);
+  border-radius: var(--pop-menu-r, 16px);
   box-shadow: 0 0 0 1px var(--line-raised), var(--shadow-float);
 }
 .sheet-layer.pop .sheet-head {
@@ -401,12 +495,12 @@
    and muted with Edit in the link colour; the first card 19pt below that. */
 .sheet-layer.phone .sheet-lead {
   flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 0 12px;
+  justify-content: space-between;
+  gap: 0;
   padding: 2px 0 0;
 }
 .sheet-layer.phone .sheet-quick {
-  width: 48px;
+  width: clamp(0px, calc((100% - 18px) / 7), 48px);
   height: 48px;
   border-radius: var(--r-control);
   background: var(--fill-menu-hover);
@@ -417,8 +511,6 @@
   height: 22px;
 }
 .sheet-layer.phone .sheet-quick.add {
-  /* Discord's seventh place: the row's right end, however few reactions come before it. */
-  margin-left: auto;
   color: var(--text-muted);
 }
 .sheet-layer.phone .sheet-quick.on {
@@ -426,7 +518,7 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 @media (hover: none) {
-  .sheet-layer.phone .sheet-quick:active {
+  .sheet-layer.phone .sheet-quick:not(:where(.held *, html[data-moving] *)):active {
     background: var(--fill-press);
   }
 }

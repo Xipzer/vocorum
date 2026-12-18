@@ -1,0 +1,88 @@
+/* The title bar and bottom bar open the same two lists, over the current chat. */
+.side-panel.dashboard-panel {
+  --dashboard-card: color-mix(in srgb, var(--bg-3), var(--text-strong) 4%);
+  background: var(--bg-3);
+  border-radius: var(--r-group);
+  overflow: hidden;
+  & .panel-head { flex: none; height: 60px; background: transparent; padding: 8px 16px 0; border: 0; gap: 8px; }
+  & .panel-title { font: 600 20px/24px var(--font); }
+  & .panel-icon { display: block; color: var(--text-strong); }
+  & .panel-back { display: none; }
+  & .panel-close { display: inline-grid; background: var(--fill-hover); border-radius: var(--r-control); }
+  & .dashboard-tabs { flex: none; height: 44px; padding: 0; box-shadow: inset 0 -1px var(--line-raised); }
+  & .dashboard-tabs .panel-tabs { width: 100%; height: 100%; gap: 8px; }
+  & .dashboard-tabs .tab { flex: 1; min-width: 0; padding: 0 0 6px; font: 600 14px/20px var(--font); }
+  & .dashboard-tabs .tab:has(.count-badge) { flex: 1.25; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  & .panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; }
+  & .ov { margin: 0; padding: 0; }
+  & .ov-section { margin: 0; }
+  & .run-group { margin: 8px 0 4px; }
+  & .run-head[data-selecting=true] { background: var(--bg-3); }
+  & .ov-item { margin: 0; padding: 12px; background: var(--dashboard-card); border: 1px solid var(--line-raised); border-radius: var(--r-group); }
+  & .ov-item + .ov-item { margin-top: 8px; box-shadow: none; }
+  & .ov-item[data-selected=true] { background: var(--fill-selected); }
+  & .ov-line { margin-block: 6px 2px; color: var(--text); font-size: 14px; line-height: 20px; }
+  & .ov-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  & .ov-where, & .ov-age, & .db-machine-state { color: var(--text-muted); }
+  & .ov-open { font-weight: 600; }
+  & .ov-main { min-width: 0; }
+  & .ov-age { align-self: start; }
+  & .db-panel { margin: 8px 0; padding: 0; box-shadow: none; }
+  & .db-machines { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+  & :is(.db-machine,.db-acct,.replica,.db-log-body) { background: var(--dashboard-card); border: 1px solid var(--line-raised); border-radius: var(--r-group); padding: 12px; box-shadow: none; }
+  & .db-meters { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+  & .db-meter { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+  & .db-meter-track, & .db-meter-detail { flex-basis: 100%; }
+  & .db-machine-acts:not(:empty) { border-top: 1px solid var(--line-raised); padding-top: 10px; flex-wrap: wrap; }
+  & .db-machine-acts .button.db-small { min-height: 32px; padding-inline: 12px; border-radius: var(--r-control); color: var(--text); background: var(--fill-hover); }
+  & .db-machine-acts .button.db-small:is(:hover,:focus-visible,[aria-pressed=true]) { background: var(--fill-press); color: var(--text-strong); }
+  & .db-log-body { max-height: none; }
+  & .db-h { margin: 8px 0 12px; }
+  & .db-accts { display: grid; gap: 10px; }
+}
+@media (hover: hover) {
+  .dashboard-panel .ov-item:hover { background: var(--fill-hover); }
+}
+.panel-shield {
+  position: fixed; inset: var(--window-top, 0px) 0 0; z-index: 34;
+  touch-action: none;
+}
+.dashboard-scrim { background: color-mix(in srgb, var(--scrim) 82%, transparent); }
+.side-panel.dashboard-panel:not(.popout) {
+  --pop-w: 562px;
+  position: fixed; inset: auto 0 0; margin-inline: auto; z-index: 35;
+  width: min(100%, var(--pop-w)); height: auto; max-height: min(90dvh, 820px);
+  border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0; padding-bottom: env(safe-area-inset-bottom);
+  &::before { content: ''; display: block; position: relative; inset: auto; flex: none; margin: 8px auto 0; width: 36px; height: 4px; border-radius: 4px; background: var(--fill-press); }
+  & .dashboard-tabs .tab { font-size: 13px; }
+  & .panel-body { padding-inline: 12px; }
+  & .run-row { padding-bottom: 2px; }
+}
+@media (max-width: 767px) {
+  .agents-panel .waiting .ov-main { grid-template-columns: 20px minmax(0, max-content) max-content; column-gap: 8px; justify-content: start; }
+  .agents-panel .waiting .ov-age { line-height: 20px; visibility: visible; }
+  /* Keep the same 44px tap area as the phone controls, with the compact face of a chat action. */
+  .agents-panel .ov-choices.action-row { row-gap: 12px; min-width: 0; }
+  .agents-panel .ov-choices.action-row > .button { position: relative; min-height: 32px; height: auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .agents-panel .ov-choices > .button::after { content: ''; position: absolute; inset: -6px 0; }
+
+  /* Once revealed, park the controls together below the words. A translated
+     phone row otherwise loses the beginning of the title and even answers. */
+  :is(.ov-swipe, .notification-swipe, .share-attachment)[data-slide][data-open] {
+    & > .swipe-row-face { position: relative; transform: none; padding-bottom: 44px; }
+    & .swipe-row-toggle { position: absolute; grid-area: auto; bottom: 0; right: var(--swipe-offset); }
+    & > .swipe-row-actions { top: auto; height: 44px; }
+  }
+}
+.inbox-panel .compact-scope { justify-content: flex-start; padding: 8px 16px; }
+.inbox-panel .mentions-page { margin: 0; padding: 0; width: 100%; }
+
+.dashboard-panel .service-counts, .dashboard-panel .service-counts span:not(.count-badge), .dashboard-panel .schedule-scope {
+  display: flex; align-items: center; gap: 6px;
+}
+.dashboard-panel .service-counts { flex-wrap: wrap; padding: 10px 16px 4px; gap: 16px; color: var(--text-muted); font: 500 13px/18px var(--font); }
+.dashboard-panel .schedule-scope { justify-content: space-between; overflow-wrap: anywhere; }
+.dashboard-panel .schedule-scope .link-button { flex: none; }
+.side-panel.dashboard-panel:not(.popout) .dashboard-tabs .panel-tabs { gap: 0; justify-content: space-evenly; }
+.side-panel.dashboard-panel:not(.popout) .dashboard-tabs .tab { flex: 1 0 auto; }
+.panel-body[data-row-focus]:focus, .queue-rows[data-row-focus]:focus, .share-files[data-row-focus]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }

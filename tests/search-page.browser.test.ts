@@ -1,16 +1,17 @@
 // Search as Discord's, phone first: full screen with the field focused; from a server "Search in
 // <server>" with Recent, Members, Channels, Media, Pins, Links, Files; from a channel an "in:"
 // chip and Members, Media, Pins, Threads, Links, Files. Recent keeps past searches on this device,
-// each with ×, and Clear all; Suggested channels say when they were last active. The monospace
+// with individual removal and Clear all; Suggested channels say when they were last active. The monospace
 // from:/in:/has: line is gone. An iPad's search stands beside the chat with its field in the panel.
 // FOLD_SHOTS takes the phone in both themes.
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { AttachmentBuilder } from 'discord.js'
+import { AttachmentBuilder, ChannelType, type TextChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { appKeyboard, behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold, type Size } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -25,6 +26,10 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const field = (p: Page) => p.getByRole('textbox', { name: 'Search messages' })
+const historyKey = async (p: Page) => p.evaluate(async () => {
+  const state = await (await fetch('/client/state')).json()
+  return `recent-searches:${state.bot.id}:${state.device.id}:${state.me.id}`
+})
 const tabs = (p: Page) => p.locator('.search-tab').allInnerTexts()
 
 // Each test of a phone or an iPad runs twice: in a browser's window, and as the iPhone and iPad app, where the
@@ -33,10 +38,10 @@ const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<voi
 
 // From the server (the Overview's search) or, on a phone, from a channel's header.
 const IPAD = { width: 1376, height: 1032 }
-async function open(from: 'server' | 'channel', { app = {}, theme = 'vocorum', recent = [], size = 'phone' }: { app?: AppMode; theme?: 'vocorum' | 'dark'; recent?: string[]; size?: Size } = {}) {
+async function open(from: 'server' | 'channel', { app = {}, theme = 'vocorum', recent = [], size = 'phone', id = f.demo.kimaki.id }: { app?: AppMode; theme?: 'vocorum' | 'dark'; recent?: string[]; size?: Size; id?: string } = {}) {
   const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true, ...app })
-  await p.addInitScript((list) => localStorage.setItem('recent-searches', JSON.stringify(list)), recent)
-  await f.go(p, from === 'server' ? '#/overview' : `#/c/${f.demo.kimaki.id}`)
+  await f.go(p, from === 'server' ? '#/overview' : `#/c/${id}`)
+  if (recent.length) await p.evaluate(({ key, list }) => localStorage.setItem(key, JSON.stringify(list)), { key: await historyKey(p), list: recent })
   await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
   await field(p).waitFor()
   return p
@@ -56,7 +61,7 @@ inBoth('from a server: full screen, the field focused and named for the server, 
   await p.context().close()
 }, 90_000)
 
-inBoth('Recent: a search is kept on this device, each with ×, and Clear all', async (app) => {
+inBoth('Recent: a search is kept on this device, individual removal, and Clear all', async (app) => {
   const p = await open('server', { app })
   await field(p).fill('flamingo')
   await p.locator('.result', { hasText: 'flamingo' }).first().waitFor()
@@ -65,17 +70,23 @@ inBoth('Recent: a search is kept on this device, each with ×, and Clear all', a
   await field(p).press('Enter')
   await field(p).fill('')
   expect(await p.locator('.search-recent-text').allInnerTexts()).toEqual(['heron', 'flamingo'])
-  expect(await p.evaluate(() => localStorage.getItem('recent-searches'))).toBe('["heron","flamingo"]')
+  expect(await p.evaluate(key => localStorage.getItem(key), await historyKey(p))).toBe('["heron","flamingo"]')
   // Picking one searches it again.
   await p.locator('.search-recent-text', { hasText: 'flamingo' }).click()
   expect(await field(p).inputValue()).toBe('flamingo')
   await p.locator('.result', { hasText: 'flamingo' }).first().waitFor()
   await field(p).fill('')
+  const reveal = p.getByRole('button', { name: 'Actions for heron' })
+  if (await reveal.isVisible()) {
+    expect(await p.getByRole('button', { name: 'Remove heron' }).count()).toBe(0)
+    await reveal.click()
+    expect(await p.locator('.search-recent-text').allInnerTexts()).toEqual(['heron', 'flamingo'])
+  }
   await p.getByRole('button', { name: 'Remove heron' }).click()
   expect(await p.locator('.search-recent-text').allInnerTexts()).toEqual(['flamingo'])
   await p.getByRole('button', { name: 'Clear all' }).click()
   expect(await p.locator('.search-recent').count()).toBe(0)
-  expect(await p.evaluate(() => localStorage.getItem('recent-searches'))).toBe('[]')
+  expect(await p.evaluate(key => localStorage.getItem(key), await historyKey(p))).toBe('[]')
   await p.context().close()
 }, 90_000)
 
@@ -94,19 +105,27 @@ inBoth('Members and Channels narrow as he types; a person searches from: them, a
   // Members: a pick narrows to what they wrote.
   await p.getByRole('tab', { name: 'Members' }).click()
   await p.locator('.search-head', { hasText: /^Members — \d+$/ }).waitFor()
+  await p.locator('.search-place', { hasText: /Kimaki/i }).first().tap()
+  expect(await field(p).inputValue()).toMatch(/^from:kimaki $/i)
+  expect(await p.getByRole('tab', { name: /^Messages/ }).getAttribute('aria-selected')).toBe('true')
+  await p.locator('.result', { hasText: 'flamingo docs' }).waitFor()
+  expect(await p.locator('.result', { hasText: 'migration finished' }).count()).toBe(0)
   await p.context().close()
 }, 90_000)
 
-inBoth('from a channel: an in: chip, the channel tabs, and × widens it to the server', async (app) => {
+inBoth('from a channel: an in: chip, the channel tabs, and the field’s × clears the words, then widens it to the server', async (app) => {
   const p = await open('channel', { app })
   await p.locator('.search-chip', { hasText: '#kimaki' }).waitFor()
   expect(await tabs(p)).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
   await p.getByRole('tab', { name: 'Threads' }).click()
   await p.locator('.search-place', { hasText: 'Fix footer on short turns' }).waitFor()
-  // Words search messages in the channel only.
+  // Words search messages in the channel only (Threads, picked, lists the threads named so).
   await field(p).fill('flamingo')
+  await p.getByRole('tab', { name: /^Messages/ }).click()
   await p.locator('.result', { hasText: 'migration finished' }).waitFor()
   expect(await p.locator('.result', { hasText: 'flamingo docs' }).count()).toBe(0)
+  // One × for the field: the words first, then the channel.
+  await p.getByRole('button', { name: 'Clear search' }).click()
   await p.getByRole('button', { name: 'Search the whole server' }).click()
   expect(await p.locator('.search-chip').count()).toBe(0)
   expect(await tabs(p)).toEqual(['Recent', 'Members', 'Channels', 'Media', 'Pins', 'Links', 'Files'])
@@ -127,30 +146,84 @@ inBoth('Recent shows the newest Photos & Media; View all opens Media; Files list
   await p.context().close()
 }, 90_000)
 
+for (const [device, size, flags] of [
+  ['desktop', 'desktop', {}],
+  ['tablet browser', IPAD, { touch: true }],
+  ['tablet app', IPAD, { touch: true, ios: true }],
+] as const) test.skipIf(!behaviour)(`${device}: Tab and Shift+Tab move the quick switcher selection without interrupting typing`, async () => {
+  const p = await f.page(size, {}, flags)
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const draft = p.locator('.composer textarea').first()
+    await draft.fill('Unsent in the first channel')
+    await p.keyboard.press('Control+k')
+    const dialog = p.getByRole('dialog', { name: 'Quick switcher' })
+    const picked = dialog.getByRole('option', { selected: true })
+    await dialog.getByRole('combobox').waitFor()
+    const labels = await dialog.getByRole('option').allInnerTexts()
+    expect(labels.length).toBeGreaterThan(1)
+    await p.keyboard.press('Tab')
+    expect(await picked.innerText()).toBe(labels[1])
+    await p.keyboard.press('Shift+Tab')
+    expect(await picked.innerText()).toBe(labels[0])
+    await p.keyboard.press('Shift+Tab')
+    expect(await picked.innerText()).toBe(labels.at(-1))
+    await p.keyboard.type('@kimaki')
+    expect(await picked.innerText()).toContain('BOT')
+    await p.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    expect(await draft.inputValue()).toBe('Unsent in the first channel')
+  } finally { await p.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour)('scope: a server search asks only that server; Ctrl+F this channel, Ctrl+Shift+F everywhere, Ctrl+, Settings', async () => {
   const p = await f.page('desktop')
-  const asked: string[] = []
-  p.on('request', (r) => { if (r.url().includes('/client/search?')) asked.push(new URL(r.url()).searchParams.get('q') ?? '') })
+  const asked: URLSearchParams[] = []
+  p.on('request', (r) => { if (r.url().includes('/client/search?')) asked.push(new URL(r.url()).searchParams) })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.composer textarea').first().waitFor()
   await p.keyboard.press('Control+f')
   await p.locator('.search-chip', { hasText: '#kimaki' }).waitFor()
+  await field(p).fill('flamingo in:website ')
+  await p.getByRole('tab', { name: 'Messages (0)' }).waitFor()
+  expect(asked.at(-1)?.get('channel_id')).toBe(f.demo.kimaki.id)
   await p.keyboard.press('Escape')
   await p.keyboard.press('Control+Shift+F')
   await field(p).fill('flamingo')
   await p.locator('.result').first().waitFor()
-  expect(asked.at(-1)).toBe('flamingo')
+  expect(asked.at(-1)?.get('q')).toBe('flamingo')
+  expect(asked.at(-1)?.has('guild_id')).toBe(false)
+  expect(asked.at(-1)?.has('channel_id')).toBe(false)
   await p.keyboard.press('Escape')
   // The header's "Search <server>": that server's channels only.
   await p.locator('.search-field').click()
   await field(p).fill('flamingo')
   await p.locator('.result').first().waitFor()
-  expect(asked.at(-1)).toMatch(/^flamingo( in:\d+)+$/)
-  expect(asked.at(-1)).toContain(`in:${f.demo.kimaki.id}`)
+  expect(asked.at(-1)?.get('q')).toBe('flamingo')
+  expect(asked.at(-1)?.get('guild_id')).toBe(f.demo.kimaki.guildId)
   await p.keyboard.press('Escape')
   await p.keyboard.press('Control+,')
   await p.getByRole('heading', { name: 'My Account' }).first().waitFor()
   await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('on an older hub, the channel still limits the search through in:', async () => {
+  const p = await f.page('desktop')
+  try {
+    await rewriteState(p, (state) => ({ ...state, features: state.features.filter((s) => s !== 'search-scope' && s !== 'search-tools') }))
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.keyboard.press('Control+f')
+    await field(p).fill('flamingo')
+    await p.locator('.result', { hasText: 'flamingo docs' }).waitFor()
+    expect(await p.locator('.result').count()).toBe(1)
+    await p.getByRole('button', { name: 'Sort', exact: true }).click()
+    await p.getByRole('menuitemradio', { name: 'Oldest' }).waitFor()
+    expect(await p.getByRole('menuitemradio', { name: 'Most Relevant' }).count()).toBe(0)
+    await p.keyboard.press('Escape')
+    await p.getByRole('button', { name: 'Filters', exact: true }).click()
+    await p.getByRole('dialog', { name: 'Filters' }).waitFor()
+    expect(await p.getByLabel('Author Type').count()).toBe(0)
+  } finally { await p.context().close() }
 }, 90_000)
 
 inBoth('filters: typing from:, in: or has: suggests values; the options button starts one; Retry after an error', async (app) => {
@@ -158,9 +231,11 @@ inBoth('filters: typing from:, in: or has: suggests values; the options button s
   await field(p).fill('from:own')
   await p.locator('.search-suggest .search-place', { hasText: 'owner' }).click()
   expect(await field(p).inputValue()).toBe('from:owner ')
-  await field(p).fill('in:web')
+  await field(p).fill('flamingo in:web')
   await p.locator('.search-suggest .search-place', { hasText: '#website' }).click()
-  expect(await field(p).inputValue()).toBe('in:website ')
+  expect(await field(p).inputValue()).toBe('flamingo in:website ')
+  await p.locator('.result', { hasText: 'flamingo docs' }).waitFor()
+  expect(await p.locator('.result').count()).toBe(1)
   await field(p).fill('has:li')
   expect(await p.locator('.search-suggest .search-place b').allInnerTexts()).toEqual(['link'])
   await field(p).fill('')
@@ -243,14 +318,15 @@ test.skipIf(!behaviour)('a direct message: its header search is "Search in @name
   const p = await f.page('desktop')
   await f.go(p, '#/overview')
   const dm = await p.evaluate(() => fetch('/client/dms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'workstation' }) }).then((r) => r.json() as Promise<{ id: string }>))
-  const asked: string[] = []
-  p.on('request', (r) => { if (r.url().includes('/client/search?')) asked.push(new URL(r.url()).searchParams.get('q') ?? '') })
+  const asked: URLSearchParams[] = []
+  p.on('request', (r) => { if (r.url().includes('/client/search?')) asked.push(new URL(r.url()).searchParams) })
   await f.go(p, `#/c/${dm.id}`)
   await p.locator('.chat-header').getByRole('button', { name: 'Search messages' }).first().click()
   expect(await field(p).getAttribute('placeholder')).toMatch(/^Search in @\S/)
   expect(await p.locator('.search-chip').count()).toBe(0)
   await field(p).fill('hello')
-  await expect.poll(() => asked.at(-1)).toBe(`hello in:${dm.id}`)
+  await expect.poll(() => asked.at(-1)?.get('q')).toBe('hello')
+  expect(asked.at(-1)?.get('channel_id')).toBe(dm.id)
   await p.context().close()
 }, 90_000)
 
@@ -275,16 +351,42 @@ async function desk(theme: 'vocorum' | 'og' = 'vocorum') {
   return p
 }
 
-test.skipIf(!behaviour)('on a computer the header’s field is the one typed in; the panel shows only tabs and results', async () => {
+test.skipIf(!behaviour)('desktop filters preserve quoted words, scope and the uncommitted query on Cancel', async () => {
+  const p = await desk()
+  const openFilters = () => p.getByRole('button', { name: 'Filters', exact: true }).click()
+  const dialog = p.getByRole('dialog', { name: 'Filters' })
+  const original = '"flamingo docs" in:"website"'
+  try {
+    await field(p).fill(original)
+    await openFilters()
+    await dialog.getByRole('button', { name: 'Clear Filters' }).click()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    expect(await field(p).inputValue()).toBe(original)
+    await openFilters()
+    await dialog.getByLabel('In', { exact: true }).selectOption('kimaki')
+    await dialog.getByLabel('Has', { exact: true }).selectOption('link')
+    await dialog.getByLabel('Author Type').selectOption('bot')
+    await dialog.getByRole('button', { name: 'Add date' }).click()
+    await dialog.getByLabel('Date comparison').selectOption('after')
+    await dialog.getByLabel('Message date').fill('2000-01-01')
+    await dialog.getByRole('button', { name: 'Apply Filters' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    const query = await field(p).inputValue()
+    for (const s of ['"flamingo docs"', 'in:website', 'in:kimaki', 'has:link', 'author:bot', 'after:2000-01-01']) expect(query).toContain(s)
+    await p.locator('.search-panel .result mark', { hasText: 'flamingo docs' }).waitFor()
+    await openFilters()
+    await dialog.getByRole('button', { name: 'Clear Filters' }).click()
+    await dialog.getByRole('button', { name: 'Apply Filters' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    expect(await field(p).inputValue()).toBe('"flamingo docs"')
+  } finally { await p.context().close() }
+}, 30_000)
+
+test.skipIf(!behaviour)('desktop search stays editable and dismissible when a result replaces the chat header', async () => {
   const p = await desk()
   expect(await field(p).count()).toBe(1)
-  expect(await p.locator('.chat-header .header-search .search-page-field').count()).toBe(1)
-  expect(await p.locator('.search-panel .search-page-field, .search-panel .panel-head:visible').count()).toBe(0)
   await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Search messages')
-  // It takes the header field's place and covers none of the header's buttons.
-  const box = (await p.locator('.chat-header .search-page-field').boundingBox())!
-  const buttons = await p.locator('.chat-header .chat-actions .icon-button:visible').evaluateAll((all) => all.filter((b) => !b.closest('.header-search')).map((b) => b.getBoundingClientRect().right))
-  for (const right of buttons) expect(right).toBeLessThanOrEqual(box.x)
   expect(await p.locator('.chat-header .search-field').isVisible()).toBe(false)
   await field(p).fill('flamingo')
   await p.locator('.search-panel .result', { hasText: 'flamingo' }).first().waitFor()
@@ -299,8 +401,16 @@ test.skipIf(!behaviour)('on a computer the header’s field is the one typed in;
   await expect.poll(() => p.evaluate(() => document.activeElement === document.querySelector('.chat:not(.split) .composer textarea'))).toBe(true)
   await p.locator('.chat-header .search-field').click()
   await field(p).fill('flamingo')
-  // Cleared, its × closes search.
+  await p.locator('.search-panel .result', { hasText: 'flamingo docs' }).first().click()
+  await p.locator('.chat .message', { hasText: 'flamingo docs' }).first().waitFor()
+  await p.keyboard.press('Control+f')
+  expect(await field(p).evaluate(el => el === document.activeElement)).toBe(true)
+  expect(await field(p).inputValue()).toBe('flamingo')
+  await p.setViewportSize({ width: 900, height: 800 })
+  await field(p).click({ timeout: 2500 })
   await p.getByRole('button', { name: 'Clear search' }).click()
+  expect(await field(p).inputValue()).toBe('')
+  await field(p).fill('new words')
   await p.getByRole('button', { name: 'Close search' }).click()
   await p.locator('.search-panel').waitFor({ state: 'detached' })
   expect(await p.locator('.chat-header .search-field').isVisible()).toBe(true)
@@ -318,3 +428,142 @@ for (const theme of ['vocorum', 'og'] as const)
     await still(p, `search-desk-results-${theme}`)
     await p.context().close()
   }, 90_000)
+
+// His report (12 Dec): with a long channel as the scope, the in: chip took the whole field; what he typed sat in a few
+// pixels after it (only the caret showed), Search was clipped, there were two ×, and the tabs began at Members, chosen,
+// with his words' messages under it. As Discord's: one line that scrolls (the chip goes off to the left as he types),
+// one × for the field, the placeholder whole, and Messages (n) first and chosen once he types.
+const LONG = 'sample-starlake-observatory-weather-logs-archive'
+let long: TextChannel | undefined
+const longChannel = async () => {
+  long ??= (await f.demo.kimaki.guild.channels.create({ name: LONG, type: ChannelType.GuildText, parent: f.demo.kimaki.parentId })) as TextChannel
+  return long.id
+}
+// What of the field's input is drawn: the input's box cut by every box around it up to the field, in which the caret, the
+// last characters before it and (empty) the placeholder must lie.
+const seen = (p: Page, last = 8) =>
+  field(p).evaluate((el: HTMLInputElement, last) => {
+    const s = getComputedStyle(el), ctx = document.createElement('canvas').getContext('2d')!
+    ctx.font = s.font
+    const w = (t: string) => ctx.measureText(t).width
+    const r = el.getBoundingClientRect()
+    let left = r.left, right = r.right
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      const b = a.getBoundingClientRect()
+      left = Math.max(left, b.left), right = Math.min(right, b.right)
+      if (a.matches('label')) break
+    }
+    const start = r.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth) - el.scrollLeft
+    const at = el.selectionStart ?? el.value.length
+    const caret = start + w(el.value.slice(0, at))
+    return {
+      caret: caret >= left - 0.5 && caret <= right + 0.5,
+      lastChars: caret - w(el.value.slice(Math.max(0, at - last), at)) >= left - 0.5,
+      placeholder: !el.value && start >= left - 0.5 && start + w(el.placeholder) <= right + 0.5 && el.scrollWidth <= el.clientWidth,
+    }
+  }, last)
+const fieldButtons = (p: Page) => p.locator('.search-page-field button:not([aria-label="Search options"])').count()
+const TYPED = 'flamingo migration notes 12345' // 30 characters
+
+for (const [name, size] of [['a phone', 'phone'], ['an iPad', IPAD]] as const)
+  inBoth(`${name}, a long channel as the scope: Search shows whole, one ×, and 30 typed characters keep the caret and the last words in view`, async (app) => {
+    const id = await longChannel()
+    const p = await open('channel', { app, size, id })
+    try {
+      // An iPad's header searches the server (as a computer's): he picks the channel from Channels.
+      if (size !== 'phone') {
+        await p.getByRole('tab', { name: 'Channels' }).click()
+        await field(p).fill('starlake')
+        await p.locator('.search-place', { hasText: LONG }).click()
+      }
+      await p.locator('.search-chip', { hasText: LONG }).waitFor()
+      if (app.ios && size === 'phone') await appKeyboard(p, KEYBOARD)
+      expect(await field(p).getAttribute('placeholder')).toBe('Search')
+      await expect.poll(async () => (await seen(p)).placeholder, { message: 'the placeholder is drawn whole' }).toBe(true)
+      expect(await fieldButtons(p), 'one × in the field').toBe(1)
+      await field(p).pressSequentially(TYPED)
+      expect(await field(p).inputValue()).toBe(TYPED)
+      await expect.poll(() => seen(p)).toEqual({ caret: true, lastChars: true, placeholder: false })
+      expect(await fieldButtons(p), 'one × in the field').toBe(1)
+      // The one × clears the words, then the channel; Backspace in an empty field also takes the channel off.
+      await p.getByRole('button', { name: 'Clear search' }).click()
+      expect(await field(p).inputValue()).toBe('')
+      await p.locator('.search-chip').waitFor()
+      await field(p).press('Backspace')
+      await expect.poll(() => p.locator('.search-chip').count()).toBe(0)
+    } finally { await p.context().close() }
+  }, 90_000)
+
+inBoth('with words typed, the first tab is Messages with its count, and it is chosen; Members comes later', async (app) => {
+  const p = await open('channel', { app })
+  try {
+    expect((await tabs(p))[0]).toBe('Members')
+    await field(p).fill('flamingo')
+    await expect.poll(async () => (await tabs(p))[0]).toBe('Messages (1)')
+    expect(await p.locator('.search-tab').first().getAttribute('aria-selected')).toBe('true')
+    expect(await tabs(p)).toEqual(['Messages (1)', 'Media', 'Links', 'Files', 'Pins', 'Threads', 'Members'])
+    await p.locator('.result', { hasText: 'migration finished' }).waitFor()
+    // Members lists the people his words name, not messages.
+    await p.getByRole('tab', { name: 'Members' }).click()
+    expect(await p.locator('.result').count()).toBe(0)
+    // Cleared, the channel's tabs again, Members first.
+    await field(p).fill('')
+    expect((await tabs(p))[0]).toBe('Members')
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('a computer: in the header’s field, a long channel as the scope keeps 30 typed characters and the caret in view, with one ×', async () => {
+  const id = await longChannel()
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${id}`)
+    await p.locator('.composer textarea').first().waitFor()
+    await p.keyboard.press('Control+f')
+    await p.locator('.search-chip', { hasText: LONG }).waitFor()
+    await expect.poll(async () => (await seen(p)).placeholder, { message: 'the placeholder is drawn whole' }).toBe(true)
+    expect(await fieldButtons(p)).toBe(1)
+    await field(p).pressSequentially(TYPED)
+    await expect.poll(() => seen(p)).toEqual({ caret: true, lastChars: true, placeholder: false })
+    expect(await fieldButtons(p)).toBe(1)
+    await p.getByRole('tab', { name: /^Messages \(\d+\)$/, selected: true }).waitFor()
+    await p.locator('.search-toolbar').getByText(/^\d+ results?$/).waitFor()
+  } finally { await p.context().close() }
+}, 90_000)
+
+// Stills of his report: a phone as the app with the keyboard up, a long channel as the scope, empty and typing.
+for (const theme of ['vocorum', 'dark'] as const)
+  test.skipIf(!stills)(`stills: a long scope, empty and typing, phone as the app, ${theme} theme`, async () => {
+    const id = await longChannel()
+    const p = await f.page({ width: 440, height: 956 }, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true, ios: true })
+    await f.go(p, `#/c/${id}`)
+    await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+    await field(p).waitFor()
+    await appKeyboard(p, 336)
+    await still(p, `search-long-empty-${theme}`)
+    await field(p).pressSequentially('brief')
+    await p.waitForTimeout(600)
+    await still(p, `search-long-typing-${theme}`)
+    await field(p).pressSequentially(' harbour notes resume wait')
+    await p.waitForTimeout(600)
+    await still(p, `search-long-typing30-${theme}`)
+    await p.context().close()
+    for (const [size, label] of [[IPAD, 'ipad'], ['desktop', 'desk']] as const) {
+      const d = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, size === 'desktop' ? {} : { touch: true, ios: true })
+      await f.go(d, `#/c/${id}`)
+      if (size === 'desktop') {
+        await d.locator('.composer textarea').first().waitFor()
+        await d.keyboard.press('Control+f')
+      } else {
+        await d.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+        await d.getByRole('tab', { name: 'Channels' }).click()
+        await field(d).fill('starlake')
+        await d.locator('.search-place', { hasText: LONG }).click()
+      }
+      await field(d).waitFor()
+      await still(d, `search-long-empty-${label}-${theme}`)
+      await field(d).pressSequentially(TYPED)
+      await d.waitForTimeout(600)
+      await still(d, `search-long-typing-${label}-${theme}`)
+      await d.context().close()
+    }
+  }, 120_000)

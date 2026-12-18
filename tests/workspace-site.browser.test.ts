@@ -6,6 +6,7 @@
 // stand-ins with the shape proposed to it.
 // FOLD_SHOTS takes the stills of the walk instead (fold-kit.ts).
 
+import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
@@ -183,7 +184,7 @@ test.skipIf(!behaviour && !stills)('Services lists every site an agent launched,
   await p.route('**/client/workspace', (r) => r.fulfill({ json: { items: launched } }))
   await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`), site('docs', 'Docs site', 'stopped', 4321, `${SITE}/`)], 'importer')
   await f.go(p, '#/overview')
-  await p.locator('.services-button').click()
+  await openDashboardTab(p, 'Services')
   const panel = p.locator('.side-panel')
   await panel.locator('.panel-section', { hasText: 'Sites' }).waitFor()
   expect(await panel.locator('.panel-section', { hasText: 'Sites' }).innerText()).toBe('Sites\n2')
@@ -195,6 +196,32 @@ test.skipIf(!behaviour && !stills)('Services lists every site an agent launched,
   await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
   await p.context().close()
 }, 90_000)
+
+test.skipIf(!behaviour)('Services removes only the closed site when the next refresh cannot reach the hub', async () => {
+  const p = await f.page('desktop', {}, { windows: true })
+  try {
+    const items = [work.id, f.demo.website.id].map((thread, i) => ({
+      thread, thread_name: `Project ${i}`, machine: 'kimaki', id: 'docs', title: 'Documentation', updated_at: NOW,
+      site: { status: 'running', port: 5173, path: '/', url: `${SITE}/` },
+    }))
+    const connected = Promise.withResolvers<() => void>()
+    await p.routeWebSocket('**/client/events', (client) => {
+      client.connectToServer()
+      connected.resolve(() => client.send(JSON.stringify({ t: 'WORKSPACE_ITEM_CLOSED', d: { thread_id: work.id, id: 'docs' } })))
+    })
+    await p.route('**/client/workspace', (r) => r.fulfill({ json: { items } }))
+    await f.go(p, '#/overview')
+    await openDashboardTab(p, 'Services')
+    const rows = p.locator('.side-panel .service-row .result-where', { hasText: 'Project' })
+    await rows.nth(1).waitFor()
+    const close = await connected.promise
+    await p.route('**/client/workspace', (r) => r.fulfill({ status: 503 }), { times: 1 })
+    const offline = p.waitForResponse((r) => r.url().endsWith('/client/workspace') && r.status() === 503)
+    close()
+    await (await offline).finished()
+    expect(await rows.allInnerTexts()).toEqual(['Project 1 · kimaki'])
+  } finally { await p.context().close() }
+}, 30_000)
 
 test.skipIf(!behaviour)('in the app a site is framed through the app\'s own proxy; an app from before that offers the browser', async () => {
   // A stand-in for the app: it says what it can do, and site_frame gives its proxy's address for the

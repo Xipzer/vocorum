@@ -4,10 +4,12 @@
 // never show together.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { motion } from './text.ts'
 import { listen } from './perf.ts'
+import { placeTip } from './place.ts'
 
-const SCOPE = '.icon-button, .start-who-member, .accent-swatch, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message-head .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
+const SCOPE = '.icon-button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message-head .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
 // Beside the control, as Discord does: server icons and sidebar rows, whose tooltip
 // above would cover the rows over them.
 const BESIDE = '.rail-item, .channel-list .channel'
@@ -15,7 +17,7 @@ const BESIDE = '.rail-item, .channel-list .channel'
 const ROW_DELAY = 400
 
 /** `wide`: a sentence, not a control's label (`data-tip-wide` on what it explains): it may be wider than a label's 190px. */
-type Tip = { text: string; x: number; y: number; side: 'above' | 'below' | 'right'; out?: boolean; wide?: boolean }
+type Tip = { text: string; anchor: HTMLElement; beside: boolean; out?: boolean; wide: boolean }
 
 function label(el: HTMLElement): string {
   const title = el.getAttribute('title')
@@ -37,14 +39,50 @@ export function explain(el: HTMLElement | null) {
 export function Tooltips() {
   const [tip, setTip] = useState<Tip | null>(null)
   const ref = useRef<HTMLDivElement>(null)
-  // Kept 8px inside the window; the arrow still points at the control.
+  // The portal's frame excludes window chrome and safe areas. Intersect it with what is
+  // visible when zoomed or when a keyboard covers the foot of the window.
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el || !tip || tip.side === 'right') return
-    const half = el.offsetWidth / 2
-    const x = Math.min(Math.max(tip.x, half + 8), window.innerWidth - half - 8)
-    el.style.left = `${x}px`
-    el.style.setProperty('--arrow', `${tip.x - x}px`)
+    if (!el || !tip || tip.out) return
+    const frame = el.parentElement!
+    const view = window.visualViewport
+    const place = () => {
+      const anchor = tip.anchor.getBoundingClientRect()
+      if (!anchor.width && !anchor.height) return setTip(null)
+      const r = frame.getBoundingClientRect()
+      const keyboard = parseFloat(document.documentElement.style.getPropertyValue('--kb-height')) || 0
+      const room = {
+        top: Math.max(r.top, view?.offsetTop ?? 0), left: Math.max(r.left, view?.offsetLeft ?? 0),
+        right: Math.min(r.right, view ? view.offsetLeft + view.width : innerWidth),
+        bottom: Math.min(r.bottom, innerHeight - keyboard, view ? view.offsetTop + view.height : innerHeight),
+      }
+      el.style.setProperty('--tip-room', `${room.right - room.left}px`)
+      // Layout sizes ignore the entrance scale and include wrapped lines and shortcut caps.
+      const at = placeTip(anchor, el.offsetWidth, el.offsetHeight, room, tip.beside)
+      el.dataset['side'] = at.side
+      el.style.left = `${at.left}px`
+      el.style.top = `${at.top}px`
+      el.style.setProperty('--arrow', `${at.arrow}px`)
+    }
+    place()
+    const watch = new ResizeObserver(place)
+    watch.observe(frame)
+    watch.observe(el)
+    watch.observe(tip.anchor)
+    // A popout can set its new coordinates *after* the viewport resize without changing
+    // the size of either the button or the label. Follow its positioning box too.
+    const move = new MutationObserver(place)
+    if (tip.anchor.offsetParent) move.observe(tip.anchor.offsetParent, { attributeFilter: ['style'] })
+    view?.addEventListener('resize', place)
+    const off = view && listen(view, 'scroll', place)
+    window.addEventListener('vocorum:viewport', place)
+    return () => {
+      watch.disconnect()
+      move.disconnect()
+      view?.removeEventListener('resize', place)
+      off?.()
+      window.removeEventListener('vocorum:viewport', place)
+    }
   }, [tip])
   useEffect(() => {
     let timer = 0
@@ -61,12 +99,8 @@ export function Tooltips() {
       clearTimeout(timer)
       const place = () => {
         if (current !== el || !el.isConnected) return
-        const r = el.getBoundingClientRect()
         up = true
-        // Server icons and sidebar rows speak to the right, as in Discord; others above (below at the top edge).
-        if (el.matches(BESIDE)) return setTip({ text, x: r.right, y: r.top + r.height / 2, side: 'right' })
-        const below = r.top < 44
-        setTip({ text, x: r.left + r.width / 2, y: below ? r.bottom : r.top, side: below ? 'below' : 'above', wide: 'tipWide' in el.dataset })
+        setTip({ text, anchor: el, beside: el.matches(BESIDE), wide: 'tipWide' in el.dataset })
       }
       // Moving between controls keeps the tooltip up without waiting again.
       if (now || !el.matches('.channel-list *') || Date.now() - lastHidden < 600) place()
@@ -88,7 +122,7 @@ export function Tooltips() {
       const el = (e.target as HTMLElement).closest<HTMLElement>(SCOPE)
       if (el === current) return
       if (el) show(el, false)
-      else if (current) hide()
+      else if (current && !current.matches(':focus-visible')) hide()
     }
     const focus = (e: FocusEvent) => {
       const el = (e.target as HTMLElement).closest?.<HTMLElement>(SCOPE)
@@ -108,7 +142,12 @@ export function Tooltips() {
     window.addEventListener('pointerdown', hide, true)
     window.addEventListener('focusin', focus)
     window.addEventListener('focusout', hide)
-    const offHide = listen(window, 'scroll', hide, true)
+    // A resize can move the page under a stationary pointer and scroll the chat behind a
+    // dropdown. Neither should dismiss the label of a keyboard-focused button in it.
+    const offHide = listen(window, 'scroll', e => {
+      if (current?.matches(':focus-visible') && e.target instanceof Element && !e.target.contains(current)) return
+      hide()
+    }, true)
     return () => {
       window.removeEventListener(EXPLAIN, told)
       clearTimeout(said)
@@ -117,6 +156,7 @@ export function Tooltips() {
       window.removeEventListener('focusin', focus)
       window.removeEventListener('focusout', hide)
       offHide()
+      clearTimeout(timer)
       clearTimeout(gone)
     }
   }, [])
@@ -124,10 +164,13 @@ export function Tooltips() {
   // Only a real shortcut in brackets becomes a key hint ("Search (Ctrl+F)"), not a name.
   const m = / \(((?:Ctrl|Alt|Shift|Esc|Enter|⌘|⌥|⇧)[^)]*)\)$/.exec(tip.text)
   const [main, keys] = m ? [tip.text.slice(0, m.index), m[1]] : [tip.text, undefined]
-  return (
-    <div ref={ref} className={`tip ${tip.side}${tip.wide ? ' wide' : ''}${tip.out ? ' out' : ''}`} role="tooltip" style={{ left: tip.x, top: tip.y }}>
-      {main}
-      {keys && <span className="tip-keys">{keys.split(/\s*\+\s*|\s+/).map((key, i) => <kbd key={i}>{key}</kbd>)}</span>}
-    </div>
+  return createPortal(
+    <div className="tip-layer">
+      <div ref={ref} className={`tip${tip.beside ? ' beside' : ''}${tip.wide ? ' wide' : ''}${tip.out ? ' out' : ''}`} role="tooltip">
+        {main}
+        {keys && <span className="tip-keys">{keys.split(/\s*\+\s*|\s+/).map((key, i) => <kbd key={i}>{key}</kbd>)}</span>}
+      </div>
+    </div>,
+    document.body,
   )
 }

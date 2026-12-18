@@ -44,6 +44,7 @@ let origin: string
 // Seeded times hang from the current minute, as the hub derives states from its own clock.
 const base = Math.floor(Date.now() / MIN) * MIN
 const ids: Record<string, string> = {}
+let heartbeat: ReturnType<typeof setInterval> | undefined
 
 beforeAll(async () => {
   if (!ready) return
@@ -95,8 +96,12 @@ beforeAll(async () => {
   // Unread: a message in #website after it was read.
   vi.setSystemTime(base - 2 * MIN)
   vi.useRealTimers()
-  // The old step records history; a live typing signal establishes activity now.
-  for (const title of ['Speed up cold start', 'Bump the bot SDK', 'Release notes page']) await (await bot.channels.fetch(ids[title]! ) as ThreadChannel).sendTyping()
+  // Typing expires after 12 seconds. Keep the three demo runs active through pairing and
+  // all viewport changes, even when other suites are using the browser concurrently.
+  const active = await Promise.all(['Speed up cold start', 'Bump the bot SDK', 'Release notes page'].map(title => bot.channels.fetch(ids[title]!) as Promise<ThreadChannel>))
+  const signal = () => Promise.all(active.map(thread => thread.sendTyping()))
+  await signal()
+  heartbeat = setInterval(() => void signal().catch(() => {}), 6000)
   for (const id of Object.values(ids)) await hub.sessions.recompute(id).catch(() => {})
   const read = await hub.twin.prisma.channel.findMany({ where: { id: { in: [vocorum.id, kimaki.id, website.id, ids['Tidy the README']!, ids['Speed up cold start']!, ids['Bump the bot SDK']!, ids['Release notes page']!] } }, select: { id: true, lastMessageId: true } })
   await hub.store.markRead(owner, read.flatMap((c): Array<[string, string]> => (c.lastMessageId ? [[c.id, c.lastMessageId]] : [])))
@@ -117,6 +122,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!ready) return
+  clearInterval(heartbeat)
   await browser?.close()
   await bot?.destroy()
   await hub?.stop()

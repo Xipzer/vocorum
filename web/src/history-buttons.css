@@ -21,4 +21,4 @@ html[data-chrome=windows] .window-tools { right: 127px; }
 .window-tools, #desktop-alerts { display: flex; align-items: center; height: 32px; gap: 6px; }
 .window-tools .titlebar-update, #desktop-alerts .icon-button { position: relative; inset: auto; width: 28px; height: 28px; }
 #desktop-alerts .hub-update-badge { color: var(--ok); }
-#desktop-alerts .inbox-button .count-badge { position: absolute; right: -4px; bottom: 0; height: 14px; min-width: 14px; line-height: 14px; font-size: 10px; }
+#desktop-alerts .icon-button > .count-badge { position: absolute; right: -4px; bottom: 0; height: 14px; min-width: 14px; font: 600 10px/14px var(--font); pointer-events: none; }

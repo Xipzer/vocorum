@@ -14,6 +14,118 @@ afterAll(async () => { if (behaviour) await f.stop() })
 const post = (p: Page, channel: string, content: string) =>
   p.evaluate(([id, content]) => fetch(`/client/channels/${id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content }) }).then((r) => r.json() as Promise<{ id: string }>), [channel, content] as const)
 
+for (const theme of ['vocorum','dark'] as const) test.skipIf(!behaviour)(`return to an active edit through the row menu ${theme}`, async () => {
+  const p = await f.page('desktop', { theme })
+  try {
+    const channel = f.demo.website.id
+    await f.go(p, `#/c/${channel}`)
+    const { id } = await post(p, channel, 'Original row')
+    const row = p.locator(`#m-${id}`), box = row.locator('.edit-box textarea')
+    await row.waitFor()
+    const composer = p.locator('.composer textarea').first()
+    await composer.press('ArrowUp')
+    await box.fill('Edited but not saved')
+    await composer.fill('Independent draft')
+    await row.click({button:'right',position:{x:5,y:5}})
+    await p.getByRole('menuitem',{name:'Edit Message',exact:true}).click()
+    await p.locator('.sheet-layer').waitFor({state:'detached'})
+    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({path:`${process.env['HUB_SCREENSHOTS']}/edit-${theme}.png`})
+    expect(await box.inputValue()).toBe('Edited but not saved')
+    expect(await composer.inputValue()).toBe('Independent draft')
+    await box.press('Escape')
+    await row.getByText('Original row').waitFor()
+  } finally { await p.context().close() }
+})
+
+for (const theme of ['vocorum','dark']) test.skipIf(!behaviour)(`composition cancellation preserves the active edit and independent draft ${theme}`, async () => {
+  const p = await f.page('desktop', { theme })
+  try {
+    const channel = f.demo.website.id
+    await f.go(p, `#/c/${channel}`)
+    const { id } = await post(p, channel, 'Before composition')
+    const row = p.locator(`#m-${id}`), edit = row.locator('.edit-box textarea')
+    await row.waitFor()
+    const composer = p.locator('.composer textarea').first()
+    await composer.press('ArrowUp')
+    await edit.fill('Keep my revised text')
+    await composer.fill('Keep the other draft')
+    await edit.focus()
+    await edit.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', isComposing: true })))
+    await p.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({path:`${process.env['HUB_SCREENSHOTS']}/composition-${theme}.png`})
+    expect(await edit.count()).toBe(1)
+    expect(await edit.inputValue()).toBe('Keep my revised text')
+    expect(await composer.inputValue()).toBe('Keep the other draft')
+    await edit.press('Escape')
+    await row.getByText('Before composition').waitFor()
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!behaviour)('an edit committed before the answer was lost needs no second save', async () => {
+  const p = await f.page('desktop')
+  try {
+    const channel = f.demo.website.id
+    await f.go(p, `#/c/${channel}`)
+    const { id } = await post(p, channel, 'Before the answer')
+    const row = p.locator(`#m-${id}`)
+    await row.getByText('Before the answer').waitFor()
+    let sent = 0
+    await p.route(`**/messages/${id}`, async route => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      sent++
+      const response = await route.fetch()
+      expect(response.ok()).toBe(true)
+      await route.abort()
+    })
+    await p.locator('.composer textarea').first().press('ArrowUp')
+    const box = row.locator('.edit-box textarea')
+    await box.fill('Already saved on the hub')
+    const lost = p.waitForEvent('requestfailed', r => r.method() === 'PATCH')
+    await box.press('Enter')
+    await lost
+    await p.reload()
+    await row.getByText('Already saved on the hub', { exact: true }).waitFor()
+    await expect.poll(() => row.getByText('Review edit').count()).toBe(0)
+    expect(sent).toBe(1)
+  } finally { await p.context().close() }
+}, 45_000)
+
+test.skipIf(!behaviour)('a failed edit survives reload and waits for an explicit save', async () => {
+  const p = await f.page('desktop')
+  try {
+    const channel = f.demo.website.id
+    await f.go(p, `#/c/${channel}`)
+    const { id } = await post(p, channel, 'Original headline')
+    const row = p.locator(`#m-${id}`)
+    await row.getByText('Original headline').waitFor()
+    let attempts = 0
+    await p.route(`**/messages/${id}`, route => {
+      if (route.request().method() === 'PATCH' && ++attempts === 1) return route.fulfill({ status: 403, json: { message: 'Cannot update now' } })
+      return route.continue()
+    })
+    await p.locator('.composer textarea').first().press('ArrowUp')
+    const box = row.locator('.edit-box textarea')
+    await box.fill('Revised headline')
+    await box.press('Enter')
+    await expect.poll(() => attempts).toBe(1)
+    await p.reload()
+    await row.waitFor()
+    const recover = row.getByRole('button', { name: 'Review edit' })
+    await expect.poll(() => recover.isVisible()).toBe(true)
+    expect(await row.innerText()).toContain('Original headline')
+    await recover.click()
+    expect(await box.inputValue()).toBe('Revised headline')
+    expect(attempts).toBe(1)
+    await box.press('Enter')
+    await box.waitFor({ state: 'detached' })
+    await row.getByText('Revised headline', { exact: true }).waitFor()
+    await p.reload()
+    await row.waitFor()
+    expect(await recover.count()).toBe(0)
+    expect(attempts).toBe(2)
+  } finally { await p.context().close() }
+}, 45_000)
+
 test.skipIf(!behaviour)('the edit hint reads as Discord\'s, and cancel and save do what Escape and Enter do', async () => {
   const p = await f.page('desktop')
   const channel = f.demo.website.id

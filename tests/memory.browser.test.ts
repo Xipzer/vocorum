@@ -190,21 +190,49 @@ test.skipIf(!ready)('history read far back is let go when the channel is left', 
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'history line 259' }).waitFor()
   for (let i = 0; i < 8 && !(await page.locator('.message', { hasText: 'history line 0' }).count()); i++) {
+    const count = await shown()
     await scrollToTop()
-    await page.waitForTimeout(400)
+    await expect.poll(shown).toBeGreaterThan(count)
   }
   expect(await shown()).toBeGreaterThan(200)
+  // Leave a real reading position outside the newest hundred, with an earlier page still to load.
+  const history = page.locator('.chat-history')
+  const anchor = history.locator('.message').filter({ has: page.getByText('history line 90', { exact: true }) })
+  await anchor.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }))
+  const offset = () => anchor.evaluate(el => el.getBoundingClientRect().top - el.closest('.chat-history')!.getBoundingClientRect().top)
+  const y = await offset()
+  expect(Math.abs(y)).toBeLessThan(1)
   // Same page, so the store stays: only the route changes.
   await page.evaluate(() => (location.hash = '#/overview'))
-  await page.waitForTimeout(300)
-  await page.evaluate((id) => (location.hash = `#/c/${id}`), demo.kimaki.id)
-  await page.locator('.messages .message', { hasText: 'history line 259' }).waitFor()
-  const kept = await shown()
-  expect(kept).toBeLessThanOrEqual(100)
-  expect(kept).toBeGreaterThan(50)
-  // Older pages load again on scroll.
+  await history.waitFor({ state: 'detached' })
+  // A fast hub can restore the saved row before the test sees the retained page.
+  const gate = Promise.withResolvers<void>()
+  const older = `**/client/channels/${demo.kimaki.id}/messages?**before=*`
+  let restoring = false
+  await page.route(older, async route => {
+    restoring = true
+    await gate.promise
+    await route.continue()
+  }, { times: 1 })
+  try {
+    await page.evaluate((id) => (location.hash = `#/c/${id}`), demo.kimaki.id)
+    await history.getByText('history line 259', { exact: true }).waitFor()
+    const kept = await shown()
+    expect(kept).toBeLessThanOrEqual(100)
+    expect(kept).toBeGreaterThan(50)
+    expect(await anchor.count()).toBe(0)
+    await expect.poll(() => restoring).toBe(true)
+  } finally {
+    gate.resolve()
+    if (!restoring) await page.unroute(older)
+  }
+  await anchor.waitFor()
+  await expect.poll(offset).toBeCloseTo(y, 0)
+  const restored = await shown()
+  expect(restored).toBeGreaterThan(100)
+  // The reader can still load earlier pages after restoration.
   await scrollToTop()
-  await expect.poll(shown).toBeGreaterThan(kept)
+  await expect.poll(shown).toBeGreaterThan(restored)
 })
 
 test.skipIf(!ready)('a chat that is not shown keeps only its newest messages while more keep arriving', async () => {

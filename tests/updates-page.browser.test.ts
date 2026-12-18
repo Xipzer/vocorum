@@ -1,14 +1,13 @@
-// Settings > Updates in the built UI, against a real hub whose update answers are played in
-// front of it: each state of "Your hub", "This app" only in the desktop app, and a change log
-// whose rows line up whatever their length, at the settings dialog's size and on a phone.
-// Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
-
+// Settings > Updates: a single action across the owner’s hub and the signed desktop app.
+// The test hub supplies the session. The update endpoints and native bridge below only record
+// requests, so nothing on the machine can be installed by these cases.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { startTestHub, visit } from './helpers.ts'
+import { IOS_USER_AGENT, iosApp } from './fold-kit.ts'
+import { rewriteState, startTestHub, visit } from './helpers.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -56,112 +55,255 @@ const checked = (available: unknown[] = MIXED, extra = {}) => ({ supported: true
 const run = (status: 'running' | 'done' | 'failed', step: string, error: string | null = null) => ({ from: 'a'.repeat(40), to: 'b'.repeat(40), started_at: NOW - 90_000, finished_at: status === 'running' ? null : NOW - 60_000, status, step, error })
 const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
 
-// The Updates page with the hub saying `update`; `app` plays the desktop app's side.
-// `update` is what GET answers (a function: asked on each request); `install` what POST answers.
-async function open(update: object | (() => object), { app, phone, install, devices }: { devices?: object[]; app?: { version: string; ready: string | null; build?: string; platform?: string }; phone?: boolean; install?: { status: number; json: object } } = {}) {
-  const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', serviceWorkers: 'block', ...(phone ? PHONE : { viewport: { width: 1480, height: 992 } }) })
+const latest = { seq: 12, commit: 'abcdef1234'.repeat(4) }
+const reach = { pages: true, apps: 'bundles', ui: latest }
+const device = (name: string, ui: object | null, current = false, platform = 'windows') => ({ id: name, name, created_at: NOW, last_seen_at: NOW, current, online: true, push: true, kind: 'app', app: { version: '0.2.68', build: null, platform, ui, at: NOW } })
+const devices = [
+  device('Phone', { commit: CURRENT.commit.slice(0, 12), source: 'bundle', seq: 11 }, false, 'ios'),
+  device('Desktop', { ...latest, source: 'bundle' }, true),
+  device('Tablet', null, false, 'ios'),
+  device('Laptop', { commit: latest.commit.slice(0, 7), source: 'built-in', seq: null }),
+  { id: 'old', name: 'Office', current: false, kind: 'app' },
+  { id: 'browser', name: 'Browser', current: false, kind: 'web' },
+]
+const APP = { version: '0.2.20', ready: '0.2.24' }
+type Options = {
+  devices?: object[]; app?: { version: string; ready: string | null; build?: string; platform?: string; auto?: boolean; pending?: number; ui?: { running: number | null; ready: number | null; builtin: number } }
+  phone?: boolean; owner?: boolean; theme?: string; install?: { status: number; json: object }; check?: { status: number; json: object }
+}
+async function open(update: object | (() => object), options: Options = {}) {
+  const { app, phone, install } = options
+  const ios = app?.platform === 'ios'
+  const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', serviceWorkers: 'block', ...(phone ? PHONE : { viewport: { width: 1480, height: 992 } }), ...(ios && { userAgent: IOS_USER_AGENT.phone }) })
+  if (ios) await iosApp(context, origin, 'phone')
   const page = await context.newPage()
-  page.setDefaultTimeout(10_000)
+  page.setDefaultTimeout(6000)
   await page.clock.setFixedTime(NOW)
+  if (options.theme) await page.addInitScript(theme => localStorage.setItem('theme', theme), options.theme)
+  if (options.owner === false) await rewriteState(page, state => ({ ...state, hub_owner: false }))
   if (app) {
-    await page.addInitScript(`window.calls = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd, args) => {
+    if (!ios) await page.addInitScript(`window.calls = []; window.offer = ${JSON.stringify(app.ready)}; window.auto = ${!!app.auto}; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd, args) => {
       window.calls.push(cmd)
-      if (cmd === 'check_app_update') return ${JSON.stringify(app.ready ? { version: app.ready, notes: '- Links open in your browser again.' } : null)}
-      return cmd === 'auto_update' ? false : null
+      if (cmd === 'ui_pending') return ${app.pending ?? 'null'}
+      if (cmd === 'check_app_update') {
+        if (window.failCheck) throw 'Cannot check the app.'
+        return window.offer ? { version: window.offer, notes: '- Links open in your browser again.' } : null
+      }
+      if (cmd === 'install_app_update' && window.failInstall) throw 'App install failed.'
+      if (cmd === 'auto_update') return window.auto = args?.enabled ?? window.auto
+      return false
     } }`)
-    await page.route('**/app/info', (r) => r.fulfill({ json: { version: app.version, build: app.build, platform: app.platform ?? 'linux', paired: true, signedOut: false, origin, device: 'Laptop', pendingLink: null, update: app.ready } }))
+    await page.route('**/app/info', r => r.fulfill({ json: { version: app.version, build: app.build, platform: app.platform ?? 'windows', paired: true, signedOut: false, origin, device: 'Laptop', pendingLink: null, update: app.ready, ui: app.ui, ...(ios && {features: ['keyboard', 'keyboard-overlay', 'keyboard-moving', 'viewport']}) } }))
   }
-  if (devices) await page.route('**/client/devices', (r) => r.fulfill({ json: { devices } }))
-  await page.route('**/client/hub/update', (r) =>
-    r.request().method() === 'POST' && install ? r.fulfill(install) : r.fulfill({ json: { mode: 'notify', checked: null, run: null, ...(typeof update === 'function' ? update() : update) } }))
-  // Every events socket the page opens, so a test can drop one.
+  await page.route('**/client/devices', r => r.fulfill({ json: { devices: options.devices ?? [] } }))
+  const settings: Record<string, unknown> = {}
+  const answer = () => ({ mode: 'notify', checked: null, run: null, ...(typeof update === 'function' ? update() : update), ...settings })
+  await page.route('**/client/hub/update/check', r => r.fulfill(options.check ?? { json: answer() }))
+  await page.route('**/client/hub/update', r => {
+    if (r.request().method() === 'POST') return r.fulfill(install ?? { json: { started: true } })
+    if (r.request().method() === 'PUT') Object.assign(settings, r.request().postDataJSON())
+    return r.fulfill({ json: answer() })
+  })
   await page.addInitScript(`window.sockets = []; window.WebSocket = class extends WebSocket { constructor(...a) { super(...a); window.sockets.push(this) } }`)
   await visit(page, `${origin}/`)
   await page.locator('.user-panel-me').click()
-  // A phone opens his profile sheet, with Settings in its bar; elsewhere the menu.
   await page.locator('.profile-dock button').or(page.getByRole('button', { name: 'User settings' })).first().click()
   await page.getByRole('button', { name: 'Updates', exact: true }).first().click()
-  await page.getByRole('heading', { name: 'Your hub' }).waitFor()
+  await page.locator('.settings-stack').waitFor()
   return page
 }
 
-const group = (page: Page, name: string) => page.locator('.settings-group', { has: page.getByRole('heading', { name, exact: true }) })
-const row = (page: Page, name: string) => group(page, name).locator('.settings-item').first()
-const status = (page: Page, name = 'Your hub') => row(page, name).locator('.settings-item-text')
-const buttons = (page: Page, name = 'Your hub') => row(page, name).getByRole('button').allInnerTexts()
+const status = (p: Page) => p.locator('.updates-page .settings-item-text').first().innerText()
+const button = (p: Page) => p.locator('.updates-page .settings-group').first().locator('button.button')
+const actions = (p: Page) => button(p).allInnerTexts()
+const calls = (p: Page, name: string) => p.evaluate(name => (window as any).calls.filter((c: string) => c === name).length, name)
+const check = test.skipIf(!ready)
 
-test.skipIf(!ready)('Your hub: up to date, an update with its changes, updating with its step, failed, and updated by hand', async () => {
-  let page = await open({ checked: checked([]) })
-  await expect.poll(() => status(page).innerText()).toBe('Up to date\nVersion 9999999, from 29 Nov 2026. Checked 4 min ago.')
-  expect(await buttons(page)).toEqual(['Check now'])
-  // In a browser the app's section is not there.
-  expect(await group(page, 'This app').count()).toBe(0)
-  await page.context().close()
+check('one status for current, offered, running, failed, blocked and manually updated hubs', async () => {
+  let p = await open({ checked: checked([]) })
+  await expect.poll(() => status(p)).toBe('Vocorum is up to date\nChecked 4 min ago.')
+  expect(await actions(p)).toEqual(['Check now'])
+  expect(await p.locator('.updates-page').innerText()).not.toContain('9999999')
+  await p.context().close()
+  p = await open({ checked: checked() })
+  await expect.poll(() => actions(p)).toEqual(['Update now'])
+  expect(await p.locator('.changelog-lines li').count()).toBe(3)
+  await p.locator('.changelog-more').click()
+  expect(await p.locator('.changelog-date').allInnerTexts()).toEqual(['30 NOVEMBER 2026', '29 NOVEMBER 2026', '28 NOVEMBER 2026'])
+  expect(await p.locator('.changelog-lines li').count()).toBe(6)
+  await p.context().close()
+  p = await open({ checked: checked(), run: run('running', 'build') })
+  expect(await p.getByRole('progressbar', { name: 'Installing and building' }).getAttribute('aria-valuenow')).toBe('3')
+  expect(await actions(p)).toEqual([])
+  await p.context().close()
+  p = await open({ checked: checked(), run: run('failed', 'restart', 'Build failed') })
+  await expect.poll(() => actions(p)).toEqual(['Try again'])
+  expect(await p.getByRole('alert').innerText()).toContain('Build failed')
+  await p.context().close()
+  p = await open({ checked: checked([]), run: run('done', 'restart') })
+  await expect.poll(() => status(p)).toContain('Updated 1 min ago.')
+  await p.context().close()
+  p = await open({ checked: checked(MIXED, { blocked: 'Local edits' }) })
+  await expect.poll(() => status(p)).toContain('Update blocked')
+  expect(await actions(p)).toEqual(['Check now'])
+  expect(await p.getByRole('alert').innerText()).toContain('Local edits')
+  await p.context().close()
+  p = await open({ checked: { supported: false, reason: 'Updated with git.' } })
+  await expect.poll(() => status(p)).toContain('Updated by hand')
+  expect(await actions(p)).toEqual([])
+  expect(await p.locator('.update-auto').count()).toBe(0)
+  await p.context().close()
+}, 90_000)
 
-  page = await open({ checked: checked() })
-  await expect.poll(() => status(page).innerText()).toBe('Update available\nVersion 9999999, from 29 Nov 2026. 5 changes since.')
-  expect(await buttons(page)).toEqual(['Update now'])
-  expect(await page.locator('.changelog-date').allInnerTexts()).toEqual(['30 NOVEMBER 2026', '29 NOVEMBER 2026', '28 NOVEMBER 2026'])
-  expect(await page.locator('.changelog-lines > li').count()).toBe(6)
-  await page.context().close()
+check('Check now checks both; only the signed local offer can restart, with retry on failure', async () => {
+  const p = await open({ checked: checked([]) }, { app: { ...APP, ready: null } })
+  await expect.poll(() => actions(p)).toEqual(['Check now'])
+  await p.evaluate(() => { (window as any).offer = '0.2.25'; (window as any).failInstall = true })
+  const hubCheck = p.waitForRequest(r => r.url().endsWith('/client/hub/update/check') && r.method() === 'POST')
+  await button(p).click()
+  await hubCheck
+  await expect.poll(() => actions(p)).toEqual(['Restart to update'])
+  expect(await calls(p, 'check_app_update')).toBe(1)
+  expect(await p.locator('.changelog').innerText()).toContain('Links open in your browser again.')
+  await button(p).click()
+  expect(await p.getByRole('alert').innerText()).toContain('App install failed')
+  await p.evaluate(() => { (window as any).failInstall = false })
+  await button(p).click()
+  await expect.poll(() => calls(p, 'install_app_update')).toBe(2)
+  await p.context().close()
+})
 
-  page = await open({ checked: checked(), run: run('running', 'build') })
-  await expect.poll(() => status(page).innerText()).toBe('Updating…\nInstalling and building. This app reconnects by itself when the hub is back.')
-  // While it runs nothing is offered, and the bar says how far the steps have got.
-  expect(await buttons(page)).toEqual([])
-  expect(await page.getByRole('progressbar', { name: 'Installing and building' }).getAttribute('aria-valuenow')).toBe('3')
-  await page.context().close()
-
-  page = await open({ checked: checked(), run: run('failed', 'restart', 'pnpm build failed') })
-  await expect.poll(() => buttons(page)).toEqual(['Try again'])
-  expect(await group(page, 'Your hub').getByRole('alert').innerText()).toBe("The last update didn't install, so the hub went back to the version it had. pnpm build failed")
-  await page.context().close()
-
-  page = await open({ checked: checked([]), run: run('done', 'restart') })
-  await expect.poll(() => status(page).innerText()).toBe('Up to date\nVersion 9999999, from 29 Nov 2026. Updated 1 min ago.')
-  await page.context().close()
-
-  page = await open({ checked: { supported: false, reason: 'This checkout has commits of its own, so it is updated by hand with git.' } })
-  await expect.poll(() => status(page).innerText()).toBe('Updated by hand\nThis checkout has commits of its own, so it is updated by hand with git.')
-  expect(await buttons(page)).toEqual([])
-  await page.context().close()
-}, 120_000)
-
-test.skipIf(!ready)('This app, in the desktop app: its version, the update that waits with its notes, one button', async () => {
-  let page = await open({ checked: checked([]) }, { app: { version: '0.2.20', ready: '0.2.24' } })
-  await expect.poll(() => status(page, 'This app').innerText()).toBe('Update available\nVersion 0.2.20. 0.2.24 is ready to install.')
-  expect(await buttons(page, 'This app')).toEqual(['Restart to update'])
-  await expect.poll(() => group(page, 'This app').locator('.changelog').innerText()).toBe('VERSION 0.2.24\nLinks open in your browser again.')
-  await page.context().close()
-
-  page = await open({ checked: checked([]) }, { app: { version: '0.2.24', ready: null } })
-  await expect.poll(() => status(page, 'This app').innerText()).toBe('No update waiting\nVersion 0.2.24. The app checks your hub every hour.')
-  await row(page, 'This app').getByRole('button', { name: 'Check now' }).click()
-  await expect.poll(() => status(page, 'This app').innerText()).toBe('Up to date\nVersion 0.2.24.')
-  await page.context().close()
-}, 60_000)
-
-test.skipIf(!ready)('an offer the hub no longer has goes: on a refused Update now, and when the page reconnects', async () => {
-  // Update now on a version the hub already runs: the refusal carries the hub's answer, and the page shows it.
-  const upToDate = { mode: 'notify', checked: checked([]), run: null }
-  let page = await open({ checked: checked() }, { install: { status: 409, json: { error: 'There is no update to install: this hub already runs the newest version', summary: upToDate } } })
-  await row(page, 'Your hub').getByRole('button', { name: 'Update now' }).click()
-  await expect.poll(() => status(page).innerText()).toBe('Up to date\nVersion 9999999, from 29 Nov 2026. Checked 4 min ago.')
-  expect(await buttons(page)).toEqual(['Check now'])
-  expect(await page.locator('.changelog').count()).toBe(0)
-  expect(await group(page, 'Your hub').getByRole('alert').count()).toBe(0)
-  await page.context().close()
-
-  // The hub restarted on the new version and could tell nobody: the reconnect asks again.
+for (const next of [null, '0.2.25']) check(`both offers: hub first, then check the reconnected hub for ${next ?? 'no app update'}`, async () => {
   let answer: object = { checked: checked() }
-  page = await open(() => answer)
-  await expect.poll(() => buttons(page)).toEqual(['Update now'])
-  answer = { checked: checked([]) }
-  await page.evaluate(() => (window as unknown as { sockets: WebSocket[] }).sockets.at(-1)!.close())
-  await expect.poll(() => buttons(page)).toEqual(['Check now'])
-  expect(await page.locator('.changelog').count()).toBe(0)
-  await page.context().close()
+  const p = await open(() => answer, { app: APP })
+  await expect.poll(() => actions(p)).toEqual(['Update now'])
+  await expect.poll(() => status(p)).toContain('hub updates first')
+  expect(await p.locator('.hub-update-badge, .titlebar-update').count()).toBe(1)
+  expect(await p.locator('.changelog').count()).toBe(1)
+  const before = await calls(p, 'check_app_update')
+  const posted = p.waitForRequest(r => r.url().endsWith('/client/hub/update') && r.method() === 'POST')
+  await button(p).click()
+  await posted
+  expect(await actions(p)).toEqual([])
+  await p.evaluate(next => { (window as any).offer = next }, next)
+  answer = { checked: checked([]), run: run('done', 'restart') }
+  await expect.poll(() => calls(p, 'check_app_update'), { timeout: 8000 }).toBeGreaterThan(before)
+  await expect.poll(() => actions(p)).toEqual([next ? 'Restart to update' : 'Check now'])
+  if (next) expect(await status(p)).toContain(next)
+  expect(await calls(p, 'install_app_update')).toBe(0)
+  await p.context().close()
+})
+
+check('refreshed hub answers replace withdrawn offers after refusal and reconnect', async () => {
+  const upToDate = { mode: 'notify', checked: checked([]), run: null }
+  let p = await open({ checked: checked() }, { install: { status: 409, json: { error: 'No update', summary: upToDate } } })
+  await button(p).click()
+  await expect.poll(() => actions(p)).toEqual(['Check now'])
+  expect(await p.locator('.changelog, .updates-page [role=alert]').count()).toBe(0)
+  await p.context().close()
+  let answer: object = { checked: checked() }
+  p = await open(() => answer)
+  await expect.poll(() => actions(p)).toEqual(['Update now'])
+  answer = upToDate
+  await p.evaluate(() => (window as any).sockets.at(-1).close())
+  await expect.poll(() => actions(p)).toEqual(['Check now'])
+  expect(await p.locator('.changelog').count()).toBe(0)
+  await p.context().close()
 }, 60_000)
+
+check('failed hub and app checks both surface; a failed hub install can be retried', async () => {
+  let p = await open({ checked: checked([]) }, { app: { ...APP, ready: null }, check: { status: 502, json: { error: 'Cannot check the hub.' } } })
+  await p.evaluate(() => { (window as any).failCheck = true })
+  await button(p).click()
+  await expect.poll(() => actions(p)).toEqual(['Try again'])
+  await expect.poll(() => p.locator('.updates-page [role=alert]').count()).toBe(2)
+  await p.context().close()
+  p = await open({ checked: checked() }, { install: { status: 409, json: { error: 'Backup in progress' } } })
+  await button(p).click()
+  expect(await p.getByRole('alert').innerText()).toContain('Backup in progress')
+  expect(await actions(p)).toEqual(['Try again'])
+  await p.context().close()
+})
+
+check('mixed automatic updates: expose both actual values, write each independently and preserve idle safeguards', async () => {
+  const p = await open({ mode: 'auto', whileBusy: false, checked: checked([]) }, { app: { ...APP, ready: null } })
+  const auto = p.locator('.update-auto')
+  await expect.poll(() => auto.locator('summary').innerText()).toContain('Hub: when idle · This app: off')
+  expect(await auto.getByRole('switch').count()).toBe(0)
+  await auto.locator('summary').click()
+  const values = () => auto.getByRole('switch').evaluateAll(all => all.map(el => el.getAttribute('aria-checked')))
+  expect(await values()).toEqual(['true', 'true', 'false'])
+  await auto.getByRole('switch', { name: /^Wait/ }).click()
+  await expect.poll(values).toEqual(['true', 'false', 'false'])
+  await auto.getByRole('switch', { name: /this app/ }).click()
+  await expect.poll(values).toEqual(['true', 'false', 'true'])
+  await auto.getByRole('switch', { name: /the hub/ }).click()
+  await expect.poll(values).toEqual(['false', 'true'])
+  expect(await auto.innerText()).toContain('five minutes')
+  await p.context().close()
+})
+
+check('a non-owner can manage only the local desktop installation', async () => {
+  const p = await open({ checked: checked() }, { app: APP, owner: false, devices })
+  await expect.poll(() => actions(p)).toEqual(['Restart to update'])
+  await p.locator('.update-auto summary').click()
+  expect(await p.getByRole('switch').count()).toBe(1)
+  expect(await p.locator('.update-devices').count()).toBe(0)
+  expect(await p.evaluate(() => performance.getEntriesByType('resource').filter(r => r.name.endsWith('/client/hub/update')).length)).toBe(0)
+  await p.context().close()
+})
+
+check('devices use the published UI, never the running hub commit; technical detail opens on demand', async () => {
+  const p = await open({ checked: checked([]), reach }, { devices })
+  const rows = p.locator('.update-devices summary')
+  await expect.poll(() => rows.count()).toBe(5)
+  expect(await rows.first().innerText()).toContain('This device')
+  // A shell that would serve the published UI is not a page that drew it.
+  expect(await p.locator('.update-state').allInnerTexts()).toEqual(['On next open', 'Unknown', 'Unknown', 'On next open', 'Unknown'])
+  expect(await p.locator('.updates-page').innerText()).not.toContain(latest.commit)
+  await rows.first().click()
+  expect(await p.locator('.update-detail').first().locator('dt, dd').allInnerTexts()).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Not reported', 'Served UI', `Bundle ${latest.seq}`, 'Reported', 'just now'])
+  await p.context().close()
+  const old = await open({ checked: checked([]) }, { devices, app: APP })
+  await expect.poll(() => old.locator('.update-state').allInnerTexts()).toEqual(['App update ready', 'Unknown', 'Unknown', 'Unknown', 'Unknown'])
+  await old.context().close()
+  const local = await open({ checked: checked([]), reach }, { devices: [device('Desktop', { source: 'bundle', seq: 11, commit: 'fedcba987654' }, true)], app: { ...APP, ready: null, pending: latest.seq } })
+  await expect.poll(() => local.locator('.update-state').allInnerTexts()).toEqual(['On next open'])
+  await local.context().close()
+})
+
+check('a device shows the UI a page loaded and when, apart from what its shell would serve', async () => {
+  const served = { ...latest, commit: latest.commit.slice(0, 12), source: 'bundle' }
+  const list = [
+    { ...device('Sample tablet', served), online: false },
+    { ...device('Sample laptop', served), loaded: { seq: 11, commit: CURRENT.commit, at: NOW - 3 * 86_400_000 } },
+    { ...device('Sample phone', served, false, 'ios'), online: false, loaded: { seq: latest.seq, commit: latest.commit, at: Date.parse('2026-11-20T09:00:00Z') } },
+  ]
+  const p = await open({ checked: checked([]), reach }, { devices: list })
+  try {
+    await expect.poll(() => p.locator('.update-state').allInnerTexts()).toEqual(['Unknown', 'On next open', 'Current'])
+    const detail = async (i: number) => {
+      const row = p.locator('.update-devices details').nth(i)
+      await row.locator('summary').click()
+      return row.locator('dt, dd').allInnerTexts()
+    }
+    expect(await detail(0)).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Not reported', 'Served UI', 'Bundle 12', 'Reported', 'just now'])
+    expect(await detail(1)).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Bundle 11', 'Last loaded', '27 Nov 2026', 'Served UI', 'Bundle 12', 'Reported', 'just now'])
+    expect(await detail(2)).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Bundle 12', 'Last loaded', '20 Nov 2026', 'Reported', 'just now'])
+  } finally { await p.context().close() }
+})
+
+check('native build and active UI are independent; a downloaded pack is not active', async () => {
+  for (const [running, ready, shown, state] of [[11, 12, 'Bundle 11', 'On next open'], [null, 12, 'Built-in (8)', 'On next open'], [12, null, 'Bundle 12', 'Current']] as const) {
+    const p = await open({ checked: checked([]), reach }, { devices, app: { ...APP, ready: null, build: '104', ui: { running, ready, builtin: 8 } } })
+    try {
+      const here = p.locator('.update-devices details').first()
+      await expect.poll(() => here.locator('.update-state').innerText()).toBe(state)
+      await here.locator('summary').click()
+      expect(await here.locator('dd').allInnerTexts()).toEqual(['Vocorum 0.2.20 (104)', shown, ...(ready ? ['Bundle 12'] : [])])
+    } finally { await p.context().close() }
+  }
+})
 
 // Every row starts at one left edge, every control beside its text ends at one right edge (on a
 // phone a row's buttons take a row of their own under its text, at its start), unclipped and on
@@ -202,24 +344,27 @@ async function layout(page: Page) {
 }
 const same = (values: number[]) => values.every((v) => Math.abs(v - values[0]!) <= 1)
 
-for (const [name, phone] of [['the dialog', false], ['a phone', true]] as const)
-  test.skipIf(!ready)(`short and long changes line up on ${name}`, async () => {
-    const page = await open({ checked: checked() }, { phone, app: phone ? undefined : { version: '0.2.20', ready: '0.2.24' } })
-    await page.locator('.changelog-lines > li').nth(phone ? 5 : 6).waitFor()
+for (const [name, phone, ios] of [['desktop', false, false], ['phone browser', true, false], ['phone app', true, true]] as const)
+  check(`one list of short and long changes with unclipped controls on ${name}`, async () => {
+    const page = await open({ checked: checked(), reach }, { devices, phone, app: ios ? { ...APP, ready: null, platform: 'ios' } : phone ? undefined : APP })
+    await expect.poll(() => actions(page)).toEqual(['Update now'])
+    await page.locator('.changelog-more').click()
+    await page.locator('.update-auto summary').click()
     const l = await layout(page)
     expect(l.lines).toHaveLength(phone ? 6 : 7)
-    expect([l.items.length, l.controls, l.unclipped.length, l.dayGaps.length]).toEqual(phone ? [2, 2, 5, 2] : [4, 4, 8, 2])
-    expect(l.under, 'buttons under their text on a phone only').toEqual(phone ? Array(l.buttons).fill({ button: true, left: 0 }) : [])
-    expect(l.buttons).toBeGreaterThan(0)
-    for (const edges of [l.items, l.dates, l.lines, l.rights]) expect(new Set(edges).size, JSON.stringify(edges)).toBe(1)
+    expect(l.controls).toBe(phone ? 2 : 3)
+    expect(l.under).toEqual(phone ? [{ button: true, left: 0 }] : [])
+    expect(l.buttons).toBe(1)
+    for (const edges of [l.dates, l.lines, l.rights]) expect(new Set(edges).size, JSON.stringify(edges)).toBe(1)
     expect(l.unclipped.every(Boolean), JSON.stringify(l.unclipped)).toBe(true)
     for (const gaps of [l.lineGaps, l.dayGaps, l.headGaps]) expect(same(gaps), JSON.stringify(gaps)).toBe(true)
+    expect(await page.locator('.updates-page').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await page.context().close()
   }, 60_000)
 
-test.skipIf(!ready)('in the app on a very wide window Your hub and This app stay one under the other, in one centred column', async () => {
-  const page = await open({ checked: checked() }, { app: { version: '0.2.20', ready: '0.2.24' } })
-  await group(page, 'This app').waitFor()
+test.skipIf(!ready)('in the app on a very wide window status and devices stay one under the other, in one centred column', async () => {
+  const page = await open({ checked: checked() }, { app: APP, devices })
+  await page.locator('.update-devices').waitFor()
   for (const size of [{ width: 2560, height: 1300 }, { width: 3840, height: 2160 }]) {
     await page.setViewportSize(size)
     // After a resize the dialog takes its new size over a frame or two (and its width may ease): read once it has.
@@ -252,37 +397,3 @@ test.skipIf(!ready)("Settings ends with the app's version and build, inside the 
   expect(await page.locator('.settings-version').count()).toBe(0)
   await page.context().close()
 }, 60_000)
-
-test.skipIf(!ready)('Update now says what it reaches, and each app shows the screens it draws beside the hub’s', async () => {
-  const note = (page: Page) => group(page, 'Your hub').locator('> .settings-note, .settings-note').first().innerText()
-  const device = (name: string, ui: object | null, version = '0.2.68') => ({ id: name, name, created_at: NOW, last_seen_at: NOW, current: false, online: true, push: true, kind: 'app', app: { version, build: null, platform: 'windows', ui, at: NOW } })
-  const devices = [
-    device('Desktop', { commit: CURRENT.commit.slice(0, 12), source: 'built-in', seq: null }),
-    device('iPhone', { commit: 'abcdef123456', source: 'built-in', seq: null }),
-    device('Old laptop', null, '0.2.66'),
-    { id: 'browser', name: 'This browser', created_at: NOW, last_seen_at: NOW, current: true, online: true, push: false, kind: 'web' },
-  ]
-  let page = await open({ checked: checked(), reach: { pages: true, apps: 'next-app-update' } }, { devices })
-  await expect.poll(() => note(page)).toBe('This updates the hub and browser pages now. The desktop and phone apps get these changes with their next update.')
-  const screens = group(page, 'Screens in your apps')
-  await expect.poll(() => screens.locator('.settings-note').first().innerText()).toBe('The hub’s screens are version 9999999.')
-  expect(await screens.locator('.settings-item-text').allInnerTexts()).toEqual([
-    'Desktop\nScreens version 9999999, the same as the hub.',
-    'iPhone\nScreens version abcdef1, not the hub’s. It gets the hub’s with its next update.',
-    'Old laptop\nVersion 0.2.66. It doesn’t say which screens it has (apps from 0.2.68 do).',
-  ])
-  await page.context().close()
-
-  // A hub that serves signed UI bundles: the apps take the new screens when they next open.
-  page = await open({ checked: checked(), reach: { pages: true, apps: 'bundles' } }, { devices })
-  await expect.poll(() => note(page)).toBe('This updates the hub and browser pages now. The apps take the changes too, the next time they open.')
-  await expect.poll(() => group(page, 'Screens in your apps').locator('.settings-item-text').nth(1).innerText()).toBe('iPhone\nScreens version abcdef1, not the hub’s. It takes the hub’s the next time it opens.')
-  await page.context().close()
-
-  // Up to date, and no apps: neither is shown.
-  page = await open({ checked: checked([]) }, { devices: devices.slice(3) })
-  await expect.poll(() => status(page).innerText()).toContain('Up to date')
-  expect(await group(page, 'Your hub').locator('.settings-note').count()).toBe(0)
-  expect(await group(page, 'Screens in your apps').count()).toBe(0)
-  await page.context().close()
-})

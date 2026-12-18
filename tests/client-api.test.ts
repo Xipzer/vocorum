@@ -309,6 +309,27 @@ test('slash commands and autocomplete', async () => {
   expect(run.data.content).toBe('echo: yo')
 })
 
+test('two simultaneous corrections to one revision leave one reviewable winner', async () => {
+  const room = await phone.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'review-corrections' } })
+  const messages = `/client/channels/${room.id}/messages`
+  const original = await phone.json(messages, { method: 'POST', json: { content: 'Working draft' } })
+  const second = await pairedDevice(t.hub, 'Other editor')
+  const edit = (device: TestDevice, content: string, edited_timestamp: string | null) => device.fetch(`${messages}/${original.id}`, {
+    method: 'PATCH', json: { content, edited_timestamp },
+  })
+  const responses = await Promise.all([edit(phone, 'First correction', null), edit(second, 'Second correction', null)])
+  expect(responses.map(r => r.status).sort()).toEqual([200, 409])
+  const won = await responses.find(r => r.ok)!.json() as { id: string; content: string; edited_timestamp: string }
+  expect(won.id).toBe(original.id)
+  expect(won.edited_timestamp).toBeTruthy()
+  const read = async () => (await second.json(messages)).messages
+  expect(await read()).toMatchObject([{ id: original.id, content: won.content, edited_timestamp: won.edited_timestamp }])
+  const reviewed = await edit(second, 'Reviewed correction', won.edited_timestamp)
+  expect(reviewed.status).toBe(200)
+  expect((await edit(phone, 'Late retry', won.edited_timestamp)).status).toBe(409)
+  expect(await read()).toMatchObject([{ id: original.id, content: 'Reviewed correction' }])
+})
+
 test('a message has no length limit: a long one is posted, edited and scheduled whole', async () => {
   const messages = `/client/channels/${general}/messages`
   const long = 'y'.repeat(200_000)

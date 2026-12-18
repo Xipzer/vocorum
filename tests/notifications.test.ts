@@ -246,7 +246,8 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await phone.json(`/client/notifications/${general.id}`, { method: 'PUT', json: { level: null } })
   const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: phone.origin, cookie: phone.cookie!, 'tailscale-user-login': LOGIN } })
   await new Promise((resolve) => ws.once('open', resolve))
-  await waitFor(() => t.hub.presence.visibleDevices(t.config.ownerUserId).size === 1)
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true } }))
+  await waitFor(() => t.hub.events.reading(t.config.ownerUserId, general.id).size === 1)
   await new Promise((r) => setTimeout(r, REPEAT_GAP))
   await general.send(`<@${t.config.ownerUserId}> you are looking already`)
   await settle()
@@ -264,7 +265,8 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
 
 test('a deferral is forgotten when its reply is deleted or its token expires unanswered', async () => {
   const notes = new Notifications(t.hub, `${t.paths.vapid}.ttl`, { thinkingTtlMs: 1500 })
-  notes.start()
+  // Finish restoring older deferrals before issuing the two live commands.
+  await notes.start()
   const deferred: ChatInputCommandInteraction[] = []
   const listen = async (i: unknown) => {
     const command = i as ChatInputCommandInteraction

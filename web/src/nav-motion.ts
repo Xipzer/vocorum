@@ -8,6 +8,25 @@ export const navFrame = (p: number) => ({
   page: { transform: `translateX(${p * 100}%)` },
 })
 
+// The shadow a layer casts from its left edge as it slides over another (a chat over the list or
+// the chat before, a panel over the chat, the member list) is as strong as the layer's place, 0 to
+// 1 as in navFrame, allows (edge.ts draws it). It reaches EDGE px past the edge (-12px 0 32px):
+// whole while at least that much of the layer is on the screen, then down with what is left of
+// it, and none once the layer is gone.
+const EDGE = 44
+const strength = (p: number, width: number) => Math.max(0, Math.min(1, ((1 - p) * width) / EDGE))
+
+/** The edge shadow's keyframes for a slide from `from` to `to` across a screen `width` wide: its
+ *  strength at each place the slide passes, on the slide's own timing (the keyframes' offsets are
+ *  places, as the transform's are). */
+export function edgeFrames(from: number, to: number, width: number): Array<{ offset: number; opacity: number }> {
+  const frames = [{ offset: 0, opacity: strength(from, width) }]
+  const whole = 1 - EDGE / width
+  if ((whole - from) * (whole - to) < 0) frames.push({ offset: (whole - from) / (to - from), opacity: 1 })
+  frames.push({ offset: 1, opacity: strength(to, width) })
+  return frames
+}
+
 
 /** How a push or pop runs from `from` to `to` (0 to 1 of the screen's width), taken over from a
  *  finger moving at `velocity` (screen widths per ms, positive to the right). Discord's iPhone app

@@ -56,7 +56,7 @@ test('addresses: never a wildcard; CIDR matching', () => {
   expect(inCidr('100.101.102.103', '100.64.0.0/10')).toBe(true)
   expect(inCidr('::ffff:100.101.102.103', '100.64.0.0/10')).toBe(true)
   expect(inCidr('192.168.1.5', '100.64.0.0/10')).toBe(false)
-  expect(inCidr('fd7a:115c:a1e0::7134:f060', 'fd7a:115c:a1e0::/48')).toBe(true)
+  expect(inCidr('fd7a:115c:a1e0::1234:5678', 'fd7a:115c:a1e0::/48')).toBe(true)
   expect(inCidr('fd7a:115c:a1e1::1', 'fd7a:115c:a1e0::/48')).toBe(false)
 })
 

@@ -97,6 +97,30 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
+button.sub-topic {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  outline-offset: -2px;
+}
+button.channel-page-topic {
+  text-align: start;
+}
+button.sub-topic:hover, button.channel-page-topic:hover {
+  color: var(--text-strong);
+}
+.channel-topic-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.topic-sheet .channel-topic-text {
+  padding-inline: 4px;
+  font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font);
+}
 .chat-actions {
   margin-left: auto;
   display: flex;

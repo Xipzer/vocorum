@@ -11,7 +11,7 @@
 // the threads it says it shows ({op: 'focus', d: {live: [...]}}), and the whole state of one it adds.
 
 import { useSyncExternalStore } from 'react'
-import { api, reportLive, type ThreadLive } from './api.ts'
+import { api, ApiError, reportLive, type ThreadLive } from './api.ts'
 import { store } from './store.ts'
 
 export type LiveTool = { id: string; name: string; title: string | null; status: 'running' | 'done' | 'failed'; progress: string | null }
@@ -19,9 +19,12 @@ export type LiveRun = { run: string; seq: number; block: string | null; text: st
 
 const runs = new Map<string, LiveRun>()
 // The run each thread last saw end, so an answer to an older question does not bring it back.
-const ended = new Map<string, string>()
+const ended = new Map<string, { run: string; seq: number }>()
 const listeners = new Map<string, Set<() => void>>()
 const asking = new Map<string, { gap: boolean }>()
+const resume = new Set<string>()
+const denied = new Set<string>()
+const available = (id: string) => !store.data.pendingAccess && !!store.channel(id)
 // A thread nobody here looks at any more is let go a little later (a row that moves remounts).
 const leaving = new Map<string, ReturnType<typeof setTimeout>>()
 const LET_GO_MS = 5000
@@ -42,21 +45,43 @@ const hidden = () => typeof document !== 'undefined' && document.visibilityState
 const tellHub = () => reportLive(hidden() ? [] : [...listeners].filter(([id, set]) => set.size || leaving.has(id)).map(([id]) => id).sort())
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', tellHub)
 
+// After a new connection the hub's focus reply carries each watched run, or says there is none.
+// It can skip a thread (access, a closed socket, past its limit): one not answered in FOCUS_MS is
+// read once, so a run that ended in the gap is not left showing. A hidden window is answered when
+// it shows, so its wait starts then.
+const FOCUS_MS = 2000
+const owed = new Map<string, ReturnType<typeof setTimeout> | null>()
+const paid = (id: string) => {
+  const timer = owed.get(id)
+  if (timer) clearTimeout(timer)
+  owed.delete(id)
+}
+function armOwed() {
+  if (hidden()) return
+  for (const [id, timer] of owed) if (!timer) owed.set(id, setTimeout(() => {
+    owed.delete(id)
+    if (watched(id)) askLive(id)
+  }, FOCUS_MS))
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', armOwed)
+
 // The whole state, as the hub answers it.
 function take(threadId: string, view: ThreadLive) {
   if (!watched(threadId)) return
   const now = runs.get(threadId)
   if (view.run === null) {
-    if (now) ended.set(threadId, now.run)
+    if (now) ended.set(threadId, { run: now.run, seq: now.seq })
     if (runs.delete(threadId)) tell(threadId)
     return
   }
-  if (ended.get(threadId) === view.run || (now?.run === view.run && view.seq < now.seq)) return
+  const previous = ended.get(threadId)
+  if ((previous?.run === view.run && view.seq <= previous.seq) || (now?.run === view.run && view.seq < now.seq)) return
   runs.set(threadId, { run: view.run, seq: view.seq, block: view.reasoning?.block ?? null, text: view.reasoning?.text ?? '', tools: view.tools as LiveTool[] })
   tell(threadId)
 }
 
 export function askLive(threadId: string, gap = false) {
+  if (!available(threadId)) return
   const pending = asking.get(threadId)
   if (pending) {
     pending.gap ||= gap
@@ -67,6 +92,9 @@ export function askLive(threadId: string, gap = false) {
   void api.threadLive(threadId).then((view) => {
     if (asking.get(threadId) !== request) return
     asking.delete(threadId)
+    if (!available(threadId) || view.thread_id !== threadId) return
+    paid(threadId)
+    denied.delete(threadId)
     // More of the stream arrived while the read was in flight. One follow-up
     // suffices if this snapshot cannot fill the newest missing prefix.
     const current = runs.get(threadId)
@@ -75,21 +103,28 @@ export function askLive(threadId: string, gap = false) {
       return
     }
     take(threadId, view)
-  }, () => {
-    if (asking.get(threadId) === request) asking.delete(threadId)
+  }, error => {
+    if (asking.get(threadId) !== request) return
+    asking.delete(threadId)
+    if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+      denied.add(threadId)
+      forgetLive(threadId)
+    }
   })
 }
 
 // One event: the reasoning from `offset` on, and the tools.
 export function applyLive(threadId: string, d: ThreadLive) {
-  if (!watched(threadId)) return
+  if (d.thread_id === threadId) paid(threadId)
+  if (!watched(threadId) || !available(threadId) || denied.has(threadId) || d.thread_id !== threadId) return
   if (d.run === null) {
     asking.delete(threadId)
     return take(threadId, d)
   }
   const now = runs.get(threadId)
   if (now?.run === d.run && d.seq <= now.seq) return
-  ended.delete(threadId)
+  const previous = ended.get(threadId)
+  if (previous?.run === d.run && d.seq <= previous.seq) return
   const same = now?.run === d.run ? now : null
   const r = d.reasoning
   const held = r && same?.block === r.block ? same.text : ''
@@ -102,15 +137,62 @@ export function applyLive(threadId: string, d: ThreadLive) {
   tell(threadId)
 }
 
+function forgetLive(id: string) {
+  paid(id)
+  asking.delete(id)
+  ended.delete(id)
+  resume.delete(id)
+  // Folded thoughts are indexed by message only, without a channel owner.
+  kept.clear()
+  if (runs.delete(id)) tell(id)
+}
+
+function clearLive() {
+  for (const id of [...owed.keys()]) paid(id)
+  asking.clear()
+  ended.clear()
+  denied.clear()
+  kept.clear()
+  const active = [...runs.keys()]
+  runs.clear()
+  for (const id of active) tell(id)
+}
+
+store.onViewerChange(() => {
+  resume.clear()
+  clearLive()
+})
+
 store.onEvent((t, d) => {
   if (t === 'THREAD_LIVE' && d?.thread_id) applyLive(d.thread_id, d as ThreadLive)
-  // Back from a lost connection: what changed meanwhile is unknown.
-  else if (t === 'RESYNC') for (const id of listeners.keys()) if (watched(id)) askLive(id)
+  else if (t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE') {
+    // Preserve only the need to recover, never the old viewer's text or tools.
+    for (const id of [...runs.keys(), ...asking.keys()]) if (watched(id)) resume.add(id)
+    clearLive()
+  } else if (t === 'CHANNEL_DELETE' || t === 'THREAD_DELETE') forgetLive(d.id)
+  else if (t === 'RESYNC') {
+    // A read started before the gap cannot cover it. A new connection's focus
+    // reply carries each watched run or says there is none (shown windows
+    // only: a hidden one is answered when it shows). A missing frame on an
+    // open socket has no new focus reply, so still ask for the whole run.
+    asking.clear()
+    for (const id of listeners.keys()) {
+      if (!watched(id)) continue
+      paid(id)
+      if (!d?.focus) askLive(id)
+      else owed.set(id, null)
+    }
+    armOwed()
+  }
 })
 
 // A thread looked at here starts working: a run may have begun before it was opened.
 let sessions = store.data.sessions
 store.subscribe(() => {
+  if (resume.size && !store.data.pendingAccess) {
+    for (const id of resume) if (watched(id) && available(id)) askLive(id)
+    resume.clear()
+  }
   const was = sessions
   sessions = store.data.sessions
   if (was === sessions) return
@@ -139,7 +221,10 @@ const subscribe = (threadId: string) => {
           if (set.size) return
           runs.delete(threadId)
           ended.delete(threadId)
+          paid(threadId)
           asking.delete(threadId)
+          denied.delete(threadId)
+          resume.delete(threadId)
           listeners.delete(threadId)
           subscribers.delete(threadId)
           tellers.delete(threadId)
@@ -169,7 +254,7 @@ export const useLiveActive = (threadId: string) => useLiveFact(threadId, Boolean
 const kept = new Map<string, string>()
 const KEEP = 200
 export const keepReasoning = (messageId: string, text: string) => {
-  if (!text || kept.get(messageId) === text) return
+  if (store.data.pendingAccess || !text || kept.get(messageId) === text) return
   kept.delete(messageId)
   kept.set(messageId, text)
   if (kept.size > KEEP) kept.delete(kept.keys().next().value!)

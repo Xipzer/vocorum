@@ -65,8 +65,14 @@ export function keepFresh(onReconnect: (check: () => void) => void) {
     if (appCan('resumed') ? !resumed || !mayReloadOnResume({ busy: busy.size > 0, typing: typing(), hiddenMs: resumed.hiddenMs }) : !mayReload({ hidden: document.visibilityState === 'hidden', busy: busy.size > 0, sinceTouch: performance.now() - touched, sinceShown: performance.now() - shown })) return
     // Once per build: a page that still loads the old one after reloading (a cache in between) must not loop.
     if (sessionStorage.getItem(TRIED) === waiting) return
-    sessionStorage.setItem(TRIED, waiting)
-    if (native) void invoke('ui_apply').then(() => location.reload(), () => (waiting = null))
+    const target = waiting
+    sessionStorage.setItem(TRIED, target)
+    if (native) void invoke('ui_apply').then(() => location.reload(), () => {
+      // No reload took place. If the shell still offers this build on the next
+      // safe return, let it try again. Don't clear a newer build's guard.
+      if (sessionStorage.getItem(TRIED) === target) sessionStorage.removeItem(TRIED)
+      if (waiting === target) waiting = null
+    })
     else location.reload()
   }
   const check = async (resumed?: { hiddenMs?: number }) => {

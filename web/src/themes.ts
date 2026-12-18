@@ -6,6 +6,8 @@
 // "Same as device" follows the system: Light on a light device, the chosen theme otherwise.
 // Dark was once called OG: a stored 'og' is read as 'dark' and rewritten.
 
+import { useSyncExternalStore } from 'react'
+
 export type Theme = string
 export type ThemeInfo = { id: Theme; label: string; frame: string; chat: string; accent: string; light: boolean }
 export type GradientInfo = { id: string; label: string; swatch: string; base: Theme | null }
@@ -99,6 +101,26 @@ const lightDevice = () => typeof matchMedia === 'function' && matchMedia('(prefe
 /** The theme on screen now. */
 export const shownTheme = (): Theme => (sameAsDevice() && lightDevice() ? 'light' : savedTheme())
 
+// A system appearance change can arrive while any of the pickers is open.
+// Publish after applying the new theme, without changing the saved choice.
+const listeners = new Set<() => void>()
+const subscribe = (notify: () => void) => {
+  listeners.add(notify)
+  return () => void listeners.delete(notify)
+}
+export const useShownTheme = () => useSyncExternalStore(subscribe, () => document.documentElement.dataset['theme'] ?? 'vocorum')
+
+// A different preset can keep the same base. Subscribe to the displayed
+// name itself so the list also updates while its detail page is open.
+export const useThemeLabel = (enabled: boolean) => useSyncExternalStore(subscribe, () => {
+  if (!enabled) return undefined
+  const { theme = 'vocorum', themeGradient } = document.documentElement.dataset
+  const preset = themeGradient && gradients().find(g => g.id === themeGradient)
+  if (preset) return preset.label
+  const label = ORDER.find(t => t.id === theme)?.label
+  return label && sameAsDevice() ? `${label} (device)` : label
+})
+
 function show() {
   const root = document.documentElement
   const theme = shownTheme()
@@ -110,15 +132,20 @@ function show() {
   // The browser's bar takes the theme's frame: its own --theme-color where the sheet names one.
   const bar = BAR[theme] ?? (scan().themes.get(theme)?.getPropertyValue('--theme-color').trim() || scan().themes.get(theme)?.getPropertyValue('--bg-1').trim())
   if (bar) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar)
+  for (const notify of listeners) notify()
 }
 
 export function applyTheme(theme: Theme) {
+  localStorage.removeItem('themeGradient')
   if (theme === 'vocorum') localStorage.removeItem('theme')
   else localStorage.setItem('theme', theme)
   show()
 }
 export function setSameAsDevice(on: boolean) {
-  if (on) localStorage.setItem('themeAuto', 'on')
+  if (on) {
+    localStorage.removeItem('themeGradient')
+    localStorage.setItem('themeAuto', 'on')
+  }
   else localStorage.removeItem('themeAuto')
   show()
 }
@@ -127,7 +154,11 @@ export function applyGradient(id: string | null) {
   if (id) localStorage.setItem('themeGradient', id)
   else localStorage.removeItem('themeGradient')
   const base = id ? gradients().find((g) => g.id === id)?.base : null
-  if (has(base ?? null)) return applyTheme(base!)
+  if (base && has(base)) {
+    // A preset must keep the base it was made for, even on a device in light mode.
+    localStorage.removeItem('themeAuto')
+    localStorage.setItem('theme', base)
+  }
   show()
 }
 

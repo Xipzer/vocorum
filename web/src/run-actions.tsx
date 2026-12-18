@@ -1,10 +1,12 @@
 import { api, type SessionSummary } from './api.ts'
-import { commonModels, levelsFor, modelsFor, switchModel, switchesDirect, type ModelChoice } from './models.ts'
+import { catalogueGuard, choiceName, commonModels, inUse, levelsFor, notePick, reasoningFor, switchModel, switchesDirect, type ModelChoice } from './models.ts'
 import { ProviderMark } from './providers.tsx'
+import { accessName } from './model-order.ts'
+import { openBulkModel } from './ModelMenus.tsx'
 import type { SheetAction } from './Sheet.tsx'
 import { store } from './store.ts'
 
-export type RunAction = 'Model' | 'Reasoning' | 'Stop' | 'Kill'
+export type RunAction = 'Model' | 'Reasoning' | 'Stop'
 export type Apply = (run: SessionSummary) => Promise<void>
 export const runKey = (s: SessionSummary) => `${s.id}:${s.runStartedAt ?? s.since}`
 export const levelName = (value?: string) => !value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1)
@@ -16,48 +18,57 @@ function current(s: SessionSummary) {
   return live
 }
 
-export const supports = (s: SessionSummary, command: 'abort' | 'kill') => store.commandsFor(s.id).some(c => c.name === command)
+export const supportsStop = (s: SessionSummary) => store.commandsFor(s.id).some(c => c.name === 'abort')
 
-export const endRun = (command: 'abort' | 'kill'): Apply => async s => {
-  if (!supports(s, command)) throw new Error(`This bot does not support /${command}.`)
-  const result = await api.command(current(s).id, command, [])
+export const stopRun: Apply = async s => {
+  if (!supportsStop(s)) throw new Error('This bot does not support /abort.')
+  const result = await api.command(current(s).id, 'abort', [])
   if (!result.acknowledged) throw new Error('The bot did not answer.')
 }
-
-const matches = (s: SessionSummary, m: ModelChoice) => s.model?.id === m.id && (!s.model.provider || s.model.provider === m.provider)
 
 // Each session retains its own reasoning level when the target supports it. Changing only
 // reasoning must likewise leave each thread on its own model, even across machines.
 export async function choices(kind: 'Model' | 'Reasoning', runs: SessionSummary[], apply: (action: Apply) => void): Promise<SheetAction[]> {
   if (runs.some(s => !switchesDirect(s.id))) throw new Error('A selected bot requires /model in the thread.')
   if (kind === 'Model') {
-    const list = await commonModels(runs.map(s => s.id))
+    const ids = runs.map(s => s.id)
+    const available = catalogueGuard(ids)
+    const guards = new Map(ids.map(id => [id, catalogueGuard([id])]))
+    const catalogues = new Map<string, ModelChoice[]>()
+    let noted = false
+    const list = await commonModels(ids, '', catalogues)
+    if (!available()) throw new Error('The catalogue changed. Open Model again.')
     if (!list.length) throw new Error('No models available for this selection.')
-    return list.map(m => ({
-      label: m.name, art: <ProviderMark model={m} size={18} />, radio: true, checked: runs.every(s => matches(s, m)),
+    const selected = runs.map(s => inUse(catalogues.get(s.id)!, current(s).model)?.value)
+    const rows = list.map((m): SheetAction => ({
+      label: choiceName(m, list), sub: accessName(m), art: <ProviderMark model={m} size={18} />, radio: true, checked: selected.every(value => value === m.value),
       run: () => apply(async s => {
+        const valid = guards.get(s.id)!
+        if (!valid()) throw new Error('The catalogue changed. Open Model again.')
+        const viewer = store.viewerGuard()
         const live = current(s)
-        if (matches(live, m)) return
+        if (inUse(catalogues.get(s.id)!, live.model)?.value === m.value) return
         const effort = live.model?.effort
         const variant = levelName(effort) !== 'Default' && (await levelsFor(s.id, m.value)).some(l => l.value === effort) ? effort : 'none'
+        if (!valid() || current(s).model !== live.model) throw new Error('The model changed. Open Model again.')
         await switchModel(current(s).id, { model: m.value, variant })
+        if (!noted && viewer()) { noted = true; notePick(m.value) }
       }),
     }))
+    return [{ label: 'Browse models', icon: 'search', run: () => { if (available()) openBulkModel(ids) } }, ...rows]
   }
   const available = await Promise.all(runs.map(async s => {
-    const model = (await modelsFor(s.id)).find(m => matches(s, m))
-    if (!model) throw new Error('Current model unavailable. Choose a model first.')
-    return { id: s.id, model, levels: await levelsFor(s.id, model.value) }
+    return { id: s.id, ...await reasoningFor(s.id, current(s).model) }
   }))
   const shared = available[0]!.levels.filter(l => available.every(a => a.levels.some(v => v.value === l.value)))
   if (!shared.length) throw new Error('No shared reasoning levels available.')
   return shared.map(l => ({
-    label: levelName(l.value), radio: true, checked: runs.every(s => levelName(s.model?.effort) === levelName(l.value)),
+    label: levelName(l.value), radio: true, checked: runs.every(s => levelName(current(s).model?.effort) === levelName(l.value)),
     run: () => apply(async s => {
-      const model = available.find(a => a.id === s.id)!.model
+      const { matches, choice } = available.find(a => a.id === s.id)!
       const live = current(s)
-      if (!matches(live, model)) throw new Error('The model changed. Pick a level again.')
-      if (levelName(live.model?.effort) !== levelName(l.value)) await switchModel(s.id, { model: model.value, variant: l.value })
+      if (!matches(live.model)) throw new Error('The model changed. Pick a level again.')
+      if (levelName(live.model?.effort) !== levelName(l.value)) await switchModel(s.id, { model: choice?.value, variant: l.value })
     }),
   }))
 }

@@ -129,6 +129,7 @@ function Card({ state, message, onOpen, onClose, onSheet }: { state: HubState; m
   return (
     <div
       className={`notice${paused ? ' paused' : ''}`}
+      data-edge="info"
       role="status"
       aria-live="polite"
       style={drag ? { transform: `translate(${drag.x}px, ${Math.min(0, drag.y)}px)`, opacity: Math.max(0.2, 1 - (Math.abs(drag.x) + Math.abs(Math.min(0, drag.y))) / 200), transition: 'none' } : undefined}

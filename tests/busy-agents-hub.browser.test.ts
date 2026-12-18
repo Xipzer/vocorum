@@ -140,9 +140,13 @@ test.skipIf(!ready)('the hub and a bot that takes it: the choice, a queued send,
   try {
     const row = list.locator('.queue-row', { hasText: 'Run the slow tests' })
     await row.hover()
+    const snapshot = await owner.json<{ revision: string }>(`/client/threads/${thread.id}/queue`)
+    expect(snapshot.revision).toBeTruthy()
     const answered = page.waitForResponse((r) => r.url().endsWith(`/threads/${thread.id}/queue/actions`))
     await row.getByRole('button', { name: 'Remove' }).click()
-    expect(await (await answered).json()).toEqual({ custom_id: 'queue:remove:r-1', result: 'done' })
+    const response = await answered
+    expect(await response.request().headerValue('x-queue-revision')).toBe(snapshot.revision)
+    expect(await response.json()).toEqual({ custom_id: 'queue:remove:r-1', result: 'done' })
     await row.waitFor({ state: 'detached' })
     expect(clicks).toEqual(['queue:remove:r-1'])
     await line.getByRole('button', { name: '1 waiting' }).waitFor()
@@ -208,6 +212,47 @@ async function holdSend(page: Page, to: 'Queue' | 'Fork' | null) {
   await menu.waitFor({ state: 'detached' })
   return labels
 }
+
+test.skipIf(!ready)('a locked thumb can drift up early; a lift jumping from Queue to Fork keeps the note', async () => {
+  const page = await openPhone()
+  try {
+    await page.setViewportSize({ width: 440, height: 956 })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await recordLocked(page)
+    const before = delivered.length
+    const cdp = await page.context().newCDPSession(page)
+    const send = page.getByRole('button', { name: 'Send voice message' })
+    const b = (await send.boundingBox())!
+    const x = b.x + b.width / 2, y = b.y + b.height / 2
+    const pointer = await send.evaluateHandle((el) => {
+      const press = { id: -1 }
+      el.addEventListener('pointerdown', e => { press.id = (e as PointerEvent).pointerId }, { once: true })
+      return press
+    })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    const id = await pointer.evaluate(press => press.id)
+    await pointer.dispose()
+    expect(id).toBeGreaterThanOrEqual(0)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 4, y: y - 15 }] })
+    const menu = page.locator('.hold-ways')
+    await menu.waitFor({ timeout: 1500 })
+    await page.locator('.messages').first().evaluate((el) => el.dispatchEvent(new Event('scroll')))
+    const queue = (await menu.locator('[data-way=queue]').boundingBox())!
+    const fork = (await menu.locator('[data-way=fork]').boundingBox())!
+    expect(fork.y + fork.height).toBeLessThan(queue.y)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: queue.y + queue.height / 2 }] })
+    await menu.locator('[data-way=queue][data-over]').waitFor()
+    await send.evaluate((el, at) => el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', ...at })), { pointerId: id, clientX: x, clientY: fork.y + fork.height / 2 })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await menu.waitFor({ state: 'detached' })
+    expect(await send.isVisible()).toBe(true)
+    expect(delivered.length).toBe(before)
+    await holdSend(page, 'Queue')
+    const note = await waitFor(() => delivered[before])
+    expect(note.delivery).toBe('queue')
+    expect(delivered).toHaveLength(before + 1)
+  } finally { await page.context().close() }
+}, 30_000)
 
 test.skipIf(!ready)('phone: holding Send on a voice note offers the ways; let go elsewhere keeps recording, Queue sends it queued', async () => {
   const page = await openPhone()

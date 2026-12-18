@@ -7,6 +7,13 @@ export const DEFAULT_GROUP_SPACE = 16
 export const CHAT_FONTS = [12, 14, 15, 16, 18, 20, 24] as const
 export const DEFAULT_CHAT_FONT = 16
 
+// Only for a video opened in the viewer. Inline previews have their own controls.
+export const playOnOpen = () => localStorage.getItem('video:playOnOpen') !== '0'
+export function setPlayOnOpen(on: boolean) {
+  if (on) localStorage.removeItem('video:playOnOpen')
+  else localStorage.setItem('video:playOnOpen', '0')
+}
+
 export type Display = { messages: MessageDisplay; groupSpace: number; chatFont: number }
 
 const pick = (key: string, stops: readonly number[], fallback: number) => {
@@ -42,5 +49,3 @@ export function saveDisplay(display: Display) {
   else localStorage.setItem('chatFont', String(display.chatFont))
   applyDisplay(display)
 }
-
-applyDisplay(savedDisplay())

@@ -2,7 +2,7 @@
 // place's notification settings instead, and opens nothing (NAV0217).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, MODES, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 
@@ -12,8 +12,8 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
-test.skipIf(!behaviour)('phone: a long press on the banner is its place\'s notification settings; a tap still opens it', async () => {
-  const p = await f.page('phone')
+for (const [mode, app] of MODES) test.skipIf(!behaviour)(`phone: a long press on the banner is its place's notification settings; a tap still opens it (as ${mode})`, async () => {
+  const p = await f.page('phone', {}, app)
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.composer textarea').waitFor()
@@ -30,6 +30,7 @@ test.skipIf(!behaviour)('phone: a long press on the banner is its place\'s notif
     await sheet.waitFor()
     expect(await sheet.locator('.sheet-title').innerText()).toBe('Notifications')
     expect(await sheet.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mute channel']))
+    expect(await sheet.getByRole('menuitemradio', { name: 'Nothing' }).isVisible()).toBe(true)
     await notice.waitFor({ state: 'detached' })
     expect(await p.evaluate(() => location.hash)).toContain(f.demo.kimaki.id)
     await p.keyboard.press('Escape')

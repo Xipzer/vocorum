@@ -63,9 +63,10 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
   {
     name: 'pair-device',
     open: (p, size) => settings(p, size, 'Devices'),
-    buttons: (p) => p.getByRole('button', { name: 'Add a device' }),
-    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }).locator('.settings-note'),
-    crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }),
+    // On a phone the profile it was opened from stays under Settings (inert, its own Add a device row): only Settings' button.
+    buttons: (p) => p.locator('.settings-layer').getByRole('button', { name: 'Add a device' }),
+    text: (p) => p.locator('.settings-layer .settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }).locator('.settings-note'),
+    crop: (p) => p.locator('.settings-layer .settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }),
   },
   {
     name: 'roles',
@@ -201,11 +202,26 @@ test.skipIf(!behaviour)('a phone: the Overview\'s "Open to answer" is one line o
   const link = p.locator('.ov-open').first()
   await link.waitFor()
   const b = (await boxes(link))[0]!
-  expect(b.height).toBe(18)
-  // From the top of its question's line to a little under the link, a finger lands on the link.
+  // Measure the line of text, not the touch padding around it. A larger
+  // target must not intercept the adjacent Actions control.
+  const lines = await link.evaluate(el => {
+    const range = document.createRange()
+    range.selectNodeContents(el.firstChild!)
+    return [...range.getClientRects()].filter(r => r.width > 0).map(r => r.height)
+  })
+  expect(lines).toHaveLength(1)
+  expect(lines[0]).toBeGreaterThan(0)
+  expect(lines[0]).toBeLessThanOrEqual(18)
+  const actions = link.locator('xpath=ancestor::*[contains(@class,"ov-item")]').getByRole('button', { name: /^Actions for/ })
+  expect(await actions.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return [-21, 0, 21].every(y => el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2 + y)))
+  })).toBe(true)
+  // Check the centre column through the full target, including any extension.
   const reach = await link.evaluate((el, [x, top, bottom]) => {
-    let from = top!, to = bottom!
-    while (from > top! - 40 && el.contains(document.elementFromPoint(x!, from - 1))) from--
+    const middle = (top! + bottom!) / 2
+    let from = middle, to = middle
+    while (from > top! - 40 && el.contains(document.elementFromPoint(x!, from - 0.5))) from--
     while (to < bottom! + 40 && el.contains(document.elementFromPoint(x!, to + 0.5))) to++
     return to - from
   }, [(b.left + b.right) / 2, b.top, b.bottom])

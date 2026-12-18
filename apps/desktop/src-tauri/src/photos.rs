@@ -107,6 +107,10 @@ mod ios {
     Ok(call::<Text>(app, command, json!({})).await?.text)
   }
 
+  pub async fn text_with(app: &AppHandle, command: &str, payload: Value) -> Result<Option<String>, String> {
+    Ok(call::<Text>(app, command, payload).await?.text)
+  }
+
   pub async fn settings(app: &AppHandle) -> Result<(), String> {
     call::<Value>(app, "settings", json!({})).await.map(|_| ())
   }
@@ -362,6 +366,12 @@ pub use ios::memory_warnings;
 #[cfg(target_os = "ios")]
 pub async fn scan_text(app: &AppHandle, command: &str) -> Result<Option<String>, String> {
   ios::text(app, command).await
+}
+
+/// A plugin command that takes arguments and answers with one text (app_icons.rs).
+#[cfg(target_os = "ios")]
+pub async fn plugin_text(app: &AppHandle, command: &str, payload: serde_json::Value) -> Result<Option<String>, String> {
+  ios::text_with(app, command, payload).await
 }
 
 /// The camera reads a pairing QR code: its text, or null when he cancels. "NO_CAMERA: ..." where

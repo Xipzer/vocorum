@@ -4,7 +4,7 @@
 // The Workspace draws every PDF this way, a thread's file and a published document alike, in the
 // browser and in the apps (whose web views show no PDF themselves).
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
 import { LoadingMark } from './components.tsx'
@@ -14,7 +14,16 @@ import { listen } from './perf.ts'
 // A page not drawn yet, in the viewer: nothing, at the page's shape.
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
 
-export function PdfPages({ url, name, download }: { url: string; name: string; download: string }) {
+function centre(el: HTMLElement, n: number) {
+  const page = el.querySelector<HTMLElement>(`[data-page="${n}"]`)
+  if (page) el.scrollTop += page.getBoundingClientRect().top - el.getBoundingClientRect().top + (page.clientHeight - el.clientHeight) / 2
+  return page
+}
+
+export function PdfPages({ file, url, name, download, positions }: { file: string; url: string; name: string; download: string; positions: Map<string, number> }) {
+  // Keyed by immutable attachment. Renew the download link without tearing
+  // down a loaded document or an enlarged page when the signature changes.
+  const [source, setSource] = useState(url)
   const [doc, setDoc] = useState<PdfDoc | null>(null)
   const [failed, setFailed] = useState(false)
   const [small, setSmall] = useState<Record<number, string>>({})
@@ -23,6 +32,8 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
   const [view, setView] = useState<{ index: number; pixels: number } | null>(null)
   const [at, setAt] = useState(1)
   const box = useRef<HTMLDivElement>(null)
+  const returning = useRef<number | null>(null)
+  useEffect(() => { if (failed) setSource(url) }, [failed, url])
 
   useEffect(() => {
     let live = true
@@ -34,7 +45,7 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
     setViewer(null)
     setView(null)
     setAt(1)
-    openPdf(url).then(
+    openPdf(source).then(
       (d) => {
         opened = d
         if (live) setDoc(d)
@@ -46,7 +57,7 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
       live = false
       opened?.close()
     }
-  }, [url])
+  }, [source])
 
   // Pages are drawn as they near the view, at the column's width on this screen's pixels.
   useEffect(() => {
@@ -88,6 +99,8 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
         if (r.bottom >= middle) return setAt(Number(page.dataset['page']))
       }
     }
+    const resume = positions.get(file)
+    if (resume && centre(el, resume)) setAt(resume)
     const unlisten = listen(el, 'scroll', track, { passive: true })
     return () => {
       seen.disconnect()
@@ -95,7 +108,20 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
       for (const job of jobs.values()) job.abort()
       unlisten()
     }
-  }, [doc])
+  }, [doc, positions, file])
+
+  useEffect(() => {
+    if (doc) positions.set(file, at)
+  }, [doc, positions, file, at])
+
+  // The modal releases focus on unmount. Restore the page in the same commit
+  // as the pager, before the reader is visible again.
+  useLayoutEffect(() => {
+    const n = returning.current
+    if (viewer !== null || !box.current || !n) return
+    returning.current = null
+    centre(box.current, n)?.focus({ preventScroll: true })
+  }, [viewer])
 
   // Fit and zoom each draw only the current page. Keep showing the previous resolution while drawing.
   useEffect(() => {
@@ -151,7 +177,14 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
           </button>
         </div>
       )}
-      {viewer !== null && <Lightbox items={items} start={viewer} onSize={setView} onClose={() => { setViewer(null); setView(null); setBig({}) }} />}
+      {viewer !== null && <Lightbox items={items} start={viewer} onSize={setView} onClose={last => {
+        // The selection is current even before the next page has been measured.
+        returning.current = last === viewer ? null : last + 1
+        if (returning.current !== null) setAt(returning.current)
+        setViewer(null)
+        setView(null)
+        setBig({})
+      }} />}
     </div>
   )
 }

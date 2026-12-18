@@ -4,8 +4,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { HubState } from './api.ts'
 import { Icon } from './icons.tsx'
+import { accentInk } from './accent.ts'
 import { forever } from './notify.ts'
 import { store } from './store.ts'
+import { weekdayTime } from './text.ts'
 export { Switch } from './Switch.tsx'
 
 const PENDING = 'Coming with the hub update'
@@ -24,14 +26,16 @@ export function ago(value: number | string | null) {
 
 export function mutedText(until: number | null) {
   if (!until || until <= Date.now()) return null
-  return forever(until) ? 'Muted' : `Muted until ${new Date(until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
+  return forever(until) ? 'Muted' : `Muted until ${weekdayTime(until)}`
 }
 
 export const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 
+import { navigationViewer } from './navigation-viewer.ts'
+
 // The server the sidebar shows: the one picked last, else the primary.
 export function currentGuild(state: HubState) {
-  const picked = localStorage.getItem('guild')
+  const picked = localStorage.getItem(`guild:${navigationViewer(state)}`)
   return store.guilds().find((g) => g.id === picked) ?? store.guilds()[0] ?? { ...state.guild, icon: null }
 }
 
@@ -88,17 +92,17 @@ export function ColourChoice({ label, value, onChange, disabled }: { label: stri
   return (
     <div className="colour-choice" role="group" aria-label={label}>
       <div className="colour-big">
-        <button type="button" className="colour-swatch default" disabled={disabled} aria-pressed={value === null} aria-label="Default colour" title="Default" onClick={() => onChange(null)}>
+        <button type="button" className="colour-swatch default" style={{ color: accentInk('#99aab5') }} disabled={disabled} aria-pressed={value === null} aria-label="Default colour" title="Default" onClick={() => onChange(null)}>
           {value === null && <Icon name="tick" size={20} />}
         </button>
-        <label className={`colour-swatch custom${custom ? ' on' : ''}`} style={custom ? { background: value! } : undefined} title="Custom colour">
+        <label className={`colour-swatch custom${custom ? ' on' : ''}`} style={custom ? { background: value!, color: accentInk(value!) } : undefined} title="Custom colour">
           <input type="color" disabled={disabled} value={value ?? '#99aab5'} aria-label={`${label}: custom`} onChange={(e) => onChange(e.target.value)} />
           {custom ? <Icon name="tick" size={20} /> : <Icon name="pencil" size={14} className="colour-pen" />}
         </label>
       </div>
       <div className="colour-grid">
         {ROLE_COLOURS.map((c) => (
-          <button key={c} type="button" className="colour-swatch small" disabled={disabled} style={{ background: c }} aria-pressed={value === c} aria-label={c} title={c} onClick={() => onChange(c)}>
+          <button key={c} type="button" className="colour-swatch small" disabled={disabled} style={{ background: c, color: accentInk(c) }} aria-pressed={value === c} aria-label={c} title={c} onClick={() => onChange(c)}>
             {value === c && <Icon name="tick" size={12} />}
           </button>
         ))}
@@ -141,20 +145,27 @@ export function Feedback({ text }: { text: { ok: boolean; text: string } | null 
   )
 }
 
-export function useFeedback() {
+export function useFeedback({ latestOnly = false } = {}) {
   const [text, setText] = useState<{ ok: boolean; text: string } | null>(null)
+  // For a single choice an older response must not label its replacement.
+  const latest = useRef(0)
   const run = async (fn: () => Promise<unknown>, done?: string) => {
+    const request = ++latest.current
     setText(null)
     try {
       await fn()
-      if (done) setText({ ok: true, text: done })
+      if (done && (!latestOnly || request === latest.current)) setText({ ok: true, text: done })
       return true
     } catch (e) {
-      setText({ ok: false, text: message(e) })
+      if (!latestOnly || request === latest.current) setText({ ok: false, text: message(e) })
       return false
     }
   }
-  return { text, run, set: setText }
+  const set: typeof setText = value => {
+    latest.current++
+    setText(value)
+  }
+  return { text, run, set: latestOnly ? set : setText }
 }
 
 // With `onClear` the group may be left empty: picking the picked option again clears it.
@@ -208,37 +219,73 @@ export function Slider({ label, value, stops, unit = 'px', onChange }: { label: 
 }
 
 // A text value with its own Save: Enter saves, Esc-free (Esc closes settings).
-export function TextSetting({ label, note, value, max, placeholder, allowEmpty, multiline, disabled, onSave }: { label: string; note?: ReactNode; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown> }) {
-  const [draft, setDraft] = useState(value)
-  const [busy, setBusy] = useState(false)
+const interruptedFields = new Map<string, string>()
+export function TextSetting({ label, note, value, max, placeholder, allowEmpty, multiline, disabled, onSave, target, saveMode }: { label: string; note?: ReactNode; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown>; target?: string; saveMode?: 'recover' | 'explicit' }) {
+  const viewer = store.settingsViewer()
+  const field = JSON.stringify([viewer, target, label])
+  const [edit, setDraft] = useState<string | null>(() => interruptedFields.get(field) ?? null)
+  const draft = edit ?? value
+  const retry = useRef(saveMode === 'recover' && interruptedFields.has(field))
+  const [pending, setPending] = useState<string | null>(null)
+  const saving = useRef<string | null>(null)
+  const queued = useRef<string | null>(null)
+  // Revocation cancels the follow-up write, not the text awaiting a retry.
+  if (disabled) queued.current = null
   const feedback = useFeedback()
   const id = useRef(`settings-${Math.random().toString(36).slice(2)}`).current
-  useEffect(() => setDraft(value), [value])
-  const changed = draft.trim() !== value.trim()
+  const changed = draft.trim() !== (pending ?? value.trim())
   const valid = allowEmpty || draft.trim().length > 0
-  const save = async () => {
-    if (!changed || !valid || busy) return
-    setBusy(true)
-    await feedback.run(() => onSave(draft.trim()))
-    setBusy(false)
+  const save = async (automatic = false) => {
+    if (automatic && (saveMode === 'explicit' || retry.current)) return
+    if (viewer !== store.settingsViewer()) {
+      queued.current = null
+      if (edit !== null && draft !== value) interruptedFields.set(field, draft)
+      return
+    }
+    if (disabled || !valid) return
+    const next = draft.trim()
+    // Blur, Enter and unmount can all request the same save. Serialise distinct
+    // edits so an older response cannot overwrite the next one, even on close.
+    if (saving.current !== null) {
+      queued.current = next === saving.current ? null : next
+      return
+    }
+    if (next === value.trim()) {
+      setDraft(null)
+      return
+    }
+    saving.current = next
+    while (saving.current !== null) {
+      const submitted: string = saving.current
+      setPending(submitted)
+      const ok = await feedback.run(() => onSave(submitted))
+      if (saveMode === 'recover') {
+        if (ok && interruptedFields.get(field)?.trim() === submitted) interruptedFields.delete(field)
+        if (!ok && queued.current === null) retry.current = true
+      }
+      if (ok) setDraft((current) => current?.trim() === submitted ? null : current)
+      saving.current = viewer === store.settingsViewer() ? queued.current : null
+      queued.current = null
+    }
+    setPending(null)
   }
   // A typed change is kept when the field is left (Tab, a click elsewhere, Esc closing
   // settings), not only by Save or Enter: nothing typed is thrown away without a word.
   const onBlur = (e: React.FocusEvent) => {
-    if ((e.relatedTarget as HTMLElement | null)?.dataset['save'] !== id) void save()
+    if ((e.relatedTarget as HTMLElement | null)?.dataset['save'] !== id) void save(true)
   }
   // Settings closing (Esc, the close button) unmounts the field before it blurs: keep the
   // last typed value then too.
-  const latest = useRef({ draft, value, valid, onSave })
-  latest.current = { draft, value, valid, onSave }
-  useEffect(
-    () => () => {
-      const l = latest.current
-      if (l.draft.trim() !== l.value.trim() && l.valid) void l.onSave(l.draft.trim()).catch(() => {})
-    },
-    [],
-  )
-  const props = { id, value: draft, maxLength: max, placeholder, disabled, className: 'settings-input', onBlur, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value) }
+  const latest = useRef(() => {})
+  latest.current = () => {
+    if (saveMode === 'recover' && edit !== null && draft !== value) interruptedFields.set(field, draft)
+    void save(true)
+  }
+  useEffect(() => {
+    interruptedFields.delete(field)
+    return () => { void latest.current() }
+  }, [])
+  const props = { id, value: draft, maxLength: max, placeholder, disabled, className: 'settings-input', onBlur, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { retry.current = false; setDraft(e.target.value) } }
   return (
     <div className="settings-field">
       <label className="settings-label" htmlFor={id}>
@@ -249,10 +296,10 @@ export function TextSetting({ label, note, value, max, placeholder, allowEmpty, 
         {multiline ? (
           <textarea {...props} rows={3} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save()} />
         ) : (
-          <input {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save()} />
+          <input {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save(e.key === 'Escape')} />
         )}
         {changed && (
-          <button className="button medium success" data-save={id} disabled={!valid || busy} onClick={() => void save()}>
+          <button className="button medium success" data-save={id} disabled={!valid || disabled} onClick={() => void save()}>
             Save
           </button>
         )}

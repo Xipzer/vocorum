@@ -254,7 +254,8 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up"];
 // "scan": scan_qr reads a pairing QR code with the camera (pairing.rs).
 // "viewport": the app is the page's one source for its size and the keyboard (--app-width, --app-height, --kb-height, --kb-cover, data-kb, event vocorum:viewport; Keyboard.swift).
 // "photos-video": GET/HEAD /app/photos/video/<id> gives a muted preview of a library video by byte ranges (photos.rs).
-const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video"];
+// "native-moves": after each keyboard move and each touch on the web view, one window event vocorum:native-move with detail { kind: "keyboard" | "touch", ms, frames, late, longestMs, hz }: the screen's frames as the app's main thread saw them (Moves.swift).
+const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video", "native-moves"];
 // The Mac, Windows and Linux apps.
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 const ON_DESKTOP: &[&str] = &["copy-image"];
@@ -266,13 +267,19 @@ fn features_on(os: &str) -> Vec<&'static str> {
     words.extend(WITH_AN_APPROVAL_KEY);
   }
   words.extend(if os == "ios" { ON_IOS } else { ON_DESKTOP });
+  // "app-icon": app_icons and set_app_icon, where the app can change its icon (app_icons.rs): the Home
+  // Screen on iOS, the Dock or taskbar while it runs on a computer; not under Wayland, where a window has
+  // no icon of its own (only a running Linux app can tell, so only Linux asks).
+  if os != "linux" || crate::app_icons::supported() {
+    words.push(crate::app_icons::FEATURE);
+  }
   words
 }
 
 /// What the app is, for the hub's record of each device: "0.2.55; build 412; ios" (no build where
-/// there is none; "0.2.57-preview; macos" from a preview), then which UI it draws: "ui <12 hex>
+/// there is none; "0.2.57-preview; macos" from a preview), then which UI it would serve its page: "ui <12 hex>
 /// built-in" or "ui <12 hex> bundle <seq>" (none from a build of working files). Sent when the event
-/// socket opens (events.rs); the hub compares it with the UI it serves (its Updates page).
+/// socket opens (events.rs), page or no page: only the page's `loaded` report says one drew (bundles.rs).
 pub fn app_label(app: &AppHandle) -> String {
   // A preview (an A/B slot, Vocorum Live) says the version it was built beside, marked, so the hub
   // does not take it for a device that is behind.
@@ -448,7 +455,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "app-icon"];
     was.sort();
     assert_eq!(ios, was);
     for word in ["upload-pieces", "resumed", "copy-image", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts"] {
@@ -456,6 +463,8 @@ mod tests {
         assert!(features_on(os).contains(&word), "{os} lost {word}");
       }
     }
+    // The icon choices, on the Home Screen and in the Dock or taskbar (Linux says it only off Wayland).
+    assert!(features_on("macos").contains(&"app-icon") && features_on("windows").contains(&"app-icon"));
     // What only a phone has stays off the desktop, and the other way round.
     assert!(!features_on("macos").contains(&"photos") && !features_on("ios").contains(&"copy-image"));
   }

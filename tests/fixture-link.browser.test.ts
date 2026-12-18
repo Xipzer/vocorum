@@ -37,6 +37,7 @@ for (const size of ['desktop', 'phone'] as const)
     expect(list).not.toContain('Test fixtures')
     expect(list).not.toContain(NAME)
     // Not a recent visit: the quick switcher's recents never offer it.
-    expect(await p.evaluate(() => localStorage.getItem('recent-channels') ?? '[]')).not.toContain(thread)
+    expect(await p.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('recent-channels:'))
+      .flatMap(key => JSON.parse(localStorage.getItem(key) ?? '[]') as string[]))).not.toContain(thread)
     await p.context().close()
   }, 90_000)

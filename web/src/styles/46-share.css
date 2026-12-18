@@ -85,6 +85,15 @@
   width: 24px;
   height: 24px;
 }
+html:not([data-desktop]) {
+  & .share-files { max-height: 26dvh; overflow-y: auto; overscroll-behavior: contain; }
+  & .share-file { width: 100%; height: auto; min-height: 44px; }
+  & .share-attachment { flex: 1; }
+  & .share-attachment .swipe-row-content { display: flex; align-items: center; gap: 6px; }
+  & .share-attachment .swipe-row-content > :is(svg,img) { flex: none; }
+  & .share-file span { white-space: normal; overflow-wrap: anywhere; }
+  & .share-file .icon-button { width: 44px; height: 44px; }
+}
 .share-error {
   margin: 8px 24px 0;
 }
@@ -102,4 +111,3 @@
     padding: 0 8px 8px;
   }
 }
-

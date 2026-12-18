@@ -110,6 +110,12 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a paste
     await p.locator('.split-panel .messages').click({ position: { x: 20, y: 20 } })
     await p.keyboard.type('s')
     await expect.poll(() => split.inputValue()).toBe('to the sides')
+    // The attachment shortcut must target the same pane as that paste and first key.
+    await p.keyboard.press('Control+Shift+u')
+    await p.getByRole('menuitem', { name: 'Upload a file' }).waitFor()
+    expect.soft(await p.locator('.split-panel .composer .attach').getAttribute('aria-expanded')).toBe('true')
+    await p.keyboard.press('Escape')
+    await p.locator('.sheet-layer').first().waitFor({state:'detached'})
     // An empty spot of the channel's own pane: under its last message (its top holds the Edit Channel button).
     const main = p.locator('.chat:not(.split) .messages')
     await main.click({ position: { x: 20, y: (await main.boundingBox())!.height - 12 } })

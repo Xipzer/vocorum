@@ -46,12 +46,15 @@ test.skipIf(!behaviour)('thirty threads: the last row works before focus, follow
     await unfold()
     const row = (id: string) => page.locator(`.sidebar [data-nav="${id}"][data-thread-row]`).first()
     const id = ids[29]!
-    const current = () => page.locator('.chat-header .chat-sub').filter({ hasText: 'is working' }).count()
+    const working = page.locator('.status-line .footer-line', { hasText: 'is working' })
     const marks = () => page.evaluate((ids) => ids.map((id) => document.querySelector(`[data-nav="${id}"][data-thread-row]`)?.getAttribute('data-thread-activity')), ids)
     const expected: (string | null)[] = Array(30).fill(null)
     const agree = async (focused: number) => {
       await expect.poll(marks).toEqual(expected)
-      await expect.poll(current).toBe(expected[focused] === 'busy' ? 1 : 0)
+      const busy = expected[focused] === 'busy'
+      await expect.poll(() => working.count()).toBe(busy ? 1 : 0)
+      expect(await page.locator('.status-line .working-for').isVisible()).toBe(busy)
+      expect(await page.locator('.chat-header').textContent()).not.toContain('is working')
     }
     await agree(0)
     for (let i = 0; i < 3; i++) {

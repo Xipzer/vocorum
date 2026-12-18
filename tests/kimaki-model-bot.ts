@@ -17,7 +17,7 @@ export const MODELS = [
 
 export type ModelCall = { channelId: string; model: string | null; variant: string | null; scope: string | null }
 
-export async function kimakiModel(demo: Demo) {
+export async function kimakiModel(demo: Demo, currentModel?: (thread: string) => string | undefined) {
   const guild = demo.kimaki.guild
   const kept = [...(await guild.commands.fetch()).values()].filter((c) => c.name !== 'model').map((c) => ({ name: c.name, description: c.description, options: c.options as never }))
   await guild.commands.set([
@@ -38,8 +38,23 @@ export async function kimakiModel(demo: Demo) {
     if (i.isAutocomplete() && i.commandName === 'model') {
       const focused = i.options.getFocused(true)
       const typed = String(focused.value).toLowerCase()
+      if (typed === ':current:' && guild.channels.cache.get(i.channelId)?.name === 'Restored model') {
+        const selected = { name: 'subq-savant-1.4', value: 'subq/subq-savant-1.4', currentEffort: 'max' }
+        return void await i.respond([selected])
+      }
+      if (focused.name === 'model' && typed === 'route-demo') {
+        const offers = [
+          { name: 'OpenAI · By key', value: 'openai/by-key', access: 'api', released: Date.UTC(2026, 11, 12) },
+          { name: 'OpenAI · Older', value: 'openai/older', access: 'plan', released: Date.UTC(2026, 10, 1) },
+          { name: 'OpenAI · Newer', value: 'openai/newer', access: 'plan', released: Date.UTC(2026, 11, 1) },
+        ]
+        return void await i.respond(offers)
+      }
       if (focused.name === 'model') return void (await i.respond(MODELS.filter((m) => m.name.toLowerCase().includes(typed) || m.value.includes(typed)).map((m) => ({ name: m.name, value: m.value }))).catch(() => {}))
-      const model = MODELS.find((m) => m.value === i.options.getString('model'))
+      // Reasoning alone uses the session's model, even when its provider was
+      // omitted from the public switch line. A sibling's model is not a default.
+      const route = i.options.getString('model') ?? currentModel?.(i.channelId)
+      const model = MODELS.find((m) => m.value === route)
       return void (await i.respond(model ? [{ name: 'None (default)', value: 'none' }, ...model.levels.map((l) => ({ name: l, value: l }))] : []).catch(() => {}))
     }
     if (i.isChatInputCommand() && i.commandName === 'model') {

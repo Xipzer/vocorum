@@ -45,6 +45,13 @@ export function cleanReason(reason: unknown): string | null {
 
 export class UiBundles {
   private newest = 0
+  private published: { seq: number; commit: string } | undefined
+
+  // The existing publication watcher refreshes this. Owner summaries never read
+  // the file list or carry the manifest. Signature verification stays in the app.
+  identity() {
+    return this.published
+  }
   private timer: NodeJS.Timeout | null = null
   // By device, oldest first, the last KEPT of each.
   private readonly reports = new Map<string, UiReport[]>()
@@ -79,6 +86,7 @@ export class UiBundles {
 
   // The highest numbered manifest that has its signature beside it.
   latest(): { seq: number; manifest: string; signature: string } | null {
+    this.published = undefined
     if (!this.dir) return null
     const folder = path.join(this.dir, 'manifests')
     let names: string[]
@@ -92,8 +100,16 @@ export class UiBundles {
       try {
         const file = path.join(folder, `${seq}.json`)
         if (fs.statSync(file).size > MANIFEST_MAX) continue
-        const signature = fs.readFileSync(path.join(folder, `${seq}.sig`), 'utf8').trim()
-        return { seq, manifest: fs.readFileSync(file, 'utf8'), signature }
+        const sig = path.join(folder, `${seq}.sig`)
+        if (fs.statSync(sig).size > 128) continue
+        const signature = fs.readFileSync(sig, 'utf8').trim()
+        if (!/^[A-Za-z0-9+/]{86}==$/.test(signature)) continue
+        const manifest = fs.readFileSync(file, 'utf8')
+        try {
+          const data = JSON.parse(manifest)
+          if (data?.seq === seq && typeof data.commit === 'string' && COMMIT.test(data.commit)) this.published = { seq, commit: data.commit }
+        } catch { /* no usable identity */ }
+        return { seq, manifest, signature }
       } catch {
         /* no signature yet (the signer writes it last): the one before */
       }
@@ -137,6 +153,8 @@ export class UiBundles {
       const kept = this.reports.get(v.device.id) ?? []
       kept.push(report)
       this.reports.set(v.device.id, kept.slice(-KEPT))
+      // Only a page that drew sends `loaded`: kept by the store, so it outlives a restart and says when.
+      if (status === 'loaded' && seq !== null) await this.hub.store.setDeviceLoaded(v.device.id, { seq, commit, at: report.at })
       // The hub's log keeps what the list above lets go.
       const what = shell ? status : `${status} bundle ${seq ?? '?'}`
       if (status !== 'loaded') console.warn(`[ui] ${v.device.name}: ${what}${reason ? `: ${reason}` : ''}${ago ? ` (${ago} s ago)` : ''}`)

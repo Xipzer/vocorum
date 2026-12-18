@@ -6,6 +6,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.ts'
 import { useDestinations } from './destinations.ts'
 import { Dialog } from './Dialog.tsx'
+import { SwipeRow } from './SwipeRow.tsx'
+import { liveRows } from './live-rows.ts'
+import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
 import { store } from './store.ts'
 import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
@@ -59,6 +62,7 @@ export const discardShare = (shared?: Shared) => exclusive(SHARE_CACHE, async ()
 })
 
 export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSent: (channelId: string) => void; onClose: () => void }) {
+  const desktop = useDesktop()
   const [query, setQuery] = useState('')
   const rows = useDestinations(query)
   const servers = store.guilds().length > 1
@@ -70,12 +74,28 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
   const frozen = busy || (!!attempt && !attempt.refused)
   const [error, setError] = useState<string | null>(null)
   const uploaded = useRef(new Map<File, string>())
+  const editor = useRef<HTMLDivElement>(null)
 
   const previews = useMemo(() => files.map((f) => (/^image\//.test(f.type) ? URL.createObjectURL(f) : null)), [files])
   useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews])
 
   const send = async () => {
     if (!target || busy || (!text.trim() && !files.length)) return
+    const viewer = store.viewerGuard()
+    const current = () => viewer() && shared.owner === sender() && editor.current?.isConnected && !editor.current.closest('[data-leaving]')
+    // Another window or the worker can replace the cache without this dialog
+    // closing. Check the saved attempt between requests, never holding the
+    // cache lock over a network call (Cancel must still be able to retire it).
+    const pending = async (item: Attempt) => {
+      if (!current()) return false
+      const info = await exclusive(SHARE_CACHE, async () => {
+        if (await caches.has(SHARE_CACHE)) return metadata(await caches.open(SHARE_CACHE))
+      })
+      if (!current()) return false
+      if (info?.id !== shared.id || info.owner !== shared.owner) throw new Error('This share has been replaced.')
+      if (info.attempt?.nonce !== item.nonce || info.attempt.refused) throw new Error('This share is open in another window.')
+      return true
+    }
     setBusy(true)
     setError(null)
     let saved: Attempt | undefined
@@ -85,19 +105,25 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
         if (!(await caches.has(SHARE_CACHE))) throw new Error('This share has already been closed.')
         const cache = await caches.open(SHARE_CACHE)
         const info = await metadata(cache)
-        if (info?.id !== shared.id || info.owner !== sender() || shared.owner !== info.owner) throw new Error('This share has been replaced.')
-        if (info.attempt?.nonce !== attempt?.nonce) throw new Error('This share is open in another window.')
+        if (!current() || info?.id !== shared.id || shared.owner !== info.owner) throw new Error('This share has been replaced.')
+        if (info.attempt?.nonce !== attempt?.nonce || info.attempt?.refused !== attempt?.refused) throw new Error('This share is open in another window.')
         if (attempt && !attempt.refused) return attempt
         const next = { target, text, indices: files.map((file) => shared.indices[shared.files.indexOf(file)]!), nonce: nonceNow() }
         await cache.put('/share/meta', Response.json({ ...info, attempt: next }))
         return next
       })
+      if (!current()) return
       setAttempt(saved)
-      for (const file of files) if (!uploaded.current.has(file)) uploaded.current.set(file, (await api.upload(file, file.name)).id)
-      if (shared.owner !== sender()) throw new Error('The signed-in account changed.')
+      for (const file of files) {
+        if (uploaded.current.has(file)) continue
+        if (!await pending(saved)) return
+        uploaded.current.set(file, (await api.upload(file, file.name)).id)
+      }
+      if (!await pending(saved)) return
       await api.send(saved.target, { content: saved.text.trim(), attachmentIds: files.map((file) => uploaded.current.get(file)!), ...once(saved.nonce) })
-      onSent(target)
+      if (await pending(saved)) onSent(saved.target)
     } catch (e) {
+      if (!current()) return
       // Only an explicit refusal releases the destination and payload. An
       // uncertain outcome still retries the same frozen request and nonce.
       if (saved && stands(e)) {
@@ -108,7 +134,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
           if (!(await caches.has(SHARE_CACHE))) return
           const cache = await caches.open(SHARE_CACHE)
           const info = await metadata(cache)
-          if (info?.id === shared.id && info.attempt?.nonce === refused.nonce) await cache.put('/share/meta', Response.json({ ...info, attempt: refused }))
+          if (current() && info?.id === shared.id && info.owner === shared.owner && info.attempt?.nonce === refused.nonce) await cache.put('/share/meta', Response.json({ ...info, attempt: refused }))
         }).catch(() => store.notice('Keep this share open. Could not save the changed status.'))
       }
       setError(e instanceof Error ? e.message : String(e))
@@ -151,18 +177,21 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
         ))}
         {rows.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
       </div>
-      <div className="share-message">
+      <div ref={editor} className="share-message">
         {files.length > 0 && (
-          <ul className="share-files" aria-label="Attachments">
-            {files.map((f, i) => (
-              <li key={`${i}${f.name}`} className="share-file" aria-label={f.name}>
-                {previews[i] ? <img src={previews[i]!} alt="" /> : <Icon name="file" size={16} />}
-                <span title={f.name}>{f.name}</span>
-                <button type="button" disabled={frozen} className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => setFiles(files.filter((_, n) => n !== i))}>
+            <ul className="share-files" aria-label="Attachments" {...liveRows}>
+              {files.map((f, i) => {
+                const name = <>
+                  {previews[i] ? <img src={previews[i]!} alt="" /> : <Icon name="file" size={16} />}
+                  <span title={f.name}>{f.name}</span>
+                </>
+                const remove = <button type="button" disabled={frozen} className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => setFiles(list => list.filter(file => file !== f))}>
                   <Icon name="close" size={14} />
                 </button>
-              </li>
-            ))}
+                return <li key={shared.files.indexOf(f)} className="share-file" aria-label={f.name}>
+                  {desktop ? <>{name}{remove}</> : <SwipeRow className="share-attachment" label={`attachment ${i + 1}, ${f.name}`} actions={!frozen && remove}>{name}</SwipeRow>}
+                </li>
+              })}
           </ul>
         )}
         <textarea value={text} readOnly={frozen} rows={3} placeholder="Add a message (optional)" aria-label="Message" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {

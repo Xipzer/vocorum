@@ -49,6 +49,13 @@ export function switchedLine(text: string) {
   return m ? { name: m[1]!, effort: m[2] } : null
 }
 
+// Kimaki edits the original retry or failure in place after a model pick.
+// Plain retries and agent switches don't identify a new model.
+function settledSwitch(text: string) {
+  const m = /^(?:-# retrying <t:\d+:R>, (?:at )?<t:\d+:f> \(attempt \d+\): [^\n]+\n-# Switched to |-# ✗ [^\n]+\n-# Resumed on )([^\n]+?) by [^\n]+$/.exec(text.trim())
+  return m ? { name: m[1]!, effort: undefined } : null
+}
+
 export const RECEIPT_SCOPES = {
   'Model set for this session:': 'session',
   'Model preference set for this channel:': 'channel',
@@ -79,16 +86,25 @@ export function modelLine(content: string): Seen | null {
 // `contents`: a thread's messages from its bots, oldest first. `known`: what an older look found.
 export function threadModel(contents: string[], known?: ThreadModel | null): ThreadModel | null {
   let found: ThreadModel | null = null
-  let name: string | undefined
   for (let i = contents.length - 1; i >= 0; i--) {
     const text = contents[i]!
-    const switched = switchedLine(text)
-    if (switched && !found) name ??= switched.name
+    const switched = switchedLine(text) ?? settledSwitch(text)
+    if (switched) {
+      if (found) break
+      // The receipt may be private. A public switch stands on its own, even
+      // while the only other lines are the previous run and new tool steps.
+      const { name, effort } = switched
+      const raw = /^([\w.:-]+)\/([\w.:/-]+)$/.exec(name)
+      if (raw) return pick({ provider: raw[1], id: raw[2]!, effort })
+      const receipt = modelLine(contents[i - 1] ?? '')
+      const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+      if (receipt?.next && key(receipt.id) === key(name)) return pick({ ...receipt, name, effort })
+      return pick({ id: name, name, effort })
+    }
     const seen = modelLine(text)
     if (!seen) continue
     if (!found) {
       found = { ...seen }
-      if (name && seen.next) found.name = name
       continue
     }
     // Older lines fill in what the newest left out, for the same model.
@@ -97,7 +113,9 @@ export function threadModel(contents: string[], known?: ThreadModel | null): Thr
     found = pick(found)
   }
   if (!found) return known ?? null
-  if (known && known.id === found.id) found = { ...pick(known), ...pick(found) }
+  if (known && known.id === found.id && (!found.provider || !known.provider || found.provider === known.provider)) {
+    found = pick({ provider: known.provider, agent: known.agent, name: known.name, ...found })
+  }
   return found
 }
 

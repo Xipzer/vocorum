@@ -2,7 +2,7 @@
 // that command alone. Check what the bot and the next chat message receive.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 const received: Array<string | undefined> = []
@@ -53,6 +53,81 @@ function offer(p: Page, how: 'drop' | 'paste' | 'chat', ...names: string[]) {
   }, { how, names })
 }
 
+for (const theme of ['vocorum', 'dark'] as const) test.skipIf(!behaviour)(`a damaged command cannot hide the valid review or dispatch itself (${theme})`, async () => {
+  const p = await f.page('desktop', { theme })
+  try {
+    let sent = 0
+    await p.context().route('**/client/commands', route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      sent++
+      return route.fulfill({ status: 503 })
+    })
+    await pick(p, 'text-only')
+    await box(p).press('Enter')
+    await p.locator('.slash-error').waitFor()
+    const damaged = await p.evaluate(() => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('outbox:command:'))!
+      const form = JSON.parse(localStorage.getItem(key)!)
+      const entries = [{ name: {} }, { picked: { option: null } }, { files: { file: null } }].map((change, i) => [key + i, JSON.stringify({ ...form, ...change })] as const)
+      for (const [k, v] of entries) localStorage.setItem(k, v)
+      return entries
+    })
+    await p.reload()
+    const review = p.getByRole('button', { name: 'Review /text-only' })
+    await expect.poll(() => review.count(), { timeout: 4000 }).toBe(1)
+    await review.click()
+    expect(await box(p).inputValue()).toContain('draft')
+    expect(sent).toBe(1)
+    expect(await p.evaluate(items => items.every(([k,v]) => localStorage.getItem(k) === v), damaged)).toBe(true)
+  } finally { await p.context().close() }
+})
+
+for (const outcome of ['acknowledged', 'dismissed', 'replaced'] as const) test.skipIf(!behaviour)(`a second tab keeps its words but cannot resend after the command is ${outcome}`, async () => {
+  const a = await f.page('desktop', { theme: outcome === 'dismissed' ? 'dark' : 'vocorum' })
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  let sends = 0
+  try {
+    await a.context().route('**/client/commands', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      sends++
+      if (outcome !== 'acknowledged') return route.fulfill({ status: 503 })
+      const response = await route.fetch()
+      await wait
+      await route.fulfill({ response })
+    })
+    await pick(a, 'text-only')
+    await box(a).press('Enter')
+    await expect.poll(() => sends).toBe(1)
+    const b = await a.context().newPage()
+    await f.go(b, `#/c/${f.demo.website.id}`)
+    await b.getByRole('button', { name: 'Review /text-only' }).click()
+    await box(b).press('End')
+    await box(b).pressSequentially(' revised')
+    const words = await box(b).inputValue()
+    expect(words).toContain('draft revised')
+    if (outcome === 'acknowledged') {
+      release()
+      await a.locator('.slash-head').waitFor({ state: 'detached' })
+    } else {
+      await a.locator('.slash-error').waitFor()
+      if (outcome === 'dismissed') {
+        await cancelCommand(a)
+        await a.getByRole('button', { name: 'Dismiss', exact: true }).click()
+        await a.getByRole('button', { name: 'Review /text-only' }).waitFor({ state: 'detached' })
+      } else {
+        await box(a).press('Enter')
+        await expect.poll(() => sends).toBe(2)
+      }
+    }
+    const before = sends
+    await box(b).press('Enter')
+    await expect.poll(async () => sends > before || (await b.locator('.slash-error').allTextContents()).some(s => s.includes('another window'))).toBe(true)
+    expect(sends).toBe(before)
+    expect(await box(b).inputValue()).toBe(words)
+  } finally { release(); await a.context().close() }
+}, 45_000)
+
 async function nextMessage(p: Page, text: string) {
   await p.locator('.slash-head').waitFor({ state: 'detached' })
   await box(p).fill(text)
@@ -81,6 +156,77 @@ for (const how of ['paste', 'drop'] as const) test.skipIf(!behaviour)(`${how} fi
     expect(received.slice(start)).toEqual([name])
   } finally { await p.context().close() }
 }, 45_000)
+
+test.skipIf(!behaviour)('a failed command retains its file through reload and replaces the stale upload on explicit retry', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  try {
+    const uploads: string[] = []
+    const ids: string[] = []
+    await p.route('**/client/uploads', async route => {
+      const body = route.request().postDataBuffer()!
+      uploads.push(body.toString().includes('sample') ? 'sample' : 'missing')
+      // Keep fold-kit's WebKit localhost session route in the chain.
+      await route.fallback()
+    })
+    await p.route('**/client/commands', async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      ids.push(route.request().postDataJSON().options.find((o: { name: string }) => o.name === 'file').value)
+      if (ids.length === 1 || ids[0] === ids.at(-1)) return route.fulfill({ status: 410 })
+      return route.fallback()
+    })
+    await pick(p, 'submit-file')
+    await offer(p, 'paste', 'saved.txt')
+    const run = p.getByRole('button', { name: 'Run command' })
+    await run.click()
+    await expect.poll(() => ids.length).toBe(1)
+    await p.reload()
+    await p.getByRole('button', { name: 'Review /submit-file' }).click()
+    await run.waitFor()
+    expect(uploads).toEqual(['sample'])
+    expect(ids).toHaveLength(1)
+    await run.click()
+    await expect.poll(() => ids.length).toBe(2)
+    expect(uploads).toEqual(['sample', 'sample'])
+    expect(ids[1]).not.toBe(ids[0])
+    await p.locator('.slash-head').waitFor({ state: 'detached' })
+    expect(received.at(-1)).toBe('saved.txt')
+  } finally { await p.context().close() }
+}, 45_000)
+
+test.skipIf(!behaviour)('an explicit second run of an edited command uses fresh file bytes after acknowledgement', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  const gate = Promise.withResolvers<void>()
+  const ids: string[] = [], uploaded: boolean[] = []
+  try {
+    await p.route('**/client/uploads', route => {
+      uploaded.push(route.request().postDataBuffer()!.includes(Buffer.from('sample')))
+      return route.fulfill({ json: { id: String(uploaded.length), filename: 'kept.txt' } })
+    })
+    await p.route('**/client/commands', async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const opts = route.request().postDataJSON().options
+      ids.push(opts.find((o: {name: string}) => o.name === 'file').value)
+      await gate.promise
+      return route.fulfill({ json: { acknowledged: true, interactionId: String(ids.length) } })
+    })
+    await pick(p, 'submit-file')
+    await offer(p, 'paste', 'kept.txt')
+    expect(await box(p).inputValue()).toContain('file: kept.txt')
+    const run = p.getByRole('button', { name: 'Run command' })
+    await run.tap()
+    await expect.poll(async () => ({ ids, uploaded, alert: await p.locator('.slash-error').allTextContents() }), {timeout: 3000}).toEqual({ ids: ['1'], uploaded: [true], alert: [] })
+    await box(p).fill('/submit-file note: revised file: kept.txt')
+    gate.resolve()
+    await p.locator('.slash-send:disabled').waitFor({ state: 'detached' })
+    expect(await box(p).inputValue()).toBe('/submit-file note: revised file: kept.txt')
+    expect(uploaded).toEqual([true])
+    await run.tap()
+    await expect.poll(() => ids.length).toBe(2)
+    expect(ids).toEqual(['1', '2'])
+    expect(uploaded).toEqual([true, true])
+    await expect.poll(() => box(p).inputValue()).toBe('')
+  } finally { gate.resolve(); await p.context().close() }
+})
 
 test.skipIf(!behaviour)('a command without a file option declines chat drops and pastes without attaching to the next message', async () => {
   const p = await f.page()
@@ -119,6 +265,136 @@ test.skipIf(!behaviour)('a multi-file drop is declined as a whole; a later paste
     expect(uploads).toEqual(['POST'])
   } finally { await p.context().close() }
 }, 45_000)
+
+for (const theme of ['vocorum', 'dark']) {
+  const shot = async (p: Page, name: string) => {
+    const dir = process.env['HUB_SCREENSHOTS']
+    if (dir) await p.screenshot({ path: `${dir}/${name}-${theme}-${p.viewportSize()!.width}.png` })
+  }
+
+  test.skipIf(!behaviour)(`an acknowledgement must not erase newer words in the same command ${theme}`, async () => {
+    const p = await f.page({ width: 834, height: 1194 }, { theme }, { ios: true, touch: true })
+    const gate = Promise.withResolvers<void>()
+    const submitted: string[] = []
+    try {
+      await p.route('**/client/commands', async route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        submitted.push(route.request().postDataJSON().options[0].value)
+        await gate.promise
+        await route.fulfill({ json: { acknowledged: true, interactionId: String(submitted.length) } })
+      })
+      await pick(p, 'text-only')
+      const run = p.getByRole('button', { name: 'Run command' })
+      await run.tap()
+      await expect.poll(() => submitted).toEqual(['draft'])
+      await box(p).focus()
+      await box(p).press('End')
+      await p.keyboard.insertText(' revised')
+      const revised = await box(p).inputValue()
+      expect(revised).toContain('draft revised')
+      gate.resolve()
+      await p.locator('.slash-send:disabled').waitFor({ state: 'detached' })
+      await shot(p, 'command-edited')
+      expect(await box(p).inputValue()).toBe(revised)
+      expect(await run.isEnabled()).toBe(true)
+      await run.tap()
+      await expect.poll(() => submitted).toEqual(['draft', 'draft revised'])
+      await expect.poll(() => box(p).inputValue()).toBe('')
+    } finally { gate.resolve(); await p.context().close() }
+  })
+
+  test.skipIf(!behaviour)(`a command answer during composition does not replace the marked range under the switcher ${theme}`, async () => {
+    const p = await f.page('desktop', { theme })
+    const gate = Promise.withResolvers<void>()
+    const submitted: string[] = []
+    try {
+      await p.route('**/client/commands', async route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        submitted.push(route.request().postDataJSON().options[0].value)
+        await gate.promise
+        await route.fulfill({ json: { acknowledged: true, interactionId: String(submitted.length) } })
+      })
+      await pick(p, 'text-only')
+      const field = box(p)
+      await field.press('Enter')
+      await expect.poll(() => submitted).toEqual(['draft'])
+      const before = await field.inputValue()
+      await field.evaluate((el: HTMLTextAreaElement) => {
+        el.setSelectionRange(el.value.length - 5, el.value.length)
+        el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      })
+      await p.keyboard.press('Control+k')
+      const search = p.locator('.switcher input')
+      await search.fill('Different field')
+      gate.resolve()
+      await p.locator('.slash-send:disabled').waitFor({ state: 'detached' })
+      await shot(p, 'answer-under-switcher')
+      expect(await search.inputValue()).toBe('Different field')
+      expect(await search.evaluate(el => el === document.activeElement)).toBe(true)
+      await field.evaluate(el => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })))
+      await p.keyboard.press('Escape')
+      await search.waitFor({ state: 'detached' })
+      await shot(p, 'answer-return')
+      expect(await field.inputValue()).toBe(before)
+      await p.keyboard.insertText('新しい')
+      expect(await field.inputValue()).toBe(before.replace('draft', '新しい'))
+      expect(submitted).toEqual(['draft'])
+      await field.press('Enter')
+      await expect.poll(() => submitted).toEqual(['draft', '新しい'])
+      await expect.poll(() => field.inputValue()).toBe('')
+    } finally { gate.resolve(); await p.context().close() }
+  })
+
+  test.skipIf(!behaviour)(`a delayed Files choice cannot fill a different command ${theme}`, async () => {
+    const p = await f.page('phone', { theme }, { ios: true })
+    try {
+      let uploads = 0
+      await p.route('**/client/uploads', route => { uploads++; return route.fulfill({ json: { id: '123', filename: 'old.txt' } }) })
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      await p.locator('.composer .attach').tap()
+      const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.attach-bar').getByText('Files', {exact:true}).tap()])
+      await pick(p, 'submit-file', false)
+      const form = await box(p).inputValue()
+      await chooser.setFiles({ name: 'old.txt', mimeType: 'text/plain', buffer: Buffer.from('synthetic') })
+      await shot(p, 'late-files')
+      expect.soft(await box(p).inputValue()).toBe(form)
+      expect(uploads).toBe(0)
+      await cancelCommand(p)
+      expect(await p.locator('.footer .upload-thumb').count()).toBe(0)
+    } finally { await p.context().close() }
+  })
+
+  for (const size of [{width: 834, height: 1194}, {width: 1376, height: 1032}]) {
+    test.skipIf(!behaviour)(`tablet drawer to typing and selection paste ${theme} ${size.width}`, async () => {
+      const p = await f.page(size, { theme }, { ios:true, touch:true })
+      try {
+        await f.go(p, `#/c/${f.demo.website.id}`)
+        const field = box(p)
+        await field.fill('keep fragile tail')
+        await field.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(5, 12))
+        await appKeyboard(p, 330)
+        const plus = p.locator('.composer .attach')
+        await plus.tap()
+        await appKeyboard(p, 0)
+        await p.locator('.attach-bar').waitFor()
+        await shot(p, 'drawer')
+        expect(await field.evaluate(el => el === document.activeElement)).toBe(false)
+        await p.evaluate(() => {
+          const d = new DataTransfer()
+          d.setData('text/plain', 'pasted 🧭\nnext')
+          document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d }))
+        })
+        await p.locator('.attach-sheet').waitFor({state:'detached'})
+        await p.keyboard.press('x')
+        await shot(p, 'pasted')
+        expect(await field.inputValue()).toBe('keep pasted 🧭\nnextx tail')
+        expect(await field.evaluate(el => el === document.activeElement && scrollY === 0)).toBe(true)
+        await p.reload()
+        expect(await field.inputValue()).toBe('keep pasted 🧭\nnextx tail')
+      } finally { await p.context().close() }
+    })
+  }
+}
 
 test.skipIf(!behaviour)('phone app: the message drawer cannot open behind a command or appear on cancellation', async () => {
   const p = await f.page('phone', {}, { ios: true })

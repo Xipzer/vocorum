@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type TextChannel } from 'discord.js'
-import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { behaviour, ready, shots, stage, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 
 let f: Fold
 let friendsGeneral = ''
@@ -109,8 +109,8 @@ const row = (p: Page, text: string | RegExp) => rows(p).filter({ hasText: text }
 test.skipIf(!behaviour)('one reading column at 2000px: groups by chat, one line per mention, no grid', async () => {
   const p = await open()
   const column = await p.locator('.mentions-page').boundingBox()
-  // 760px up to a 1920px window, then 48.93% of each pixel past it: 799px at 2000px.
-  expect(Math.round(column!.width)).toBe(799)
+  // Inbox has two 16px gutters inside its 562px shell and border.
+  expect(Math.round(column!.width)).toBe(528)
   // One column: every line starts at the same place (the Needs you card insets its lines by 4px).
   const lefts = await rows(p).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().left))
   expect(Math.max(...lefts) - Math.min(...lefts)).toBe(0)
@@ -213,25 +213,23 @@ test.skipIf(!behaviour)('read lines fade; Mark read reads the chat; Jump opens t
   })
 }, 60_000)
 
-test.skipIf(!behaviour)('the column grows with a large window in one line and stays centred; opened text keeps 760px', async () => {
-  // One rule (calm-lists.css): 760px up to a 1920px window, a straight line to 48.26% of the lane, then that share.
-  // No step where the lane passes 2000px (a 2336px window), and no ceiling at 1080px.
+test.skipIf(!behaviour)('the Inbox column stays centred in its panel at every desktop width; expanded text fits', async () => {
   const widths: number[] = []
   for (const [width, height] of [[1440, 900], [1920, 1080], [2335, 1300], [2337, 1300], [2574, 1447]] as const) {
     const at = await open({ width, height })
     widths.push((await at.locator('.mentions-page').boundingBox())!.width)
     await at.context().close()
   }
-  expect(widths.map(Math.round)).toEqual([760, 760, 963, 964, 1080])
+  expect(widths.map(Math.round)).toEqual([528, 528, 528, 528, 528])
   expect(widths[3]! - widths[2]!).toBeLessThan(1.5)
   const p = await open({ width: 3840, height: 2160 })
-  const lane = (await p.locator('.app > .chat .messages').boundingBox())!
+  const lane = (await p.locator('.inbox-panel').boundingBox())!
   const column = (await p.locator('.mentions-page').boundingBox())!
-  expect(Math.round(column.width)).toBe(1691)
+  expect(Math.round(column.width)).toBe(528)
   expect(Math.abs((column.x - lane.x) - (lane.x + lane.width - column.x - column.width))).toBeLessThanOrEqual(16)
   const alert = row(p, 'Price board health')
   await alert.locator('.cm-main').click()
-  expect((await alert.locator('.cm-body').boundingBox())!.width).toBeLessThanOrEqual(760)
+  expect((await alert.locator('.cm-body').boundingBox())!.width).toBeLessThanOrEqual(column.width)
   await p.context().close()
 }, 60_000)
 
@@ -255,6 +253,7 @@ test.skipIf(!behaviour)('density: Hide routine by default, Focus only what needs
   await row(p, 'rerun the flaky test').waitFor()
   expect(await row(p, 'the deploy needs your login').count()).toBe(0)
   await p.reload()
+  await f.go(p, '#/inbox')
   await p.locator('.mentions-page .cm-row').first().waitFor()
   expect(await density.getByRole('radio', { checked: true }).textContent()).toBe('Focus')
   await p.locator('.cm-hidden').getByRole('button', { name: 'Show all' }).click()
@@ -299,6 +298,7 @@ test.skipIf(!behaviour)('Clear old FYI reads the old ones that ask nothing; a qu
   // On the hub too: after a reload they are unread, and can be cleared again.
   await p.waitForTimeout(600)
   await p.reload()
+  await f.go(p, '#/inbox')
   await row(p, 'Uptime check passed').waitFor()
   expect(await unreadOf('Link checker found nothing new')).toBe(true)
   expect(await clear.textContent()).toBe('Clear old FYI 2')
@@ -320,9 +320,41 @@ test.skipIf(!behaviour)('old FYI fades below read ones, unread or not; questions
   await p.context().close()
 }, 60_000)
 
+for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum', 'dark'] as const) {
+  test.skipIf(!ready)(`server switch during a delayed mention refresh, ${size} ${theme}`, async () => {
+    const p = await open(size, { mentionsDensity: 'all', theme })
+    const gate = Promise.withResolvers<void>()
+    const captured = Promise.withResolvers<string>()
+    try {
+      await p.route('**/client/inbox', async route => {
+        const response = await route.fetch()
+        const { mentions } = await response.json()
+        captured.resolve(mentions.find((m: { message: { content: string } }) => m.message.content.includes('are you around tonight?')).message.id)
+        await gate.promise
+        await route.fulfill({ response })
+      })
+      f.hub.events.send('MENTIONS_RESTORED', { message_ids: [], mentions: { [friendsGeneral]: 1 } })
+      const id = await captured.promise
+      await p.getByRole('button', { name: 'Server: All servers' }).click()
+      await p.getByRole('menuitemradio', { name: 'Friends' }).click()
+      f.hub.events.send('MENTIONS_DISMISSED', { message_ids: [id], mentions: {} })
+      await f.hub.events.flush()
+      await row(p, 'are you around tonight?').waitFor({ state: 'detached' })
+      const landed = p.waitForResponse('**/client/inbox')
+      gate.resolve()
+      await (await landed).finished()
+      await p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      await rows(p).first().waitFor()
+      if (stage) await p.screenshot({ path: `${shots}/${stage}-scope-${size}-${theme}.png`, animations: 'disabled' })
+      expect(await row(p, 'are you around tonight?').count()).toBe(0)
+      expect(await rows(p).count()).toBe(1)
+    } finally { gate.resolve(); await p.context().close() }
+  })
+}
+
 test.skipIf(!behaviour)('the server chooser and the 14 days stay', async () => {
   const p = await open()
-  expect(await p.locator('.chat-sub').textContent()).toBe('All servers · last 14 days')
+  expect(await p.locator('.compact-scope').textContent()).toBe('All servers · last 14 days')
   await p.getByRole('button', { name: 'Server: All servers' }).click()
   await p.getByRole('menuitemradio', { name: 'Friends' }).click()
   await expect.poll(() => rows(p).count()).toBe(2)
@@ -336,15 +368,14 @@ test.skipIf(!behaviour)('phone: who and when, then the first line; nothing runs 
   const line = row(p, 'Price board health')
   const [author, text] = await Promise.all([line.locator('.cm-author').boundingBox(), line.locator('.cm-text').boundingBox()])
   expect(text!.y).toBeGreaterThan(author!.y + 10)
-  // The first line of text runs on to Jump; the time stays clear of the name.
-  const [jumpBox, time] = await Promise.all([line.locator('.cm-jump').boundingBox(), line.locator('.cm-time').boundingBox()])
-  expect(jumpBox!.x - (text!.x + text!.width)).toBeLessThanOrEqual(16)
+  // The preview gets the full width up to Actions. The date and repeat count
+  // have their own space, even when a name is too long.
+  const [toggle, time] = await Promise.all([line.getByRole('button', { name: /^Actions for/ }).boundingBox(), line.locator('.cm-time').boundingBox()])
+  expect(toggle!.x - (text!.x + text!.width)).toBeLessThanOrEqual(16)
+  expect(time!.x).toBeGreaterThanOrEqual(author!.x + author!.width)
   expect(time!.y).toBeLessThan(text!.y)
-  // Jump on every line, in the same place on every line.
-  const jumps = await p.locator('.mentions-page .cm-jump').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.left)}-${Math.round(r.right)}` }))
-  expect(jumps.length).toBe(await rows(p).count())
-  expect(new Set(jumps).size).toBe(1)
-  expect(await p.locator('.messages').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+  expect(await rows(p).getByRole('button', { name: /^Actions for/ }).count()).toBe(await rows(p).count())
+  expect(await p.locator('.inbox-panel .panel-body').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
   await p.context().close()
 }, 60_000)
 

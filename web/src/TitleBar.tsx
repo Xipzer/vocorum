@@ -3,7 +3,7 @@
 // left; on Windows our minimise, maximise and close sit on the right, drawn and sized like
 // the system's own. On Linux, and in a browser, the window keeps its usual frame.
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Icon, type IconName } from './icons.tsx'
 import { invoke, native, whenStill } from './native.ts'
 import { UpdateReadyButton } from './UpdateCheck.tsx'
@@ -66,6 +66,22 @@ export function useAlertsTarget() {
 
 export function TitleBar() {
   const { text, mark } = useSyncExternalStore(subscribe, () => place)
+  if (!chrome) return null
+  return (
+    <WindowFrame className="titlebar">
+      <HistoryButtons mac={chrome === 'mac'} />
+      <span className="titlebar-place">
+        {mark && ('glyph' in mark ? <Icon name={mark.glyph} size={16} /> : 'image' in mark ? <img className="titlebar-mark" src={mark.image} alt="" /> : <i className="titlebar-mark">{mark.initials}</i>)}
+        <span>{text}</span>
+      </span>
+      <div className="window-tools"><UpdateReadyButton /><div id="desktop-alerts" ref={setAlertsTarget} /></div>
+    </WindowFrame>
+  )
+}
+
+// A full-screen modal makes the app behind it inert. The active surface owns
+// window dragging and controls, independently of the app's title and tools.
+export function WindowFrame({ className, children }: { className: string; children?: ReactNode }) {
   const [maximized, setMaximized] = useState(false)
   const [focused, setFocused] = useState(() => document.hasFocus())
   useEffect(() => {
@@ -86,7 +102,7 @@ export function TitleBar() {
   if (!chrome) return null
   return (
     <div
-      className={`titlebar${focused ? '' : ' blurred'}`}
+      className={`${className}${focused ? '' : ' blurred'}`}
       onMouseDown={(e) => {
         if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return
         // A double click maximises (Windows) or zooms (macOS), as on the system's own bar.
@@ -94,12 +110,7 @@ export function TitleBar() {
         else void act('drag')
       }}
     >
-      <HistoryButtons mac={chrome === 'mac'} />
-      <span className="titlebar-place">
-        {mark && ('glyph' in mark ? <Icon name={mark.glyph} size={16} /> : 'image' in mark ? <img className="titlebar-mark" src={mark.image} alt="" /> : <i className="titlebar-mark">{mark.initials}</i>)}
-        <span>{text}</span>
-      </span>
-      <div className="window-tools"><UpdateReadyButton /><div id="desktop-alerts" ref={setAlertsTarget} /></div>
+      {children}
       {chrome === 'windows' && (
         <div className="titlebar-controls">
           <button onClick={() => void act('minimize')} aria-label="Minimise" tabIndex={-1}>

@@ -95,13 +95,17 @@ export async function safeArea(p: Page, insets: { top?: number; bottom?: number;
 export const overlayOn = (p: Page) => p.waitForFunction("'kbOverlay' in document.documentElement.dataset")
 
 /** `args`: extra switches for the browser (a display with no frame-rate cap, say). */
-export async function startFold({ args = [] }: { args?: string[] } = {}) {
+export async function startFold({ args = [], classicScrollbars = false }: { args?: string[]; classicScrollbars?: boolean } = {}) {
   const t = await startTestHub()
   await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
   await hub.start()
   const demo = await startDemoBot(hub)
-  const browser = (engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun }) : await chromium.launch({ executablePath, args })) as Browser
+  // Headless Chromium normally hides even the hit targets of native scrollbars.
+  const browser = (engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun }) : await chromium.launch({
+    executablePath, args,
+    ...(classicScrollbars && { ignoreDefaultArgs: ['--hide-scrollbars'] }),
+  })) as Browser
   const origin = `http://localhost:${hub.port}`
   const owner = hub.options.config.ownerUserId
   const cookies = new Map<string, string>()
@@ -111,7 +115,7 @@ export async function startFold({ args = [] }: { args?: string[] } = {}) {
   // `windows`: the page is told it is the Windows app (its title bar drawn), with the app's
   // bridge standing in for the Rust side and its events from the hub's own socket.
   // `ios`: the page is told it is the iPhone or iPad app (IOS_APP_FEATURES, or the features given).
-  const page = async (size: Size = 'desktop', storage: Record<string, string> = {}, { touch = size === 'phone', windows = false, ios = false }: { touch?: boolean; windows?: boolean; ios?: boolean | string[] } = {}): Promise<Page> => {
+  const page = async (size: Size = 'desktop', storage: Record<string, string> = {}, { touch = size === 'phone', windows = false, ios = false, locale }: { touch?: boolean; windows?: boolean; ios?: boolean | string[]; /** The device's language ('en-US'): what Auto time follows. */ locale?: string } = {}): Promise<Page> => {
     const phone = size === 'phone'
     const key = phone ? 'phone' : 'desktop'
     if (!cookies.has(key)) cookies.set(key, (await pairedDevice(hub, key)).cookie!)
@@ -123,6 +127,7 @@ export async function startFold({ args = [] }: { args?: string[] } = {}) {
       serviceWorkers: 'block',
       reducedMotion: 'reduce',
       extraHTTPHeaders: { 'tailscale-user-login': LOGIN },
+      ...(locale && { locale }),
       ...(windows && { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' }),
       // The app's web view says what the device is, as his do: what the page decides by the device (no title bar
       // on a handheld, no desktop updates) is then decided as on them, not as on the test machine's Linux.
@@ -142,7 +147,9 @@ export async function startFold({ args = [] }: { args?: string[] } = {}) {
     if (ios) await iosApp(context, origin, device, features)
     const i = cookie.indexOf('=')
     await context.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
-    if (Object.keys(storage).length) await context.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) localStorage.setItem(k, v) }, storage)
+    // Times read in 24-hour, whatever the test machine's language, as the tests' expectations are written; a test of
+    // the time format gives its own (timeFormat 'auto', '12' or '24').
+    await context.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) localStorage.setItem(k, v) }, { timeFormat: '24', ...storage })
     const p = await context.newPage()
     p.setDefaultTimeout(10_000)
     if (features.includes('keyboard-overlay')) overlay.add(p)

@@ -45,6 +45,7 @@
   --danger-text: #b92733;
   /* Brand and signals. */
   --accent: #5865f2;
+  --tab-accent: var(--accent);
   --accent-rgb: 88 101 242;
   --accent-ink: #ffffff;
   --on-accent: #ffffff;

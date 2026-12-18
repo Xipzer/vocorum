@@ -238,6 +238,11 @@ const pageScript = (bigVideoName: string, probeUrl: string, fixture: { id: strin
     out.goneUpload = await inv('photos_upload', { id: 'bm90LWFuLWlk', token: 't-gone', progress: channel([]) }).then(() => 'uploaded', (e) => String(e))
     // Last: an agent's Workspace page in a frame tries to unpair the phone (workspace-probe.ts).
     out.workspace = { features: out.info.features, ...(await ${frameProbe(probeUrl)}), paired: (await fetch('/app/info').then((r) => r.json())).paired }
+    // The Home Screen icon's choices. Changing it is not tried here: iOS puts up its own notice ("You have
+    // changed the icon") and answers only once a person taps OK, which no script in the page can do.
+    const soon = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r({ error: 'no answer in 10 s' }), 10000))]).catch((e) => ({ error: String(e) }))
+    out.icons = await soon(inv('app_icons'))
+    out.iconBad = await soon(inv('set_app_icon', { id: 'no-such-icon' }).then(() => ({ error: 'it was set' })))
     // The deep link: the test opens it once it reads linkWait, and the page waits to be moved there.
     const want = '#/c/' + ${JSON.stringify(fixture.id)}
     out.linkFrom = location.hash
@@ -465,6 +470,11 @@ try {
     await sleep(1000)
   }
   check('Log Out revokes this device on the hub', active.length === 0, active.length ? `still active: ${active.join(', ')}` : 'revoked')
+  check(
+    'lists the Home Screen icon choices, and an unknown one is refused',
+    (report.info?.features ?? []).includes('app-icon') && report.icons?.scope === 'home' && report.icons?.current === 'vocorum' && (report.icons?.choices ?? []).length >= 2 && report.icons.choices[0] === 'vocorum' && /UNKNOWN_ICON/.test(report.iconBad?.error ?? ''),
+    JSON.stringify([report.icons, report.iconBad]).slice(0, 300),
+  )
   const leftover = ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data); ls "$data/tmp/photo-uploads" 2>/dev/null | wc -l`).trim()
   check('no temporary file is left on the phone', leftover === '0', `${leftover} left`)
   // Last: photo access taken away, the app launched again; the preview route refuses with 403.

@@ -1,0 +1,109 @@
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { ready, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (ready) f = await startFold() })
+afterAll(async () => { if (f) await f.stop() })
+
+test.skipIf(!ready)('a delayed Later reply cannot recreate a reminder already dismissed elsewhere', async () => {
+  const p = await f.page('desktop')
+  const r = { id: '876', kind: 'reminder', channel_id: f.demo.website.id, content: 'Snooze target', status: 'done', created_at: Date.now() }
+  const hold = Promise.withResolvers<void>()
+  await p.route('**/client/schedules', route => route.fulfill({ json: { schedules: [r] } }))
+  await p.route('**/client/schedules/876', async route => {
+    await hold.promise
+    await route.fulfill({ json: { ...r, status: 'pending', next_at: Date.now() + 1200000 } })
+  })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.inbox-button').first().click()
+    const panel = p.locator('.inbox-panel')
+    await panel.getByRole('tab', { name: 'Reminders' }).click()
+    await panel.getByRole('button', { name: 'Later', exact: true }).click()
+    const sent = p.waitForRequest('**/client/schedules/876')
+    await p.getByRole('menuitem', { name: /In 20 minutes/ }).click()
+    expect((await sent).method()).toBe('PATCH')
+    f.hub.events.send('SCHEDULE_UPDATE', { ...r, status: 'dismissed' })
+    await panel.getByText('No reminders').waitFor()
+    const answer = p.waitForResponse('**/client/schedules/876')
+    hold.resolve()
+    await (await answer).finished()
+    await p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    expect(await panel.getByText('Snooze target').count()).toBe(0)
+  } finally { hold.resolve(); await p.context().close() }
+})
+
+for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', 'vocorum']) {
+  test.skipIf(!ready)(`Inbox saved targets and focus, ${size} ${theme}`, async () => {
+    const p = await f.page(size, { theme })
+    const channel_id = f.demo.website.id
+    const scheduled = { id: '861', kind: 'reminder', channel_id, message_id: null, content: 'Original reminder', status: 'done', created_at: Date.now() }
+    const saved = (id: string, content: string) => ({ channel: { id: channel_id, name: 'website' }, message: { id, channel_id, content, author: { id: f.owner, username: 'Sample' }, timestamp: new Date().toISOString(), attachments: [], embeds: [] }, saved_at: new Date().toISOString() })
+    const finish = Promise.withResolvers<void>()
+    let deletes = 0
+    await p.route('**/client/overview', r => r.fulfill({ json: { sessions: [], machines: [] } }))
+    await p.route('**/client/inbox', r => r.fulfill({ json: { mentions: [] } }))
+    await p.route('**/client/schedules', r => r.fulfill({ json: { schedules: [scheduled] } }))
+    await p.route('**/client/schedules/861', async r => {
+      deletes++
+      await finish.promise
+      await r.fulfill({ json: {} })
+    })
+    await p.route('**/client/bookmarks', r => r.fulfill({ json: { bookmarks: [saved('862', 'First save'), saved('863', 'Second save')] } }))
+    const capture = async (name: string) => {
+      const folder = process.env['SAVED_SHOTS']
+      if (folder) await p.screenshot({ path: `${folder}/${size}-${theme}-${name}.png`, animations: 'disabled' })
+    }
+    const settle = () => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.inbox-button').first().click()
+      const panel = p.locator('.inbox-panel')
+      await panel.getByRole('tab', { name: size === 'phone' ? 'For you' : 'Reminders' }).click()
+      const row = (text: string) => panel.locator('.reminder-row', { hasText: text })
+      const done = row('Original reminder').getByRole('button', { name: 'Done', exact: true })
+      await done.waitFor()
+      const reply = p.waitForResponse('**/client/schedules/861')
+      await done.evaluate((el: HTMLButtonElement) => { el.click(); el.click() })
+      await expect.poll(() => deletes).toBeGreaterThan(0)
+      f.hub.events.send('SCHEDULE_UPDATE', { ...scheduled, content: 'Replacement reminder', status: 'pending', next_at: Date.now() + 3600000 })
+      await row('Replacement reminder').waitFor()
+      finish.resolve()
+      await (await reply).finished()
+      await settle()
+      await capture('late')
+      expect.soft(deletes).toBe(1)
+      expect.soft(await row('Replacement reminder').count()).toBe(1)
+      if (size === 'desktop') await panel.getByRole('tab', { name: 'Bookmarks' }).click()
+      const first = row('First save')
+      if (size === 'phone') await first.getByRole('button', { name: /^Actions for bookmark/ }).tap()
+      await first.getByRole('button', { name: 'Remind me' }).click()
+      const choice = p.getByRole('menuitem', { name: /In 20 minutes/ })
+      await choice.waitFor()
+      f.hub.events.send('SAVED_MESSAGE_CREATE', saved('862', 'Updated save'))
+      await row('Updated save').waitFor()
+      await p.waitForTimeout(350)
+      await capture('replaced')
+      expect.soft(await choice.count()).toBe(0)
+      if (await choice.count()) await p.keyboard.press('Escape')
+      await p.waitForTimeout(350)
+      const second = row('Second save').locator('.reminder-main')
+      await row('Updated save').locator('.reminder-main').focus()
+      f.hub.events.send('SAVED_MESSAGE_DELETE', { message_id: '862' })
+      await row('Updated save').waitFor({ state: 'detached' })
+      await settle()
+      await capture('removed')
+      expect.soft(await second.evaluate(el => document.activeElement === el)).toBe(true)
+      f.hub.events.send('SCHEDULE_UPDATE', { ...scheduled, status: 'dismissed' })
+      await second.focus()
+      f.hub.events.send('SAVED_MESSAGE_DELETE', { message_id: '863' })
+      await second.waitFor({ state: 'detached' })
+      await settle()
+      expect.soft(await panel.locator('[role=tab][aria-selected=true]').evaluate(el => document.activeElement === el)).toBe(true)
+      await panel.getByRole('tab', { name: 'For you' }).click()
+      await panel.getByText("You're all caught up", { exact: true }).waitFor()
+      await capture('empty')
+    } finally { finish.resolve(); await p.context().close() }
+  }, 30000)
+}

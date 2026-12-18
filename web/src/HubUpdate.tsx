@@ -1,226 +1,241 @@
-// The hub's own updates, for its owner: an "Update available" button in the user panel,
-// and "Your hub" under Settings > Updates with what changed, one button to install it
-// and the choice to let the hub do that by itself. The hub does the work (src/updates.ts);
-// while it restarts the app reconnects on its own, then reloads to pick up the new build.
-
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, ApiError, type DeviceInfo, type HubUpdate } from './api.ts'
-import { Icon } from './icons.tsx'
+// One place to check and install Vocorum. A hub update may change the signed app offer,
+// so there is only one next step, even when both updaters have something to install.
+import { Fragment, useEffect, useState } from 'react'
+import { api, type DeviceInfo, type HubUpdate } from './api.ts'
+import { Icon, type IconName } from './icons.tsx'
 import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
-import { ago, Group, Item, message, Switch } from './SettingsKit.tsx'
+import { deviceStatus, deviceUiRows } from './device-ui.ts'
+import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
-import { store, useStore } from './store.ts'
+import { useStore } from './store.ts'
+import { appInfo, invoke, native } from './native.ts'
+import { changeHub, checkUpdates, desktopUpdates, hubRunning, installDesktop, installHub, pending, useInterruption, useUpdates } from './updates.ts'
 
-let current: HubUpdate | null = null
-const listeners = new Set<() => void>()
-const set = (next: HubUpdate | null) => {
-  current = next
-  for (const f of listeners) f()
-}
-const subscribe = (f: () => void) => {
-  listeners.add(f)
-  return () => void listeners.delete(f)
-}
-const refresh = () => api.hubUpdate().then(set, () => {})
-// Sent by the hub whenever what it offers changes (store.ts passes it on).
-if (typeof window !== 'undefined') window.addEventListener('vocorum-hub-update', (e) => set((e as CustomEvent<HubUpdate>).detail))
-// A hub that restarted, from its own update or not, could tell nobody while it was down: ask
-// again after every reconnect, and when the app comes back to the front. Only pages that
-// asked before (the owner's) ask again.
-if (typeof window !== 'undefined') {
-  store.onEvent((type) => void (type === 'RESYNC' && current && refresh()))
-  document.addEventListener('visibilitychange', () => void (document.visibilityState === 'visible' && current && refresh()))
-}
-// A refused install carries the hub's answer now: the page shows that, not what it had.
-const refused = (e: unknown) => {
-  const summary = e instanceof ApiError && e.status === 409 ? (e.body as { summary?: HubUpdate } | undefined)?.summary : undefined
-  if (summary) set(summary)
-  return summary
-}
-
-function useHubUpdate() {
-  const owner = useStore((d) => d.state?.hub_owner === true)
-  const value = useSyncExternalStore(subscribe, () => current)
-  useEffect(() => {
-    if (owner && !current) void refresh()
-  }, [owner])
-  return owner ? value : null
-}
-
-const pending = (u: HubUpdate | null) => (u?.checked?.supported && !u.checked.blocked ? u.checked.available : [])
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-// What the updater says it is doing (src/updates.ts), in its order.
-const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub\'s data', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
+type Status = ReturnType<typeof useUpdates>
+const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub’s data', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
 const ORDER = ['backup', 'download', 'build', 'check', 'restart']
-// A long wait lists the newest changes; the rest open on request.
-const SHOWN = 8
 
+// The same single arrow in the title bar and the user panel. The native menu also works before login.
 export function HubUpdateBadge() {
-  const update = useHubUpdate()
-  if (pending(update).length === 0 || update?.run?.status === 'running') return null
+  const status = useUpdates()
+  if (status.installing || (!pending(status.hub).length && !status.app)) return null
   return (
-    <button className="icon-button hub-update-badge" onClick={() => sessionActions.settings?.('updates')} aria-label="Update available" title="Update available">
+    <button className="icon-button hub-update-badge" onClick={() => desktopUpdates ? window.dispatchEvent(new Event('vocorum-settings-update-check')) : sessionActions.settings?.('updates')} aria-label="Update available" title="Update available">
       <Icon name="download" />
     </button>
   )
 }
 
-// A change log: a heading per day or version, its lines under it.
-export function ChangeList({ days, label = "What's new" }: { days: ChangeDay[]; label?: string }) {
+// Both sources can describe the same release. Keep one copy of a note, with the most recent
+// changes first. Native release notes stay plain text.
+function changes({ hub, app }: Status) {
+  const days = changeDays(pending(hub))
+  if (app?.notes) days.push({
+    key: 'desktop', label: `Version ${app.version}`,
+    lines: app.notes.split('\n').map((text, i) => ({ id: String(i), text: text.trim().replace(/^- /, '') })),
+  })
+  const seen = new Set<string>()
+  for (const day of days) day.lines = day.lines.filter(line => {
+    const key = line.text.trim().toLowerCase()
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return days.filter(day => day.lines.length)
+}
+
+function ChangeList({ days }: { days: ChangeDay[] }) {
   const [all, setAll] = useState(false)
   const total = days.reduce((n, d) => n + d.lines.length, 0)
-  const shown = all ? days : firstLines(days, SHOWN)
+  if (!total) return null
+  const shown = all ? days : [{ key: 'preview', label: "What's new", lines: firstLines(days, 3).flatMap(day => day.lines) }]
   return (
-    <section className="changelog" aria-label={label}>
-      {shown.map((d) => (
+    <section className="changelog" aria-label="What's new">
+      {shown.map(d => (
         <div key={d.key} className="changelog-day">
           <h4 className="changelog-date">{d.label}</h4>
-          <ul className="changelog-lines">
-            {d.lines.map((l) => (
-              <li key={l.id}>{l.text}</li>
-            ))}
-          </ul>
+          <ul className="changelog-lines">{d.lines.map(l => <li key={l.id}>{l.text}</li>)}</ul>
         </div>
       ))}
-      {total > SHOWN && (
-        <button className="link-button changelog-more" onClick={() => setAll(!all)}>
-          {all ? 'Show fewer' : `Show all ${total} changes`}
-        </button>
-      )}
+      {total > 3 && <button className="link-button changelog-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${total} changes`}</button>}
     </section>
   )
 }
 
-// What Update now changes, said before it is pressed: the hub serves browser pages their new
-// screens at once, while an app draws the screens built into it until its own update (or, on a hub
-// with signed UI bundles, until it next opens).
-export function reachNote(update: HubUpdate) {
-  return update.reach?.apps === 'bundles'
-    ? 'This updates the hub and browser pages now. The apps take the changes too, the next time they open.'
-    : 'This updates the hub and browser pages now. The desktop and phone apps get these changes with their next update.'
-}
-
-// Two commits name the same version when one starts with the other (a release is named by a
-// shortened commit, an app by 12 characters of the same).
-const same = (a: string, b: string) => a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a))
-
-// Each of his apps with the screens it draws beside the hub's, so an app still showing older
-// screens after an update says so.
-export function AppScreensGroup() {
-  const update = useHubUpdate()
-  const [devices, setDevices] = useState<DeviceInfo[] | null>(null)
-  useEffect(() => void api.devices().then((r) => setDevices(r.devices), () => setDevices([])), [update?.checked])
-  const hub = update?.checked?.supported ? update.checked.current.commit : null
-  const apps = (devices ?? []).filter((d) => d.kind === 'app' && d.app)
-  if (!hub || !apps.length) return null
-  const later = update?.reach?.apps === 'bundles' ? 'It takes the hub’s the next time it opens.' : 'It gets the hub’s with its next update.'
-  return (
-    <Group title="Screens in your apps" note={`The hub’s screens are version ${hub.slice(0, 7)}.`}>
-      {apps.map((d) => {
-        const ui = d.app!.ui
-        const note = !ui
-          ? `Version ${d.app!.version}. It doesn’t say which screens it has (apps from 0.2.68 do).`
-          : same(ui.commit, hub)
-            ? `Screens version ${ui.commit.slice(0, 7)}, the same as the hub.`
-            : `Screens version ${ui.commit.slice(0, 7)}, not the hub’s. ${later}`
-        return <Item key={d.id} label={d.name} note={note} />
-      })}
-    </Group>
-  )
-}
-
-export function HubUpdateGroup() {
-  const update = useHubUpdate()
-  const [busy, setBusy] = useState<'check' | 'install' | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  // When Update now was clicked, and the run that was last then: its outcome is not this update's.
-  const click = useRef({ at: 0, run: 0 })
-  const running = busy === 'install' || update?.run?.status === 'running'
-  // While the hub installs and restarts, ask until it says how it went. Requests fail for
-  // the few seconds it is down; that is expected.
-  useEffect(() => {
-    if (!running) return
-    const timer = window.setInterval(() => {
-      void api.hubUpdate().then((next) => {
-        set(next)
-        if (next.run?.status === 'running') return
-        // The updater takes a moment to say it runs: until then the hub still shows the run before.
-        if (busy === 'install' && (next.run?.started_at ?? 0) === click.current.run) {
-          if (Date.now() - click.current.at < 60_000) return
-          setError('The update did not start. Try again in a minute; if it still does not start, the hub’s update log says why.')
-          return setBusy(null)
-        }
-        setBusy(null)
-        // The new version brings a new app with it.
-        if (next.run?.status === 'done') window.setTimeout(() => location.reload(), 1500)
-      }, () => {})
-    }, 2000)
-    return () => window.clearInterval(timer)
-  }, [running, busy])
-  if (!update) return null
-  const act = (what: 'check' | 'install', run: () => Promise<unknown>) => {
-    setBusy(what)
-    setError(null)
-    click.current = { at: Date.now(), run: update.run?.started_at ?? 0 }
-    void run().then(() => what === 'check' && setBusy(null), (e) => {
-      setBusy(null)
-      // Still offered after the refusal: say why. Gone: the page now says so itself.
-      const now = refused(e)
-      if (!now || pending(now).length) setError(message(e))
-    })
-  }
-  const checked = update.checked
-  if (checked && !checked.supported)
-    return (
-      <Group title="Your hub">
-        <Item label="Updated by hand" note={checked.reason} />
-      </Group>
-    )
-  const releases = pending(update)
-  const waiting = checked?.supported ? checked.available.length : 0
-  const run = update.run
-  const failed = run?.status === 'failed' && !running ? run.error : null
+function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
+  const { hub, app, checking, installing, hubError, appError } = status
+  const interrupted = useInterruption()
+  const running = hubRunning(status)
+  const checked = hub?.checked
+  const manual = checked?.supported === false
+  const blocked = checked?.supported && checked.blocked
+  const run = hub?.run
+  const failed = !running && run?.status === 'failed'
+  const step = running ? run?.status === 'running' ? run.step : 'backup' : null
+  const progress = step ? Math.max(0, ORDER.indexOf(step)) + 1 : 0
+  const loading = owner && !hub && !hubError
+  const first = pending(hub).length > 0
+  const restart = !first && !loading && !hubError && !!app
+  const error = hubError || appError || failed
+  const waiting = first || restart
+  const canCheck = desktopUpdates || (owner && !manual && hub?.mode !== 'off')
   const updated = run?.status === 'done' && run.finished_at && Date.now() - run.finished_at < 86_400_000 ? run.finished_at : null
-  const version = checked?.supported ? `Version ${checked.current.commit.slice(0, 7)}, from ${day(checked.current.date)}.` : ''
-  const step = running ? (run?.status === 'running' ? run.step : 'backup') : null
-  const label = running ? 'Updating…' : waiting ? 'Update available' : checked ? 'Up to date' : 'Not checked yet'
-  const note = running
-    ? `${STEPS[step!] ?? 'Updating'}. This app reconnects by itself when the hub is back.`
-    : waiting
-      ? `${version} ${waiting === 1 ? '1 change' : `${waiting} changes`} since.${checked?.supported && checked.blocked ? ` ${checked.blocked}` : ''}`
-      : checked?.supported
-        ? `${version} ${updated ? `Updated ${ago(updated)}.` : `Checked ${ago(checked.checked_at)}.`}`
-        : 'The hub checks by itself.'
-  return (
-    <Group title="Your hub">
-      <Item label={label} note={note}>
-        {!running && (releases.length > 0 ? (
-          <button className="button medium success" onClick={() => act('install', () => api.hubUpdateInstall())}>
-            {failed ? 'Try again' : 'Update now'}
-          </button>
-        ) : (
-          <button className="button medium" disabled={busy !== null} onClick={() => act('check', () => api.hubUpdateCheck().then(set))}>
-            {busy === 'check' ? 'Checking…' : 'Check now'}
-          </button>
-        ))}
+  const label = installing ? 'Updating Vocorum…'
+    : loading || checking ? 'Checking for updates…'
+    : waiting ? 'Vocorum update available'
+    : error ? 'Update unsuccessful'
+    : blocked ? 'Update blocked'
+    : manual && !desktopUpdates ? 'Updated by hand'
+    : !canCheck ? 'Update checks are off'
+    : checked?.supported || desktopUpdates ? 'Vocorum is up to date' : 'Not checked yet'
+  const note = step ? `${STEPS[step] ?? 'Updating'}. Vocorum reconnects automatically.`
+    : installing === 'app' ? 'The app will restart when the update is installed.'
+    : checking || loading ? null
+    : first ? app ? 'The hub updates first. Vocorum checks this app again after reconnecting.'
+      : hub?.reach?.apps === 'bundles' ? 'Apps check for new screens when they open.' : 'Apps get the changes with their next update.'
+    : restart ? `Restart this app to install Vocorum ${app.version}.`
+    : error || blocked || manual || !canCheck ? null
+    : updated ? `Updated ${ago(updated)}.` : checked?.supported ? `Checked ${ago(checked.checked_at)}.` : null
+  const act = () => {
+    if (first) void installHub()
+    else if (restart) void installDesktop().catch(() => {})
+    else void checkUpdates()
+  }
+  const action = checking ? 'Checking…' : first ? failed || hubError ? 'Try again' : 'Update now' : restart ? 'Restart to update' : error ? 'Try again' : 'Check now'
+  return <Group>
+    <Item label={<span role="status">{label}</span>} note={note}>
+      {!installing && !loading && (waiting || canCheck) && <button className={`button medium${waiting ? ' success' : ''}`} disabled={checking || (waiting && Boolean(interrupted))} onClick={act}>{action}</button>}
+    </Item>
+    {step && <div className="update-progress" role="progressbar" aria-label={STEPS[step] ?? 'Updating'} aria-valuemin={0} aria-valuemax={ORDER.length} aria-valuenow={progress}>
+      <i style={{ width: `${progress / ORDER.length * 100}%` }} />
+    </div>}
+    {waiting && interrupted && <p className="settings-note">{interrupted}</p>}
+    {manual && <p className="settings-note">{checked.reason}</p>}
+    {blocked && <p className="settings-feedback bad" role="alert">{blocked}</p>}
+    {failed && !hubError && <p className="settings-feedback bad" role="alert">The hub kept its previous version. {run.error}</p>}
+    {hubError && <p className="settings-feedback bad" role="alert">{hubError}</p>}
+    {appError && <p className="settings-feedback bad" role="alert">{appError}</p>}
+    {!installing && <ChangeList days={changes(status)} />}
+  </Group>
+}
+
+function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean }) {
+  const [automatic, setAutomatic] = useState<boolean | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const save = async (action: () => Promise<void>) => {
+    setSaving(true)
+    setError(null)
+    try { await action() } catch (e) { setError(message(e)) } finally { setSaving(false) }
+  }
+  const desktop = (enabled?: boolean) => save(async () => setAutomatic(await invoke<boolean>('auto_update', enabled === undefined ? undefined : { enabled })))
+  useEffect(() => { if (desktopUpdates) void desktop() }, [])
+  const managed = hub && hub.checked?.supported !== false
+  if (!managed && !desktopUpdates) return null
+  const hubAuto = hub?.mode === 'auto'
+  const modes = [managed && `Hub: ${hubAuto ? hub.whileBusy ? 'on' : 'when idle' : 'off'}`, desktopUpdates && `This app: ${automatic === null ? error ? 'unknown' : 'checking…' : automatic ? 'when idle' : 'off'}`].filter(Boolean)
+  const together = managed && desktopUpdates && hubAuto === automatic && (!hubAuto || !hub.whileBusy)
+  return <details className="update-auto">
+    <summary><Icon name="repeat" /><span>Automatic updates</span><small>{together ? hubAuto ? 'When idle' : 'Off' : modes.join(' · ')}</small><Icon name="chevron" size={16} /></summary>
+    {managed && <>
+      <Item label="Update the hub automatically" note={hub.mode === 'off' ? 'Update checks are disabled on this hub.' : 'Off: notify me and let me choose when to install.'}>
+        <Switch label="Update the hub automatically" checked={hubAuto} disabled={saving || disabled || hub.mode === 'off'} onChange={on => void save(() => changeHub(() => api.hubUpdateMode(on ? 'auto' : 'notify')))} />
       </Item>
-      {running && (
-        <div className="update-progress" role="progressbar" aria-label={STEPS[step!] ?? 'Updating'} aria-valuemin={0} aria-valuemax={ORDER.length} aria-valuenow={Math.max(0, ORDER.indexOf(step!)) + 1}>
-          <i style={{ width: `${((Math.max(0, ORDER.indexOf(step!)) + 1) / ORDER.length) * 100}%` }} />
-        </div>
-      )}
-      {(error || failed) && <p className="settings-feedback bad" role="alert">{error ?? `The last update didn't install, so the hub went back to the version it had. ${failed}`}</p>}
-      {(releases.length > 0 || running) && <p className="settings-note">{reachNote(update)}</p>}
-      {releases.length > 0 && <ChangeList days={changeDays(releases)} />}
-      <Item label="Update automatically" note="The hub installs new versions by itself. Off: it tells you, and you choose when.">
-        <Switch label="Update the hub automatically" checked={update.mode === 'auto'} disabled={update.mode === 'off'} onChange={(on) => void api.hubUpdateMode(on ? 'auto' : 'notify').then(set, (e) => setError(message(e)))} />
-      </Item>
-      {update.mode === 'auto' && (
-        <Item label="Wait until no agent is working" note="Off: a new version is installed as soon as it is ready. The app reconnects for a few seconds and agents carry on.">
-          <Switch label="Wait until no agent is working before updating" checked={!update.whileBusy} onChange={(wait) => void api.hubUpdateWhileBusy(!wait).then(set, (e) => setError(message(e)))} />
-        </Item>
-      )}
-      {update.mode === 'off' && <p className="settings-note">Update checks are off for this hub. Whoever set it up turned them off; they can turn them back on.</p>}
-    </Group>
-  )
+      {hubAuto && <Item label="Wait until no agent is working" note="Off: agents keep working while Vocorum reconnects.">
+        <Switch label="Wait until no agent is working before updating" checked={!hub.whileBusy} disabled={saving || disabled} onChange={wait => void save(() => changeHub(() => api.hubUpdateWhileBusy(!wait)))} />
+      </Item>}
+    </>}
+    {desktopUpdates && <Item label="Update this app automatically" note="When closed or idle for five minutes. Never during a call, recording or upload.">
+      {automatic === null && error ? <button className="link-button" onClick={() => void desktop()}>Retry</button> : <Switch label="Update this app automatically" checked={automatic === true} disabled={saving || disabled || automatic === null} onChange={on => void desktop(on)} />}
+    </Item>}
+    {error && <p className="settings-feedback bad" role="alert">{error}</p>}
+  </details>
+}
+
+// Compare only the UI the device reports drawing with the published UI. A hub build can
+// include many server changes without publishing any new screens.
+function publishedBundle(reach: HubUpdate['reach']) {
+  if (reach?.apps !== 'bundles' || !('ui' in reach)) return
+  const ui = reach.ui
+  if (!ui || typeof ui !== 'object' || !('seq' in ui) || !('commit' in ui)) return
+  if (typeof ui.seq !== 'number' || !Number.isSafeInteger(ui.seq) || ui.seq < 1) return
+  if (typeof ui.commit !== 'string' || !/^[0-9a-f]{40}$/i.test(ui.commit)) return
+  return { seq: ui.seq, commit: ui.commit }
+}
+type LocalApp = Awaited<ReturnType<typeof appInfo>>
+
+function DeviceDetails({ device, local, ready }: { device: DeviceInfo; local: LocalApp | null; ready: number | null }) {
+  const app = local ?? device.app
+  if (!app) return <div className="update-detail">No app report yet.</div>
+  return <dl className="update-detail">
+    <dt>App build</dt><dd>Vocorum {app.version}{app.build && ` (${app.build})`}</dd>
+    {deviceUiRows(device, local?.ui, ready).map(row => <Fragment key={row.label}><dt>{row.label}</dt><dd>{'at' in row ? ago(row.at) : row.value}</dd></Fragment>)}
+    {!local?.ui && device.app && <><dt>Reported</dt><dd>{ago(device.app.at)}</dd></>}
+  </dl>
+}
+const markers = { Current: 'check', 'On next open': 'clock', 'App update ready': 'download', Unknown: 'info' } satisfies Record<string, IconName>
+function deviceIcon(device: DeviceInfo): IconName {
+  const platform = device.app?.platform ?? ''
+  if (/ios|android/i.test(platform)) return /ipad|tablet/i.test(device.name) ? 'tablet' : 'handset'
+  return 'monitor'
+}
+function Devices({ status }: { status: Status }) {
+  const [devices, setDevices] = useState<DeviceInfo[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
+  const { hub, app } = status
+  const [local, setLocal] = useState<LocalApp | null>(null)
+  const [ready, setReady] = useState<number | null>(null)
+  const latest = publishedBundle(hub?.reach)
+  useEffect(() => {
+    let live = true
+    // An older report alone does not say the app can run, or has downloaded, a new bundle.
+    if (native) void appInfo().then(async info => {
+      if (!live) return
+      setLocal(info)
+      if (!info.ui) {
+        const pending = await invoke<number | null>('ui_pending').catch(() => null)
+        if (live) setReady(pending)
+      }
+    }, () => { if (live) { setLocal(null); setReady(null) } })
+    void api.devices().then(r => {
+      if (!live) return
+      setDevices(r.devices.filter(d => d.kind === 'app').sort((a, b) => Number(b.current) - Number(a.current)))
+      setError(null)
+    }, e => { if (live) setError(message(e)) })
+    return () => { live = false }
+  }, [hub?.checked, latest?.seq, retry])
+  if (!error && !devices.length) return null
+  return <Group title="Devices">
+    {error ? <p className="settings-feedback bad" role="alert">{error} <button className="link-button" onClick={() => setRetry(n => n + 1)}>Retry</button></p> : <div className="update-devices">
+      {devices.map(d => {
+        const here = d.current ? local : null
+        const label = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && !status.installing)
+        return <details key={d.id}>
+          <summary>
+            <Icon name={deviceIcon(d)} />
+            <span className="update-name">{d.name}{d.current && <small>This device</small>}</span>
+            <span className="update-state"><Icon name={markers[label]} size={16} />{label}</span>
+            <Icon name="chevron" size={16} />
+          </summary>
+          <DeviceDetails device={d} local={here} ready={d.current ? ready : null} />
+        </details>
+      })}
+    </div>}
+  </Group>
+}
+
+export function UpdatesPage() {
+  const status = useUpdates()
+  const owner = useStore(d => d.state?.hub_owner === true)
+  // A newly offered app only announces the version. Fetch its notes from the signed updater.
+  const offer = status.app?.version
+  useEffect(() => { if (desktopUpdates && offer && !status.app?.notes) void checkUpdates(false) }, [offer])
+  return <Page title="Updates" stacked>
+    <div className="updates-page">
+      <UpdateStatus status={status} owner={owner} />
+      <Automatic hub={status.hub} disabled={Boolean(status.installing) || status.checking} />
+      {owner && <Devices status={status} />}
+    </div>
+  </Page>
 }

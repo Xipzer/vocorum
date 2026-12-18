@@ -6,13 +6,14 @@
 // version can change an answer. An earlier version says that answers go from the newest.
 // FOLD_SHOTS takes the stills instead (both themes, desktop and phone).
 
+import { snowflake } from '../src/config.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, webDir, type Fold } from './fold-kit.ts'
-import { waitFor } from './helpers.ts'
+import { rewriteState, waitFor } from './helpers.ts'
 
 const kit = fs.existsSync(path.join(webDir, 'workspace-kit/v3/briefing.js'))
 let f: Fold
@@ -218,6 +219,104 @@ test.skipIf(!behaviour || !kit)('a phone: the answers bar folds its list away, a
   expect(f.demo.workspaceClicks).toHaveLength(clicks + 1)
   await p.context().close()
 }, 90_000)
+
+test.skipIf(!behaviour || !kit)('private recovery: account switch, corrupt tab, unowned legacy data and reconnect',async()=>{
+  const original=work
+  work=await f.demo.kimaki.threads.create({name:'Private recovery'})
+  await work.send('Your Briefing is in the Workspace.')
+  await waitFor(()=>f.hub.sessions.summaryOf(work.id)?.machine)
+  await publish(await spec('privacy'),true)
+  const p=await f.page('desktop')
+  const note=card(p,'panels').locator('textarea')
+  const reopen=async()=>{await p.reload();await open(p);await p.waitForTimeout(400)}
+  const legacy=`ws-briefing:${work.id}:status:privacy`
+  try {
+    await open(p)
+    await p.evaluate(k=>localStorage.setItem(k,JSON.stringify({panels:{text:'Not attributable'}})),legacy)
+    await reopen()
+    expect.soft(await note.inputValue()).toBe('')
+    await note.fill('Original private draft')
+    await expect.poll(()=>p.evaluate(()=>Object.values(localStorage).some(x=>String(x).includes('Original private draft')))).toBe(true)
+    const otherViewer = snowflake()
+    await rewriteState(p, state => ({ ...state, me: { ...state.me, id: otherViewer } }))
+    await reopen()
+    expect.soft(await note.inputValue()).toBe('')
+    await p.unroute('**/client/state')
+    await reopen()
+    expect(await note.inputValue()).toBe('Original private draft')
+    await p.evaluate(()=>{for(const k of Object.keys(sessionStorage))if(sessionStorage.getItem(k)?.includes('Original private draft'))sessionStorage.setItem(k,'{')})
+    await reopen()
+    expect.soft(await note.inputValue()).toBe('Original private draft')
+    await publish(await spec('privacy'),true)
+    await expect.poll(()=>pop(p).locator('.look-versions').innerText()).toBe('v2/2')
+    await note.fill('Broken newest')
+    await expect.poll(()=>p.evaluate(()=>Object.values(localStorage).some(x=>String(x).includes('Broken newest')))).toBe(true)
+    await p.evaluate(()=>{for(const s of [sessionStorage,localStorage])for(const k of Object.keys(s))if(s.getItem(k)?.includes('Broken newest'))s.setItem(k,JSON.stringify({panels:{text:42}}))})
+    await reopen()
+    expect.soft(await note.inputValue()).toBe('Original private draft')
+    expect(await p.evaluate(k=>localStorage.getItem(k),legacy)).toContain('Not attributable')
+  } finally {work=original;await p.context().close()}
+},45000)
+
+for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${version}: failed send, two tabs, stored reply and older page`,async()=>{
+  const {briefingPage,checkBriefing}=await import('../src/briefing.ts')
+  const checked=checkBriefing(await spec('cached'+version))
+  if ('invalid' in checked) throw Error(checked.invalid)
+  const html=briefingPage(checked.briefing,checked.briefing.title).replaceAll('/kit/v3/',`/kit/v${version}/`)
+  const publishPage=async()=>{
+    const res=await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/status`,{method:'PUT',headers:{authorization:`Bot ${f.demo.credential}`,'content-type':'text/html','x-ws-kind':'html','x-ws-show':'1','x-ws-title':encodeURIComponent('Vocorum: where things stand')},body:html})
+    expect(res.status).toBe(200)
+    return (await res.json() as {v:number}).v
+  }
+  const original=work
+  work=await f.demo.kimaki.threads.create({name:`Immutable fixture ${version}`})
+  await work.send('Your Briefing is in the Workspace.')
+  await waitFor(()=>f.hub.sessions.summaryOf(work.id)?.machine)
+  const v=await publishPage()
+  const p=await f.page('desktop'), second=await p.context().newPage()
+  const note=(page:Page)=>card(page,'panels').locator('textarea')
+  const submit=(page:Page)=>bar(page).getByRole('button',{name:'Send all answers'}).click()
+  const again=async(page:Page)=>{await page.reload();await open(page)}
+  const release=Promise.withResolvers<void>(), held=Promise.withResolvers<void>()
+  try {
+    await open(p);await open(second)
+    expect(await inPage(p).locator('script[src*="/kit/"]').first().getAttribute('src')).toContain(`/kit/v${version}/`)
+    await p.route('**/workspace/status/actions',r=>r.fulfill({status:409,json:{error:'Fixture refusal'}}),{times:1})
+    const failure=p.waitForResponse('**/workspace/status/actions')
+    await p.bringToFront()
+    // Same input task: the kit's 250ms delayed draft cannot have fired yet.
+    await note(p).evaluate((el:HTMLTextAreaElement)=>{
+      el.value='Winner draft'
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+      const send=Array.from(document.querySelectorAll<HTMLButtonElement>('.vk-brief-bar button')).find(b=>b.textContent?.includes('Send all answers'))
+      if(!send||send.disabled) throw Error('Send not ready')
+      send.click()
+    })
+    expect((await failure).status()).toBe(409)
+    await again(p)
+    await expect.poll(()=>note(p).inputValue()).toBe('Winner draft')
+    await p.route('**/workspace/status/actions',async r=>{held.resolve();await release.promise;await r.continue()},{times:1})
+    await submit(p);await held.promise
+    await second.bringToFront()
+    await note(second).fill('Other tab unsent')
+    await expect.poll(()=>second.evaluate(()=>Object.values(localStorage).some(v=>String(v).includes('Other tab unsent')))).toBe(true)
+    release.resolve()
+    await bar(p).getByRole('button',{name:'Sent',exact:true}).waitFor()
+    await again(second)
+    await expect.poll(()=>note(second).inputValue()).toBe('Winner draft')
+    expect(await note(second).isDisabled()).toBe(true)
+    expect(await publishPage()).toBe(v+1)
+    await expect.poll(()=>note(second).inputValue()).toBe('Other tab unsent')
+    await note(second).fill('Latest version only')
+    await expect.poll(()=>second.evaluate(()=>Object.values(localStorage).some(v=>String(v).includes('Latest version only')))).toBe(true)
+    await pop(second).getByRole('button',{name:'Older version'}).click()
+    await expect.poll(()=>note(second).inputValue()).toBe('Winner draft')
+    expect(await note(second).isDisabled()).toBe(true)
+    await bar(second).getByRole('button',{name:'Open the newest'}).click()
+    await expect.poll(()=>pop(second).locator('.look-versions').innerText()).toBe('v2/2')
+    await expect.poll(()=>note(second).inputValue()).toBe('Latest version only')
+  } finally {work=original;release.resolve();await p.context().close()}
+},45000)
 
 test.skipIf(!behaviour || !kit)("a page of kit v2 or later (a Briefing) is told the app's own theme id, a v1 page its old words; under Light every text stays readable", async () => {
   const v1 = '<!doctype html><title>Old page</title><link rel="stylesheet" href="/kit/v1/kit.css"><script type="module" src="/kit/v1/kit.js"></script><body class="vk"><h1>Old page</h1></body>'

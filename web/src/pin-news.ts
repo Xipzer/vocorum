@@ -1,0 +1,65 @@
+// A fresh pin announcement, not older history or an edit to a pinned message.
+// Keep the targets across channel changes until the pin list has shown them.
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { onIncoming, store, useStore } from './store.ts'
+import { api, type Message } from './api.ts'
+
+const pending = new Map<string, readonly string[]>()
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+function update(channelId: string, ids: readonly string[]) {
+  if (ids.length) pending.set(channelId, ids)
+  else pending.delete(channelId)
+  for (const notify of listeners) notify()
+}
+
+export function clearPinNews(channelId: string, ids: readonly string[]) {
+  const current = pending.get(channelId)
+  if (!current) return
+  const left = current.filter(id => !ids.includes(id))
+  if (left.length !== current.length) update(channelId, left)
+}
+
+onIncoming(message => {
+  const id = message.message_reference?.message_id
+  if (message.type !== 6 || !id) return
+  const current = pending.get(message.channel_id) ?? []
+  if (!current.includes(id)) update(message.channel_id, [...current, id])
+})
+
+store.onEvent((type, data) => {
+  if (!pending.size || !pending.has(data?.channel_id)) return
+  if (type === 'MESSAGE_DELETE_BULK') clearPinNews(data.channel_id, data.ids)
+  if (type === 'MESSAGE_DELETE' || (type === 'MESSAGE_UPDATE' && !data.pinned)) clearPinNews(data.channel_id, [data.id])
+})
+
+export function usePinNews(channelId: string) {
+  return useSyncExternalStore(subscribe, () => pending.get(channelId))
+}
+
+// Panels, command cards and pinned output must all discard the old response
+// before a new connection or a permissions change can show private content.
+export function usePins(channelId: string, key = '', acknowledge = false) {
+  const access = useStore(d => d.accessVersion)
+  const [attempt, setAttempt] = useState(0)
+  const [view, setView] = useState<{ channelId: string; access?: number; pins?: Message[]; error?: string }>()
+  useEffect(() => {
+    if (!channelId) return
+    let live = true
+    setView(previous => previous?.pins?.length ? previous : undefined)
+    api.pins(channelId).then(({ messages }) => {
+      if (!live || store.data.accessVersion !== access) return
+      setView({ channelId, access, pins: messages })
+      if (acknowledge) clearPinNews(channelId, messages.map(m => m.id))
+    }, (e: Error) => { if (live) setView({ channelId, access, error: e.message }) })
+    return () => { live = false }
+  }, [channelId, access, key, acknowledge, attempt])
+  const current = view?.channelId === channelId && view.access === access ? view : undefined
+  const remove = (ids: readonly string[]) => setView(prev => prev?.pins && prev.channelId === channelId && prev.access === access
+    ? { ...prev, pins: prev.pins.filter(m => !ids.includes(m.id)) } : prev)
+  return { pins: current?.pins, error: current?.error, remove, retry: () => setAttempt(n => n + 1) }
+}

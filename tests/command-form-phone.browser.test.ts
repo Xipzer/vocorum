@@ -7,7 +7,7 @@
 // ones, the one the caret is in filled with the accent) and the focused option's description. Its
 // choices stand over the header, as wide as the box, readable to their end and never sideways, and
 // never under the keyboard. The box's own round Send runs it; Backspace at its name or the x takes it
-// away; a command with no options runs as it is picked; a required option left empty is said under
+// away; a command with no options waits for Send; a required option left empty is said under
 // the header in Discord's words. The chat stays at its bottom as the header comes and a chip grows.
 // A computer keeps Enter to run. FOLD_SHOTS takes the stills in both themes.
 
@@ -104,6 +104,13 @@ const leave = async (p: Page) => { await box(p).fill(''); await expect.poll(() =
 const pill = (p: Page, name: string) => p.locator('.slash-pill', { hasText: new RegExp(`^${name}$`) })
 const choices = (p: Page) => p.locator('.slash-choices')
 const run = (p: Page) => p.getByRole('button', { name: 'Run command' })
+// The bot can receive the command and publish its Running row before the
+// request returns. Only the acknowledged form is ready for the next pick.
+async function sent(p: Page, before: number, name: string) {
+  await head(p).waitFor({ state: 'detached' })
+  await expect.poll(() => box(p).inputValue()).toBe('')
+  await expect.poll(() => ran.slice(before).map(c => c.name)).toEqual([name])
+}
 const pills = (p: Page) => p.locator('.slash-pills > :is(.slash-pill, .slash-optional)').allTextContents()
 // Where the picker's app tabs stand: along its foot (a phone) or in a column on its left (an iPad, a computer).
 const tabsPlace = (p: Page) =>
@@ -183,6 +190,56 @@ async function readable(p: Page, s: Awaited<ReturnType<typeof shape>>, what: str
   }
 }
 
+for (const theme of ['vocorum', 'dark'] as const) for (const phone of [false, true]) test.skipIf(!behaviour)(`F116: typed command and argument colours, selection and send (${theme}, ${phone ? 'phone' : 'desktop'})`, async () => {
+  const p = await chat(phone ? PHONE : { width: 1440, height: 900 }, { theme, touch: phone, app: { ios: phone } })
+  try {
+    const area = box(p)
+    const sample = async (stage: string) => {
+      if (process.env['INK_SHOTS']) await p.locator('.composer').screenshot({ path: `${process.env['INK_SHOTS']}/${theme}-${phone}-${stage}.png` })
+      const paint = await area.evaluate((el: HTMLTextAreaElement) => {
+        const layer = el.parentElement!.querySelector('.slash-backdrop')
+        const ink = (selector: string, word: string) => {
+          const part = [...(layer?.querySelectorAll(selector) ?? [])].find(el => el.textContent === word)
+          return part && part.getBoundingClientRect().width > 0 ? getComputedStyle(part).color : null
+        }
+        const r = el.getBoundingClientRect(), b = layer?.getBoundingClientRect()
+        return { aligned: b && Math.abs(b.left - r.left) < 2 && Math.abs(b.top - r.top) < 2, name: ink('.tk-fn', el.value.split(' ')[0]!), flag: ink('.tk-attr', '--session'), caret: getComputedStyle(el).caretColor, text: layer?.textContent?.replace(/\u200b$/, ''), value: el.value }
+      })
+      expect.soft(paint.text).toBe(paint.value)
+      expect.soft(paint.aligned).toBe(true)
+      expect.soft(paint.name).toBeTruthy()
+      expect.soft(paint.flag).toBeTruthy()
+      expect.soft(paint.name).not.toBe(paint.flag)
+      expect.soft(paint.caret).not.toBe('rgba(0, 0, 0, 0)')
+    }
+    const raw = '/session-id --session demo'
+    await area.fill(raw)
+    await sample('raw')
+    await p.reload()
+    await expect.poll(() => area.inputValue()).toBe(raw)
+    await pick(p, 'file-report')
+    await area.pressSequentially('--session demo')
+    await sample('form')
+    const text = await area.inputValue()
+    await area.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length - 4, el.value.length))
+    await p.keyboard.insertText('trial')
+    expect(await area.inputValue()).toBe(text.replace(/demo$/, 'trial'))
+    const before = ran.length
+    await area.dispatchEvent('compositionstart')
+    expect(await area.evaluate(el => getComputedStyle(el).color)).not.toBe('rgba(0, 0, 0, 0)')
+    await area.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await area.dispatchEvent('compositionend')
+    expect(await area.inputValue()).toContain('trial')
+    expect(ran.length).toBe(before)
+    await pill(p, 'owner').click()
+    await choices(p).locator('.slash-item').first().click()
+    if (phone) await run(p).tap()
+    else await area.press('Enter')
+    await sent(p, before, 'file-report')
+    expect(ran.at(-1)?.options[0]?.value).toBe('--session trial')
+  } finally { await p.context().close() }
+}, 45_000)
+
 inBoth('phone: the picker lists Frequently Used, then each app with its rows and tabs; typing filters it', async (app) => {
   const p = await chat(PHONE, { app })
   await box(p).fill('/')
@@ -223,12 +280,12 @@ inBoth('phone: the picker lists Frequently Used, then each app with its rows and
   const before = ran.length
   for (let i = 0; i < 2; i++) {
     await pick(p, 'sign-in')
-    await expect.poll(() => ran.length).toBe(before + i + 1)
+    await run(p).tap()
+    await sent(p, before + i, 'sign-in')
   }
   await pick(p, 'set-model')
   await run(p).click()
-  await expect.poll(() => ran.length).toBe(before + 3)
-  await expect.poll(() => head(p).count()).toBe(0)
+  await sent(p, before + 2, 'set-model')
   await box(p).fill('/')
   await picker(p).getByRole('option').first().waitFor()
   expect(await heads()).toEqual(['Frequently Used', 'Vocorum', 'Workstation'])
@@ -312,7 +369,7 @@ inBoth('phone: a picked command stays in the box: chips typed inline, pills with
   await p.context().close()
 })
 
-inBoth('phone: Backspace at the command takes it away and leaves the box empty (no x, as Discord\'s); in an empty chip it takes the chip; a command with no options runs as it is picked', async (app) => {
+inBoth('phone: Backspace removes a command or its empty chip; a command with no options waits for Send (X042)', async (app) => {
   const p = await chat(PHONE, { app })
   await pick(p, 'set-model')
   await head(p).waitFor()
@@ -336,13 +393,19 @@ inBoth('phone: Backspace at the command takes it away and leaves the box empty (
   await box(p).press('Backspace')
   await expect.poll(() => head(p).count()).toBe(0)
   expect(await box(p).inputValue()).toBe('')
-  // No options (as /login): picked, it runs; the box is empty, no header, and the run is said in the chat.
+  // A tap on /abort in the phone film only fills the box. Backspace can still cancel.
   const before = ran.length
   await pick(p, 'sign-in')
-  await expect.poll(() => ran.length).toBe(before + 1)
+  expect(await box(p).inputValue()).toBe('/sign-in ')
+  await head(p).waitFor()
+  await box(p).press('Backspace')
+  await expect.poll(() => box(p).inputValue()).toBe('')
+  await pick(p, 'sign-in')
+  expect(ran.length).toBe(before)
+  await p.getByRole('button', { name: 'Run command' }).tap()
+  await sent(p, before, 'sign-in')
   expect(ran.at(-1)).toEqual({ name: 'sign-in', options: [] })
   await p.getByText('Running /sign-in').last().waitFor()
-  expect([await head(p).count(), await box(p).inputValue()]).toEqual([0, ''])
   await p.context().close()
 })
 

@@ -4,6 +4,7 @@
 // that could not be sent, routines on two machines, one of them paused.
 // FOLD_SHOTS=before|after takes the stills for the pair (fold-kit.ts).
 
+import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { TextChannel } from 'discord.js'
@@ -62,7 +63,7 @@ async function open(size: Size = 'desktop') {
 async function drawer(p: Page, phone = false) {
   await f.go(p, `#/c/${watch}`)
   if (phone) await p.locator('.chat-header .icon-button.menu').click()
-  await p.locator('.user-panel > .scheduled-button').click()
+  await openDashboardTab(p, 'Scheduled')
   await p.locator('.scheduled-list .reminder-row').first().waitFor()
   await p.waitForTimeout(500)
 }

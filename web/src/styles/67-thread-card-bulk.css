@@ -1,103 +1,3 @@
-/* A thread row's hover card (ThreadCard.tsx): the tooltip's surface and motion, a card's width.
-   Its text wraps; nothing is cut. One coloured mark (the model's maker), no backdrop. */
-.thread-peek {
-  position: fixed;
-  z-index: 100;
-  pointer-events: none;
-  box-sizing: border-box;
-  width: max-content;
-  min-width: 200px;
-  max-width: min(300px, calc(100vw - 24px));
-  padding: var(--card-pad);
-  border-radius: var(--r-control);
-  border: 1px solid var(--float-line, var(--line-raised));
-  background: var(--float-bg, var(--bg-4));
-  box-shadow: var(--tip-shadow);
-  color: var(--tip-text, var(--text-strong));
-  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
-  overflow-wrap: anywhere;
-  transform-origin: left var(--arrow, 50%);
-  animation: tip-in var(--tip-in) var(--pop-ease);
-}
-.thread-peek.out {
-  animation: tip-out var(--tip-out) var(--pop-ease) forwards;
-}
-/* The arrow at the row, as the tooltip's beside a row. */
-.thread-peek::after {
-  content: '';
-  position: absolute;
-  left: -5px;
-  top: var(--arrow, 50%);
-  width: 8px;
-  height: 8px;
-  margin-top: -4px;
-  background: var(--float-bg, var(--bg-4));
-  border-right: 1px solid var(--line-raised);
-  border-bottom: 1px solid var(--line-raised);
-  transform: rotate(135deg);
-}
-.thread-peek-title {
-  font-weight: var(--fw-semibold);
-  color: var(--text-strong);
-}
-.thread-peek-role,
-.thread-peek-was,
-.thread-peek-quiet {
-  margin-top: 2px;
-  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
-  color: var(--text-muted);
-}
-.thread-peek-was,
-.thread-peek-quiet {
-  color: var(--text-faint);
-}
-.thread-peek-state {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  font-weight: var(--fw-medium);
-  color: var(--text);
-}
-.thread-peek-detail {
-  margin-top: 2px;
-  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
-  color: var(--text-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.thread-peek-model {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  color: var(--text);
-  font-weight: var(--fw-medium);
-}
-.thread-peek-model .provider-mark {
-  flex: none;
-}
-.thread-peek-model-name {
-  min-width: 0;
-}
-/* The reasoning level: the run footer's small box, as the model chip has it. */
-.thread-peek-level {
-  flex: none;
-  padding: 0 5px;
-  border: 1px solid var(--line-raised);
-  border-radius: var(--r-inline);
-  font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font);
-  color: var(--text-muted);
-}
-.thread-peek-agent {
-  margin-left: auto;
-  padding-left: 8px;
-  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
-  color: var(--text-faint);
-}
-
 /* A maker's mark (providers.tsx): its maker's own colour, the same in every theme (--maker-*); a
    mark with no colour of its own is drawn in the text colour and follows the theme. */
 .provider-mark {
@@ -208,7 +108,9 @@
 .bulk-model-name {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
+.bulk-model input[type=search] { width: 100%; margin-bottom: 8px; }
 .bulk-model-row .bulk-model-tick {
   flex: none;
   display: inline-block;
@@ -217,6 +119,9 @@
   color: var(--accent);
 }
 .bulk-model-maker {
+  flex: none;
+  max-width: 38%;
+  overflow-wrap: anywhere;
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-faint);
 }

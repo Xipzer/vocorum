@@ -3,12 +3,13 @@
 // sizes; and the page policy that lets Discord media and players load.
 
 import { execFileSync } from 'node:child_process'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { AttachmentBuilder, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import { imageSize } from '../src/attachments.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
+import { P } from '../src/access.ts'
 
 const OWNER_DISCORD = '900000000000000002'
 const GUILD = '910000000000000002'
@@ -53,6 +54,88 @@ test('image sizes are read from the file header', () => {
   expect(imageSize(Buffer.from('not an image'))).toEqual({ width: null, height: null })
 })
 
+test('a local ballot replaces, retries and withdraws without double counting', async () => {
+  for (const allowMultiselect of [false, true]) {
+    const poll = await general.send({ poll: { question: { text: 'When?' }, answers: [{ text: 'Today' }, { text: 'Tomorrow' }], duration: 1, allowMultiselect } })
+    const path = `/client/channels/${general.id}/messages/${poll.id}/poll`
+    const vote = (answers: number[]) => phone.json(path, { method: 'PUT', json: { answers } })
+    await expect(vote([3])).rejects.toThrow('400')
+    await expect(vote([1, 1])).rejects.toThrow('400')
+    if (!allowMultiselect) await expect(vote([1, 2])).rejects.toThrow('400')
+    await Promise.all([vote([1]), vote([1])])
+    expect((await load(general.id, poll.id)).poll.results.answer_counts[0]).toEqual({ id: 1, count: 1, me_voted: true })
+    await vote(allowMultiselect ? [1, 2] : [2])
+    expect((await phone.json(path)).results.answer_counts).toEqual([{ id: 1, count: Number(allowMultiselect), me_voted: allowMultiselect }, { id: 2, count: 1, me_voted: true }])
+    await vote([])
+    expect((await load(general.id, poll.id)).poll.results.answer_counts.map((a: { count: number }) => a.count)).toEqual([0, 0])
+  }
+})
+
+test('poll totals are shared, selections are private and a revoked viewer cannot finish a vote or read', async () => {
+  const guild = `/client/guilds/${t.config.guildId}`
+  const invite = await phone.json(`${guild}/invites`, { method: 'POST', json: { username: 'poll_reader' } })
+  const login = 'poll-reader@example.test'
+  await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: login })
+  await t.hub.refreshLogins()
+  const peer = new TestDevice(t.hub, { 'tailscale-user-login': login })
+  await peer.pair(invite.code)
+  const poll = await general.send({ poll: { question: { text: 'Time?' }, answers: [{ text: 'Today' }, { text: 'Tomorrow' }], duration: 1, allowMultiselect: true } })
+  const path = `/client/channels/${general.id}/messages/${poll.id}/poll`
+  const vote = (answers: number[]) => ({ method: 'PUT', json: { answers } })
+  const results = async (reader: TestDevice) => (await reader.json(path)).results.answer_counts
+  await phone.json(path, vote([1, 2]))
+  await peer.json(path, vote([2]))
+  const expected = (mine: boolean) => [{ id: 1, count: 1, me_voted: mine }, { id: 2, count: 2, me_voted: true }]
+  expect(await results(phone)).toEqual(expected(true))
+  expect(await results(peer)).toEqual(expected(false))
+  const store = t.hub.store, counts = store.pollCounts.bind(store)
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  let waiting = 0
+  const gate = vi.spyOn(store, 'pollCounts').mockImplementation(async (ids, user) => {
+    const rows = await counts(ids, user)
+    if (ids.includes(poll.id) && user === invite.user.id) {
+      if (++waiting === 2) entered.resolve()
+      await release.promise
+    }
+    return rows
+  })
+  try {
+    const read = peer.fetch(path), write = peer.fetch(path, vote([1]))
+    await entered.promise
+    await phone.json(`/client/channels/${general.id}/permissions/${invite.user.id}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.VIEW_CHANNEL) } })
+    release.resolve()
+    for (const answer of await Promise.all([read, write, peer.fetch(path)])) {
+      expect.soft([403, 404]).toContain(answer.status)
+      expect.soft(await answer.text()).not.toContain('answer_counts')
+    }
+    expect(await results(phone)).toEqual(expected(true))
+  } finally { release.resolve(); gate.mockRestore() }
+})
+
+test('expired and finalised polls preserve their ballots and reject replacement and withdrawal', async () => {
+  for (const final of [true, false]) {
+    const poll = await general.send({ poll: { question: { text: 'Time?' }, answers: [{ text: 'Today' }, { text: 'Tomorrow' }], duration: 1, allowMultiselect: false } })
+    const path = `/client/channels/${general.id}/messages/${poll.id}/poll`
+    const vote = (answers: number[]) => phone.fetch(path, { method: 'PUT', json: { answers } })
+    expect((await vote([1])).status).toBe(200)
+    const messages = t.hub.twin.prisma.message
+    const row = await messages.findUniqueOrThrow({ where: { id: poll.id } })
+    const extra = JSON.parse(row.extra!)
+    if (final) extra.poll.results = { is_finalized: true, answer_counts: [] }
+    else extra.poll.expiry = new Date(0).toISOString()
+    // Close after the request has loaded its original message and counted votes.
+    const store = t.hub.store, counts = store.pollCounts.bind(store)
+    const gate = vi.spyOn(store, 'pollCounts').mockImplementationOnce(async (ids, user) => {
+      const result = await counts(ids, user)
+      await messages.update({ where: { id: poll.id }, data: { extra: JSON.stringify(extra) } })
+      return result
+    })
+    try { expect((await vote([2])).status).toBe(409) } finally { gate.mockRestore() }
+    for (const answers of [[2], []]) expect((await vote(answers)).status).toBe(409)
+    expect((await phone.json(path)).results.answer_counts[0]).toEqual({ id: 1, count: 1, me_voted: true })
+  }
+})
+
 test('bot uploads, polls and forwards, and mentions survive a reload', async () => {
   const image = await general.send({ content: `<@${t.config.ownerUserId}> chart`, files: [new AttachmentBuilder(PNG, { name: 'chart.png' })] })
   const loaded = await load(general.id, image.id)
@@ -79,12 +162,16 @@ test('mirrored Discord fields are kept: forwards, polls, stickers, who used a co
     content: '',
     message_snapshots: [{ message: { content: 'forwarded text' } }],
     sticker_items: [{ id: '1', name: 'wave', format_type: 1 }],
+    poll: { question: { text: 'Mirror' }, answers: [{ answer_id: 1, poll_media: { text: 'Yes' } }, { answer_id: 2, poll_media: { text: 'No' } }], expiry: null, results: { is_finalized: false, answer_counts: [{ id: 1, count: 4, me_voted: true }] } },
     interaction_metadata: { id: '5', type: 2, user: { id: OWNER_DISCORD, username: 'owner' }, name: 'model' },
   })
   const message = await load('920000000000000020', '940000000000000020')
   expect(message.message_snapshots[0].message.content).toBe('forwarded text')
   expect(message.sticker_items[0].name).toBe('wave')
   expect(message.interaction_metadata.name).toBe('model')
+  const path = `/client/channels/${message.channel_id}/messages/${message.id}/poll`
+  expect((await phone.fetch(path, { method: 'PUT', json: { answers: [1] } })).status).toBe(403)
+  expect((await phone.json(path)).results.answer_counts[0]).toEqual({ id: 1, count: 4, me_voted: false })
 })
 
 test('the app may load Discord media and YouTube or Vimeo players, nothing else from outside', async () => {

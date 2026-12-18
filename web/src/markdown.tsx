@@ -6,17 +6,20 @@ import { highlight } from './highlight.tsx'
 import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 import { usePress } from './Sheet.tsx'
-import { plain } from './text.ts'
+import { displayText } from '../../src/secret-patterns.ts'
+import { hourCycle, plain, timestampDate } from './text.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel, ModelBadge } from './ModelBadge.tsx'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
 import { listen } from './perf.ts'
+import { shareOrigin } from './native.ts'
 
 export type MarkdownContext = {
   userName: (id: string) => string | null
   channelName: (id: string) => string | null
   // A click on a person's mention: their profile card beside it, as on Discord. False when the hub does not know them.
   openUser?: (id: string, at: Element | null) => boolean
+  openRole?: (id: string, at: Element) => void
   openChannel?: (id: string) => void
   openMessage?: (channelId: string, messageId: string) => void
   // The hub thread of a Kimaki session ID, when known.
@@ -25,15 +28,25 @@ export type MarkdownContext = {
   // A role mention's name and colour.
   role?: (id: string) => { name: string; color: number } | null
   // Long press or right click on a link: the link sheet.
-  linkMenu?: (link: { url: string; channelId?: string }, at: { x: number; y: number }) => void
+  linkMenu?: (link: { url: string; channelId?: string; label?: string }, at: { x: number; y: number }) => void
   // Set by Markdown for emoji-only messages: emoji render large.
   jumbo?: boolean
   // Choices for user (5), role (6), mentionable (7) and channel (8) menus, of the server the menu's channel is in.
   selectOptions?: (type: number, channelTypes?: number[], channelId?: string) => Array<{ label: string; value: string; description?: string }>
 }
 
-const INLINE =
-  /(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+)>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])|<@!?(\d+)>|<@&(\d+)>|<#(\d+)>|<t:(-?\d+)(?::([tTdDfFR]))?>|<a?:(\w+):(\d+)>|\*\*([\s\S]+?)\*\*(?!\*)|__([\s\S]+?)__(?!_)|\*((?:\*\*[^*]+\*\*|[^\s*])(?:(?:\*\*[^*]+\*\*|[^*]|\*(?=\s))*?(?:\*\*[^*]+\*\*|[^\s\\*]))?)\*(?!\*)|\b_([^\s_](?:[\s\S]*?[^\s_])?)_\b|~~([\s\S]+?)~~|\|\|([\s\S]+?)\|\||\\([^\w\s])|\b(ses_[A-Za-z0-9]{24,28})\b|<\/([\w-]+(?: [\w-]+){0,2}):(\d+)>|<id:(customize|browse|guide|linked-roles)>|(?<![\w@])@(everyone|here)\b/
+const INLINE_MARKUP =
+  /(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+|\/attachments\/\d+\/[\w.!~*'()%-]+\?ex=[a-f0-9]{1,12}&hm=[a-f0-9]{32})>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])|<@!?(\d+)>|<@&(\d+)>|<#(\d+)>|<t:(-?\d+)(?::([tTdDfFR]))?>|<a?:(\w+):(\d+)>|\*\*([\s\S]+?)\*\*(?!\*)|__([\s\S]+?)__(?!_)|\*((?:\*\*[^*]+\*\*|[^\s*])(?:(?:\*\*[^*]+\*\*|[^*]|\*(?=\s))*?(?:\*\*[^*]+\*\*|[^\s\\*]))?)\*(?!\*)|\b_([^\s_](?:[\s\S]*?[^\s_])?)_\b|~~([\s\S]+?)~~|\|\|([\s\S]+?)\|\||\\([^\w\s])|\b(ses_[A-Za-z0-9]{24,28})\b|<\/([\w-]+(?: [\w-]+){0,2}):(\d+)>|<id:(customize|browse|guide|linked-roles)>|(?<![\w@])@(everyone|here)\b/
+
+// Only explicit address autolinks. Do not make arbitrary schemes, percent
+// escapes, mail headers or text inside a link into a second destination.
+const ADDRESS = /<(?<email>[\w.+-]{1,64}@[A-Za-z0-9.-]{1,253})>/
+const INLINE = new RegExp(`${INLINE_MARKUP.source}|${ADDRESS.source}`)
+function emailAddress(address: string) {
+  const [local, domain] = address.split('@')
+  return local && domain && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..') &&
+    /\.[a-z]{2,63}$/i.test(domain) && domain.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
+}
 
 const GUILD_NAV: Record<string, string> = { customize: 'Channels & Roles', browse: 'Browse Channels', guide: 'Server Guide', 'linked-roles': 'Linked Roles' }
 
@@ -55,7 +68,7 @@ function UserMention({ id, ctx }: { id: string; ctx: MarkdownContext }) {
 }
 
 // <t:…:R> stays current; every style shows the full date on hover, as in Discord.
-function TimeMention({ seconds, style }: { seconds: number; style: string | undefined }) {
+function TimeMention({ date, style }: { date: Date; style: string | undefined }) {
   const [, tick] = useState(0)
   useEffect(() => {
     if (style !== 'R') return
@@ -63,14 +76,13 @@ function TimeMention({ seconds, style }: { seconds: number; style: string | unde
     return () => clearInterval(id)
   }, [style])
   return (
-    <time className="timestamp-mention" dateTime={new Date(seconds * 1000).toISOString()} title={formatTimestamp(seconds, 'F')}>
-      {formatTimestamp(seconds, style)}
+    <time className="timestamp-mention" dateTime={date.toISOString()} title={formatTimestamp(date, 'F')}>
+      {formatTimestamp(date, style)}
     </time>
   )
 }
 
-function formatTimestamp(seconds: number, style = 'f'): string {
-  const date = new Date(seconds * 1000)
+function formatTimestamp(date: Date, style = 'f'): string {
   if (style === 'R') {
     const diff = (date.getTime() - Date.now()) / 1000
     const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
@@ -84,19 +96,30 @@ function formatTimestamp(seconds: number, style = 'f'): string {
     const [unit, size] = units.find(([, s]) => Math.abs(diff) >= s) ?? ['second', 1]
     return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(Math.round(diff / size), unit)
   }
+  // Times follow the time format chosen in Appearance, as Discord's stamps do.
   const options: Record<string, Intl.DateTimeFormatOptions> = {
-    t: { timeStyle: 'short' },
-    T: { timeStyle: 'medium' },
+    t: { timeStyle: 'short', ...hourCycle() },
+    T: { timeStyle: 'medium', ...hourCycle() },
     d: { dateStyle: 'short' },
     D: { dateStyle: 'long' },
-    f: { dateStyle: 'long', timeStyle: 'short' },
-    F: { dateStyle: 'full', timeStyle: 'short' },
+    f: { dateStyle: 'long', timeStyle: 'short', ...hourCycle() },
+    F: { dateStyle: 'full', timeStyle: 'short', ...hourCycle() },
   }
   return date.toLocaleString(undefined, options[style] ?? options['f'])
 }
 
+// The hub strips its origin from attachment URLs in message text. INLINE
+// accepts only its signed route. Reject path separators and dot segments
+// before the browser normalises the single encoded filename.
+function validAttachmentName(url: string) {
+  try {
+    const name = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1, url.indexOf('?')))
+    return name !== '.' && name !== '..' && !/[\\/\0]/.test(name)
+  } catch { return false }
+}
+
 // The link's own sheet, not the message's: right clicks stop here.
-function useLinkPress(ctx: MarkdownContext, link: { url: string; channelId?: string }) {
+function useLinkPress(ctx: MarkdownContext, link: { url: string; channelId?: string; label?: string }) {
   const press = usePress((at) => ctx.linkMenu?.(link, at))
   if (!ctx.linkMenu) return {}
   return {
@@ -109,9 +132,11 @@ function useLinkPress(ctx: MarkdownContext, link: { url: string; channelId?: str
 }
 
 function Link({ url, ctx, title, children }: { url: string; ctx: MarkdownContext; title?: string; children: ReactNode }) {
-  const press = useLinkPress(ctx, { url })
+  const local = url.startsWith('/attachments/')
+  const href = local ? new URL(url, shareOrigin()).href : url
+  const press = useLinkPress(ctx, { url: href, label: local ? 'Attachment' : undefined })
   return (
-    <a href={url} target="_blank" rel="noreferrer noopener" title={title} {...press}>
+    <a href={href} target="_blank" rel="noreferrer noopener" title={local ? undefined : title} {...press}>
       {children}
     </a>
   )
@@ -151,11 +176,19 @@ function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name:
   )
 }
 
-function Spoiler({ children }: { children: ReactNode }) {
+function Spoiler({ children, inLink }: { children: ReactNode; inLink?: boolean }) {
   const [shown, setShown] = useState(false)
+  const reveal = (e: React.MouseEvent | React.KeyboardEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setShown(true)
+  }
   return (
-    <span className={`spoiler${shown ? ' shown' : ''}`} onClick={() => setShown(true)}>
-      {children}
+    <span className={`spoiler${shown ? ' shown' : ''}`} onClick={shown ? undefined : reveal}
+      {...(!shown && !inLink && { role: 'button', tabIndex: 0, 'aria-label': 'Show spoiler', onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') reveal(e)
+      } })}>
+      <span style={shown ? undefined : { visibility: 'hidden' }}>{children}</span>
     </span>
   )
 }
@@ -187,7 +220,7 @@ function breakable(nodes: ReactNode[], key: string): ReactNode[] {
     let run = 0, from = 0
     for (let at = 0; at < node.length; at++) {
       run = /\s/.test(node[at]!) ? 0 : run + 1
-      if (run < RUN || at + 1 === node.length) continue
+      if (run < RUN || at + 1 === node.length || /[\ud800-\udbff]/.test(node[at]!)) continue
       out.push(node.slice(from, at + 1), <wbr key={`${key}w${i}-${at}`} />)
       from = at + 1
       run = 0
@@ -215,29 +248,65 @@ function semantic(text: string, key: string): ReactNode[] {
 // Text past CHUNK characters is read in pieces of about that size, cut at a line end where
 // there is one: a mark that never closes (a lone _ or **) makes each read run to the end of
 // what it is given, so one piece of a 200 000-character message costs what a whole short one
-// does. A span of emphasis across a cut shows as its plain marks.
+// does. Protect code, spoilers, links and tags before choosing cuts: a cut
+// in code can turn its contents into actions. Keep ordinary emphasis together
+// too, without running the backtracking INLINE pattern over the whole message.
 const CHUNK = 8000
+const PROTECTED = /\\[^\w\s]|(?<!`)(`+)(?!`)[\s\S]*?[^`]\1(?!`)|\|\|[\s\S]+?\|\||\[[^\[\]\n]+\]\(<?(?:https?:\/\/|\/attachments\/)[^\s>]+>?\)|<[^<>\s]+>|https?:\/\/[^\s<]+|\*\*[^*`|]+\*\*|__[^_`|]+__|~~[^~`|]+~~/g
 export function pieces(text: string): string[] {
   if (text.length <= CHUNK) return [text]
   const out: string[] = []
+  const spans = text.matchAll(PROTECTED)
+  let span = spans.next().value
   let from = 0
   while (text.length - from > CHUNK) {
     const window = text.slice(from, from + CHUNK)
     const line = window.lastIndexOf('\n')
     const space = line > CHUNK / 2 ? line : Math.max(window.lastIndexOf(' '), window.lastIndexOf('\t'))
-    const cut = space > CHUNK / 2 ? space + 1 : CHUNK
-    out.push(text.slice(from, from + cut))
-    from += cut
+    let cut = from + (space > CHUNK / 2 ? space + 1 : CHUNK)
+    if (/[\ud800-\udbff]/.test(text[cut - 1]!)) cut--
+    while (span && span.index < cut) {
+      const end = span.index + span[0].length
+      if (end > cut) {
+        cut = span.index > from ? span.index : end
+        break
+      }
+      span = spans.next().value
+    }
+    out.push(text.slice(from, cut))
+    from = cut
   }
-  out.push(text.slice(from))
+  if (from < text.length) out.push(text.slice(from))
   return out
 }
 
 // Kimaki starts each text part with ⬥: drawn as a small accent diamond (the character
 // stays in the text, so copying is unchanged, and no font is needed to show it).
 const TEXT_MARK = /^⬥\s/
-export function inline(text: string, ctx: MarkdownContext, key = 'i'): ReactNode[] {
-  if (text.length > CHUNK) return pieces(text).flatMap((piece, i) => inline(piece, ctx, `${key}p${i}`))
+type InlineContext = MarkdownContext & { inLink?: boolean }
+
+// Give a file reference the same soft break after a directory as after a
+// hyphen. No invisible characters in copied paths or changes to code blocks.
+function inlineCode(value: string): ReactNode {
+  if (!/[/\\]/.test(value) || value.length > CHUNK) return value
+  const out: ReactNode[] = []
+  let start = 0
+  for (const match of value.matchAll(/[/\\]+/g)) {
+    const end = match.index + match[0].length
+    if (end === value.length) break
+    // Don't leave a bare root (~/, ../, C:\) at the end of a line.
+    if (!start && /^(?:~|\.{1,2}|[a-z]+:)?$/i.test(value.slice(0, match.index))) continue
+    out.push(value.slice(start, end), <wbr key={end} />)
+    start = end
+  }
+  return start ? [...out, value.slice(start)] : value
+}
+
+export function inline(text: string, ctx: InlineContext, key = 'i'): ReactNode[] {
+  if (text.length > CHUNK) return pieces(text).flatMap((piece, i) => inlinePiece(piece, ctx, `${key}p${i}`))
+  return inlinePiece(text, ctx, key)
+}
+function inlinePiece(text: string, ctx: InlineContext, key: string): ReactNode[] {
   if (TEXT_MARK.test(text)) return [<span key={`${key}-mark`} className="text-mark">⬥</span>, ' ', ...inline(text.slice(2), ctx, key)]
   const out: ReactNode[] = []
   let rest = text
@@ -257,16 +326,32 @@ export function inline(text: string, ctx: MarkdownContext, key = 'i'): ReactNode
     const roleInfo = role ? ctx.role?.(role) : null
     const internalName = internal ? ctx.channelName(internal) : null
     const sessionChannel = sessionId ? ctx.sessionThread?.(sessionId) : null
-    if (ticks) out.push(<code key={k}>{code!.replace(/^ (.*) $/s, '$1')}</code>)
+    const email = m.groups?.email
+    if (ticks) out.push(<code key={k}>{inlineCode(code!.replace(/^ (.*) $/s, '$1'))}</code>)
+    else if (email) out.push(!ctx.inLink && emailAddress(email) ? <Link key={k} url={`mailto:${email}`} ctx={ctx}>{email}</Link> : m[0])
+    // Rich labels can contain emphasis, emoji, names and apparent addresses,
+    // but only the outer link owns navigation, long press and the link menu.
+    else if (ctx.inLink && url) out.push(linkText ?? url)
+    else if (ctx.inLink && channel) out.push(<span key={k} className="mention">#{plain(ctx.channelName(channel) ?? 'unknown')}</span>)
     else if (internal && internalName) out.push(<ChannelChip key={k} id={internal} name={ctx.openMessage && linkText ? linkText : internalName} url={url!} ctx={ctx} message={internalMatch?.[2]} />)
     else if (sessionId) out.push(sessionChannel && ctx.channelName(sessionChannel) ? <ChannelChip key={k} id={sessionChannel} name={ctx.channelName(sessionChannel)!} url={`${location.origin}/#/c/${sessionChannel}`} ctx={ctx} title={sessionId} /> : <span key={k} className="sem-id">{sessionId}</span>)
-    else if (url) out.push(<Link key={k} url={url} ctx={ctx} title={linkText ? url : undefined}>{linkText ? inline(linkText, ctx, k) : url}</Link>)
+    else if (linkUrl?.startsWith('/') && !validAttachmentName(linkUrl)) out.push(m[0])
+    else if (url) out.push(<Link key={k} url={url} ctx={ctx} title={linkText ? url : undefined}>{linkText ? inline(linkText, { ...ctx, inLink: true, openUser: undefined, openRole: undefined, sessionThread: undefined }, k) : url}</Link>)
     else if (user) out.push(<UserMention key={k} id={user} ctx={ctx} />)
     else if (role) {
       const rgb = roleInfo?.color ? `${(roleInfo.color >> 16) & 255} ${(roleInfo.color >> 8) & 255} ${roleInfo.color & 255}` : null
-      out.push(<span key={k} className={`mention${rgb ? ' role-mention' : ''}`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
+      const open = roleInfo && ctx.openRole ? (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
+        if ('key' in e && e.key !== 'Enter' && e.key !== ' ') return
+        e.preventDefault()
+        e.stopPropagation()
+        ctx.openRole!(role, e.currentTarget)
+      } : undefined
+      out.push(<span key={k} {...(open && { role: 'button', tabIndex: 0, onClick: open, onKeyDown: open })} className={`mention${rgb ? ' role-mention' : ''}`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
     } else if (channel) out.push(ctx.channelName(channel) ? <ChannelChip key={k} id={channel} name={ctx.channelName(channel)!} url={`${location.origin}/#/c/${channel}`} ctx={ctx} /> : <span key={k} className="mention muted-mention">#unknown</span>)
-    else if (ts) out.push(<TimeMention key={k} seconds={Number(ts)} style={tsStyle} />)
+    else if (ts) {
+      const date = timestampDate(ts)
+      out.push(date ? <TimeMention key={k} date={date} style={tsStyle} /> : m[0])
+    }
     else if (emojiName) out.push(<CustomEmoji key={k} name={emojiName} id={emojiId!} jumbo={ctx.jumbo} />)
     else if (command) out.push(<span key={k} className="mention command-mention" title={`/${command}`}>/{command}</span>)
     else if (guildNav) out.push(<span key={k} className="mention">{GUILD_NAV[guildNav]}</span>)
@@ -275,7 +360,7 @@ export function inline(text: string, ctx: MarkdownContext, key = 'i'): ReactNode
     else if (underline !== undefined) out.push(<u key={k}>{inline(underline, ctx, k)}</u>)
     else if (italic !== undefined || italic2 !== undefined) out.push(<em key={k}>{inline((italic ?? italic2)!, ctx, k)}</em>)
     else if (strike !== undefined) out.push(<s key={k}>{inline(strike, ctx, k)}</s>)
-    else if (spoiler !== undefined) out.push(<Spoiler key={k}>{inline(spoiler, ctx, k)}</Spoiler>)
+    else if (spoiler !== undefined) out.push(<Spoiler key={`${k}-${spoiler}`} inLink={ctx.inLink}>{inline(spoiler, ctx, k)}</Spoiler>)
     else if (escaped) out.push(escaped)
     rest = rest.slice(m.index + m[0].length)
     // A mark right after a channel pill stays on its line: a long pill cannot push the full stop
@@ -294,26 +379,36 @@ export function inline(text: string, ctx: MarkdownContext, key = 'i'): ReactNode
 // past 24 lines, a fold so a long paste doesn't bury the conversation.
 const FOLD = 24
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
-  const [copied, setCopied] = useState(false)
+  const [result, setResult] = useState<'copied' | 'failed' | null>(null)
+  const attempt = useRef(0)
+  // A late result or a previous check mark must not speak for a new copy.
+  const copy = async () => {
+    const id = ++attempt.current
+    setResult(null)
+    try {
+      await navigator.clipboard.writeText(code)
+    } catch {
+      if (id === attempt.current) setResult('failed')
+      return
+    }
+    if (id !== attempt.current) return
+    setResult('copied')
+    setTimeout(() => { if (id === attempt.current) setResult(null) }, 1500)
+  }
   const lines = code.split('\n').length
   const [open, setOpen] = useState(lines <= FOLD)
   return (
     <div className={`codeblock${open ? '' : ' folded'}`}>
       <pre>
         {/* Floated inside the card so the first lines wrap around it instead of under it. */}
-        <div className="codeblock-tools">
-          {lang && <span className="codeblock-lang">{lang}</span>}
+        <div className="codeblock-tools" data-failed={result === 'failed' || undefined}>
+          {result === 'failed' ? <span role="alert">Copy failed</span> : lang && <span className="codeblock-lang">{lang}</span>}
           <button
             className="codeblock-copy"
-            aria-label={copied ? 'Copied' : 'Copy code'}
-            onClick={() => {
-              void navigator.clipboard?.writeText(code).then(() => {
-                setCopied(true)
-                setTimeout(() => setCopied(false), 1500)
-              })
-            }}
+            aria-label={result === 'copied' ? 'Copied' : 'Copy code'}
+            onClick={copy}
           >
-            <Icon name={copied ? 'check' : 'copy'} size={16} />
+            <Icon name={result === 'copied' ? 'check' : 'copy'} size={16} />
           </button>
         </div>
         <code>{highlight(lang, code)}</code>
@@ -433,19 +528,22 @@ function blocks(source: string): Block[] {
       out.push({ kind: 'quote', text: [line.slice(4), ...lines.slice(i + 1)].join('\n') })
       break
     }
-    if (/^> ?/.test(line) && line.startsWith('>')) {
+    // Consume the first line before looking ahead. A comparison like >5 is
+    // ordinary text and must never put the cursor back on the same line.
+    if (/^>( |$)/.test(line)) {
       flush()
-      const quoted: string[] = []
-      while (i < lines.length && /^>( |$)/.test(lines[i]!)) quoted.push(lines[i++]!.replace(/^> ?/, ''))
-      i--
+      const quoted = [line.slice(2)]
+      while (i + 1 < lines.length && /^>( |$)/.test(lines[i + 1]!)) quoted.push(lines[++i]!.slice(2))
       out.push({ kind: 'quote', text: quoted.join('\n') })
       continue
     }
     const heading = /^(#{1,3}) (.+)$/.exec(line)
     if (heading) {
       flush()
-      while (out.at(-1)?.kind === 'gap') out.pop()
       out.push({ kind: 'heading', level: heading[1]!.length, text: heading[2]! })
+      // Keep the section break above the heading. Its bottom margin already
+      // separates it from its first line, including when that line is a list.
+      if (lines[i + 1]?.trim() === '') i++
       continue
     }
     // GitHub pipe tables, common in agents' reports (Discord shows them raw).
@@ -529,9 +627,7 @@ function blocks(source: string): Block[] {
       continue
     }
     if (!line.trim() && !text.length) {
-      // A blank line right after a block (or at the start): a gap, except before a heading,
-      // whose own 16px margin already stands in for it, as in Discord.
-      if (out.length && !/^#{1,3} /.test(lines[i + 1] ?? '')) out.push({ kind: 'gap' })
+      if (out.length) out.push({ kind: 'gap' })
       continue
     }
     text.push(line)
@@ -551,6 +647,19 @@ export function toolKind(tool: string) {
   if (/^(webfetch|websearch|fetch|web|browse|curl)$/.test(t)) return 'web'
   if (/^(task|subagent|general|explore|agent|send)$/.test(t)) return 'agent'
   return 'other'
+}
+
+// A shell step may be a human description or the literal command. Keep the
+// latter out of the emphasis parser: underscores and pipes belong to the code.
+export function StepTitle({ tool, text, ctx, live = false }: { tool: string; text: string; ctx: MarkdownContext; live?: boolean }) {
+  if (toolKind(tool) === 'shell') {
+    const body = text.trim()
+    const command = /^([*_`])(.+)\1$/.exec(body)?.[2] ?? body
+    if (/^(?:\$ |\.{0,2}\/\S|(?:git|npm|npx|pnpm|yarn|bun|node|python3?|cargo|go|make|cd|ls|rg|grep|sh|bash)\s|[\w.-]+\s+--?\w)/.test(command) && !/<#\d+>/.test(command)) {
+      return <> <code>{command}</code></>
+    }
+  }
+  return live ? <> <em>{inline(text, ctx)}</em></> : <>{inline(text, ctx)}</>
 }
 
 // Kimaki's run footer ("*project ⋅ branch ⋅ 7m 16s ⋅ 19% ⋅ model*"): a quiet meta line.
@@ -722,8 +831,10 @@ function isJumbo(text: string) {
 
 // Memoised: a chat redraws on every hub event, and parsing text again is the costly part.
 // The context from App only changes when a name it resolves does.
-export const Markdown = memo(function Markdown({ text, ctx, runFooter = false }: { text: string; ctx: MarkdownContext; runFooter?: boolean }) {
+export const Markdown = memo(function Markdown({ text, ctx, runFooter = false, limit }: { text: string; ctx: MarkdownContext; runFooter?: boolean; limit?: number }) {
   if (!text) return null
+  text = displayText(text)
+  if (limit !== undefined && text.length > limit) text = `${text.slice(0, limit)}…`
   if (!ctx.jumbo && isJumbo(text.trim())) ctx = { ...ctx, jumbo: true }
   return (
     <div className={`markdown${ctx.jumbo ? ' jumbo' : ''}`}>
@@ -749,7 +860,7 @@ export const Markdown = memo(function Markdown({ text, ctx, runFooter = false }:
               <div key={key} className={`subtext step-line tool-${toolKind(block.tool)}${block.glyph.startsWith('⨯') ? ' failed' : ''}`}>
                 <span className="step-glyph">{block.glyph}</span>
                 <span className="step-tool">{block.tool}</span>
-                {inline(block.rest, ctx, key)}
+                <StepTitle tool={block.tool} text={block.rest} ctx={ctx} />
               </div>
             )
           case 'gap':

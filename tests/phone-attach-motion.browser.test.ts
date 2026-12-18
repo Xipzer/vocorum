@@ -206,10 +206,15 @@ test.skipIf(!ready)('with no keyboard, the box rides up on the sheet and down wi
     expect(at.slice(1).every((y, i) => y <= at[i]!)).toBe(true)
     // The page itself never scrolls while the sheet is below the screen.
     expect(await page.evaluate(() => [document.scrollingElement!.scrollTop, document.scrollingElement!.scrollHeight <= innerHeight])).toEqual([0, true])
-    expect(await plus(page).evaluate((el) => getComputedStyle(el.querySelector('svg')!).transitionDuration)).toBe('0.44s')
+    const angle = () => plus(page).evaluate(el => {
+      const m = new DOMMatrix(getComputedStyle(el.querySelector('svg')!).transform)
+      return Math.atan2(m.b, m.a) * 180 / Math.PI
+    })
+    expect(await angle()).toBeCloseTo(45)
     // Going (Escape here), the box comes down the same way and the sheet goes once it has.
     seen = await track(page, () => page.keyboard.press('Escape'))
     await sheet(page).waitFor({ state: 'detached' })
+    expect(await angle()).toBeCloseTo(0)
     expect(seen.every((y) => y >= high && y <= low)).toBe(true)
     expect(seen.slice(1).every((y, i) => y >= seen[i]!)).toBe(true)
     ;[motion] = await sheetMotions(page)

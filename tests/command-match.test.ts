@@ -33,3 +33,14 @@ test('a word start counts after punctuation, not inside a word', () => {
   ]
   expect(matchCommands(list, 'log').map((c) => c.name)).toEqual(['b', 'a'])
 })
+
+test('a command name beats a description in another app and keeps one section per app', () => {
+  const list = [
+    { name: 'add-device', description: 'Add a tablet', app: 'Local' },
+    { name: 'report', description: 'About the report', app: 'Remote' },
+    { name: 'abort', description: 'Stop this run', app: 'Remote' },
+    { name: 'labels', description: 'List labels', app: 'Local' },
+  ]
+  expect(matchCommands(list, 'ab', c => c.app).map(c => c.name)).toEqual(['abort', 'report', 'labels', 'add-device'])
+  expect(matchCommands(list, '', c => c.app)).toEqual(list)
+})

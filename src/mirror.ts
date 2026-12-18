@@ -15,7 +15,7 @@ import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { discordAliases, hubUserOfDiscord } from './config.ts'
 import { match, readBody, readJson } from './http.ts'
-import { isVoice, projectVoice, voiceSourceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
+import { isVoice, projectVoice, storedVoiceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
 import { componentFiles, isDiscordCdn, pointAtCopies, withComponentFiles } from './mirror-files.ts'
 import type { Hub } from './hub.ts'
 
@@ -598,7 +598,7 @@ export class Mirror {
         if (!message) throw new HttpError(404, 'Unknown message')
         const list: MirrorFile[] = JSON.parse(message.attachments)
         const extra = JSON.parse(message.extra ?? '{}')
-        const audio = isVoice(message.flags) ? voiceSourceFile(list, extra.voice_note?.attachment_id) : undefined
+        const audio = isVoice(message.flags) ? storedVoiceFile(list, extra.voice_note) : undefined
         const index = list.findIndex((a) => a.id === sourceId || (audio === a && a.mirror_voice_source === sourceId))
         if (index < 0) throw new HttpError(404, 'Unknown attachment')
         const original = list[index]!
@@ -614,8 +614,9 @@ export class Mirror {
           return voice.note.attachment_id ? { url: voice.file.url } : { missing: true }
         }
         if (!missing) {
-          const saved = await this.hub.attachments.saveStream(req, { id: sourceId, filename: original.filename, contentType: original.content_type ?? 'application/octet-stream', uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null })
+          const saved = await this.hub.attachments.saveStream(req, { id: sourceId, filename: original.filename, contentType: original.content_type ?? 'application/octet-stream', uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null, expectedSize: original.size })
           list[index] = { ...original, url: saved.url, proxy_url: saved.url, size: saved.size }
+          delete list[index]!.missing
         } else list[index] = { ...original, url: '', proxy_url: '', missing: true }
         await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list), components: JSON.stringify(pointAtCopies(JSON.parse(message.components), list)) } })
         this.hub.events.importedHistory(message.channelId)

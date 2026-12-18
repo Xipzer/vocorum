@@ -177,15 +177,15 @@ async function openPanelOnPhone(p: Page, channel: string) {
 const phone = async () => browser.newContext({ storageState: await desktop.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, serviceWorkers: 'block', reducedMotion: 'reduce' })
 
 // The approved edge as painted (card-edges.css, sampled as tests/card-edges.mjs does at 2x):
-// from the card's outer edge, full height, round outside, flat inside.
+// inside the card's outline (the outline shows round it, as Discord's), full height, round outside, flat inside.
 async function edgePixels(target: Locator) {
   const { data, info } = await sharp(await target.screenshot({ animations: 'disabled' })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const at = (x: number, y: number) => [...data.subarray((Math.floor(y) * info.width + x) * 3, (Math.floor(y) * info.width + x) * 3 + 3)].join()
   const mark = at(5, info.height / 2)
   const on = (x: number, y: number) => at(x, y) === mark
-  return { mark, top: on(8, 5), bottom: on(8, info.height - 6), outerEdge: on(0, info.height / 2), roundTop: !on(2, 2), roundBottom: !on(2, info.height - 3), flatInside: !on(12, 5) && !on(12, info.height - 6) && !on(12, info.height / 2), stopsAtCorner: !on(8, 0) && !on(8, info.height - 1) }
+  return { mark, top: on(8, 5), bottom: on(8, info.height - 6), outlineOutside: !on(0, info.height / 2), roundTop: !on(2, 2), roundBottom: !on(2, info.height - 3), flatInside: !on(12, 5) && !on(12, info.height - 6) && !on(12, info.height / 2), stopsAtCorner: !on(8, 0) && !on(8, info.height - 1) }
 }
-const painted = (colour: [number, number, number]) => ({ mark: colour.join(), top: true, bottom: true, outerEdge: true, roundTop: true, roundBottom: true, flatInside: true, stopsAtCorner: true })
+const painted = (colour: [number, number, number]) => ({ mark: colour.join(), top: true, bottom: true, outlineOutside: true, roundTop: true, roundBottom: true, flatInside: true, stopsAtCorner: true })
 
 test.skipIf(!ready)('screenshots: the Threads panel beside #kimaki, on desktop and on a phone', async () => {
   // Stills are taken with motion reduced, so the working edge shows its full colour.
@@ -250,12 +250,13 @@ test.skipIf(!after)('cards: sections, order, edges, lines and the meta line', as
   expect(await edgePixels(card(page, ids.working))).toEqual(painted([255, 46, 136]))
   expect(await edgePixels(card(page, ids.cache))).toEqual(painted([255, 255, 255]))
   expect(await card(page, ids.tidy).evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none')
-  const edge = (id: string) => card(page, id).evaluate((el) => { const s = getComputedStyle(el, '::before'); return [s.left, s.top, s.bottom, s.width, s.borderTopLeftRadius, s.borderTopRightRadius, s.animationName].join(' ') })
+  // The edge is a layer the card's size with its radius, painted on its left 4px inside the card's outline (card-edges.css).
+  const edge = (id: string) => card(page, id).evaluate((el) => { const s = getComputedStyle(el, '::before'), c = getComputedStyle(el); return [s.left, s.top, s.bottom, s.right, / 4px, rgba?\([^)]*\) 4px\)/.test(s.backgroundImage) ? '4px' : s.backgroundImage, s.borderTopLeftRadius === c.borderTopLeftRadius ? 'radius' : s.borderTopLeftRadius, s.animationName].join(' ') })
   // Only the working edge moves, and not when motion is reduced.
-  expect(await edge(ids.working)).toBe('-1px -1px -1px 5px 8px 0px thread-edge-breathe')
-  for (const id of [ids.buttons, ids.question, ids.failed, ids.cache]) expect(await edge(id)).toBe('-1px -1px -1px 5px 8px 0px none')
+  expect(await edge(ids.working)).toBe('-1px -1px -1px -1px 4px radius thread-edge-breathe')
+  for (const id of [ids.buttons, ids.question, ids.failed, ids.cache]) expect(await edge(id)).toBe('-1px -1px -1px -1px 4px radius none')
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  expect(await edge(ids.working)).toBe('-1px -1px -1px 5px 8px 0px none')
+  expect(await edge(ids.working)).toBe('-1px -1px -1px -1px 4px radius none')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 
   // Twelve times, nearest neighbour: the top-left and bottom-left corner of each edge colour.
@@ -272,7 +273,7 @@ test.skipIf(!after)('cards: sections, order, edges, lines and the meta line', as
 test.skipIf(!after)('the status filter sits beside the search, is kept per channel and leaves the sidebar alone', async () => {
   await openPanel(page, kimaki.id)
   const sidebarRows = () => page.locator('.sidebar [data-thread-row]').count()
-  const sidebarFilter = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('thread-filter:')).map(([k, v]) => `${k.split(':').slice(2).join(':')}=${v}`).sort())
+  const sidebarFilter = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('thread-filter:')).map(([k, v]) => `${k.split(':').slice(4).join(':')}=${v}`).sort())
   const rows = await sidebarRows()
   expect(await sidebarFilter()).toEqual([])
   const trigger = panel(page).getByRole('button', { name: 'Filter threads by status' })

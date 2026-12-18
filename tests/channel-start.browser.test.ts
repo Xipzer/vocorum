@@ -8,6 +8,7 @@
 // FOLD_SHOTS=before|after takes stills of the private channel at 1440x900 and 2560x1440, Vocorum and Dark.
 
 import fs from 'node:fs'
+import { generateSnowflake } from 'discord-digital-twin/src'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
@@ -18,6 +19,8 @@ let f: Fold
 let guildId = ''
 let launch = ''
 let crowded = ''
+let botRoom = ''
+let both = ''
 let rowan = ''
 let crew = ''
 const CROWD = 30
@@ -44,6 +47,25 @@ beforeAll(async () => {
   }
   launch = await make('launch-plans', [{ id: f.owner, type: 1 }, { id: rowan, type: 1 }, { id: crew, type: 0 }])
   crowded = await make('crowded-room', [{ id: rowan, type: 1 }, ...roles.map((id) => ({ id, type: 0 as const }))])
+
+  // The imported channel grants the bot itself View, not its managed Administrator role. Its
+  // username, nickname and the role name differ. Other administrators are not on the guest list.
+  const bot = generateSnowflake(), role = generateSnowflake(), staff = generateSnowflake(), other = generateSnowflake()
+  const admin = String(1n << 3n)
+  await f.hub.community.structure(guildId, {
+    roles: [
+      { id: role, name: 'Release bot', color: 0xff0000, managed: true, permissions: admin },
+      { id: staff, name: 'Moderators', permissions: admin },
+      { id: other, name: 'Other app', managed: true, permissions: admin },
+    ],
+    members: [
+      { user: { id: bot, username: 'porter', bot: true }, nick: 'Courier', roles: [staff, role] },
+      { user: { id: generateSnowflake(), username: 'observer', bot: true }, roles: [other] },
+    ],
+    channels: [],
+  })
+  botRoom = await make('delivery', [{ id: bot, type: 1 }])
+  both = await make('dispatch', [{ id: bot, type: 1 }, { id: role, type: 0 }, { id: crew, type: 0 }])
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
@@ -122,6 +144,22 @@ test.skipIf(!behaviour)("a private channel's start on a computer: Discord's size
   await p.context().close()
 }, 90_000)
 
+test.skipIf(!behaviour)('a private channel shows the invited bot and its managed Administrator role once, without other administrators', async () => {
+  const p = await f.page('desktop')
+  try {
+    await open(p, botRoom)
+    const row = p.getByRole('group', { name: 'Who can see this channel' })
+    const faces = row.locator('.start-who-member')
+    expect(await faces.count()).toBe(2)
+    expect(await faces.last().getAttribute('aria-label')).toBe('Courier')
+    const pills = row.locator('.start-who-role')
+    expect(await pills.allInnerTexts()).toEqual(['Release bot'])
+    expect(await pills.locator('i').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 0, 0)')
+    await open(p, both)
+    expect(await pills.allInnerTexts()).toEqual(['Release bot', 'Night crew'])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a channel open to everyone: the # alone, no "private" and no row; both buttons for who may manage it, none for who may not', async () => {
   const p = await f.page('desktop')
   await open(p, f.demo.kimaki.id)
@@ -153,6 +191,26 @@ test.skipIf(!behaviour)('a channel open to everyone: the # alone, no "private" a
     await p.context().close()
   }
 }, 90_000)
+
+test.skipIf(!behaviour)('a long unbroken topic wraps inside the channel welcome in a narrow window', async () => {
+  const p = await f.page({ width: 1024, height: 680 }, {}, { windows: true })
+  const topic = `Weekly sailing notes.\n${'W'.repeat(140)}\nEnd of the note.`
+  try {
+    await rewriteState(p, state => ({ ...state, channels: state.channels.map(c => c.id === f.demo.kimaki.id ? { ...c, topic } : c) }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const intro = p.locator('.channel-start > p')
+    expect(await intro.textContent()).toContain(topic)
+    const fits = await intro.evaluate(async el => {
+      await document.fonts.ready
+      const box = el.getBoundingClientRect()
+      const text = document.createRange()
+      text.selectNodeContents(el)
+      return [...text.getClientRects()].every(line => line.left >= box.left - 1 && line.right <= box.right + 1)
+    })
+    expect(fits).toBe(true)
+    await p.locator('.channel-start .start-edit').click({ trial: true })
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('who can see it stays on one line: as many as fit, then "+N" for the rest', async () => {
   const p = await f.page('desktop')
@@ -199,5 +257,9 @@ for (const theme of ['vocorum', 'dark'] as const)
       const p = await f.page(size, theme === 'dark' ? { theme } : {})
       await open(p, launch)
       await still(p, `start-${theme}-${size.width}`, p.locator('.channel-start'))
+      if (size.width === 2560) {
+        await open(p, botRoom)
+        await still(p, `start-bot-${theme}`, p.locator('.channel-start'))
+      }
       await p.context().close()
     }, 60_000)

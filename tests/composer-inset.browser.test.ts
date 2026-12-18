@@ -39,13 +39,14 @@ afterAll(async () => {
   await scene?.stop()
 })
 
-async function open(size: 'desktop' | 'phone', channel: string): Promise<Page> {
+async function open(size: 'desktop' | 'phone', channel: string, theme: string): Promise<Page> {
   const phone = size === 'phone'
   const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, ...(phone && { isMobile: true, hasTouch: true }), serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
   const origin = `http://localhost:${hub.port}`
   const split = owner.cookie!.indexOf('=')
   await context.addCookies([{ name: owner.cookie!.slice(0, split), value: owner.cookie!.slice(split + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await context.newPage()
+  await page.addInitScript(value => localStorage.setItem('theme', value), theme)
   page.setDefaultTimeout(10_000)
   await visit(page, `${origin}/#/c/${channel}`)
   await page.locator('.composer textarea').waitFor()
@@ -56,12 +57,12 @@ async function open(size: 'desktop' | 'phone', channel: string): Promise<Page> {
 // iPhone app.
 const insets = (p: Page) => p.evaluate<Insets>(COMPOSER_INSETS)
 
-for (const size of ['desktop', 'phone'] as const) {
-  test.skipIf(!ready)(`${size}: the first and last buttons sit as far from the sides as from the top and bottom, in every state`, async () => {
+for (const theme of ['vocorum', 'dark']) for (const size of ['desktop', 'phone'] as const) {
+  test.skipIf(!ready)(`${size} ${theme}: the first and last buttons sit as far from the sides as from the top and bottom, in every state`, async () => {
     const want = size === 'desktop' ? 28 : 29
     const seen: Record<string, unknown> = {}
     // An ordinary channel: empty, then with text.
-    let p = await open(size, plain)
+    let p = await open(size, plain, theme)
     try {
       seen['empty'] = await insets(p)
       await p.locator('.composer textarea').fill('Next step')
@@ -77,7 +78,7 @@ for (const size of ['desktop', 'phone'] as const) {
       await p.context().close()
     }
     // A busy agent's thread: the ways in the box on a desktop; text and Send on a phone.
-    p = await open(size, busy)
+    p = await open(size, busy, theme)
     try {
       if (size === 'desktop') await p.locator('.composer .inline-ways').waitFor()
       seen['busy'] = await insets(p)

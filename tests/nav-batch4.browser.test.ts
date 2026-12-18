@@ -43,7 +43,7 @@ test.skipIf(!behaviour)('phone: the list pill reads NEW and an arrow, and is rea
   const shown = await p.evaluate(() => {
     const b = document.createElement('button')
     b.className = 'list-pill unreads'
-    b.innerHTML = '<span class="pill-words">New unreads</span><span class="pill-short" aria-hidden="true">NEW <svg></svg></span>'
+    b.innerHTML = '<span class="pill-words">New unreads</span><span class="pill-short" aria-hidden="true"><svg></svg>NEW</span>'
     document.querySelector('.list-pill-dock')?.append(b)
     const out = [b.innerText.trim(), getComputedStyle(b.querySelector('.pill-short')!).display, b.querySelector('.pill-words')!.getBoundingClientRect().width]
     b.remove()

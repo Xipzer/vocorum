@@ -2,16 +2,87 @@
 const CACHE = 'vocorum-shell-v7'
 // What another app shared (Web Share Target), kept on this device until the app sends or drops it.
 const SHARE = 'vocorum-share'
-const SHELL = ['/', '/theme.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/fonts/inter-latin-wght.woff2']
+const SHELL = ['/theme.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/fonts/inter-latin-wght.woff2']
+
+// A new index is not an offline revision until its boot files have actually arrived.
+// Limit retirement to Vite's top-level entry pair. Lazy chunks and shared files may
+// be needed even when no current HTML document mentions them directly.
+const ENTRY = /^\/assets\/index-[\w-]+\.(?:js|css)$/
+async function entries(response) {
+  if (!response?.ok || !response.headers.get('content-type')?.includes('text/html')) return []
+  const html = await response.clone().text()
+  return [...new Set(Array.from(html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/gi), m => m[1]))]
+}
+
+function usable(path, response) {
+  if (response?.status !== 200 || response.redirected) return false
+  const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  return path.endsWith('.css') ? mime === 'text/css' : /^(text|application)\/(java|ecma)script$/.test(mime)
+}
+
+let navigation = 0
+let pending
+let publishing = Promise.resolve()
+function publish(cache) {
+  const next = pending
+  if (!next) return
+  publishing = publishing.then(async () => {
+    if (pending !== next) return
+    for (const path of next.paths) if (!usable(path, await cache.match(path))) return
+    const previous = await entries(await cache.match('/'))
+    if (pending !== next) return
+    await cache.put('/', next.html.clone())
+    if (pending !== next) return
+    pending = undefined
+    if (!previous.length || next.paths.every(path => previous.includes(path))) return
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    if (!next.client || windows.some(w => w.id !== next.client)) return
+    const keep = new Set([...previous, ...next.paths])
+    for (const request of await cache.keys()) {
+      const url = new URL(request.url)
+      if (url.origin === self.location.origin && !url.search && ENTRY.test(url.pathname) && !keep.has(url.pathname)) {
+        if (pending) return
+        await cache.delete(request)
+      }
+    }
+  }).catch(() => {}) // Quota or interruption: do not take a working page down with the cache.
+  return publishing
+}
+
+async function stage(html, client, cold = false) {
+  const next = { html, client, paths: [] }
+  pending = next
+  const paths = await entries(html)
+  if (pending !== next) return
+  if (!paths.some(p => ENTRY.test(p) && p.endsWith('.js')) || !paths.some(p => ENTRY.test(p) && p.endsWith('.css'))) {
+    pending = undefined
+    return
+  }
+  const cache = await caches.open(CACHE)
+  // The first page was loaded outside this worker. On subsequent navigations
+  // use the page's own requests, without fetching its scripts and styles twice.
+  if (cold) await cache.addAll(paths)
+  next.paths = paths
+  return publish(cache)
+}
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()))
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE)
+    await cache.addAll(SHELL)
+    if (!await cache.match('/')) await stage(await fetch('/'), null, true)
+    await self.skipWaiting()
+  })())
 })
 
+// An older worker's shell cache is never read once this one controls the pages. Only shell
+// caches: shares and other caches outlive a new worker.
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== SHARE).map((key) => caches.delete(key)))).then(() => self.clients.claim()),
-  )
+  event.waitUntil((async () => {
+    const old = (await caches.keys().catch(() => [])).filter(name => name.startsWith('vocorum-shell-') && name !== CACHE)
+    await Promise.allSettled(old.map(name => caches.delete(name)))
+    await self.clients.claim()
+  })())
 })
 
 // The share sheet POSTs here (see share_target in the manifest). The hub never sees it:
@@ -59,15 +130,21 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/client/') || url.pathname.startsWith('/attachments/') || url.pathname.startsWith('/api/')) return
   if (event.request.mode === 'navigate') {
     // Network first so a new build shows up; the cached shell works offline.
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          const copy = response.clone()
-          if (response.ok) caches.open(CACHE).then((cache) => cache.put('/', copy))
-          return response
-        })
-        .catch(() => caches.match('/')),
-    )
+    const response = fetch(event.request)
+    if (url.pathname === '/') {
+      const turn = ++navigation
+      pending = undefined
+      event.waitUntil(response.then(r => {
+        if (turn === navigation && !r.redirected) return stage(r.clone(), event.resultingClientId)
+      }).catch(() => {}))
+    }
+    // A gateway can answer during an upgrade even when the UI is not ready.
+    // Recover the shell only. Redirects and access decisions stay authoritative.
+    const cached = async () => (await caches.open(CACHE)).match('/')
+    event.respondWith(response.then(async r => {
+      if (url.pathname !== '/' || r.redirected || ![502, 503, 504].includes(r.status)) return r
+      return (await cached().catch(() => undefined)) ?? r
+    }, cached))
     return
   }
   // The theme script runs before the first paint: fresh when online, cached when not.
@@ -84,17 +161,19 @@ self.addEventListener('fetch', (event) => {
     return
   }
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/emoji/')) {
-    event.respondWith(
-      caches.match(event.request).then(
-        (hit) =>
-          hit ||
-          fetch(event.request).then((response) => {
-            const copy = response.clone()
-            if (response.ok) caches.open(CACHE).then((cache) => cache.put(event.request, copy))
-            return response
-          }),
-      ),
-    )
+    const task = (async () => {
+      const cache = await caches.open(CACHE)
+      const hit = await cache.match(event.request)
+      if (hit && (!ENTRY.test(url.pathname) || usable(url.pathname, hit))) return { response: hit }
+      const response = await fetch(event.request)
+      if (!response.ok || (ENTRY.test(url.pathname) && !usable(url.pathname, response))) return { response }
+      const stored = cache.put(event.request, response.clone()).then(() => {
+        if (pending?.paths.includes(url.pathname)) return publish(cache)
+      })
+      return { response, stored }
+    })()
+    event.respondWith(task.then(item => item.response))
+    event.waitUntil(task.then(item => item.stored).catch(() => {}))
   }
 })
 

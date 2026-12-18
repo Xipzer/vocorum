@@ -225,3 +225,28 @@ test('a failed upload says why, and a retry goes again', async () => {
   await s.settle()
   expect(s.files.list('draft:a')[0]!.attachment).toBeTruthy()
 })
+
+test('repeated retry callbacks cannot supersede a live attempt or replace either accepted file', async () => {
+  const s = setup(), draft = 'draft:a'
+  const source = text('message.txt'), ordinary = new File([new Uint8Array([0, 255, 10])], 'notes.bin')
+  s.files.add(draft, [source, ordinary])
+  const [first, second] = s.files.list(draft)
+  s.waiting[1]!.fail(new Error('Rejected'))
+  expect(await s.files.settled(second!.key)).toBeNull()
+  s.waiting[0]!.finish()
+  const accepted = await s.files.settled(first!.key)
+  const retry = () => s.files.retry(draft, second!.key)
+  retry()
+  const pending = s.files.settled(second!.key)
+  retry()
+  expect(s.waiting.map(w => w.name)).toEqual(['message.txt', 'notes.bin', 'notes.bin'])
+  s.waiting[2]!.finish()
+  const retried = await pending
+  expect(retried).not.toBeNull()
+  retry()
+  expect(s.waiting).toHaveLength(3)
+  expect(s.held()).toBe(0)
+  expect(s.files.list(draft).map(u => u.attachment)).toEqual([accepted, retried])
+  expect(s.hub.get(accepted!.id)).toBe(source)
+  expect(s.hub.get(retried!.id)).toBe(ordinary)
+})

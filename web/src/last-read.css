@@ -1,0 +1,28 @@
+/* The last message he had read, just above the New messages line, tinted for a moment as the chat opens,
+   as Discord's iPhone app does (film, 12 Dec, 33.2 to 34.65 s at 60 fps): the message's own tint, on at
+   once over the whole row, held 1.0 s, then gone by a linear fade of 0.42 s. Only a message can mark the
+   read position. The previous sibling can also be an entire page of loading history or a folded run. */
+.chat-history .message[role='article']:has(+ .new-divider, + .day-divider + .new-divider) {
+  position: relative;
+  isolation: isolate;
+}
+.chat-history .message[role='article']:has(+ .new-divider, + .day-divider + .new-divider)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--highlight-bg, rgb(var(--accent-rgb) / 0.12));
+  opacity: 0;
+  animation: last-read 1420ms linear;
+}
+@keyframes last-read {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+/* With reduced motion, the same hold and fade: cut to nothing it would be gone before it is seen. */
+@media (prefers-reduced-motion: reduce) {
+  .chat-history .message[role='article']:has(+ .new-divider, + .day-divider + .new-divider)::after {
+    animation-duration: 1420ms !important;
+  }
+}

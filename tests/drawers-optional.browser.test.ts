@@ -2,6 +2,7 @@
 // first visit. Scheduled and a voice room's chat open from their buttons,
 // and stay as he left them on this device, across reloads and wider windows.
 
+import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
@@ -27,7 +28,7 @@ afterAll(async () => { if (ready) await f.stop() })
 const docked = (p: Page) => p.locator('.side-panel:not(.popout)')
 const activity = (p: Page) => p.getByRole('complementary', { name: 'Activity' })
 const activityButton = (p: Page) => p.locator('.app > .chat > .chat-header').getByRole('button', { name: 'Activity', exact: true })
-const scheduled = (p: Page) => docked(p).filter({ has: p.locator('.panel-title', { hasText: /^Scheduled/ }) })
+const scheduled = (p: Page) => p.locator('.agents-panel:has(.scheduled-list)')
 const thread = async (p: Page) => {
   await f.go(p, `#/c/${work.id}`)
   await p.locator('.app > .chat .composer textarea').waitFor()
@@ -63,21 +64,27 @@ test.skipIf(!behaviour)('no Activity column at any width: the conversation has n
   }
 }, 120_000)
 
-test.skipIf(!behaviour)('Scheduled opens from its user panel button, is kept across a reload, and once closed stays closed on a wider window', async () => {
+test.skipIf(!behaviour)('Scheduled opens through Agents, is kept across a reload, and once closed stays closed on a wider window', async () => {
   for (const width of [1440, 2560]) {
     const p = await f.page({ width, height: 1200 })
     await f.go(p, '#/inbox')
     await p.locator('.mentions-page').waitFor()
     expect(await scheduled(p).count()).toBe(0)
-    await p.locator('.user-panel > .scheduled-button').click()
+    await openDashboardTab(p, 'Scheduled')
     await scheduled(p).waitFor()
+    const next = await p.context().newPage()
+    await next.goto(p.url())
+    await next.locator('.agents-button').waitFor()
+    expect(await scheduled(next).count()).toBe(0)
+    await next.close()
     await p.reload()
     await scheduled(p).waitFor()
     await scheduled(p).getByRole('button', { name: 'Close', exact: true }).click()
     await scheduled(p).waitFor({ state: 'detached' })
     await p.setViewportSize({ width: width * 2, height: 1200 })
     await p.reload()
-    await p.locator('.mentions-page').waitFor()
+    await p.locator('.inbox-button').waitFor()
+    expect(await p.locator('.inbox-panel').count()).toBe(0)
     await settle(p)
     expect(await scheduled(p).count(), `wider than ${width}`).toBe(0)
     await p.context().close()

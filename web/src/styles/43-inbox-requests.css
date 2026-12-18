@@ -69,14 +69,16 @@
   color: var(--text-muted);
 }
 
-/* A confirming menu keeps its question on desktop: the title says what the one item does. */
+/* A preview can be a filename or a single long link. */
+.sheet.confirm .sheet-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A confirming menu keeps its question on desktop. */
 @media (min-width: 768px) {
   .sheet.confirm .sheet-head {
     display: flex;
     max-width: 280px;
-  }
-  .sheet.confirm .sheet-sub {
-    white-space: normal;
   }
   /* Discord's delete confirmation: in as its modal card, out over ~120 ms shrinking to 0.9. */
   .sheet.confirm {

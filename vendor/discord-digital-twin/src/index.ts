@@ -842,6 +842,15 @@ export class DigitalDiscord {
     return apiChannel
   }
 
+  // A moderator locks or unlocks a thread in the Discord UI: a locked thread takes messages from moderators only.
+  async simulateThreadLock({ channelId, locked }: { channelId: string; locked: boolean }): Promise<APIChannel> {
+    if (!this.server) throw new Error('Server not started')
+    const updated = await this.prisma.channel.update({ where: { id: channelId }, data: { locked } })
+    const apiChannel = channelToAPI(updated)
+    this.server.gateway.broadcast(GatewayDispatchEvents.ThreadUpdate, apiChannel)
+    return apiChannel
+  }
+
   // A user joins or leaves a thread in the Discord UI. False when they already were (or were not) a member.
   async simulateThreadMember({ channelId, userId, joined }: { channelId: string; userId: string; joined: boolean }): Promise<boolean> {
     if (!this.server) throw new Error('Server not started')
@@ -1109,6 +1118,7 @@ export class DigitalDiscord {
     content,
     mentionEveryone,
     mentionRoles,
+    checkEdit,
   }: {
     messageId: string
     channelId: string
@@ -1116,25 +1126,25 @@ export class DigitalDiscord {
     // Left out: as it was.
     mentionEveryone?: boolean
     mentionRoles?: string[]
+    /** Check the original and the caller's current grant inside the write. */
+    checkEdit?: (original: { channelId: string; authorId: string; content: string; editedTimestamp: Date | null } | null) => void
   }): Promise<APIMessage> {
     if (!this.server) {
       throw new Error('Server not started')
     }
-    const existing = await this.prisma.message.findUnique({
-      where: { id: messageId },
-    })
-    if (!existing) {
-      throw new Error(`Message ${messageId} not found`)
-    }
-    if (existing.channelId !== channelId) {
-      throw new Error(`Message ${messageId} is not in channel ${channelId}`)
-    }
-    await this.prisma.message.update({
-      where: { id: messageId },
-      data: { content, editedTimestamp: new Date(), ...(mentionEveryone !== undefined && { mentionEveryone }), ...(mentionRoles !== undefined && { mentionRoles: JSON.stringify(mentionRoles) }) },
-    })
-    const dbMessage = await this.prisma.message.findUniqueOrThrow({
-      where: { id: messageId },
+    const dbMessage = await this.prisma.$transaction(async tx => {
+      const existing = await tx.message.findUnique({ where: { id: messageId } })
+      checkEdit?.(existing)
+      if (!existing) throw new Error(`Message ${messageId} not found`)
+      if (existing.channelId !== channelId) throw new Error(`Message ${messageId} is not in channel ${channelId}`)
+      // Consecutive edits in one clock tick still need distinct revisions.
+      const editedTimestamp = new Date(Math.max(Date.now(), (existing.editedTimestamp?.getTime() ?? 0) + 1))
+      const updated = await tx.message.update({
+        where: { id: messageId },
+        data: { content, editedTimestamp, ...(mentionEveryone !== undefined && { mentionEveryone }), ...(mentionRoles !== undefined && { mentionRoles: JSON.stringify(mentionRoles) }) },
+      })
+      checkEdit?.(existing)
+      return updated
     })
     const author = await this.prisma.user.findUniqueOrThrow({
       where: { id: dbMessage.authorId },
@@ -1206,6 +1216,7 @@ export class DigitalDiscord {
     data,
     guildId,
     messageId,
+    beforeDispatch,
   }: {
     type: InteractionType
     channelId: string
@@ -1213,7 +1224,8 @@ export class DigitalDiscord {
     data?: Record<string, unknown>
     guildId?: string
     messageId?: string
-  }): Promise<{ id: string; token: string }> {
+    beforeDispatch?: (interactionId: string) => Promise<void>
+  }): Promise<{ id: string; token: string; delivered: number }> {
     if (!this.server) {
       throw new Error('Server not started')
     }
@@ -1351,16 +1363,25 @@ export class DigitalDiscord {
     // A click on a message goes to the clients the local application names for it, if it does.
     const customId = typeof data?.['custom_id'] === 'string' ? data['custom_id'] : undefined
     const audience = messageId && this.options.extension?.interactionAudience ? await this.options.extension.interactionAudience({ channelId, messageId, ...(customId !== undefined && { customId }) }) : null
+    // Durably link the callback row to its caller before any gateway can see it.
+    if (beforeDispatch) {
+      try { await beforeDispatch(interactionId) } catch (error) {
+        this.server.interactions.delete(interactionId)
+        await this.expireInteraction(interactionId)
+        throw error
+      }
+    }
     if (audience) this.server.audiences.set(interactionId, audience)
     setTimeout(() => { this.server?.interactions.delete(interactionId); this.server?.audiences.delete(interactionId) }, 15 * 60_000).unref?.()
 
-    this.server.gateway.broadcast(
+    // No connected client was given it: nothing can answer it, and it is not kept for one that connects later.
+    const delivered = this.server.gateway.broadcast(
       GatewayDispatchEvents.InteractionCreate,
       interactionPayload,
       audience ?? undefined,
     )
 
-    return { id: interactionId, token: interactionToken }
+    return { id: interactionId, token: interactionToken, delivered }
   }
 
   get privateReplies() { return this.server?.privateReplies }
@@ -1382,7 +1403,7 @@ export class DigitalDiscord {
     guildId?: string
     // The files behind attachment options (type 11), whose values are their ids.
     attachments?: APIAttachment[]
-  }): Promise<{ id: string; token: string }> {
+  }): Promise<{ id: string; token: string; delivered: number }> {
     // Resolve the registered command ID by name so guild.commands.fetch()
     // works when the bot looks up the command description at runtime.
     // Prefer guild-scoped command over global to avoid returning a global ID
@@ -1535,15 +1556,18 @@ export class DigitalDiscord {
     messageId,
     customId,
     guildId,
+    beforeDispatch,
   }: {
     channelId: string
     userId: string
     messageId: string
     customId: string
     guildId?: string
+    beforeDispatch?: (interactionId: string) => Promise<void>
   }): Promise<{ id: string; token: string }> {
     return this.simulateInteraction({
       type: InteractionType.MessageComponent,
+      beforeDispatch,
       channelId,
       userId,
       guildId,

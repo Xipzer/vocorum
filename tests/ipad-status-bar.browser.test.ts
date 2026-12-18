@@ -14,6 +14,7 @@ beforeAll(async () => {
   if (!ready) return
   f = await startFold()
   const t = await f.demo.kimaki.threads.create({ name: 'Under the status bar' })
+  await f.hub.twin.simulateThreadMember({ channelId: t.id, userId: f.owner, joined: true })
   for (let i = 0; i < 40; i++) await t.send(`Line ${i} of a thread long enough to scroll under the header.`)
   thread = t.id
 }, 120_000)

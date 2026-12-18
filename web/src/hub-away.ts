@@ -4,9 +4,39 @@
 // for the hub and then happens, or says plainly that it did not (`whenHubAnswers`). "Back" is the
 // sign the app already has: a new connection's hello, which the store passes on as 'RESYNC'.
 
-import { useEffect, useState } from 'react'
-import { ApiError } from './api.ts'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { ApiError, RESTART_MS } from './api.ts'
 import { store } from './store.ts'
+
+// A planned restart: before it closes the sockets the hub says HUB_RESTARTING ({update}: an update
+// is installing), which comes the same way whether the page holds its socket or the app's shell
+// holds it. Until the hub is back (or RESTART_MS, after which it is away as after a fault) the gap
+// is shown as the hub restarting, not as "Can't reach the hub" (film 1, X129). A hub that dies says nothing.
+let restart: { update: boolean; until: number } | null = null
+const restartListeners = new Set<() => void>()
+const tellRestart = () => void restartListeners.forEach((tell) => tell())
+store.onEvent((type, d: { update?: boolean } | null) => {
+  if (type === 'HUB_RESTARTING') restart = { update: d?.update === true, until: Date.now() + RESTART_MS }
+  else if (type === 'RESYNC' && restart) restart = null
+  else return
+  tellRestart()
+})
+
+/** The planned restart the hub is in, if it said so and is not yet back; null after RESTART_MS. */
+export function useHubRestarting(): { update: boolean } | null {
+  const now = useSyncExternalStore((tell) => {
+    restartListeners.add(tell)
+    return () => void restartListeners.delete(tell)
+  }, () => restart)
+  // The cap passing is a change too: the notice turns into the alarm then.
+  const [, expired] = useState(0)
+  useEffect(() => {
+    if (!now) return
+    const timer = window.setTimeout(() => expired((n) => n + 1), Math.max(0, now.until - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [now])
+  return now && Date.now() < now.until ? now : null
+}
 
 /** Runs `run` each time the hub is back after a gap. Returns the way to stop. */
 export const onReconnect = (run: () => void) => {

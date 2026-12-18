@@ -56,16 +56,39 @@ afterAll(async () => {
   await browser.close(); await bot.destroy(); await t.cleanup()
 })
 
-async function open(phone: boolean): Promise<Page> {
+async function open(phone: boolean, pending?: Promise<void>): Promise<Page> {
   const c = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, ...(phone && { hasTouch: true, isMobile: true, deviceScaleFactor: 3 }), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce' })
   const k = owner.cookie!.indexOf('=')
   await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const p = await c.newPage(); p.setDefaultTimeout(8000)
+  if (process.env['ART_DARK']) await p.addInitScript(() => localStorage.setItem('theme', 'dark'))
+  if (pending) await p.route('**/client/avatars/**', async route => {
+    await pending
+    await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="blue"/></svg>' })
+  })
   await visit(p, `${owner.origin}/#/c/${general.id}`)
   return p
 }
 
 const box = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
+
+test.skipIf(!ready)('X043: slash rows and tabs show the app initial until its picture arrives', async () => {
+  let release!: () => void
+  const p = await open(true, new Promise<void>(resolve => { release = resolve }))
+  try {
+    await p.getByPlaceholder('Message #general').fill('/log')
+    const marks = p.locator('.palette.commands .avatar')
+    await marks.first().waitFor()
+    const positions = () => marks.evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()))
+    const before = await positions()
+    expect(before.length).toBeGreaterThan(1)
+    if (process.env['ART_SHOTS']) await p.screenshot({ path: `${process.env['ART_SHOTS']}/slash.png` })
+    expect((await marks.allInnerTexts()).every(text => text.trim().length > 0)).toBe(true)
+    release()
+    await expect.poll(() => p.locator('.palette.commands img').evaluateAll(els => els.filter(el => (el as HTMLImageElement).naturalWidth).length)).toBe(before.length)
+    expect(await positions()).toEqual(before)
+  } finally { release(); await p.context().close() }
+})
 
 test.skipIf(!ready)('desktop: heading, two-line rows with the app, loose matching best first, keys and scrolling', async () => {
   const p = await open(false)
@@ -133,6 +156,31 @@ test.skipIf(!ready)('desktop: heading, two-line rows with the app, loose matchin
   await p.locator('.slash-pill', { hasText: 'provider' }).waitFor()
   await p.context().close()
 }, 60_000)
+
+test.skipIf(!ready)('a command with an unknown outcome survives reload without running twice', async () => {
+  const p = await open(false)
+  try {
+    let attempts = 0
+    await p.route('**/client/commands', route => route.request().method() !== 'POST' ? route.continue() : ++attempts === 1 ? route.fulfill({ status: 503 }) : route.fulfill({ json: { acknowledged: true, interactionId: '234567890123456789' } }))
+    const input = p.getByPlaceholder('Message #general')
+    await input.fill('/tidy')
+    await p.getByRole('option', { name: /\/tidy/ }).first().click()
+    await expect.poll(() => attempts).toBe(1)
+    await p.reload()
+    await input.waitFor()
+    const review = p.getByRole('button', { name: 'Review /tidy' })
+    await expect.poll(() => review.isVisible()).toBe(true)
+    await review.click()
+    expect(await input.inputValue()).toContain('/tidy')
+    expect(attempts).toBe(1)
+    await input.press('Enter')
+    await expect.poll(() => attempts).toBe(2)
+    await expect.poll(() => input.inputValue()).toBe('')
+    await p.reload()
+    await input.waitFor()
+    expect(await review.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 45_000)
 
 test.skipIf(!ready)('desktop: Enter takes the best match, and one with no options runs', async () => {
   const p = await open(false)

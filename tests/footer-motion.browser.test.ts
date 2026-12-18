@@ -1,0 +1,100 @@
+// Drive the real client with controlled activity edges, including a switch
+// while the old channel's exit is still on screen.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+for (const mode of ['desktop', 'phone app', 'reduced', 'app setting'] as const) {
+  test.skipIf(!behaviour)(`activity moves only at the edges: ${mode}`, async () => {
+    const phone = mode === 'phone app' || mode === 'app setting'
+    const reduced = mode === 'reduced' || mode === 'app setting'
+    const p = await f.page(phone ? 'phone' : 'desktop', mode === 'app setting' ? { 'reduce-motion': 'on' } : {}, { ios: phone })
+    try {
+      await p.emulateMedia({ reducedMotion: mode === 'reduced' ? 'reduce' : 'no-preference' })
+      const id = f.demo.website.id
+      let seq = 0, emit!: (t: string, d: object) => void
+      await p.routeWebSocket('**/client/events', ws => {
+        emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d }))
+        emit('HELLO', {})
+      })
+      await f.go(p, `#/c/${id}`)
+      const slot = p.locator('.footer .status-line')
+      await slot.waitFor({ state: 'attached' })
+      const box = p.locator('.composer textarea').first()
+      await box.fill('An unsent draft')
+      await box.blur()
+      const before = await box.boundingBox()
+      // Remember distinct, finite motions, excluding the ambient dots. Pause
+      // the exit so a slow runner can still exercise a mid-flight switch.
+      await slot.evaluate(el => {
+        const seen = new Set<Animation>()
+        Object.assign(window, { edges: seen })
+        new MutationObserver(() => {
+          for (const a of el.getAnimations({ subtree: true })) {
+            // The app setting reduces ambient CSS animations to a single 0.01ms frame.
+            const timing = a.effect?.getTiming()
+            if (!timing || timing.iterations === Infinity || Number(timing.duration) < 1 || seen.has(a)) continue
+            seen.add(a)
+            if (el.querySelector('[inert]')) a.pause()
+          }
+        }).observe(el, { childList: true, characterData: true, subtree: true })
+      })
+      const edges = () => p.evaluate(() => (window as unknown as { edges: Set<Animation> }).edges.size)
+      const activity = (working: boolean) => emit('SESSION_STATE', { id, state: working ? 'busy' : 'idle', activity: { source: 'agent', working, workers: false } })
+      const timer = slot.locator('.working-for')
+      activity(true)
+      await timer.waitFor()
+      const entry = await edges()
+      expect(entry > 0).toBe(!reduced)
+      const initial = await timer.innerText()
+      activity(true)
+      emit('TYPING_START', { channel_id: id, user_id: f.demo.bot.user!.id })
+      await expect.poll(() => timer.innerText()).not.toBe(initial)
+      expect(await edges()).toBe(entry)
+      expect(await box.boundingBox()).toEqual(before)
+
+      // Scheduled is a replacement, not another participant in the motion.
+      const schedule = { id: '10001', kind: 'message', channel_id: id }
+      emit('SCHEDULE_UPDATE', { ...schedule, status: 'pending' })
+      activity(false)
+      const link = slot.locator('.scheduled-link')
+      await link.waitFor()
+      expect(await slot.textContent()).not.toContain('working')
+      await link.click({ trial: true })
+      expect(await edges()).toBe(entry)
+      emit('SCHEDULE_UPDATE', { ...schedule, status: 'cancelled' })
+      await link.waitFor({ state: 'detached' })
+
+      emit('TYPING_START', { channel_id: id, user_id: f.owner, expires_in_ms: 800 })
+      await slot.getByText(/is typing/).waitFor()
+      const typed = await edges()
+      expect(typed > entry).toBe(!reduced)
+      activity(true)
+      await timer.waitFor()
+      const started = await timer.innerText()
+      await expect.poll(() => timer.innerText()).not.toBe(started)
+      expect(await edges()).toBe(typed)
+      activity(false)
+      await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' })
+      expect((await edges()) > typed).toBe(!reduced)
+      if (reduced) expect(await slot.textContent()).toBe('')
+      else {
+        const exit = slot.locator('[inert][aria-hidden=true]')
+        expect(await exit.textContent()).toContain('is working')
+        expect(await exit.evaluate(el => getComputedStyle(el).pointerEvents)).toBe('none')
+        activity(true)
+        await slot.locator('.footer-line:not([inert]) .working-for').waitFor()
+        expect(await exit.count()).toBe(0)
+        activity(false)
+        await exit.waitFor({ state: 'attached' })
+      }
+      expect(await box.inputValue()).toBe('An unsent draft')
+      await p.evaluate(other => { location.hash = `#/c/${other}` }, f.demo.kimaki.id)
+      await p.locator('.chat-header .sub-topic').waitFor()
+      expect(await slot.textContent()).toBe('')
+    } finally { await p.context().close() }
+  }, 30_000)
+}

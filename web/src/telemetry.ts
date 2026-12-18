@@ -13,6 +13,7 @@
 // scrolls (positions come from the events themselves), so recording costs the app no frame.
 
 import { appReady } from './native.ts'
+import { displayTouches } from './show-touches.ts'
 import { feltSince, onFeel, type FeltRecord, type GestureKind, type NativeKind } from './perf.ts'
 
 // Each gesture perf.ts times (GESTURE_KINDS) is an event of its own kind: `ms` from the touch to the
@@ -359,6 +360,7 @@ export class Recorder {
   stop() {
     if (!this.running) return
     this.running = false
+    setShowTouches(false)
     delete document.documentElement.dataset['recording']
     for (const off of this.off) off()
     this.off = []
@@ -382,6 +384,17 @@ type HubWord = { telemetry?: boolean; telemetry_gen?: number; hub_owner?: boolea
  * event); `subscribe` tells when it may have changed; `send` posts a batch to the hub.
  */
 let current: Recorder | null = null
+
+// This device and this page only. Turning off recording also clears the opt-in.
+let hideTouches: (() => void) | undefined
+export const showingTouches = () => Boolean(hideTouches)
+export function setShowTouches(on: boolean) {
+  if (on && current?.running) hideTouches ??= displayTouches()
+  else {
+    hideTouches?.()
+    hideTouches = undefined
+  }
+}
 
 /**
  * He marked that what he just did felt wrong. The iPhone and iPad app calls it when he shakes the

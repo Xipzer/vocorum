@@ -12,6 +12,7 @@
 // Bot routes (machine credential): POST /hub/hello, PUT /hub/queues (all threads, at connect),
 // PUT /hub/queues/<thread>. Wire shapes: docs/agent-queues.md.
 
+import { createHash, randomUUID } from 'node:crypto'
 import type http from 'node:http'
 import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import { THREAD_TYPES } from './access.ts'
@@ -29,6 +30,8 @@ import { ACTIVITY_FEATURE } from './thread-activity.ts'
 import { DELIVERY_FEATURE } from './inbox.ts'
 
 export const FEATURE = 'delivery'
+const QUEUE_EPOCH = 'queue-epoch-v1'
+const QUEUE_ORDER = 'queue-order-v1'
 // A bot's own send with a nonce and enforce_nonce happens once (the twin's send-once.ts). A bot
 // that sends again from an outbox asks for this word at each hello: a hub without it posts twice.
 export const SEND_ONCE_FEATURE = 'send-once'
@@ -55,8 +58,9 @@ export type QueueFrom = { kind: (typeof FROM_KINDS)[number]; name: string; userI
 export type QueuePart = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number }
 export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string; parts?: QueuePart[] }
 export type Sleep = { until: number; reason: string }
-type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null; reportedAt: number; mergeAuto?: boolean }
-type Hello = { features: Set<string>; at: number; key: string }
+type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null; reportedAt: number; mergeAuto?: boolean; connection?: symbol; revision?: string; mergeSource?: string }
+type Publication = { order: number; digest: string; answer?: unknown }
+type Hello = { features: Set<string>; connection: symbol; key: string; queueEpoch?: string; lane?: { latest?: Publication } }
 const JOB_CANCEL_HOOK = 'job-cancel-hook'
 // One thread's report, read from a bot.
 type Report = { seq: number; items: unknown[]; left: unknown[]; sleep: unknown; mergeAuto?: boolean }
@@ -77,6 +81,31 @@ const when = (v: unknown, name: string) => {
 }
 const itemId = (v: unknown, name = 'id') => (typeof v === 'string' && v.length > 0 && v.length <= QUEUE_CAPS.id && !/[\x00-\x1f\x7f]/.test(v) ? v : bad(`${name} must be 1 to ${QUEUE_CAPS.id} characters`))
 
+// Re-announcing a list after a restart does not make another edit safe. Removal
+// follows its item, first follows whether it is at the front, merge the whole
+// ordered source (including the entries beyond the display cap).
+function editSources(row: Row, overflow: string[] = []): Record<string, string> {
+  const sources: Record<string, string> = {}
+  if (row.mergeSource) sources['queue:merge:all'] = row.mergeSource
+  row.items.forEach((item, index) => {
+    const source = `${item.queuedAt}:${item.messageId ?? ''}`
+    sources[`queue:remove:${item.id}`] = source
+    sources[`queue:first:${item.id}`] = `${source}:${index === 0}`
+  })
+  // Unseen entries are never actionable. Retain their receipts until the
+  // target leaves or its generation is visible for comparison again.
+  for (const id of overflow) {
+    sources[`queue:remove:${id}`] = '*'
+    sources[`queue:first:${id}`] = '*'
+  }
+  return sources
+}
+
+export function queueAnswer(data: unknown) {
+  const said = (data as { outcome?: unknown } | null)?.outcome
+  return ACTION_RESULTS.find(r => r === said) ?? 'done'
+}
+
 export class AgentQueues {
   // thread -> machine (lower case) -> its last report.
   private rows = new Map<string, Map<string, Row>>()
@@ -96,6 +125,8 @@ export class AgentQueues {
   }
 
   async init() {
+    await this.db.execute(`CREATE TABLE IF NOT EXISTS agent_queue_edits(thread TEXT NOT NULL, machine TEXT NOT NULL,
+      custom_id TEXT NOT NULL, source TEXT NOT NULL, interaction TEXT NOT NULL UNIQUE, result TEXT, PRIMARY KEY(thread, machine, custom_id))`)
     await this.db.execute(`CREATE TABLE IF NOT EXISTS agent_queues(thread TEXT NOT NULL, machine TEXT NOT NULL, seq INTEGER NOT NULL,
       items TEXT NOT NULL, total INTEGER NOT NULL, sleep TEXT, reported_at INTEGER NOT NULL, PRIMARY KEY(thread, machine))`)
     // merge_auto: whether the thread's queued messages are merged into one by themselves (the machine says).
@@ -105,8 +136,12 @@ export class AgentQueues {
     }
   }
 
-  // After the twin: a hello lasts as long as the gateway connection it was said on.
-  start() {
+  // The twin owns the callback. Resolve only interrupted hand-offs before the
+  // listener opens. Never manufacture another interaction during recovery.
+  async start() {
+    for (const r of (await this.db.execute('SELECT interaction FROM agent_queue_edits WHERE result IS NULL')).rows) {
+      await this.resolveEdit(String(r['interaction']))
+    }
     this.unobserve = this.hub.twin.observeGatewayConnections(() => {
       const connected = this.hub.twin.connectedGatewayTokens()
       for (const [machine, hello] of this.hellos) if (!connected.has(hello.key)) this.forget(machine)
@@ -168,8 +203,7 @@ export class AgentQueues {
   }
 
   private vouched(machine: string, row: Row) {
-    const hello = this.hellos.get(machine)
-    return Boolean(hello && row.reportedAt >= hello.at)
+    return row.connection !== undefined && row.connection === this.hellos.get(machine)?.connection
   }
 
   /** The one machine that reports a list for this thread on its current connection, if just one does. */
@@ -204,6 +238,7 @@ export class AgentQueues {
       // Whether its queued messages merge by themselves; null when the machine has not said.
       merge_auto: row?.mergeAuto ?? null,
       reportedAt: row?.reportedAt ?? null,
+      revision: row?.revision,
       vouched: Boolean(machine && row && this.vouched(machine, row)),
       // Why not: its bot is not connected (offline), or connected and not reported since (restarted).
       ...(machine && row && !this.vouched(machine, row) && { why: this.hellos.has(machine) ? ('restarted' as const) : ('offline' as const) }),
@@ -225,6 +260,54 @@ export class AgentQueues {
 
   // --- the bot's side
 
+  // A request may first reach this hub after the sender's connection has
+  // gone. Sequence numbers order reports, but cannot identify that sender.
+  private async queueBody(req: http.IncomingMessage, limit: number, machine: string) {
+    const source = this.hellos.get(machine)
+    const body = await json(req, limit)
+    if (source?.connection !== this.hellos.get(machine)?.connection || body['queueEpoch'] !== source?.queueEpoch ||
+        (!source && (await this.db.execute({ sql: 'SELECT 1 FROM agent_queue_edits WHERE machine = ? LIMIT 1', args: [machine] })).rows.length)) {
+      throw new HttpError(409, 'Renew the queue hello')
+    }
+    return { body, connection: source?.connection, lane: source?.lane }
+  }
+
+  private snapshot(machine: string) {
+    const before = new Map<string, Row>()
+    for (const [thread, machines] of this.rows) {
+      const row = machines.get(machine)
+      if (row) before.set(thread, row)
+    }
+    return before
+  }
+
+  // Both routes share one admission order. An empty sweep has no thread seq
+  // and can clear every queue, so a per-thread lock alone cannot fence it.
+  private publish(machine: string, thread: string | undefined, body: Record<string, unknown>, lane: Hello['lane'], apply: () => Promise<unknown>) {
+    const key = `machine\0${machine}`
+    const order = body['queueOrder']
+    if (!lane) {
+      if (order !== undefined) throw new HttpError(409, 'Negotiate queue ordering first')
+      return thread ? apply() : this.serial(key, apply)
+    }
+    if (typeof order !== 'number' || !Number.isSafeInteger(order) || order < 1) return bad('queueOrder must be a positive safe integer')
+    return this.serial(key, async () => {
+      if (this.hellos.get(machine)?.lane !== lane) throw new HttpError(409, 'Queue connection changed')
+      const digest = createHash('sha256').update(JSON.stringify([thread, body])).digest('hex')
+      const last = lane.latest
+      if (last && order <= last.order) {
+        if (order === last.order && digest === last.digest && last.answer !== undefined) return last.answer
+        throw new HttpError(409, `queueOrder must be above ${last.order}`)
+      }
+      // Reserve before the first write, even if processing stops part way.
+      // Only the latest successful envelope has a retryable answer.
+      const publication: Publication = { order, digest }
+      lane.latest = publication
+      publication.answer = await apply()
+      return publication.answer
+    })
+  }
+
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
     const m = machine.toLowerCase()
     if (pathname === '/hub/hello' && req.method === 'POST') return this.hello(m, req)
@@ -235,17 +318,22 @@ export class AgentQueues {
       return this.hub.sessions.activity.report(m, body)
     }
     if (pathname === '/hub/queues' && req.method === 'PUT') {
-      const body = await json(req, SWEEP_LIMIT)
+      // Legacy requests use arrival time. Ordered sweeps see every earlier
+      // publication, including a single still committing at arrival.
+      const before = this.hellos.get(m)?.lane ? undefined : this.snapshot(m)
+      const { body, connection, lane } = await this.queueBody(req, SWEEP_LIMIT, m)
       if (!Array.isArray(body['threads']) || body['threads'].length > QUEUE_CAPS.threads) bad(`threads must be a list of at most ${QUEUE_CAPS.threads}`)
-      return this.serial(`machine\0${m}`, () => this.sweep(m, body['threads'] as unknown[]))
+      return this.publish(m, undefined, body, lane, () => this.sweep(m, body['threads'] as unknown[], before ?? this.snapshot(m), connection))
     }
     const thread = /^\/hub\/queues\/(\d{1,20})$/.exec(pathname)?.[1]
     if (thread && req.method === 'PUT') {
-      const body = await json(req, JSON_LIMIT)
-      await this.thread(m, thread)
-      const changed = await this.serial(thread, () => this.report(m, thread, reportOf(body)))
-      this.changed([thread])
-      return changed
+      const { body, connection, lane } = await this.queueBody(req, JSON_LIMIT, m)
+      return this.publish(m, thread, body, lane, async () => {
+        await this.thread(m, thread)
+        const changed = await this.serial(thread, () => this.report(m, thread, reportOf(body), connection))
+        this.changed([thread])
+        return changed
+      })
     }
     throw new HttpError(404, 'Not found')
   }
@@ -258,7 +346,14 @@ export class AgentQueues {
     if (!this.hub.twin.connectedGatewayTokens().has(key)) throw new HttpError(409, 'Connect to the gateway first')
     // Said again on the same connection: what was reported since the first still counts.
     const before = this.hellos.get(machine)
-    this.hellos.set(machine, { features: new Set(features), at: before?.key === key ? before.at : Date.now(), key })
+    const previous = before?.key === key ? before : undefined
+    const ordered = features.includes(QUEUE_ORDER)
+    if (ordered && !features.includes(QUEUE_EPOCH)) return bad('Queue ordering requires queue epochs')
+    if (previous?.lane && !ordered) throw new HttpError(409, 'Keep queue ordering on this connection')
+    const lane = ordered ? previous?.lane ?? {} : undefined
+    const queueEpoch = previous?.lane === lane && previous?.queueEpoch ? previous.queueEpoch : features.includes(QUEUE_EPOCH) ? randomUUID() : undefined
+    const connection = previous && previous.queueEpoch === queueEpoch ? previous.connection : Symbol()
+    this.hellos.set(machine, { features: new Set(features), connection, key, queueEpoch, lane })
     this.changed(this.threadsOf(machine))
     this.hub.machineLive.helloed(machine)
     this.hub.events.send('TERMINAL_UPDATE', { machine: machine.toLowerCase() }, { hubOwner: true })
@@ -269,7 +364,7 @@ export class AgentQueues {
     const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined
     if (!activityEpoch) this.hub.sessions.activity.forget(machine, true)
     const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
-    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, ...(mentionLinks && { mentionLinks }) }
+    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
   }
 
   // The owner's Discord ids, each with the hub user it stands for and that user's name now.
@@ -289,45 +384,50 @@ export class AgentQueues {
   }
 
   // Every thread with a queue or a sleep, at connect. The machine's other lists are empty from now.
-  private async sweep(machine: string, threads: unknown[]) {
-    // What each thread of the machine had said when the sweep arrived. The sweep is the truth as
-    // of then: a thread that says something while the sweep is being taken is newer than it.
-    const before = new Map<string, Row>()
-    for (const [thread, machines] of this.rows) {
-      const row = machines.get(machine)
-      if (row) before.set(thread, row)
-    }
-    const seen = new Set<string>()
+  private async sweep(machine: string, threads: unknown[], before: Map<string, Row>, connection?: symbol) {
+    // Validate the envelope before committing any of its reports. Otherwise
+    // a duplicate at the end can retire another attempt despite a 400.
+    const seen = new Map<string, Record<string, unknown>>()
     const refused: Array<{ thread: string; status: number; message: string }> = []
     for (const entry of threads) {
       const id = isObj(entry) && typeof entry['thread'] === 'string' && SNOWFLAKE.test(entry['thread']) ? entry['thread'] : bad('each entry needs a thread id')
       if (seen.has(id)) bad('a thread is listed twice')
-      seen.add(id)
-      try {
-        await this.thread(machine, id)
-        await this.serial(id, () => this.report(machine, id, reportOf(entry as Record<string, unknown>)))
-      } catch (error) {
-        if (!(error instanceof HttpError)) throw error
-        refused.push({ thread: id, status: error.status, message: error.message })
+      seen.set(id, entry as Record<string, unknown>)
+    }
+    // Each thread commits separately. A later failure must still publish the
+    // committed prefix without acknowledging an unfinished sweep.
+    const committed: string[] = []
+    try {
+      for (const [id, entry] of seen) {
+        try {
+          await this.thread(machine, id)
+          await this.serial(id, () => this.report(machine, id, reportOf(entry), connection))
+          committed.push(id)
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error
+          refused.push({ thread: id, status: error.status, message: error.message })
+        }
       }
+      const threads = committed.length
+      const now = Date.now()
+      for (const [thread, row] of before) {
+        if (seen.has(thread)) continue
+        const done = await this.serial(thread, async () => {
+          if (this.rows.get(thread)?.get(machine) !== row) return false
+          const empty: Row = { seq: row.seq, items: [], total: 0, sleep: null, reportedAt: now, connection }
+          await this.store(thread, machine, empty)
+          return true
+        })
+        if (done) committed.push(thread)
+      }
+      return { threads, emptied: committed.length - threads, refused }
+    } finally {
+      if (committed.length) this.changed(committed)
     }
-    const now = Date.now()
-    const emptied: string[] = []
-    for (const [thread, row] of before) {
-      if (seen.has(thread)) continue
-      const done = await this.serial(thread, async () => {
-        if (this.rows.get(thread)?.get(machine) !== row) return false
-        const empty: Row = { seq: row.seq, items: [], total: 0, sleep: null, reportedAt: now }
-        await this.store(thread, machine, empty)
-        return true
-      })
-      if (done) emptied.push(thread)
-    }
-    this.changed([...seen, ...emptied])
-    return { threads: seen.size - refused.length, emptied: emptied.length, refused }
   }
 
-  private async report(machine: string, thread: string, report: Report) {
+  private async report(machine: string, thread: string, report: Report, connection?: symbol) {
+    if (this.hellos.get(machine)?.connection !== connection) throw new HttpError(409, 'Queue connection changed')
     const before = this.rows.get(thread)?.get(machine)
     if (before && report.seq <= before.seq) throw new HttpError(409, `seq must be above ${before.seq}`)
     const prisma = this.hub.twin.prisma
@@ -406,17 +506,27 @@ export class AgentQueues {
       const messageId = before?.items.find((i) => i.id === l.id)?.messageId ?? l.messageId
       if (messageId) await this.outcome(thread, messageId, l.outcome, l.outcome === 'delivered' ? l.fork : undefined, l.mergedInto)
     }
-    const row: Row = { seq: report.seq, items, total: raw.length, sleep, reportedAt: Date.now(), ...(report.mergeAuto !== undefined && { mergeAuto: report.mergeAuto }) }
-    await this.store(thread, machine, row)
+    const ordered = raw.map(v => [v['id'], typeof v['queuedAt'] === 'string' ? Date.parse(v['queuedAt']) : v['queuedAt'], v['messageId']])
+    const mergeSource = createHash('sha256').update(JSON.stringify(ordered)).digest('hex')
+    const row: Row = { seq: report.seq, items, total: raw.length, sleep, reportedAt: Date.now(), connection, mergeSource, ...(report.mergeAuto !== undefined && { mergeAuto: report.mergeAuto }) }
+    await this.store(thread, machine, row, raw.slice(QUEUE_CAPS.items).map(v => String(v['id'])))
     return { stored: items.length, total: raw.length }
   }
 
-  private async store(thread: string, machine: string, row: Row) {
-    await this.db.execute({
+  private async store(thread: string, machine: string, row: Row, overflow?: string[]) {
+    if (row.connection !== this.hellos.get(machine)?.connection) throw new HttpError(409, 'Queue connection changed')
+    row.reportedAt = Math.max(row.reportedAt, (this.rows.get(thread)?.get(machine)?.reportedAt ?? 0) + 1)
+    row.revision = randomUUID()
+    // Retire only superseded edits in the same transaction as the report.
+    await this.db.batch([{
       sql: `INSERT INTO agent_queues(thread, machine, seq, items, total, sleep, reported_at, merge_auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(thread, machine) DO UPDATE SET seq = excluded.seq, items = excluded.items, total = excluded.total, sleep = excluded.sleep, reported_at = excluded.reported_at, merge_auto = excluded.merge_auto`,
       args: [thread, machine, row.seq, JSON.stringify(row.items), row.total, row.sleep ? JSON.stringify(row.sleep) : null, row.reportedAt, row.mergeAuto === undefined ? null : row.mergeAuto ? 1 : 0],
-    })
+    }, {
+      sql: `DELETE FROM agent_queue_edits WHERE thread = ? AND machine = ? AND (result = 'unanswered' OR NOT EXISTS
+        (SELECT 1 FROM json_each(?) WHERE key = custom_id AND (value = source OR value = '*')))`,
+      args: [thread, machine, JSON.stringify(editSources(row, overflow))],
+    }], 'write')
     this.put(thread, machine, row)
   }
 
@@ -443,6 +553,20 @@ export class AgentQueues {
 
   // --- actions: a click to the machine's bot alone
 
+  async answerEdit(interaction: string, result: string) {
+    // The next report may already have retired this edit. A late return must
+    // never finish a new attempt on an item with the same name.
+    await this.db.execute({ sql: 'UPDATE agent_queue_edits SET result = ? WHERE interaction = ? AND result IS NULL', args: [result, interaction] })
+  }
+
+  private async resolveEdit(interaction: string) {
+    const expired = await this.hub.twin.expireInteraction(interaction)
+    const ack = expired ? null : await this.hub.twin.prisma.interactionResponse.findUnique({ where: { interactionId: interaction } })
+    const result = ack?.acknowledged ? queueAnswer(JSON.parse(ack.data ?? 'null')) : 'unanswered'
+    await this.answerEdit(interaction, result)
+    return result
+  }
+
   /** The machine a queue click goes to, once (twin: interactionAudience). */
   clickAudience(thread: string, customId: string | undefined) {
     if (!customId?.startsWith('queue:')) return undefined
@@ -453,22 +577,38 @@ export class AgentQueues {
   }
 
   /** Checks an action and returns what to click: the custom id, the machine, and a message of the hub bot's in the thread. */
-  async click(thread: string, body: Record<string, unknown>) {
+  async click(thread: string, body: Record<string, unknown>, revision?: string) {
     const action = QUEUE_ACTIONS.find((a) => a === body['action']) ?? bad(`action must be one of ${QUEUE_ACTIONS.join(', ')}`)
     const id = action === 'merge' ? (MERGE_ITEMS.find((m) => m === body['item']) ?? bad(`a merge is for item ${MERGE_ITEMS.join(', ')}`)) : itemId(body['item'], 'item')
     const machine = this.hub.sessions.summaryOf(thread)?.machine?.toLowerCase()
     const row = machine ? this.rows.get(thread)?.get(machine) : undefined
     if (!machine || !row || !this.vouched(machine, row)) throw new QueueRefused(409, 'The list is not current: its machine is offline or has not reported since it connected', 'not-current')
+    if (revision !== undefined && revision !== row.revision) throw new QueueRefused(409, 'The list changed. Check it and try again.', 'not-current')
     if (action !== 'merge' && !row.items.some((i) => i.id === id)) throw new QueueRefused(404, 'No such item in the list', 'gone')
     const customId = `queue:${action}:${id}`
+    const source = editSources(row)[customId]
+    if (action === 'merge' && id === 'all' && !row.total) throw new QueueRefused(409, 'The list is empty', 'not-current')
     const key = `${thread}\0${customId}`
     // Merge and reorder depend on the whole list. Reserve before the first
     // lookup, including when another device asks for a different action.
     if (this.waiting.has(thread)) throw new QueueRefused(409, 'Waiting for the agent', 'waiting')
     this.waiting.add(thread)
-    const connection = this.hellos.get(machine)
     const done = () => this.waiting.delete(thread)
+    const check = () => {
+      if (this.rows.get(thread)?.get(machine) !== row || !this.vouched(machine, row) || this.hub.sessions.summaryOf(thread)?.machine?.toLowerCase() !== machine) {
+        throw new QueueRefused(409, 'The list changed. Check it and try again.', 'not-current')
+      }
+    }
     try {
+      if (source) {
+        const prior = (await this.db.execute({ sql: 'SELECT interaction, result FROM agent_queue_edits WHERE thread = ? AND machine = ? AND custom_id = ?', args: [thread, machine, customId] })).rows[0]
+        if (prior) {
+          const result = prior['result'] ?? await this.resolveEdit(String(prior['interaction']))
+          check()
+          done()
+          return { customId, result: String(result) }
+        }
+      }
       // A component click needs a message; the newest of the hub bot's in the thread that carries no board.
       const recent = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: this.hub.options.config.botUserId }, orderBy: { id: 'desc' }, take: 20, select: { id: true } })
       const carriers = await this.hub.boards.carriers(recent.map((r) => r.id))
@@ -478,12 +618,15 @@ export class AgentQueues {
         customId,
         machine,
         messageId: target.id,
-        arm: () => {
-          if (this.rows.get(thread)?.get(machine) !== row || this.hellos.get(machine) !== connection || !this.vouched(machine, row) || this.hub.sessions.summaryOf(thread)?.machine?.toLowerCase() !== machine) {
-            throw new QueueRefused(409, 'The list changed. Check it and try again.', 'not-current')
-          }
-          this.clicks.set(key, machine)
-        },
+        arm: () => { check(); this.clicks.set(key, machine) },
+        beforeDispatch: source ? (interaction: string) => this.serial(thread, async () => {
+          check()
+          await this.db.execute({
+            sql: 'INSERT INTO agent_queue_edits(thread, machine, custom_id, source, interaction) VALUES (?, ?, ?, ?, ?)',
+            args: [thread, machine, customId, source, interaction],
+          })
+          check()
+        }) : undefined,
         disarm: () => this.clicks.delete(key),
         done,
       }

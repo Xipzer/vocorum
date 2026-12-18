@@ -205,6 +205,66 @@ test('a page asks its agent: the click goes to the machine of the item alone, wh
   }
 }, 60_000)
 
+test('two devices race the same Briefing: one accepted payload and one mock turn', async () => {
+  const thread = await session('one response')
+  const other = await pairedDevice(t.hub, 'second-reader')
+  await put(thread.id, 'sheet', '<p>Questions</p>', { 'content-type': 'text/html', 'x-ws-kind': 'html' })
+  const turns: string[] = []
+  const take = async (i: Interaction) => {
+    if (!i.isButton() || i.channelId !== thread.id) return
+    const r = await fetch(`${t.hub.localUrl}/hub/workspace/${thread.id}/actions/${i.customId.split(':')[3]}`, {headers:{authorization:`Bot ${token}`}})
+    if (!r.ok) return
+    turns.push((await r.json() as {data:{text:string}}).data.text)
+    await i.deferUpdate()
+  }
+  bot.on('interactionCreate',take)
+  const carriers=t.hub.boards.carriers.bind(t.hub.boards)
+  const gate=Promise.withResolvers<void>()
+  let visits=0
+  const pause=vi.spyOn(t.hub.boards,'carriers').mockImplementation(async ids=>{
+    if (++visits===2) gate.resolve()
+    await gate.promise
+    return carriers(ids)
+  })
+  const send=(d:TestDevice,text:string)=>d.fetch(`/client/threads/${thread.id}/workspace/sheet/actions`,{method:'POST',json:{name:'briefing',v:1,data:{briefing:'questions',picks:{a:{text}},answers:[{id:'a',title:'Question',state:'answered',answer:text}],text}}})
+  try {
+    const both=await Promise.all([send(owner,'first'),send(other,'second')])
+    expect(both.map(r=>r.status).sort()).toEqual([200,409])
+    const winner=await both.find(r=>r.ok)!.json() as {sent:{text:string}}
+    expect(turns).toEqual([winner.sent.text])
+    expect((await send(other,'retry')).status).toBe(409)
+    expect((await items(thread.id))[0]).toMatchObject({answers:[{text:winner.sent.text,v:1,briefing:'questions'}]})
+  } finally {gate.resolve();pause.mockRestore();bot.off('interactionCreate',take)}
+})
+
+test('reusing a closed page name and version refuses the old attachment before dispatch',async()=>{
+  const thread=await session('reissued')
+  const publish=()=>put(thread.id,'sheet','<p>Version</p>',{'content-type':'text/html','x-ws-kind':'html'})
+  await publish()
+  const file=async()=> (await items(thread.id))[0]!.versions[0]!.url.match(/\/attachments\/(\d+)\//)![1]!
+  const attachment=await file()
+  expect((await fetch(`${t.hub.localUrl}/hub/workspace/${thread.id}/items/sheet`,{method:'DELETE',headers:{authorization:`Bot ${token}`}})).ok).toBe(true)
+  await publish()
+  expect(await file()).not.toBe(attachment)
+  const stale=await owner.fetch(`/client/threads/${thread.id}/workspace/sheet/actions`,{method:'POST',json:{v:1,attachment,name:'review'}})
+  expect(stale.status).toBe(409)
+})
+
+test('an unread page action expires on lost visibility, cancellation or version change',async()=>{
+  const thread=await session('current only')
+  const publish=()=>put(thread.id,'sheet','<p>Version</p>',{'content-type':'text/html','x-ws-kind':'html'})
+  await publish()
+  const prepare=()=>t.hub.workspace.action(thread.id,'sheet',t.config.ownerUserId,{v:1,name:'review',data:'private draft'})
+  const read=(action:{customId:string})=>fetch(`${t.hub.localUrl}/hub/workspace/${thread.id}/actions/${action.customId.split(':')[3]}`,{headers:{authorization:`Bot ${token}`}})
+  const cancelled=await prepare();cancelled.forget()
+  expect((await read(cancelled)).status).toBe(404)
+  const hidden=await prepare()
+  const access=vi.spyOn(t.hub.access,'can').mockResolvedValue(false)
+  try {expect.soft((await read(hidden)).status).toBe(404)} finally {access.mockRestore()}
+  const stale=await prepare();await publish()
+  expect((await read(stale)).status).toBe(404)
+})
+
 test('a Briefing answered on the other chat: its machine marks it sent, once, and nothing reaches the agent', async () => {
   const thread = await session('briefing elsewhere')
   const json = { 'content-type': 'application/json', 'x-ws-kind': 'briefing' }
@@ -228,6 +288,21 @@ test('a Briefing answered on the other chat: its machine marks it sent, once, an
     expect(await first.json()).toMatchObject({ v: 1, briefing: 'briefing', answers, user_id: t.config.ownerUserId })
     await waitFor(() => frames.some((f) => f.t === 'WORKSPACE_ITEM' && f.d['thread_id'] === thread.id && f.d['id'] === 'status'))
     expect((await items(thread.id))[0]!).toMatchObject({ answers: [{ v: 1, briefing: 'briefing', answers }] })
+    const invite = await owner.json(`/client/guilds/${t.config.guildId}/invites`,{method:'POST',json:{username:'reader'}})
+    await t.hub.store.setProfile(invite.user.id,{tailscaleLogin:'reader@example.test'})
+    await t.hub.reload()
+    const reader=new TestDevice(t.hub,{'tailscale-user-login':'reader@example.test'})
+    await reader.pair(invite.code)
+    const path=`/client/threads/${thread.id}/workspace`
+    const visible=await reader.json(path)
+    expect(visible.items[0].id).toBe('status')
+    expect.soft(visible.items[0].answers).toBeUndefined()
+    const access=vi.spyOn(t.hub.access,'can').mockResolvedValue(false)
+    try {
+      const lost=await owner.fetch(path)
+      expect.soft(await lost.text()).not.toContain('Land it')
+    }finally{access.mockRestore()}
+    expect((await items(thread.id))[0]!).toMatchObject({answers:[{v:1,answers}]})
     // Once: a repeat, and then a Send from the page, are refused.
     expect((await answer(1)).status).toBe(409)
     const send = await owner.fetch(`/client/threads/${thread.id}/workspace/status/actions`, { method: 'POST', json: { v: 1, name: 'briefing', data: { briefing: 'briefing', picks: { land: { choice: 'Not yet' } }, answers, text: 'x' } } })

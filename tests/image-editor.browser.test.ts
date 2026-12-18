@@ -194,6 +194,87 @@ test.skipIf(!ready)('a touch tablet (an iPad), as Discord\'s: the thumbnail abov
   } finally { await page.context().close() }
 }, 90_000)
 
+for (const theme of ['vocorum','dark']) for (const width of [390,1280]) test.skipIf(!ready)(`cancel during encoding, retry a failed save ${theme} ${width}`, async () => {
+  const { page } = await open({width,height:844}, `Encode ${theme} ${width}`)
+  try {
+    const phone = width < 768, tile = page.locator(phone ? '.upload-thumb' : '.upload-tile')
+    await page.evaluate(value => { document.documentElement.dataset['theme'] = value; localStorage.setItem('theme',value) },theme)
+    await page.locator('.composer textarea').fill('draft to keep')
+    const bytes = () => page.evaluate(() => new Promise<number[]>((resolve,reject) => {
+      const db = indexedDB.open('vocorum-voice-drafts')
+      db.onsuccess = () => {
+        const read = db.result.transaction('bytes').objectStore('bytes').getAll()
+        read.onsuccess = async () => resolve(read.result[0] ? [...new Uint8Array(await read.result[0].arrayBuffer())] : [])
+        read.onerror = () => reject(read.error)
+      }
+    }))
+    await expect.poll(async () => Buffer.from(await bytes()).equals(halves())).toBe(true)
+    const before = await bytes()
+    const edit = async () => {
+      if (phone) {
+        await tile.locator('.upload-thumb-open').tap()
+        await page.getByRole('menuitem',{name:'Edit Image'}).tap()
+      } else {
+        await tile.getByRole('button',{name:'Modify Attachment'}).click()
+        await page.getByRole('button',{name:'Edit image'}).click()
+      }
+      await editor(page).locator('canvas').waitFor()
+      await editor(page).getByRole('button',{name:'Rotate'}).click()
+    }
+    await edit()
+    const crop = editor(page).locator('.image-editor-crop')
+    await settled(page,'.image-editor canvas')
+    const size = await crop.boundingBox()
+    await crop.locator('[data-corner="se"]').evaluate(el => {
+      const r = el.getBoundingClientRect()
+      const fire = (name:string, pointerId:number, delta:number) => el.dispatchEvent(new PointerEvent(name,{bubbles:true,pointerId,clientX:r.x + delta,clientY:r.y + delta}))
+      fire('pointerdown',1,0)
+      fire('pointermove',1,-30)
+      fire('pointerdown',2,-50)
+      fire('pointerup',2,-50)
+      fire('pointercancel',1,-30)
+    })
+    await settled(page,'.image-editor canvas')
+    expect(await crop.boundingBox()).toEqual(size)
+    await page.evaluate(() => {
+      const encode = HTMLCanvasElement.prototype.toBlob
+      HTMLCanvasElement.prototype.toBlob = function(callback, type, quality) {
+        HTMLCanvasElement.prototype.toBlob = encode
+        encode.call(this, blob => Object.assign(window,{finishSave: () => callback(blob)}), type, quality)
+      }
+    })
+    await editor(page).getByText('Done',{exact:true}).click()
+    await page.waitForFunction(() => 'finishSave' in window)
+    expect(await editor(page).getByRole('button',{name:'Rotate'}).evaluate(el => !!el.closest('[inert]') || el.matches(':disabled'))).toBe(true)
+    await editor(page).getByText('Cancel',{exact:true}).click()
+    await editor(page).waitFor({state:'detached'})
+    await edit()
+    await page.evaluate(() => (window as unknown as {finishSave():void}).finishSave())
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    expect(Buffer.from(await bytes()).equals(Buffer.from(before))).toBe(true)
+    expect(await editor(page).count()).toBe(1)
+    await page.evaluate(() => {
+      const encode = HTMLCanvasElement.prototype.toBlob
+      HTMLCanvasElement.prototype.toBlob = function(callback) { HTMLCanvasElement.prototype.toBlob = encode; callback(null) }
+    })
+    await editor(page).getByText('Done',{exact:true}).click()
+    const alert = editor(page).getByRole('alert')
+    expect(await alert.innerText()).toContain('saved')
+    if (shots) await page.screenshot({path:path.join(shots, `retry-${theme}-${width}.png`)})
+    expect(Buffer.from(await bytes()).equals(Buffer.from(before))).toBe(true)
+    await editor(page).getByText('Done',{exact:true}).click()
+    await editor(page).waitFor({state:'detached'})
+    await expect.poll(() => tile.evaluate(el => el.classList.contains('busy'))).toBe(false)
+    await expect.poll(async () => Buffer.from(await bytes()).equals(Buffer.from(before))).toBe(false)
+    const replacement = Buffer.from(await bytes())
+    expect(replacement.length).toBeGreaterThan(0)
+    expect(replacement.equals(Buffer.from(before))).toBe(false)
+    await page.reload()
+    expect(Buffer.from(await bytes()).equals(replacement)).toBe(true)
+    expect(await page.locator('.composer textarea').inputValue()).toBe('draft to keep')
+  } finally { await page.context().close() }
+})
+
 test.skipIf(!ready)('a desktop: Edit image from Modify Attachment, the same editor in a dialog', async () => {
   const { page } = await open({ width: 1440, height: 900 }, 'Desk')
   try {

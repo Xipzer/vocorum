@@ -35,14 +35,19 @@ export function useMessageSelection(channelId: string, onDeleted: (ids: readonly
     ;(first ?? pane.current?.querySelector<HTMLElement>('.pick-cancel'))?.focus({ preventScroll: true })
   }, [active])
 
-  // A live delete, a permission change or a regroup can remove a checkbox. A
-  // smaller draft needs a new confirmation; never silently submit a subset.
+  // A live edit can replace the words under a checked row without changing
+  // its id. Combine concurrent changes and never silently submit a subset.
+  const invalidate = (keep: (id: string) => boolean) => {
+    if (sending.current) return
+    if (anchor.current && !keep(anchor.current)) anchor.current = null
+    setPicked(current => current && new Set([...current].filter(keep)))
+    setReview(null)
+    setError('The selection changed. Review the remaining messages.')
+  }
   const valid = (ids: Set<string> | readonly string[]) => {
     const available = new Set(rows(pane.current).map((el) => el.dataset.pickId))
-    const keep = [...ids].filter((id) => available.has(id))
-    if (keep.length === (ids instanceof Set ? ids.size : ids.length)) return true
-    setPicked(new Set(keep)); setReview(null)
-    setError('The selection changed. Review the remaining messages.')
+    if ([...ids].every(id => available.has(id))) return true
+    invalidate(id => available.has(id))
     return false
   }
   useLayoutEffect(() => { if (picked?.size && !sending.current) valid(picked) })
@@ -78,13 +83,21 @@ export function useMessageSelection(channelId: string, onDeleted: (ids: readonly
       setError(`Deletion not confirmed. ${e instanceof Error ? e.message : String(e)}`)
     } finally { sending.current = false; setBusy(false) }
   }
-  return { pane, picked, review, error, busy, start, toggle, ask, submit, back: () => setReview(null), cancel: () => { if (!sending.current) exit() } }
+  return { pane, picked, review, error, busy, start, toggle, ask, submit, invalidate, back: () => setReview(null), cancel: () => { if (!sending.current) exit() } }
 }
 
 type Selection = ReturnType<typeof useMessageSelection>
 
 export function PickRow({ message, allowed, selection, children }: { message: Message; allowed: boolean; selection: Selection; children: ReactNode }) {
   const checked = selection.picked!.has(message.id)
+  const prior = useRef(message)
+  useLayoutEffect(() => {
+    const last = prior.current
+    prior.current = message
+    if (checked && (last.author.id !== message.author.id || last.content !== message.content || last.edited_timestamp !== message.edited_timestamp)) {
+      selection.invalidate(id => id !== message.id)
+    }
+  }, [message, checked])
   const name = message.author.global_name ?? message.author.username
   const excerpt = plain(message.content).slice(0, 100) || message.attachments[0]?.filename || message.embeds[0]?.title || 'Message'
   return <div className={`pick-row${checked ? ' picked' : ''}${allowed ? '' : ' unavailable'}`}>

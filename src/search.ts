@@ -4,6 +4,7 @@ import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import type { InStatement } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 import { isVoice } from './mirror-voice.ts'
+import { displayText } from './secret-patterns.ts'
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS message_index (
@@ -161,10 +162,19 @@ export function fileKind(a: { filename?: string; content_type?: string }): 'imag
 
 export function snippet(body: string, query: SearchQuery, words = 16): string | null {
 
-  body = body.replace(/\*\*|__|~~|`+/g, '')
+  body = displayText(body).replace(
+    /\\[^\w\s]|```([\s\S]*?)```|(`{1,2})([\s\S]*?[^`])\2(?!`)|\*\*|__|~~|`+/gu,
+    (part, block?: string, _ticks?: string, inline?: string) => {
+      if (part.startsWith('\\')) return part
+      const code = block ?? inline
+      return code === undefined ? '' : code.replace(/[\\<*_~`]/g, '\\$&')
+    },
+  )
   const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
-  const tokens = [...body.matchAll(/<(?:@[!&]?|#)\d+>|[\p{L}\p{N}_]+/gu)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, text: fold(m[0]) }))
+  const tokens = [...body.matchAll(/<(?:@[!&]?|#)\d+>|(?:[\p{L}\p{N}_]|\\_)+/gu)].map(m => ({
+    start: m.index!, end: m.index! + m[0].length, text: fold(m[0].replace(/\\_/g, '_')),
+  }))
   if (!tokens.length) return null
   const split = (s: string) => [...fold(s).matchAll(/[\p{L}\p{N}_]+/gu)].map((m) => m[0])
   const prefixes = query.text.flatMap(split)
@@ -183,6 +193,8 @@ export function snippet(body: string, query: SearchQuery, words = 16): string | 
 
   let out = from > 0 ? '…' : ''
   let at = from > 0 ? tokens[from]!.start : 0
+
+  if (body[at] === '<') while (at > 0 && body[at - 1] === '\\') at--
   for (const [a, b] of hits) {
     if (b < from || a > to) continue
     out += body.slice(at, tokens[a]!.start) + '**' + body.slice(tokens[a]!.start, tokens[b]!.end) + '**'
@@ -357,7 +369,7 @@ export class SearchIndex {
     return [...ids]
   }
 
-  async search(input: string, { userId, channels, offset = 0, limit = 25, order = 'newest' }: { userId: string; channels: Set<string>; offset?: number; limit?: number; order?: 'newest' | 'oldest' }) {
+  async search(input: string, { userId, channels, offset = 0, limit = 25, order = 'newest', context = false }: { userId: string; channels: Set<string>; offset?: number; limit?: number; order?: 'newest' | 'oldest' | 'relevance'; context?: boolean }) {
     await this.settle()
     const query = parseQuery(input)
     const where: string[] = ['i.channel_id IN (SELECT value FROM json_each(?))']
@@ -398,19 +410,21 @@ export class SearchIndex {
     const clause = where.join(' AND ')
     const direction = order === 'oldest' ? 'ASC' : 'DESC'
 
+    const textOrder = order === 'relevance' ? 'f.rank, f.rowid DESC' : `f.rowid ${direction}`
+
     const from = fts ? 'message_fts f JOIN message_index i ON i.id = f.rowid' : 'message_index i'
     const match = fts ? 'f.message_fts MATCH ? AND ' : ''
     const matchArgs = fts ? [fts] : []
     const total = Number((await this.db.execute({ sql: `SELECT count(*) n FROM (SELECT 1 FROM ${from} WHERE ${match}${clause} LIMIT ${TOTAL_CAP})`, args: [...matchArgs, ...args] })).rows[0]!['n'])
     const rows = await this.db.execute({
       sql: fts
-        ? `SELECT CAST(i.id AS TEXT) AS message_id FROM ${from} WHERE ${match}${clause} ORDER BY f.rowid ${direction} LIMIT ? OFFSET ?`
+        ? `SELECT CAST(i.id AS TEXT) AS message_id FROM ${from} WHERE ${match}${clause} ORDER BY ${textOrder} LIMIT ? OFFSET ?`
         : `SELECT CAST(i.id AS TEXT) AS message_id FROM ${from} WHERE ${clause} ORDER BY i.ts ${direction}, i.id ${direction} LIMIT ? OFFSET ?`,
       args: [...matchArgs, ...args, Math.min(limit, 50), offset],
     })
     const ids = rows.rows.map((r) => String(r['message_id']))
     const texts = new Map(fts && ids.length ? (await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids } } })).map((m) => [m.id, bodyOf(m).body]) : [])
-    return { total, ...(total >= TOTAL_CAP && { total_capped: true }), results: ids.map((id) => ({ messageId: id, snippet: fts && texts.has(id) ? snippet(texts.get(id)!, query) : null })) }
+    return { total, ...(total >= TOTAL_CAP && { total_capped: true }), results: ids.map((id) => ({ messageId: id, snippet: fts && texts.has(id) ? snippet(texts.get(id)!, query, context ? 72 : undefined) : null })) }
   }
 
   async mentions(userId: string, channels: Set<string>, read: Record<string, string>, { days = 14, limit = 100 }: { days?: number; limit?: number } = {}) {

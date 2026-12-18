@@ -2,18 +2,61 @@
 // previews, sheet headers. Mentions become names, markdown marks go away.
 
 import type { Component, Message } from './api.ts'
+import { displayText } from '../../src/secret-patterns.ts'
+import { holdTaps } from './gesture.ts'
+import { clock, formatted, shortDate } from './time-format.ts'
+import { voiceClock } from './waveform.ts'
+import { isVoiceNote, noteAttachment } from './recording.ts'
 
-// Only the first PLAIN_MAX characters are read, as the hub does: every use is a line or a
-// snippet, and the mark patterns take the square of the length on a long run of * or _.
+export { clock, clockSeconds, dateTime, dayTime, fullStamp, hourCycle, hourOptions, saveTimeFormat, savedTimeFormat, shortDate, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
+
+// Both previews and chat accept the same timestamp range. Outside it the
+// original tag is text, never an invalid Date passed to Intl or toISOString.
+export function timestampDate(seconds: string) {
+  const date = new Date(Number(seconds) * 1000)
+  return Number.isFinite(date.getTime()) ? date : null
+}
+
+// Limit the Markdown work after masking. Its mark patterns take the square
+// of the length on a long run of * or _.
 const PLAIN_MAX = 16_000
-export function plain(text: string, userName: (id: string) => string | null = () => null, channelName: (id: string) => string | null = () => null): string {
-  return text
-    .slice(0, PLAIN_MAX)
-    .replace(/<@!?(\d+)>/g, (_, id: string) => `@${userName(id) ?? 'someone'}`)
-    .replace(/<#(\d+)>/g, (_, id: string) => `#${channelName(id) ?? 'channel'}`)
+type Name = (id: string) => string | null
+
+// One conversion per original string. A pair of backslashes consumes itself,
+// leaving a following tag live. Protect code and escaped punctuation before
+// looking up names, and keep names opaque to subsequent replacements too.
+function preview(text: string, userName?: Name, channelName?: Name) {
+  const literals: string[] = []
+  const save = (value: string) => String.fromCodePoint(0xf0000 + literals.push(value) - 1)
+  // One private-use character per literal fits inside the original length.
+  // Protect source characters in that range too, so they round-trip as text.
+  const masked = displayText(text)
+  let marked = masked.slice(0, PLAIN_MAX).replace(
+    /\\([^\w\s])|```[\s\S]*?```|(`{1,2})([\s\S]*?[^`])\2(?!`)|[\u{f0000}-\u{ffffd}]/gu,
+    (part, escaped?: string, ticks?: string, code?: string) => {
+      if (escaped) return save(escaped)
+      if (ticks && code) return save(code)
+      return part.startsWith('```') ? ' ' : save(part)
+    },
+  )
+  // A closing backtick may be beyond the cut. After the first unmatched
+  // delimiter, keep possible mention openers literal rather than guessing.
+  if (masked.length > PLAIN_MAX) marked = marked.replace(/`[\s\S]*$/, tail => tail.replace(/<[@#]/g, save))
+  const body = marked
+    .replace(/<@!?(\d+)>/g, (_, id: string) => save(`@${userName?.(id) ?? 'someone'}`))
+    .replace(/<#(\d+)>/g, (_, id: string) => save(`#${channelName?.(id) ?? 'channel'}`))
     .replace(/<a?:(\w+):\d+>/g, ':$1:')
-    .replace(/<t:(-?\d+)(?::\w)?>/g, (_, s: string) => formatted(new Date(Number(s) * 1000), 'stamp'))
-    .replace(/```[\s\S]*?```/g, ' ')
+  const restore = (s: string) => s.replace(/[\u{f0000}-\u{ffffd}]/gu, slot => literals[slot.codePointAt(0)! - 0xf0000] ?? slot)
+  return { body, restore }
+}
+
+export function plain(text: string, userName?: Name, channelName?: Name): string {
+  const { body, restore } = preview(text, userName, channelName)
+  return restore(body
+    .replace(/<t:(-?\d+)(?::([tTdDfFR]))?>/g, (tag, s: string) => {
+      const date = timestampDate(s)
+      return date ? formatted(date, 'stamp') : tag
+    })
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
     .replace(/^\s{0,3}(#{1,3}|-#|>{1,3})\s+/gm, '')
     // List items keep their marker, the number typed or a bullet, and run on with " · ".
@@ -21,7 +64,26 @@ export function plain(text: string, userName: (id: string) => string | null = ()
     .replace(/(\u0002[^\n]*)(?:[ \t]*\n)+(?=\u0002)/g, '$1 · ')
     .replace(/\u0002/g, '')
     .replace(/(\*\*|__|\*|_|~~|\|\||`)(?=\S)([\s\S]*?\S)\1/g, '$2')
-    .replace(/\*\*|``?/g, '')
+    .replace(/\*\*|``?/g, ''))
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// A Discord channel or message link, bare or in <>: its channel is the first id after the server.
+const DISCORD_LINK = /<?https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/(?:\d+|@me)\/(\d+)(?:\/\d+)?\/?>?/g
+/** Plain text with no address in it, for a line too short to show one (a hover card): a Discord
+ *  channel or message link becomes its channel's or thread's name when the client knows it, and
+ *  any other link goes, with the brackets it leaves empty. */
+export function linkless(text: string, channelName: (id: string) => string | null = () => null): string {
+  return text
+    .replace(DISCORD_LINK, (_, id: string) => {
+      const name = channelName(id)
+      return name ? `#${plain(name)}` : ''
+    })
+    .replace(/<?https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"]>?/g, '')
+    .replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(/\s+([,.;:!?)\]])/g, '$1')
+    .replace(/[\s:,;(-]+$/, '')
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -34,8 +96,6 @@ export function sessionLine(text: string, here: string, userName: (id: string) =
     .replace(/#\u0001/g, 'another session')
 }
 
-const IS_VOICE = 1 << 13
-
 // The text a message carries inside its components (Discord's text displays, at any depth).
 export function componentText(components: Component[] | undefined): string {
   return (components ?? [])
@@ -45,13 +105,15 @@ export function componentText(components: Component[] | undefined): string {
 }
 
 // What a message with no text carries, named for a one-line preview.
-function carried(message: Pick<Message, 'attachments' | 'flags'>): string {
+function carried(message: Pick<Message, 'attachments' | 'flags' | 'voice_note' | 'local_voice'>): string {
   const first = message.attachments?.[0]
-  if (!first) return 'Message'
-  if (((message.flags ?? 0) & IS_VOICE) !== 0) {
-    const s = Math.round(first.duration_secs ?? 0)
-    return s ? `Voice message, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'Voice message'
+  if (isVoiceNote(message)) {
+    // The note's player's own clock (voiceClock, rounded up as Discord's), so the two never differ (X014).
+    const recording = noteAttachment(message)
+    const s = recording?.duration_secs ?? message.voice_note?.duration_secs ?? message.local_voice?.duration_secs ?? 0
+    return s > 0 ? `Voice message, ${voiceClock(s)}` : 'Voice message'
   }
+  if (!first) return 'Message'
   const type = first.content_type ?? ''
   const kind = type.startsWith('image/') ? 'Image' : type.startsWith('video/') ? 'Video' : type.startsWith('audio/') ? 'Audio' : first.filename
   return message.attachments.length > 1 ? `${kind} and ${message.attachments.length - 1} more` : kind
@@ -93,34 +155,6 @@ export function wallHue(name: string): string {
   return HUES[h % HUES.length]!
 }
 
-// Dates as text. toLocaleString and its kin build a new formatter on every call (20 to 50
-// microseconds each), and rows ask on every redraw: one formatter of each kind is kept instead,
-// and made again when the computer's time zone or summer time changes, since a formatter keeps
-// the zone it was made in.
-const KINDS = {
-  time: { hour: '2-digit', minute: '2-digit', hour12: false }, // 15:45
-  date: {}, // 24/11/2026, as the computer writes it
-  stamp: { dateStyle: 'medium', timeStyle: 'short' }, // 24 Nov 2026, 15:45
-  day: { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }, // Fri 4 Dec 12:05
-  full: { dateStyle: 'full', timeStyle: 'short' }, // Saturday 12 December 2026 at 09:41
-} satisfies Record<string, Intl.DateTimeFormatOptions>
-let offset = NaN
-let formats: Partial<Record<keyof typeof KINDS, Intl.DateTimeFormat>> = {}
-function formatted(date: Date, kind: keyof typeof KINDS): string {
-  if (Number.isNaN(date.getTime())) return 'Invalid Date'
-  const now = new Date().getTimezoneOffset()
-  if (now !== offset) {
-    offset = now
-    formats = {}
-  }
-  return (formats[kind] ??= new Intl.DateTimeFormat(undefined, KINDS[kind])).format(date)
-}
-export const clock = (iso: string) => formatted(new Date(iso), 'time')
-// A day and time without the separators some languages put between them: "Fri 4 Dec 12:05".
-export const dayTime = (date: Date) => formatted(date, 'day').replace(/,/g, '')
-export const shortDate = (date: Date) => formatted(date, 'date')
-// The whole date and time, as Discord's tooltip on a message's time and its <t:…:F> stamps read.
-export const fullStamp = (iso: string) => formatted(new Date(iso), 'full')
 // A message's time as Discord's head shows it: the time today, "Yesterday at" the time, else
 // the date and the time.
 export function headTime(iso: string, now = new Date()): string {
@@ -150,23 +184,23 @@ const ease = (t: number) => {
   return curve((lo + hi) / 2, 0.04, 1)
 }
 export type Glide = { frame: number; to: number }
-// Scrolls el to to() over GLIDE_MS; to() is read every frame so a growing list still lands at the end.
+// A numeric destination moves with anchored content. A live destination is
+// already absolute, even if it currently has the same value as on frame one.
 // Input stops a glide, so any other move of the scroll position on the way is the list keeping
 // its reader in place (older history added above): the glide moves with it.
 // `set` writes each position, for a caller that keeps track of the scrolls it makes.
-export function glide(el: HTMLElement, to: () => number, g: Glide, done?: () => void, set = (top: number) => { el.scrollTop = top }) {
+export function glide(el: HTMLElement, to: number | (() => number), g: Glide, done?: () => void, set = (top: number) => { el.scrollTop = top }) {
   cancelAnimationFrame(g.frame)
-  g.to = to()
+  g.to = typeof to === 'number' ? to : to()
   if (motion() === 'auto') { g.frame = 0; set(g.to); return done?.() }
   let from = el.scrollTop, shift = 0, last = from
-  const start = performance.now(), fixed = g.to
+  const start = performance.now()
   const step = (now: number) => {
     const t = Math.min(1, Math.max(0, (now - start) / GLIDE_MS))
     const moved = el.scrollTop - last
     if (Math.abs(moved) > 1) { shift += moved; from += moved }
     // A fixed target moves with the content; a live one (the end) is already where it should be.
-    const target = to()
-    g.to = target === fixed ? target + shift : target
+    g.to = typeof to === 'number' ? to + shift : to()
     set(from + (g.to - from) * ease(t))
     last = el.scrollTop
     if (t < 1) g.frame = requestAnimationFrame(step)
@@ -186,10 +220,13 @@ export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones
   // slides down by a transition.
   const running = (): Animation[] => el.getAnimations?.({ subtree: true }).filter((a) => 'animationName' in a || 'transitionProperty' in a) ?? []
   const before = new Set(running())
-  // On its way out it is already gone for clicks, keys and assistive tech.
+  // On its way out it is already gone for clicks, keys and assistive tech; and a finger that comes
+  // down on what is still drawn of it presses nothing behind it either (gesture.ts holdTaps). Its
+  // backdrop (not one of its parts) lets a finger through to what shows under it.
   el.dataset['leaving'] = ''
   el.inert = true
   el.setAttribute('aria-hidden', 'true')
+  const release = holdTaps(...el.children)
   // The exit is over when the animations it started are. They run on the page's frames, which
   // come late on a busy device: `ms` from the click would cut them short (a phone's sheet, whose
   // slide iOS starts once the busy page hands it over, was taken away 85% of the way down). The
@@ -201,6 +238,7 @@ export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones
     if (over) return
     over = true
     window.clearTimeout(timer)
+    release()
     done()
   }
   const timer = window.setTimeout(end, started.length ? ms + 1000 : ms)

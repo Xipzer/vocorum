@@ -55,6 +55,10 @@ struct VideoFile: Encodable {
   let ready: Bool
 }
 
+struct AppIconArgs: Decodable {
+  let name: String?
+}
+
 struct HapticArgs: Decodable {
   let kind: String
   let intensity: Double?
@@ -102,7 +106,9 @@ class PhotosPlugin: Plugin {
   private let picker = Picker()
 
   // A file left by an upload that was cut off (the app closed, a cancel that came late).
+  private var host: Host?
   private var keyboard: Keyboard?
+  private var moves: Moves?
   private var statusTap: StatusTap?
   private var resumed: Resumed?
   private var noZoom: NoZoom?
@@ -121,11 +127,15 @@ class PhotosPlugin: Plugin {
       let rate = FrameRate.allowFull(webview)
       NSLog("[vocorum] page drawing limit near 60 fps: \(rate)")
       FrameRate.report(webview, rate)
+      // First: what follows holds to the web view's superview, which is then the host's view.
+      self.host = Host.adopt(webview)
       self.keyboard = Keyboard(webview: webview)
+      self.moves = Moves(webview: webview)
+      self.keyboard?.moves = self.moves
       self.statusTap = StatusTap(webview: webview)
       self.resumed = Resumed(webview: webview)
       self.noZoom = NoZoom(webview: webview)
-      self.feltWrong = FeltWrong(webview: webview) { [weak self] in _ = self?.haptics.play("light", intensity: nil) }
+      self.feltWrong = FeltWrong(webview: webview, host: self.host) { [weak self] in _ = self?.haptics.play("light", intensity: nil) }
       // Heard by the app's Rust side (Photos::listen), which tells the hub.
       self.memory = MemoryWarning { [weak self] now in _ = try? self?.trigger("memory-warning", data: now) }
       _ = self.haptics
@@ -573,6 +583,38 @@ class PhotosPlugin: Plugin {
   // The name this device gives itself when it pairs: "iPad", "iPhone" (what iOS lets an app read).
   @objc public func deviceName(_ invoke: Invoke) {
     DispatchQueue.main.async { invoke.resolve(ScanResult(text: UIDevice.current.name)) }
+  }
+
+  // MARK: app icon
+
+  // The Home Screen icon (src/app_icons.rs): "" for the default, else the alternate icon set's name;
+  // no text where iOS lets no app change its icon.
+  @objc public func appIcon(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      invoke.resolve(ScanResult(text: UIApplication.shared.supportsAlternateIcons ? (UIApplication.shared.alternateIconName ?? "") : nil))
+    }
+  }
+
+  // iOS itself tells the person that the icon changed.
+  @objc public func setAppIcon(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(AppIconArgs.self)
+    DispatchQueue.main.async {
+      guard UIApplication.shared.supportsAlternateIcons else {
+        invoke.reject("NOT_SUPPORTED: this device can't change the app's icon.")
+        return
+      }
+      if UIApplication.shared.alternateIconName == args.name {
+        invoke.resolve(ScanResult(text: args.name ?? ""))
+        return
+      }
+      UIApplication.shared.setAlternateIconName(args.name) { error in
+        if let error = error {
+          invoke.reject("UNKNOWN_ICON: \(error.localizedDescription)")
+        } else {
+          invoke.resolve(ScanResult(text: UIApplication.shared.alternateIconName ?? ""))
+        }
+      }
+    }
   }
 
   // MARK: haptics

@@ -150,6 +150,11 @@ button.member {
   height: 32px;
   padding: 0 16px;
 }
+@media (max-width: 767px) {
+  .approval-head { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .approval-code .icon-button { width: 44px; height: 44px; }
+  .approval-actions .button { min-height: 44px; height: auto; white-space: normal; overflow-wrap: anywhere; }
+}
 .approval-outcome {
   display: flex;
   align-items: center;

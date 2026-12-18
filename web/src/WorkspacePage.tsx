@@ -9,6 +9,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, call } from './api.ts'
+import { store, useStore } from './store.ts'
+import { can, canSend, P } from './perms.ts'
 import { answersOf, answersText, carryPicks, checkBriefing, checkPicks, NEWEST_ONLY, type Picks, type Sent } from '../../src/briefing.ts'
 import { Dialog } from './Dialog.tsx'
 import { highlight } from './highlight.tsx'
@@ -17,7 +19,7 @@ import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { isPhone } from './viewport.ts'
 import { useText } from './Workspace.tsx'
-import { pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
+import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
 
 const PROTOCOL = '2026-01-26'
 const SANDBOX = 'allow-scripts allow-forms allow-modals'
@@ -25,6 +27,7 @@ const SANDBOX = 'allow-scripts allow-forms allow-modals'
 const MESSAGE_MAX = 4000
 const MESSAGE_EVERY_MS = 1000
 const ACTION_EVERY_MS = 1000
+const REFRESHING = 'Workspace is refreshing. Try again in a moment.'
 
 type Display = 'inline' | 'fullscreen'
 type Rpc = { jsonrpc: '2.0'; id?: string | number; method?: string; params?: unknown }
@@ -58,18 +61,58 @@ function messageText(params: unknown): string {
 
 // A Briefing's draft on this device, by thread, page and Briefing: kept as he answers, gone once
 // it is sent. The page itself has no storage.
-const draftKey = (thread: string, item: string, id: string) => `ws-briefing:${thread}:${item}:${id}`
-function readDraft(thread: string, item: string, id: string): Picks | null {
-  try {
-    const kept = JSON.parse(localStorage.getItem(draftKey(thread, item, id)) ?? 'null') as unknown
-    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Picks) : null
-  } catch {
-    return null
+const fileId = (version: ItemVersion) => /\/attachments\/(\d+)\//.exec(version.url)?.[1]
+// An item can close and come back as v1. Namespace by the immutable first
+// file, not the expiring signature. A tab's own edits outrank another's.
+function reader(thread: string) {
+  const channel = store.channel(thread)
+  return channel?.permissions != null && can(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY,channel) ? store.data.state?.me.id : undefined
+}
+function sendRefusal(thread: string, item: WorkspaceItem) {
+  const channel = store.channel(thread)
+  if (!channel || !canSend(channel) || channel.thread_metadata?.archived) return 'You cannot send answers here.'
+  return answerTargetReady(thread, item) ? null : REFRESHING
+}
+function draftKey(viewer: string, thread: string, item: WorkspaceItem, id: string, v: number) {
+  const first = item.versions.find(x => x.v === 1)
+  const generation = first && fileId(first)
+  if (!generation) throw Error('Missing original page')
+  return `ws-private:${viewer}:${thread}:${item.id}:${generation}:${id}:${v}`
+}
+function saveDraft(key: string, picks: object) {
+  const value = JSON.stringify(picks)
+  sessionStorage.setItem(key, value)
+  localStorage.setItem(key, value)
+  return value
+}
+function validDraft(value: unknown): value is Picks {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.values(value).every(p => p && typeof p === 'object' && !Array.isArray(p) &&
+    Object.keys(p).length > 0 && Object.entries(p).every(([k,v]) =>
+      k === 'skip' ? v === true && Object.keys(p).length === 1 :
+      k === 'ticked' ? Array.isArray(v) && v.every(x => typeof x === 'string') :
+      (k === 'choice' || k === 'text') && typeof v === 'string'))
+}
+function readDraft(viewer: string, thread: string, item: WorkspaceItem, id: string): Picks | null {
+  const sent = lastSent(item, id, item.v, viewer)
+  if (sent?.v === item.v) return null
+  // Unscoped legacy records have no evidence of authorship. Leave them in place.
+  for (const {v} of [...item.versions].reverse()) {
+    if (v < (sent?.v ?? 1) || v > item.v) continue
+    for (const area of ['sessionStorage', 'localStorage'] as const) {
+      try {
+        const raw = window[area].getItem(draftKey(viewer, thread, item, id, v))
+        if (raw === null) continue
+        const parsed: unknown = JSON.parse(raw)
+        if (validDraft(parsed)) return parsed
+      } catch { /* Try the other copy, then the previous version. */ }
+    }
   }
+  return null
 }
 // What was last sent from this Briefing, from this version or an earlier one.
-function lastSent(item: WorkspaceItem, id: string, upTo: number): Sent | null {
-  const sent = (item.answers ?? []).filter((a) => a.briefing === id && a.v <= upTo).at(-1)
+function lastSent(item: WorkspaceItem, id: string, upTo: number, viewer: string): Sent | null {
+  const sent = (item.answers ?? []).filter((a) => a.user_id === viewer && a.briefing === id && a.v <= upTo).at(-1)
   return sent ? { v: sent.v, at: sent.at, picks: sent.picks, user: sent.user_id } : null
 }
 const BRIEFING_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/
@@ -93,12 +136,19 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
   // A version's address is fixed when it is first shown: the hub signs a fresh link on every read
   // of the list (any item's change, an answer kept), and a new address would reload the page and
   // lose what he was doing in it. The first link stays valid for as long as the page is open.
-  const src = useMemo(() => pageSrc(version), [item.id, version.v, reloads]) // eslint-disable-line react-hooks/exhaustive-deps
+  const viewer = useStore(() => reader(thread))
+  const attachment = fileId(version)
+  const identity = `${viewer ?? 'hidden'}:${thread}:${item.id}:${version.v}:${attachment ?? version.at}:${reloads}`
+  const src = useMemo(() => pageSrc(version), [identity]) // eslint-disable-line react-hooks/exhaustive-deps
   const [asked, setAsked] = useState<{ url: URL; settle: (open: boolean) => void } | null>(null)
   const text = useText(source ? version.url : null)
   const frame = useRef<HTMLIFrameElement>(null)
-  const live = useRef({ display, onCompose, onV, thread, item: item.id, hub: item, title: item.title, v: version.v, newest: item.v, last: item.versions.length - 1, asking: false, said: 0, acted: 0, kit: 1 })
-  Object.assign(live.current, { display, onCompose, onV, thread, item: item.id, hub: item, title: item.title, v: version.v, newest: item.v, last: item.versions.length - 1 })
+  // Bind both kinds of answer to the displayed file. The list can have holes.
+  const view = { display, onCompose, onV, thread, item: item.id, hub: item, title: item.title, v: version.v, attachment, newest: item.v, last: item.versions.length - 1 }
+  // A replacement page is a new action target, even under the same item ID.
+  const lastAction = useRef<{ attachment?: string; at: number } | null>(null)
+  const live = useRef({ ...view, asking: false, said: 0, kit: 1 })
+  Object.assign(live.current, view)
 
   // The bridge: only this frame's own window is heard, and every request is answered.
   useEffect(() => {
@@ -143,14 +193,20 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           },
         })
       }
+      if (m.method === 'vocorum/action' || m.method === 'vocorum/briefing/send') {
+        if (state.v !== state.newest) return refuse(`${NEWEST_ONLY}.`)
+        if (!state.attachment) return refuse('This page cannot send answers.')
+      }
+      const repeated = () => lastAction.current && lastAction.current.attachment === state.attachment && Date.now() - lastAction.current.at < ACTION_EVERY_MS
       if (m.method === 'vocorum/action') {
         const { name, data } = (m.params ?? {}) as { name?: unknown; data?: unknown }
         if (typeof name !== 'string' || !name) return refuse('An action needs a name.')
-        if (state.v !== state.newest) return refuse(`${NEWEST_ONLY}.`)
-        if (Date.now() - state.acted < ACTION_EVERY_MS) return refuse('Too soon after the last action.')
-        state.acted = Date.now()
+        const refusal = sendRefusal(state.thread, state.hub)
+        if (refusal) return refuse(refusal)
+        if (repeated()) return refuse('Too soon after the last action.')
+        lastAction.current = { attachment: state.attachment, at: Date.now() }
         // The hub hands it to the machine that published the page, and says whether its agent took it.
-        return void call<{ result: 'done' | 'unanswered' }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, name, data: data ?? null } }).then(
+        return void call<{ result: 'done' | 'unanswered' }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, attachment: state.attachment, name, data: data ?? null } }).then(
           (answer) => (answer.result === 'done' ? reply({}) : refuse('The agent did not answer.')),
           (error: unknown) => refuse(error instanceof ApiError && error.status === 404 ? 'This hub does not take actions from pages yet.' : error instanceof Error ? error.message : 'The action could not be sent.'),
         )
@@ -163,12 +219,15 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       const id = typeof params.id === 'string' && BRIEFING_ID.test(params.id) ? params.id : null
       if (m.method.startsWith('vocorum/briefing/') && !id) return refuse('A Briefing needs its id.')
       // What he had picked before (this device), and what was sent from this page already.
-      if (m.method === 'vocorum/briefing/state') return reply({ draft: readDraft(state.thread, state.item, id!), sent: lastSent(state.hub, id!, state.v) })
+      const user = reader(state.thread)
+      if (!user || !state.hub.versions.some(x => x.v === 1 && fileId(x))) return refuse('This page cannot access answers.')
+      if (m.method === 'vocorum/briefing/state') return reply({ draft: state.v === state.newest ? readDraft(user, state.thread, state.hub, id!) : null, sent: lastSent(state.hub, id!, state.v, user) })
       if (m.method === 'vocorum/briefing/draft') {
+        if (state.v !== state.newest) return refuse(`${NEWEST_ONLY}.`)
         const picks = params.picks && typeof params.picks === 'object' && !Array.isArray(params.picks) ? params.picks : {}
         try {
-          if (Object.keys(picks).length) localStorage.setItem(draftKey(state.thread, state.item, id!), JSON.stringify(picks))
-          else localStorage.removeItem(draftKey(state.thread, state.item, id!))
+          if (!validDraft(picks)) return refuse('Invalid draft.')
+          saveDraft(draftKey(user, state.thread, state.hub, id!, state.v), picks)
         } catch {
           return refuse('The draft could not be kept on this device.')
         }
@@ -177,21 +236,35 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       // One Send: checked against the page's Briefing, worded once (a line per item and the skill's
       // answers), and handed to the agent as one action; the hub keeps it once the agent took it.
       if (m.method === 'vocorum/briefing/send') {
-        if (state.v !== state.newest) return refuse(`${NEWEST_ONLY}.`)
         const checked = checkBriefing(params.briefing)
         if ('invalid' in checked) return refuse(checked.invalid)
         if (checked.briefing.id !== id) return refuse('The Briefing and its id differ.')
         const picks = checkPicks(checked.briefing, params.picks)
         if ('invalid' in picks) return refuse(picks.invalid)
-        if (Date.now() - state.acted < ACTION_EVERY_MS) return refuse('Too soon after the last send.')
-        state.acted = Date.now()
-        const before = lastSent(state.hub, id!, state.v - 1)
+        const before = lastSent(state.hub, id!, state.v - 1, user)
         const text = answersText(checked.briefing, picks.picks, before ? carryPicks(checked.briefing, before.picks) : undefined)
         const data = { briefing: id, picks: picks.picks, answers: answersOf(checked.briefing, picks.picks), text }
-        return void call<{ result: 'done' | 'unanswered'; sent?: { v: number; at: string; picks: Picks; user_id: string } }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, name: 'briefing', data } }).then(
+        // Both immutable kits cancel their delayed save on Send. Persist the
+        // exact validated submission here before handing anything to the hub.
+        const key = draftKey(user, state.thread, state.hub, id!, state.v)
+        const submittedVersion = state.v
+        let saved: string
+        try { saved = saveDraft(key, picks.picks) }
+        catch { return refuse('The draft could not be kept on this device.') }
+        // Send cancels the kit's delayed save even if posting was just revoked.
+        // Keep the validated edit for its reader before checking write access.
+        const refusal = sendRefusal(state.thread, state.hub)
+        if (refusal) return refuse(refusal)
+        if (repeated()) return refuse('Too soon after the last send.')
+        lastAction.current = { attachment: state.attachment, at: Date.now() }
+        return void call<{ result: 'done' | 'unanswered'; sent?: { v: number; at: string; picks: Picks; user_id: string } }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, attachment: state.attachment, name: 'briefing', data } }).then(
           (answer) => {
             if (answer.result !== 'done' || !answer.sent) return refuse('The agent did not answer. Your answers are kept: send again.')
-            localStorage.removeItem(draftKey(state.thread, state.item, id!))
+            if (answer.sent.v !== submittedVersion || answer.sent.user_id !== user || reader(thread) !== user || frame.current !== el) return refuse('The reply was for another viewer or version.')
+            try {
+              if (sessionStorage.getItem(key) === saved) sessionStorage.removeItem(key)
+              if (localStorage.getItem(key) === saved) localStorage.removeItem(key)
+            } catch { /* The stored reply is authoritative. */ }
             reply({ sent: { v: answer.sent.v, at: answer.sent.at, picks: answer.sent.picks, user: answer.sent.user_id } })
           },
           (error: unknown) => refuse(error instanceof ApiError && error.status === 404 ? 'This hub does not take answers from pages yet.' : error instanceof Error ? error.message : 'The answers could not be sent.'),
@@ -223,7 +296,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       size.disconnect()
       look.disconnect()
     }
-  }, [source, display, version.v, item.v, reloads])
+  }, [source, display, identity, item.v])
 
   const n = item.versions.length
   const tools = (
@@ -234,7 +307,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
             <Icon name="chevron" size={16} className="flip" />
           </button>
           <span className="num">
-            v{v + 1}/{n}
+            v{version.v}/{item.v}
           </span>
           <button className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
             <Icon name="chevron" size={16} />
@@ -268,9 +341,9 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         <div className="wsp-older" role="status">
           <Icon name="clock" size={16} />
           <span>
-            An earlier version (v{v + 1} of {n}). {NEWEST_ONLY}.
+            An earlier version (v{version.v} of {item.v}). {NEWEST_ONLY}.
           </span>
-          <button className="button small" onClick={() => onV(n - 1)}>
+          <button className="button small" disabled={item.versions.at(-1)?.v !== item.v} onClick={() => onV(n - 1)}>
             Open the newest
           </button>
         </div>
@@ -295,7 +368,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           </a>
         </div>
       ) : src ? (
-        <iframe key={`${version.v}:${reloads}`} ref={frame} className="wsp-frame" src={src} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} />
+        <iframe key={identity} ref={frame} className="wsp-frame" src={src} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} />
       ) : (
         <div className="wsp-empty">
           <Icon name="file" size={28} />

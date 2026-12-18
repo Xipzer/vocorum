@@ -1,20 +1,25 @@
-import { useEffect } from 'react'
+import { useEffect, useReducer } from 'react'
 import { store, useStore } from './store.ts'
+import { replicaAge, replicaLevel } from '../../src/replica-health.ts'
 
 // Age is computed on the hub clock. Share one refresh while either view is open.
-let watchers = 0
+const watchers = new Set<() => void>()
 let timer: number
 const refresh = () => {
-  if (document.visibilityState === 'visible' && store.data.state?.hub_owner !== false) void store.loadServices().catch(() => {})
+  if (document.visibilityState !== 'visible' || store.data.state?.hub_owner === false) return
+  for (const redraw of watchers) redraw()
+  void store.loadServices().catch(() => {})
 }
-function watch() {
-  if (++watchers === 1) {
+function watch(redraw: () => void) {
+  watchers.add(redraw)
+  if (watchers.size === 1) {
     refresh()
     timer = window.setInterval(refresh, 30000)
     document.addEventListener('visibilitychange', refresh)
   }
   return () => {
-    if (--watchers === 0) {
+    watchers.delete(redraw)
+    if (!watchers.size) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
@@ -30,18 +35,25 @@ function age(seconds: number | null) {
 
 export function Replicas({ details = false }: { details?: boolean }) {
   const replicas = useStore(d => d.replicas)
+  const offline = useStore(d => d.eventsClosed && !d.online)
+  const [, redraw] = useReducer(n => n + 1, 0)
   const active = !!replicas && Object.keys(replicas).length > 0
-  useEffect(() => active ? watch() : undefined, [active])
+  useEffect(() => active ? watch(redraw) : undefined, [active])
   if (!active) return null
+  const now = performance.now()
   return <section className="replicas" aria-label="Hub copies">
     <b>Hub copies</b>
-    {Object.entries(replicas).map(([name, copy]) => (
-      <div key={name} className={`replica ${copy.level}`}>
+    {Object.entries(replicas).map(([name, copy]) => {
+      const seconds = replicaAge(copy, now)
+      const level = replicaLevel(seconds, copy.level === 'red')
+      const proof = copy.verify
+      const label = !proof?.ok ? 'Failed' : copy.cutAt && proof.at < copy.cutAt ? 'Last verified' : 'Verified'
+      return <div key={name} className={`replica ${level}`}>
         <span title={copy.cutAt ? new Date(copy.cutAt).toLocaleString() : undefined}>
-          <i />{name} · {age(copy.ageSeconds)}{copy.verify?.ok === false && ' · Verification failed'}
+          <i />{name} · {age(seconds)}{offline && ' · Offline'}{proof?.ok === false && ' · Verification failed'}
         </span>
-        {details && <small>{copy.verify ? `${copy.verify.ok ? 'Verified' : 'Failed'} ${new Date(copy.verify.at).toLocaleString()} · ${copy.verify.seconds}s` : 'Not verified yet'}</small>}
+        {details && <small>{proof ? `${label} ${new Date(proof.at).toLocaleString()} · ${proof.seconds}s` : 'Not verified yet'}</small>}
       </div>
-    ))}
+    })}
   </section>
 }

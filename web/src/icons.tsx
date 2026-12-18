@@ -19,6 +19,8 @@ const PATHS = {
   clock: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17ZM12 7.5V12l3 2',
   repeat: 'M4.5 11V9.5a3 3 0 0 1 3-3h11M16 4l2.5 2.5L16 9M19.5 13v1.5a3 3 0 0 1-3 3h-11M8 20l-2.5-2.5L8 15',
   close: 'M6 6l12 12M18 6 6 18',
+  // A field's clear-all, as Discord's: a filled circle with the × cut out of it.
+  clear: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18ZM14.44 7.93L12 10.37L9.56 7.93L7.93 9.56L10.37 12L7.93 14.44L9.56 16.07L12 13.63L14.44 16.07L16.07 14.44L13.63 12L16.07 9.56Z',
   signout: 'M10 4.5H5.5v15H10M15 8l4 4-4 4M19 12H9',
   reply: 'M10 8 5 12.5l5 4.5M5.5 12.5H14a5 5 0 0 1 5 5v1',
   trash: 'M5 7h14M10 7V5h4v2M6.5 7l1 12.5h9l1-12.5',
@@ -26,6 +28,7 @@ const PATHS = {
   play: 'M8 5.5v13l10.5-6.5z',
   pause: 'M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z',
   back: 'm15 6-6 6 6 6',
+  backArrow: 'M20 12H4m7-7-7 7 7 7',
   chevron: 'm9 6 6 6-6 6',
   down: 'm6 9 6 6 6-6',
   tag: 'M3.5 4.5v6.8l9.2 9.2 7.8-7.8-9.2-9.2H4.5a1 1 0 0 0-1 1ZM8 8.5h.01',
@@ -41,6 +44,7 @@ const PATHS = {
   check: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8 12.5l2.5 2.5L16 9.5',
   // A bare tick, as on a chosen colour swatch.
   tick: 'M5 12.5l4.5 4.5L19 7.5',
+  doubleTick: 'm3 12 4.5 4.5M8 12l4.5 4.5L21 8M12 11l3-3',
   error: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM9 9l6 6M15 9l-6 6',
   todo: 'M5 5.5h14v13H5zM8.5 9.5h7M8.5 13h7M8.5 16h4',
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 9.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5Z',
@@ -59,6 +63,10 @@ const PATHS = {
   feed: 'M5 6h14M5 12h14M5 18h9',
   chat: 'M5 5h14v10H9l-4 4V5Z',
   server: 'M4.5 5.5h15v5h-15zM4.5 13.5h15v5h-15zM8 8h.01M8 16h.01',
+  monitor: 'M3 4.5h18v12H3zM12 16.5v4M8 20.5h8',
+  tablet: 'M6 2.5h12a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2ZM10 18.5h4',
+  handset: 'M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2ZM10.5 18.5h3',
+  robot: 'M12 7V3m-1 0h2M7 7h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3ZM2 12v3m20-3v3M9 12v3m6-3v3',
   share: 'M12 15V4M8 8l4-4 4 4M6 12v7h12v-7',
   sidebar: 'M4.5 5.5h15v13h-15zM9.5 5.5v13',
   user: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3.75 21c.5-4.6 3.8-7.5 8.25-7.5s7.75 2.9 8.25 7.5z',
@@ -71,6 +79,7 @@ const PATHS = {
   crown: 'M2.5 7.2l4.6 3.6L12 4l4.9 6.8 4.6-3.6-1.9 10.3H4.4zM4.6 19.3h14.8V21H4.6z',
   members: 'M9.5 10.65a3.9 3.9 0 1 0 0-7.8 3.9 3.9 0 0 0 0 7.8ZM2.85 21.15c.6-4 3.2-6.4 6.65-6.4s6.05 2.4 6.65 6.4M16.6 3.2a3.9 3.9 0 0 1 0 7.2M18.6 14.9c1.6.7 2.4 2.6 2.55 6.25',
   threads: 'M1.65 1.65h15.18v11.04H8.55l-4.83 4.14v-4.14H1.65zM16.83 7.17h5.52v11.04h-2.07v4.14l-4.83-4.14h-6.9v-2.76',
+  'threads-lock': 'M11.5 1.65H1.65v11.04h2.07v4.14l4.83-4.14h8.28v-1M22.35 12v6.21h-2.07v4.14l-4.83-4.14h-6.9v-2.76M15 6h7v3h-7zM16.5 6V4a2 2 0 0 1 4 0v2',
   gear: 'M10.22 6.17L10.44 3.95A8.2 8.2 0 0 1 13.56 3.95L13.78 6.17A6.1 6.1 0 0 1 14.86 6.61L16.59 5.20A8.2 8.2 0 0 1 18.80 7.41L17.39 9.14A6.1 6.1 0 0 1 17.83 10.22L20.05 10.44A8.2 8.2 0 0 1 20.05 13.56L17.83 13.78A6.1 6.1 0 0 1 17.39 14.86L18.80 16.59A8.2 8.2 0 0 1 16.59 18.80L14.86 17.39A6.1 6.1 0 0 1 13.78 17.83L13.56 20.05A8.2 8.2 0 0 1 10.44 20.05L10.22 17.83A6.1 6.1 0 0 1 9.14 17.39L7.41 18.80A8.2 8.2 0 0 1 5.20 16.59L6.61 14.86A6.1 6.1 0 0 1 6.17 13.78L3.95 13.56A8.2 8.2 0 0 1 3.95 10.44L6.17 10.22A6.1 6.1 0 0 1 6.61 9.14L5.20 7.41A8.2 8.2 0 0 1 7.41 5.20L9.14 6.61A6.1 6.1 0 0 1 10.22 6.17ZM12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z',
   keyboard: 'M4 6.5h16a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V8A1.5 1.5 0 0 1 4 6.5ZM6.5 10h.01M9.5 10h.01M12.5 10h.01M15.5 10h.01M18 10h.01M8 14h8',
   backspace: 'M8.5 5.5H19a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H8.5L3.5 12l5-6.5ZM11 9.5l5 5M16 9.5l-5 5',
@@ -120,7 +129,7 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS
 
-const FILLED = new Set<IconName>(['play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock'])
+const FILLED = new Set<IconName>(['play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock', 'clear'])
 
 // The tick inside a checked box.
 export const Tick = () => (
@@ -129,12 +138,25 @@ export const Tick = () => (
   </svg>
 )
 
-export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {
-  const filled = FILLED.has(name)
+// Solid silhouettes in the touch message menu. Negative space, including the
+// clock hands and eye, shows the actual themed surface beneath the glyph.
+const SOLID: Partial<Record<IconName, string>> = {
+  reply: 'M11 3.8a1 1 0 0 0-1.7-.7l-7 7a1.3 1.3 0 0 0 0 1.8l7 7a1 1 0 0 0 1.7-.7V14c5 0 8.2 2.4 10.2 6.3.2.5 1 .3 1-.3C22.2 12 18.5 7.6 11 7z',
+  forward: 'M13 3.8a1 1 0 0 1 1.7-.7l7 7a1.3 1.3 0 0 1 0 1.8l-7 7a1 1 0 0 1-1.7-.7V14c-5 0-8.2 2.4-10.2 6.3-.2.5-1 .3-1-.3C1.8 12 5.5 7.6 13 7z',
+  copy: 'M5 2h9a2 2 0 0 1 2 2v1H9a4 4 0 0 0-4 4v8H4a2 2 0 0 1-2-2V5a3 3 0 0 1 3-3M9 7h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2',
+  pin: 'm14 2 8 8-1.6 1.6-1.3-1.3-4 4-.6 6.1-4.7-4.7-6.7 6.6-1.4-1.4 6.6-6.7-4.7-4.7 6.1-.6 4-4-1.3-1.3z',
+  clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M11 6h2v5.5l4 2.4-1 1.8-5-3z',
+  bookmark: PATHS.bookmarked,
+  eye: 'M1 13c2-4.6 6.5-7 11-7h1a6 6 0 0 0 7 5.1c.5.6.9 1.2 1.2 1.9-2.2 4.5-5.8 7-10.2 7S3 17.5 1 13m6.2 0a4 4 0 1 0 8 0 4 4 0 1 0-8 0m2.2 0a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0M19 1.5a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 1 0 0-7.6',
+}
+
+export function Icon({ name, size = 20, className, solid }: { name: IconName; size?: number; className?: string; solid?: boolean }) {
+  const silhouette = solid ? SOLID[name] : undefined
+  const filled = !!silhouette || FILLED.has(name)
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {/* A fixed 1.75px line at any rendered size, so small and large icons weigh the same. */}
-      <path d={PATHS[name]} vectorEffect="non-scaling-stroke" />
+      <path d={silhouette ?? PATHS[name]} fillRule={silhouette ? 'evenodd' : undefined} vectorEffect="non-scaling-stroke" />
     </svg>
   )
 }

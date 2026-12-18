@@ -10,7 +10,9 @@
 // note or quietly in nothing; a microphone that really fails still says so.
 
 import fs from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import path from 'node:path'
+import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { CDPSession, Page } from 'playwright-core'
 import { behaviour, ready, shots, startFold, type Fold } from './fold-kit.ts'
@@ -19,12 +21,12 @@ let f: Fold
 
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+  f = await startFold()
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
 type Mic = { hold: () => void; open: () => void; fail: () => void; live: () => number; asked: () => number; slowEnd: () => void; endNow: () => void; slowAnalysis: () => void; analyse: () => void }
-type Sample = { t: number; fingerY: number | null; bar: boolean; dot: boolean; tip: string; sendY: number | null; sendFill: number | null; shut: number | null; timer: string }
+type Sample = { t: number; fingerY: number | null; bar: boolean; dot: boolean; tip: string; sendY: number | null; sendFill: number | null; glyph: number | null; shut: number | null; timer: string }
 type Film = { down: number; finger: number | null; samples: Sample[]; on: boolean }
 declare global {
   interface Window { mic: Mic; film: Film }
@@ -35,7 +37,22 @@ declare global {
 function microphone() {
   let gate: Promise<void> | null = null, open = () => {}, fail: DOMException | null = null, asked = 0
   const streams: MediaStream[] = []
-  const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+  // Exercise the real encoder with an audio track local to this page. The hold tests
+  // control when the mic opens; Chromium's shared fake capture device can itself
+  // stall on repeated opens. voice.browser still covers device acquisition.
+  let source: MediaStream | undefined
+  async function tone() {
+    if (!source) {
+      const audio = new AudioContext()
+      const oscillator = audio.createOscillator()
+      const output = audio.createMediaStreamDestination()
+      oscillator.connect(output)
+      oscillator.start()
+      await audio.resume()
+      source = output.stream
+    }
+    return source.clone()
+  }
   // The recorder's last audio and its stop event, and the decoding a note's waveform is read
   // from, held back on request, as a slow phone takes its time over each.
   let ending: Array<() => void> | null = null, decoding: Array<() => void> | null = null
@@ -52,10 +69,11 @@ function microphone() {
     const wait = new Promise<void>((done) => decoding!.push(done))
     return wait.then(() => decode.apply(this, args)) as ReturnType<typeof decode>
   }
-  navigator.mediaDevices.getUserMedia = async (constraints) => {
+  navigator.mediaDevices.getUserMedia = async () => {
     asked++
     if (fail) { const e = fail; fail = null; throw e }
-    const wait = gate, stream = await get(constraints)
+    const wait = gate
+    const stream = await tone()
     streams.push(stream)
     await wait
     return stream
@@ -97,6 +115,7 @@ async function film(p: Page) {
         tip: q('.rec-tip')?.textContent ?? '',
         sendY: send ? Number((getComputedStyle(send).translate.split(' ')[1] ?? '0').replace('px', '')) || 0 : null,
         sendFill: send ? alpha(getComputedStyle(send).backgroundColor) : null,
+        glyph: send ? alpha(getComputedStyle(send.querySelector('svg')!).color) : null,
         shut: shut ? Number(getComputedStyle(shut).opacity) : null,
         timer: bar?.querySelector('.num')?.textContent ?? '',
       })
@@ -107,11 +126,18 @@ async function film(p: Page) {
   return () => p.evaluate(() => { window.film.on = false; return window.film })
 }
 
-async function phone() {
-  const p = await f.page('phone', {}, { touch: true, ios: true })
+async function phone(ios = true, theme?: string, previous?: number) {
+  const p = await f.page(previous ? { width: previous, height: previous === 440 ? 956 : 740 } : 'phone', theme ? { theme } : ios ? {} : { theme: 'dark' }, { touch: true, ios })
   // On his phone the hold moves: its motion is what is measured.
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   await p.context().addInitScript(microphone)
+  if (previous) await p.route(`**/client/channels/${f.demo.thread.id}/messages?*`, async r => {
+    const response = await r.fetch(), data = await response.json()
+    data.messages = [{ ...data.messages.at(-1), flags: 8192, content: 'Transcript. '.repeat(32), embeds: [], components: [], attachments: [
+      { id: '71', filename: 'prior.ogg', size: 256, duration_secs: 182, waveform: 'AAhgfA==', content_type: 'audio/ogg', url: '/attachments/71/prior.ogg?ex=12&hm=ab' },
+    ] }]
+    await r.fulfill({ response, json: data })
+  })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await p.locator('.chat-history .message').last().waitFor()
   // Until the mic has stopped moving (the box settles after the load).
@@ -157,6 +183,314 @@ const snap = (p: Page, name: string) => p.screenshot({ path: path.join(shots, `v
 // The first frame drawn after the finger came down, and the frames that follow it.
 const afterDown = (film: Film) => film.samples.filter((s) => s.t >= film.down)
 
+for (const ios of [true, false]) test.skipIf(!behaviour)(`phone ${ios ? 'app' : 'browser'} (X012): the lock stays clear of the last player`, async () => {
+  const { p, touch, slide, at, notes, drop } = await phone(ios)
+  try {
+    if (!ios) await p.emulateMedia({ reducedMotion: 'reduce' })
+    const count = await notes()
+    const responses = p.getByText('Got it: your voice message')
+    const replies = await responses.count()
+    await touch('touchStart')
+    await p.waitForFunction(() => window.mic.live())
+    await p.waitForTimeout(1100)
+    await touch('touchEnd')
+    await expect.poll(notes).toBe(count + 1)
+    await p.locator('.voice-play:enabled').last().waitFor()
+    await responses.nth(replies).waitFor()
+    await frames(p, 8)
+    await p.getByRole('button', { name: 'Record a voice message' }).waitFor()
+    const player = p.locator('.voice-message').last()
+    const bottom = async () => p.locator('.chat-history .message').last().evaluate(el => el.getBoundingClientRect().bottom)
+    expect(await player.isVisible()).toBe(true)
+    const before = await bottom()
+    await touch('touchStart')
+    await p.locator('.rec-lock').waitFor()
+    for (const dy of [0, 36, 60, 100]) {
+      await slide({ x: at.x, y: at.y - dy }, 4, 2)
+      const clear = await player.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        return [...document.querySelectorAll('.rec-pill,.rec-shut')].every(part => {
+          const lock = part.getBoundingClientRect()
+          return !Number(getComputedStyle(part).opacity) || lock.top >= box.bottom || lock.bottom <= box.top || lock.left >= box.right
+        })
+      })
+      if (process.env['LOCK_SHOTS']) await p.screenshot({ path: `${process.env['LOCK_SHOTS']}/${ios}-${dy}.png` })
+      expect.soft(clear, `player clearance at ${dy}`).toBe(true)
+      expect.soft(Math.abs(before - await bottom()), `history shift at ${dy}`).toBeLessThanOrEqual(1)
+    }
+    await drop()
+    await expect.poll(async () => Math.abs(await bottom() - before)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+// Measure the encoder independently of the UI. A red dot or running clock
+// says nothing about which samples the microphone delivered.
+type Capture = { started: number; first: number; chunks: Blob[] }
+declare global { interface Window { captures: Capture[] } }
+const observeAudio = (p: Page) => p.evaluate(() => {
+  window.captures = []
+  window.MediaRecorder = class extends MediaRecorder {
+    override start(timeslice?: number) {
+      const take: Capture = { started: performance.now(), first: 0, chunks: [] }
+      window.captures.push(take)
+      this.addEventListener('dataavailable', e => {
+        if (!e.data.size) return
+        take.first ||= performance.now()
+        take.chunks.push(e.data)
+      })
+      super.start(timeslice)
+    }
+  }
+})
+
+for (const theme of ['vocorum', 'dark']) for (const ios of [true, false]) {
+  const label = `${ios ? 'app' : 'browser'}-${theme}`
+  const shots = process.env['HOLD_PROOF']
+  for (const width of [320, 440]) test.skipIf(!behaviour)(`stationary voice history and exposed controls ${label}-${width}`, async () => {
+    const { p, touch, slide, at } = await phone(ios, theme, width)
+    try {
+      const player = p.locator('.voice-message').last()
+      await player.waitFor({ timeout: 4000 })
+      const result = await player.evaluateHandle(el => {
+        const row = el.closest('.message')!, words = row.querySelector('summary')!
+        const start = el.getBoundingClientRect().top
+        const run = { frames: [] as { y: number; clear: boolean; hit: boolean; width: number; right: number; left: number; margin: number }[], active: true }
+        const tick = () => {
+          const b = el.getBoundingClientRect(), controls = [...el.querySelectorAll('button, [role=slider]'), words]
+          const parts = [...document.querySelectorAll('.rec-pill,.rec-shut,.mic.send')].filter(x => +getComputedStyle(x).opacity > 0)
+          const left = Math.min(innerWidth, ...parts.map(x => x.getBoundingClientRect().left))
+          const clear = parts.every(x => {
+            const r = x.getBoundingClientRect()
+            return [b, words.getBoundingClientRect()].every(box => r.top >= box.bottom || r.bottom <= box.top || r.left >= box.right)
+          })
+          const hit = controls.every(btn => {
+            const r = btn.getBoundingClientRect()
+            return r.width > 0 && btn.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+          })
+          run.frames.push({ y: b.top - start, clear, hit, width: el.querySelector('.voice-wave')!.clientWidth, right: b.right, left,
+            margin: parseFloat(getComputedStyle(document.querySelector('.chat-foot')!).marginTop) })
+          if (run.active) requestAnimationFrame(tick)
+        }
+        tick(); return run
+      })
+      const snap = async (stage: string) => {
+        if (shots) await p.screenshot({ path: path.join(shots, `${stage}-${label}-${width}.png`) })
+      }
+      await snap('before')
+      await p.evaluate(() => window.mic.hold())
+      await touch('touchStart'); await p.locator('.rec-lock').waitFor(); await frames(p, 4)
+      await snap('pending')
+      await p.evaluate(() => window.mic.open()); await p.locator('.recording-label[aria-busy=false]').waitFor()
+      for (const dy of [36, 60, 100]) await slide({ x: at.x, y: at.y - dy }, 4, 2)
+      await snap('over')
+      await touch('touchEnd', { x: at.x, y: at.y - 100 }); await frames(p, 24)
+      await snap('locked')
+      const seen = await result.evaluate(run => { run.active = false; return run.frames })
+      if (shots) fs.writeFileSync(path.join(shots, `history-${label}-${width}.json`), JSON.stringify(seen))
+      expect.soft(Math.max(...seen.map(x => Math.abs(x.y)))).toBeLessThanOrEqual(1)
+      expect.soft(seen.filter(x => !x.hit || !x.clear)).toHaveLength(0)
+      expect.soft(Math.min(...seen.map(x => x.width))).toBeGreaterThan(16)
+      await player.locator('.voice-speed').tap(); expect(await player.locator('.voice-speed').textContent()).toBe('1.5X')
+      await player.locator('.voice-volume').tap(); expect(await player.locator('.voice-volume').getAttribute('aria-pressed')).toBe('true')
+      await p.locator('.voice-words summary').last().tap()
+      await p.locator('.voice-words[open] .voice-transcript').last().waitFor()
+      await p.getByRole('button', { name: 'Discard voice message' }).tap()
+      await p.getByRole('button', { name: 'Record a voice message' }).waitFor()
+    } finally { await p.context().close() }
+  }, 25_000)
+
+  test.skipIf(!behaviour)(`a lift while muted cannot send on late unmute ${label}`, async () => {
+    const { p, touch, notes } = await phone(ios, theme)
+    try {
+      await observeAudio(p)
+      const before = await notes()
+      const grant = await p.evaluateHandle(() => {
+        const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+        const state = { track: null as MediaStreamTrack | null, muted: true }
+        navigator.mediaDevices.getUserMedia = async constraints => {
+          const stream = await get(constraints)
+          state.track = stream.getAudioTracks()[0]!
+          Object.defineProperty(state.track, 'muted', { get: () => state.muted })
+          return stream
+        }
+        return state
+      })
+      await touch('touchStart'); await p.waitForFunction(() => window.mic.live() === 1)
+      await pageWait(p, 380); await touch('touchEnd')
+      await grant.evaluate(s => { s.muted = false; s.track!.dispatchEvent(new Event('unmute')) })
+      await frames(p, 4)
+      expect(await p.evaluate(() => window.captures.length)).toBe(0)
+      expect(await notes()).toBe(before)
+      await p.locator('.composer textarea').first().fill('Next draft')
+    } finally { await p.context().close() }
+  })
+
+  test.skipIf(!behaviour)(`first samples and muted grant ${label}`, async () => {
+    const { p, touch, slide, at, notes } = await phone(ios, theme)
+    try {
+      await observeAudio(p)
+      const before = await notes()
+      const probe = await p.evaluateHandle(() => {
+        const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+        const stats = { down: 0, requested: 0, grant: 0, unmute: 0, firstMeter: 0, stop: false, track: null as MediaStreamTrack | null }
+        window.addEventListener('pointerdown', () => { stats.down = performance.now() }, { once: true, capture: true })
+        navigator.mediaDevices.getUserMedia = async constraints => {
+          stats.requested = performance.now()
+          const stream = await get(constraints)
+          stats.grant = performance.now()
+          const track = stats.track = stream.getAudioTracks()[0]!
+          Object.defineProperty(track, 'muted', { get: () => !stats.unmute })
+          track.enabled = false
+          return stream
+        }
+        const read = () => {
+          if ([...document.querySelectorAll('.rec-wave i')].some(i => i.getBoundingClientRect().height > 2)) stats.firstMeter ||= performance.now()
+          if (!stats.stop) requestAnimationFrame(read)
+        }
+        requestAnimationFrame(read)
+        return stats
+      })
+      await touch('touchStart'); await p.waitForFunction(() => window.mic.live() === 1)
+      await p.locator('.rec-lock').waitFor(); await pageWait(p, 400)
+      const busy = await p.locator('.recording-label').getAttribute('aria-busy')
+      const early = await p.evaluate(() => window.captures.length)
+      await slide({ x: at.x, y: at.y - 90 }); await touch('touchEnd', { x: at.x, y: at.y - 90 })
+      await probe.evaluate(s => { s.track!.enabled = true; s.unmute = performance.now(); s.track!.dispatchEvent(new Event('unmute')) })
+      await p.locator('.recording-label[aria-busy=false]').waitFor()
+      await pageWait(p, 620)
+      await p.getByRole('button', { name: 'Discard voice message' }).tap()
+      await frames(p, 6)
+      const trace = await probe.evaluate(async s => {
+        s.stop = true
+        const capture = window.captures[0]!
+        const audio = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await new Blob(capture.chunks).arrayBuffer())
+        const sample = audio.getChannelData(0).findIndex(v => Math.abs(v) > .05)
+        return { request: s.requested - s.down, grant: s.grant - s.down, start: capture.started - s.unmute, firstPacket: capture.first - capture.started,
+          firstMeter: s.firstMeter - s.unmute, firstSample: sample / 48, frames: audio.length }
+      })
+      if (shots) fs.writeFileSync(path.join(shots, `first-${label}.json`), JSON.stringify({ ...trace, busy, early }))
+      expect.soft(busy).toBe('true')
+      expect.soft(early).toBe(0)
+      expect.soft(trace.start).toBeGreaterThanOrEqual(0)
+      expect.soft(trace.firstSample).toBeGreaterThanOrEqual(0)
+      expect.soft(trace.firstSample).toBeLessThan(100)
+      expect(await notes()).toBe(before)
+    } finally { await p.context().close() }
+  }, 25_000)
+}
+
+for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!behaviour)(`cold press retired on resume cannot start recording on a late grant ${theme}`, async () => {
+    const { p, touch, notes } = await phone(true, theme)
+    try {
+      const before = await notes()
+      await observeAudio(p)
+      await p.evaluate(() => window.mic.hold())
+      await touch('touchStart')
+      await p.locator('.recording-label[aria-busy=true]').waitFor()
+      await p.waitForFunction(() => window.mic.live() === 1)
+      expect(await p.locator('.recording-label .num').innerText()).toBe('0:00')
+      expect.soft(await p.locator('.rec-live').first().textContent()).not.toContain('Recording a voice message')
+      expect(await p.evaluate(() => window.captures.length)).toBe(0)
+      await snap(p, `cold-start-${theme}`)
+      // No pointercancel from the OS, just the app foreground notification.
+      await p.evaluate(() => window.dispatchEvent(new CustomEvent('vocorum:resumed', { detail: { hiddenMs: 1200 } })))
+      await p.evaluate(() => window.mic.open())
+      await frames(p, 4)
+      await snap(p, `cold-resumed-${theme}`)
+      expect.soft(await p.evaluate(() => [window.captures.length, window.mic.live()])).toEqual([0, 0])
+      expect.soft(await p.locator('.recording-label').count()).toBe(0)
+      await touch('touchEnd')
+      expect(await notes()).toBe(before)
+      const box = p.locator('.composer textarea').first()
+      await box.fill('Next draft')
+      expect(await box.inputValue()).toBe('Next draft')
+    } finally { await p.context().close() }
+  })
+
+  test.skipIf(!behaviour)(`an interrupted live hold keeps the original encoded tone without a late send ${theme}`, async () => {
+    const { p, touch } = await phone(true, theme)
+    try {
+      const writes: string[] = []
+      await p.route('**/client/uploads', r => { writes.push('upload'); return r.fulfill({ status: 410 }) })
+      await observeAudio(p)
+      await touch('touchStart')
+      await p.locator('.recording-label[aria-busy=false]').waitFor()
+      const readyAt = await p.evaluate(() => performance.now())
+      await p.waitForFunction(() => window.captures[0]!.chunks.length >= 2)
+      await p.evaluate(() => window.dispatchEvent(new CustomEvent('vocorum:resumed', { detail: { hiddenMs: 1500 } })))
+      await frames(p, 3)
+      await touch('touchEnd')
+      await p.locator('.recording-label').waitFor({ state: 'detached' })
+      const audio = await p.evaluate(async () => {
+        const take = window.captures[0]!
+        const bytes = await new Blob(take.chunks).arrayBuffer()
+        const decoded = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.slice(0))
+        return { started: take.started, first: take.first, bytes: Array.from(new Uint8Array(bytes)), frames: decoded.length,
+          signal: decoded.getChannelData(0).some(n => Math.abs(n) > 0.1) }
+      })
+      note(`interrupted-tone-${theme}`, { readyMs: readyAt - audio.started, firstEncodedMs: audio.first - audio.started, size: audio.bytes.length, frames: audio.frames, signal: audio.signal })
+      expect(audio.signal).toBe(true)
+      const save = p.getByRole('link', {name:'Save audio'})
+      await expect.poll(async () => writes.length + await save.count()).toBeGreaterThan(0)
+      await snap(p, `voice-returned-${theme}`)
+      expect(writes).toEqual([])
+      const controls = p.getByRole('group', {name: 'Voice recording'})
+      const within = () => controls.evaluate(el => [...el.querySelectorAll('button,a')].every(button => {
+        const r = button.getBoundingClientRect()
+        return r.left >= 0 && r.right <= innerWidth && button.contains(document.elementFromPoint(r.right - 4, r.y + r.height / 2))
+      }))
+      expect.soft(await within()).toBe(true)
+      await p.setViewportSize({width: 320, height: 740})
+      await frames(p, 4)
+      await snap(p, `voice-narrow-${theme}`)
+      expect.soft(await within()).toBe(true)
+      const [download] = await Promise.all([p.waitForEvent('download'), save.click()])
+      expect(fs.readFileSync(await download.path())).toEqual(Buffer.from(audio.bytes))
+      expect(await p.evaluate(() => window.mic.live())).toBe(0)
+    } finally { await p.context().close() }
+  })
+}
+
+test.skipIf(!behaviour)('a small decodable interrupted recording survives even if the first data arrives at stop', async ctx => {
+  let clip: Buffer
+  try {
+    clip = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=740:sample_rate=48000', '-t', '0.32', '-c:a', 'libopus', '-b:a', '6k', '-threads', '1', '-f', 'webm', 'pipe:1'])
+  } catch { return ctx.skip() }
+  const { p, touch } = await phone()
+  try {
+    const frames = await p.evaluate(async bytes => {
+      const data = new Blob([new Uint8Array(bytes)], { type: 'audio/webm' })
+      const decoded = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await data.arrayBuffer())
+      // A slow encoder hands over its only packet at stop. The payload is
+      // actual low-rate Opus, decoded above independently of the app.
+      window.MediaRecorder = class extends MediaRecorder {
+        override start() {
+          Object.defineProperty(this, 'state', { configurable: true, value: 'recording' })
+        }
+        override stop() {
+          Object.defineProperty(this, 'state', { value: 'inactive' })
+          queueMicrotask(() => {
+            this.dispatchEvent(new BlobEvent('dataavailable', { data }))
+            this.dispatchEvent(new Event('stop'))
+          })
+        }
+      }
+      return decoded.length
+    }, [...clip])
+    expect(frames).toBeGreaterThan(12_000)
+    await touch('touchStart')
+    await p.locator('.recording-label[aria-busy=false]').waitFor()
+    await pageWait(p, 400)
+    await p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
+    await touch('touchEnd')
+    const save = p.getByRole('link', { name: 'Save audio' })
+    await expect.poll(() => save.count(), {timeout: 2500}).toBe(1)
+    const [download] = await Promise.all([p.waitForEvent('download'), save.click()])
+    expect(fs.readFileSync(await download.path())).toEqual(clip)
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!behaviour)('phone, as the app: the recording shows with the press, red dot and all, whether the microphone is ready or slow; never "Opening microphone"', async () => {
   const { p, touch, drop } = await phone()
   try {
@@ -197,11 +531,9 @@ test.skipIf(!behaviour)('phone, as the app: a flick up to the lock and back foll
       await slide({ x: at.x, y: at.y }, 4, 2)
     }
     const seen = (await cut()).samples.filter((s) => s.fingerY !== null && s.sendY !== null)
-    // What the finger says, frame by frame: Send goes up with it to the lock (72pt), and over the
-    // last 24pt the shut lock comes in as Send's square gives way.
+    // Crossing 72pt switches the lock. Send's square and arrow stay in the lower slot.
     const up = (s: Sample) => Math.min(72, Math.max(0, at.y - s.fingerY!))
-    const share = (s: Sample) => Math.min(1, Math.max(0, (up(s) - 48) / 24))
-    const off = seen.map((s) => ({ send: Math.abs(-up(s) - s.sendY!), shut: Math.abs(share(s) - (s.shut ?? 0)), fill: Math.abs(1 - share(s) - s.sendFill!) }))
+    const off = seen.map((s) => ({ send: Math.abs(s.sendY!), shut: Math.abs(Number(up(s) >= 72) - (s.shut ?? 0)), fill: Math.abs(1 - s.sendFill!) }))
     note('flick', { frames: seen.length, worstSend: Math.max(...off.map((o) => o.send)), worstShut: Math.max(...off.map((o) => o.shut)), worstFill: Math.max(...off.map((o) => o.fill)), offFrames: off.filter((o) => o.send > 1 || o.shut > 0.05 || o.fill > 0.05).length, perFrame: seen.map((s) => [Math.round(at.y - s.fingerY!), s.sendY, s.shut, s.sendFill]) })
     // Stills of the same flick, slowly: on the bar, nearing the lock, on it, and back.
     for (const [name, dy] of [['flick-1-bar', 0], ['flick-2-up36', 36], ['flick-3-up60', 60], ['flick-4-lock', 100], ['flick-5-down60', 60], ['flick-6-bar', 0]] as const) {
@@ -215,12 +547,60 @@ test.skipIf(!behaviour)('phone, as the app: a flick up to the lock and back foll
     // faded once the finger is back on the bar, none lagging on its way up.
     expect(off.filter((o) => o.shut > 0.05).length).toBe(0)
     expect(off.filter((o) => o.fill > 0.05).length).toBe(0)
+    expect(seen.filter((s) => Math.abs(s.glyph! - s.sendFill!) > 0.05)).toHaveLength(0)
     // Back on the bar the lock is open and Send is its full square.
     const last = seen.at(-1)!
     expect([last.shut, last.sendFill]).toEqual([0, 1])
     await drop()
   } finally { await p.context().close() }
 }, 120_000)
+
+for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`returning from voice fades only once, ${theme}`, async () => {
+  const { p, touch, slide, at, notes } = await phone()
+  try {
+    await p.evaluate(value => { document.documentElement.dataset['theme'] = value }, theme)
+    const box = p.locator('.composer textarea')
+    const previous = await notes()
+    for (const discard of [true, false]) {
+      await touch('touchStart')
+      await p.locator('.recording-label[aria-busy="false"]').waitFor()
+      await pageWait(p, 600)
+      // Hold the return at its first frame so typing can overlap it even
+      // when this browser is busy. The new Send button must be visible.
+      await p.evaluate(() => {
+        const freeze = (e: AnimationEvent) => {
+          if (e.animationName !== 'rec-back') return
+          document.removeEventListener('animationstart', freeze)
+          for (const a of document.getAnimations()) if ((a as CSSAnimation).animationName === 'rec-back') {
+            a.pause()
+            a.currentTime = 0
+          }
+        }
+        document.addEventListener('animationstart', freeze)
+      })
+      if (discard) {
+        await slide({ x: at.x, y: at.y - 100 })
+        await touch('touchEnd', { x: at.x, y: at.y - 100 })
+        await p.getByRole('button', { name: 'Discard voice message' }).tap()
+      } else await touch('touchEnd')
+      await p.locator('.recording-label').waitFor({ state: 'detached' })
+      await box.waitFor()
+      await expect.poll(() => box.evaluate(el => el.getAnimations().some(a => a.playState === 'paused'))).toBe(true)
+      await box.fill('Next draft')
+      const send = p.locator('.composer .send')
+      await send.waitFor()
+      expect.soft(await send.evaluate(el => getComputedStyle(el).opacity)).toBe('1')
+      await p.evaluate(() => {
+        for (const a of document.getAnimations()) if (a.playState === 'paused' && (a as CSSAnimation).animationName === 'rec-back') a.finish()
+      })
+      if (discard) expect(await notes()).toBe(previous)
+      else await expect.poll(notes).toBe(previous + 1)
+      expect(await box.inputValue()).toBe('Next draft')
+      await box.fill('')
+    }
+    expect(await notes()).toBe(previous + 1)
+  } finally { await p.context().close() }
+}, 45_000)
 
 test.skipIf(!behaviour)('phone, as the app: however a hold ends, everything is back at rest, Send\'s square full and nothing left moving', async () => {
   const { p, at, touch, slide, notes } = await phone()
@@ -301,11 +681,14 @@ test.skipIf(!behaviour)('phone, as the app (item 109b): a tap only shows how, a 
     await quiet()
     expect(await notes()).toBe(before)
 
-    // A second's hold on a ready microphone: a note, with its sound.
+    // quiet() waited for the previous stream to close. Count the hold from capture
+    // starting, or a cold open can turn this into another empty take.
     await touch('touchStart')
+    await p.locator('.recording-label[aria-busy="false"]').waitFor({ timeout: 10_000 })
     await pageWait(p, 1200)
     await touch('touchEnd')
-    await expect.poll(notes, { timeout: 30_000 }).toBeGreaterThan(before)
+    // A provisional Sending row alone is not a recording.
+    await expect.poll(() => p.locator('.voice-message .voice-play:enabled').count(), { timeout: 30_000 }).toBe(before + 1)
     expect(await errors()).toEqual([])
 
     // The microphone refused (asked again once the last one has been let go): said plainly.
@@ -353,7 +736,11 @@ test.skipIf(!behaviour)('phone, as the app: a sent note is in the chat at once, 
     await p.evaluate(() => {
       const w = window as unknown as { most: number; local: boolean }
       w.most = 0; w.local = false
+      const tick: number[] = []
+      Object.assign(window, { voiceTick: tick })
       const look = () => {
+        const path = document.querySelector('.voice-note-label .send-mark.confirmed path')
+        if (path) tick.push(parseFloat(getComputedStyle(path).strokeDashoffset))
         const rows = [...document.querySelectorAll('.chat-history .message')].filter((m) => m.querySelector('.voice-message'))
         w.most = Math.max(w.most, rows.length)
         w.local ||= rows.some((m) => m.classList.contains('sending') && Boolean(m.querySelector('audio')?.getAttribute('src')?.startsWith('blob:')))
@@ -369,6 +756,11 @@ test.skipIf(!behaviour)('phone, as the app: a sent note is in the chat at once, 
     // Released: the row is there in the frames that follow, sending, with nothing to play yet.
     await frames(p, 2)
     expect((await rows()).slice(before)).toEqual([{ sending: true, playable: false, src: false }])
+    const labels = p.locator('.chat-history .voice-note-label')
+    const label = labels.last()
+    expect(await label.locator('.send-mark.pending').count()).toBe(1)
+    // Layout width: the pending ring's rotating bounding rectangle changes every frame.
+    const width = await label.evaluate(el => el.querySelector('svg')!.clientWidth)
     expect(sends).toEqual([])
     // The recorder hands over its last audio; the note is kept and read; then it plays and goes.
     await p.evaluate(() => window.mic.endNow())
@@ -382,6 +774,13 @@ test.skipIf(!behaviour)('phone, as the app: a sent note is in the chat at once, 
     expect(await notes()).toBe(before + 1)
     expect(sends.length).toBe(1)
     expect(sends[0]!.nonce).toMatch(/^\d+$/)
+    await label.locator('.send-mark.confirmed').waitFor()
+    expect(await label.evaluate(el => el.querySelector('svg')!.clientWidth)).toBe(width)
+    await label.locator('.send-mark').waitFor({ state: 'detached' })
+    const tick = await p.evaluate(() => (window as unknown as { voiceTick: number[] }).voiceTick)
+    expect(tick.some(offset => offset > 0 && offset < 1)).toBe(true)
+    expect(tick.at(-1)).toBe(0)
+    expect(await label.evaluate(el => el.querySelector('svg')!.clientWidth)).toBe(width)
     // Never two rows of it, and its own recording played in its row before the hub's copy came.
     expect(await p.evaluate(() => { const w = window as unknown as { most: number; local: boolean }; return { most: w.most, local: w.local } })).toEqual({ most: before + 1, local: true })
   } finally { await p.context().close() }
@@ -414,5 +813,30 @@ test.skipIf(!behaviour)('phone, as the app (X007): sliding to the bin, Send stay
     expect(seen).toEqual({ label: '1', lock: 0, binRed: true })
     await touch('touchEnd', bin)
     await p.locator('.recording-label').waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('phone, as the app (X008): lifted towards the lock, Send is drawn whole, never under the line above the box', async () => {
+  const { p, at, touch, slide, drop } = await phone()
+  try {
+    await touch('touchStart')
+    await p.locator('.recording-label[aria-busy="false"]').waitFor()
+    await pageWait(p, 350)
+    // Send's own colour, as the screen shows it at its middle, at each height on its way up.
+    const accent = await p.evaluate(() => { const i = document.createElement('i'); i.style.background = 'var(--accent)'; document.body.append(i); const c = getComputedStyle(i).backgroundColor; i.remove(); const k = document.createElement('canvas').getContext('2d')!; k.fillStyle = c; k.fillRect(0, 0, 1, 1); return [...k.getImageData(0, 0, 1, 1).data].slice(0, 3) })
+    const off: number[] = []
+    for (const up of [8, 16, 24, 32, 40]) {
+      await slide({ x: at.x, y: at.y - up }, 2, 2)
+      const b = (await p.locator('.composer .mic.send').boundingBox())!
+      // A band 4px high across Send's middle, left of its arrow.
+      const shot = await p.screenshot({ clip: { x: b.x + 3, y: b.y + b.height / 2 - 2, width: 4, height: 4 } })
+      const px = [...(await sharp(shot).removeAlpha().raw().toBuffer()).subarray(0, 3)]
+      off.push(Math.max(...px.map((v, i) => Math.abs(v - accent[i]!))))
+    }
+    note('lifted send', { accent, off })
+    // Drawn in its own colour at every height (a little shading allowed), not the chat's.
+    expect(off.every((d) => d <= 24)).toBe(true)
+    await slide({ x: at.x, y: at.y }, 2, 2)
+    await drop()
   } finally { await p.context().close() }
 }, 120_000)

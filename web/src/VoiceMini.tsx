@@ -1,0 +1,64 @@
+import { useLayoutEffect, useSyncExternalStore } from 'react'
+import { Icon } from './icons.tsx'
+import { store, useStore } from './store.ts'
+
+// The dock controls the original recording. Only play, pause or dismissal
+// changes it; the inline waveform alone follows the audio clock.
+type Note = { owner: number; audio: HTMLAudioElement; channelId: string; messageId: string; sender: string; paused: boolean; viewer?: number }
+let active: Note | null = null
+let nextOwner = 0
+const listeners = new Set<() => void>()
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+function publish(note: Note | null) {
+  active = note
+  for (const listener of listeners) listener()
+}
+
+export function playingNote(audio: HTMLAudioElement, channelId: string, messageId: string, sender: string) {
+  if (audio.paused || !audio.isConnected) return
+  if (store.data.pendingAccess) { audio.pause(); return }
+  if (active && active.audio !== audio) active.audio.pause()
+  // A press on the previous player must not finish on its successor. Pause and
+  // resume of this same player retain the controls and their keyboard focus.
+  const owner = active?.audio === audio ? active.owner : ++nextOwner
+  publish({ owner, audio, channelId, messageId, sender, paused: false, viewer: store.data.viewerVersion })
+}
+
+export function pausedNote(audio: HTMLAudioElement) {
+  if (active?.audio === audio && audio.paused) publish({ ...active, paused: true })
+}
+
+export function closeNote(audio: HTMLAudioElement) {
+  if (active?.audio !== audio) return
+  publish(null)
+  audio.pause()
+}
+
+export function VoiceMini({ channelId, title, jump }: { channelId: string; title: string; jump: (id: string) => void }) {
+  const note = useSyncExternalStore(subscribe, () => active?.channelId === channelId ? active : null, () => null)
+  const viewer = useStore(d => d.viewerVersion)
+  useLayoutEffect(() => {
+    if (note && note.viewer !== viewer) closeNote(note.audio)
+  }, [note, viewer])
+  if (!note || note.viewer !== viewer) return null
+  const { audio, sender, paused, messageId } = note
+  const toggle = () => {
+    if (!audio.paused) audio.pause()
+    else void audio.play().catch(() => { if (audio.error) closeNote(audio) })
+  }
+  return (
+    <div key={note.owner} className="voice-mini" role="group" aria-label="Voice note playback">
+      <button type="button" className="voice-mini-toggle" onClick={toggle} aria-label={paused ? 'Resume playback' : 'Pause playback'}>
+        <Icon name={paused ? 'play' : 'pause'} size={16} />
+      </button>
+      <button type="button" className="voice-mini-source" aria-label="Show voice note" title={`${sender} · ${title}`} onClick={() => jump(messageId)}>
+        <strong>{sender}</strong>
+        <span>{title}</span>
+      </button>
+      <button type="button" className="voice-mini-close" onClick={() => closeNote(audio)} aria-label="Close player"><Icon name="close" size={18} /></button>
+    </div>
+  )
+}

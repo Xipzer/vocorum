@@ -1,21 +1,28 @@
 // Running on the Dashboard: group selection is scoped to this list. A bulk change only
 // changes the setting he picked, even for a selection with different models and levels.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
-import { kimakiModel, seedThreads } from './kimaki-model-bot.ts'
+import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { kimakiModel, MODELS, seedThreads } from './kimaki-model-bot.ts'
+import { threadModel } from '../src/thread-model.ts'
 
-const check = test.skipIf(!behaviour)
+const check = test.skipIf(!ready)
 let f: Fold
 let ids: string[]
+const routes = new Map<string, string>()
+const lookups: string[] = []
 const runs = [
   { name: 'Check tabs', model: 'anthropic/claude-opus-5-5', level: 'high' },
   { name: 'Read docs', model: 'google/gemini-4-pro', level: 'low' },
   { name: 'Build app', model: 'anthropic/claude-fable-5-2', level: 'medium' },
 ]
 beforeAll(async () => {
-  if (!behaviour) return
+  if (!ready) return
   f = await startFold()
-  await kimakiModel(f.demo)
+  MODELS.push({ value: 'openai/gpt-6.3-astra', name: 'OpenAI · GPT-6.3 Astra', label: 'GPT-6.3 Astra', levels: ['high', 'max'] })
+  await kimakiModel(f.demo, thread => {
+    lookups.push(thread)
+    return routes.get(thread)
+  })
   ids = (await seedThreads(f.demo, runs)).map(t => t.id)
 }, 60_000)
 afterAll(async () => f?.stop())
@@ -38,8 +45,47 @@ async function dashboard(phone = false) {
   await f.go(p, '#/overview')
   const list = p.locator('.ov-section.busy')
   await list.waitFor()
-  return { p, list, calls }
+  return { p, list, calls, sessions }
 }
+
+check('a held Running row and its choices follow the same run through a switch, a step and reload', async () => {
+  const { p, list, calls, sessions } = await dashboard()
+  try {
+    const run = sessions[0]!
+    const row = list.locator('.run-row', { hasText: run.title })
+    const model = row.getByRole('button', { name: /^Change model/ })
+    const reasoning = row.getByRole('button', { name: /^Change reasoning/ })
+    await row.hover()
+    expect(await model.innerText()).toBe('Claude Opus 5.5')
+    const switched = threadModel(['-# *main ⋅ 1m 12s ⋅ 14% ⋅ claude-opus-5-5#high*', '-# Switched model to GPT-6.3 Astra (max)', '-# ┣ read _notes_'])!
+    const next = { ...run, model: { ...switched, provider: switched.provider, effort: switched.effort! }, lastStep: 'Checking the latest build' }
+    sessions[0] = next
+    routes.set(run.id!, 'openai/gpt-6.3-astra')
+    f.hub.events.send('SESSION_STATE', next, { channelId: run.id! })
+    await f.hub.events.flush()
+    if (stage) {
+      await p.waitForTimeout(300)
+      for (const theme of ['vocorum', 'dark']) {
+        await p.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
+        await list.screenshot({ path: `${shots}/running-${stage}-${theme}.png`, animations: 'disabled' })
+      }
+    }
+    await expect.poll(() => model.innerText(), { timeout: 2000 }).toBe('GPT-6.3 Astra')
+    expect(await reasoning.innerText()).toBe('Max')
+    expect(await row.innerText()).toContain(next.lastStep)
+    await model.click()
+    await p.getByRole('menuitemradio', { name: 'GPT-6.3 Astra', checked: true }).waitFor()
+    await p.keyboard.press('Escape')
+    await reasoning.click()
+    await p.getByRole('menuitemradio', { name: 'Max', checked: true }).waitFor()
+    expect(lookups).toEqual([run.id])
+    await p.keyboard.press('Escape')
+    await p.reload()
+    await row.waitFor()
+    expect(await model.innerText()).toBe('GPT-6.3 Astra')
+    expect(calls).toHaveLength(0)
+  } finally { routes.clear(); lookups.length = 0; await p.context().close() }
+}, 60_000)
 
 check('group actions preserve each model or level; Stop addresses only selected threads without confirmation', async () => {
   const { p, list, calls } = await dashboard()
@@ -47,8 +93,7 @@ check('group actions preserve each model or level; Stop addresses only selected 
     const group = list.getByRole('checkbox', { name: 'Select library group' })
     const select = async () => { await group.click(); await list.getByText('2 selected').waitFor() }
     await select()
-    expect(await list.getByRole('button', { name: 'Kill', exact: true }).isDisabled()).toBe(true)
-    await list.getByText(/Kill needs a bot update/).waitFor()
+    expect(await list.locator('.run-bar').getByRole('button').allInnerTexts()).toEqual(['Model', 'Reasoning', 'Stop'])
     await list.getByRole('button', { name: 'Change reasoning', exact: true }).click()
     await p.getByRole('menuitemradio', { name: 'High' }).waitFor()
     expect(await p.getByRole('menuitemradio', { name: 'Max' }).count()).toBe(0)
@@ -66,13 +111,18 @@ check('group actions preserve each model or level; Stop addresses only selected 
     expect(calls.slice(4)).toEqual(expect.arrayContaining(ids.slice(0, 2).map(channelId => ({ channelId, name: 'abort' }))))
     const single = list.locator('.ov-item', { hasText: 'Build app' })
     await single.hover()
+    expect(await single.locator('.run-tools button').evaluateAll(buttons => buttons.map(b => b.getAttribute('aria-label')))).toEqual(['Stop', 'Dismiss'])
     await single.getByRole('button', { name: 'Stop' }).click()
     await expect.poll(() => calls[6]).toEqual({ channelId: ids[2], name: 'abort' })
+    const other = list.locator('.ov-item', { hasText: 'Read docs' })
+    await other.hover()
+    await other.getByRole('button', { name: 'Dismiss' }).click()
+    await other.waitFor({ state: 'detached' })
+    expect(calls).toHaveLength(7)
   } finally { await p.context().close() }
 }, 60_000)
 
-check('in the phone app a hold selects a run and Kill asks once for the whole selection', async () => {
-  await f.demo.kimaki.guild.commands.create({ name: 'kill', description: 'End this session' })
+check('in the phone app a hold selects a run and Stop only aborts the selected runs', async () => {
   const { p, list, calls } = await dashboard(true)
   try {
     const row = list.locator('.ov-main').first()
@@ -84,18 +134,10 @@ check('in the phone app a hold selects a run and Kill asks once for the whole se
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await list.getByText('Build app').tap()
     await list.getByText('2 selected').waitFor()
-    await list.getByRole('button', { name: 'Kill', exact: true }).tap()
-    const dialog = p.getByRole('dialog', { name: 'Kill 2 sessions?' })
-    await dialog.getByText('Check tabs').waitFor()
-    await dialog.getByText('Build app').waitFor()
-    expect(await dialog.getByText('Read docs').count()).toBe(0)
-    await dialog.getByRole('button', { name: 'Cancel' }).tap()
-    await dialog.waitFor({ state: 'detached' })
+    expect(await list.locator('.run-bar').getByRole('button').allInnerTexts()).toEqual(['Model', 'Reasoning', 'Stop'])
     expect(calls).toEqual([])
-    expect(await list.getByText('2 selected').isVisible()).toBe(true)
-    await list.getByRole('button', { name: 'Kill', exact: true }).tap()
-    await dialog.getByRole('button', { name: 'Kill', exact: true }).tap()
+    await list.getByRole('button', { name: 'Stop', exact: true }).tap()
     await expect.poll(() => calls.length).toBe(2)
-    expect(calls).toEqual(expect.arrayContaining([ids[0], ids[2]].map(channelId => ({ channelId, name: 'kill' }))))
+    expect(calls).toEqual(expect.arrayContaining([ids[0], ids[2]].map(channelId => ({ channelId, name: 'abort' }))))
   } finally { await p.context().close() }
 }, 60_000)

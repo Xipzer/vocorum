@@ -1,15 +1,9 @@
-// A long job's live card (jobs.ts): drawn in the place of the bot's text bar for it in the chat,
-// and as one line above the message box while it runs. Both are the Board's progress block in
-// look (label, how far, the bar, a detail line). A card that is live does not say how fresh it is:
-// while its reports come, the bar moves between them at the job's own pace and there is no age line.
-// Its last line is for what a moving bar cannot say: amber "No update since" when the hub stopped
-// hearing from it, then Done or Failed with when and why; a job with no number has its clock there.
-// The two never say the same thing at once: while a job's card is whole on screen, its line above
-// the box is only its mark and its name; how far and since when come back once the card is out of view.
-
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+// Live progress in history and the Waiting panel. Terminal outcomes stay in history.
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
-import { amount, glide, live, part, percent, type Job } from './jobs.ts'
+import { SwipeRow } from './SwipeRow.tsx'
+import { useDesktop } from './viewport.ts'
+import { amount, hasCancelStatus, part, useJobCancel, type Job, type Progress } from './jobs.ts'
 import { clock } from './text.ts'
 
 /** Seconds or minutes since a hub-clock time, as the card says it. */
@@ -25,31 +19,18 @@ function useTick(on: boolean) {
 }
 const at = (ms: number) => clock(new Date(ms).toISOString())
 
-// The jobs whose card is whole on screen now, said by each card itself.
-const shown = new Set<string>()
-const watchers = new Set<() => void>()
-let version = 0
-function setShown(id: string, whole: boolean) {
-  if (whole === shown.has(id)) return
-  if (whole) shown.add(id)
-  else shown.delete(id)
-  version++
-  for (const w of watchers) w()
-}
-const useShown = () => useSyncExternalStore((l) => (watchers.add(l), () => void watchers.delete(l)), () => version)
-
 /** The card's last line: nothing while a job with a number runs and reports. */
 function lastLine(j: Job) {
   switch (j.state) {
     case 'running':
-      return j.value === null ? `Running for ${since(j.started_at)}` : null
+      return !j.value ? `Running for ${since(j.started_at)}` : null
     // What is known is that nothing came since, not that the job stopped.
     case 'stalled':
       return `No update since ${at(j.updated_at)}`
     case 'done':
       return j.ended_at ? `Done at ${at(j.ended_at)} · took ${span(j.ended_at - j.started_at)}` : 'Done'
     case 'failed':
-      return `Failed${j.ended_at ? ` at ${at(j.ended_at)}` : ''}`
+      return `${j.cancel?.state === 'cancelled' ? 'Cancelled' : 'Failed'}${j.ended_at ? ` at ${at(j.ended_at)}` : ''}`
   }
 }
 function span(ms: number) {
@@ -59,75 +40,201 @@ function span(ms: number) {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`
 }
 
-function Bar({ job }: { job: Job }) {
-  const p = part(job)
-  if (p === null) return null
-  const over = glide(job)
-  const fill = { '--job-at': `${job.state === 'done' ? 100 : p}%`, ...(over === null ? null : { '--job-glide': `${over}ms` }) } as React.CSSProperties
+function Bar({ job }: { job: Progress }) {
+  const p = part(job) ?? (job.state === 'done' ? 100 : null)
+  if (p === null || (p === 0 && job.state !== 'failed')) return null
+  const fill = { '--job-at': `${p}%` } as React.CSSProperties
+  const measured = job.max !== null && job.value !== null && job.max > 0
   return (
-    <div className="bb-track job-track" role="progressbar" aria-label={job.label} aria-valuemin={0} aria-valuemax={job.max ?? undefined} aria-valuenow={job.value ?? undefined}>
+    <div className="bb-track job-track" role="progressbar" aria-label={job.label} aria-valuemin={0} aria-valuemax={measured ? job.max! : 100} aria-valuenow={measured ? job.value! : p}>
       <i style={fill} />
     </div>
   )
 }
 
+// The card's left edge (card-edges.css): a stalled job is stale, its outline stays neutral.
+const EDGE = { running: 'running', stalled: 'stale', done: 'done', failed: 'failed' } as const satisfies Record<Job['state'], string>
+
 /** The job's card in the chat, in the place of the bot's message for it. */
 export function JobCard({ job }: { job: Job }) {
   // The only words that change by themselves are a numberless job's clock.
-  useTick(job.state === 'running' && job.value === null)
+  useTick(job.state === 'running' && !job.value)
   const last = lastLine(job)
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = box.current
-    if (!el || typeof IntersectionObserver === 'undefined') return
-    const seen = new IntersectionObserver(([entry]) => setShown(job.id, (entry?.intersectionRatio ?? 0) >= 0.99), { threshold: [0, 0.99, 1] })
-    seen.observe(el)
-    return () => { seen.disconnect(); setShown(job.id, false) }
-  }, [job.id])
+  if (job.state === 'failed' || job.state === 'done') {
+    return <JobOutcome {...job} state={job.state} stamp={last} />
+  }
+  return <ActiveJob job={job} stamp={last}>{hasCancelStatus(job) && <CancelJob job={job} />}</ActiveJob>
+}
+
+function CancelJob({ job, children }: { job: Job; children?: ReactNode }) {
+  const action = useJobCancel(job)
+  const desktop = useDesktop()
+  if (!action) return children ?? null
+  const { online, request, send } = action
+  const failed = job.cancel?.state === 'failed'
+  const pending = job.cancel?.state === 'requested' || request === 'sending'
+  const error = failed ? job.cancel?.error || 'Cancellation failed' : request === 'failed' ? 'Cancellation not confirmed' : null
+  const control = <div className="job-cancel" onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+    {error && <span role="alert" className="job-error">{error}</span>}
+    {!failed && <button type="button" className="job-stop" disabled={!online || pending}
+      aria-label={`${pending ? 'Cancellation requested for' : 'Cancel'} ${job.label}${online ? '' : ' (offline)'}`}
+      onClick={send}>{pending ? 'Cancelling…' : online ? 'Cancel' : 'Offline'}</button>}
+  </div>
+  // Only an available list action goes behind a swipe. Keep the history
+  // card, progress of a cancellation and any refusal or retry in plain view.
+  if (children && !desktop && online && !pending && !error) {
+    return <SwipeRow key={job.thread_id} label={job.label} actions={control}>{children}</SwipeRow>
+  }
+  return <>{children}{control}</>
+}
+
+function ActiveJob({ job, stamp, children }: { job: Progress; stamp: string | null; children?: React.ReactNode }) {
   return (
-    <div ref={box} className={`job-card ${job.state}`} role="group" aria-label={job.label}>
-      <div className="bb-bar-head">
-        <span className="job-label">{job.label}</span>
-        <span className="num">{amount(job)}</span>
-      </div>
-      <Bar job={job} />
-      {job.detail && <div className="job-detail">{job.detail}</div>}
-      {job.state === 'failed' && job.error && <div className="job-error">{job.error}</div>}
-      {last && (
-        <div className="job-fresh num">
-          {job.state === 'stalled' && <Icon name="warn" size={14} />}
-          {last}
-        </div>
-      )}
+    <div className={`job-card ${job.state}`} data-edge={EDGE[job.state]} role="group" aria-label={job.label}>
+      <ProgressHead job={job} />
+      <ProgressBody job={job} stamp={stamp} />
+      {children}
     </div>
   )
 }
 
-/** The running and stalled jobs of a thread above its message box. A click goes to the card.
- *  The line above the box is the agent's (item 89): `beside` is for a line that has the agent's
- *  words on it (working, typing, asleep). Those stay whole and the jobs give way: each is only its
- *  mark at the line's end, its percent beside it where it has one, and its words are its name and
- *  its tooltip. Without the agent's words the jobs have the line, one each, in words. The two
- *  are the same height (65-job-card.css), so going between them moves nothing. */
-export function JobLines({ jobs, onJump, beside = false }: { jobs: Job[]; onJump?: (messageId: string) => void; beside?: boolean }) {
-  const running = jobs.filter(live)
-  useTick(running.some((j) => j.value === null))
-  useShown()
-  if (!running.length) return null
+function ProgressHead({ job }: { job: Progress }) {
+  return <span className="bb-bar-head">
+    <span className="job-label">{job.label}</span>
+    <span className="num">{amount(job)}</span>
+  </span>
+}
+
+function ProgressBody({ job, stamp }: { job: Progress; stamp: string | null }) {
+  return <>
+    <Bar job={job} />
+    {job.detail && <div className="job-detail">{job.detail}</div>}
+    {stamp && <div className="job-fresh num">
+      {job.state === 'stalled' && <Icon name="warn" size={14} />}
+      {stamp}
+    </div>}
+  </>
+}
+
+type Outcome = Progress & { state: 'done' | 'failed'; error: string | null; stamp: string | null; cancel?: Job['cancel'] }
+
+function readMeter(body: string) {
+  const meter = /^(-?\d+(?:\.\d+)?) of (\d+(?:\.\d+)?)(?: (.{1,16}?))? · \d{1,3}% [▰▱]{10}(?: · (.*))?$/.exec(body)
+  if (!meter || !Number.isFinite(Number(meter[1])) || !Number.isFinite(Number(meter[2])) || Number(meter[2]) <= 0) return null
+  return { value: Number(meter[1]), max: Number(meter[2]), unit: meter[3] ?? null, detail: meter[4] ?? null }
+}
+
+// Only recognise whole bot reports. These are snapshots of this message, never
+// inserted into the thread list or associated with another run by its title.
+export function jobMessage(job: Job | null, text: string) {
+  if (job) return <JobCard job={job} />
+  const outcome = legacyOutcome(text)
+  if (outcome) return <JobOutcome {...outcome} />
+  const match = /^(⚠ )?\*\*([^\n]{1,80}?)\*\* · ([^\n]+)$/.exec(text)
+  if (!match) return null
+  const [, warning, label, body] = match
+  const tail = / · stalled, last update <t:(\d{1,11}):t> \(<t:\1:R>\)$/.exec(body!)
+  if (Boolean(warning) !== Boolean(tail)) return null
+  const ended = / · ended as stale, last update <t:(\d{1,11}):R>$/.exec(body!)
+  const suffix = tail ?? ended ?? / · updated <t:(\d{1,11}):R>$/.exec(body!)
+  const meter = readMeter(body!.slice(0, suffix?.index))
+  if (!meter) return null
+  if (ended) return <JobOutcome {...meter} label={label!} state="failed" error="Ended as stale" stamp={`Last update ${at(Number(ended[1]) * 1000)}`} />
+  return <ActiveJob job={{ ...meter, label: label!, state: tail ? 'stalled' : 'running' }} stamp={tail ? `No update since ${at(Number(tail[1]) * 1000)}` : null} />
+}
+
+// A retry can move the job id to another message. Decode the old bot's timed
+// report and its compact successor only when the structured job is absent.
+export function legacyOutcome(text: string): Outcome | null {
+  const match = /^([✓✗]) \*\*([^\n]{1,80}?)\*\* · (?:([^\n]*?) · )?(done|failed)(?: (in|after) (\d+s|\d+m \d+s|\d+h \d+m))?(?:: ([\s\S]+))?$/.exec(text)
+  if (!match) return null
+  const [, sign, label, body, state, prep, duration, error] = match
+  const failed = sign === '✗'
+  if (failed !== (state === 'failed') || (!failed && error) || (body && !duration) || (prep && prep !== (failed ? 'after' : 'in'))) return null
+  const meter = body && readMeter(body)
+  return {
+    label: label!, state: failed ? 'failed' : 'done', error: error ?? null,
+    ...(meter || { value: null, max: null, unit: null, detail: body ?? null }),
+    stamp: (failed ? 'Failed' : 'Done') + (duration ? ` ${prep} ${duration}` : ''),
+  }
+}
+
+export function JobOutcome(job: Outcome) {
+  const { state, error, stamp } = job
+  const cancelled = job.cancel?.state === 'cancelled'
+  const failed = state === 'failed' && !cancelled
+  const short = failed && error?.trim().split('\n')[0]
   return (
-    <>
-      {running.map((j) => {
-        const p = percent(j)
-        const all = [j.label, amount(j) || `running for ${since(j.started_at)}`, j.state === 'stalled' ? `no update since ${at(j.updated_at)}` : null].filter(Boolean).join(' · ')
-        const words = beside ? (p === null ? null : `${p}%`) : shown.has(j.id) ? j.label : all
-        const says = beside ? { 'aria-label': all, title: all, 'data-tip-wide': '' } : { title: j.message_id ? 'Show the card' : undefined }
-        return (
-          <button key={j.id} type="button" className={`job-line ${j.state}${beside ? ' beside' : ''}`} disabled={!j.message_id || !onJump} onClick={() => j.message_id && onJump?.(j.message_id)} {...says}>
-            {j.state === 'stalled' ? <Icon name="warn" size={14} /> : <i className="job-ring" style={{ '--p': `${p ?? 0}%` } as React.CSSProperties} aria-hidden="true" />}
-            {words && <span className="num">{words}</span>}
-          </button>
-        )
-      })}
-    </>
+    <details className={`job-card job-outcome ${state}`} data-edge={EDGE[state]}>
+      <summary>
+        <Icon name="down" size={14} />
+        <ProgressHead job={job} />
+        <span className="job-state">{cancelled ? 'Cancelled' : failed ? 'Failed' : 'Done'}</span>
+        {short && <span className="job-error">{short}</span>}
+      </summary>
+      <div className="job-report">
+        <ProgressBody job={job} stamp={stamp} />
+        {failed && error && <div className="job-detail job-error">{error}</div>}
+      </div>
+    </details>
+  )
+}
+
+function JobMeter({ job }: { job: Job }) {
+  const { value, max, unit, state } = job
+  if (value === null || max === null || max <= 0) {
+    return <span className="num">{value === null ? (state === 'running' ? 'Running' : 'Total unknown') : `${value}${unit ? ` ${unit}` : ' done'}`}</span>
+  }
+  const left = Number(Math.max(0, max - value).toPrecision(12))
+  return <span className="job-meter num">
+    <span className="bb-track job-track" aria-hidden="true"><i style={{ width: `${part(job)}%` }} /></span>
+    <span>{value} done · {left} left</span>
+  </span>
+}
+
+// A job can outlive thousands of messages. Only an explicit Jump moves the
+// chat, whether or not its card is loaded. The row only opens and closes in place.
+function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => void }) {
+  const labelId = useId()
+  const [expanded, setExpanded] = useState(false)
+  // The report stays drawn while it folds away, then leaves the tree.
+  const [leaving, setLeaving] = useState(false)
+  const id = job.message_id
+  const toggle = (button: HTMLButtonElement) => {
+    const fold = button.querySelector<HTMLElement>('.job-fold')
+    const moving = expanded && fold !== null && parseFloat(getComputedStyle(fold).transitionDuration) > 0
+    setLeaving(moving)
+    setExpanded(v => !v)
+  }
+  const line = (
+    <button type="button" className={`job-line ${job.state}`} aria-expanded={expanded} onClick={e => toggle(e.currentTarget)}>
+      <span className="job-line-title"><span className="job-label" id={labelId}>{job.label}</span>{job.state === 'stalled' && <span>Stalled</span>}</span>
+      <JobMeter job={job} />
+      <span className="job-fold" data-open={expanded || undefined}
+        onTransitionEnd={e => { if (e.target === e.currentTarget && !expanded) setLeaving(false) }}>
+        <span className="job-fold-clip">
+          {(expanded || leaving) && <span className="job-report">
+            <span className="num">{amount(job) || (job.state === 'stalled' ? 'Stalled' : 'Running')} · Updated {at(job.updated_at)}</span>
+            {job.detail && <span className="job-detail">{job.detail}</span>}
+          </span>}
+        </span>
+      </span>
+    </button>
+  )
+  const target = id && onJump ? <div className="job-target">
+    {line}
+    <button type="button" className="job-jump" aria-label="Jump to job in chat" aria-describedby={labelId} onClick={() => onJump(id)}>Jump</button>
+  </div> : line
+  return <div className="job-row">{hasCancelStatus(job) ? <CancelJob job={job}>{target}</CancelJob> : target}</div>
+}
+
+export function JobLines({ jobs, onJump }: { jobs: Job[]; onJump?: (messageId: string) => void }) {
+  return (
+    <section className="waiting-jobs" aria-label="Jobs">
+      <div className="queue-head"><span className="queue-title">Jobs</span><span className="queue-total num">{jobs.length}</span></div>
+      <div className="queue-rows" data-autofocus tabIndex={-1}>
+        {jobs.map(j => <JobLine key={`${j.id}:${j.run_id ?? j.started_at}`} job={j} onJump={onJump} />)}
+      </div>
+    </section>
   )
 }

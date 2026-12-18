@@ -26,6 +26,30 @@
   flex: none;
   height: 40px;
 }
+.emoji-head:has(.emoji-tone) { display: flex; align-items: center; gap: 8px; }
+.emoji-head:has(.emoji-tone) .search { flex: 1; min-width: 0; }
+.emoji-tone .emoji { width: 24px; height: 24px; }
+.emoji-hover { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .emoji-button[aria-haspopup='dialog']:hover > svg { display: none; }
+  .emoji-button:hover .emoji-hover {
+    display: block;
+    width: 22px;
+    height: 22px;
+    filter: grayscale(1);
+    background: center / contain no-repeat url('/emoji/twemoji-17/1f604.svg');
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .emoji-button:hover .emoji-hover {
+    animation: emoji-faces 1.5s steps(1) infinite;
+    animation-play-state: var(--ambient, running);
+  }
+}
+@keyframes emoji-faces {
+  33% { background-image: url('/emoji/twemoji-17/1f60e.svg'); }
+  66% { background-image: url('/emoji/twemoji-17/1f609.svg'); }
+}
 .emoji-picker .search:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
@@ -131,13 +155,23 @@
   border-radius: var(--r-inline);
   font: 40px/1 var(--emoji-font), sans-serif;
 }
+.picker-initials {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-control);
+  background: var(--fill-selected);
+  color: var(--text-strong);
+  font: 600 11px/1 var(--font);
+}
 @media (hover: hover) {
   .emoji-cell:hover {
     background: var(--fill-control-hover);
   }
 }
 @media (hover: none) {
-  .emoji-cell:active {
+  .emoji-cell:not(:where(.held *, html[data-moving] *)):active {
     background: var(--fill-control-hover);
   }
 }
@@ -273,7 +307,7 @@
 }
 /* The current stop is marked along the rail's top edge, not its side. */
 .sheet-layer.phone .emoji-picker .emoji-rail-item[aria-current]::before {
-  left: 10px;
+  left: calc(50% - 12px);
   top: 0;
   width: 24px;
   height: 3px;
@@ -324,12 +358,23 @@
   .attach-sheet.content .emoji-drawer .emoji-scroll h4 {
     padding-inline: var(--emoji-grid-bleed);
   }
-  /* The categories (and the delete key) share the rail's width, whatever their count. */
+  /* At the narrowest size, leave room for all thirteen stops including Delete. */
+  .attach-sheet.content .emoji-picker.emoji-drawer .emoji-rail,
+  .sheet-layer.phone .emoji-picker .emoji-rail {
+    padding-inline: clamp(4px, (100% - 13 * 24px) / 2, 12px);
+  }
   .attach-sheet.content .emoji-drawer .emoji-rail .emoji-rail-item,
   .sheet-layer.phone .emoji-picker .emoji-rail .emoji-rail-item {
     flex: 1 1 0;
-    min-width: 0;
+    min-width: 24px;
     width: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .emoji-rail-item .emoji-rail-server {
+    width: min(100%, 28px);
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
   }
 }
 /* The delete key at the rail's end: in the text's colour, never greyed as a category is. */

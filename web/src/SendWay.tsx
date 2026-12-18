@@ -13,17 +13,19 @@ import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, ty
 import { ACTION_FAILED_MS } from '../../src/board-blocks.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { JobLines } from './JobCard.tsx'
-import type { Job } from './jobs.ts'
+import { live, type Job } from './jobs.ts'
 import { motionAt, settleAtOnce } from './motion.ts'
 import { queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
 import { Switch } from './Switch.tsx'
+import { SwipeRow } from './SwipeRow.tsx'
+import { liveRows } from './live-rows.ts'
 import { ago } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { explain } from './Tooltip.tsx'
 import { useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useStore } from './store.ts'
 import { clock, plain } from './text.ts'
-import { PHONE, useMediaQuery } from './viewport.ts'
+import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
 import { isWorking } from './activity.ts'
 
@@ -96,18 +98,20 @@ const UNVOUCHED = { offline: 'The machine is offline.', restarted: 'The agent ru
 // The line above the message box, where the working dots are: the caller's own text at its left
 // as it always was, and the count of what waits at its right end. With no agent working, the same
 // line holds the count or the sleep. With neither to say, the caller's own line (`otherwise`).
-// The thread's long jobs share it as on the caller's line (JobLines): beside the agent's words or
-// its sleep, their marks just before the count; with neither, their words at the left.
-export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { channelId: string; left?: ReactNode; otherwise: ReactNode; jobs?: Job[]; onJump?: (messageId: string) => void }) {
+// Jobs and queued messages share the count, the panel and its motion.
+export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdit }: { channelId: string; left?: ReactNode; otherwise: ReactNode; jobs?: Job[]; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void }) {
   const session = useStore((d) => d.sessions[channelId])
   const hub = useStore((d) => d.state)
   const name = useAgentName(channelId) ?? 'The agent'
-  const strip = stripOf(hub, session, Date.now(), useAgentBusy(channelId))
+  const strip = stripOf(hub, session, Date.now(), useAgentBusy(channelId)) ?? { busy: false, sleep: null, queued: 0 }
   const queue = useThreadQueue(channelId, threadTakesDelivery(hub, session))
   useSecond(Boolean(strip?.sleep))
   const root = useRef<HTMLDivElement>(null)
   const isPhone = useMediaQuery(PHONE)
-  const count = queue?.total ?? strip?.queued ?? 0
+  const count = queue?.total ?? strip.queued
+  const running = jobs.filter(live)
+  const n = running.length
+  const label = [n && `${n} ${n === 1 ? 'job' : 'jobs'}`, count && `${count} waiting`].filter(Boolean).join(' · ')
   // The list opens as one container grown out of the count, upward, with the count inside it
   // (send-way.css, .wait-panel). `open` is where it is going, `shown` whether it is drawn: it stays
   // drawn while it closes, and a press while it moves turns it back from where it is.
@@ -138,27 +142,32 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { c
     let right = box.right
     if (l.left - PAD < right - width) right = Math.max(box.left, l.left - PAD) + width
     right = Math.min(right, box.right)
-    el.style.width = `${width}px`
-    el.style.right = `${s.right - right}px`
-    el.style.bottom = `${s.bottom - bottom}px`
-    // How tall it may be (send-way.css scrolls the rows inside that): never past the chat's header,
-    // and on a phone, where it is as wide as the chat, half of what is above the box, so the chat
-    // stays in view over it. Never less than its head, one row and its foot take.
+    // The lift is the panel's actual box, not the short status strip. Its
+    // shadow and the two clips share a single measured reveal rectangle.
+    const lift = el.parentElement!
+    lift.style.width = `${width}px`
+    lift.style.right = `${s.right - right}px`
+    lift.style.bottom = `${s.bottom - bottom}px`
+    // A single phone list leaves half the chat visible. Two lists need the room
+    // up to the header: both have their own heading and the queue has controls.
     const pane = line.closest<HTMLElement>('.chat')
     if (pane) {
       const top = Math.max(0, pane.getBoundingClientRect().top)
       const header = pane.querySelector<HTMLElement>(':scope > .chat-header')
       const under = bottom - (header ? header.getBoundingClientRect().bottom : top) - ROOM_GAP
-      const room = isPhone ? Math.min(under, Math.max((box.top - top) / 2, LEAST)) : under
+      const mixed = el.querySelector('.waiting-jobs + .queue-list')
+      const room = isPhone && !mixed ? Math.min(under, Math.max((box.top - top) / 2, LEAST)) : under
+      // A wrapped explanation can leave less than a single 44px action in
+      // the list even with the keyboard down. Let those sections scroll too.
+      const notice = el.querySelector<HTMLElement>('.queue-merge-says, .queue-stale')
+      el.toggleAttribute('data-compact', isPhone && room < (mixed ? 340 : LEAST + (notice?.offsetHeight ?? 0)))
       el.style.setProperty('--wait-room', `${Math.max(0, Math.floor(room))}px`)
     }
     el.style.setProperty('--label-h', `${bottom - l.top + PAD}px`)
     const p = el.getBoundingClientRect()
     const cut = (v: number) => Math.max(0, v)
     const from = `${cut(l.top - PAD - p.top)}px ${cut(p.right - l.right - PAD)}px ${cut(p.bottom - bottom)}px ${cut(l.left - PAD - p.left)}px`
-    el.style.setProperty('--from', `inset(${from} round 6px)`)
-    // The body lies a pixel inside the panel, so the same cut of its own box is that pixel inside the panel's.
-    el.style.setProperty('--from-in', `inset(${from} round 5px)`)
+    lift.style.setProperty('--wait-cut', from)
   }
   useLayoutEffect(() => {
     const el = panel.current
@@ -167,7 +176,7 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { c
     // Put at the count at once: placing it reads its box, which drew it once without its place, cut
     // at its own bottom right corner, and it slid from there to the count while it was let go, so
     // it grew from the panel's corner, not from the count, and its first frame jumped.
-    settleAtOnce(el, place)
+    settleAtOnce(el.parentElement!, place)
     void el.getBoundingClientRect()
     el.toggleAttribute('data-open', want.current)
     if (want.current) el.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
@@ -205,7 +214,10 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { c
     const run = (from: number, to: number, at: number) => {
       const { ms, ease } = motionAt(el, '--wait-t', '--wait-ease')
       if (!ms) return null
-      const anim = el.animate({ height: [`${from}px`, `${to}px`] }, { duration: ms, easing: ease })
+      // Rows travel with the panel as it resizes. Over a long distance the
+      // opening curve throws them several lines in the very first frame.
+      const easing = Math.abs(to - from) > 56 ? 'ease-out' : ease
+      const anim = el.animate({ height: [`${from}px`, `${to}px`] }, { duration: ms, easing })
       anim.currentTime = at
       anim.onfinish = () => { if (growth.current?.anim === anim) growth.current = null }
       return { anim, from, to }
@@ -222,8 +234,17 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { c
       growth.current = was && Math.abs(to - was.to) < 0.5 ? run(was.from, was.to, time) : Math.abs(to - from) < 0.5 ? null : run(from, to, 0)
       if (!want.current) growth.current?.anim.pause()
     }
-    const watch = new MutationObserver(ease)
-    watch.observe(el, { childList: true, subtree: true, characterData: true })
+    const watch = new MutationObserver(changes => {
+      ease()
+      // The exposed controls can be below the scroll edge on a short phone.
+      // Bring just the new rail into view, without moving keyboard focus.
+      for (const { attributeName, target } of changes) {
+        if (attributeName === 'data-open' && target instanceof Element && target.matches('.queue-top[data-open]')) {
+          target.querySelector('.swipe-row-actions')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
+      }
+    })
+    watch.observe(el, { childList: true, subtree: true, characterData: true, attributeFilter: ['data-open'] })
     return () => {
       watch.disconnect()
       growth.current?.anim.cancel()
@@ -240,6 +261,9 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { c
     const observer = new ResizeObserver(() => place())
     observer.observe(pane)
     observer.observe(footer)
+    // Overlay keyboard movement translates the footer without resizing it.
+    const history = pane.querySelector(':scope > .chat-history')
+    if (history) observer.observe(history)
     return () => observer.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, isPhone])
@@ -252,10 +276,12 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { c
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
   }, [open])
-  if (!strip || (!strip.sleep && count === 0 && !shown)) return <>{otherwise}</>
-  const hint = strip.sleep ? 'Your next message wakes it' : undefined
-  // The agent has words on the line: who works or types, or its sleep.
-  const agent = Boolean(left || strip.sleep)
+  useLayoutEffect(() => {
+    if (!label && shown) { setOpen(false); setShown(false) }
+    else if (shown) place()
+  }, [label, shown])
+  if (!strip.sleep && !label) return <>{otherwise}</>
+  const jump = onJump && ((id: string) => { setOpen(false); onJump(id) })
   // The reason takes the room the line has and is cut only at its end; where it is cut, or not
   // shown at all (a phone, a narrow chat), the whole of it is one hover, one focus or one tap away
   // (Tooltips; a tap asks for it where there is no hover).
@@ -266,7 +292,6 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { c
     <>
       <div ref={root} className="footer-line send-strip" data-state={strip.busy ? 'busy' : strip.sleep ? 'asleep' : 'idle'} data-queued={count > 0 || undefined}>
         {left}
-        {!agent && <JobLines jobs={jobs} onJump={onJump} />}
         {!left && strip.sleep && (
           <>
             <Icon name="moon" size={14} className="strip-moon" />
@@ -275,23 +300,25 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { c
           </>
         )}
         <span className="strip-gap" />
-        {hint && <span className="strip-hint">{hint}</span>}
-        {agent && <JobLines jobs={jobs} onJump={onJump} beside />}
-        {count > 0 && (
-          <button ref={countButton} type="button" className="strip-count num" aria-label={`${count} waiting`} aria-expanded={open} aria-controls={shown ? `wait-${channelId}` : undefined} onClick={toggle}>
-            <span>{count}<span className="strip-count-word"> waiting</span></span>
-            {queue && !queue.vouched && <span className="strip-asof"> · as of {clock(new Date(queue.reportedAt).toISOString())}</span>}
+        {label && (
+          <button ref={countButton} type="button" className="strip-count num" aria-label={label} aria-expanded={open} aria-controls={shown ? `wait-${channelId}` : undefined} onClick={toggle}>
             <Icon name="down" size={14} />
+            <span>{label}</span>
+            {count > 0 && queue && !queue.vouched && <span className="strip-asof"> · as of {clock(new Date(queue.reportedAt).toISOString())}</span>}
           </button>
         )}
         {!strip.busy && strip.sleep && <span className="visually-hidden">{name} is asleep</span>}
         {shown && (
           <div className="wait-lift">
-            <div ref={panel} id={`wait-${channelId}`} className="wait-panel" data-phone={isPhone || undefined} role="dialog" aria-label="Waiting for the agent">
+            <div ref={panel} id={`wait-${channelId}`} className="wait-panel" data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt Queue' : 'Jobs'}>
               <div className="wait-body">
-                <QueueList channelId={channelId} onJump={onJump && ((id) => { setOpen(false); onJump(id) })} />
+                <div className="wait-sections">
+                  {n > 0 && <JobLines jobs={running} onJump={jump} />}
+              {count > 0 && <QueueList channelId={channelId} onJump={jump} phone={isPhone} onEdit={onEdit && (id => { setOpen(false); onEdit(id) })} />}
+                </div>
               </div>
             </div>
+            <div className="wait-shadow" aria-hidden="true" />
           </div>
         )}
       </div>
@@ -304,8 +331,42 @@ const DONE: Record<QueueAction, string> = { remove: 'removed', first: 'moved', r
 // How long "Already started" stays on a row that has in fact left the queue.
 const STARTED_MS = 4000
 
-function QueueList({ channelId, width, onJump }: { channelId: string; width?: number; onJump?: (messageId: string) => void }) {
+// off: as on a desktop row, a press is answered on the row (why not now) and nothing is sent.
+// held: nothing can be pressed while access is checked again.
+function QueueReveal({ edit, extra, run, off, held, why }: {
+  edit?: () => void; extra?: 'first' | 'retry'; run: (action: QueueAction) => void; off: boolean; held: boolean; why?: string
+}) {
+  const [asking, ask] = useState(false)
+  const cancel = useRef<HTMLButtonElement>(null), remove = useRef<HTMLButtonElement>(null)
+  const returning = useRef(false)
+  useLayoutEffect(() => {
+    if (asking) cancel.current?.focus({ preventScroll: true })
+    else if (returning.current) remove.current?.focus({ preventScroll: true })
+    returning.current = false
+  }, [asking])
+  if (asking) return (
+    <span className="queue-confirm" role="group" aria-label="Delete from queue?">
+      <span>Delete from queue?</span>
+      <button type="button" ref={cancel} onClick={() => { returning.current = true; ask(false) }}>Cancel</button>
+      <button type="button" className="danger" disabled={held} onClick={() => { ask(false); run('remove') }}>Delete</button>
+    </span>
+  )
+  return (
+    <span className="queue-actions">
+      {extra && <button type="button" aria-label={extra === 'first' ? 'Move first' : 'Retry'} title={why} aria-disabled={off || undefined} disabled={held} onClick={() => run(extra)}>
+        <span><Icon name={extra === 'first' ? 'moveFirst' : 'retry'} size={22} /></span>{extra === 'first' ? 'Move first' : 'Retry'}
+      </button>}
+      {edit && <button type="button" disabled={off || held} onClick={edit}><span><Icon name="pencil" size={22} /></span>Edit</button>}
+      <button type="button" ref={remove} className="danger" title={why} aria-disabled={off || undefined} disabled={held} onClick={() => (off ? run('remove') : ask(true))}><span><Icon name="trash" size={22} /></span>Delete</button>
+    </span>
+  )
+}
+
+function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: string; width?: number; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void; phone: boolean }) {
   const queue = useThreadQueue(channelId, true)
+  const desktop = useDesktop()
+  const access = useStore(d => d.accessVersion)
+  const pending = useStore(d => Boolean(d.pendingAccess))
   const messages = useStore((d) => d.messages[channelId]?.list)
   const me = useStore((d) => d.state?.me.id)
   const bots = useStore((d) => d.state?.machine_bots)
@@ -338,7 +399,7 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
     if (notes[item.id]) return
     note(item.id, { kind: 'waiting', text: 'Waiting for the agent…', item, index })
     try {
-      const result = await queueAct(channelId, item.id, action)
+      const result = await queueAct(channelId, item.id, action, queue?.revision)
       if (result === 'done') note(item.id, null)
       else if (result === 'started') note(item.id, { kind: 'started', text: `Already started: it could not be ${DONE[action]}`, item, index }, STARTED_MS)
       else if (result === 'gone') {
@@ -380,7 +441,7 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
       timers.current.add(window.setTimeout(() => setMerging((m) => (m?.failed === text ? null : m)), ACTION_FAILED_MS))
     }
     try {
-      const result = await queueMerge(channelId, what)
+      const result = await queueMerge(channelId, what, queue?.revision)
       if (result === 'done') {
         setMerging(null)
         void rereadQueue(channelId)
@@ -435,7 +496,7 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
         {merging?.what === 'all'
           ? <span className={`queue-merge-note${merging.failed ? ' failed' : ' shimmer'}`} role="status">{merging.failed ?? 'Merging, waiting for the agent…'}</span>
           : <>
-              <span className="queue-title">Waiting for the agent</span>
+              <span className="queue-title">Prompt Queue</span>
               <span className="queue-total num">{items.length}</span>
             </>}
         {take.offered && (
@@ -447,41 +508,48 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
       {take.says && <div className="queue-merge-says num" role="status">{take.says}</div>}
       {stale && <div className="queue-stale num" role="status">{stale}</div>}
       {rows.length === 0 && <div className="queue-empty">Nothing is waiting.</div>}
-      <ol className="queue-rows" data-autofocus tabIndex={-1}>
+      <ol className="queue-rows" data-autofocus tabIndex={-1} {...liveRows}>
         {all.map(({ item, who, label, text, fork }, i) => {
           const n = notes[item.id]
           const gone = n?.kind === 'started'
           const why = stale ?? undefined
           const off = Boolean(stale || n)
           const jump = item.messageId && onJump ? () => onJump(item.messageId!) : undefined
+          const source = item.messageId && messages?.find(m => m.id === item.messageId)
+          const edit = source && onEdit && !item.parts?.length && source.author.id === me && source.content && !source.local && !source.pending
+            ? () => onEdit(source.id) : undefined
+          const actions = !gone && (!desktop ? (
+            <QueueReveal off={off} held={pending} why={why} edit={edit} extra={item.undelivered ? 'retry' : i > 0 ? 'first' : undefined} run={action => void act(item, action)} />
+          ) : (
+            <span className="queue-actions">
+              {item.undelivered
+                ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" size={18} /></button>
+                : i > 0 && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" size={18} /></button>}
+              <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => void act(item, 'remove')}><Icon name="trash" size={18} /></button>
+            </span>
+          ))
           return (
             <li key={item.id} className="queue-item">
               {i === divider && <div className="queue-divider" role="presentation"><span>From agents · after yours</span></div>}
               <div className="queue-row" data-undelivered={item.undelivered ? '' : undefined} data-note={n?.kind}>
                 <span className="queue-pos num" aria-hidden="true">{i + 1}</span>
                 <div className="queue-cell">
-                  {/* The head row: the words, and the actions in a column of their own beside them. */}
-                  <div className="queue-top">
+                  {/* The report can reuse an item id or move it to another slot.
+                      Don't let a revealed button silently take the new revision. */}
+                  <SwipeRow key={!desktop ? JSON.stringify([channelId, me, access, queue?.revision, i, item, off, pending]) : undefined} reveal className="queue-top" label={`queued message ${i + 1} from ${who}`} actions={actions}>
                     <div className="queue-main" {...(jump && { role: 'button', tabIndex: 0, title: 'Jump to this message', onClick: jump, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump() } } })}>
                       <span className="queue-line">
                         <span className="queue-who">{who}</span>
                         {label && <span className="queue-label">{label}</span>}
                         {fork && <span className="queue-label">fork</span>}
+                        {phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
                         {text === null ? <span className="queue-text queue-loading">Loading this message…</span> : <span className="queue-text">{text}</span>}
-                        <span className="queue-ago num">{ago(item.queuedAt)}</span>
+                        {!phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
                       </span>
                       {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
                       {n && <span className={`queue-note${n.kind === 'waiting' ? ' shimmer' : ''}`} role="status">{n.text}</span>}
                     </div>
-                    {!gone && (
-                      <span className="queue-actions">
-                        {item.undelivered
-                          ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" size={18} /></button>
-                          : i > 0 && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" size={18} /></button>}
-                        <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => void act(item, 'remove')}><Icon name="trash" size={18} /></button>
-                      </span>
-                    )}
-                  </div>
+                  </SwipeRow>
                   {item.parts && item.parts.length > 0 && <QueueParts parts={item.parts} me={me} />}
                 </div>
               </div>

@@ -7,7 +7,7 @@ import { Links } from './links.ts'
 import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
 import { ThreadActivity } from './thread-activity.ts'
-import { modelLine, threadModel, type ThreadModel } from './thread-model.ts'
+import { threadModel, type ThreadModel } from './thread-model.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
@@ -591,9 +591,9 @@ export class Sessions {
   // The recent chat's model, filled in from what was read before (the last result, or an older line
   // looked up when the thread was opened). Nothing here reads past the recent messages.
   private modelOf(channelId: string, messages: LiteMessage[]) {
-    const contents = messages.filter((m) => m.bot).map((m) => m.content)
+    const contents = messages.filter((m) => m.bot && (m.authorId === this.hub.options.config.botUserId || this.byDiscordBot.has(m.authorId))).map((m) => m.content)
     const last = this.models.get(channelId), older = this.older.get(channelId)
-    const known = last && older && last.id === older.id ? { ...older, ...last } : (last ?? older ?? null)
+    const known = last && older && last.id === older.id ? { ...last, provider: last.provider ?? older.provider, agent: last.agent ?? older.agent } : (last ?? older ?? null)
     const model = threadModel(contents, known)
     this.models.set(channelId, model)
     return model
@@ -604,12 +604,16 @@ export class Sessions {
   private async lookOlder(channelId: string) {
     if (this.older.has(channelId) || this.models.get(channelId)?.provider) return
     this.older.set(channelId, null)
-    const row = await this.prisma.message.findFirst({
-      where: { channelId, timestamp: { gte: new Date(Date.now() - OLDER_DAYS * 86_400_000) }, OR: [{ content: { startsWith: '-# *using ' } }, { content: { startsWith: 'Model set for this session:' } }] },
-      orderBy: { timestamp: 'desc' },
+    const authors = [this.hub.options.config.botUserId, ...this.byDiscordBot.keys()]
+    const rows = await this.prisma.message.findMany({
+      where: { channelId, authorId: { in: authors }, timestamp: { gte: new Date(Date.now() - OLDER_DAYS * 86_400_000) }, OR: [
+        { content: { startsWith: '-# *using ' } }, { content: { startsWith: 'Model set for this session:' } }, { content: { startsWith: '-# Switched model to ' } },
+        { content: { startsWith: '-# retrying ', contains: '\n-# Switched to ' } }, { content: { startsWith: '-# ✗ ', contains: '\n-# Resumed on ' } },
+      ] },
+      orderBy: { id: 'desc' }, take: 2,
       select: { content: true },
     })
-    const line = row ? modelLine(row.content) : null
+    const line = threadModel(rows.reverse().map(row => row.content))
     if (!line) return
     const { next: _, ...older } = line
     this.older.set(channelId, older)

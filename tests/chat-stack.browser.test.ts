@@ -253,7 +253,7 @@ test.skipIf(!ready)('what the hub sends while a chat pushes over another is draw
   await page.context().close()
 })
 
-test.skipIf(!ready)('a thread from its channel, a session from Overview, a mention from Mentions: Back returns to where it was opened from', async () => {
+test.skipIf(!ready)('Back returns from a thread to its channel, and from a session or Inbox jump opened on the list to that list', async () => {
   const page = await phone(demo.kimaki.id)
   // Thread card in the channel.
   await page.locator('.thread-card', { hasText: 'Fix footer on short turns' }).first().tap()
@@ -263,26 +263,19 @@ test.skipIf(!ready)('a thread from its channel, a session from Overview, a menti
   expect(await hash(page)).toBe(`#/c/${demo.kimaki.id}`)
   await back(page)
   await atList(page)
-  // Overview from the list, a session from it, Back, Back.
-  await page.locator('.rail [aria-label^="Dashboard"]').tap()
-  await page.waitForFunction(() => location.hash === '#/overview' && !document.querySelector('.sidebar.open'))
-  await settled(page)
+  await page.locator('.user-panel .agents-button').tap()
+  await page.getByRole('tab', {name: 'Waiting'}).tap()
   await page.locator('.ov-main', { hasText: 'Fix footer on short turns' }).first().tap()
   await page.waitForFunction((id) => location.hash === `#/c/${id}`, demo.thread.id)
   await settled(page)
   await back(page)
-  expect(await hash(page)).toBe('#/overview')
-  await back(page)
   await atList(page)
   // Mentions, the mention in B, Back.
-  await page.locator('.rail [aria-label^="Mentions"]').tap()
-  await page.waitForFunction(() => location.hash === '#/inbox' && !document.querySelector('.sidebar.open'))
-  await settled(page)
-  await page.locator('.cm-row', { hasText: 'a mention in B' }).first().locator('.cm-jump').tap()
+  await page.locator('.user-panel .inbox-button').tap()
+  await page.getByRole('tab', {name: 'Mentions'}).tap()
+  await page.locator('.inbox-panel .cm-row', { hasText: 'a mention in B' }).first().locator('.cm-main').tap()
   await page.waitForFunction((id) => location.hash.startsWith(`#/c/${id}`), b)
   await settled(page)
-  await back(page)
-  expect(await hash(page)).toBe('#/inbox')
   await back(page)
   await atList(page)
   await page.context().close()

@@ -3,7 +3,8 @@
 // computer a right click is the server's menu. A tap still opens the server.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
@@ -45,7 +46,8 @@ test.skipIf(!behaviour)('a long server rail scrolls to its last icon above the u
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: a long press on a server icon shows its name, Mark As Read, Notifications and More Options beside it; More Options is its menu', async () => {
+// The hold is a CDP touch, which only Chromium has.
+test.skipIf(!behaviour || engine !== 'chromium')('phone: a long press on a server icon shows its name, Mark As Read, Notifications and More Options beside it; More Options is its menu', async () => {
   const p = await f.page('phone')
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -88,11 +90,14 @@ test.skipIf(!behaviour)('phone: a tap on a server icon still opens the server an
 
 test.skipIf(!behaviour)("a computer: a right click on a server icon is the server's menu", async () => {
   const p = await f.page('desktop')
+  // WebKit gets live events only through a paired socket; without one the hub drops it and the menu retires.
+  if (engine === 'webkit') await pairedEvents(f, p)
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator(server).first().click({ button: 'right' })
     const menu = p.locator('.sheet-layer .sheet')
     await menu.waitFor()
-    expect(await menu.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Notification settings', 'Mark server as read', 'Copy server ID']))
+    // WebKit's innerText keeps a trailing line break from the item's inner layout.
+    expect((await menu.locator('.sheet-item').allInnerTexts()).map(t => t.trim())).toEqual(expect.arrayContaining(['Notification settings', 'Mark server as read', 'Copy server ID']))
   } finally { await p.context().close() }
 }, 60_000)

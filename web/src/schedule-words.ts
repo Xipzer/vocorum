@@ -2,13 +2,15 @@
 // 14:00") and when it runs next ("in 3 h"). Kimaki's routines give a cron with its zone,
 // "0 9 * * 1 (UTC)", or a one-off "at <ISO time>"; the hub's own schedules a cron in local time.
 
+import { clock, wallClock } from './time-format.ts'
+
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const pad = (n: number) => String(n).padStart(2, '0')
 const num = (s: string | undefined) => (s !== undefined && /^\d+$/.test(s) ? Number(s) : null)
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`
 
-/** A day and time in this device's zone: "2 Dec 14:00". */
-export const dayTime = (d: Date) => `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+/** A day and time in this device's zone: "2 Dec 14:00", in the time format chosen in Appearance. */
+export const dayTime = (d: Date) => `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${clock(d)}`
 
 /** How often a schedule runs, in words; what it cannot read is given as written. `zone` is
  *  named after the time ("UTC"); empty for the device's own time. */
@@ -37,7 +39,7 @@ export function cadence(schedule: string, zone?: string): string {
   if (mm === null) return s
   if (step(hour!) && dom === '*' && dow === '*') return `every ${step(hour!)} hours at :${pad(mm)}`
   if (hours.some((h) => h === null)) return s
-  const at = hours.map((h) => `${pad(h!)}:${pad(mm)}`).join(' and ') + tz
+  const at = hours.map((h) => wallClock(h!, mm)).join(' and ') + tz
   if (dom === '*' && dow === '*') return `every day ${at}`
   if (dom !== '*' && dow === '*') {
     const d = num(dom)

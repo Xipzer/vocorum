@@ -16,54 +16,79 @@ import { machineBotId } from './scope.ts'
 // failed while the hub restarted deserves another go), and for one user when the hub says that
 // user changed.
 const missing = new Map<string, Set<string>>()
+const forbidden = new Set<string>()
 const asked = new Map<string, number>()
 const missingListeners = new Set<() => void>()
 const tell = () => {
   for (const l of missingListeners) l()
 }
 export function forgetMissingImages() {
+  const retry = new Set(missing.keys())
+  for (const { id } of settling.values()) retry.add(id)
+  for (const id of retry) asked.set(id, (asked.get(id) ?? 0) + 1)
   missing.clear()
+  forbidden.clear()
   blips.clear()
+  settling.clear()
   tell()
+}
+// An access refresh may restore a picture without changing its hash. Leave
+// ordinary 404s alone so a permission change doesn't reload every initial.
+export function retryForbiddenPictures() {
+  for (const id of forbidden) forgetPicture(id)
 }
 /** The hub says this user changed: a picture that was not there may be now. */
 export function forgetPicture(id: string) {
-  if (!missing.has(id)) return
-  for (const src of missing.get(id)!) blips.delete(src)
+  // The image can arrive while a negative check is still in flight, even
+  // at the same unversioned URL. Retire that check and its scheduled retry.
+  let changed = missing.has(id)
+  for (const src of missing.get(id) ?? []) blips.delete(src)
+  for (const [src, check] of settling) if (check.id === id) {
+    settling.delete(src)
+    blips.delete(src)
+    changed = true
+  }
+  if (!changed) return
+  forbidden.delete(id)
   missing.delete(id)
   asked.set(id, (asked.get(id) ?? 0) + 1)
   tell()
 }
 
-// A picture that would not load is not yet a picture that is not there: only the hub's 404 says
-// that. Anything else (the hub restarting under a deploy, a proxy's 502, a dropped request, a
+// Missing or forbidden images wait for a fresh grant, update or reconnect.
+// Anything else (the hub restarting under a deploy, a proxy's 502, a dropped request, a
 // window waking from sleep) left the letter in its place everywhere that picture shows, the user
 // panel and every message of his, until the app reconnected, which a short blip never makes it do.
-// So a failure is asked about once: a 404 is remembered as no picture; anything else tries again a
+// So a failure is asked about once: 401/403/404 wait for an update; anything else tries again a
 // little later, every place at once, waiting longer each time. Both have an end. The check takes
 // the answer's status and lets its body go: left unread, the request stayed open for as long as
 // the page lived. And the tries are these four: a picture that still will not load after them is
 // remembered as a 404 is, until the app reconnects or the hub says the user changed.
 const AGAIN_MS = [2_000, 5_000, 15_000, 60_000]
-const settling = new Set<string>()
+const settling = new Map<string, { id: string }>()
 const blips = new Map<string, number>()
 async function settle(id: string, src: string) {
   if (settling.has(src)) return
-  settling.add(src)
-  let gone = false
+  const check = { id }
+  settling.set(src, check)
+  let status = 0
   try {
     const answer = await fetch(src, { cache: 'no-store', credentials: 'same-origin' })
-    gone = answer.status === 404
+    status = answer.status
     void answer.body?.cancel().catch(() => {})
   } catch {}
+  if (settling.get(src) !== check) return
   const n = blips.get(src) ?? 0
-  if (gone || n >= AGAIN_MS.length) {
+  const denied = status === 401 || status === 403
+  if (denied || status === 404 || n >= AGAIN_MS.length) {
+    if (denied) forbidden.add(id)
     settling.delete(src)
     missing.set(id, (missing.get(id) ?? new Set()).add(src))
     return tell()
   }
   blips.set(src, n + 1)
   window.setTimeout(() => {
+    if (settling.get(src) !== check) return
     settling.delete(src)
     asked.set(id, (asked.get(id) ?? 0) + 1)
     tell()
@@ -105,7 +130,7 @@ export function machinePicture(state: HubState | null | undefined, machine: stri
 }
 
 /** `machine`: a bot's picture as that machine (machinePicture), where it has one. */
-export function Avatar({ id, name, size, version, src: given, machine }: { id: string; name: string; size: 'inline' | 'panel'; version?: string | null; src?: string | null; machine?: string | null }) {
+export function Avatar({ id, name, size, version, src: given, machine, immediate }: { id: string; name: string; size: 'inline' | 'panel'; version?: string | null; src?: string | null; machine?: string | null; immediate?: boolean }) {
   const pictured = useStore((d) => machinePicture(d.state, machine))
   const override = given ?? pictured
   const mine = useKnownPicture(id)
@@ -113,7 +138,8 @@ export function Avatar({ id, name, size, version, src: given, machine }: { id: s
   const again = useAsked(id)
   const src = override ?? mine ?? avatarSrc(id, listed !== undefined ? listed : version)
   const [failed, setFailed] = useState<string | null>(null)
-  const [loaded, setLoaded] = useState(false)
+  const [picture, setPicture] = useState<string>()
+  const loaded = picture === src
   const [retry, setRetry] = useState(0)
   const online = useStore((d) => d.online)
   // Back online: anything that didn't finish (a request cut by a hub restart) loads again.
@@ -125,27 +151,32 @@ export function Avatar({ id, name, size, version, src: given, machine }: { id: s
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online])
-  if (failed === `${src}#${again}` || missing.get(id)?.has(src)) return <span className={`avatar ${size}`}>{name.slice(0, 1).toUpperCase()}</span>
+  const initial = () => <span className={`avatar ${size}`}>{name.slice(0, 1).toUpperCase()}</span>
+  if (failed === `${src}#${again}` || missing.get(id)?.has(src)) return initial()
   // Asked again (back online, or the hub said the user changed): past the browser's memory of it.
   const n = retry + (asked.get(id) ?? 0)
   const url = n > 1 || asked.has(id) ? `${src}${src.includes('?') ? '&' : '?'}r=${n}` : src
-  return (
+  const pending = immediate && !loaded
+  return <>
+    {pending && initial()}
     <img
-      className={`avatar ${size}${loaded ? '' : ' loading'}`}
+      className={pending ? undefined : `avatar ${size}${loaded ? '' : ' loading'}`}
+      hidden={pending}
       src={url}
       alt=""
       decoding="async"
-      loading={size === 'inline' ? 'lazy' : 'eager'}
+      loading={!immediate && size === 'inline' ? 'lazy' : 'eager'}
       onLoad={() => {
+        settling.delete(src)
         blips.delete(src)
-        setLoaded(true)
+        setPicture(src)
       }}
       onError={() => {
         setFailed(`${src}#${again}`)
         void settle(id, src)
       }}
     />
-  )
+  </>
 }
 
 // A machine's picture (its Discord bot avatar or server icon), matched case-insensitively.

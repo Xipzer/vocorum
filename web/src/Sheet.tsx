@@ -1,27 +1,29 @@
 // Action sheet: a bottom sheet on phones (long press), a menu at the pointer on
 // desktop (right click). One history entry, so phone Back closes it; Esc too.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
 import { leave } from './text.ts'
 import { Switch } from './Switch.tsx'
-import { DESKTOP, PHONE, useMediaQuery } from './viewport.ts'
+import { DESKTOP, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
 import { handling, listen, mark } from './perf.ts'
-import { longPress, SLOP } from './gesture.ts'
+import { dragging, drawerPull, longPress, SLOP } from './gesture.ts'
 import { popSheetMotion, settleAtOnce } from './motion.ts'
+import { store } from './store.ts'
 
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
-export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName }
+export type SheetAction = { label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
-export type SheetSpec = { /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
+export type SheetSpec = { messageActions?: boolean; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
 
 /** A menu that drops from the clicked control. */
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align })
@@ -29,14 +31,17 @@ export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => (
 export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect: el.getBoundingClientRect(), side })
 
 // Whether the last input was a key or a pointer, to decide where focus goes when a menu opens.
+export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u'
 let lastInput: 'key' | 'pointer' = 'pointer'
 if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', (e) => (lastInput = e.key === 'Tab' || e.key === 'Enter' || e.key === ' ' || e.key.startsWith('Arrow') ? 'key' : lastInput), true)
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' || e.key === 'Enter' || e.key === ' ' || e.key.startsWith('Arrow') || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || addShortcut(e)) lastInput = 'key'
+  }, true)
   window.addEventListener('pointerdown', () => (lastInput = 'pointer'), true)
 }
 
 // Rename lives in the chat header; a sheet elsewhere asks it to start.
-export const sessionActions: { /** A channel's own page (Panels.tsx ChannelPage). */ channelPage?: (id: string) => void; /** The open chat's options, from its header. */ options?: () => void; rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}
+export const sessionActions: { /** A channel's own page (Panels.tsx ChannelPage). */ channelPage?: (id: string) => void; /** The open chat's options, from its header. */ options?: () => void; rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string, section?: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}
 
 /** Back (a phone's back gesture or button, the browser's Back) closes what is open, as it closes
  *  a sheet: the layers' one Back entry (layers.ts useBackEntry). */
@@ -44,13 +49,31 @@ export const useBackCloses = (open: boolean, onBack: () => void) => void useBack
 
 const TOUCH = '(hover: none) and (pointer: coarse)'
 
+/** Whether `from`, or anything holding it up to `top`, has been scrolled down from its top. */
+const scrolled = (from: Element, top: Element) => {
+  for (let el: Element | null = from; el; el = el === top ? null : el.parentElement) if (el.scrollTop > 0) return true
+  return false
+}
+
 type Picker = { trigger: HTMLButtonElement; body: (finish: (run: () => void) => void, cancel: () => void) => ReactNode }
 
-type SheetProps = { spec: SheetSpec; onClose: () => void; picker?: Picker }
+type SheetProps = { spec: SheetSpec & { signal?: AbortSignal }; onClose: () => void; picker?: Picker }
+
+// Inside a phone's sheet (a page held in a drawer, ChannelPage): a sheet opened from there (a
+// member's profile, Notifications) is a sheet of the screen, over the drawer, its foot on the
+// screen's. Drawn inside it, it was placed in the drawer, which a finger moves and which scrolls.
+const InPhoneSheet = createContext(false)
+
+// A tap target over the drawer's grab. Keep the native button in the tab
+// order and accessibility tree; show its text when navigating by keyboard.
+export function DrawerClose({ onClick }: { onClick: () => void }) {
+  return <button type="button" className="drawer-close" aria-label="Close" onClick={onClick}>Close</button>
+}
 
 /** One sheet at a time, but one opened while the last still slides away (a quick second tap)
  *  is a new sheet over it: the leaving one ends only itself, and the new one stays open. */
 export function Sheet({ spec, onClose, picker }: SheetProps) {
+  const nested = useContext(InPhoneSheet)
   const [key, setKey] = useState(0)
   const [gone, setGone] = useState<Array<{ key: number; spec: SheetSpec; picker?: Picker }>>([])
   const current = useRef(key)
@@ -75,18 +98,56 @@ export function Sheet({ spec, onClose, picker }: SheetProps) {
   const leavingOf = (k: number) => () => { if (k === current.current) leaving.current = latest.current }
   const shown = leaving.current ?? { spec, picker }
   // One list, so the one that is leaving keeps its place (and its state) when the new one comes.
-  return [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} />)
+  const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} />)
+  return nested ? createPortal(cards, document.body) : cards
 }
 
 function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeaving: () => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
+  const press = useLayerPress(spec.signal ?? (spec.card ? spec.title : spec))
   const closing = useRef(false)
   const ended = useRef(false)
-  const drag = useRef<{ y: number; t: number; dy: number; row?: boolean; moved?: boolean } | null>(null)
+  // A finger on the sheet: where it came down (`from`), where the sheet's drag starts from (`y`: a
+  // press on a control is the sheet's from the slop on), how far the sheet follows it, and its
+  // speed over the last move (`v`, px/ms, from the events' own times). `control`: it came down on
+  // a control.
+  const drag = useRef<{ x: number; from: number; y: number; dy: number; control?: boolean; moved?: boolean; last: { y: number; t: number }; v: number } | null>(null)
   // Where a finger has the sheet (null: let go) is written straight to it, not through a render:
   // what is inside, an emoji grid at its largest, would be rendered again at each move. A sheet
   // with a half height also says how far (--sheet-dy), for what it keeps at the foot of the screen.
+  // A drag's end: its lift, or anything else that ends its touch (gesture.ts dragging). It goes,
+  // settles at its other height, or goes back, by where it is and how fast it was going.
+  const unDrag = useRef<(() => void) | null>(null)
+  const letGo = (t: number) => {
+    const d = drag.current
+    drag.current = null
+    unDrag.current?.()
+    unDrag.current = null
+    const el = panel.current
+    if (!d || !el) return
+    // How fast it was thrown: the last move's speed, if the finger was still moving as it lifted.
+    const speed = t - d.last.t < 100 ? d.v : 0
+    settle(d, speed)
+  }
+  const settle = (d: { dy: number }, speed: number) => {
+    const el = panel.current
+    if (!el) return
+    // A light tap as it settles at its other height (a detent), as iOS's sheets.
+    if (atHalf && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setHalf(false); return }
+    if (spec.half && !atHalf && d.dy > 0 && d.dy < 260 && speed < 1 && (!picker || room.current > 0)) {
+      follow(null)
+      haptic('light')
+      el.scrollTop = 0
+      if (picker) el.querySelector('.choice-options')?.scrollTo({ top: 0 })
+      setHalf(true)
+      return
+    }
+    // Going, it goes from where the finger left it.
+    if (d.dy > 110 || speed > 0.55) { el.classList.remove('held'); close() }
+    else follow(null)
+  }
+  useEffect(() => () => unDrag.current?.(), [])
   const follow = (dy: number | null) => {
     const el = panel.current
     if (!el) return
@@ -105,6 +166,20 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
   const after = useRef<(() => void) | null>(null)
+  // A row can change during an open confirmation or while waiting for Back.
+  useLayoutEffect(() => {
+    const signal = spec.signal
+    if (!signal) return
+    const retire = () => {
+      after.current = null
+      // A confirmed delete removes its own row. Once closing, let the exit
+      // finish and spend its Back entry once, rather than unmounting mid-frame.
+      if (!closing.current) end()
+    }
+    if (signal.aborted) return retire()
+    signal.addEventListener('abort', retire)
+    return () => signal.removeEventListener('abort', retire)
+  }, [spec.signal])
   const narrow = useMediaQuery(PHONE)
   const touchWide = !useMediaQuery(DESKTOP) && !narrow
   // A touch tablet (an iPad), as Discord's there: what a long press opens (a sheet at a point, not
@@ -112,38 +187,50 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // dimmed behind it. So every long press has that shape there, a new one too.
   const pressed = Boolean(spec.at && 'x' in spec.at)
   const isPhone = (narrow || ((Boolean(spec.tablet) || pressed) && touchWide)) && !spec.popover
-  // Desktop: the second menu of a `more` item, open beside it while this one stays.
-  const [fly, setFly] = useState<{ label: string; spec: SheetSpec; item: HTMLElement; keyed: boolean } | null>(null)
-  const flyPanel = useRef<HTMLDivElement>(null)
-  const [flyPos, setFlyPos] = useState<{ left: number; top: number } | null>(null)
+  // A page or sidebar gave up keyboard space for its own field. An action menu
+  // taking over from it opens from the screen edge, even if the native close
+  // announcement arrives a few frames later. Future keyboard moves still apply.
+  useLayoutEffect(() => {
+    if (!isPhone || picker || spec.card || !layer.current) return
+    const page = document.querySelector('[data-kb-room]')
+    if (!page) return
+    const field = document.activeElement
+    if (field instanceof HTMLElement && page.contains(field) && field.matches('input, textarea, [contenteditable="true"]')) field.blur()
+    layer.current.style.setProperty('--kb-over', '0px')
+  }, [isPhone])
+  // One branch per depth. Entering a sibling retires its predecessor and all
+  // descendants, including late responses from an earlier visit to the same item.
+  type Branch = { label: string; spec: SheetSpec; item: HTMLElement; keyed: boolean }
+  const [path, setPath] = useState<Branch[]>([])
+  const panels = useRef<Array<HTMLDivElement | null>>([])
   const flyTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(flyTimer.current), [])
   const submenu = (action: SheetAction) => (isPhone || picker || typeof action.more !== 'function' ? null : action.more())
-  const openFly = (action: SheetAction, item: HTMLElement, keyed: boolean) => {
+  const openFly = (action: SheetAction, item: HTMLElement, keyed: boolean, depth: number) => {
     window.clearTimeout(flyTimer.current)
-    if (fly?.label === action.label) {
-      if (keyed) flyPanel.current?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
+    if (path[depth]?.item === item && path[depth]?.label === action.label) {
+      if (keyed) {
+        path[depth]!.keyed = true
+        panels.current[depth]?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
+      }
       return true
     }
     const sub = submenu(action)
     if (!sub) return false
-    setFlyPos(null)
-    // A second menu whose items load: "Loading…" in its place until they come, if it is still the open one.
+    const info = (label: string): SheetSpec => ({ title: action.label, groups: [[{ label, disabled: true, run: () => {} }]] })
+    const branch = { label: action.label, spec: sub instanceof Promise ? info('Loading…') : sub, item, keyed }
+    setPath([...path.slice(0, depth), branch])
     if (sub instanceof Promise) {
-      setFly({ label: action.label, spec: { title: action.label, groups: [[{ label: 'Loading…', disabled: true, run: () => {} }]] }, item, keyed })
-      void sub.then(
-        (spec) => setFly((f) => (f?.label === action.label && f.item === item ? (spec ? { ...f, spec } : null) : f)),
-        () => setFly((f) => (f?.label === action.label && f.item === item ? { ...f, spec: { title: action.label, groups: [[{ label: 'Could not load', disabled: true, run: () => {} }]] } } : f)),
-      )
-      return true
+      const settle = (spec: SheetSpec | null) => setPath(open => open[depth] !== branch ? open :
+        spec ? [...open.slice(0, depth), { ...branch, spec }] : open.slice(0, depth))
+      void sub.then(settle, () => settle(info('Could not load')))
     }
-    setFly({ label: action.label, spec: sub, item, keyed })
     return true
   }
-  const shutFly = (focus = false) => {
+  const shutFly = (depth: number) => {
     window.clearTimeout(flyTimer.current)
-    if (focus) fly?.item.focus({ preventScroll: true })
-    setFly(null)
+    path[depth]?.item.focus({ preventScroll: true })
+    setPath(open => open.slice(0, depth))
   }
 
   // Its Back entry (layers.ts): Back closes it, a phone's bottom sheet sliding down first; closed
@@ -159,42 +246,59 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // right-clicked message stays focused under its menu and takes the same keys for itself:
   // left to bubble, they never reached the menu. Focus returns to what opened the sheet.
   // Esc in the second menu goes back to the first; from the first it closes both.
-  const modal = useModal(panel, () => (fly && flyPanel.current?.contains(document.activeElement) ? shutFly(true) : close()), {
+  const modal = useModal(panel, () => {
+    const focused = panels.current.findIndex(menu => menu?.contains(document.activeElement))
+    if (focused >= 0) shutFly(focused)
+    else close()
+  }, {
     opener: picker?.trigger,
     layer,
     key: (e) => {
-      const inFly = Boolean(fly && flyPanel.current?.contains(document.activeElement))
-      if (inFly && e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); return shutFly(true) }
-      if (!inFly && e.key === 'ArrowRight' && fly === null) {
-        const el = document.activeElement as HTMLElement | null
-        const action = el?.dataset.more !== undefined ? spec.groups.flat().find((a) => a.label === el.dataset.more) : undefined
-        if (action && el && openFly(action, el, true)) { e.preventDefault(); e.stopPropagation() }
+      const el = document.activeElement as HTMLElement | null
+      const depth = panels.current.findIndex(menu => menu?.contains(el)) + 1
+      if (depth && e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); return shutFly(depth - 1) }
+      if (e.key === 'ArrowRight') {
+        const parent = depth ? path[depth - 1]?.spec : spec
+        const action = el?.dataset.more !== undefined ? parent?.groups.flat().find(a => a.label === el.dataset.more) : undefined
+        if (action && el && openFly(action, el, true, depth)) { e.preventDefault(); e.stopPropagation() }
         return
       }
-      if (!inFly && e.key === 'ArrowRight' && fly) { e.preventDefault(); e.stopPropagation(); return void openFly(spec.groups.flat().find((a) => a.label === fly.label)!, fly.item, true) }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-      const items = [...((inFly ? flyPanel.current : panel.current)?.querySelectorAll<HTMLElement>(inFly ? '.sheet-item:not(:disabled)' : ':scope > .sheet-group > .sheet-item:not(:disabled)') ?? [])]
+      const items = [...((depth ? panels.current[depth - 1] : panel.current)?.querySelectorAll<HTMLElement>(':scope > .sheet-group > .sheet-item:not(:disabled)') ?? [])]
       if (!items.length) return
       e.preventDefault()
       e.stopPropagation()
       const i = items.indexOf(document.activeElement as HTMLElement)
+      if (path.length > depth) setPath(path.slice(0, depth))
       items[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]!.focus()
     },
   })
 
-  // A sheet scrolls under the finger (touch-action: pan-y), so a pull down from its top must
-  // hold the scroll for the drag to follow the finger: a move up is left to scroll.
+  const atHalf = half && isPhone
   useEffect(() => {
     const el = panel.current
     if (!isPhone || !el) return
-    const hold = (e: TouchEvent) => { if (drag.current && drag.current.dy > 0 && e.cancelable) e.preventDefault() }
-    const offHold = listen(el, 'touchmove', hold, { passive: false })
-    return () => offHold()
-  }, [isPhone])
+    return drawerPull(el, target => {
+      if (closing.current || target.closest('.sheet-layer') !== layer.current) return null
+      const canRise = atHalf && (!spec.half?.from || target.closest(`.grab, ${spec.half.from}`))
+      return {
+        rise: canRise ? room.current : 0,
+        returning: el.getAnimations().find(a => 'transitionProperty' in a && a.transitionProperty === 'transform'),
+        move(dy, event, first) {
+          if (first) { swallowRelease(); mark('sheet-drag', { at: event, shown: true }) }
+          follow(dy)
+        },
+        end(dy, speed, cancelled) {
+          if (cancelled || (dy >= 0 && speed < -0.55)) return follow(null)
+          settle({ dy }, speed)
+        },
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPhone, atHalf, spec.half?.from])
 
   // At half height the sheet is laid out whole, once, and stands lower by what does not fit
   // (--half-down), its foot below the screen: drawn up it is slid, not laid out again at each frame.
-  const atHalf = half && isPhone
   const shown = spec.half?.shown
   useLayoutEffect(() => {
     const el = panel.current
@@ -227,7 +331,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       // Opened by a finger, a text field is left for the finger: focused, it raises the keyboard over the card.
       const start = panel.current?.querySelector<HTMLElement>('[data-autofocus]')
       const typed = start?.matches('input, textarea') && lastInput !== 'key' && window.matchMedia(TOUCH).matches
-      if (spec.card) (typed ? panel.current : start ?? panel.current)?.focus({ preventScroll: true })
+      if (spec.card) onceLetGo(() => (typed ? panel.current : start ?? panel.current)?.focus({ preventScroll: true }))
       return
     }
     const current = panel.current?.querySelector<HTMLElement>('[aria-selected=true]')
@@ -266,30 +370,46 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       const offOnScroll = listen(window, 'scroll', onScroll, true)
       return () => { observer.disconnect(); window.removeEventListener('resize', place); offOnScroll(); el.style.removeProperty('width'); el.style.removeProperty('max-height') }
     }
-    const { width, height } = el.getBoundingClientRect()
-    const at = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
-    if ('above' in at) setPos({ left: fitX(at.above === 'end' ? at.rect.right - width : at.rect.left, width), bottom: window.innerHeight - at.rect.top + 8 })
-    else if ('side' in at) setPos(placedBeside(at.rect, width, height, at.side))
-    else if ('rect' in at) setPos(dropped(at.rect, width, height, at.align, at.pane))
-    else setPos({ left: fitX(at.x, width), top: fitY(at.y, height) })
+    // A confirmation scales in. Position the full layout box, not the
+    // smaller first frame, or the last action can grow outside the window.
+    const place = () => {
+      const { offsetWidth: width, offsetHeight: height } = el
+      const at = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
+      if ('above' in at) setPos({ left: fitX(at.above === 'end' ? at.rect.right - width : at.rect.left, width), bottom: window.innerHeight - at.rect.top + 8 })
+      else if ('side' in at) setPos(placedBeside(at.rect, width, height, at.side))
+      else if ('rect' in at) setPos(dropped(at.rect, width, height, at.align, at.pane))
+      else setPos({ left: fitX(at.x, width), top: fitY(at.y, height) })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
   }, [isPhone, spec.at, trigger])
 
   // Beside this menu, its first item level with the item; to the left where the right has
   // no room, and up where the bottom has none.
   useLayoutEffect(() => {
-    const el = flyPanel.current
-    if (!fly || !el) return
-    const r = fly.item.getBoundingClientRect()
-    const { width, height } = el.getBoundingClientRect()
-    const pad = parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).borderTopWidth)
-    const host = panel.current!.getBoundingClientRect()
-    const side = host.right + width + 8 <= window.innerWidth - 8 || host.left - width - 8 < 8 ? 'right' : 'left'
-    setFlyPos({ left: fitX(side === 'right' ? host.right + 4 : host.left - 4 - width, width), top: fitY(r.top - pad, height) })
-  }, [fly])
-  useEffect(() => {
-    if (!fly || !flyPos || !fly.keyed) return
-    flyPanel.current?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
-  }, [fly, flyPos])
+    if (!path.length) return
+    if (isPhone) { setPath([]); return }
+    const place = () => path.forEach((branch, i) => {
+      const el = panels.current[i]
+      const host = (i ? panels.current[i - 1] : panel.current)?.getBoundingClientRect()
+      if (!el || !host) return
+      const r = branch.item.getBoundingClientRect()
+      const { width, height } = el.getBoundingClientRect()
+      const pad = parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).borderTopWidth)
+      const right = window.innerWidth - host.right, left = host.left
+      const preferLeft = i > 0 && host.left < panel.current!.getBoundingClientRect().left
+      const useLeft = preferLeft ? left >= width + 12 || left > right : right < width + 12 && left > right
+      el.style.left = `${fitX(useLeft ? host.left - 4 - width : host.right + 4, width)}px`
+      el.style.top = `${fitY(r.top - pad, height)}px`
+    })
+    place()
+    return listen(panel.current!, 'scroll', place, true)
+  }, [path, pos, isPhone])
+  useLayoutEffect(() => {
+    const branch = path.at(-1)
+    if (branch?.keyed && document.activeElement === branch.item) panels.current[path.length - 1]?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
+  }, [path])
 
   // Once: the Back it takes lands, or a sheet opened over it took the top of history.
   function end() {
@@ -303,7 +423,11 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const close = () => {
     if (closing.current) return
     closing.current = true
-    const go = () => (entry.isTop() ? history.back() : end())
+    // A confirmation may open its successor in this very click. Even with
+    // reduced motion, let that commit take its entry before spending Back.
+    const go = () => queueMicrotask(() => {
+      if (!ended.current) entry.isTop() ? history.back() : end()
+    })
     // A confirmation leaves as Discord's confirm dialog does (desktop, motion allowed); the
     // keys and focus are back with what is under it as it starts to.
     if (spec.confirm && !isPhone) {
@@ -317,18 +441,20 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       leave(layer.current, go, popSheetMotion().out, true)
     } else go()
   }
-  const finish = (run: () => void) => {
-    if (closing.current) return
+  const finish = (run: () => void, duringTap = false) => {
+    if (closing.current || ended.current || spec.signal?.aborted) return
     // A confirmed action happens as the question starts to leave, not after it.
-    if (spec.confirm) { run(); close(); return }
-    if (entry.isTop()) after.current = run
-    else window.setTimeout(run, 0)
+    if (spec.confirm || duringTap) { run(); close(); return }
+    const act = spec.signal ? () => { if (!spec.signal?.aborted) run() } : run
+    if (entry.isTop()) after.current = act
+    else window.setTimeout(act, 0)
     close()
   }
 
-  const item = (action: SheetAction, inFly: boolean) => {
+  const item = (action: SheetAction, depth: number) => {
     const toggle = Boolean((action.toggle && isPhone) || action.check)
-    const more = Boolean(action.more && !isPhone && !picker && !inFly)
+    const more = Boolean(action.more && !isPhone && !picker)
+    const fly = path[depth]
     return (
       <button
         key={action.label}
@@ -339,18 +465,18 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         aria-expanded={more ? fly?.label === action.label : undefined}
         data-more={more ? action.label : undefined}
         disabled={action.disabled}
-        onPointerEnter={inFly || isPhone ? undefined : (e) => {
+        onPointerEnter={isPhone ? undefined : (e) => {
           if (e.pointerType !== 'mouse') return
           window.clearTimeout(flyTimer.current)
-          if (more) openFly(action, e.currentTarget, false)
-          else if (fly) flyTimer.current = window.setTimeout(() => setFly(null), 150)
+          if (more) openFly(action, e.currentTarget, false, depth)
+          else if (fly) flyTimer.current = window.setTimeout(() => setPath(open => open.slice(0, depth)), 150)
         }}
         onClick={(e) => {
-          if (more && openFly(action, e.currentTarget, lastInput === 'key')) return
-          finish(action.run)
+          if (more && openFly(action, e.currentTarget, lastInput === 'key', depth)) return
+          finish(action.run, action.duringTap)
         }}
       >
-        {action.art ?? (action.icon && <Icon name={action.icon} size={isPhone ? 22 : 18} />)}
+        {action.art ?? (action.icon && <Icon name={action.icon} size={isPhone ? 22 : 18} solid={isPhone && spec.messageActions} />)}
         <span className="sheet-item-text">
           {action.label}
           {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
@@ -364,83 +490,116 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     )
   }
 
+  // A desktop context menu covers the other rows with its transparent
+  // backdrop. A second right click there belongs to the row still under
+  // that point after Back has actually closed this menu. Never forward a tap.
+  const retarget = pressed && !isPhone && !touchWide && !picker && !spec.card && !spec.confirm
+  const context = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    if (!retarget || e.target !== e.currentTarget || e.button !== 2) return
+    const { clientX, clientY, currentTarget } = e
+    const behind = document.elementsFromPoint(clientX, clientY).find(el => !currentTarget.contains(el))
+    const row = behind?.closest<HTMLElement>('.rail button[data-press], .channel-list button[data-press], .sidebar button.side-title, .chat-header button.chat-title')
+    if (!row) return close()
+    const access = store.data.accessVersion
+    finish(() => {
+      if (store.data.accessVersion !== access || !row.isConnected || !row.contains(document.elementFromPoint(clientX, clientY))) return
+      row.focus({ preventScroll: true })
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX, clientY }))
+    })
+  }
   return (
     <div
       ref={layer}
-      className={`sheet-layer${isPhone ? ' phone' : ''}${isPhone && !narrow ? ' tablet' : ''}${spec.popover && narrow ? ' pop' : ''}`}
+      data-message-actions={isPhone && spec.messageActions || undefined}
+      className={`sheet-layer${isPhone ? ' phone' : ''}${isPhone && !narrow ? ' tablet' : ''}${spec.popover && (narrow || (touchWide && !spec.card)) ? ' pop' : ''}`}
       onPointerDown={(e) => {
         if (e.target !== e.currentTarget) return
+        if (retarget && e.pointerType === 'mouse' && e.button === 2) return
         // A finger's tap would go on to press whatever the sheet uncovers: that tap ends here.
         if (e.pointerType !== 'mouse') swallowRelease()
         close()
       }}
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={context}
     >
       <div
         ref={panel}
         // At half height, what would be hidden draws it up: a field taking the focus (the keyboard
         // comes over the lower half), or anything that scrolls it (a key's focus on a row below).
         onFocus={atHalf ? (e) => (e.target as Element).matches('input, textarea') && setHalf(false) : undefined}
-        onScroll={handling('scroll', atHalf ? (e) => e.currentTarget.scrollTop > 0 && setHalf(false) : undefined)}
+        onScrollCapture={handling('scroll', atHalf ? (e) => {
+          // A selector scrolls its inner list, not the sheet itself. Keep the finger
+          // on that list as it rises so the swipe can continue with its own momentum.
+          const from = e.target
+          if (from instanceof Element && from.scrollTop > 0 && (from === e.currentTarget || (picker && from.matches('.choice-options')))) setHalf(false)
+        } : undefined)}
         className={`sheet${atHalf ? ` half${spec.half?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}`}
         role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={picker || spec.card ? spec.title : undefined} tabIndex={picker || spec.card ? -1 : undefined}
+        onPointerDownCapture={press}
         style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
         onPointerDown={(e) => {
-          if (!isPhone) return
+          if (!isPhone || e.pointerType === 'touch') return
           const at = e.target as Element
-          // At half height with nothing of its own to scroll, the whole sheet is the handle, a row
-          // included: the row keeps its own press, so a tap on it is still that row.
-          const row = at.closest('button')
-          const whole = atHalf && !spec.half?.from
-          if (row && !whole) return
-          if (picker && !at.closest('.grab, .sheet-head')) return
+          // A press in a sheet opened from this one (its events still pass through here) is that sheet's.
+          if (at.closest('.sheet-layer') !== layer.current) return
+          // The sheet is drawn from anywhere on it, as Discord's: a control too (a mute time, a row,
+          // a reaction), which keeps its tap. Only a press that moves past the slop is the sheet's
+          // (onPointerMove), and from then never the control's: its click is not made. Before this,
+          // a finger held on a row and drawn down stood still on the row, lit up as pressed, while
+          // the sheet stayed (his film of 12 Dec, 17:22:06 and 17:22:07, item 108).
+          const control = at.closest('button, a, input, textarea, select, [role=slider]')
           if (spec.half?.from && !at.closest(`.grab, ${spec.half.from}`)) return
-          // Scrolled down, a drag scrolls the sheet back first.
-          if (e.currentTarget.scrollTop > 0 && !at.closest('.grab, .sheet-head')) return
-          drag.current = { y: e.clientY, t: performance.now(), dy: 0, row: Boolean(row) }
-          if (!row) e.currentTarget.setPointerCapture(e.pointerId)
+          // Where what is under the finger has been scrolled (the sheet, or a list in it), a drag
+          // scrolls it back first; at its top a drag down draws the sheet.
+          if (!at.closest('.grab, .sheet-head') && scrolled(at, e.currentTarget)) return
+          // A second finger ends the drag of the first, as its lift would, and starts none.
+          if (drag.current) return letGo(e.timeStamp)
+          drag.current = { x: e.clientX, from: e.clientY, y: e.clientY, dy: 0, control: Boolean(control), last: { y: e.clientY, t: e.timeStamp }, v: 0 }
+          // Ended by anything other than its lift, it settles as the lift would (gesture.ts).
+          unDrag.current = dragging((at) => letGo(at.timeStamp))
+          if (!control) e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={handling('pointermove', (e) => {
           const d = drag.current
           if (!d) return
-          const dy = e.clientY - d.y
-          // A finger on a row has to mean it: then the lift that ends the drag presses nothing.
-          if (d.row && !d.dy) {
-            if (Math.abs(dy) < 8) return
+          if (e.timeStamp > d.last.t) d.v = (e.clientY - d.last.y) / (e.timeStamp - d.last.t)
+          d.last = { y: e.clientY, t: e.timeStamp }
+          // A finger on a control has to mean it: past the slop, and more up or down than across
+          // (across, it is a swipe of what is under it, a row of reactions say). It then takes the
+          // sheet from where it is, with no jump, and the lift that ends the drag presses nothing.
+          if (d.control && !d.moved) {
+            const dx = e.clientX - d.x, dy = e.clientY - d.y
+            if (Math.hypot(dx, dy) <= SLOP) return
+            if (Math.abs(dx) > Math.abs(dy)) return void (drag.current = null)
             swallowRelease()
+            d.y = e.clientY
           }
+          const dy = e.clientY - d.y
           // At half height it follows a finger up too, as far as its whole height.
           d.dy = atHalf ? Math.max(-room.current, dy) : Math.max(0, dy)
-          // The first move that takes it: from there to the frame it follows the finger in.
-          if (d.dy && !d.moved) {
+          // The first move that takes it: from there to the frame it follows the finger in. Begun on
+          // a control, the sheet is the finger's from here even before it moves (held: nothing in it
+          // shows as pressed).
+          if ((d.dy || d.control) && !d.moved) {
             d.moved = true
             mark('sheet-drag', { at: e, shown: true })
           }
-          follow(d.dy)
+          if (d.moved) follow(d.dy)
         })}
-        onPointerUp={(e) => {
-          const d = drag.current
-          drag.current = null
-          if (!d) return
-          const speed = d.dy / Math.max(1, performance.now() - d.t)
-          // A light tap as it settles at its other height (a detent), as iOS's sheets.
-          if (atHalf && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setHalf(false); return }
-          if (spec.half && !atHalf && d.dy > 0 && d.dy < 260 && speed < 1) { follow(null); haptic('light'); e.currentTarget.scrollTop = 0; setHalf(true); return }
-          // Going, it goes from where the finger left it.
-          if (d.dy > 110 || speed > 0.55) { e.currentTarget.classList.remove('held'); close() }
-          else follow(null)
-        }}
-        onPointerCancel={() => { drag.current = null; follow(null) }}
+        onPointerUp={(e) => letGo(e.timeStamp)}
+        // The touch taken by the system, or the sheet's hold on the pointer lost: settled as a lift.
+        onPointerCancel={(e) => letGo(e.timeStamp)}
+        onLostPointerCapture={(e) => letGo(e.timeStamp)}
       >
         {isPhone && <div className="grab" />}
-        {spec.card?.(finish)}
+        {spec.card && <InPhoneSheet.Provider value={isPhone}>{spec.card(finish)}</InPhoneSheet.Provider>}
         {!spec.card && <div className="sheet-head" hidden={(spec.plain && !isPhone) || (spec.headless && isPhone)}>
           {spec.badge && <div className="sheet-badge">{spec.badge}</div>}
           <div className="sheet-titles">
             <div className="sheet-title">{spec.title}</div>
             {spec.subtitle && <div className="sheet-sub">{spec.subtitle}</div>}
           </div>
-          {picker && isPhone && <button className="choice-close" aria-label="Close selector" onClick={close}><Icon name="close" size={16} /></button>}
+          {picker && isPhone && <button className="choice-close" aria-label="Close selector" onClick={close}>Close</button>}
         </div>}
         {!picker && spec.lead && <div className="sheet-lead">{spec.lead(finish, isPhone)}</div>}
         {isPhone && !picker && spec.preview && <div className="sheet-preview">{spec.preview}</div>}
@@ -450,7 +609,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           .map(({ group, heading }, i) => [
             heading && <div key={`h${i}`} className="sheet-heading" role="presentation">{heading}</div>,
             <div key={i} className="sheet-group" role={heading ? 'group' : undefined} aria-label={heading}>
-              {group.map((action) => item(action, false))}
+              {group.map((action) => item(action, 0))}
             </div>,
           ])}
         {!picker && spec.wide && (
@@ -459,16 +618,45 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
             {spec.wide.label}
           </button>
         )}
-        {fly && (
-          <div ref={flyPanel} className="sheet plain sheet-fly" role="menu" aria-label={fly.spec.title} style={flyPos ?? { visibility: 'hidden' }} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
-            {fly.spec.groups.filter((group) => group.length).map((group, i) => (
-              <div key={i} className="sheet-group">{group.map((action) => item(action, true))}</div>
+        {path.map((fly, i) => (
+          <div key={`${i}:${fly.label}`} ref={el => { panels.current[i] = el }} className="sheet plain sheet-fly" role="menu" aria-label={fly.spec.title} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
+            {fly.spec.groups.filter((group) => group.length).map((group, g) => (
+              <div key={g} className="sheet-group">{group.map((action) => item(action, i + 1))}</div>
             ))}
           </div>
-        )}
+        ))}
       </div>
     </div>
   )
+}
+
+// A touch belongs to the control and layout it began on. If the surface
+// is replaced before lift, the browser can send its click to a reused row
+// or to the newly uncovered backdrop. Retire just that touch.
+export function useLayerPress(subject: unknown) {
+  const held = useRef<AbortController | null>(null)
+  const retire = () => {
+    if (!held.current) return
+    held.current.abort()
+    held.current = null
+    swallowRelease()
+  }
+  useLayoutEffect(() => retire, [subject])
+  return (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'mouse' || !e.isPrimary || !e.currentTarget.contains(e.target as Node)) return
+    held.current?.abort()
+    const touch = held.current = new AbortController()
+    const width = innerWidth
+    const options = { capture: true, signal: touch.signal }
+    const done = (up: PointerEvent) => {
+      if (up.pointerId !== e.pointerId) return
+      touch.abort()
+      held.current = null
+    }
+    window.addEventListener('pointerup', done, options)
+    window.addEventListener('pointercancel', done, options)
+    window.addEventListener('resize', () => { if (innerWidth !== width) retire() }, options)
+  }
 }
 
 // Long press (500 ms, cancelled by 10 px of movement or by starting on an inner
@@ -480,25 +668,33 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
 // or until shortly after the lift when no click comes.
 export function swallowRelease() {
   const kinds = ['click', 'mousedown', 'mouseup'] as const
-  let done = false
+  const listeners = new AbortController()
+  const options = { capture: true, signal: listeners.signal }
+  let timer: number
   const stop = () => {
-    if (done) return
-    done = true
-    for (const k of kinds) window.removeEventListener(k, swallow, true)
+    window.clearTimeout(timer)
+    listeners.abort()
   }
-  const swallow = (e: Event) => {
+  const swallow = (e: MouseEvent) => {
+    if (e.type === 'click' && e.detail === 0) return // keyboard or assistive activation
     e.preventDefault()
     e.stopPropagation()
     if (e.type === 'click') stop()
   }
-  for (const k of kinds) window.addEventListener(k, swallow, true)
-  const lifted = () => window.setTimeout(stop, 400)
-  window.addEventListener('pointerup', lifted, { capture: true, once: true })
-  window.addEventListener('pointercancel', lifted, { capture: true, once: true })
-  window.setTimeout(stop, 5000)
+  for (const k of kinds) window.addEventListener(k, swallow, options)
+  // A compatibility click has no new pointerdown. If the old gesture
+  // produced no click, its guard must not consume the next deliberate tap.
+  window.addEventListener('pointerdown', e => { if (e.isPrimary) stop() }, options)
+  const lifted = () => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(stop, 400)
+  }
+  window.addEventListener('pointerup', lifted, { ...options, once: true })
+  window.addEventListener('pointercancel', lifted, { ...options, once: true })
+  timer = window.setTimeout(stop, 5000)
 }
 
-export function usePress(onPress: (at: { x: number; y: number }) => void) {
+export function usePress(onPress: (at: { x: number; y: number }) => void, lifetime?: () => AbortSignal) {
   // The wait for the hold (gesture.ts longPress), and what calls it off.
   const waiting = useRef<(() => void) | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -517,19 +713,28 @@ export function usePress(onPress: (at: { x: number; y: number }) => void) {
       if (e.pointerType === 'mouse') return
       // A sheet or picker opened from here is portaled out, but React still passes its presses up to here.
       if (!e.currentTarget.contains(e.target as Node)) return
-      const inner = (e.target as HTMLElement).closest('button, a, input, textarea, select, [contenteditable="true"]')
+      const inner = (e.target as HTMLElement).closest('button, a, input, textarea, select, video[controls], audio[controls], [contenteditable="true"]')
       if (inner && inner !== e.currentTarget) return
       // A second finger on the same thing: a pinch, which the arbiter ends the wait for as well.
       if (start.current) return cancel()
       const at = (start.current = { x: e.clientX, y: e.clientY })
+      // Timed from this touch: the last input of any kind (perf.ts) can be another finger, or the
+      // lift of a tap that closed a sheet, which made a 545 ms press read 72 ms (row X084).
+      const touch = { timeStamp: e.timeStamp }
+      const source = e.currentTarget
+      const access = store.data.accessVersion
+      const held = lifetime?.()
       prepareHaptic('medium')
       // Ended by a move, a second finger, a selection or a layer: gesture.ts, the same for every surface.
       waiting.current = longPress(() => {
         cancel()
         fired.current = true
         swallowRelease()
+        // A still finger can outlive a permission change or a list moving
+        // underneath it. Consume the release without opening the old actions.
+        if (held?.aborted || access !== store.data.accessVersion || !source.contains(document.elementFromPoint(at.x, at.y))) return
         haptic('medium')
-        mark('press-sheet')
+        mark('press-sheet', { at: touch })
         onPress(at)
       }, { lost: cancel })
     },
@@ -541,7 +746,7 @@ export function usePress(onPress: (at: { x: number; y: number }) => void) {
     onPointerCancel: cancel,
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
       e.preventDefault()
-      if (fired.current) return
+      if (fired.current && lastInput !== 'key') return
       cancel()
       // A mouse's right click, or a touch screen's own long press (Android), which the arbiter
       // lets through only while the touch is nobody else's (gesture.ts).
@@ -549,9 +754,12 @@ export function usePress(onPress: (at: { x: number; y: number }) => void) {
     },
     onClickCapture: (e: React.MouseEvent<HTMLElement>) => {
       if (fired.current) {
+        fired.current = false
+        // The hold may have produced no compatibility click. The next
+        // keyboard or assistive activation is its own input, as in swallowRelease.
+        if (e.detail === 0) return
         e.preventDefault()
         e.stopPropagation()
-        fired.current = false
       }
     },
   }

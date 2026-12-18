@@ -9,6 +9,11 @@
 .messages:focus-visible {
   outline: none;
 }
+/* Keep the region ring inside the edges of its scrolling column. */
+html[data-desktop] :is(.rail-item, .channel-list .category-name, .channel-list .channel, .messages.chat-history, .members-panel .member, .search-panel .result):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 
 /* Accessibility pass. Red fills that carry white text use a deeper red, so the text keeps
    4.5:1 (the brighter --danger stays for dots, rules and red text on dark). */
@@ -46,6 +51,8 @@
   transform: translateY(-200%);
 }
 .skip-link:focus-visible {
+  top: calc(max(var(--window-top, 0px), env(safe-area-inset-top)) + 8px);
+  left: calc(env(safe-area-inset-left) + 8px);
   transform: none;
 }
 /* Reduced motion: nothing slides, pulses or spins; state stays visible as colour. */
@@ -64,11 +71,53 @@
     animation-duration: var(--highlight-time) !important;
   }
 }
-/* Scrollbars as in Discord: thin, dark, no arrow buttons (Windows draws classic grey
-   bars with arrows otherwise). Lists that hide theirs keep scrollbar-width: none. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar, #2e2e36) transparent;
+/* Keep the platform controls in contrast modes. Give each scrollport its own
+   colour so an idle history doesn't also hide the bars of its descendants. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  * {
+    /* Raised surfaces need more contrast than the channel column. */
+    --scroll-thumb: color-mix(in srgb, var(--scrollbar) 70%, var(--text-muted));
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+  .channel-list { --scroll-thumb: var(--scrollbar); }
+
+  /* Chromium's classic thin bars still have buttons. Both standard properties
+     must be auto for the native scrollbar parts to take effect. Leave touch
+     overlays alone and keep explicit scrollbar-width: none on hidden strips. */
+  @media (hover: hover) and (pointer: fine) {
+    @media (min-width: 768px) {
+      .side-main:not(:hover, :focus-within) > .channel-list { --scroll-thumb: transparent; }
+    }
+    @supports selector(::-webkit-scrollbar) {
+      * { scrollbar-width: auto; scrollbar-color: auto; }
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-button { display: none; }
+      ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+      ::-webkit-scrollbar-thumb {
+        background: var(--scroll-thumb) padding-box;
+        border: 2px solid transparent;
+        border-radius: 10px;
+        min-height: 32px;
+        min-width: 32px;
+      }
+      ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active {
+        background-color: var(--text-muted);
+      }
+      @media (min-width: 768px) {
+        /* Use the existing right inset. WebKit ignores a stable gutter for a
+           short list with styled parts, so reserve this lane even then. */
+        .channel-list { overflow-y: scroll; padding-right: 0; }
+        .channel-list::-webkit-scrollbar { width: var(--list-inset); }
+        .channel-list::-webkit-scrollbar-thumb {
+          border-width: 2px 3px 2px 1px;
+          border-radius: 3px 5px 5px 3px / 4px;
+        }
+        .composer::-webkit-scrollbar { width: 7px; }
+        .composer::-webkit-scrollbar-thumb { border-width: 0 3px 0 0; min-height: 40px; }
+      }
+    }
+  }
 }
 
 /* Reduce motion chosen in Accessibility: as the system's setting would, whatever it says. */
@@ -109,7 +158,8 @@ html[data-motion='reduce'] *::before,
 html[data-motion='reduce'] *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+  /* Even a tiny transition keeps a newly placed menu hidden when WebKit moves focus. */
+  transition-duration: 0ms !important;
   scroll-behavior: auto !important;
 }
 

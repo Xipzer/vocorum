@@ -4,6 +4,7 @@
 // what is loaded; whatever loads above it then is the chat's own paging, not a run to the start.
 
 import { motion } from './text.ts'
+import { scrollList } from './scroll-anchor.ts'
 
 const scrolls = (el: Element) => {
   if (el.scrollHeight <= el.clientHeight + 1) return false
@@ -23,7 +24,10 @@ export function frontScroller(): Element | null {
 }
 
 export function installStatusTap() {
-  const tap = () => frontScroller()?.scrollTo({ top: 0, behavior: motion() })
+  const tap = () => {
+    const el = frontScroller()
+    if (el) scrollList(el, () => el.scrollTo({ top: 0, behavior: motion() }))
+  }
   window.addEventListener('vocorum:status-tap', tap)
   return () => window.removeEventListener('vocorum:status-tap', tap)
 }

@@ -1,35 +1,29 @@
-// Regenerate the app, installer and tray icons from the PWA's Vocorum mark.
+// Regenerate the app, installer and tray icons from the Vocorum mark (scripts/app-icons.mjs draws
+// it: MARK is the mark in one colour, INK_BOX the box its ink fills in the 48-unit tile).
 // `--tray` repaints only the tray icons.
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
+import { COLOURWAYS, INK_BOX, MARK } from '../../../scripts/app-icons.mjs'
 
 const web = path.resolve(import.meta.dirname, '../../../web/public')
 const dest = path.resolve(import.meta.dirname, '../src-tauri/icons')
-const svg = await fs.readFile(path.join(web, 'icon.svg'), 'utf8')
 const paint = (source, size, file) => sharp(Buffer.from(source)).resize(size, size).ensureAlpha().png().toFile(file)
 
-// The tray draws the mark's V alone at full size. The app icon's V sits inside its tile's margin
-// (a quarter of the 48-unit square on each side); without the tile that margin left the tray a
-// V little more than half its square. The view box crops to the V's own ink plus a 1/16 margin
-// (1px at 16px). macOS draws a tray image 18pt tall, so the 44px images serve its 2x bar and
-// Windows' 16-32px tray alike.
-const v = svg.match(/<path[^>]*\/>/)[0]
-const ink = { x: 12 - 2.25, width: 24 + 4.5, mid: 24 } // M12 14 24 34 36 14, stroke 4.5, round caps
-const side = (ink.width * 16) / 14
-const box = `${ink.mid - side / 2} ${ink.mid - side / 2} ${side} ${side}`
-// The notification dot: the app's danger red, centred in the V's open mouth, 1px clear of the
-// arms at 16px. Its distance to an arm's inner edge falls 0.5146 per unit lower down.
+// A transparent icon crops the original tile to a one-pixel margin at 16px.
+const side = INK_BOX.width * 16 / 14
+const box = `${INK_BOX.x + (INK_BOX.width - side) / 2} ${INK_BOX.y + (INK_BOX.height - side) / 2} ${side} ${side}`
+// Centre the dot inside the V with one pixel of clearance from each arm at 16px.
 const cy = 17.5, gap = side / 16, r = 8.045 - 0.5146 * (cy - 14) - gap
 const dot = `<circle cx="24" cy="${cy}" r="${r.toFixed(3)}" fill="#ff4d5e"/>`
-const tray = (stroke, extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="44" height="44">${v.replace(/stroke="#[\da-f]+"/i, `stroke="${stroke}"`)}${extra}</svg>`
+const alone = (ink, n, extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${n}" height="${n}">${MARK(ink)}${extra}</svg>`
+const tray = (ink, extra = '') => alone(ink, 44, extra)
 
-// The app icon: the same V, white on a transparent ground, with the tray's 1/16 margin on each
+// The app icon: the same mark, white on a transparent ground, with the tray's 1/16 margin on each
 // side (1.5px at 24, 3px at 48): Windows draws app icons to the edge of their box, as Discord's
 // own mark does. The installers' .ico and .icns are written here from PNGs, without cargo. The web
 // app's favicon and PWA icons keep the tile (a maskable icon needs its own ground).
-const appIcon = (n) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${n}" height="${n}">${v.replace(/stroke="#[\da-f]+"/i, 'stroke="white"')}</svg>`
-const png = (n) => sharp(Buffer.from(appIcon(n))).ensureAlpha().png().toBuffer()
+const png = (n) => sharp(Buffer.from(alone('white', n))).ensureAlpha().png().toBuffer()
 function ico(images) {
   const head = Buffer.alloc(6 + 16 * images.length)
   head.writeUInt16LE(1, 2)
@@ -65,27 +59,79 @@ if (!process.argv.includes('--tray')) {
   await fs.writeFile(path.join(dest, 'icon.ico'), ico([16, 24, 32, 48, 64, 256].map((n) => [n, at[n]])))
   // icp4/icp5 16 and 32, ic11-ic14 the 2x sizes, ic07-ic10 128 to 1024.
   await fs.writeFile(path.join(dest, 'icon.icns'), icns([['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024]].map(([t, n]) => [t, at[n]])))
-  for (const size of [192, 512]) await paint(svg, size, path.join(web, `icon-${size}.png`))
-  // iPhone and iPad: the mark as the web app's tile has it, the V at half the width on the dark
-  // ground. iOS cuts the corners itself, so the ground fills the square and the default image has
-  // no alpha channel at all (a transparent one is refused). One 1024 image each; Xcode makes every
-  // size. Dark: the V alone, since iOS lays its own dark ground under it. Tinted: grey levels
-  // only, which iOS colours with the person's tint. The build copies this folder into the Xcode
-  // project in place of the default icon that `tauri ios init` puts there.
-  const ground = svg.match(/<rect[^>]*fill="(#[\da-f]+)"/i)[1]
+  // The page's own icon (web/public/icon.svg, the first choice with its corners cut) as pictures.
+  const page = await fs.readFile(path.join(web, 'icon.svg'), 'utf8')
+  for (const size of [192, 512]) await paint(page, size, path.join(web, `icon-${size}.png`))
+  // iPhone and iPad: the first choice's tile (web/public/icons/<id>.svg), the mark on its ground.
+  // iOS cuts the corners itself, so the ground fills the square and the default image has no alpha
+  // channel at all (a transparent one is refused). One 1024 image each; Xcode makes every size.
+  // Dark: the mark alone, since iOS lays its own dark ground under it. Tinted: grey levels only,
+  // which iOS colours with the person's tint. The build copies this folder into the Xcode project
+  // in place of the default icon that `tauri ios init` puts there.
+  const choices = JSON.parse(await fs.readFile(path.resolve(web, '../src/app-icons.json'), 'utf8'))
+  const tileOf = async (id) => (await fs.readFile(path.join(web, 'icons', `${id}.svg`), 'utf8')).replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')
   const ios = (inner) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="1024" height="1024">${inner}</svg>`)
+  const tinted = (file) => sharp(ios(`<rect width="48" height="48" fill="black"/>${MARK('white')}`)).flatten({ background: 'black' }).removeAlpha().toColourspace('b-w').png().toFile(file)
   const set = path.join(dest, 'ios/AppIcon.appiconset')
   await fs.mkdir(set, { recursive: true })
-  await sharp(ios(`<rect width="48" height="48" fill="${ground}"/>${v}`)).flatten({ background: ground }).removeAlpha().png().toFile(path.join(set, 'AppIcon.png'))
-  await sharp(ios(v)).ensureAlpha().png().toFile(path.join(set, 'AppIcon-dark.png'))
-  await sharp(ios(`<rect width="48" height="48" fill="black"/>${v.replace(/stroke="#[\da-f]+"/i, 'stroke="white"')}`)).flatten({ background: 'black' }).removeAlpha().toColourspace('b-w').png().toFile(path.join(set, 'AppIcon-tinted.png'))
+  await sharp(ios(await tileOf(choices[0].id))).flatten({ background: 'black' }).removeAlpha().png().toFile(path.join(set, 'AppIcon.png'))
+  await sharp(ios(MARK(COLOURWAYS.find((c) => c.id === choices[0].id).ink))).ensureAlpha().png().toFile(path.join(set, 'AppIcon-dark.png'))
+  await tinted(path.join(set, 'AppIcon-tinted.png'))
   const image = (filename, value) => ({ ...(value ? { appearances: [{ appearance: 'luminosity', value }] } : {}), filename, idiom: 'universal', platform: 'ios', size: '1024x1024' })
   await fs.writeFile(path.join(set, 'Contents.json'), JSON.stringify({ images: [image('AppIcon.png'), image('AppIcon-dark.png', 'dark'), image('AppIcon-tinted.png', 'tinted')], info: { author: 'xcode', version: 1 } }, null, 2) + '\n')
+  // Icon choices (web/src/app-icons.json, in the picker's order; the first is the default, drawn above).
+  // Every other one is its own tile, web/public/icons/<id>.svg (a full square, no corners cut):
+  // - iPhone and iPad: an alternate icon set AppIcon-<id> (the build copies each into the Xcode project;
+  //   the app switches by that name). No dark image, so a choice looks the same in both appearances;
+  //   tinted is its mark in white on black, as the default's.
+  // - Computers: the tile with its corners rounded, for the taskbar and windows (alt/<id>.png), and on
+  //   a Mac with the margin Dock icons keep (alt/<id>-mac.png). The app shows it while it runs.
+  // src/app_icons_list.rs is written from the same list, so the app knows the ids it was built with.
+  for (const old of (await fs.readdir(path.join(dest, 'ios'))).filter((d) => d.startsWith('AppIcon-'))) await fs.rm(path.join(dest, 'ios', old), { recursive: true })
+  await fs.rm(path.join(dest, 'alt'), { recursive: true, force: true })
+  await fs.mkdir(path.join(dest, 'alt'), { recursive: true })
+  for (const { id } of choices.slice(1)) {
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) throw new Error(`app-icons.json: bad id ${id}`)
+    const tile = await tileOf(id)
+    const alt = path.join(dest, `ios/AppIcon-${id}.appiconset`)
+    await fs.mkdir(alt, { recursive: true })
+    await sharp(ios(tile)).flatten({ background: 'black' }).removeAlpha().png().toFile(path.join(alt, `AppIcon-${id}.png`))
+    await tinted(path.join(alt, `AppIcon-${id}-tinted.png`))
+    await fs.writeFile(path.join(alt, 'Contents.json'), JSON.stringify({ images: [image(`AppIcon-${id}.png`), image(`AppIcon-${id}-tinted.png`, 'tinted')], info: { author: 'xcode', version: 1 } }, null, 2) + '\n')
+    const rounded = (n, inset) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-inset} ${-inset} ${48 + 2 * inset} ${48 + 2 * inset}" width="${n}" height="${n}"><defs><clipPath id="tile"><rect width="48" height="48" rx="10.8"/></clipPath></defs><g clip-path="url(#tile)">${tile}</g></svg>`)
+    await sharp(rounded(256, 0)).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}.png`))
+    // A Dock icon's tile is 824 of its 1024 square.
+    await sharp(rounded(512, (48 * (1024 / 824) - 48) / 2)).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}-mac.png`))
+  }
+  const arms = (suffix) => choices.slice(1).map(({ id }) => `    "${id}" => Some(include_bytes!("../icons/alt/${id}${suffix}.png")),`).join('\n')
+  await fs.writeFile(
+    path.resolve(dest, '../src/app_icons_list.rs'),
+    `// Written by apps/desktop/scripts/icons.mjs from web/src/app-icons.json. Do not edit.
+
+// The icon choices this app was built with; the first is the default.
+pub const IDS: &[&str] = &[${choices.map(({ id }) => `"${id}"`).join(', ')}];
+
+// A choice's picture for the taskbar or the Dock; none for the default, which is the app's own icon.
+#[cfg(desktop)]
+pub fn image(id: &str) -> Option<&'static [u8]> {
+  #[cfg(target_os = "macos")]
+  return match id {
+${arms('-mac')}
+    _ => None,
+  };
+  #[cfg(not(target_os = "macos"))]
+  return match id {
+${arms('')}
+    _ => None,
+  };
 }
-// Windows: a white V. macOS: a template is only an alpha mask, and the system supplies the colour.
+`,
+  )
+}
+// Windows: a white mark. macOS: a template is only an alpha mask, and the system supplies the colour.
 await paint(tray('white'), 44, path.join(dest, 'tray-windows.png'))
 await paint(tray('black'), 44, path.join(dest, 'tray-template.png'))
-// While something waits: the same V with a red dot. A template cannot carry colour, so macOS shows
+// While something waits: the same mark with a red dot. A template cannot carry colour, so macOS shows
 // these as ordinary images: the white one on a dark menu bar, the black one on a light one.
 await paint(tray('white', dot), 44, path.join(dest, 'tray-windows-dot.png'))
 await paint(tray('black', dot), 44, path.join(dest, 'tray-light-dot.png'))

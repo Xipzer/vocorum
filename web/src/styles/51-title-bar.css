@@ -1,7 +1,6 @@
 /* The desktop app's title bar (macOS and Windows; see TitleBar.tsx). One 32px strip in
-   the rail's colour above everything, where you are in the middle. Every layer that covers
-   the window starts under it, at --window-top (the one bound they all read: 0 in a browser),
-   so the window can always be moved and closed and nothing of a layer sits behind it. */
+   the rail's colour above everything, where you are in the middle. Layers normally start at
+   --window-top (0 in a browser). Full-screen settings supply their own window controls. */
 html[data-chrome] {
   --chrome: 32px;
   --window-top: var(--chrome);
@@ -17,9 +16,9 @@ html[data-chrome] #root > :not(.titlebar) {
 }
 .titlebar {
   position: relative;
-  z-index: 1000;
+  z-index: var(--z-titlebar);
   flex: none;
-  height: 32px;
+  height: var(--chrome);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -65,7 +64,7 @@ html[data-chrome] #root > :not(.titlebar) {
   overflow: hidden;
 }
 .titlebar.blurred .titlebar-place,
-.titlebar.blurred .titlebar-controls button:not(:hover) {
+:is(.titlebar, .settings-window).blurred .titlebar-controls button:not(:hover) {
   color: var(--text-faint);
 }
 .titlebar-controls {
@@ -105,4 +104,3 @@ html[data-chrome] #root > :not(.titlebar) {
   stroke: currentColor;
   stroke-width: 1;
 }
-

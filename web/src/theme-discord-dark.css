@@ -45,6 +45,7 @@
   --danger-text: #f87e7a;
   /* Brand and signals. */
   --accent: #5865f2;
+  --tab-accent: #798df9;
   --accent-rgb: 88 101 242;
   --accent-ink: #ffffff;
   --on-accent: #ffffff;
@@ -201,6 +202,7 @@
     --composer-placeholder: #96979e;
     --time-text: #96979e;
     --members-head: #abacb2;
+    --channel-link: #8190e3;
     --list-panel: #1a1a1e;
     --list-panel-line: #222225;
     --list-selected: rgb(151 151 159 / 0.2);

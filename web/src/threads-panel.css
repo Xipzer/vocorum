@@ -1,10 +1,12 @@
 /* Threads panel cards. The status is the card's left edge, in the shape card-edges.css gives
-   every accented card: pink working, accent waiting for you, red failed, white unread. */
+   every accented card: pink working, accent waiting for you, red failed, white unread. Each sets the
+   edge's colour (--edge), never the edge layer's background: that layer is the card's whole shape,
+   painted only on its left by card-edges.css. */
 :is(.side-panel, .threads-modal) .panel-thread { position: relative; cursor: pointer; }
-:is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { background: var(--busy); }
-:is(.side-panel, .threads-modal) .panel-thread[data-edge='waiting']::before { background: var(--accent); }
-:is(.side-panel, .threads-modal) .panel-thread[data-edge='failed']::before { background: var(--danger); }
-:is(.side-panel, .threads-modal) .panel-thread[data-edge='unread']::before { background: var(--text-strong); }
+:is(.side-panel, .threads-modal) .panel-thread[data-edge='busy'] { --edge: var(--busy); }
+:is(.side-panel, .threads-modal) .panel-thread[data-edge='waiting'] { --edge: var(--accent); }
+:is(.side-panel, .threads-modal) .panel-thread[data-edge='failed'] { --edge: var(--danger); }
+:is(.side-panel, .threads-modal) .panel-thread[data-edge='unread'] { --edge: var(--text-strong); }
 /* Only a working edge breathes. */
 @media (prefers-reduced-motion: no-preference) {
   :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation: thread-edge-breathe 2.4s ease-in-out infinite; animation-play-state: var(--ambient, running); }

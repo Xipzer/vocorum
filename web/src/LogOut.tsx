@@ -4,28 +4,33 @@
 import { useEffect, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
 import { signOut } from './signout.ts'
+import { store, useStore } from './store.ts'
 
 let open: (() => void) | null = null
-export const askLogOut = () => (open ? open() : void signOut())
+export const askLogOut = () => open?.()
 
 export function LogOutHost() {
-  const [shown, setShown] = useState(false)
+  const access = useStore(d => d.viewerVersion)
+  const [request, setRequest] = useState<{ access?: number; current: () => boolean } | null>(null)
   useEffect(() => {
-    open = () => setShown(true)
+    open = () => setRequest({ access: store.data.viewerVersion, current: store.viewerGuard() })
     return () => void (open = null)
   }, [])
-  if (!shown) return null
+  if (!request || request.access !== access || !request.current()) return null
+  const confirm = () => {
+    if (request.current() && request.access === store.data.viewerVersion) void signOut()
+  }
   return (
     <Dialog
       title="Log Out"
       className="log-out"
-      onClose={() => setShown(false)}
+      onClose={() => setRequest(null)}
       footer={(close) => (
         <>
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="button medium danger" onClick={() => void signOut()}>
+          <button type="button" className="button medium danger" onClick={confirm}>
             Log Out
           </button>
         </>

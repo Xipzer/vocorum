@@ -4,10 +4,11 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
-import { Client, GatewayIntentBits } from 'discord.js'
+import { ChannelType, Client, GatewayIntentBits, type ForumChannel } from 'discord.js'
 import { P } from '../src/access.ts'
+import { HttpError } from '../src/auth.ts'
 import { HubStore } from '../src/store.ts'
 import { LOGIN, pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 
@@ -61,19 +62,215 @@ afterAll(async () => {
   await t?.cleanup()
 })
 
-test('favourites reach the person\'s other devices in the order added, only channels they can see', async () => {
+test('a live forum and post carry each reader’s own grant, as on reload', async () => {
+  const server = await bot.guilds.fetch(t.config.guildId)
+  const forum = (await server.channels.create({ name: 'shared-plans', type: ChannelType.GuildForum })) as ForumChannel
+  const post = await forum.threads.create({ name: 'Basil', message: { content: 'Plant indoors' } })
+  for (const [event, key, id] of [['CHANNEL_CREATE', 'channels', forum.id], ['THREAD_CREATE', 'threads', post.id]] as const) {
+    const grants: string[] = []
+    for (const [device, events] of [[phone, phoneEvents], [member, memberEvents]] as const) {
+      const find = () => events.find(e => e.t === event && e.d.id === id)
+      await waitFor(find)
+      const state = await device.json('/client/state')
+      const saved = state[key].find((c: {id: string}) => c.id === id)
+      expect(saved.permissions).toMatch(/^\d+$/)
+      expect.soft(find()!.d.permissions).toBe(saved.permissions)
+      grants.push(saved.permissions)
+    }
+    expect(grants[0]).not.toBe(grants[1])
+  }
+})
+
+test('pins sync, reject stale moves and preserve hidden pins without disclosing them', async () => {
   const first = await chat('fav-first')
   const second = await chat('fav-second')
   await member.json(`/client/favourites/${first}`, { method: 'PUT' })
   await member.json(`/client/favourites/${second}`, { method: 'PUT' })
   await waitFor(() => memberEvents.find((e) => e.t === 'FAVOURITES_UPDATE' && e.d.favourites.length === 2))
-  expect(memberEvents.filter((e) => e.t === 'FAVOURITES_UPDATE').at(-1)!.d.favourites).toEqual([first, second])
+  expect(memberEvents.filter((e) => e.t === 'FAVOURITES_UPDATE').at(-1)!.d.favourites).toEqual([second, first])
+  const move = (previous: string[], order: string[]) => member.fetch('/client/favourites', { method: 'PUT', json: { previous, order } })
+  expect(await (await move([second, first], [first, second])).json()).toEqual({ favourites: [first, second] })
+  expect((await move([second, first], [second, first])).status).toBe(409)
+  expect((await move([first, second], [first, first])).status).toBe(400)
+  expect((await move([first, second], [second, '42'])).status).toBe(409)
+  await member.json(`/client/favourites/${second}`, { method: 'DELETE' })
+  await member.json(`/client/favourites/${second}`, { method: 'PUT' })
+  expect((await member.json('/client/state')).favourites).toEqual([second, first])
   // Losing sight of one: the next update leaves it out.
   await deny(first, P.VIEW_CHANNEL)
+  expect((await move([second, first], [first, second])).status).toBe(409)
+  expect(await (await move([second], [second])).json()).toEqual({ favourites: [second] })
   await member.json(`/client/favourites/${second}`, { method: 'DELETE' })
   await waitFor(() => memberEvents.filter((e) => e.t === 'FAVOURITES_UPDATE').at(-1)!.d.favourites.length === 0)
   expect(phoneEvents.some((e) => e.t === 'FAVOURITES_UPDATE')).toBe(false)
   expect((await member.fetch(`/client/favourites/${first}`, { method: 'PUT' })).ok).toBe(false)
+})
+
+// Stop after the saved order was read, not during the compare-and-set or
+// after the event was sent. Other requests must still be able to finish.
+async function holdPinRead(userId: string, first: string, write: () => Promise<Response>, meanwhile: () => Promise<void>) {
+  const store = t.hub.store, read = store.favourites.bind(store)
+  const resume = Promise.withResolvers<void>()
+  let held = false
+  const saved = vi.spyOn(store, 'favourites').mockImplementation(async id => {
+    const ids = await read(id)
+    if (!held && id === userId && ids[0] === first) {
+      held = true
+      await resume.promise
+    }
+    return ids
+  })
+  const sent = vi.spyOn(t.hub.events, 'send')
+  try {
+    const pending = write()
+    try {
+      await waitFor(() => held)
+      await meanwhile()
+    } finally { resume.resolve() }
+    const response = await pending
+    const updates = sent.mock.calls.filter(([type]) => type === 'FAVOURITES_UPDATE').map(([, data, to]) => ({ data, to }))
+    return { response, updates }
+  } finally { saved.mockRestore(); sent.mockRestore() }
+}
+
+test('a delayed pin reorder follows a newer pin and unpin on another reader', async () => {
+  const userId = t.config.ownerUserId
+  const a = await chat('fav-a'), b = await chat('fav-b'), c = await chat('fav-c')
+  try {
+    for (const id of [b, a]) await t.hub.store.setFavourite(userId, id, true)
+    const { response, updates } = await holdPinRead(userId, b,
+      () => laptop.fetch('/client/favourites', { method: 'PUT', json: { previous: [a, b], order: [b, a] } }),
+      async () => {
+        await phone.json(`/client/favourites/${c}`, { method: 'PUT' })
+        await phone.json(`/client/favourites/${a}`, { method: 'DELETE' })
+      })
+    expect(await t.hub.store.favourites(userId)).toEqual([c, b])
+    expect.soft(await response.json()).toEqual({ favourites: [c, b] })
+    expect(updates).toEqual([[c, b, a], [c, b]].map(favourites => ({ data: { favourites }, to: { userId } })))
+  } finally { for (const id of [a, b, c]) await t.hub.store.setFavourite(userId, id, false) }
+})
+
+for (const method of ['PUT', 'DELETE']) {
+  test(`a delayed pin ${method} cannot overwrite a newer drag`, async () => {
+    const userId = t.config.ownerUserId
+    const a = await chat('fav-back'), b = await chat('fav-front'), c = await chat('fav-removed')
+    try {
+      for (const id of method === 'PUT' ? [a] : [a, b, c]) await t.hub.store.setFavourite(userId, id, true)
+      const { response, updates } = await holdPinRead(userId, b,
+        () => laptop.fetch(`/client/favourites/${method === 'PUT' ? b : c}`, { method }),
+        () => phone.json('/client/favourites', { method: 'PUT', json: { previous: [b, a], order: [a, b] } }))
+      expect(response.status).toBe(204)
+      expect(await t.hub.store.favourites(userId)).toEqual([a, b])
+      expect(updates).toEqual([{ data: { favourites: [a, b] }, to: { userId } }])
+    } finally { for (const id of [a, b, c]) await t.hub.store.setFavourite(userId, id, false) }
+  })
+}
+
+test('a delayed pin order rechecks visibility and keeps another viewer independent', async () => {
+  const a = await chat('fav-shown'), b = await chat('fav-withdrawn'), other = await chat('fav-other')
+  const userId = t.config.ownerUserId
+  try {
+    for (const id of [b, a]) await t.hub.store.setFavourite(memberId, id, true)
+    const { response, updates } = await holdPinRead(memberId, b,
+      () => member.fetch('/client/favourites', { method: 'PUT', json: { previous: [a, b], order: [b, a] } }),
+      async () => {
+        await deny(b, P.VIEW_CHANNEL)
+        await laptop.json(`/client/favourites/${other}`, { method: 'PUT' })
+      })
+    expect((await t.hub.store.favourites(memberId)).slice(0, 2)).toEqual([b, a])
+    expect.soft(await response.json()).toEqual({ favourites: [a] })
+    expect.soft(updates).toEqual([
+      { data: { favourites: [other] }, to: { userId } },
+      { data: { favourites: [a] }, to: { userId: memberId } },
+    ])
+    const received = (events: typeof memberEvents) => events.filter(e => e.t === 'FAVOURITES_UPDATE').map(e => e.d.favourites as string[])
+    await waitFor(() => received(memberEvents).some(ids => ids.includes(a)) && received(phoneEvents).some(ids => ids.includes(other)))
+    expect(received(memberEvents).at(-1)).toEqual([a])
+    expect(received(phoneEvents).at(-1)).toEqual([other])
+  } finally {
+    for (const id of [a, b]) await t.hub.store.setFavourite(memberId, id, false)
+    await t.hub.store.setFavourite(userId, other, false)
+  }
+})
+
+test('recovering a lost pin update uses current access and only the original viewer', async () => {
+  const shown = await chat('still-visible'), hidden = await chat('recently-hidden')
+  const store = t.hub.store, read = store.favourites.bind(store)
+  await store.setFavourite(memberId, shown, true)
+  const resume = Promise.withResolvers<void>()
+  let attempts = 0
+  const saved = vi.spyOn(store, 'favourites').mockImplementation(async user => {
+    const ids = await read(user)
+    if (user === memberId && ids[0] === hidden) {
+      if (++attempts === 1) throw new HttpError(503, 'Pin read interrupted')
+      await resume.promise
+    }
+    return ids
+  })
+  const sent = vi.spyOn(t.hub.events, 'send')
+  try {
+    const write = await member.fetch(`/client/favourites/${hidden}`, { method: 'PUT' })
+    expect(write.status).toBe(503)
+    await waitFor(() => attempts === 2, { timeout: 2000 })
+    await deny(hidden, P.VIEW_CHANNEL)
+    resume.resolve()
+    await waitFor(() => memberEvents.some(e => e.t === 'FAVOURITES_UPDATE' && e.d.favourites.includes(shown)))
+    expect(sent.mock.calls.filter(([name]) => name === 'FAVOURITES_UPDATE')).toEqual([
+      ['FAVOURITES_UPDATE', { favourites: [shown] }, { userId: memberId }],
+    ])
+    expect(phoneEvents.some(e => e.t === 'FAVOURITES_UPDATE' && e.d.favourites.includes(shown))).toBe(false)
+    expect((await read(memberId)).slice(0, 2)).toEqual([hidden, shown])
+  } finally {
+    resume.resolve(); saved.mockRestore(); sent.mockRestore()
+    for (const id of [hidden, shown]) await store.setFavourite(memberId, id, false)
+  }
+})
+
+test('a new pin overtakes a delayed recovery without a second publication', async () => {
+  const first = await chat('earlier-pin'), next = await chat('newer-pin')
+  const userId = t.config.ownerUserId, store = t.hub.store, read = store.favourites.bind(store)
+  const resume = Promise.withResolvers<void>()
+  let attempts = 0
+  const saved = vi.spyOn(store, 'favourites').mockImplementation(async user => {
+    const ids = await read(user)
+    if (user === userId && ids[0] === first) {
+      if (++attempts === 1) throw new HttpError(503, 'Pin read interrupted')
+      await resume.promise
+    }
+    return ids
+  })
+  const sent = vi.spyOn(t.hub.events, 'send')
+  try {
+    expect((await laptop.fetch(`/client/favourites/${first}`, { method: 'PUT' })).status).toBe(503)
+    await waitFor(() => attempts === 2, { timeout: 2000 })
+    await phone.json(`/client/favourites/${next}`, { method: 'PUT' })
+    resume.resolve()
+    await new Promise(resolve => setTimeout(resolve, 400))
+    expect(sent.mock.calls.filter(([name]) => name === 'FAVOURITES_UPDATE')).toEqual([
+      ['FAVOURITES_UPDATE', { favourites: [next, first] }, { userId }],
+    ])
+  } finally {
+    resume.resolve(); saved.mockRestore(); sent.mockRestore()
+    for (const id of [first, next]) await store.setFavourite(userId, id, false)
+  }
+})
+
+test('a pin move keeps legacy creation times, hidden positions and other users intact', async () => {
+  const store = t.hub.store
+  const user = 'test-person'
+  for (const id of ['101', '102', '103']) {
+    await store.db.execute({ sql: 'INSERT INTO user_favourites (user_id,channel_id,created_at) VALUES (?,?,?)', args: [user, id, Number(id)] })
+  }
+  const shown = new Set(['101', '103'])
+  await store.setFavourite('another-person', '102', true)
+  const won = await Promise.all([0, 1].map(() => store.reorderFavourites(user, shown, ['101', '103'], ['103', '101'])))
+  expect(won.sort()).toEqual([false, true])
+  expect(await store.favourites(user)).toEqual(['103', '102', '101'])
+  expect(await store.favourites('another-person')).toEqual(['102'])
+  const original = await store.db.execute({ sql: 'SELECT created_at FROM user_favourites WHERE user_id=? ORDER BY channel_id', args: [user] })
+  expect(original.rows.map(r => r['created_at'])).toEqual([101, 102, 103])
+  await store.setFavourite(user, '104', true)
+  expect(await store.favourites(user)).toEqual(['104', '103', '102', '101'])
 })
 
 test('a channel move checks every entry before it moves anything', async () => {

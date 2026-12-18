@@ -113,24 +113,46 @@ check('a private deferral shows only to the caller, and the first follow-up repl
   expect(await p.locator(`#${id} .edited-tail`).count()).toBe(0)
   expect(await p.locator('.thinking').count()).toBe(0)
   // A reply only he can see, as Discord's: the accent's faint tint behind the row, Dismiss message
-  // in the link colour, the shell line's command word coloured, and the copy button's box in the
+  // in the link colour, the shell line's command word coloured and its flag in the attribute colour
+  // (beyond Discord, as before 509ab52a), and the copy button's box in the
   // code block's own colour (tinted with the accent), not grey. Both themes.
   const mine = p.locator(`#${id}`)
   for (const theme of ['vocorum', 'dark']) {
     await p.evaluate((t) => { if (t === 'vocorum') delete document.documentElement.dataset['theme']; else document.documentElement.dataset['theme'] = t }, theme)
     await mine.locator('.codeblock').hover()
     await p.waitForTimeout(300)
-    const want = await p.evaluate(() => { const e = document.createElement('i'); document.body.append(e); const read = (v: string) => { e.style.background = `var(${v})`; return getComputedStyle(e).backgroundColor }; const out = { row: read('--private-reply-bg'), link: read('--link'), tool: read('--code-tool-bg'), line: read('--code-line, var(--line-raised)'), fn: read('--code-fn'), grey: read('--bg-4') }; e.remove(); return out })
+    const want = await p.evaluate(() => { const e = document.createElement('i'); document.body.append(e); const read = (v: string) => { e.style.background = `var(${v})`; return getComputedStyle(e).backgroundColor }; const out = { row: read('--private-reply-bg'), link: read('--link'), tool: read('--code-tool-bg'), line: read('--code-line, var(--line-raised)'), fn: read('--code-fn'), attr: read('--code-attr'), grey: read('--bg-4') }; e.remove(); return out })
     const got = await mine.evaluate((el) => {
       const copy = el.querySelector('.codeblock-copy')!
-      return { row: getComputedStyle(el).backgroundColor, link: getComputedStyle(el.querySelector('.ephemeral button')!).color, tool: getComputedStyle(copy).backgroundColor, line: getComputedStyle(copy).borderTopColor, fn: [el.querySelector('.codeblock .tk-fn')!.textContent, getComputedStyle(el.querySelector('.codeblock .tk-fn')!).color], attr: el.querySelectorAll('.codeblock .tk-attr').length, max: getComputedStyle(el.querySelector('.codeblock')!).maxWidth }
+      return { row: getComputedStyle(el).backgroundColor, link: getComputedStyle(el.querySelector('.ephemeral button')!).color, tool: getComputedStyle(copy).backgroundColor, line: getComputedStyle(copy).borderTopColor, fn: [el.querySelector('.codeblock .tk-fn')!.textContent, getComputedStyle(el.querySelector('.codeblock .tk-fn')!).color], attr: [...el.querySelectorAll('.codeblock .tk-attr')].map((x) => [x.textContent, getComputedStyle(x).color]), max: getComputedStyle(el.querySelector('.codeblock')!).maxWidth }
     })
-    expect(got, theme).toEqual({ row: want.row, link: want.link, tool: want.tool, line: want.line, fn: ['opencode', want.fn], attr: 0, max: '1280px' })
+    expect(got, theme).toEqual({ row: want.row, link: want.link, tool: want.tool, line: want.line, fn: ['opencode', want.fn], attr: [['--session', want.attr]], max: '1280px' })
     expect(got.tool, theme).not.toBe(want.grey)
     expect(got.row, theme).toMatch(/^(rgba\(.*, 0\.05\)|color\(srgb .* \/ 0\.05\))$/)
     if (process.env['PRIVATE_SHOTS']) await mine.screenshot({ path: `${process.env['PRIVATE_SHOTS']}/private-${theme}.png` })
   }
   await p.evaluate(() => { delete document.documentElement.dataset['theme'] })
+  // A refused second write clears the preceding success and leaves the
+  // button ready to retry. Only successful writes should reach the clipboard.
+  const copy = mine.locator('.codeblock-copy')
+  const written: string[] = []
+  await p.exposeFunction('recordCode', (text: string) => written.push(text))
+  await p.evaluate(() => {
+    let attempts = 0
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => {
+      if (++attempts === 2) throw new DOMException('Copy refused', 'NotAllowedError')
+      await (window as unknown as { recordCode: (s: string) => Promise<void> }).recordCode(text)
+    } } })
+  })
+  await copy.click()
+  await mine.getByRole('button', { name: 'Copied' }).waitFor()
+  await copy.click()
+  await mine.getByRole('alert').filter({ hasText: 'Copy failed' }).waitFor()
+  expect(await copy.getAttribute('aria-label')).toBe('Copy code')
+  await copy.click()
+  await mine.getByRole('button', { name: 'Copied' }).waitFor()
+  expect(await mine.getByRole('alert').count()).toBe(0)
+  expect(written).toEqual(Array(2).fill('opencode /srv/projects --session ses_example'))
   await p.context().close()
 }, 45_000)
 

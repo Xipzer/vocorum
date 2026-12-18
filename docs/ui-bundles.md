@@ -46,7 +46,10 @@ process cannot read it: a hub that can sign can push code to every device.
   would break a UI built before; the app takes a bundle only if its `hub_api` equals it.
 - `GET /client/ui/bundle/:sha256`: the archive, immutable.
 - `POST /client/ui/report {seq, commit?, status: loaded | refused | fell-back, reason?}`: what the device
-  runs, a bundle it refused, or one that did not draw in time, and why.
+  runs, a bundle it refused, or one that did not draw in time, and why. The hub keeps each device's last
+  `loaded` (its seq, commit and when) and lists it with the device (`loaded` in `GET /client/devices`). The
+  UI the shell names when it connects (`app.ui` there) is only what it would serve its page: the Updates
+  page shows it as served, never as loaded.
   The app's shell reports what happened to it by the same route (`apps/desktop/src-tauri/src/page.rs`,
   `reports.rs`): `page-lost` (the page's process ended; the reason says why and which reload this is),
   `page-recovered` (the reloaded page drew), `gave-up` (two reloads within a minute did not load: the page is

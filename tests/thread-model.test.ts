@@ -2,6 +2,25 @@ import { describe, expect, test } from 'vitest'
 import { footerModel, threadModel } from '../src/thread-model.ts'
 
 describe('thread model', () => {
+  test('the settled retry and resume name the selection without rewriting an older run', () => {
+    const footer = '-# *main ⋅ 5s ⋅ claude-opus-5-5#high*'
+    const retry = '-# retrying <t:123:R>, <t:123:f> (attempt 2): busy\n-# Switched to GPT-6.3 Astra by Alex'
+    expect(threadModel([footer, '-# Switched model to GPT-6.3 Astra'])).toEqual({ id: 'GPT-6.3 Astra', name: 'GPT-6.3 Astra' })
+    expect(threadModel([footer, retry])).toEqual({ id: 'GPT-6.3 Astra', name: 'GPT-6.3 Astra' })
+    expect(threadModel([footer, '-# ✗ busy\n-# Resumed on local/spare by Alex'])).toEqual({ provider: 'local', id: 'spare' })
+    expect(threadModel([retry, footer])).toEqual(footerModel(footer))
+    expect(threadModel([footer, 'Example\n-# Switched to another by Alex'])).toEqual(footerModel(footer))
+  })
+  test('a public switch without the private command receipt replaces the old model and effort', () => {
+    const old = { provider: 'anthropic', id: 'claude-opus-5-5', effort: 'high', next: true as const }
+    const line = '-# Switched model to GPT-6.3 Astra (max)'
+    const expected = { id: 'GPT-6.3 Astra', name: 'GPT-6.3 Astra', effort: 'max' }
+    expect(threadModel(['-# *main ⋅ 5s ⋅ claude-opus-5-5*', line, '-# ┣ read _notes_'], old)).toEqual(expected)
+    expect(threadModel([line], old)).toEqual(expected)
+    expect(threadModel(['-# Switched model to local/sample'], old)).toEqual({ id: 'sample', provider: 'local' })
+    expect(threadModel(['-# Switched model to GPT-6.3 Astra'], expected)).toEqual({ id: expected.id, name: expected.name })
+    expect(threadModel(['-# *main ⋅ 5s ⋅ claude-opus-5-5*'], old)).toEqual({ id: old.id, provider: old.provider })
+  })
   test('a run footer names the model, its level and agent, after the time and context share', () => {
     expect(footerModel('-# *master ⋅ 30s ⋅ 61% ⋅ claude-opus-5-5 ⋅ 1 bg task*')).toEqual({ id: 'claude-opus-5-5' })
     expect(footerModel('-# *main ⋅ 12s ⋅ deterministic-thinker#high*')).toEqual({ id: 'deterministic-thinker', effort: 'high' })

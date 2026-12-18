@@ -1,16 +1,13 @@
 /* A long job's live card and its line above the message box (JobCard.tsx): the Board's progress
    block in look (board-blocks.css .bb-bar-head, .bb-track), in the theme's tokens. */
-.job-card {
+.job-card,
+.job-report {
   display: flex;
   flex-direction: column;
-  gap: var(--r-inline);
-  max-width: var(--measure);
-  margin-top: var(--r-inline);
-  padding: var(--card-pad);
-  border: 1px solid var(--line-card);
-  border-radius: var(--r-card);
-  background: var(--card-surface, var(--bg-3));
+  gap: 8px;
+  overflow-wrap: anywhere;
 }
+.job-card .job-track { margin-top: 0; }
 .job-label {
   font-weight: var(--fw-medium);
   color: var(--text-strong);
@@ -30,80 +27,148 @@
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--danger-text);
 }
-/* The bar does not step from one report to the next: the fill is the track's whole width, moved into
-   place, and the move takes as long as the job took between its last two reports (--job-glide, from
-   JobCard.tsx), at an even pace, so it is still moving when the next one comes. A move and not a width:
-   it costs no layout while it runs. Before two reports were seen, and into Done, it is a short move. */
+/* Paint the reported value directly on mount. Only changes move, independently of report cadence. */
 .job-card .job-track > i {
   width: 100%;
   transform: translateX(calc(var(--job-at, 0%) - 100%));
-  transition: transform var(--job-glide, var(--move)) linear;
+  transition: transform var(--job-fill) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   .job-card .job-track > i {
     transition: none;
   }
 }
-.job-card.stalled {
-  border-color: color-mix(in srgb, var(--warn) 45%, var(--line-card));
-}
+/* Its state is its left edge (card-edges.css, data-edge from JobCard.tsx); the outline stays neutral. */
 .job-card.stalled .job-fresh,
 .job-line.stalled {
   color: var(--warn);
 }
-.job-card.stalled .job-track > i {
+:is(.job-card, .job-line).stalled .job-track > i {
   background: var(--warn);
 }
-.job-card.done .job-track > i {
-  background: var(--ok);
+/* The two sections share the height available above the composer. */
+.waiting-jobs {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
 }
-.job-card.failed .job-track > i {
-  background: var(--danger);
+.waiting-jobs:has(+ .queue-list) {
+  border-bottom: 1px solid var(--line-card);
+  margin-bottom: var(--wait-section-inset, var(--r-inline));
 }
-/* Above the message box: one line per running job, a ring for how far, the words in the line's size. */
+.job-row, .job-cancel { display: flex; align-items: center; min-width: 0; }
+.job-cancel { justify-content: flex-end; gap: var(--r-inline); }
+.job-row .job-cancel { flex: none; max-width: 40%; flex-direction: column; }
+.job-row > .swipe-row { flex: 1; }
+.job-target { flex: 1; min-width: 0; position: relative; }
+/* Jump is a quiet word on the row, not a pill: it takes colour only under the pointer or focus. */
+.job-jump {
+  border-radius: var(--r-inline);
+  padding-inline: 6px;
+  color: var(--text-faint);
+  background: transparent;
+  font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font);
+  transition: color var(--fast), background-color var(--fast), opacity var(--fast);
+}
+.job-jump:is(:hover, :focus-visible) { color: var(--text-strong); background: var(--fill-hover); }
+@media (hover: hover) and (pointer: fine) {
+  .job-jump {
+    position: absolute;
+    inset-inline-end: var(--r-inline);
+    top: 4px;
+    min-height: 20px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .job-target:is(:hover, :focus-within) .job-jump { opacity: 1; pointer-events: auto; }
+  .job-target .job-line-title { min-height: calc(24px - var(--r-inline)); }
+  .job-target:is(:hover, :focus-within) .job-line-title { padding-inline-end: 5em; }
+}
+@media (hover: none), (pointer: coarse) {
+  .job-target { display: flex; align-items: center; }
+  .job-jump { min-width: 44px; min-height: 44px; }
+  .job-line[aria-expanded="false"] + .job-jump { display: none; }
+}
+.job-row .swipe-row-actions .job-cancel { max-width: none; }
+.job-cancel .job-error { overflow-wrap: anywhere; }
+.job-stop {
+  padding-inline: var(--control-pad);
+  min-height: var(--hit);
+  border-radius: var(--r-control);
+  color: var(--danger-text);
+  font: var(--fw-semibold) var(--fs-meta) / var(--lh-meta) var(--font);
+}
+.job-stop:disabled { color: var(--text-muted); }
+.job-stop:enabled:is(:hover, :focus-visible) { background: var(--bg-4); }
 .job-line {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--hit);
+  padding: var(--r-inline) var(--control-pad);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  color: var(--text-muted);
+  border-radius: var(--r-control);
+}
+@media (pointer: coarse) {
+  .job-line, .job-stop { min-height: 44px; justify-content: center; }
+}
+.job-line-title, .job-meter {
+  display: flex;
   align-items: center;
   gap: var(--r-inline);
-  min-width: 0;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  white-space: nowrap;
 }
-.job-line > span {
+.job-meter .job-track { flex: 1; height: 4px; margin: 0; }
+.job-line-title .job-label, .job-meter > span:last-child, .job-line > span, .job-outcome:not([open]) summary :is(.job-label, .job-error) {
   min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
-.job-line:not(:disabled) {
-  cursor: pointer;
+.job-line:not(:disabled):is(:hover, :focus-visible) { background: var(--bg-4); }
+/* The report opens under the row and folds back into it on the Waiting panel's own clocks
+   (--panel-in with --ease-out, --panel-out with --panel-out-ease); with reduced motion, at once. */
+.job-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--panel-out) var(--panel-out-ease), opacity var(--panel-out) var(--panel-out-ease);
 }
-@media (hover: hover) {
-  .job-line:not(:disabled):hover {
-    color: var(--text);
-  }
-}
-.job-line:disabled {
+.job-fold[data-open] {
+  grid-template-rows: 1fr;
   opacity: 1;
+  transition-duration: var(--panel-in);
+  transition-timing-function: var(--ease-out);
 }
-/* Beside the agent's words (JobLines `beside`, item 89): the line is the agent's. Each job is its mark
-   and its percent, the same height as its words, and never shrinks: the agent's words take the rest
-   of the line whole. The first mark goes to the line's end (in the send strip, the strip's own gap
-   already puts it there, before the count). Words wider than all the line has left wrap, the line
-   growing upward over the chat, never over the box; they are never cut. */
-.job-line.beside {
-  flex: none;
+.job-fold-clip { min-height: 0; overflow: hidden; }
+.job-line .job-report { display: grid; gap: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-line .job-report .job-detail { color: var(--text); }
+.job-card.job-outcome {
+  display: block;
+  color: var(--text-muted);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
 }
-.footer-line > :not(.job-line.beside) + .job-line.beside {
-  margin-left: auto;
+.job-outcome summary {
+  display: flex;
+  align-items: center;
+  gap: var(--r-inline);
+  cursor: pointer;
+  list-style: none;
 }
-.job-ring {
-  flex: none;
-  width: var(--lh-meta);
-  height: var(--lh-meta);
-  border-radius: 50%;
-  background: conic-gradient(var(--accent) var(--p, 0%), var(--line-raised) 0);
-  -webkit-mask: radial-gradient(circle, transparent 45%, #000 46%);
-  mask: radial-gradient(circle, transparent 45%, #000 46%);
-}
+.job-outcome summary::-webkit-details-marker { display: none; }
+.job-outcome summary > svg { flex: none; rotate: -90deg; }
+.job-outcome[open] summary > svg { rotate: none; }
+.job-outcome summary .job-error { color: inherit; }
+.job-outcome .bb-bar-head { min-width: 0; font: inherit; }
+.job-outcome:not([open]) .bb-bar-head .num,
+.job-outcome[open] summary :is(.job-state, .job-error) { display: none; }
+.job-outcome:not([open]) { padding-block: var(--r-inline); }
+.job-outcome[open] .bb-bar-head { flex: 1; flex-wrap: wrap; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.job-report { margin-top: 8px; }
+.job-outcome.done .job-track > i { background: var(--ok); }
+.job-outcome.failed .job-track > i { background: var(--danger); }
+.job-outcome .job-detail { white-space: pre-wrap; overflow-wrap: anywhere; }

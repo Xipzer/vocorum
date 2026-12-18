@@ -225,6 +225,25 @@ export function attachmentsToAPI(message: { flags: number; attachments: string }
 
 const HAS_SNAPSHOT = 1 << 14
 
+// This projection is shared by live events and readers. A stored poll may
+// describe the importing reader's ballot, never the recipient's. Only a
+// viewer-specific projection can add that back from the local ballots.
+function neutralPolls(extra: Record<string, unknown>) {
+  const pending = [extra]
+  while (pending.length) {
+    const message = pending.pop()!
+    const poll = message['poll'] as { results?: { answer_counts?: unknown } } | undefined
+    const counts = poll?.results?.answer_counts
+    if (Array.isArray(counts)) for (const count of counts) {
+      if (count && typeof count === 'object') count.me_voted = false
+    }
+    const snapshots = message['message_snapshots']
+    if (Array.isArray(snapshots)) for (const snapshot of snapshots) {
+      if (snapshot?.message && typeof snapshot.message === 'object') pending.push(snapshot.message)
+    }
+  }
+}
+
 export function messageToAPI(
   message: Message,
   author: User,
@@ -232,6 +251,7 @@ export function messageToAPI(
   member?: GuildMember & { user: User },
 ): APIMessage {
   const extra = message.extra ? (JSON.parse(message.extra) as Record<string, unknown>) : {}
+  if (extra['poll'] || extra['message_snapshots']) neutralPolls(extra)
   // Discord sets HAS_SNAPSHOT on every forward. Here it follows from the snapshot the message
   // carries, so forwards stored before this have it too.
   const snapshots = extra['message_snapshots']

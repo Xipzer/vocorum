@@ -1,6 +1,7 @@
 // Who reacted, as Discord shows it: a reaction's tooltip names the first few people, and the
 // Reactions list (a dialog on desktop, a sheet on phones) lists everyone under each emoji.
 
+import { BotTag } from './BotTag.tsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type User } from './api.ts'
@@ -117,13 +118,19 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
     ).finally(() => mine === job.current && (busy.current = false))
   }
   // The summary is a new object whenever this emoji's reactions change: its people are read again.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Commit the fallback tab. A removed emoji may be added again by someone
+    // else later; that is not a request to switch back to it.
+    setPicked(current?.emoji ?? '')
+    setShown(null)
+    setFailed(null)
     if (current) load(current.emoji)
+    return () => { job.current++; busy.current = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current])
+  }, [current, channelId, messageId])
   const scrolled = (e: React.UIEvent<HTMLElement>) => {
     const el = e.currentTarget
-    if (current && list && !busy.current && list.length < current.count && list.length % PAGE === 0 && el.scrollTop + el.clientHeight > el.scrollHeight - 200) load(current.emoji, list.at(-1)!.id)
+    if (current && list?.length && !busy.current && list.length < current.count && list.length % PAGE === 0 && el.scrollTop + el.clientHeight > el.scrollHeight - 200) load(current.emoji, list.at(-1)!.id)
   }
   return (
     <div className="reactions-list">
@@ -136,13 +143,14 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
         ))}
       </div>
       <ul className="reactions-users" role="tabpanel" onScroll={handling('scroll', scrolled)} onPointerDown={(e) => e.stopPropagation()}>
+        {!current && <li className="reactions-user" role="status">No reactions left</li>}
         {list?.map((u) => {
           const { name, avatar, machine } = who(u)
           return (
             <li key={u.id} className="reactions-user">
               <Avatar id={u.id} name={name} size="inline" version={avatar} machine={machine} />
               <span className="reactions-name">{name}</span>
-              {u.bot ? <span className="bot-tag">BOT</span> : name !== u.username && <span className="reactions-username">{u.username}</span>}
+              {u.bot ? <BotTag /> : name !== u.username && <span className="reactions-username">{u.username}</span>}
             </li>
           )
         })}

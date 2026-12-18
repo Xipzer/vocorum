@@ -47,6 +47,41 @@
   transition: none;
   opacity: 0;
 }
+/* A compact label with a larger touch target. Workspace is in the opposite corner. */
+.alt-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-control);
+  cursor: pointer;
+}
+.media-cell > .alt-badge {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  place-items: end start;
+  padding: 6px;
+}
+.alt-badge > span {
+  padding: 3px 6px;
+  background: var(--scrim);
+  color: var(--on-scrim);
+  font: 700 11px/14px var(--font);
+  letter-spacing: 0.04em;
+  border-radius: 4px;
+}
+.alt-badge:is(:hover, :focus-visible) > span {
+  background: var(--text-strong);
+  color: var(--bg-1);
+}
+.alt-description.overlay { z-index: 210; }
+.alt-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .media-cell.single .media-open img,
 .media-cell.single .media-open video {
   width: auto;
@@ -78,7 +113,34 @@
   font: 400 12px/16px var(--font);
   box-shadow: inset 0 0 0 1px var(--card-line);
 }
-.media-cell.failed span {
+.media-cell.failed > a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  color: inherit;
+}
+.media-cell > .image-actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-control);
+  background: var(--scrim);
+  color: var(--on-scrim);
+  opacity: 0;
+  pointer-events: none;
+}
+.media-cell .open-in-workspace + .image-actions { right: 42px; }
+.media-cell:hover > .image-actions, .media-cell > .image-actions:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.media-cell.failed > a span {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -136,13 +198,23 @@
   border-radius: var(--r-control);
   overflow: hidden;
 }
+/* A cell's box comes from the mosaic alone, never from its picture: the box it has before the picture
+   arrives is the box it keeps (the first of three is as tall as the stack beside it, not as its picture). */
 .mosaic .media-cell {
   border-radius: 2px;
+  contain: size;
 }
 /* A picture smaller than its cell sits centred at its own size (its size is its cap). */
 .mosaic .media-open {
   display: grid;
   place-items: center;
+}
+/* The reserved tile sets both limits. A portrait's intrinsic grid minimum
+   must not push its bottom outside the tile before object-fit runs. */
+.mosaic .media-open img {
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
 }
 .mosaic-row {
   display: grid;
@@ -205,6 +277,24 @@
 .video-attachment:not([style]) video {
   width: auto;
   max-width: 100%;
+}
+.video-fallback {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 80px);
+  border-radius: var(--r-control);
+  padding: 6px 10px;
+  background: rgb(0 0 0 / 0.8);
+  color: #fff;
+  font-size: 14px;
+  text-align: center;
+}
+.video-fallback a {
+  color: inherit;
+  text-decoration: underline;
 }
 .video-expand {
   position: absolute;
@@ -424,7 +514,10 @@ button.file-link {
 .lightbox-nav {
   animation: fade var(--lightbox-in) var(--pop-ease);
 }
-.lightbox-stage {
+/* The stage spans the window even for a tiny image. Animate just the picture when
+   it stays mounted; galleries replace their image and must not replay the entrance. */
+.lightbox-stage:not(.lone-picture),
+.lightbox-stage.lone-picture img {
   animation: lightbox-in var(--lightbox-in) var(--pop-ease);
 }
 @keyframes lightbox-in {
@@ -442,7 +535,8 @@ button.file-link {
 .lightbox[data-leaving] :is(.lightbox-bar, .lightbox-nav) {
   animation: fade-out var(--lightbox-out) var(--pop-ease) forwards;
 }
-.lightbox[data-leaving] .lightbox-stage {
+.lightbox[data-leaving] .lightbox-stage:not(.lone-picture),
+.lightbox[data-leaving] .lightbox-stage.lone-picture img {
   animation: lightbox-out var(--lightbox-out) var(--pop-ease) forwards;
 }
 @keyframes lightbox-out {
@@ -556,6 +650,19 @@ button.file-link {
   .lightbox-bar .viewer-action {
     min-height: 44px;
   }
+  /* Keep room for the current picture and page count when ALT is available. */
+  .lightbox-bar:has(.alt-badge, .viewer-jump) {
+    padding-inline: 8px;
+  }
+  .lightbox-bar:has(.alt-badge, .viewer-jump) a[download] {
+    width: 44px;
+    justify-content: center;
+  }
+  .lightbox-bar:has(.alt-badge, .viewer-jump) .viewer-download-label { display: none; }
+  /* The grid shows one item. Give its filename the remaining room instead
+     of letting the byte count push Close beyond the narrowest screens. */
+  .lightbox-bar:has(.viewer-jump) .lightbox-meta { display: none; }
+  .lightbox-bar:has(.viewer-jump) .lightbox-name { flex: 1; }
   .lightbox-bar .icon-button {
     width: 44px;
     height: 44px;
@@ -601,15 +708,35 @@ button.file-link {
   gap: 4px;
   margin-top: 4px;
 }
+.embeds > .remove-previews { display: none; }
+html[data-desktop] .embeds.removable {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding-inline-end: 32px;
+}
+html[data-desktop] .embeds > .remove-previews {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+  pointer-events: none;
+}
+html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
+  opacity: 1;
+  pointer-events: auto;
+}
 .embed-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  max-width: 516px;
+  max-width: min(100%, 516px);
   box-sizing: border-box;
-  padding: 8px 16px 16px 12px;
-  background: var(--card-bg);
-  box-shadow: inset 0 0 0 1px var(--card-line);
   font: 400 14px/18px var(--font);
   color: var(--text);
 }
@@ -619,6 +746,10 @@ button.file-link {
 .embed-card > * {
   grid-column: 1 / 2;
   min-width: 0;
+}
+/* Space the rows, not the card perimeter. The note floats over the grid
+   and the thumbnail starts beside the first row. */
+.embed-card > :not(.preview-info) + :not(.embed-thumb) {
   margin-top: 8px;
 }
 .embed-provider {
@@ -706,6 +837,8 @@ button.file-link {
 }
 .embed-card > .embed-media {
   grid-column: 1 / 3;
+}
+.embed-card > :not(.preview-info) + .embed-media {
   margin-top: 16px;
 }
 .embed-media .media-cell {
@@ -723,12 +856,9 @@ button.file-link {
   font: 500 12px/16px var(--font);
   color: var(--text);
 }
-/* A footer keeps its own line breaks, and a card that is only a footer sits tighter. */
+/* A footer keeps its own line breaks. */
 .embed-footer > span {
   white-space: pre-wrap;
-}
-.embed-card > .embed-footer:first-child {
-  margin-top: 2px;
 }
 .embed-footer img {
   width: 20px;
@@ -741,11 +871,12 @@ button.file-link {
   color: var(--text-faint);
 }
 
-/* Video embeds: thumbnail and a play button that swaps in the player. */
+/* Wrap the text to the picture. Count the frame outside the media width. */
+.embed-card.hugs-image,
 .embed-card.has-video {
-  width: 432px;
-  max-width: 100%;
+  width: calc(var(--embed-width, 400px) + 2 * (var(--card-inset) + 1px));
 }
+/* Video embeds: thumbnail and a play button that swaps in the player. */
 .embed-video {
   position: relative;
   width: 100%;
@@ -936,6 +1067,7 @@ button.file-link {
   margin-top: 4px;
 }
 .sticker {
+  min-width: 0;
   width: 160px;
   height: 160px;
   object-fit: contain;
@@ -944,6 +1076,9 @@ button.file-link {
   display: grid;
   place-items: center;
   padding: 12px;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 160px;
   text-align: center;
   border-radius: var(--r-control);
   background: var(--card-bg);
@@ -977,6 +1112,10 @@ button.file-link {
   margin-top: 12px;
 }
 .poll-answer {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
   position: relative;
   display: flex;
   align-items: center;
@@ -988,6 +1127,9 @@ button.file-link {
   box-shadow: inset 0 0 0 1px var(--card-line);
   font: 500 14px/18px var(--font);
   color: var(--text);
+}
+.poll-answer:enabled:hover {
+  background: var(--fill-selected);
 }
 .poll-fill {
   position: absolute;
@@ -1161,15 +1303,47 @@ button.file-link {
   min-width: 0;
   min-height: 0;
 }
+/* On a phone the already decoded mosaic tile becomes the picture. The movement
+   belongs to the image, never a window-sized surface kept after the move. */
+.lightbox[data-mosaic] .lightbox-stage:not(.zoomed) { container-type: size; }
+.lightbox[data-mosaic] .lightbox-stage:not(.zoomed) img {
+  width: min(100%, var(--picture-width), calc(100cqh * var(--picture-ratio)));
+  aspect-ratio: var(--picture-ratio);
+}
+.lightbox[data-mosaic]:not([data-leaving]) .lightbox-stage,
+.lightbox[data-mosaic]:not([data-leaving]) .lightbox-stage.lone-picture img,
+.lightbox[data-returning][data-leaving] .lightbox-stage { animation: none; }
+.lightbox[data-mosaic]:not([data-leaving]) .lightbox-stage img[data-opening] {
+  animation: from-tile var(--lightbox-in) var(--pop-ease);
+}
+.lightbox[data-returning][data-leaving] .lightbox-stage img {
+  animation: to-tile var(--lightbox-out) var(--pop-ease) forwards;
+}
+@keyframes to-tile {
+  from { transform: none; }
+  to { transform: var(--tile-transform); }
+}
+@keyframes from-tile {
+  from { transform: var(--tile-transform); }
+  to { transform: none; }
+}
+.lightbox[data-mosaic] .lightbox-stage:not(.zoomed) img.viewer-neighbour {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 
 /* Discord's geometry for the two jump bars: the new-messages strip hangs from the header,
    34px with 8px lower corners and semibold 14px, "Mark As Read" at its right (desktop
    capture at 1x); "older messages" is a floating centred pill with a solid button, not a
    full-width strip. */
+.jump-dock.top { --new-bar-height: 34px; }
 .new-bar {
   left: 8px;
   right: 8px;
-  height: 34px;
+  height: var(--new-bar-height);
   border-radius: 0 0 8px 8px;
   font: 600 14px/18px var(--font);
 }
@@ -1185,10 +1359,10 @@ button.file-link {
 /* Touch: Discord iPad's bar, edge to edge under the header, 57.5pt tall,
    semibold 16 at 21.5pt in, and a 14pt X of 2.5 strokes centred 27pt from the right. */
 @media (pointer: coarse) {
+  .jump-dock.top { --new-bar-height: 58px; }
   .new-bar {
     left: 0;
     right: 0;
-    height: 58px;
     border-radius: 0;
     box-shadow: none;
     font: 600 16px/20px var(--font);
@@ -1209,8 +1383,8 @@ button.file-link {
 /* Phones: Discord iPhone's bar is smaller than its iPad's (a 440pt-wide capture at 3x): 45pt
    tall, medium 14 starting 16pt in, and a 12pt X of 2.2pt strokes centred 21pt from the right. */
 @media (pointer: coarse) and (max-width: 767px) {
+  .jump-dock.top { --new-bar-height: 45px; }
   .new-bar {
-    height: 45px;
     font: 500 14px/18px var(--font);
   }
   .new-bar .new-bar-jump {
@@ -1320,22 +1494,9 @@ button.file-link {
   }
 }
 
-/* Embeds the same way: the rule runs all round, the colour bar sits inside it. */
-.embed-card {
-  border-left: 0;
-  border-radius: var(--r-inline);
-  padding-left: 16px;
-}
-/* Discord's desktop embed starts 2px under its top, each part 8 under the one above (its grid's
-   padding); its iPhone app isn't measured, so a phone keeps ours. */
-@media (min-width: 768px) {
-  .embed-card {
-    padding-top: 2px;
-  }
-}
-
 /* An image's own menu (image-menu.tsx) opens over the viewer too. */
 .media-menu > .sheet-layer { z-index: 210; }
+.overlay.media-export { z-index: 211; }
 
 /* A computer: who posted the picture and when, at the viewer's top left, as Discord's; the
    file's name follows. */

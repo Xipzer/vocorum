@@ -1,20 +1,31 @@
 // Keep the original bytes until the hub acknowledges the message, not just the upload.
 import type { Delivery } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
+import { currentInput, inputGeneration, writer } from './input-owner.ts'
 
 /** `reason`: the microphone cut the recording short, so it was never sent. `delivery`: queue or fork, as chosen when it was recorded; none is an interrupt or a plain send.
  *  `nonce`: the recording's own, given when it is made and sent with its message, so sending it again makes one message.
  *  `wanted`: he sent it and the hub has not answered yet: it goes again by itself (voice-outbox.ts) until the hub has it or refuses it.
- *  `failed`: the hub refused it, and why: it is not sent again until he says so. `meta`: its length and waveform, worked out once. */
-export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string; delivery?: Delivery; nonce?: string; wanted?: boolean; failed?: string; meta?: { durationSecs: number; waveform: string } }
+ *  `failed`: the hub refused it, and why: it is not sent again until he says so. `meta`: its length and waveform, worked out once.
+ *  `posted`: the uploads this take was actually posted with. Another take can later reuse the slot, so a receipt names its take by these. */
+export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string; delivery?: Delivery; nonce?: string; wanted?: boolean; failed?: string; meta?: { durationSecs: number; waveform: string }; revision?: { id: string; blob: Blob }; posted?: string[] }
 /** A chat, a person and a hub. Older builds stored one unsent note at this key. */
 export const voiceKey = (guildId: string | undefined, userId: string | undefined, channelId: string) => `${guildId}:${userId}:${channelId}`
-export const voiceBox = (key: string) => key.split(':').slice(0, 3).join(':')
+// An extension box has a two-part channel (x:<id>). Keep both parts for
+// recorder cleanup and outcome listeners, as well as for recovery.
+export const voiceBox = (key: string) => {
+  const parts = key.split(':')
+  return parts.slice(0, parts[2] === 'x' ? 4 : 3).join(':')
+}
+export function voiceOwner(key: string) {
+  const generation = inputGeneration()
+  return () => generation === inputGeneration() && currentInput() && key.startsWith(`${writer()}:`)
+}
 export const heldKey = (box: string, nonce: string) => `${box}:held:${nonce}`
 export const voiceFile = (audio: Blob) => `voice-message.${audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm'}`
 /** A note he sent, kept until the hub has it: its own entry, so a chat can hold several and its box is free for the next. */
 export const sentKey = (boxKey: string, nonce: string) => `${boxKey}:${nonce}`
-export const voiceChannel = (key: string) => key.split(':')[2] ?? ''
+export const voiceChannel = (key: string) => voiceBox(key).split(':').slice(2).join(':')
 const memory = new Map<string, VoiceDraft>()
 let opened: Promise<IDBDatabase> | undefined
 function database() {
@@ -31,6 +42,70 @@ function database() {
     r.onerror = () => reject(r.error)
   })
 }
+// Installed notes used guild:user:channel. Only a server-confirmed primary
+// guild and the matching viewer can recover them. Moving the key and bytes
+// together prevents a second window recovering another copy.
+export async function upgradeVoice(guild: string, user: string, hub: string) {
+  const current = voiceOwner(voiceKey(hub, user, ''))
+  const db = await database()
+  const prefix = `${guild}:${user}:`
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('drafts', 'readwrite'), table = tx.objectStore('drafts')
+    const rows = table.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'))
+    rows.onsuccess = () => {
+      if (!current()) return
+      for (const entry of rows.result as VoiceDraft[]) {
+        const tail = entry.key.slice(prefix.length)
+        const target = /^x:[\w-]+(?::held:(\d+))?$/.exec(tail)
+        if (!target && !/^\d+(?::(?:held:)?\d+)?$/.test(tail)) continue
+        if (!(entry.blob instanceof Blob) || !entry.blob.size || typeof entry.name !== 'string' || !entry.name) continue
+        if (target?.[1] && entry.nonce !== undefined && entry.nonce !== target[1]) continue
+        const key = `${hub}:${user}:${tail}`
+        const sent = !target && tail.includes(':') && !tail.includes(':held:')
+        if (sent && entry.nonce !== tail.split(':')[1]) continue
+        const check = table.getKey(key)
+        check.onsuccess = () => {
+          if (!current() || check.result !== undefined) return
+          table.add({ ...entry, key, ...(target?.[1] && { nonce: target[1] }), wanted: false, ...(sent && { failed: entry.failed || 'Recovered voice note. Check the chat before retrying.' }) })
+          table.delete(entry.key)
+        }
+      }
+    }
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
+  })
+}
+
+// A target has no channel outbox. Claim one immutable send per box across windows. Keep its
+// original bytes independently of the editable draft, in the same database cleared on sign-out.
+export type TargetDraft = { id: string; text: string; body: string; files: { key: string; name: string; bytes: Blob; upload: string; description: string }[] }
+export async function targetDraft(box: string, action?: { keep: TargetDraft } | { release: string }) {
+  const current = voiceOwner(box)
+  const db = await database()
+  return new Promise<TargetDraft | undefined>((resolve, reject) => {
+    const tx = db.transaction('files', action ? 'readwrite' : 'readonly')
+    const store = tx.objectStore('files')
+    const key = `target:${box}`
+    const read = store.get(key)
+    let draft: TargetDraft | undefined
+    read.onsuccess = () => {
+      if (!current()) return
+      draft = read.result?.target
+      if (!action) return
+      if ('keep' in action && !draft) {
+        draft = action.keep
+        store.add({ key, target: draft })
+      } else if ('release' in action && draft?.id === action.release) {
+        // Return the record actually matched so a late receipt cannot clear
+        // the editor after another window discarded or replaced the send.
+        store.delete(key)
+      }
+    }
+    tx.oncomplete = () => resolve(draft)
+    tx.onabort = () => reject(tx.error)
+  })
+}
+
 export async function loadVoice(key: string) {
   if (memory.has(key)) return memory.get(key)
   const db = await database()
@@ -39,32 +114,70 @@ export async function loadVoice(key: string) {
     r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error)
   })
 }
+// A structured clone preserves a repeated reference within one record. This
+// also catches an older writer copying the revision but replacing the Blob.
+const revisionOf = (d: VoiceDraft) => ({ id: crypto.randomUUID(), blob: d.blob })
+
 /** Every recording this device keeps, as its storage has them now (another window may have sent one). */
-export async function listVoice(): Promise<VoiceDraft[]> {
+export async function listVoice(prepare?: (d: VoiceDraft) => boolean): Promise<VoiceDraft[]> {
   try {
     const db = await database()
     return await new Promise<VoiceDraft[]>((resolve, reject) => {
-      const r = db.transaction('drafts').objectStore('drafts').getAll()
-      r.onsuccess = () => resolve(r.result as VoiceDraft[]); r.onerror = () => reject(r.error)
+      const tx = db.transaction('drafts', prepare ? 'readwrite' : 'readonly'), table = tx.objectStore('drafts')
+      const r = table.getAll()
+      // Give installed notes an identity before offering their controls.
+      if (prepare) r.onsuccess = () => {
+        for (const d of r.result as VoiceDraft[]) if (prepare(d) && (!d.revision?.id || d.revision.blob !== d.blob)) {
+          d.revision = revisionOf(d)
+          table.put(d)
+        }
+      }
+      tx.oncomplete = () => resolve(r.result); tx.onabort = () => reject(tx.error)
     })
   } catch {
     return [...memory.values()]
   }
 }
-export async function saveVoice(key: string, d?: VoiceDraft, from?: string, discardNonce?: string) {
+// A key names a slot, not the bytes it held when a row offered Retry. A new
+// write gets a fresh revision even for an equal-sized recording. Check and
+// change in one transaction, bypassing this window's in-memory copy.
+// `fragments`: the nonce whose encoder fragments belong to this take and go
+// with this write. A later state write never names them: a newer recording
+// can hold fragments under the same box and nonce.
+export async function saveVoice(key: string, d?: VoiceDraft, from?: string, fragments?: string, expected?: { draft: VoiceDraft; current?: () => boolean }) {
+  const before = expected?.draft
+  const next = d && d.nonce && key === sentKey(voiceBox(key), d.nonce) ? { ...d, revision: revisionOf(d) } : d
   const db = await database()
+  let applied = false
   await new Promise<void>((resolve,reject) => {
     const tx = db.transaction(['drafts', 'audio'],'readwrite'), store = tx.objectStore('drafts')
-    if (d) store.put(d); else store.delete(key)
-    // The handover is atomic: a killed window leaves either the original bytes
-    // or the completed note. Never both an interrupted take and a sent row.
-    if (from && from !== key) store.delete(from)
-    const nonce = d?.nonce ?? discardNonce
-    if (nonce) tx.objectStore('audio').delete(parts(voiceBox(key), nonce))
+    const write = () => {
+      applied = true
+      if (next) store.put(next); else store.delete(key)
+      // The handover is atomic: a killed window leaves either the original bytes
+      // or the completed note. Never both an interrupted take and a sent row.
+      if (from && from !== key) store.delete(from)
+      if (fragments) tx.objectStore('audio').delete(parts(voiceBox(key), fragments))
+    }
+    if (!before) write()
+    else {
+      const read = store.get(key)
+      read.onsuccess = () => {
+        const kept = read.result as VoiceDraft | undefined
+        if (!kept?.revision?.id || kept.revision.id !== before.revision?.id || kept.revision.blob !== kept.blob || before.revision.blob !== before.blob ||
+          kept.nonce !== before.nonce || kept.name !== before.name || kept.attachment !== before.attachment || kept.delivery !== before.delivery ||
+          kept.reply !== before.reply || kept.ping !== before.ping || kept.wanted !== before.wanted || kept.failed !== before.failed ||
+          (expected?.current && !expected.current())) return
+        write()
+      }
+    }
     tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error)
   })
+  if (!applied) return false
+  if (d && next?.revision) d.revision = next.revision
   if (from) memory.delete(from)
   if (d) memory.set(key,d); else memory.delete(key)
+  return true
 }
 
 // Compound keys keep the original encoder order without rewriting earlier audio.
@@ -113,6 +226,7 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
 
 /** Recover only this box's interrupted takes. A fragment is never permission to send. */
 export async function recoverVoice(box: string) {
+  const current = voiceOwner(box)
   const session = generation, db = await database()
   const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
     const r = db.transaction('audio').objectStore('audio').getAllKeys(IDBKeyRange.bound([box], [box, []]))
@@ -127,10 +241,10 @@ export async function recoverVoice(box: string) {
         const r = db.transaction('audio').objectStore('audio').getAll(parts(box, nonce))
         r.onsuccess = () => resolve(r.result as Blob[]); r.onerror = () => reject(r.error)
       })
-      if (!chunks.length || session !== generation) return
+      if (!chunks.length || session !== generation || !current()) return
       const blob = new Blob(chunks, { type: chunks[0]!.type || 'audio/webm' })
       const d = { key: heldKey(box, nonce), nonce, blob, name: voiceFile(blob), reason: 'Recording was interrupted.' }
-      await saveVoice(d.key, d)
+      await saveVoice(d.key, d, undefined, nonce)
       recovered.push(d)
     }
     if (navigator.locks) await navigator.locks.request(name, { ifAvailable: true }, (lock) => lock ? recover() : undefined)
@@ -142,6 +256,32 @@ export async function recoverVoice(box: string) {
 // are written once, with a new identity when a picture is actually edited.
 type StoredFile = KeptFile & { ref?: string }
 const refs = new WeakMap<Blob, string>()
+const chatDraft = (key: unknown): key is string => typeof key === 'string' && /^draft:(?:\d+\.\d*:\d+:)?\d+$/.test(key)
+
+// IndexedDB has no storage event. Share only changes in whether a chat has
+// files, and only after commit, so another window can trust the new mark.
+const fileChanges = (() => {
+  try { return typeof window !== 'undefined' && window.BroadcastChannel ? new BroadcastChannel('vocorum-file-drafts') : undefined }
+  catch { return undefined }
+})()
+
+export function onFileDraftChange(notify: (key: string, present: boolean) => void) {
+  fileChanges?.addEventListener('message', ({ data }) => {
+    if (chatDraft(data?.key) && typeof data.present === 'boolean') notify(data.key, data.present)
+  })
+}
+
+// The sidebar needs only chat draft keys. Never fetch previews, file bytes,
+// pending sends or command attachments to draw the list.
+export async function fileDraftKeys(): Promise<string[]> {
+  const db = await database()
+  return new Promise((resolve, reject) => {
+    const r = db.transaction('files').objectStore('files').getAllKeys(IDBKeyRange.bound('draft:', 'draft;'))
+    r.onsuccess = () => resolve(r.result.filter(chatDraft))
+    r.onerror = () => reject(r.error)
+  })
+}
+
 export async function loadFiles(key: string) {
   const db = await database()
   return new Promise<KeptFile[] | undefined>((resolve, reject) => {
@@ -155,36 +295,91 @@ export async function loadFiles(key: string) {
         const id = file.ref
         const read = tx.objectStore('bytes').get([key, id])
         read.onsuccess = () => {
-          if (read.result instanceof Blob) {
-            file.blob = read.result
-            refs.set(read.result, id)
-          }
+          const value = read.result
+          const blob = value instanceof Blob ? value : value?.bytes instanceof ArrayBuffer && typeof value.type === 'string'
+            ? new Blob([value.bytes], { type: value.type }) : null
+          if (blob) { file.blob = blob; refs.set(blob, id) }
         }
       }
     }
     tx.oncomplete = () => resolve(files); tx.onabort = () => reject(tx.error)
   })
 }
-export async function saveFiles(key: string, files: KeptFile[]) {
+// A recovered command reviews the staged manifest independently of the
+// editable form. Adopt an installed manifest once, without fetching its bytes.
+// A writer unaware of revisions replaces the manifest without its stamp.
+export async function fileRevision(key: string, adopt?: () => boolean) {
   const db = await database()
-  await new Promise<void>((resolve, reject) => {
+  return new Promise<string | null | undefined>((resolve, reject) => {
+    const tx = db.transaction('files', adopt ? 'readwrite' : 'readonly'), store = tx.objectStore('files')
+    const r = store.get(key)
+    let revision: string | null | undefined
+    r.onsuccess = () => {
+      if (!r.result) { revision = null; return }
+      revision = r.result.revision
+      if (!revision && adopt?.()) {
+        revision = crypto.randomUUID()
+        store.put({ ...r.result, revision })
+      }
+    }
+    tx.oncomplete = () => resolve(revision); tx.onabort = () => reject(tx.error)
+  })
+}
+
+// Check the manifest and its owner's permission in the same transaction as
+// replacing or releasing the bytes, including on the WebKit fallback path.
+type FileGuard = { expected: string | null; revision?: string; current: () => boolean }
+export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuard) {
+  const session = generation, db = await database()
+  const present = files.length > 0
+  const writing = new Set<Blob>()
+  let original: StoredFile[] | undefined
+  const write = (encoded?: Map<Blob, ArrayBuffer>) => new Promise<boolean>((resolve, reject) => {
     const tx = db.transaction(['files', 'bytes'], 'readwrite'), store = tx.objectStore('files'), bytes = tx.objectStore('bytes')
     const before = store.get(key)
     before.onsuccess = () => {
+      if (guard && (generation !== session || (before.result ? before.result.revision : null) !== guard.expected || !guard.current())) {
+        tx.abort()
+        return
+      }
+      // Conversion runs outside IndexedDB. Do not overwrite a newer manifest
+      // or resurrect a draft another window removed during that interval.
+      if (!encoded) original = before.result?.files
+      else if (generation !== session || JSON.stringify(before.result?.files) !== JSON.stringify(original)) {
+        tx.abort()
+        return
+      }
       const old = new Set<string>()
       for (const f of (before.result?.files ?? []) as StoredFile[]) if (f.ref) old.add(f.ref)
       const manifest = files.map(({ blob, ...meta }) => {
         if (!blob) return meta
         const ref = refs.get(blob) ?? crypto.randomUUID()
         refs.set(blob, ref)
-        if (!old.delete(ref)) bytes.put(blob, [key, ref])
+        if (!old.delete(ref)) {
+          writing.add(blob)
+          const data = encoded?.get(blob)
+          bytes.put(data ? { bytes: data, type: blob.type } : blob, [key, ref])
+        }
         return { ...meta, ref }
       })
       for (const ref of old) bytes.delete([key, ref])
-      if (manifest.length) store.put({ key, files: manifest }); else store.delete(key)
+      if (manifest.length) store.put({ key, files: manifest, ...(guard?.revision && { revision: guard.revision }) }); else store.delete(key)
     }
-    tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error)
+    tx.oncomplete = () => resolve(Boolean(before.result?.files?.length) !== present)
+    // tx.error can still be null in onerror. Wait for the atomic rollback.
+    tx.onabort = () => reject(tx.error ?? new Error('Could not save attachment bytes.'))
   })
+  const changed = await write().catch(async (error: unknown) => {
+    // Some WebKit stores reject Blob/File values but accept their bytes.
+    // Only retry that specific failure. Never downgrade a quota or access
+    // error to an in-memory send, and keep manifest and bytes atomic.
+    if (!(error instanceof DOMException) || error.name !== 'UnknownError' || !/preparing Blob\/File data/i.test(error.message) || !writing.size) throw error
+    const encoded = new Map<Blob, ArrayBuffer>()
+    for (const blob of writing) encoded.set(blob, await blob.arrayBuffer())
+    if (generation !== session) throw error
+    return write(encoded)
+  })
+  if (changed && chatDraft(key)) fileChanges?.postMessage({ key, present })
 }
 /** Sign out: every kept recording goes, with its database. */
 export async function forgetVoice() {

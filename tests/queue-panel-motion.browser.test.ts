@@ -105,22 +105,27 @@ const steps = (frames: Frame[]) => {
   return out
 }
 // A jump: one frame carrying most of the move at once (a step over 45% of the whole way, or over
-// STEP for a short move). A fast start is not one: what answers a tap moves in its first frame and
-// slows into place (--panel-in, --ease-out), as Xipz wants; it was 440 ms slow out of its start.
+// STEP for a short move), at 60 fps: a frame the browser skipped under load counts as the frames it
+// stood for, so a busy machine's dropped frames are not a jump the page drew. A fast start is not
+// one: what answers a tap moves in its first frame and slows into place (--panel-in, --ease-out),
+// as Xipz wants; it was 440 ms slow out of its start.
 const jumps = (frames: Frame[]) => {
   const tops = frames.filter((f) => f.top !== null).map((f) => f.top!)
   const way = tops.length ? Math.abs(tops.at(-1)! - tops[0]!) : 0
-  return steps(frames).filter((s) => Math.abs(s.by) > Math.max(STEP, way * 0.45))
+  return steps(frames).filter((s) => Math.abs(s.per60) > Math.max(STEP, way * 0.45))
 }
-// It answers the tap: its top has moved within two frames of the first one it is drawn in, and
-// it has stood still at its end within PANEL_MS of being first drawn.
+// It answers the tap: its first move already carries a fifth of the way (a curve slow out of its
+// start moves a few percent in its first frames), and it stands still at its end within PANEL_MS of
+// that move. Counted from the last frame it stood at its start: under load the browser can start a
+// transition a few frames after the page asked for it (round 182944), which the curve does not choose.
 const PANEL_MS = 330
 const answers = (frames: Frame[]) => {
   const drawn = frames.filter((f) => f.top !== null)
   const way = Math.abs(drawn.at(-1)!.top! - drawn[0]!.top!)
-  const early = Math.abs(drawn[Math.min(2, drawn.length - 1)]!.top! - drawn[0]!.top!)
+  const still = Math.max(0, drawn.findIndex((f) => Math.abs(f.top! - drawn[0]!.top!) >= 0.5) - 1)
+  const early = Math.abs(drawn[Math.min(still + 1, drawn.length - 1)]!.top! - drawn[0]!.top!)
   const end = drawn.findIndex((f, i) => i > 0 && drawn.slice(i).every((g) => Math.abs(g.top! - drawn.at(-1)!.top!) < 0.5))
-  return { early: early >= way * 0.2, settled: end >= 0 && drawn[end]!.t - drawn[0]!.t <= PANEL_MS }
+  return { early: early >= way * 0.2, settled: end >= 0 && drawn[end]!.t - drawn[still]!.t <= PANEL_MS }
 }
 // Each row's top, frame to frame, as the panel's above: a row drawn in both frames that moved
 // further than STEP in one.
@@ -249,6 +254,75 @@ test.skipIf(!behaviour)('phone, as the app: pressing Merge says it waits for the
     const closing = close.filter((r) => r.top !== null)
     expect.soft(jumps(closing), 'closing while it changes: a jump').toEqual([])
     expect.soft(backwards(closing, true), 'closing while it changes: the top went back up').toEqual([])
+  } finally {
+    await p.context().close()
+  }
+}, 120_000)
+
+// One shape, frame to frame: the panel's box as drawn (cut by its clip), its body's, where it ends
+// (the box round the count it goes back into) and whether its clip is still moving.
+type Box = [number, number, number, number]
+type Shape = { t: number; panel: Box | null; body: Box | null; moving: boolean }
+async function filmShape(p: Page, act: () => Promise<void>, ms: number): Promise<Shape[]> {
+  await p.evaluate(() => {
+    const w = window as unknown as { shapes: Shape[]; shaping: number }
+    const drawn = (el: Element) => {
+      const b = el.getBoundingClientRect()
+      const m = /inset\(([^)]*?)(?: round [^)]*)?\)/.exec(getComputedStyle(el).clipPath)
+      const [top = 0, right = top, bottom = top, left = right] = (m?.[1] ?? '0px').trim().split(/\s+/).map(parseFloat)
+      return [b.left + left, b.top + top, b.right - right, b.bottom - bottom] as Box
+    }
+    // A film of its own: the last frame of one before it, still to come, ends there.
+    const film = (w.shaping ?? 0) + 1
+    w.shapes = []
+    w.shaping = film
+    const look = (t: number) => {
+      if (w.shaping !== film) return
+      const panel = document.querySelector('.wait-panel'), body = panel?.querySelector('.wait-body')
+      w.shapes.push({ t, panel: panel ? drawn(panel) : null, body: body ? drawn(body) : null, moving: Boolean(panel?.getAnimations().some((a) => a.playState === 'running')) })
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  await act()
+  await p.waitForTimeout(ms)
+  return p.evaluate(() => {
+    const w = window as unknown as { shapes: Shape[]; shaping: number }
+    w.shaping++
+    return w.shapes
+  })
+}
+
+test.skipIf(!behaviour)('phone, as the app: one waiting item goes back into the count as one piece, never resting as a box round the count before it goes', async () => {
+  await report(three(Date.now()).slice(0, 1), false)
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  try {
+    await openThread(p)
+    const chip = p.locator('.send-strip .strip-count')
+    const open = await filmShape(p, () => chip.tap(), 700)
+    const opening = open.filter((s) => s.panel)
+    // It still answers the tap: its top has moved by the second frame it is drawn in.
+    expect(opening[0]!.panel![1]! - opening[Math.min(2, opening.length - 1)]!.panel![1]!).toBeGreaterThan(10)
+    expect(await p.locator('.wait-panel[data-open] .queue-row').count()).toBe(1)
+
+    const close = await filmShape(p, () => chip.tap(), 700)
+    expect(close.at(-1)!.panel).toBeNull()
+    const closing = close.filter((s) => s.panel)
+    expect(closing.length).toBeGreaterThan(5)
+    // In every frame the ground lies a pixel inside the rule, edge for edge: one container.
+    const apart = closing.filter((s) => {
+      const [pl, pt, pr, pb] = s.panel!, [bl, bt, br, bb] = s.body!
+      return [bl - pl, bt - pt, pr - br, pb - bb].some((d) => d < -0.5 || d > 1.5)
+    })
+    expect.soft(apart.map((s) => Math.round(s.t - closing[0]!.t)), 'closing: the body drawn apart from the panel').toEqual([])
+    // Its end is the box round the count. While its clip still moves it is never drawn as that box
+    // standing still for more than a frame: it goes into the count still moving and is gone (on an
+    // ease-out it came to rest round the count for 100 ms, "1 waiting" in a container of its own).
+    const end = closing.at(-1)!.panel!
+    const resting = closing.filter((s) => s.moving && s.panel!.every((v, i) => Math.abs(v - end[i]!) < 2))
+    expect.soft(resting.length, `closing: resting as a box round the count at ${resting.map((s) => Math.round(s.t - closing[0]!.t))} ms`).toBeLessThanOrEqual(1)
+    expect.soft(jumps(close.map((s) => ({ t: s.t, top: s.panel?.[1] ?? null }) as Frame)), 'closing: a jump').toEqual([])
   } finally {
     await p.context().close()
   }

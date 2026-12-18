@@ -9,6 +9,7 @@ import { appCan, appReady } from './native.ts'
 import { passDown } from './pass-down.ts'
 import { listen } from './perf.ts'
 import { sheetMotion } from './motion.ts'
+import { readingList } from './follow.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -70,6 +71,9 @@ export const keyboardUp = () => (keyboardShell() ? document.documentElement.data
 /** The iPhone app keeps its web view the whole screen and the keyboard lies over it; the page
  *  moves its own layers in step (see installKeyboardOverlay). */
 export const keyboardOverlay = () => 'kbOverlay' in document.documentElement.dataset
+// An app can report the on-screen keyboard even with a fine pointer. Its
+// Return edits the draft or takes a choice. A hardware bar alone does not.
+export const softwareReturn = () => (keyboardOverlay() || window.matchMedia('(pointer: coarse)').matches) && softKeyboardUp()
 // What the app wrote on the root, read from the root's own style where it is (it always writes
 // there): reading the computed style would first style the page again for the app's change,
 // before the box can set off. The duration may come in seconds.
@@ -84,9 +88,16 @@ const curve = () => document.documentElement.style.getPropertyValue('--kb-curve'
 const liftFor = (foot: Element | null, height: number) => Math.max(0, height - Math.max(0, homeRoom(foot) - 10))
 const footOf = (chat: Element) => chat.querySelector<HTMLElement>(`:scope > ${FOOT}`)
 const covered = (chat: Element, height: number) => chat === standFor ? Math.max(height, stand) : height
+// With a hardware keyboard the shell reports a shortcut bar as cover only.
+// It needs room under the field but must never become the software keyboard
+// height remembered for the drawer or change what Return does.
+// The shell classifies before rounding. A bar can round to the threshold
+// with zero keyboard height. Use the reported cover for placement only.
+const overlayCover = (height = px('--kb-height')) =>
+  Math.max(height, parseFloat(document.documentElement.style.getPropertyValue('--kb-cover')) || 0)
 export function keyboardLift(inside: Element) {
   const chat = inside.closest('.chat')
-  return chat && keyboardOverlay() ? liftFor(footOf(chat), covered(chat, px('--kb-height'))) : 0
+  return chat && keyboardOverlay() ? liftFor(footOf(chat), covered(chat, overlayCover())) : 0
 }
 export const KEYBOARD_EVENT = 'vocorum:keyboard'
 
@@ -199,6 +210,26 @@ export function installKeyboardOverlay() {
   // themselves (above) and are not given it twice. Once the keyboard has settled, the field is
   // brought into view above it: the app keeps the whole screen, so WebKit sees nothing to scroll.
   let roomed: HTMLElement | null = null
+  // Start the scrollers and floating bar together. Waiting for the chat's
+  // animation to settle leaves an empty band above the descending bar.
+  const dock = () => {
+    const bar = document.querySelector<HTMLElement>('.sidebar > .user-panel')
+    const side = bar?.parentElement
+    if (!bar || !side) return
+    const open = side.matches('.open')
+    const up = keyboard > 0 && open && side.contains(document.activeElement)
+    // Override the old settled height until room() drops its marker. Pass
+    // it to both scrollers explicitly for WebKit (pass-down.ts).
+    if (open) {
+      const height = up ? keyboard : 0
+      passDown(side, '--kb-up', up || side === roomed ? `${height}px` : null)
+    } else if (side !== roomed && side.style.getPropertyValue('--kb-up')) {
+      // The drawer closed before the keyboard finished opening.
+      passDown(side, '--kb-up', null)
+    }
+    if (up) bar.style.setProperty('--kb-over', `${keyboard}px`)
+    else bar.style.removeProperty('--kb-over')
+  }
   const room = (reveal: boolean) => {
     const field = document.activeElement
     let surface: HTMLElement | null = null
@@ -208,11 +239,14 @@ export function installKeyboardOverlay() {
       }
     }
     if (surface !== roomed) {
+      if (roomed?.matches('.sidebar')) passDown(roomed, '--kb-up', null)
       roomed?.removeAttribute('data-kb-room')
       surface?.setAttribute('data-kb-room', '')
       roomed = surface
     }
+    if (surface?.matches('.sidebar:not(.open)')) passDown(surface, '--kb-up', `${keyboard}px`)
     if (surface && reveal) field!.scrollIntoView({ block: 'nearest' })
+    dock()
   }
   // A field focused while the keyboard is up (the next field of a form): the keyboard does not move.
   const focused = () => { if (keyboard > 0) room(true) }
@@ -227,8 +261,13 @@ export function installKeyboardOverlay() {
     const top = list?.scrollTop ?? 0
     const end = list && list.scrollHeight - list.clientHeight - top <= 3
     for (const x of list?.getAnimations() ?? []) if (x.id === 'kb-move') x.cancel()
+    if (list && readingList(list)) {
+      place(chat, to, to)
+      return false
+    }
     place(chat, to, spacer)
     if (list) list.scrollTop = end ? list.scrollHeight : top + was - (from - spacer)
+    return true
   }
   const go = (early = false) => {
     // When this page heard of the move, on the clock its animations run on: taken before anything
@@ -237,7 +276,8 @@ export function installKeyboardOverlay() {
     // And on the app's clock, at the same instant: what this page then takes to style itself is
     // not time the keyboard was ahead by.
     const wall = Date.now()
-    const kb = early ? 0 : px('--kb-height')
+    const soft = early ? 0 : px('--kb-height')
+    const kb = early ? 0 : overlayCover(soft)
     // The keyboard has set off back over a sheet that was waiting for it.
     if (kb > 0 && yielding) { window.clearTimeout(yielding); yielding = 0; stand = 0; standFor = null }
     const height = Math.max(kb, stand)
@@ -246,7 +286,8 @@ export function installKeyboardOverlay() {
     const own = kb === keyboard
     if (!own) {
       keyboard = kb
-      if (kb > 0) remember(kb)
+      if (soft >= THRESHOLD) remember(soft)
+      dock()
       sheets(kb)
     }
     window.dispatchEvent(new Event(KEYBOARD_EVENT))
@@ -268,13 +309,13 @@ export function installKeyboardOverlay() {
     const runs: Animation[] = []
     for (const { chat, foot, list, from, to, spacer } of moves) {
       for (const a of foot?.getAnimations() ?? []) if (a.id === 'kb-move') a.cancel()
-      trade(chat, list, from, to, spacer)
+      const moveList = trade(chat, list, from, to, spacer)
       if (still || from === to) continue
       const timing: KeyframeAnimationOptions = { ...(own ? (to < from ? { duration: sheetMotion().out, easing: sheetMotion().outEase } : { duration: sheetMotion().move, easing: sheetMotion().ease }) : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
       // The keyboard and the two layers share the fraction of travel, not a
       // constant gap. Their resting insets differ at the two ends.
       if (foot) runs.push(foot.animate([from, to].map(lift => ({ translate: `0 ${-lift}px` })), timing))
-      if (list) runs.push(list.animate([from, to].map(lift => ({ translate: `0 ${spacer - lift}px` })), timing))
+      if (list && moveList) runs.push(list.animate([from, to].map(lift => ({ translate: `0 ${spacer - lift}px` })), timing))
     }
     // The keyboard set off when the app announced it, some milliseconds before this page heard:
     // the app says when (data-kb-at, in Date.now() terms), and the box's move is dated from then,
@@ -327,7 +368,7 @@ export function installKeyboardOverlay() {
     const meta = Object.assign(document.createElement('meta'), { name: 'vocorum-keyboard', content: 'overlay' })
     document.head.append(meta)
     root.dataset['kbOverlay'] = ''
-    shown = keyboard = px('--kb-height')
+    shown = keyboard = overlayCover()
     for (const chat of chats()) {
       const lift = liftFor(footOf(chat), keyboard)
       place(chat, lift, lift)
@@ -431,8 +472,9 @@ export function installKeyboardDock() {
       innerBaseline = Math.max(innerBaseline, window.innerHeight)
       // No field has the focus, so no keyboard is up, whatever the app said last (its word may
       // not have come while the app was away): the box comes down to where it rests.
-      if (keyboardOverlay() && px('--kb-height') > 0) {
+      if (keyboardOverlay() && overlayCover() > 0) {
         root.style.setProperty('--kb-height', '0px')
+        root.style.setProperty('--kb-cover', '0px')
         root.dataset['kb'] = 'closed'
       }
     }

@@ -16,15 +16,19 @@ test('typescript: keywords, strings, numbers, calls and comments get their class
   expect(out).toContain('<span class="tk-com">// note</span>')
 })
 
-test('shell: the command word is coloured, as Discord colours a shell line; flags and arguments stay plain', () => {
-  const out = html('bash', 'opencode /srv/projects --session ses_example')
-  expect(out).toBe('<span class="tk-fn">opencode</span> /srv/projects --session ses_example')
+test('shell: the command word is coloured, as Discord colours a shell line, and each flag in the attribute colour (beyond Discord); other arguments stay plain', () => {
+  const out = html('bash', "opencode attach http://127.0.0.1:4096 --session ses_example --dir '/srv/my projects'")
+  expect(out).toMatch(/^<span class="tk-fn">opencode<\/span> attach /)
+  expect(out).toContain(' <span class="tk-attr">--session</span> ses_example <span class="tk-attr">--dir</span> <span class="tk-str">&#x27;/srv/my projects&#x27;</span>')
   const piped = html('sh', 'cat notes.txt | grep -i todo && ./run.sh --fast; FOO=1 node x.js # later\n$ npm install "left pad"\necho $(date +%s)')
   for (const word of ['cat', 'grep', './run.sh', 'npm', 'date']) expect(piped, word).toContain(`<span class="tk-fn">${word}</span>`)
+  for (const flag of ['-i', '--fast']) expect(piped, flag).toContain(`<span class="tk-attr">${flag}</span>`)
   expect(piped).toContain('<span class="tk-kw">echo</span>')
   expect(piped).toContain('<span class="tk-com"># later</span>')
   expect(piped).toContain('<span class="tk-str">&quot;left pad&quot;</span>')
-  for (const plain of ['notes.txt', '-i', 'todo', '--fast', 'FOO', 'install']) expect(piped, plain).not.toMatch(new RegExp(`<span class="tk-(fn|attr)">${plain.replace(/[.-]/g, '\\$&')}</span>`))
+  for (const plain of ['notes.txt', 'todo', 'FOO', 'install']) expect(piped, plain).not.toMatch(new RegExp(`<span class="tk-(fn|attr)">${plain.replace(/[.-]/g, '\\$&')}</span>`))
+  // A word with a dash inside is not a flag.
+  expect(html('sh', 'git log --one-line x-y')).not.toContain('tk-attr">-y')
 })
 
 test('diff and ansi blocks colour like Discord', () => {
@@ -97,6 +101,9 @@ test('kimaki tool lines and relays', async () => {
   expect(out).toContain('<div class="subtext step-line tool-shell"><span class="step-glyph">┣ </span><span class="step-tool">shell</span> <em>Build the docs site</em></div>')
   expect(out.replace(/<[^>]+>/g, '')).toContain('┣ shell Build the docs site')
   expect(out).not.toContain('status-row')
+  const commands = renderToStaticMarkup(createElement(Markdown, { ctx, text: '┣ shell _pnpm test --filter my_test_case_\n┣ shell `git status`' }))
+  expect(commands).toContain('<code>pnpm test --filter my_test_case</code>')
+  expect(commands).toContain('<code>git status</code>')
   const failed = renderToStaticMarkup(createElement(Markdown, { ctx, text: '-#  ⨯  shell _Run the map check_' }))
   expect(failed).toContain('<div class="subtext step-line tool-shell failed"><span class="step-glyph">⨯  </span><span class="step-tool">shell</span>')
   const relay = renderToStaticMarkup(createElement(Markdown, { ctx, text: 'Now the tools.\n-# » **CLI:** From the other thread\n-# - **Search is live**\n-# - more' }))
@@ -143,12 +150,15 @@ test('markdown source keeps every character for copying and marks what it means'
   expect(out).toContain('<span class="tk-kw">const</span>')
 })
 
-test('blank lines between blocks keep Discord\'s empty line, except before headings', async () => {
+test('blank lines separate sections and keep a heading with its first paragraph or list', async () => {
   const { Markdown } = await import('../web/src/markdown.tsx')
   const ctx = { userName: () => null, channelName: () => null } as never
   const out = (text: string) => renderToStaticMarkup(createElement(Markdown, { ctx, text }))
   expect(out('The draft now reads:\n\n> Dear Alex,\n> Kind regards')).toMatch(/paragraph[\s\S]*md-gap[\s\S]*<blockquote/)
-  expect(out('Intro\n\n## Heading')).not.toContain('md-gap')
+  expect(out('Intro\n\n## Heading\n\nBody')).toMatch(/paragraph.*md-gap.*<h2>Heading<\/h2><div class="paragraph">Body/)
+  expect(out('- One\n\n### Next\n\n- Two')).toMatch(/<\/ul>.*md-gap.*<h3>Next<\/h3><ul>/)
+  expect(out('Intro\n# Heading\nBody')).not.toContain('md-gap')
+  expect(out('# Heading\n\n\nBody').match(/md-gap/g)).toHaveLength(1)
   expect(out('one\n\ntwo')).not.toContain('md-gap')
   expect(out('```\ncode\n```\n\nafter')).toMatch(/codeblock[\s\S]*md-gap[\s\S]*after/)
 })

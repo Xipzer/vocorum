@@ -30,6 +30,9 @@ struct Inner {
   hidden: bool,
   outbox: Option<mpsc::UnboundedSender<String>>,
   connected: bool,
+  // The hub said it is about to restart (HUB_RESTARTING, a planned stop such as an update): when it was
+  // said, until the next HELLO.
+  restarting: Option<std::time::Instant>,
   task: Option<tauri::async_runtime::JoinHandle<()>>,
   pieces: bool,
   piece_id: u64,
@@ -113,17 +116,21 @@ impl Events {
         eprintln!("[vocorum] event socket: {error}");
       }
       // Whether the hub had greeted this connection (HELLO): read before the state is cleared.
-      let connected = {
+      let (connected, restarting) = {
         let mut inner = self.0.lock().await;
         let was = inner.connected;
+        let restarting = still_restarting(inner.restarting, std::time::Instant::now());
+        if !restarting {
+          inner.restarting = None;
+        }
         inner.connected = false;
         inner.outbox = None;
         if let Some(page) = &inner.page {
           let _ = page.send(json!({ "t": "CLOSED", "d": {} }));
         }
-        was
+        (was, restarting)
       };
-      let (wait, next) = retry(delay, connected || ended.is_ok());
+      let (wait, next) = if restarting { (RESTART_RETRY, FIRST_RETRY) } else { retry(delay, connected || ended.is_ok()) };
       tokio::time::sleep(if refused { Duration::from_secs(600) } else { wait }).await;
       delay = next;
     }
@@ -191,7 +198,11 @@ impl Events {
     let mut inner = self.0.lock().await;
     if kind == "HELLO" {
       inner.connected = true;
+      inner.restarting = None;
       send_focus(&inner);
+    }
+    if kind == "HUB_RESTARTING" {
+      inner.restarting = Some(std::time::Instant::now());
     }
     if kind == "UI_BUNDLE" || kind == "HELLO" {
       crate::bundles::check_now(app.clone());
@@ -258,6 +269,18 @@ pub fn set_alerts(dir: &std::path::Path, on: bool) -> Result<(), String> {
 
 const FIRST_RETRY: Duration = Duration::from_millis(500);
 const SLOWEST_RETRY: Duration = Duration::from_secs(15);
+// After the hub said it is restarting (HUB_RESTARTING), the socket is tried again every 300 ms, not
+// doubling, until its HELLO: a planned restart takes the hub about 1.3 s, and the page shows the
+// hub as unreachable only for as long as the shell has not reconnected (X129, 12 Dec: a hub update
+// during an open thread showed "Can't reach the hub" for 4.5 s). After RESTART_PATIENCE with no
+// HELLO the restart is taken as failed and the usual doubling waits apply.
+const RESTART_RETRY: Duration = Duration::from_millis(300);
+const RESTART_PATIENCE: Duration = Duration::from_secs(30);
+
+/// Whether the hub's own word that it is restarting still holds: said, and not longer ago than RESTART_PATIENCE.
+fn still_restarting(since: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+  since.is_some_and(|since| now.saturating_duration_since(since) < RESTART_PATIENCE)
+}
 
 /// How long to wait before the next try, and the wait to use after that one fails. Waits double up
 /// to 15 s while the hub cannot be reached. A connection that was made starts over at the shortest
@@ -405,7 +428,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, pieces, retry, set_alerts, Events, FIRST_RETRY, PIECES_FROM, SLOWEST_RETRY};
+  use super::{alerts, pieces, retry, set_alerts, still_restarting, Events, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
   use serde_json::json;
   use std::time::Duration;
 
@@ -454,6 +477,18 @@ mod tests {
       delay = next;
     }
     assert!(retry(SLOWEST_RETRY, false).1 == SLOWEST_RETRY);
+  }
+
+  #[test]
+  fn after_the_hub_says_it_is_restarting_the_shell_tries_every_300_ms_for_at_most_30_s() {
+    let now = std::time::Instant::now();
+    assert!(!still_restarting(None, now));
+    assert!(still_restarting(Some(now), now + Duration::from_secs(1)));
+    assert!(still_restarting(Some(now), now + Duration::from_secs(29)));
+    assert!(!still_restarting(Some(now), now + RESTART_PATIENCE));
+    assert_eq!(RESTART_RETRY, Duration::from_millis(300));
+    // Once the patience is spent, the doubling waits start from the shortest again.
+    assert_eq!(retry(FIRST_RETRY, false), (FIRST_RETRY, Duration::from_secs(1)));
   }
 
   #[test]

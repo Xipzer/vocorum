@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { checkedProof, replicaLevel } from './replica-health.ts'
 
 // The sender reports only completed copies. Compute age at request time so a
 // stopped sender cannot leave a permanently green card. Never forward raw JSON.
@@ -9,9 +10,8 @@ export function replicaStatus(input: unknown, now: number) {
     const cutAt = Number.isSafeInteger(point?.cutAt) && point.cutAt > 0 && point.cutAt <= now ? Number(point.cutAt) : null
     const ageSeconds = cutAt === null ? null : Math.floor((now - cutAt) / 1000)
     const v = point?.verify
-    const verify = typeof v?.ok === 'boolean' && Number.isSafeInteger(v.at) && Number.isFinite(v.seconds)
-      ? { ok: Boolean(v.ok), at: Number(v.at), seconds: Number(v.seconds) } : null
-    const level = verify?.ok === false || ageSeconds === null || ageSeconds > 3600 ? 'red' : ageSeconds > 300 ? 'amber' : 'green'
+    const verify = checkedProof(v, now, cutAt !== null)
+    const level = replicaLevel(ageSeconds, v?.ok === false)
     return [machine, { cutAt, ageSeconds, level, verify }] as const
   }))
 }

@@ -305,8 +305,11 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
   try {
     // What using the app leaves behind: read marks, where you were, a draft.
     await p.locator('.composer textarea').fill('half a thought')
-    await expect.poll(() => p.evaluate((key) => localStorage.getItem(key), `draft:${demo.kimaki.id}`)).toBe('half a thought')
-    await expect.poll(() => p.evaluate(() => ['seen', 'recent-channels', 'guild'].filter((key) => localStorage.getItem(key) === null))).toEqual([])
+    await expect.poll(() => p.evaluate(id => localStorage.getItem(`draft:${localStorage.getItem('input:active')}:${id}`), demo.kimaki.id)).toBe('half a thought')
+    const seenKey = `seen:${t.config.botUserId}:${t.config.ownerUserId}`
+    const state = await device.json('/client/state')
+    const viewer = `${state.bot.id}:${state.device.id}:${state.me.id}`
+    await expect.poll(() => p.evaluate(keys => keys.filter(k => localStorage.getItem(k) === null), [seenKey, `recent-channels:${viewer}`, `guild:${viewer}`])).toEqual([])
     // An unsent voice note as the recorder keeps one, a file left in a draft, recent emoji, an open board, a draft from an older build,
     // a text size, and a call's speaker (the device's) and mute (the person's).
     await p.evaluate(

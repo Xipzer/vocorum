@@ -86,18 +86,36 @@ if (typeof window !== 'undefined') {
   // Capture, and registered before any component mounts: the top layer hears a key before
   // the focused element and before every other window listener, and Escape stops with it.
   window.addEventListener('keydown', (e) => {
+    // A composition key belongs to the input method, including the confirming
+    // key on engines that clear isComposing first. Leave its native action and
+    // composition/input events alone, but keep it out of the app's shortcuts.
+    if (e.isComposing || e.keyCode === 229) return e.stopImmediatePropagation()
     const layer = top()
     if (!layer || layer.late) return
-    if (e.key !== 'Escape') return layer.key?.(e)
-    // Escape while composing text (an IME) ends the composition, nothing more.
-    if (e.isComposing) return
-    e.preventDefault()
-    e.stopImmediatePropagation()
-    layer.escape()
+    // History chords belong to the foreground layer even on the first route
+    // (no earlier chat) and in viewers that page with the bare arrow keys.
+    const mod = e.ctrlKey || e.metaKey
+    const back = !e.shiftKey && (mod && !e.altKey ? e.key === '[' : !mod && e.altKey && e.key === 'ArrowLeft')
+    const forward = !e.shiftKey && (mod && !e.altKey ? e.key === ']' : !mod && e.altKey && e.key === 'ArrowRight')
+    if (e.key === 'Escape' || back || forward) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (!forward) layer.escape()
+      return
+    }
+    layer.key?.(e)
+    // Pointer-opened menus can leave focus in the original row or field.
+    // Keep its native button activation, typing and row commands below the menu.
+    const surface = layer.surface?.()
+    if (surface && e.target instanceof Node && !surface.contains(e.target) &&
+      ((!mod && !e.altKey) || e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
   }, true)
   window.addEventListener('keydown', (e) => {
     const layer = top()
-    if (e.key !== 'Escape' || e.isComposing || !layer?.late) return
+    if (e.key !== 'Escape' || e.defaultPrevented || !layer?.late) return
     e.preventDefault()
     layer.escape()
   })
@@ -124,7 +142,13 @@ export function keepTab(e: KeyboardEvent, root: HTMLElement | null) {
   const side = e.shiftKey ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING
   if (active && root.contains(active) && items.some((el) => el !== active && el.compareDocumentPosition(active) & side)) return
   e.preventDefault()
-  ;((e.shiftKey ? items.at(-1) : items[0]) ?? root).focus({ preventScroll: true })
+  const next = (e.shiftKey ? items.at(-1) : items[0]) ?? root
+  next.focus({ preventScroll: true })
+  // A menu can scroll in a short window. Wrapping should reveal the focused
+  // action just as the arrow keys do, without moving the page behind it.
+  if (root.getAttribute('role') === 'menu' && root.scrollHeight > root.clientHeight) {
+    next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  }
 }
 
 // --- the app behind a modal

@@ -28,6 +28,38 @@
 .sidebar .rail {
   scroll-padding-bottom: var(--dock-space);
 }
+/* Phones and computers: let rows reach the card. Return the same space at
+   the end of the scroll, independently of the anchor's temporary padding.
+   Calls and multi-select already have their own intervening controls. */
+@media (max-width: 767px), (min-width: 768px) and (pointer: fine) {
+  html:not([data-voice='on']) .side-main:not(:has(> .bulk-bar)) > .channel-list {
+    --list-reveal: calc(var(--dock-space) - var(--panel-h) - var(--float-foot));
+    margin-bottom: calc(-1 * var(--list-reveal));
+    scroll-padding-bottom: var(--list-reveal);
+  }
+  .side-main > .channel-list::after {
+    content: '';
+    display: block;
+    height: var(--list-reveal, 0px);
+  }
+}
+/* Only the rail blends into the desktop list surface, from the top of
+   the card to its centre: the list's own paint (--rail-blend, which a colour theme gives as
+   its layers over the window's gradient) fades in over the rail. Tokens in 01-tokens-base.css,
+   the phone's in phone-list.css. Catch hits below that edge, behind the card. */
+html[data-desktop] .sidebar.with-rail::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--rail-w, 72px);
+  transition: inherit;
+  height: var(--rail-blend-top);
+  background: var(--rail-blend);
+  -webkit-mask-image: var(--rail-blend-mask);
+  mask-image: var(--rail-blend-mask);
+  z-index: 4;
+}
 .user-panel-me {
   flex: 1;
   min-width: 0;
@@ -212,3 +244,27 @@
   flex: none;
 }
 
+
+/* Desktop voice controls: two split buttons (32 for the action and 16 for its menu),
+   then Settings. They stay in the bar whether a call is open or not. */
+.user-audio, .user-audio-pair { display: flex; align-items: center; flex: none; }
+.user-audio { gap: 4px; margin-right: 4px; }
+.user-audio-pair { border-radius: var(--r-control); }
+.user-audio button {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: var(--r-control); color: var(--text-muted); background: transparent; cursor: pointer;
+}
+.user-audio-pair > button:first-child { border-radius: var(--r-control) 0 0 var(--r-control); }
+.user-audio-pair > button:last-child { width: 16px; border-radius: 0 var(--r-control) var(--r-control) 0; }
+.user-audio-pair.off { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.user-audio-pair.off button { color: var(--danger); }
+.user-audio button:hover { background: var(--fill-hover); }
+.user-audio button:disabled { opacity: 0.55; cursor: default; }
+html[data-desktop]:not([data-side-collapsed=true]) .voice-strip > .icon-button:not(.leave) { display: none; }
+/* A browser has no native title bar, so the global controls share this space. */
+.user-panel.with-global-controls { gap: 0; }
+.user-panel.with-global-controls > .icon-button { margin: 0; min-width: 28px; width: 28px; padding: 0; }
+.user-panel.with-global-controls .user-panel-me { gap: 6px; padding-right: 2px; }
+.user-panel.with-global-controls .user-audio { gap: 0; }
+.user-panel.with-global-controls .user-audio-pair > button:first-child { width: 28px; }
+.user-panel.with-global-controls .user-audio-pair > button:last-child { width: 14px; }

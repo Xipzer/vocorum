@@ -13,6 +13,7 @@ import https from 'node:https'
 import net from 'node:net'
 import os from 'node:os'
 import type { Readable } from 'node:stream'
+import { MessageFlags } from 'discord-api-types/v10'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import { HttpError } from './auth.ts'
@@ -229,8 +230,8 @@ export class LinkPreviews {
     this.on = row ? Number(row['value']) === 1 : true
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
       if (event !== 'MESSAGE_CREATE' && event !== 'MESSAGE_UPDATE') return
-      const m = data as { id?: string; channel_id?: string; content?: string; embeds?: unknown[] }
-      if (!m.id || !m.channel_id || typeof m.content !== 'string' || (m.embeds?.length ?? 0) > 0) return
+      const m = data as { id?: string; channel_id?: string; content?: string; embeds?: unknown[]; flags?: number }
+      if (!m.id || !m.channel_id || typeof m.content !== 'string' || (m.embeds?.length ?? 0) > 0 || (m.flags ?? 0) & MessageFlags.SuppressEmbeds) return
       if (!this.on || !HAS_URL.test(m.content)) return
       void this.preview(m.id).catch((error) => console.error('[previews]', error instanceof Error ? error.message : error))
     })
@@ -299,7 +300,7 @@ export class LinkPreviews {
       if (origin) return
       const prisma = this.hub.twin.prisma
       const message = await prisma.message.findUnique({ where: { id: messageId } })
-      if (!message || JSON.parse(message.embeds || '[]').length) return
+      if (!message || message.flags & MessageFlags.SuppressEmbeds || JSON.parse(message.embeds || '[]').length) return
       const links = [...new Set((message.content.replace(/<(https?:\/\/[^>\s]+)>/g, ' ').match(URLS) ?? []))].slice(0, 3)
       if (!links.length) return
       const signal = AbortSignal.timeout(TOTAL_MS)
@@ -312,14 +313,16 @@ export class LinkPreviews {
         embed = { ...page.embed, ...(thumbnail && { thumbnail }) }
         break
       }
-      if (!embed) return
-      // Written only if nothing else gave the message embeds meanwhile, and its text still has the link.
-      const now = await prisma.message.findUnique({ where: { id: messageId } })
-      if (!now || JSON.parse(now.embeds || '[]').length || !now.content.includes(embed.url)) return
-      const saved = await prisma.message.update({ where: { id: messageId }, data: { embeds: JSON.stringify([embed]) } })
-      const channel = await prisma.channel.findUnique({ where: { id: saved.channelId }, select: { guildId: true } })
+      if (!embed || !message.content.includes(embed.url)) return
+      // A slow fetch cannot replace another preview or revive one the author hid.
+      const { content, flags, embeds, editedTimestamp } = message
+      const written = await prisma.message.updateMany({ where: { id: messageId, content, flags, embeds, editedTimestamp }, data: { embeds: JSON.stringify([embed]) } })
+      if (!written.count) return
+      const channel = await prisma.channel.findUnique({ where: { id: message.channelId }, select: { guildId: true } })
       const guildId = channel?.guildId ?? undefined
-      const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: saved.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: saved.authorId } }, include: { user: true } }) : null])
+      const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: message.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: message.authorId } }, include: { user: true } }) : null])
+      const saved = await prisma.message.findUnique({ where: { id: messageId } })
+      if (!saved || saved.flags & MessageFlags.SuppressEmbeds) return
       if (author) this.hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: saved.channelId })
     } finally {
       this.busy.delete(messageId)

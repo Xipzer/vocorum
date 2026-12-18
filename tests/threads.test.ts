@@ -56,5 +56,14 @@ test('a thread from a message has the message id, and the message carries the th
   expect(listed.flags & MessageFlags.HasThread).toBe(MessageFlags.HasThread)
   // The thread view still opens with its starter message.
   expect((await phone.json(`/client/channels/${thread.id}/messages`)).messages[0].id).toBe(starter.id)
+  // Deleting the latest reply should restore the previous writer for both
+  // connected devices and the next state load, without opening the thread.
+  const previous = await phone.json(`/client/channels/${thread.id}/messages`, { method: 'POST', json: { content: 'Please check the second example.' } })
+  const latest = await thread.send('Checking now.')
+  await latest.delete()
+  const removed = await waitFor(() => events.find(e => e.t === 'MESSAGE_DELETE' && e.d.id === latest.id))
+  const expected = { last_message_id: previous.id, last_author_id: previous.author.id }
+  expect(removed.d).toMatchObject(expected)
+  expect((await phone.json('/client/state')).threads.find((c: { id: string }) => c.id === thread.id)).toMatchObject(expected)
   ws.close()
 })

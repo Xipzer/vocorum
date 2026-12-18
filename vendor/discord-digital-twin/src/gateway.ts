@@ -310,7 +310,9 @@ export class DiscordGateway {
 
   // `only`: deliver to these client keys alone (an event that carries a credential for one client).
   // `shape`: what one client key is sent instead of `data` (observers always see `data`).
-  broadcast<T>(event: string, data: T, only?: ReadonlySet<string>, shape?: (clientKey: string) => T): void {
+  // Returns how many clients were given it (now, or after their READY).
+  broadcast<T>(event: string, data: T, only?: ReadonlySet<string>, shape?: (clientKey: string) => T): number {
+    let given = 0
     this.notifyObservers(event, data)
     // gateway-proxy forwards guild events only to clients authorized for that guild.
     const guildId =
@@ -327,6 +329,7 @@ export class DiscordGateway {
       if (only && !(client.token && only.has(client.token))) continue
       // Still sending READY: deliver after it and after the missed events, in order.
       const sent = shape ? shape(client.token) : data
+      given++
       if (client.held) {
         client.held.push({ event, data: sent })
         continue
@@ -334,6 +337,7 @@ export class DiscordGateway {
       this.sendDispatch(client, event, sent)
     }
     if (guildId) this.bufferForOfflineClients({ event, data, guildId }, shape)
+    return given
   }
 
   // Mirrors buffer_event_for_disconnected_clients in gateway-proxy dispatch.rs.

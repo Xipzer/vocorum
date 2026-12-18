@@ -2,7 +2,7 @@
 // the options; Search alone at the right; the rest of the buttons are in the options.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, behaviour, engine, overlayOn, ready, safeArea, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let thread = ''
@@ -15,6 +15,45 @@ beforeAll(async () => {
   thread = t.id
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
+
+for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!behaviour)(`iPad app, ${theme}: keep the rail, title and draft usable across rotation and Split View`, async () => {
+    const p = await f.page({ width: 820, height: 1180 }, { theme }, { touch: true, ios: true })
+    try {
+      await f.go(p, `#/c/${thread}`)
+      await overlayOn(p)
+      const box = p.locator('.composer textarea')
+      const title = p.locator('.chat-header .chat-title')
+      await box.fill('Keep this draft')
+      for (const [width, height, bar, keyboard] of [[820, 1180, 24, 350], [1180, 820, 32, 290], [600, 820, 24, 260], [768, 1024, 24, 0]] as const) {
+        const top = engine === 'chromium' ? bar : 0
+        await p.setViewportSize({ width, height })
+        if (top) await safeArea(p, { top, bottom: 20 })
+        await appKeyboard(p, keyboard)
+        await expect.poll(() => box.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBeLessThanOrEqual(height - keyboard)
+        expect(await box.inputValue()).toBe('Keep this draft')
+        const header = (await p.locator('.chat-header').boundingBox())!
+        const side = (await p.locator('.sidebar').boundingBox())!
+        if (width < 768) {
+          expect(side.x + side.width).toBeLessThanOrEqual(0)
+          expect(header.width).toBe(width)
+          continue
+        }
+        expect(side.x + side.width).toBe(header.x)
+        expect.soft((await p.locator('.sidebar .rail').boundingBox())!.y, 'scrolling servers stay below the clock').toBeGreaterThanOrEqual(top)
+        expect(await title.locator('.title-text').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+        expect.soft(await title.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          return [-21, 21].every(dy => el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + dy)))
+        }), 'a 44pt vertical touch target even when the title is only one line').toBe(true)
+      }
+      await title.tap()
+      const page = p.locator('.app > .channel-panel')
+      await page.waitFor()
+      expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Members', 'Media', 'Pins', 'Links', 'Files'])
+    } finally { await p.context().close() }
+  }, 60_000)
+}
 
 for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }]) {
   test.skipIf(!behaviour)(`iPad ${size.width}x${size.height}: the header keeps the whole title, Search alone at the right, a tap on the title opens the channel's page and its More the options`, async () => {

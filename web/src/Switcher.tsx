@@ -1,31 +1,31 @@
 // Discord's Quick Switcher (Ctrl+K) and the keyboard shortcut sheet (Ctrl+/).
 // The switcher searches every channel and thread (archived too) across all
-// servers. Prefixes narrow it: # channels, * servers, @ people and bots.
-// Enter on an empty query goes back to the previous channel, unless the arrows picked a row.
+// servers. Prefixes narrow it: # text, ! voice, * servers, @ people and bots.
+// Enter on an empty query goes back to the previous channel, unless Tab or the arrows picked a row.
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { copyText } from './clipboard.tsx'
 import type { Channel, SessionSummary } from './api.ts'
+import { BotTag } from './BotTag.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { snowflakeGt, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
+import { byId, snowflakeGt, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
+import { earlierTitles } from './thread-names.ts'
 import { native } from './native.ts'
 import { plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 
-type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; hint: string; sub?: string; side?: string; why?: string; state?: SessionSummary['state']; needs?: boolean; icon: IconName; unread: boolean; mentions: number; open: () => void; rank: number }
+type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; bot?: boolean; sub?: string; side?: string; why?: string; state?: SessionSummary['state']; needs?: boolean; icon: IconName; unread: boolean; mentions: number; open: () => void; rank: number }
 
-const RECENT_KEY = 'recent-channels'
+import { navigationViewer } from './navigation-viewer.ts'
+const recentKey = () => `recent-channels:${navigationViewer(store.data.state)}`
 
 export function rememberVisit(id: string) {
-  const list = [id, ...(JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as string[]).filter((x) => x !== id)].slice(0, 30)
-  localStorage.setItem(RECENT_KEY, JSON.stringify(list))
+  const list = [id, ...recentVisits().filter(x => x !== id)].slice(0, 30)
+  localStorage.setItem(recentKey(), JSON.stringify(list))
 }
 
-export const recentVisits = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
-
-function previousVisit(current: string | null): string | null {
-  return recentVisits().find((id) => id !== current && store.channel(id)) ?? null
-}
+export const recentVisits = (): string[] => JSON.parse(localStorage.getItem(recentKey()) ?? '[]')
 
 // Higher is better: whole-word start, then substring, then letters in order.
 export function score(text: string, q: string) {
@@ -40,15 +40,20 @@ export function score(text: string, q: string) {
 }
 
 export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: string | null; onOpen: (id: string) => void; onGuild: (id: string) => void; onClose: () => void }) {
-  const state = useStore((d) => d.state)
+  const state = useSearchState()
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const mentions = useStore((d) => d.mentions)
   const sessions = useStore((d) => d.sessions)
   const [query, setQuery] = useState('')
-  const [pick, setPick] = useState(0)
-  // The arrows chose a row: Enter opens it, even on an empty box.
+  // A rename can reorder matches. Never transfer an explicit choice to
+  // whoever occupies its old index, especially if access was withdrawn.
+  const [selected, select] = useState<string | null>(null)
+  // An explicit choice (unlike a hover) wins even on an empty box.
   const [moved, setMoved] = useState(false)
+  const move = (item: Item) => { select(item.kind + item.id); setMoved(true) }
+  const focused = useRef<HTMLButtonElement | null>(null)
+  const listId = useId()
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
 
@@ -59,20 +64,27 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
     const guilds = store.guilds()
     const guildName = (id: string | null | undefined) => (guilds.length > 1 ? (guilds.find((g) => g.id === (id ?? state.guild.id))?.name ?? '') : '')
     const name = (c: Channel) => plain(c.name ?? '', () => null, () => null) || 'untitled'
-    const prefix = /^[#*@]/.exec(query)?.[0] ?? ''
+    const prefix = /^[#*@!]/.exec(query)?.[0] ?? ''
     const q = query.slice(prefix.length).trim().toLowerCase()
     const recent = recentVisits()
     const recency = (id: string) => (recent.includes(id) ? 30 - recent.indexOf(id) : 0)
     const out: Item[] = []
-    const add = (item: Omit<Item, 'rank'>, base: number) => {
-      const s = score(item.label, q)
+    const add = (item: Omit<Item, 'rank'>, base: number, thread?: Channel) => {
+      let s = score(item.label, q)
+      // Keep a current name ahead of an equally good earlier name, even
+      // with the visit, activity and archive adjustments. One row per ID.
+      if (thread && q && s < 100) {
+        for (const title of earlierTitles(thread)) s = Math.max(s, score(plain(title), q) - 8)
+      }
       if (s > 0) out.push({ ...item, rank: s * 10 + base })
     }
-    if (prefix === '' || prefix === '#') {
+    if (prefix === '' || prefix === '#' || prefix === '!') {
       for (const c of [...state.channels, ...state.threads]) {
         if (c.type === 4 || c.id === current) continue
+        const voice = c.type === 2
+        if (prefix === '!' && !voice) continue
+        if (prefix === '#' && c.type !== 0 && c.type !== 5 && c.type !== 15) continue
         const thread = THREAD_TYPES.has(c.type)
-        if (prefix === '#' && thread) continue
         const parent = thread ? state.channels.find((p) => p.id === c.parent_id) : state.channels.find((p) => p.id === c.parent_id && p.type === 4)
         const archived = Boolean(c.thread_metadata?.archived)
         const unread = snowflakeGt(lasts[c.id], seen[c.id])
@@ -81,21 +93,29 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         const needs = session?.state === 'waiting' || session?.state === 'failed'
         const reason = session?.state === 'waiting' ? session.ask?.text : session?.state === 'failed' ? failureLine(session, session.error) : undefined
         // As Discord: the parent beside the name in small type, the server at the right edge.
-        const sub = [parent?.name ?? '', archived ? 'archived' : ''].filter(Boolean).join(' · ')
+        const sub = [voice ? 'Voice' : '', parent?.name ?? '', archived ? 'archived' : ''].filter(Boolean).join(' · ')
         const why = needs && reason && !q ? plain(reason, () => null, () => null).replace(/^\**(question|error)\**:\**\s*/i, '').replace(/\s+/g, ' ') : undefined
-        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: name(c), hint: sub, sub, side: guildName(c.guild_id), why, icon: thread ? 'thread' : 'hash', unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: session?.state, needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0))
+        // Navigation opens the room preview. Joining stays a separate action there.
+        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: name(c), sub, side: guildName(c.guild_id), why, icon: voice ? 'voiceChannel' : thread ? 'thread' : 'hash', unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: session?.state, needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
       }
     }
     if ((prefix === '' && q) || prefix === '*') {
-      for (const g of guilds) add({ id: g.id, kind: 'server', label: g.name, hint: 'Server', sub: 'Server', icon: 'server', unread: false, mentions: 0, open: () => onGuild(g.id) }, 0)
+      for (const g of guilds) add({ id: g.id, kind: 'server', label: g.name, sub: 'Server', icon: 'server', unread: false, mentions: 0, open: () => onGuild(g.id) }, 0)
     }
     if (prefix === '@') {
-      for (const u of state.users) add({ id: u.id, kind: 'person', label: u.global_name ?? u.username, hint: u.bot ? 'App' : `@${u.username}`, sub: u.bot ? 'App' : u.username, icon: 'at', unread: false, mentions: 0, open: () => (u.bot || u.id === state.me.id ? void navigator.clipboard?.writeText(`<@${u.id}>`) : void store.openDm({ recipient_id: u.id }).then((c) => onOpen(c.id)).catch(() => {})) }, 0)
+      for (const u of state.users) add({ id: u.id, kind: 'person', label: u.global_name ?? u.username, bot: u.bot, sub: u.username, icon: 'at', unread: false, mentions: 0, open: () => (u.bot || u.id === state.me.id ? void copyText(`<@${u.id}>`) : void store.openDm({ recipient_id: u.id }).then((c) => onOpen(c.id)).catch(() => {})) }, 0)
     }
     return out.sort((a, b) => b.rank - a.rank).slice(0, 50)
   }, [state, seen, lasts, mentions, sessions, query, current, onOpen, onGuild])
 
-  useEffect(() => (setPick(0), setMoved(false)), [query])
+  const pick = selected === null ? 0 : items.findIndex(item => item.kind + item.id === selected)
+  // A permission check can temporarily remove an explicitly focused option.
+  // Recover typing only if focus fell out of the dialog with that row.
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return
+    focused.current = null
+    if (document.activeElement === document.body) input.current?.focus({ preventScroll: true })
+  }, [items])
   useEffect(() => {
     list.current?.querySelector<HTMLElement>('.switcher-item.picked')?.scrollIntoView({ block: 'nearest' })
   }, [pick])
@@ -103,7 +123,8 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
   const choose = (item: Item | undefined) => {
     if (!item) {
       // The URL, not the prop: the route state can trail a fresh hash change by a task.
-      const back = !query.trim() ? previousVisit(/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? current) : null
+      const here = /^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? current
+      const back = !query.trim() && state && recentVisits().find(id => id !== here && (byId(state.channels, id) || byId(state.threads, id)))
       if (back) onOpen(back)
     } else item.open()
     onClose()
@@ -116,30 +137,43 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         <input
           ref={input}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); select(null); setMoved(false) }}
           placeholder="Where would you like to go?"
           aria-label="Where would you like to go?"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={listId}
+          aria-activedescendant={items[pick] ? `${listId}-${pick}` : undefined}
           spellCheck={false}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey)) {
               e.preventDefault()
-              if (items.length) (setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length), setMoved(true))
+              if (!items.length) return
+              const back = e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)
+              const index = back ? (pick <= 0 ? items.length - 1 : pick - 1) : (pick + 1) % items.length
+              move(items[index]!)
             } else if (e.key === 'Enter') {
               e.preventDefault()
-              choose(query.trim() || moved ? items[pick] : undefined)
+              if (pick >= 0) choose(query.trim() || moved ? items[pick] : undefined)
             }
           }}
         />
       </div>
-      <div className="switcher-list" ref={list}>
+      <div className="switcher-list" ref={list} role="listbox" id={listId} aria-label="Destinations">
         {items.map((item, index) => (
           <Fragment key={`${item.kind}${item.id}`}>
           {!query.trim() && (index === 0 || items[index - 1]!.needs !== item.needs) && <div className="switcher-head">{item.needs ? 'Needs you' : 'Recent and unread'}</div>}
-          <button className={`switcher-item${index === pick ? ' picked' : ''}${item.unread ? ' unread' : ''}`} onMouseMove={() => setPick(index)} onClick={() => choose(item)}>
+          <button role="option" id={`${listId}-${index}`} tabIndex={-1} aria-selected={index === pick} className={`switcher-item${index === pick ? ' picked' : ''}${item.unread ? ' unread' : ''}`}
+            onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
+            onMouseMove={() => select(item.kind + item.id)}
+            onFocus={e => { focused.current = e.currentTarget; move(item) }}
+            onBlur={e => { if (e.relatedTarget) focused.current = null }}
+            onClick={() => choose(item)}>
             <Icon name={item.icon} size={16} />
             <span className="switcher-label">{item.label}</span>
             {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
-            {item.sub && <span className="switcher-sub">{item.sub}</span>}
+            {item.bot ? <BotTag /> : item.sub && <span className="switcher-sub">{item.sub}</span>}
             {item.why ? <span className="switcher-why">{item.why}</span> : <span className="switcher-gap" />}
             {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={item.state === 'busy' ? 'Working' : item.state === 'waiting' ? 'Waiting for you' : 'Failed'} />}
             {item.side && <span className="switcher-side">{item.side}</span>}
@@ -149,7 +183,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         {query.trim() && items.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
       </div>
       <div className="switcher-tip">
-        Type <kbd>#</kbd> for channels, <kbd>*</kbd> for servers, <kbd>@</kbd> for people. <kbd>Enter</kbd> on empty goes back.
+        <kbd>#</kbd> text, <kbd>!</kbd> voice, <kbd>*</kbd> servers, <kbd>@</kbd> people. <kbd>Enter</kbd> on empty goes back.
       </div>
     </Dialog>
   )
@@ -160,7 +194,13 @@ const SHORTCUTS: Array<[string, string]> = [
   [`${mod} K`, 'Quick switcher'],
   ['Alt ↑ / ↓', 'Previous or next channel or thread'],
   ['Alt Shift ↑ / ↓', 'Previous or next unread'],
+  [`${mod} Alt Shift ↑ / ↓`, 'Previous or next channel with mentions'],
+  ['Shift PageUp', 'Jump to the first unread message'],
+  ['Tab', 'Skip to the conversation or return to the last active draft'],
+  ['F6 / Shift F6', 'Move focus to the next or previous part of the page'],
+  ['↑ / ↓ in the sidebar', 'Move focus without opening a conversation. Enter opens it.'],
   [`${mod} Alt ↑ / ↓`, 'Previous or next server'],
+  [`${mod} 1-9`, 'Jump by rail position, starting with Direct messages when available'],
   [`${mod} [ / ]`, 'Back or forward'],
   [`${mod} I`, 'Inbox'],
   [`${mod} Shift E`, 'Mark the top Inbox entry read'],
@@ -169,6 +209,10 @@ const SHORTCUTS: Array<[string, string]> = [
   [`${mod} Shift U`, 'Upload a file'],
   [`${mod} E`, 'Emoji'],
   ['↑ / ↓ in the message list', 'Pick a message, then R reply, E edit, P pin, + react, Delete delete'],
+  ['Q in the message list', 'Quote the focused message'],
+  [`${mod} C in the message list`, 'Copy the focused message or selected text'],
+  ['Alt Enter in the message list', 'Mark unread from the focused message'],
+  ['Shift Click in the emoji picker', 'Pick several emoji or reactions'],
   ...(native ? [[`${mod} + / −`, 'Zoom in or out'] as [string, string]] : []),
   ['Esc', 'Mark the open channel read'],
   ['Shift Esc', 'Mark the server read'],
@@ -176,7 +220,7 @@ const SHORTCUTS: Array<[string, string]> = [
   [`${mod} F`, 'Search this channel'],
   [`${mod} Shift F`, 'Search everywhere'],
   [`${mod} ,`, 'Settings'],
-  [`${mod} /`, 'This list'],
+  [`${mod} /`, 'Keyboard shortcuts'],
   ['Shift Enter', 'New line'],
   ['Alt Enter in an agent thread', 'Queue until its run ends'],
   [`${mod} Shift Enter in an agent thread`, 'Ask in a fork'],
@@ -196,15 +240,22 @@ function Keys({ keys }: { keys: string }) {
   )
 }
 
+export function ShortcutRows({ query = '' }: { query?: string }) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const matches = SHORTCUTS.filter(([keys, what]) => words.every(word => `${keys} ${what}`.toLowerCase().includes(word)))
+  if (!matches.length) return <p className="settings-note" role="status">No matching shortcuts</p>
+  return matches.map(([keys, what]) => (
+    <div key={keys} className="shortcut-row">
+      <span>{what}</span>
+      <Keys keys={keys} />
+    </div>
+  ))
+}
+
 export function ShortcutSheet({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Keyboard shortcuts" className="shortcuts" grab={false} onClose={onClose}>
-      {SHORTCUTS.map(([keys, what]) => (
-        <div key={keys} className="shortcut-row">
-          <span>{what}</span>
-          <Keys keys={keys} />
-        </div>
-      ))}
+      <ShortcutRows />
     </Dialog>
   )
 }

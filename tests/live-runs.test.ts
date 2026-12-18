@@ -194,6 +194,61 @@ test('a window that says which threads it shows is sent those only, and the run 
   }
 })
 
+test.each(['SESSION_STATE', 'THREAD_LIVE'])('ordering: delayed %s cannot replace newer work at the socket', async event => {
+  const id = parent.id
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  const can = t.hub.access.can.bind(t.hub.access)
+  const delayed = vi.spyOn(t.hub.access, 'can').mockImplementationOnce(async (...args) => {
+    entered.resolve()
+    await release.promise
+    return can(...args)
+  })
+  const states = () => event === 'THREAD_LIVE' ? events(id).map(f => f.run ?? 'idle') : frames.filter(f => f.t === event && (f.d as { id?: string }).id === id).map(f => (f.d as { state?: string }).state)
+  const emit = (state: string) => event === 'SESSION_STATE' ? t.hub.events.send(event, { id, state }, { channelId: id }) :
+    t.hub.events.send(event, state === 'idle' ? { thread_id: id, run: null } : { thread_id: id, run: state, seq: 2, tools: [], reasoning: null }, { channelId: id, live: id })
+  try {
+    emit('idle')
+    await entered.promise
+    emit('busy')
+    await waitFor(() => states().includes('busy'))
+    release.resolve()
+    await delayed.mock.results[0]!.value
+    await new Promise<void>(resolve => setImmediate(resolve))
+    t.hub.events.send(`ORDER_BARRIER_${event}`, {})
+    await waitFor(() => frames.some(f => f.t === `ORDER_BARRIER_${event}`))
+    expect(states().at(-1)).toBe('busy')
+  } finally { release.resolve(); delayed.mockRestore() }
+})
+
+test('ordering: typing replay awaiting visibility cannot follow a completed message', async () => {
+  const channel = await session('replay typing')
+  await channel.sendTyping()
+  await waitFor(() => frames.some(f => f.t === 'TYPING_START' && (f.d as { channel_id?: string }).channel_id === channel.id))
+  const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  const seen: { t: string; d: { channel_id?: string } }[] = []
+  ws.on('message', raw => seen.push(JSON.parse(String(raw))))
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  await waitFor(() => seen.some(f => f.t === 'HELLO'))
+  const can = t.hub.access.can.bind(t.hub.access)
+  const delayed = vi.spyOn(t.hub.access, 'can').mockImplementationOnce(async (...args) => {
+    entered.resolve()
+    await release.promise
+    return can(...args)
+  })
+  try {
+    ws.send(JSON.stringify({ op: 'focus', d: { typing: [channel.id] } }))
+    await entered.promise
+    await channel.send('Finished typing')
+    await waitFor(() => seen.some(f => f.t === 'MESSAGE_CREATE' && f.d.channel_id === channel.id))
+    release.resolve()
+    await delayed.mock.results[0]!.value
+    await new Promise<void>(resolve => setImmediate(resolve))
+    t.hub.events.send('TYPING_BARRIER', {})
+    await waitFor(() => seen.some(f => f.t === 'TYPING_BARRIER'))
+    expect(seen.filter(f => f.t === 'TYPING_START')).toHaveLength(0)
+  } finally { release.resolve(); delayed.mockRestore(); ws.close() }
+})
+
 test('typing notices go to the windows that show the channel, and one that starts to is told who types now', async () => {
   const shown = await session('typing shown'), other = await session('typing elsewhere')
   const seen: Array<{ t: string; d: { channel_id?: string } }> = []

@@ -1,10 +1,10 @@
-import { Profiler, StrictMode, useEffect } from 'react'
+import { Component, Profiler, StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './motion.ts'
 import './stylesheets.ts'
 import { App } from './App.tsx'
 import { call } from './api.ts'
-import './display.ts'
+import { applyDisplay, savedDisplay } from './display.ts'
 import { installEmojiCopy } from './emoji.tsx'
 import { keepFresh, uiMounted } from './fresh.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
@@ -13,6 +13,7 @@ import { installStill } from './still.ts'
 import { installHubFresh, native } from './native.ts'
 import { markDesktop } from './viewport.ts'
 import { markNavScroll } from './nav-scroll.ts'
+import { installRegionFocus } from './region-focus.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
 import { installTelemetry } from './telemetry.ts'
@@ -27,6 +28,7 @@ installStill()
 installHubFresh()
 markDesktop()
 markNavScroll()
+installRegionFocus()
 installEmojiCopy()
 installTelemetry({ state: () => store.data.state, subscribe: store.subscribe, send: (batch) => call<{ on: boolean; gen?: number }>('/client/telemetry', { method: 'POST', json: batch }) })
 keepFresh((check) => store.onEvent((type) => void (type === 'RESYNC' && check())))
@@ -38,14 +40,38 @@ function Mounted() {
   return null
 }
 
+// A rendering failure must not leave a blank window or promote a failed
+// interface. Reload is deliberate; never start an automatic reload loop.
+class AppBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <div className="login">
+        <div className="login-card" role="alert">
+          <div className="login-head">
+            <h1>Something went wrong</h1>
+            <p>Reload Vocorum to try opening this view again.</p>
+          </div>
+          <button type="button" className="button primary wide" onClick={() => location.reload()}>Reload</button>
+        </div>
+      </div>
+    )
+  }
+}
+
+applyDisplay(savedDisplay())
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <TitleBar />
-    <Profiler id="app" onRender={rendered}>
-      <App />
-    </Profiler>
-    <UpdateCheck />
-    <Mounted />
+    <AppBoundary>
+      <Profiler id="app" onRender={rendered}>
+        <App />
+      </Profiler>
+      <UpdateCheck />
+      <Mounted />
+    </AppBoundary>
   </StrictMode>,
 )
 

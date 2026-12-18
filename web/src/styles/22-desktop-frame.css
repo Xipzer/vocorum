@@ -6,6 +6,8 @@
     border-right: 0;
   }
   .sidebar .rail {
+    /* Keep the scrollport itself below the status bar, even after the first icon scrolls away. */
+    margin-top: env(safe-area-inset-top);
     padding-top: 8px;
   }
   /* The list's own edge is the panel's (02-rail-sidebar.css); with no rail beside it, none at the left. */
@@ -84,4 +86,3 @@
 .sheet.plain .sheet-head {
   display: none;
 }
-

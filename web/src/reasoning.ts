@@ -48,12 +48,16 @@ function record(channelId: string, list: Message[]) {
   touch()
 }
 
-let last: unknown = null
+let last: typeof store.data.messages | undefined
 store.subscribe(() => {
   const messages = store.data.messages
   if (messages === last) return
+  const previous = last
   last = messages
-  for (const [channelId, entry] of Object.entries(messages)) if (entry?.list) record(channelId, entry.list)
+  for (const channelId in messages) {
+    const list = messages[channelId]?.list
+    if (list && list !== previous?.[channelId]?.list) record(channelId, list)
+  }
 })
 
 export function useThoughts(channelId: string): Thought[] {

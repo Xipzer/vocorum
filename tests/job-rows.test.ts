@@ -1,17 +1,22 @@
 import { expect, test, vi } from 'vitest'
 
 const harness = vi.hoisted(() => ({
+  data: { online: true, viewerVersion: 0, accessVersion: 0, state: { features: ['jobs', 'job-cancel'], hub_owner: true }, pendingAccess: undefined as Set<string> | undefined },
   event: (_type: string, _data: unknown) => {},
+  reset: () => {},
+  call: vi.fn(),
+  leave: () => {},
   changed: vi.fn(),
   off: [] as (() => void)[],
 }))
 vi.mock('../web/src/store.ts', () => ({ store: {
   onEvent: (fn: typeof harness.event) => { harness.event = fn },
-  subscribe: () => () => {}, data: {},
+  onViewerChange: (fn: () => void) => { harness.reset = fn },
+  subscribe: () => () => {}, data: harness.data, channel: (id: string) => ({ id }),
 } }))
-vi.mock('../web/src/api.ts', () => ({ call: vi.fn() }))
+vi.mock('../web/src/api.ts', () => ({ call: harness.call, ApiError: class extends Error {} }))
 vi.mock('react', () => ({
-  useEffect: () => {}, useCallback: (fn: unknown) => fn,
+  useEffect: (start: () => (() => void) | undefined) => { harness.leave = start() ?? (() => {}) }, useCallback: (fn: unknown) => fn,
   useSyncExternalStore: (subscribe: (fn: () => void) => () => void, snapshot: () => unknown) => {
     harness.off.push(subscribe(harness.changed))
     return snapshot()
@@ -23,7 +28,10 @@ test('job progress only wakes its card, including moves, replacement and deletio
   try {
     // The browser module is typechecked by the web project, which has DOM types.
     const modulePath = '../web/src/jobs.ts'
-    const { useJobFor }: { useJobFor: (thread: string, id: string) => { id: string } | null } = await import(modulePath)
+    const { useJobFor, useReadJobs }: { useJobFor: (thread: string, id: string) => { id: string } | null; useReadJobs: (id: string) => void } = await import(modulePath)
+    harness.call.mockResolvedValue({ jobs: [] })
+    useReadJobs('here')
+    await Promise.resolve()
     const watch = (thread: string, id: string) => {
       const listener = harness.changed = vi.fn()
       useJobFor(thread, id)
@@ -48,6 +56,286 @@ test('job progress only wakes its card, including moves, replacement and deletio
     put('a', 'two', 4)
     expect(two).toHaveBeenCalledTimes(3)
   } finally {
+    harness.leave()
+    harness.reset()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('reconnect refreshes mounted chats once each; hidden cards cannot return from a pre-gap read', async () => {
+  vi.stubGlobal('window', globalThis)
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor } = await import(modulePath)
+    const mount = (key: string) => { useReadJobs(key); return harness.leave }
+    const job = { thread_id: 'old', id: 'work', message_id: 'card', updated_at: 1 }
+    const late = Promise.withResolvers<{ jobs: typeof job[] }>()
+    harness.call.mockReset().mockResolvedValue({ jobs: [] }).mockReturnValueOnce(late.promise)
+    mount('old')()
+    for (let i = 0; i < 333; i++) mount(String(i))()
+    const one = mount('open'), two = mount('open'), other = mount('split')
+    one()
+    await Promise.resolve()
+    harness.call.mockClear()
+    harness.event('RESYNC', null)
+    expect(harness.call.mock.calls.map(([path]) => path)).toEqual(['/client/threads/open/jobs', '/client/threads/split/jobs'])
+    late.resolve({ jobs: [job] })
+    await Promise.resolve()
+    expect(useJobFor('old', 'card')).toBeNull()
+    two(); other()
+    harness.call.mockClear()
+    harness.event('RESYNC', null)
+    expect(harness.call).not.toHaveBeenCalled()
+    harness.call.mockResolvedValueOnce({ jobs: [job] })
+    const off = mount('old')
+    expect(harness.call).toHaveBeenCalledTimes(1)
+    harness.event('THREAD_JOB', { thread_id: 'old', id: 'work', deleted: true })
+    await Promise.resolve()
+    expect(useJobFor('old', 'card')).toBeNull()
+    off()
+  } finally {
+    harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a hidden retry waits for entry, and an old viewer cannot clear a new subscription', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', globalThis)
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor } = await import(modulePath)
+    const late = Promise.withResolvers<unknown>()
+    harness.call.mockReset().mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(late.promise).mockResolvedValue({ jobs: [] })
+    useReadJobs('a')
+    await Promise.resolve()
+    harness.leave()
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(harness.call).toHaveBeenCalledTimes(1)
+    useReadJobs('a')
+    expect(harness.call).toHaveBeenCalledTimes(2)
+    const old = harness.leave
+    harness.reset()
+    useReadJobs('a')
+    old()
+    harness.event('RESYNC', null)
+    expect(harness.call).toHaveBeenCalledTimes(4)
+    late.resolve({ jobs: [{ thread_id: 'a', id: 'old', message_id: 'card' }] })
+    await Promise.resolve()
+    expect(useJobFor('a', 'card')).toBeNull()
+  } finally {
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})
+
+for (const tagged of [false, true]) for (const terminal of ['done', 'failed']) {
+  test(`late job progress: ${terminal}, ${tagged ? 'run id' : 'legacy'} keeps its result and the same-label retry`, async () => {
+    vi.stubGlobal('window', globalThis)
+    try {
+      const modulePath = '../web/src/jobs.ts'
+      const { useReadJobs, useJobFor, useJobs } = await import(modulePath)
+      const old = { thread_id: 'here', id: 'copy', label: 'Packing', message_id: 'one', state: 'running', started_at: 10, updated_at: 11,
+        ...(tagged && { run_id: 'first' }) }
+      const end = { ...old, state: terminal, updated_at: 13, ended_at: 13 }
+      const retry = { ...old, message_id: 'two', started_at: 15, updated_at: 16, ...(tagged && { run_id: 'second' }) }
+      const sibling = { ...retry, id: 'other', message_id: 'three' }
+      const send = (job: typeof old) => harness.event('THREAD_JOB', { thread_id: 'here', job })
+      harness.call.mockReset().mockResolvedValueOnce({ jobs: [end, sibling] })
+      useReadJobs('here')
+      await Promise.resolve()
+      send(old)
+      expect.soft(useJobFor('here', 'one')).toEqual(end)
+      send(retry)
+      send({ ...old, state: 'stalled' })
+      expect.soft(useJobFor('here', 'two')).toEqual(retry)
+      expect.soft(useJobFor('here', 'one')).toBeNull()
+      expect(useJobFor('here', 'three')).toEqual(sibling)
+      expect(useJobs('here')).toHaveLength(2)
+      expect(harness.call).toHaveBeenCalledTimes(1)
+    } finally {
+      harness.leave(); harness.reset()
+      for (const off of harness.off.splice(0)) off()
+      vi.unstubAllGlobals()
+    }
+  })
+}
+
+for (const tagged of [false, true]) test(`late job progress: a reconnect can overtake the last event (${tagged ? 'run id' : 'legacy'})`, async () => {
+  vi.stubGlobal('window', globalThis)
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor, useJobs } = await import(modulePath)
+    const job = { thread_id: 'here', id: 'copy', label: 'Packing', message_id: 'one', state: 'running', started_at: 10, updated_at: 11,
+      ...(tagged && { run_id: 'first' }) }
+    const retry = { ...job, message_id: 'two', started_at: 20, updated_at: 21, ...(tagged && { run_id: 'second' }) }
+    const done = { ...job, state: 'done', updated_at: 13, ended_at: 13 }
+    const late = Promise.withResolvers<unknown>()
+    harness.call.mockReset().mockResolvedValueOnce({ jobs: [job] }).mockReturnValueOnce(late.promise)
+    useReadJobs('here')
+    await Promise.resolve()
+    harness.event('RESYNC', null)
+    // This is newer than the page, but older than the committed read.
+    harness.event('THREAD_JOB', { thread_id: 'here', job: { ...job, updated_at: 12 } })
+    late.resolve({ jobs: [retry, { ...done, id: '@one' }] })
+    await Promise.resolve()
+    expect.soft(useJobFor('here', 'two')).toEqual(retry)
+    expect.soft(useJobFor('here', 'one')?.state).toBe('done')
+    // The inverse race: a read caught the old run before the new event.
+    harness.call.mockResolvedValueOnce({ jobs: [done] })
+    harness.event('RESYNC', null)
+    harness.event('THREAD_JOB', { thread_id: 'here', job: { ...retry, updated_at: 22 } })
+    await Promise.resolve()
+    expect(useJobs('here')).toEqual([{ ...retry, updated_at: 22 }])
+  } finally {
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a same-tick change of run needs a read begun after the reconnect frame', async () => {
+  vi.stubGlobal('window', globalThis)
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobs } = await import(modulePath)
+    const old = { thread_id: 'here', id: 'copy', run_id: 'one', label: 'Packing', state: 'done', started_at: 10, updated_at: 10 }
+    const next = { ...old, state: 'running', run_id: 'two' }
+    const earlier = Promise.withResolvers<unknown>()
+    harness.call.mockReset().mockResolvedValueOnce({ jobs: [old] }).mockReturnValueOnce(earlier.promise).mockResolvedValueOnce({ jobs: [next] })
+    useReadJobs('here')
+    await Promise.resolve()
+    harness.event('RESYNC', null)
+    harness.event('THREAD_JOB', { thread_id: 'here', job: next })
+    earlier.resolve({ jobs: [old] })
+    await Promise.resolve()
+    expect(useJobs('here')).toEqual([next])
+    expect(harness.call).toHaveBeenCalledTimes(3)
+  } finally {
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('pending permissions do not read or repopulate a mounted activity card', async () => {
+  vi.stubGlobal('window', globalThis)
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor } = await import(modulePath)
+    const job = { thread_id: 'here', id: 'job', message_id: 'card', updated_at: 2 }
+    harness.call.mockReset().mockResolvedValue({ jobs: [job] })
+    harness.data.pendingAccess = new Set(['guild'])
+    harness.event('CHANNEL_PERMISSIONS_UPDATE', {})
+    useReadJobs('here')
+    harness.event('THREAD_JOB', { thread_id: 'here', job })
+    await Promise.resolve()
+    expect(harness.call).not.toHaveBeenCalled()
+    expect(useJobFor('here', 'card')).toBeNull()
+    harness.data.pendingAccess = undefined
+    useReadJobs('here')
+    await Promise.resolve()
+    expect(useJobFor('here', 'card')).toEqual(job)
+  } finally {
+    harness.data.pendingAccess = undefined
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('leaving and reconnecting during cancellation never repeats the action and reconciles on return', async () => {
+  vi.stubGlobal('window', globalThis)
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor, useJobCancel } = await import(modulePath)
+    const job = { thread_id: 'a', id: 'work', message_id: 'card', run_id: 'first', state: 'running', cancellable: true }
+    const receipt = Promise.withResolvers<unknown>()
+    harness.call.mockReset().mockResolvedValueOnce({ jobs: [job] }).mockReturnValueOnce(receipt.promise)
+      .mockResolvedValue({ jobs: [{ ...job, cancel: { id: 'request', state: 'requested' } }] })
+    useReadJobs('a')
+    await Promise.resolve()
+    const sending = useJobCancel(job).send()
+    harness.leave()
+    harness.event('RESYNC', null)
+    expect(harness.call).toHaveBeenCalledTimes(2)
+    useReadJobs('a')
+    await useJobCancel(job).send()
+    receipt.reject(new Error('missing receipt'))
+    await sending
+    expect(harness.call.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
+    expect(useJobFor('a', 'card').cancel.state).toBe('requested')
+  } finally {
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+  }
+})
+
+const work = { thread_id: 'here', id: 'copy', message_id: 'card', run_id: 'one', state: 'running', cancellable: true }
+for (const event of ['ACCESS_CHANGED', 'CHANNEL_PERMISSIONS_UPDATE', 'THREAD_DELETE']) {
+  test(`stale job action: ${event} invalidates old card and list controls even when the same job returns`, async () => {
+    vi.stubGlobal('window', globalThis)
+    try {
+      const modulePath = '../web/src/jobs.ts'
+      const { useReadJobs, useJobs, useJobFor, useJobCancel } = await import(modulePath)
+      harness.call.mockReset().mockImplementation(async (_url, options) => options?.method === 'POST'
+        ? { job: { ...work, cancel: { id: 'request', state: 'requested' } } } : { jobs: [{ ...work }] })
+      useReadJobs('here')
+      await Promise.resolve()
+      const card = useJobCancel(useJobFor('here', 'card')), line = useJobCancel(useJobs('here')[0])
+      harness.data.accessVersion++
+      if (event !== 'THREAD_DELETE') harness.data.viewerVersion++
+      harness.event(event, { id: 'here' })
+      harness.leave()
+      useReadJobs('here')
+      await Promise.resolve()
+      const posts = () => harness.call.mock.calls.filter(([, options]) => options?.method === 'POST')
+      await card.send(); await line.send()
+      expect(posts()).toHaveLength(0)
+      await useJobCancel(useJobFor('here', 'card')).send()
+      expect(posts()).toHaveLength(1)
+      expect(useJobFor('here', 'card').cancel.id).toBe('request')
+    } finally {
+      harness.leave(); harness.reset()
+      for (const off of harness.off.splice(0)) off()
+      vi.unstubAllGlobals()
+    }
+  })
+}
+
+for (const outcome of ['accepted', 'failed']) test(`stale job action: a removed thread's ${outcome} response cannot settle the replacement request`, async () => {
+  vi.stubGlobal('window', globalThis)
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor, useJobCancel } = await import(modulePath)
+    const old = Promise.withResolvers<unknown>(), fresh = Promise.withResolvers<unknown>()
+    const reply = (id: string) => ({ job: { ...work, cancel: { id, state: 'requested' } } })
+    harness.call.mockReset().mockResolvedValueOnce({ jobs: [work] }).mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ jobs: [{ ...work }] }).mockReturnValueOnce(fresh.promise).mockResolvedValue({ jobs: [] })
+    useReadJobs('here')
+    await Promise.resolve()
+    const first = useJobCancel(work).send()
+    harness.data.accessVersion++
+    harness.event('THREAD_DELETE', { id: 'here' })
+    harness.leave(); useReadJobs('here')
+    await Promise.resolve()
+    const second = useJobCancel(useJobFor('here', 'card')).send()
+    if (outcome === 'accepted') old.resolve(reply('retired'))
+    else old.reject(new Error('interrupted'))
+    await first
+    expect.soft(useJobCancel(work).request).toBe('sending')
+    expect.soft(useJobFor('here', 'card')?.cancel).toBeUndefined()
+    fresh.resolve(reply('current'))
+    await second
+    expect(useJobFor('here', 'card')?.cancel?.id).toBe('current')
+    expect(harness.call).toHaveBeenCalledTimes(4)
+  } finally {
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
     vi.unstubAllGlobals()
   }
 })

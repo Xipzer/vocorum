@@ -24,18 +24,22 @@ export const emojiUrl = (emoji: string) =>
     .map((cp) => cp.toString(16))
     .join('-')}.svg`
 
-export function Emoji({ emoji, className }: { emoji: string; className?: string }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return <span className={`emoji-text${className ? ` ${className}` : ''}`}>{emoji}</span>
-  return <img className={`emoji${className ? ` ${className}` : ''}`} src={emojiUrl(emoji)} alt={emoji} draggable={false} loading="lazy" decoding="async" onError={() => setFailed(true)} />
+export function Emoji({ emoji, className, immediate }: { emoji: string; className?: string; immediate?: boolean }) {
+  const [result, setResult] = useState<{ emoji: string; ok: boolean }>()
+  const pending = immediate && result?.emoji !== emoji
+  const failed = result?.emoji === emoji && !result.ok
+  return <>
+    {(failed || pending) && <span className={`emoji-text${className ? ` ${className}` : ''}`}>{emoji}</span>}
+    {!failed && <img className={pending ? undefined : `emoji${className ? ` ${className}` : ''}`} hidden={pending} src={emojiUrl(emoji)} alt={emoji} draggable={false} loading={immediate ? 'eager' : 'lazy'} decoding="async" onLoad={immediate ? () => setResult({ emoji, ok: true }) : undefined} onError={() => setResult({ emoji, ok: false })} />}
+  </>
 }
 
 // A server's own emoji (<:name:id>), served by the hub: it keeps working after a server
 // leaves Discord, and Discord never learns who looks at it. Its name shows if it's missing.
-export function CustomEmoji({ name, id, jumbo }: { name: string; id: string; jumbo?: boolean }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return <>{`:${name}:`}</>
-  return <img className={`emoji${jumbo ? ' jumbo' : ''}`} src={`/client/emojis/${id}`} alt={`:${name}:`} title={`:${name}:`} draggable={false} loading="lazy" decoding="async" onError={() => setFailed(true)} />
+export function CustomEmoji({ name, id, jumbo, fallback }: { name: string; id: string; jumbo?: boolean; fallback?: ReactNode }) {
+  const [failed, setFailed] = useState<string>()
+  if (failed === id) return fallback ?? `:${name}:`
+  return <img key={id} className={`emoji${jumbo ? ' jumbo' : ''}`} src={`/client/emojis/${id}`} alt={`:${name}:`} title={`:${name}:`} draggable={false} loading="lazy" decoding="async" onError={() => setFailed(id)} />
 }
 
 const CUSTOM = /<a?:(\w+):(\d+)>/g
@@ -74,7 +78,11 @@ function unicode(text: string, key: string, className?: string): ReactNode[] {
 
 
 export const customTag = (e: CustomEmojiInfo) => `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`
-export const customName = (tag: string) => /^<a?:(\w+):\d+>$/.exec(tag)?.[1] ?? null
+export function customParts(tag: string) {
+  const match = /^<a?:(\w+):(\d+)>$/.exec(tag)
+  return match ? { name: match[1]!, id: match[2]! } : null
+}
+export const customName = (tag: string) => customParts(tag)?.name ?? null
 
 // A server's emoji, fetched once per server.
 const servers = new Map<string, Promise<CustomEmojiInfo[]>>()
@@ -110,20 +118,32 @@ export function E({ children }: { children: string | null | undefined }) {
 
 // Copying a selection with emoji images gives the emoji, not gaps: the browser leaves images
 // out of copied text. Line breaks come from the rendered layout, as in a normal copy.
+export function emojiSelection(range: Range) {
+  const fragment = range.cloneContents()
+  const media = fragment.querySelectorAll<HTMLElement>('img.emoji, .sticker')
+  if (!media.length) return null
+  // Keep adjacent sticker names separate, including unavailable ones. Never
+  // reinsert the remote sticker image into the page or into a rich paste.
+  for (const el of media) {
+    const name = el instanceof HTMLImageElement ? el.alt : el.textContent ?? ''
+    el.replaceWith(name + (el.matches('.sticker') && el.nextElementSibling?.matches('.sticker') ? ' ' : ''))
+  }
+  const holder = document.createElement('div')
+  holder.style.cssText = 'position:fixed;left:-10000px;top:0;white-space:pre-wrap;opacity:0;pointer-events:none'
+  holder.append(fragment)
+  document.body.append(holder)
+  try { return { text: holder.innerText, html: holder.innerHTML } }
+  finally { holder.remove() }
+}
+
 export function installEmojiCopy() {
   document.addEventListener('copy', (e) => {
     const selection = getSelection()
     if (!selection || selection.isCollapsed || !e.clipboardData || !selection.rangeCount) return
-    const fragment = selection.getRangeAt(0).cloneContents()
-    if (!fragment.querySelector('img.emoji')) return
-    for (const img of fragment.querySelectorAll<HTMLImageElement>('img.emoji')) img.replaceWith(img.alt)
-    const holder = document.createElement('div')
-    holder.style.cssText = 'position:fixed;left:-10000px;top:0;white-space:pre-wrap;opacity:0;pointer-events:none'
-    holder.append(fragment)
-    document.body.append(holder)
-    e.clipboardData.setData('text/plain', holder.innerText)
-    e.clipboardData.setData('text/html', holder.innerHTML)
-    holder.remove()
+    const copy = emojiSelection(selection.getRangeAt(0))
+    if (!copy) return
+    e.clipboardData.setData('text/plain', copy.text)
+    e.clipboardData.setData('text/html', copy.html)
     e.preventDefault()
   })
 }

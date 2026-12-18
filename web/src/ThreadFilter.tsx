@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SessionSummary } from './api.ts'
 import { useLayer } from './layers.ts'
+import { useStore } from './store.ts'
+import { navigationViewer } from './navigation-viewer.ts'
 
 export const choices = ['Working', 'Waiting for you', 'Failed', 'Unread', 'Quiet'] as const
 export const ALL_MARKS = (1 << choices.length) - 1
@@ -8,7 +10,8 @@ export function markBit(state: SessionSummary['state'] | undefined, unread: bool
   return 1 << (state === 'busy' ? 0 : state === 'waiting' ? 1 : state === 'failed' ? 2 : unread ? 3 : 4)
 }
 export function useThreadFilter(account: string, guild: string) {
-  const key = `thread-filter:${account}:${guild}`
+  const viewer = useStore(d => navigationViewer(d.state))
+  const key = `thread-filter:${viewer || account}:${guild}`
   const [saved, set] = useState<Record<string, number>>({})
   const initial = useMemo(() => {
     const raw = localStorage.getItem(key), n = raw === null ? ALL_MARKS : Number(raw)
@@ -20,6 +23,8 @@ export function useThreadFilter(account: string, guild: string) {
 
 export function ThreadFilter({ mask, change }: { mask: number; change: (n: number) => void }) {
   const [open, setOpen] = useState(false)
+  const access = useStore(d => d.accessVersion)
+  useEffect(() => setOpen(false), [access])
   const wrap = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return
@@ -40,15 +45,18 @@ export function ThreadFilter({ mask, change }: { mask: number; change: (n: numbe
   </div>
 }
 
-// One observer for both normal and linked rows; no scroll-time geometry scans.
+// The soft ring around a working row's pink gutter pip. It means working only: unread keeps the
+// plain white pip. It breathes only while its row is in view: one observer for every row, no
+// scroll-time geometry scans.
 let visible: IntersectionObserver | undefined
-export function MarkHalo() {
+export function BusyHalo() {
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    const el = ref.current, row=el?.parentElement
-    if (!row || !el || typeof IntersectionObserver==='undefined') return
-    visible ??= new IntersectionObserver(entries => { for(const e of entries) e.target.querySelector('.mark-halo')?.toggleAttribute('data-visible',e.isIntersecting) })
-    visible.observe(row); return ()=>visible?.unobserve(row)
+    const row = ref.current?.parentElement
+    if (!row || typeof IntersectionObserver === 'undefined') return
+    visible ??= new IntersectionObserver(entries => { for (const e of entries) e.target.querySelector(':scope > .mark-halo')?.toggleAttribute('data-visible', e.isIntersecting) })
+    visible.observe(row)
+    return () => visible?.unobserve(row)
   }, [])
-  return <span ref={ref} className="mark-halo" aria-hidden="true"/>
+  return <span ref={ref} className="mark-halo" aria-hidden="true" />
 }

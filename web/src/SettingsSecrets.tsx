@@ -9,9 +9,10 @@ import { confirmed as stepUp } from './step-up.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
 import { useStore } from './store.ts'
+import { dateTime } from './text.ts'
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/
-const ago = (ms: number) => new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const ago = (ms: number) => dateTime(ms)
 
 // A fresh passkey for one action on one secret, then the call itself.
 async function confirmed<T>(name: string, action: 'reveal' | 'change', body: Record<string, unknown> = {}): Promise<T> {

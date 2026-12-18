@@ -20,7 +20,7 @@ export function boardForLocation(account: string) {
   if (r.q.get('p') === 'board' || r.q.has('w')) return id
   if (isPhone()) return null
   const nav = history.state?.vocorumBoard
-  if (nav?.thread === id && !(nav.auto && !auto.has(id))) return nav.open ? id : null
+  if (nav?.thread === id && nav.account === account && !(nav.auto && !auto.has(id))) return nav.open ? id : null
   return localStorage.getItem(key(account, id)) === 'open' ? id : null
 }
 
@@ -37,7 +37,7 @@ export function setWorkspaceItem(thread: string, item: string, push: boolean) {
   const url = `#/c/${thread}?w=${item}`
   if (location.hash === url) return
   const depth = (history.state?.vocorumWs ?? 0) + (push ? 1 : 0)
-  const state = { ...history.state, vocorumBoard: { thread, open: true }, vocorumWs: depth }
+  const state = { ...history.state, vocorumBoard: { account: history.state?.vocorumBoard?.account, thread, open: true }, vocorumWs: depth }
   if (push) history.pushState(state, '', url)
   else history.replaceState(state, '', url)
   window.dispatchEvent(new Event('hashchange'))
@@ -66,9 +66,9 @@ export function setBoardLocation(account: string, thread: string, open: boolean,
   // Returning Back to the entry preceding Open must really close the board,
   // even though opening it just set the desktop preference for this thread.
   if (push && location.hash !== url) {
-    if (location.hash === base) history.replaceState({ ...history.state, vocorumBoard: { thread, open: false } }, '')
-    history.pushState({ vocorumBoard: { thread, open } }, '', url)
-  } else history.replaceState({ ...history.state, vocorumBoard: { thread, open } }, '', url)
+    if (location.hash === base) history.replaceState({ ...history.state, vocorumBoard: { account, thread, open: false } }, '')
+    history.pushState({ vocorumBoard: { account, thread, open } }, '', url)
+  } else history.replaceState({ ...history.state, vocorumBoard: { account, thread, open } }, '', url)
   window.dispatchEvent(new Event('hashchange'))
 }
 

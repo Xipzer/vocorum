@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, ready, shots, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
@@ -16,10 +16,91 @@ beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const LABEL = 'Record how I use the app'
+
+for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`tablet server privacy follows the shared choice through rotation, ${theme}`, async () => {
+  const p = await f.page({ width: 834, height: 1194 }, { theme }, { touch: true, ios: true })
+  try {
+    let visible = true
+    await p.route('**/client/state', async r => {
+      const response = await r.fetch()
+      const state = await response.json()
+      state.privacy = { show_presence: visible, show_activity: true }
+      await r.fulfill({ response, json: state })
+    })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.side-title').tap()
+    await p.locator('.sheet-item', { hasText: 'Server settings' }).tap()
+    await p.locator('.settings-nav-item', { hasText: /^Privacy settings$/ }).tap()
+    const activity = p.getByRole('switch', { name: 'Show where I am' })
+    await activity.waitFor()
+    for (const [width, height] of [[1194,834],[834,1194]] as const) {
+      await p.setViewportSize({ width, height })
+      visible = !visible
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId })
+      await expect.poll(() => activity.isEnabled()).toBe(visible)
+      expect(await activity.getAttribute('aria-checked')).toBe('true')
+      if (stage) await p.screenshot({ path: `${shots}/${stage}-privacy-${width}-${theme}.png`, animations: 'disabled' })
+    }
+  } finally { await p.context().close() }
+})
+for (const size of ['desktop','phone'] as const) for (const theme of ['vocorum','dark'] as const) {
+  test.skipIf(!ready)(`a pending choice survives remote changes, ${size} ${theme}`, async () => {
+    const { p, layer } = await privacy({ size, theme })
+    const gate = Promise.withResolvers<void>()
+    const fail = Promise.withResolvers<void>()
+    const guild = f.demo.website.guildId
+    try {
+      let privacyWrites = 0
+      await p.route('**/client/me', async r => {
+        privacyWrites++
+        await gate.promise
+        await r.fulfill({ status: 409, json: { error: 'Choice not saved' } })
+      })
+      const status = layer.getByRole('switch', { name: 'Show my status' })
+      const activity = layer.getByRole('switch', { name: 'Show where I am' })
+      await activity.click()
+      await expect.poll(() => privacyWrites).toBe(1)
+      await p.route('**/client/state', async r => {
+        const response = await r.fetch()
+        const state = await response.json()
+        state.privacy = { show_presence: false, show_activity: true }
+        await r.fulfill({ response, json: state })
+      })
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: guild })
+      await expect.poll(() => status.getAttribute('aria-checked')).toBe('false')
+      if (stage) await p.screenshot({ path: `${shots}/${stage}-privacy-${size}-${theme}.png`, animations: 'disabled' })
+      expect.soft(await activity.getAttribute('aria-checked')).toBe('false')
+      gate.resolve()
+      await layer.getByText('Choice not saved').waitFor()
+      expect(await status.getAttribute('aria-checked')).toBe('false')
+      expect(await activity.getAttribute('aria-checked')).toBe('true')
+      if (size === 'phone') await layer.locator('.settings-phone-head').getByRole('button', { name: 'Back' }).tap()
+      await layer.locator('.settings-nav-item, .settings-phone-row', { hasText: /^Notifications$/ }).first().click()
+      const radios = layer.getByRole('radiogroup', { name: 'Server default' })
+      const change = (level: string) => f.hub.events.send('NOTIFICATION_SETTINGS_UPDATE', { scope_id: guild, level, muted_until: null })
+      change('mentions')
+      await expect.poll(() => radios.getByRole('radio', { name: /Only @mentions/ }).isChecked()).toBe(true)
+      await p.route('**/client/notifications/*', async r => {
+        await fail.promise
+        await r.fulfill({ status: 409, json: { error: 'Notification not saved' } })
+      })
+      const sending = p.waitForRequest('**/client/notifications/*')
+      await radios.getByText('Nothing', { exact: true }).click()
+      await sending
+      change('all')
+      await f.hub.events.flush()
+      await expect.poll(() => radios.getByRole('radio', { name: /All messages/ }).isChecked()).toBe(true)
+      fail.resolve()
+      await layer.getByText('Notification not saved').waitFor()
+      if (stage) await p.screenshot({ path: `${shots}/${stage}-notifications-${size}-${theme}.png`, animations: 'disabled' })
+      expect(await radios.getByRole('radio', { name: /All messages/ }).isChecked()).toBe(true)
+    } finally { gate.resolve(); fail.resolve(); await p.context().close() }
+  })
+}
 type State = { hub_owner?: boolean; features?: string[] }
 /** The Privacy page of user settings. `as`: the hub's state as this page is to be told it. */
-async function privacy({ size = 'desktop', theme = 'vocorum', as }: { size?: 'desktop' | 'phone'; theme?: 'vocorum' | 'dark'; as?: (state: State) => State } = {}) {
-  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
+async function privacy({ size = 'desktop', theme = 'vocorum', as, ios = false }: { size?: 'desktop' | 'phone'; theme?: 'vocorum' | 'dark'; as?: (state: State) => State; ios?: boolean } = {}) {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, { ios })
   if (as) await rewriteState(p, as)
   await f.go(p, `#/c/${f.demo.website.id}`)
   if (size === 'phone') {
@@ -35,6 +116,24 @@ async function privacy({ size = 'desktop', theme = 'vocorum', as }: { size?: 'de
   const layer = p.locator('.settings-layer')
   await layer.getByRole('switch', { name: 'Show my status' }).waitFor()
   return { p, layer }
+}
+for (const theme of ['vocorum', 'dark'] as const) for (const size of ['desktop', 'phone'] as const) {
+  test.skipIf(!behaviour)(`Presence gates activity without losing its preference, ${size} ${theme}`, async () => {
+    const { p, layer } = await privacy({ theme, size })
+    try {
+      const status = layer.getByRole('switch', { name: 'Show my status' })
+      const activity = layer.getByRole('switch', { name: 'Show where I am' })
+      await activity.click()
+      await expect.poll(() => activity.getAttribute('aria-checked')).toBe('false')
+      await status.click()
+      await expect.poll(() => activity.isDisabled()).toBe(true)
+      await status.click()
+      await expect.poll(() => activity.isDisabled()).toBe(false)
+      expect(await activity.getAttribute('aria-checked')).toBe('false')
+      await activity.click()
+      await expect.poll(() => activity.getAttribute('aria-checked')).toBe('true')
+    } finally { await p.context().close() }
+  })
 }
 // What the page asked the hub's recording routes to change, as "METHOD path body" (its reads, the
 // felt-wrong marks it lists, are not changes).
@@ -73,6 +172,43 @@ test.skipIf(!behaviour)('Privacy: the switch shows the hub setting, sets it on h
   await expect.poll(() => f.hub.telemetry.enabled).toBe(false)
   await expect.poll(() => sw.getAttribute('aria-checked')).toBe('false')
   expect(calls).toEqual(['PUT /client/telemetry/setting {"on":true}', 'PUT /client/telemetry/setting {"on":false}'])
+  await p.context().close()
+}, 60_000)
+
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`Show touches: opt-in for one page, follows a press without blocking it and clears when recording stops (${size === 'phone' ? 'iOS app' : size})`, async () => {
+  await f.hub.telemetry.set(true)
+  const { p, layer } = await privacy({ size, ios: size === 'phone' })
+  const calls = asked(p)
+  const toggle = layer.getByRole('switch', { name: 'Show touches' })
+  const overlay = p.locator('.touch-display')
+  expect(await toggle.getAttribute('aria-checked')).toBe('false')
+  expect(await overlay.count()).toBe(0)
+  await toggle.click()
+  await overlay.waitFor({ state: 'attached' })
+  const input = await p.evaluate(() => {
+    const x = 90, y = 90
+    const target = document.elementFromPoint(x, y)!
+    const opt = { bubbles: true, pointerType: 'pen', pointerId: 5, clientX: x, clientY: y }
+    target.dispatchEvent(new PointerEvent('pointerdown', opt))
+    target.dispatchEvent(new PointerEvent('pointermove', { ...opt, clientX: x + 10 }))
+    const dot = document.querySelector('.touch-display div')!.getBoundingClientRect()
+    const hit = document.elementFromPoint(x + 10, y)
+    const strip = document.querySelector('.touch-display canvas')
+    target.dispatchEvent(new PointerEvent('pointercancel', opt))
+    return { centre: [dot.x + dot.width / 2, dot.y + dot.height / 2], intercepted: !!hit?.closest('.touch-display'), timing: !!strip }
+  })
+  expect(input).toEqual({ centre: [100, 90], intercepted: false, timing: true })
+  await expect.poll(() => overlay.locator('*').count()).toBe(0)
+  expect(calls).toEqual([])
+  await f.hub.telemetry.set(false)
+  await overlay.waitFor({ state: 'detached' })
+  await f.hub.telemetry.set(true)
+  await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false')
+  await toggle.click()
+  await overlay.waitFor({ state: 'attached' })
+  await p.reload()
+  await p.locator('html[data-recording="on"]').waitFor({ state: 'attached' })
+  expect(await overlay.count()).toBe(0)
   await p.context().close()
 }, 60_000)
 
@@ -126,6 +262,7 @@ test.skipIf(!behaviour)('his search finds it under Privacy; someone else, or a h
   for (const as of [(s: State) => ({ ...s, hub_owner: false }), (s: State) => ({ ...s, features: (s.features ?? []).filter((x) => x !== 'telemetry') })]) {
     const { p, layer } = await privacy({ as })
     expect(await layer.getByRole('switch', { name: LABEL }).count()).toBe(0)
+    expect(await layer.getByRole('switch', { name: 'Show touches' }).count()).toBe(0)
     expect(await layer.getByRole('button', { name: 'Erase', exact: true }).count()).toBe(0)
     expect(await layer.getByText('How you use the app').count()).toBe(0)
     expect(await found(layer)).toEqual([])

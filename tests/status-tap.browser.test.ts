@@ -162,15 +162,17 @@ test.skipIf(!ready)('the chat, the channel list, panels, pages and settings each
   await page.locator('.sidebar.open').waitFor()
   await probe(page, '.sidebar.open', 'list', 200)
   await expectTop('[data-probe="list"]', 'the channel list')
-  // A page: Mentions, many of them.
-  await page.locator('.rail [aria-label^="Mentions"]').tap()
+  // The Inbox's grouped Mentions, many of them.
+  await page.locator('.user-panel .inbox-button').tap()
+  await page.getByRole('tab', { name: 'Mentions' }).tap()
+  await page.getByRole('button', { name: 'Group mentions' }).tap()
   await page.locator('.mentions-page', { hasText: 'Note 0' }).waitFor()
-  await expectTop('.messages:has(> .mentions-page)', 'Mentions')
+  await expectTop('.panel-body:has(> .mentions-page)', 'Mentions')
+  await page.locator('.inbox-panel .panel-back').tap()
   // Settings. Its list is barely taller than this screen (54px to scroll): a glide that short
   // spans a few frames, which a busy machine paints one or two of. In a shorter window it has
   // as far to go as the other lists.
   await page.setViewportSize({ width: 402, height: 560 })
-  await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).tap()
   // His profile sheet is still sliding up a moment: its Settings is tapped once it is at rest.

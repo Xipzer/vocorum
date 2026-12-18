@@ -10,35 +10,41 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
 import { api, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
-import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, type Theme, type ThemeInfo } from './themes.ts'
+import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme, type ThemeInfo } from './themes.ts'
+import { iconUrl, useAppIcon } from './app-icon.ts'
+import { setShowTouches, showingTouches } from './telemetry.ts'
 import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
 import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { resetColumns, useColumns } from './columns.ts'
-import { Avatar, avatarSrc } from './Avatar.tsx'
-import { CHAT_FONTS, GROUP_SPACES, saveDisplay, savedDisplay, type Display } from './display.ts'
+import { Avatar } from './Avatar.tsx'
+import { CHAT_FONTS, GROUP_SPACES, playOnOpen, saveDisplay, savedDisplay, setPlayOnOpen, type Display } from './display.ts'
+import { ShortcutRows } from './Switcher.tsx'
+import { canPickOutput, outputs, setDeaf, setMute, setNoise, setOutput, useVoice } from './voice.ts'
 import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { useBackEntry, useModal } from './layers.ts'
+import { chrome, WindowFrame } from './TitleBar.tsx'
+import { useBackEntry, useLayer, useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
-import { signOut } from './signout.ts'
-import { store, THREAD_TYPES, useStore } from './store.ts'
+import { byChannelOrder, store, THREAD_TYPES, useStore } from './store.ts'
 import { whenHubAnswers } from './hub-away.ts'
-import { clock, leave, motion, plain, topicText } from './text.ts'
+import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
+import { navigationViewer } from './navigation-viewer.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { askLogOut } from './LogOut.tsx'
 import { reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
+import { drawerPull, followTouch } from './gesture.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -68,29 +74,72 @@ function AppVersion() {
   return text ? <p className="settings-version">{text}</p> : null
 }
 
+// A cancelled touch never navigates. Momentum only belongs to a finger
+// lifted while it is still moving, not one paused partway through a drag.
+function completesSwipe(cancelled: boolean, velocity: number, past: boolean, canFlick = true) {
+  return !cancelled && velocity > -0.5 && (past || (canFlick && velocity > 0.5))
+}
+
 // --- the shell
 
-function Shell({ label, groups, section, onSection, title, onClose, dialog, footer, children }: { label: string; groups: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; footer?: ReactNode; children: ReactNode }) {
+function Shell({ label, groups, section, onSection, title, onClose, dialog, footer, sheet, from, children }: { label: string; groups: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; footer?: ReactNode; /** Phones: one pull down takes it away (a channel's settings, as Discord's sheet). */ sheet?: boolean; /** What it was opened from (a channel's page): a pull down takes that away with it. */ from?: () => void; children: ReactNode }) {
   const phone = usePhone()
   const layer = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  const fromRef = useRef(from)
+  fromRef.current = from
   // The user settings dialog fades with its scrim; the full-screen layer on its own.
   const scrim = useRef<HTMLDivElement>(null)
+  // The phone's Settings stack rises over the existing profile. Leave the
+  // profile and its Back entry in place, out of reach until the stack leaves.
+  const drawer = phone && !chrome && !sheet
+  const themeLabel = useThemeLabel(drawer)
+  // A channel's settings opened from that stack takes its place over the same profile.
+  const overProfile = phone && !chrome
+  useLayoutEffect(() => {
+    if (!overProfile) return
+    const profile = document.querySelector('.self-sheet')?.closest<HTMLElement>('.sheet-layer.phone')
+    if (!profile || profile.inert) return
+    profile.inert = true
+    return () => { profile.inert = false }
+  }, [overProfile])
   // The app behind is usable again as soon as the layer starts to fade.
   const shut = () => {
+    if (drawer) return leave(layer.current, () => closeRef.current(), 217, true)
     modal.release()
     leave(scrim.current ?? layer.current, () => closeRef.current())
   }
   // Its Back entry (layers.ts): Back closes it, and a menu or sheet opened inside it closes alone.
   const entry = useBackEntry(true, shut)
   const close = () => entry.back()
+  // A pushed phone section returns to its still-mounted list first.
+  // A narrow desktop window still owns its title controls and Escape action.
+  const compactFrame = phone && chrome && !dialog
+  const stacked = phone && !compactFrame && !sheet && section !== null
+  // Save only the scroll offset, while the page is still mounted. Back can
+  // arrive before the last scroll event, especially with motion reduced.
+  const positions = useRef(new Map<string, number>())
+  const opener = useRef<HTMLButtonElement | null>(null)
+  const body = () => layer.current?.querySelector<HTMLElement>('.settings-push.page .settings-content')
+  const returnToList = () => {
+    const content = body()
+    if (section && content) positions.current.set(section, content.scrollTop)
+    onSection(null)
+  }
+  useLayoutEffect(() => {
+    if (!phone || !section) return
+    const content = body()
+    if (content) content.scrollTop = positions.current.get(section) ?? 0
+  }, [phone, section])
+  const pageEntry = useBackEntry(stacked, returnToList)
 
   // Modal: the app behind is inert, phone Back and Esc (as the top layer) leave, focus comes back after.
   // In the search field Esc clears what was typed first.
   const escape = () => {
     const field = document.activeElement
     if (field instanceof HTMLInputElement && field.closest('.settings-search') && field.value) setQuery('')
+    else if (stacked) pageEntry.back()
     else close()
   }
   const modal = useModal(layer, escape, { hold: true, layer: scrim })
@@ -99,10 +148,18 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   useEffect(() => {
     const el = layer.current
     if (!el) return
+    // Losing channel permissions can remove the focused section. Keep focus
+    // on the new page unless a surviving control (e.g. search) still has it.
+    if (!phone && sheet && el.contains(document.activeElement)) return
+    if (phone && !section && opener.current && el.contains(opener.current)) {
+      opener.current.focus({ preventScroll: true })
+      opener.current = null
+      return
+    }
     const target = el.querySelector<HTMLElement>(phone ? '.settings-push:not([inert]) .settings-phone-head button' : '[aria-current="page"]') ?? el.querySelector<HTMLElement>('button')
     target?.focus({ preventScroll: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phone, phone ? section : null])
+  }, [phone, phone || sheet ? section : null])
 
   const items = groups.flatMap((g) => g.items)
   // Discord's nested nav: the open page's own sections (its headings) listed under it, with a beam
@@ -235,7 +292,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const settled = useRef(false)
   useEffect(() => {
     const el = layer.current
-    if (!phone || section === null || !el || motion() === 'auto') return
+    if (!phone || section === null || !el) return
     let start: { x: number; y: number; t: number } | null = null
     let dx = 0, on = false, last = { x: 0, t: 0 }, v = 0
     const parts = () => [el.querySelector<HTMLElement>('.settings-push.page'), el.querySelector<HTMLElement>('.settings-push.list')] as const
@@ -248,9 +305,13 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const clear = () => { for (const p of parts()) if (p) { p.style.transform = ''; p.style.visibility = ''; p.style.filter = '' } }
     const down = (e: TouchEvent) => {
       const f = e.touches[0]
-      start = e.touches.length === 1 && f && f.clientX < 24 ? { x: f.clientX, y: f.clientY, t: e.timeStamp } : null
+      start = e.touches.length === 1 && f && f.clientX < 24 && modal.top() ? { x: f.clientX, y: f.clientY, t: e.timeStamp } : null
       on = false
       dx = 0
+      v = 0
+      last = { x: f?.clientX ?? 0, t: e.timeStamp }
+      // The rest of this touch, to its end whatever ends it (gesture.ts).
+      if (start) letGo = followTouch(e, { move, end: up })
     }
     const move = (e: TouchEvent) => {
       const f = e.touches[0]
@@ -265,37 +326,77 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       if (e.timeStamp > last.t) v = (f.clientX - last.x) / Math.max(1, e.timeStamp - last.t)
       last = { x: f.clientX, t: e.timeStamp }
       dx = Math.max(0, x)
-      place(dx)
+      if (motion() !== 'auto') place(dx)
     }
-    const up = () => {
+    const up = (end: { type?: string; timeStamp: number }) => {
       if (!start || !on) return void (start = null)
       start = null
       const [page, list] = parts()
       const w = el.clientWidth || 1
-      const gone = dx > w / 3 || v > 0.5
+      const gone = completesSwipe(end.type !== 'touchend', end.timeStamp - last.t < 100 ? v : 0, dx > w / 3)
+      if (motion() === 'auto') {
+        clear()
+        if (gone) { swiped.current = true; returnToList() }
+        return
+      }
       const timing = { duration: Math.max(120, 350 * (gone ? 1 - dx / w : dx / w)), easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' as const }
       const runs = [
         page?.animate([{ transform: `translateX(${dx}px)` }, { transform: gone ? `translateX(${w}px)` : 'translateX(0)' }], timing),
         list?.animate([{ transform: `translateX(${-30 * (1 - dx / w)}%)`, filter: `brightness(${0.55 + 0.45 * (dx / w)})` }, gone ? { transform: 'translateX(0)', filter: 'brightness(1)' } : { transform: 'translateX(-30%)', filter: 'brightness(0.55)' }], timing),
       ].filter(Boolean) as Animation[]
       void Promise.all(runs.map((a) => a.finished)).then(() => {
-        if (gone) { swiped.current = true; onSection(null) }
+        if (gone) { swiped.current = true; returnToList() }
         clear()
         for (const a of runs) a.cancel()
       }, () => {})
     }
+    let letGo: (() => void) | null = null
     const offDown = listen(el, 'touchstart', down, { passive: true })
-    const offMove = listen(el, 'touchmove', move, { passive: false })
-    const offUp = listen(el, 'touchend', up)
-    el.addEventListener('touchcancel', up)
     return () => {
       offDown()
-      offMove()
-      offUp()
-      el.removeEventListener('touchcancel', up)
+      letGo?.()
+      if (start && on) clear()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, section])
+  // A channel's settings go with one pull down, as Discord's Thread Settings in its sheet (his film
+  // of 12 Dec: the whole sheet gone in 217 ms): from anywhere on them, list or section, while what is
+  // under the finger is at its top, they follow the finger down; let go past a quarter of the screen
+  // or flicked they go the rest of the way, the page they were opened from with them, back to the
+  // chat in one gesture; a lighter pull springs back.
+  // Let the active list scroll first. Only travel beyond its top pulls the stack,
+  // and reversing past rest puts the remaining travel back into the list.
+  useEffect(() => {
+    const el = layer.current
+    if (!phone || (!sheet && !drawer) || !el) return
+    let leaving = false
+    const settle = (dy: number, velocity: number, cancelled: boolean) => {
+      el.style.transform = ''
+      if (!dy || !el.isConnected) return
+      const h = el.clientHeight || 1
+      const gone = completesSwipe(cancelled, velocity, dy > h / (drawer ? 2 : 4), !drawer || dy > 24)
+      // With motion reduced it is gone, or back, at once.
+      const still = motion() === 'auto'
+      const run = el.animate([{ transform: `translateY(${dy}px)` }, { transform: gone ? `translateY(${h}px)` : 'translateY(0)' }], { duration: still ? 0 : gone ? Math.max(120, 217 * (1 - dy / h)) : 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' })
+      // The page it came from goes at once, so the chat is what shows above it as it goes, as under
+      // Discord's sheet.
+      if (gone) {
+        leaving = true
+        fromRef.current?.()
+      } else run.id = 'settings-return'
+      void run.finished.then(() => {
+        if (!gone) return run.cancel()
+        modal.release()
+        closeRef.current()
+      }, () => {})
+    }
+    return drawerPull(el, () => !leaving && modal.top() ? {
+      returning: el.getAnimations().find(a => a.id === 'settings-return'),
+      move(dy) { if (motion() !== 'auto') el.style.transform = `translateY(${dy}px)` },
+      end: settle,
+    } : null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone, sheet, drawer, section])
   useLayoutEffect(() => {
     const from = was.current
     was.current = section
@@ -312,15 +413,20 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   if (phone) {
     const top = section ?? off
     const going = section === null
+    const dismiss = (
+      <button className="icon-button" onClick={close} aria-label={from && !compactFrame ? 'Back' : `Close ${label.toLowerCase()}`}>
+        <Icon name={from && !compactFrame ? 'backArrow' : 'close'} size={from && !compactFrame ? 24 : undefined} />
+      </button>
+    )
     return createPortal(
-      <div ref={layer} className="settings-layer phone" role="dialog" aria-modal="true" aria-label={label}>
+      <div ref={layer} className={`settings-layer phone${sheet && !compactFrame ? ' as-sheet' : ''}${drawer ? ' menu-drawer' : ''}`} role="dialog" aria-modal="true" aria-label={label}>
+        {compactFrame && <WindowFrame className="settings-window" />}
         <div className={`settings-push list${section !== null ? ' under' : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
           <header className="settings-phone-head">
-            <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`}>
-              <Icon name="close" />
-            </button>
+            {/* Opened from a channel's page: Back to it, as Discord's arrow in its sheet. */}
+            {compactFrame ? <span /> : dismiss}
             <h1>{label}</h1>
-            <span />
+            {compactFrame ? dismiss : <span />}
           </header>
           <div className="settings-phone-list">
             {search}
@@ -330,7 +436,13 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
                 {group.heading && <h2 className="settings-phone-heading">{group.heading}</h2>}
                 <div className="settings-phone-group">
                   {group.items.map((item) => (
-                    <button key={item.id} className={`settings-phone-row${item.red ? ' red' : ''}`} onClick={() => pick(item)}>
+                    <button key={item.id} className={`settings-phone-row${item.red ? ' red' : ''}`} data-icon={item.icon} onClick={e => {
+                      if (!item.run) opener.current = e.currentTarget
+                      pick(item)
+                    }}
+                      aria-label={item.id === 'appearance' && themeLabel ? item.label : undefined}
+                      aria-description={item.id === 'appearance' ? themeLabel : undefined}>
+                      {item.icon && <Icon name={item.icon} size={26} />}
                       <span>{item.label}</span>
                       {!item.run && <Icon name="chevron" size={18} />}
                     </button>
@@ -344,11 +456,15 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         {top !== null && (
           <div className={`settings-push page${going ? ' off' : ''}`} key={top} inert={going} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
             <header className="settings-phone-head">
-              <button className="icon-button" onClick={() => onSection(null)} aria-label="Back">
-                <Icon name="back" />
+              <button className="icon-button" onClick={() => {
+                // A pending form (Invite, device rename or sign out) owns Back first.
+                if (stacked && !pageEntry.isTop()) history.back()
+                else returnToList()
+              }} aria-label="Back">
+                <Icon name={drawer ? 'backArrow' : 'back'} size={drawer ? 24 : undefined} />
               </button>
               <h1>{items.find((i) => i.id === top)?.label ?? title}</h1>
-              <span />
+              {compactFrame ? dismiss : <span />}
             </header>
             <div className="settings-content">{going ? page.current?.body : children}</div>
           </div>
@@ -368,7 +484,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
             {group.heading && <div className="settings-nav-head">{group.heading}</div>}
             {group.items.map((item) => (
               <Fragment key={item.id}>
-                <button className={`settings-nav-item${item.red ? ' red' : ''}`} aria-current={item.id === section ? 'page' : undefined} onClick={() => pick(item)}>
+                <button className={`settings-nav-item${item.red ? ' red' : ''}`} data-icon={item.icon} aria-current={item.id === section ? 'page' : undefined} onClick={() => pick(item)}>
                   {item.icon && <Icon name={item.icon} size={20} />}
                   <span>{item.label}</span>
                 </button>
@@ -429,6 +545,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           <span aria-hidden="true">Esc</span>
         </div>
       </div>
+      <WindowFrame className="settings-window" />
     </div>,
     document.body,
   )
@@ -436,24 +553,67 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
 
 // --- user settings
 
+// Writes to one profile field run in order, even across settings re-entry.
+// The reply is a whole user, but only the field we sent is ours to apply.
+type ProfileField = 'avatar' | 'global_name' | 'color'
+const profileWrites = new Map<ProfileField, { owner: string; done: Promise<void> }>()
+async function saveProfile(id: string, field: ProfileField, expected: string | number | null | undefined, write: () => Promise<{ user: User }>) {
+  const access = store.data.viewerVersion
+  const owner = store.settingsViewer()
+  const viewer = store.viewerGuard()
+  const current = () => {
+    const state = store.data.state
+    const person = state?.users.find(u => u.id === id)
+    if (!viewer() || owner !== store.settingsViewer() || state?.me.id !== id || !person) throw new Error('Your profile changed. Check the current setting.')
+    return person
+  }
+  const previous = profileWrites.get(field)
+  const save = async () => {
+    if (previous && previous.owner === owner) await previous.done.catch(() => {})
+    const before = current()[field]
+    if (access !== store.data.viewerVersion) throw new Error('Your profile changed. Check the current setting.')
+    const { user } = await write()
+    const live = current()
+    // The server assigns the avatar hash. Every other receipt must confirm
+    // the exact edit, even if an event already supplied the same profile.
+    const confirmed = expected === undefined ? field === 'avatar' && !!user.avatar : user[field] === expected
+    if (!confirmed || user.id !== id) throw new Error('Your profile changed. Check the current setting.')
+    // A matching profile event can refresh access before its reply arrives.
+    // Acknowledge the value without replaying the old profile.
+    if (live[field] === user[field]) return
+    if (access !== store.data.viewerVersion || live[field] !== before) throw new Error('Your profile changed. Check the current setting.')
+    store.apply('USER_UPDATE', { ...live, [field]: user[field] })
+  }
+  const pending = { owner, done: save() }
+  profileWrites.set(field, pending)
+  try { await pending.done } finally {
+    if (profileWrites.get(field) === pending) profileWrites.delete(field)
+  }
+}
+
 function AccountPage({ state }: { state: HubState }) {
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
   // The picked colour before it is saved; null when untouched.
   const [color, setColor] = useState<string | null>(null)
   const current = me?.color != null ? hex(me.color) : null
-  const avatar = useFeedback()
-  const colour = useFeedback()
-  const applyUser = (r: { user: User }) => store.apply('USER_UPDATE', r.user)
+  const avatar = useFeedback({ latestOnly: true })
+  const colour = useFeedback({ latestOnly: true })
+  const setAvatar = (file: File | null) => avatar.run(() => saveProfile(state.me.id, 'avatar', file ? undefined : null, () => api.setAvatar(file)), file ? 'Avatar updated.' : 'Avatar removed.')
+  const setNameColour = (value: string | null) => colour.run(async () => {
+    const next = value ? parseInt(value.slice(1), 16) : null
+    await saveProfile(state.me.id, 'color', next, () => api.patchMe({ color: next }))
+    setColor(picked => picked === color ? null : picked)
+  })
   const upload = (file: File) => {
     if (file.size > IMAGE_LIMIT) return avatar.set({ ok: false, text: 'Pick an image under 4 MB.' })
-    void avatar.run(() => api.setAvatar(file).then(applyUser), 'Avatar updated.')
+    void setAvatar(file)
   }
   return (
     <Page title="My account">
       <div className="settings-profile">
         <span className="settings-profile-avatar">
-          {me?.avatar ? <img src={avatarSrc(state.me.id, me.avatar)} alt="" /> : <span>{name.slice(0, 1).toUpperCase()}</span>}
+          <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate />
         </span>
         <span className="settings-profile-name">
           <b style={me?.color != null ? { color: hex(me.color) } : undefined}>{name}</b>
@@ -463,11 +623,11 @@ function AccountPage({ state }: { state: HubState }) {
         </span>
       </div>
       <Group title="Profile">
-        <TextSetting label="Display name" note="What people and bots see. Leave it empty to show your username." value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => api.patchMe({ global_name: v || null }).then(applyUser)} />
+        <TextSetting label="Display name" saveMode="recover" note="What people and bots see. Leave it empty to show your username." value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
         <Item label="Avatar" note="PNG, JPEG, GIF or WebP, up to 4 MB.">
           <div className="settings-actions">
             {me?.avatar && (
-              <button className="button medium soft-danger" onClick={() => void avatar.run(() => api.setAvatar(null).then(applyUser), 'Avatar removed.')}>
+              <button className="button medium soft-danger" onClick={() => void setAvatar(null)}>
                 Remove
               </button>
             )}
@@ -479,12 +639,12 @@ function AccountPage({ state }: { state: HubState }) {
           <div className="settings-actions">
             <input className="settings-color" type="color" value={color ?? current ?? '#e3e3e9'} aria-label="Name colour" onChange={(e) => setColor(e.target.value)} />
             {color !== null && color !== current && (
-              <button className="button medium success" onClick={() => void colour.run(() => api.patchMe({ color: parseInt(color.slice(1), 16) }).then(applyUser).then(() => setColor(null)))}>
+              <button className="button medium success" onClick={() => void setNameColour(color)}>
                 Save colour
               </button>
             )}
             {current && (
-              <button className="button medium" onClick={() => void colour.run(() => api.patchMe({ color: null }).then(applyUser).then(() => setColor(null)))}>
+              <button className="button medium" onClick={() => void setNameColour(null)}>
                 Reset
               </button>
             )}
@@ -532,27 +692,57 @@ function DevicesPage() {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [revoking, setRevoking] = useState<string | null>(null)
   const [revokingOthers, setRevokingOthers] = useState(false)
-  const feedback = useFeedback()
-  const reload = useCallback(() => void api.devices().then((d) => setDevices(d.devices), () => {}), [])
-  useEffect(() => {
-    void feedback.run(async () => setDevices((await api.devices()).devices))
+  const feedback = useFeedback({ latestOnly: true })
+  const access = store.data.viewerVersion
+  const viewer = store.viewerGuard()
+  const mounted = useRef(false)
+  const revision = useRef(0)
+  const current = () => mounted.current && viewer() && store.data.viewerVersion === access
+  const dismiss = () => {
+    setRenaming(null)
+    setRevoking(null)
+    setRevokingOthers(false)
+  }
+  const nested = Boolean(renaming || revoking || revokingOthers)
+  const entry = useBackEntry(nested, dismiss)
+  useLayer(nested, entry.back)
+  // A new list invalidates confirmations, including an unchanged count with
+  // different devices. A late list must not reinstate a removed session.
+  const reload = useCallback(() => {
+    const request = ++revision.current
+    dismiss()
+    setDevices(null)
+    void feedback.run(async () => {
+      const result = await api.devices()
+      if (current() && request === revision.current) setDevices(result.devices)
+    })
+    // The page is keyed by access revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const revoke = (device: DeviceInfo) =>
+  useEffect(() => {
+    mounted.current = true
+    reload()
+    return () => { mounted.current = false }
+  }, [reload])
+  const [busy, setBusy] = useState(false)
+  const revoke = (targets: DeviceInfo[], done: string) => {
+    if (busy || !current()) return
+    setBusy(true)
+    const request = ++revision.current
+    dismiss()
     void feedback.run(async () => {
-      const result = await api.revokeDevice(device.id)
-      if (result.signed_out) return location.reload()
-      setRevoking(null)
-      setDevices((list) => list?.filter((d) => d.id !== device.id) ?? null)
-    }, `${device.name} is signed out.`)
+      for (const device of targets) {
+        if (!current() || revision.current !== request) return
+        const result = await api.revokeDevice(device.id)
+        if (!current() || revision.current !== request) return
+        if (result.signed_out && device.current) return location.reload()
+        setDevices(list => list?.filter(d => d.id !== device.id) ?? null)
+      }
+    }, done).finally(() => setBusy(false))
+  }
   // Every other device he paired (an open-access computer signs straight back in, so it stays).
   const others = devices?.filter((d) => !d.current && !d.open) ?? []
-  const revokeOthers = () =>
-    void feedback.run(async () => {
-      for (const d of others) await api.revokeDevice(d.id)
-      setRevokingOthers(false)
-      setDevices((list) => list?.filter((d) => d.current || d.open) ?? null)
-    }, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} signed out.`)
+  const revokeOthers = () => revoke(others, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} signed out.`)
   return (
     <Page title="Devices">
       <Group note="Every device paired with this hub. Signing one out ends its session and stops its notifications; it needs a new pairing code to come back.">
@@ -567,12 +757,18 @@ function DevicesPage() {
               {renaming === d.id ? (
                 <div className="settings-list-edit">
                   <TextSetting
+                    target={d.id}
+                    saveMode="explicit"
                     label="Device name"
                     value={d.name}
                     max={64}
                     onSave={async (v) => {
-                      setDevices((await api.renameDevice(d.id, v)).devices)
-                      setRenaming(null)
+                      if (!current() || busy) return
+                      const request = ++revision.current
+                      const result = await api.renameDevice(d.id, v)
+                      if (!current() || request !== revision.current) return
+                      setDevices(result.devices)
+                      dismiss()
                       if (d.current) void store.loadState()
                     }}
                   />
@@ -581,7 +777,7 @@ function DevicesPage() {
                   </button>
                 </div>
               ) : revoking === d.id ? (
-                <Confirm text={d.current ? 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={() => setRevoking(null)} onConfirm={() => revoke(d)} />
+                <Confirm text={d.current ? 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.`)} />
               ) : (
                 <>
                   <i className={`settings-online${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'} />
@@ -597,10 +793,10 @@ function DevicesPage() {
                   {/* Open access signs in again at once, and finds this row by its name. */}
                   {!d.open && (
                     <div className="settings-actions">
-                      <button className="button small" onClick={() => setRenaming(d.id)}>
+                      <button className="button small" disabled={busy} onClick={() => { dismiss(); setRenaming(d.id) }}>
                         Rename
                       </button>
-                      <button className="button small soft-danger" onClick={() => setRevoking(d.id)}>
+                      <button className="button small soft-danger" disabled={busy} onClick={() => { dismiss(); setRevoking(d.id) }}>
                         Sign out
                       </button>
                     </div>
@@ -615,7 +811,7 @@ function DevicesPage() {
             <Confirm text={`Sign out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Sign out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
           ) : (
             <div className="settings-actions devices-others">
-              <button className="button small soft-danger" onClick={() => setRevokingOthers(true)}>
+              <button className="button small soft-danger" disabled={busy} onClick={() => { dismiss(); setRevokingOthers(true) }}>
                 Sign out of all other devices
               </button>
             </div>
@@ -631,7 +827,7 @@ function DevicesPage() {
 // A guild's own level: what channels and threads without a setting use.
 function ServerDefault({ state, guildId, guildName }: { state: HubState; guildId: string; guildName: string }) {
   const n = state.notifications
-  const feedback = useFeedback()
+  const feedback = useFeedback({ latestOnly: true })
   const level = n?.settings[guildId]?.level ?? n?.default_level ?? 'mentions'
   return (
     <Group title="Server default" note={`Channels and threads in ${guildName} without their own setting use this.`}>
@@ -653,6 +849,7 @@ function scopeName(state: HubState, id: string): { name: string; where?: string 
 
 function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
   const n = state.notifications
+  const feedback = useFeedback()
   const now = Date.now()
   // The open server's own level and mute have their own controls above.
   const shownAbove = currentGuild(state).id
@@ -671,7 +868,7 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
                   <div className="settings-label">{scope.name}</div>
                   <div className="settings-item-note">{[scope.where, s.level ? LEVEL_TEXT[s.level] : null, mutedText(s.muted_until)].filter(Boolean).join(' · ')}</div>
                 </div>
-                <button className="button small" onClick={() => void store.setNotification(id, { level: null, muted_until: null })} aria-label={`Reset ${scope.name}`}>
+                <button className="button small" onClick={() => void feedback.run(() => store.setNotification(id, { level: null, muted_until: null }))} aria-label={`Reset ${scope.name}`}>
                   Reset
                 </button>
               </div>
@@ -679,6 +876,7 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
           })}
         </div>
       )}
+      <Feedback text={feedback.text} />
     </Group>
   )
 }
@@ -750,6 +948,31 @@ function ThemeTiles({ themes: THEMES, value, onChange }: { themes: ThemeInfo[]; 
   )
 }
 
+// The app's icon, as Discord's App Icon row: the logo in each colourway, a ring on the one in use.
+function AppIcons() {
+  const { offered, current, pick, scope } = useAppIcon()
+  const note = scope === 'home' ? 'The icon on your Home Screen. Saved on this device.' : scope === 'running' ? 'The icon in the Dock or taskbar while Vocorum is open. Saved on this device.' : native ? 'This version of the app cannot change its own icon yet.' : 'The icon in this browser’s tab. Saved on this device.'
+  return (
+    <Group title="App icon" note={note}>
+      <div className="settings-themes" role="radiogroup" aria-label="App icon">
+        {offered.map((i) => (
+          <label key={i.id} className={`settings-theme${current === i.id ? ' on' : ''}`}>
+            <input type="radio" name="app-icon" value={i.id} checked={current === i.id} disabled={Boolean(native) && scope === null} onChange={() => pick(i.id)} />
+            <span className="settings-theme-tile icon" aria-hidden="true" style={{ backgroundImage: `url("${iconUrl(i.id)}")` }}>
+              {current === i.id && (
+                <svg className="settings-theme-check" viewBox="0 0 24 24">
+                  <path d="M6 12.5l4 4L18 8" />
+                </svg>
+              )}
+            </span>
+            <span className="settings-theme-label">{i.name}</span>
+          </label>
+        ))}
+      </div>
+    </Group>
+  )
+}
+
 // A picture from this device behind the chat: choose, see it, dim it, remove it.
 function Wallpaper() {
   const picture = useWallpaper()
@@ -793,14 +1016,17 @@ function AppearancePage() {
   // The accent, apart from the theme: a preset, a colour of his own, or (null) the theme's own.
   const [accent, setAccent] = useState(savedAccent)
   const [hexText, setHexText] = useState<string | null>(null)
+  const shown = useShownTheme()
   const [backdrop, setBackdrop] = useState(savedChatBackground)
+  useLayoutEffect(() => setBackdrop(savedChatBackground()), [shown])
   const setChatBackground = (next: Partial<ChatBackground>) => {
     const value = { ...backdrop, ...next }
-    setBackdrop(value)
     saveChatBackground(value, backdrop)
+    setBackdrop(value)
   }
   const columns = useColumns()
   const linked = useLinkedList()
+  const timeFormat = useTimeFormat()
   const pick = (value: string | null) => {
     setAccent(value)
     setHexText(null)
@@ -810,7 +1036,7 @@ function AppearancePage() {
   // Custom is open while a colour of his own is chosen, or once he clicks its swatch.
   const [customOpen, setCustomOpen] = useState(isCustom)
   // With nothing chosen the ring is on the theme's own colour.
-  const ringed = chosenAccent(accent)
+  const ringed = chosenAccent(accent, shown)
   const customHex = isCustom ? accent : accentHex(ringed)
   const typeHex = (text: string) => {
     setHexText(text)
@@ -818,10 +1044,9 @@ function AppearancePage() {
     if (/^[0-9a-f]{6}$/.test(clean)) pick(`#${clean}`)
   }
   const pickTheme = (value: Theme) => {
+    setGradient(null)
     setTheme(value)
     applyTheme(value)
-    // The backdrop he has not chosen follows the theme: its switches show the new theme's own.
-    setBackdrop(savedChatBackground())
   }
   // What this build can show: a theme is listed once its colours are in the app.
   const offered = themes()
@@ -831,8 +1056,8 @@ function AppearancePage() {
   const pickGradient = (id: string | null) => {
     setGradient(id)
     applyGradient(id)
+    setAuto(sameAsDevice())
     setTheme(savedTheme())
-    setBackdrop(savedChatBackground())
   }
   const side = columns.side
   return (
@@ -840,7 +1065,7 @@ function AppearancePage() {
       <Group title="Themes" note="Vocorum is the default look; the others are Discord’s themes, under its names. Saved on this device.">
         {offered.some((t) => t.light) && (
           <Item label="Same as device theme" note="Light while your device is in its light mode; the theme picked below otherwise.">
-            <Switch label="Same as device theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on) }} />
+            <Switch label="Same as device theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on); setGradient(savedGradient()) }} />
           </Item>
         )}
         <ThemeTiles themes={offered} value={theme} onChange={pickTheme} />
@@ -851,7 +1076,7 @@ function AppearancePage() {
             {[{ id: null, label: 'None', swatch: 'var(--bg-2)' }, ...colourThemes].map((g) => (
               <label key={g.id ?? 'none'} className={`settings-theme${gradient === g.id ? ' on' : ''}`} title={g.label}>
                 <input type="radio" name="theme-gradient" value={g.id ?? ''} checked={gradient === g.id} aria-label={g.label} onChange={() => pickGradient(g.id)} />
-                <span className="settings-theme-tile swatch" aria-hidden="true" style={{ background: g.swatch }}>
+                <span className="settings-theme-tile swatch" aria-hidden="true" style={{ background: 'base' in g && g.base === 'light' ? `linear-gradient(rgb(255 255 255 / 0.49) 0 0), ${g.swatch}` : g.swatch }}>
                   {gradient === g.id && (
                     <svg className="settings-theme-check" viewBox="0 0 24 24">
                       <path d="M6 12.5l4 4L18 8" />
@@ -893,6 +1118,20 @@ function AppearancePage() {
           <Switch label="Background gradient" checked={backdrop.gradient} onChange={(gradient) => setChatBackground({ gradient })} />
         </Item>
         <Wallpaper />
+      </Group>
+      <AppIcons />
+      <Group title="Time format" note="Every time the app shows: messages, the new messages bar, schedules. Auto follows your device’s language. Saved on this device.">
+        <Radios
+          name="time-format"
+          label="Time format"
+          value={timeFormat}
+          onChange={saveTimeFormat}
+          options={[
+            { id: 'auto', label: 'Auto' },
+            { id: '12', label: '12-hour' },
+            { id: '24', label: '24-hour' },
+          ]}
+        />
       </Group>
       <Group title="Layout">
         <Item label="Column widths" note={`Channel list ${side.collapsed ? 'folded' : `${side.width} px`}, server list ${columns.rail.collapsed ? 'folded' : 'open'}. Reset puts both back open at their default widths.`}>
@@ -995,17 +1234,17 @@ function AccessibilityPage({ state }: { state: HubState }) {
 }
 
 function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
-  const privacy = state.privacy ?? { show_presence: true, show_activity: true }
+  const draft = useStore(d => d.privacyDraft)
+  const privacy = { show_presence: true, show_activity: true, ...state.privacy, ...draft }
   const feedback = useFeedback()
-  const set = (body: { show_presence?: boolean; show_activity?: boolean }) => void feedback.run(() => api.patchMe(body).then(() => store.loadState()))
   return (
     <Page title={server ? 'Privacy settings' : 'Privacy'}>
       <Group note={server ? `These apply on every server on this hub, ${server} included.` : 'What other people on this hub see about you. Bots and the hub owner’s services are not affected.'}>
         <Item label="Show my status" note="Others see you as online or away. Off, you always look offline.">
-          <Switch label="Show my status" checked={privacy.show_presence} disabled={!state.privacy} onChange={(v) => set({ show_presence: v })} />
+          <Switch label="Show my status" checked={privacy.show_presence} disabled={!state.privacy || draft?.show_presence !== undefined} onChange={(v) => void feedback.run(() => store.setPrivacy('show_presence', v))} />
         </Item>
         <Item label="Show where I am" note="Others see which channel you have open, and only channels they can see themselves.">
-          <Switch label="Show where I am" checked={privacy.show_activity} disabled={!state.privacy || !privacy.show_presence} onChange={(v) => set({ show_activity: v })} />
+          <Switch label="Show where I am" checked={privacy.show_activity} disabled={!state.privacy || !privacy.show_presence || draft?.show_activity !== undefined} onChange={(v) => void feedback.run(() => store.setPrivacy('show_activity', v))} />
         </Item>
         <Feedback text={feedback.text} />
       </Group>
@@ -1023,6 +1262,15 @@ const recordsUse = (state: HubState) => state.hub_owner === true && state.featur
 // off (the hub's default, a choice he made wins), and erasing what his hub kept. The switch shows the store's value, which follows the hub's
 // TELEMETRY event, so a change made on another of his devices shows here at once; the hub's answer
 // to his own change goes the same way, in case the event is late.
+function TouchDisplay() {
+  const [shown, setShown] = useState(showingTouches)
+  return (
+    <Item label="Show touches" note="Shows dots and a timing strip for screen recordings on this device. Turns off when you reload or stop recording.">
+      <Switch label="Show touches" checked={shown} onChange={(on) => { setShowTouches(on); setShown(showingTouches()) }} />
+    </Item>
+  )
+}
+
 function UseRecording({ state }: { state: HubState }) {
   const feedback = useFeedback()
   const [erasing, setErasing] = useState(false)
@@ -1032,6 +1280,7 @@ function UseRecording({ state }: { state: HubState }) {
       <Item label="Record how I use the app" note="Records your taps, clicks, scrolls and which screens you open, on your own devices only, until you turn it off. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.">
         <Switch label="Record how I use the app" checked={state.telemetry === true} onChange={(on) => void feedback.run(() => api.setTelemetry(on).then((answer) => store.apply('TELEMETRY', answer)))} />
       </Item>
+      {state.telemetry === true && <TouchDisplay />}
       {erasing ? (
         <Confirm text="Erase everything recorded so far? This can’t be undone." action="Erase" onCancel={() => setErasing(false)} onConfirm={() => void feedback.run(async () => {
           await api.eraseTelemetry()
@@ -1105,12 +1354,45 @@ function LinkPreviews({ state }: { state: HubState }) {
 
 function ServerPage({ state }: { state: HubState }) {
   const guild = currentGuild(state)
-  const allowed = can(P.MANAGE_GUILD, null, guild.id)
-  const icon = useFeedback()
-  const applyGuild = (g: { id: string; name: string; icon?: string | null }) => store.apply('GUILD_UPDATE', g)
+  const checking = useStore(d => d.pendingAccess?.has('*') || d.pendingAccess?.has(guild.id))
+  const allowed = !checking && can(P.MANAGE_GUILD, null, guild.id)
+  const icon = useFeedback({ latestOnly: true })
+  const imageRequest = useRef(0)
+  const viewer = store.viewerGuard()
+  const changed = () => new Error('Server settings changed. Check the current value and try again.')
+  // Queued names belong to this server, even when another server is open by
+  // the time they run. Check the original grant at both ends of each write.
+  const current = () => {
+    const live = store.guilds().find(g => g.id === guild.id)
+    const pending = store.data.pendingAccess
+    if (!live || !viewer() || pending?.has('*') || pending?.has(guild.id) || !can(P.MANAGE_GUILD, null, guild.id)) throw changed()
+    return live
+  }
+  const rename = async (name: string) => {
+    const before = current().name
+    const access = store.data.viewerVersion
+    const reply = await api.patchGuild(guild.id, { name })
+    const live = current()
+    if (reply.id !== guild.id || reply.name !== name) throw changed()
+    if (live.name === name) return
+    if (live.name !== before || access !== store.data.viewerVersion) throw changed()
+    // A rename reply may carry an earlier icon. Omit it from the event.
+    store.apply('GUILD_UPDATE', { id: guild.id, name })
+  }
+  const setIcon = (file: File | null) => void icon.run(async () => {
+    const before = current().icon
+    const access = store.data.viewerVersion
+    const request = ++imageRequest.current
+    const reply = await api.setGuildIcon(guild.id, file)
+    const live = current()
+    if (request !== imageRequest.current || reply.id !== guild.id || (file ? !reply.icon : reply.icon !== null)) throw changed()
+    if (live.icon === reply.icon) return
+    if (live.icon !== before || access !== store.data.viewerVersion) throw changed()
+    store.apply('GUILD_UPDATE', { id: guild.id, name: live.name, icon: reply.icon })
+  }, file ? 'Icon updated.' : 'Icon removed.')
   const upload = (file: File) => {
     if (file.size > IMAGE_LIMIT) return icon.set({ ok: false, text: 'Pick an image under 4 MB.' })
-    void icon.run(() => api.setGuildIcon(guild.id, file).then(applyGuild), 'Icon updated.')
+    setIcon(file)
   }
   return (
     <Page title="Server overview">
@@ -1123,7 +1405,7 @@ function ServerPage({ state }: { state: HubState }) {
           </div>
           <div className="settings-actions">
             {guild.icon && allowed && (
-              <button className="button small soft-danger" onClick={() => void icon.run(() => api.setGuildIcon(guild.id, null).then(applyGuild), 'Icon removed.')}>
+              <button className="button small soft-danger" onClick={() => setIcon(null)}>
                 Remove
               </button>
             )}
@@ -1131,7 +1413,7 @@ function ServerPage({ state }: { state: HubState }) {
           </div>
         </div>
         <Feedback text={icon.text} />
-        <TextSetting label="Server name" value={guild.name} max={100} disabled={!allowed} onSave={(v) => api.patchGuild(guild.id, { name: v }).then(applyGuild)} />
+        <TextSetting target={guild.id} saveMode="recover" label="Server name" value={guild.name} max={100} disabled={!allowed} onSave={rename} />
       </Group>
       <HubDiscordCopy state={state} />
     </Page>
@@ -1139,6 +1421,8 @@ function ServerPage({ state }: { state: HubState }) {
 }
 
 function CreateChannel({ guildId, categories, category, onDone }: { guildId: string; categories: Channel[]; category: boolean; onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const allowed = can(P.MANAGE_CHANNELS, null, guildId)
   const [name, setName] = useState('')
   const [type, setType] = useState<0 | 2 | 5 | 15>(0)
   const [parent, setParent] = useState('')
@@ -1147,12 +1431,16 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
   const me = store.data.state?.me.id ?? ''
   // Private: @everyone can't view it, you can; add roles or members in its Permissions.
   const permission_overwrites = secret ? [{ id: guildId, type: 0 as const, allow: '0', deny: String(P.VIEW_CHANNEL) }, { id: me, type: 1 as const, allow: String(P.VIEW_CHANNEL), deny: '0' }] : undefined
-  const create = () =>
+  const create = () => {
+    if (busy || !allowed || !name.trim() || (parent && !categories.some(c => c.id === parent))) return
+    setBusy(true)
     void feedback.run(async () => {
       const channel = await api.createChannel(guildId, category ? { name: name.trim(), type: 4, permission_overwrites } : { name: name.trim(), type, parent_id: parent || null, permission_overwrites })
+      if (store.data.state?.me.id !== me || !can(P.MANAGE_CHANNELS, null, guildId)) return
       store.apply('CHANNEL_CREATE', channel)
       onDone()
-    })
+    }).finally(() => setBusy(false))
+  }
   return (
     <form
       className="settings-create"
@@ -1165,14 +1453,14 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
       <div className="settings-heading">{category ? 'Create category' : 'Create channel'}</div>
       <label className="settings-field">
         <span className="settings-label">{category ? 'Category name' : 'Channel name'}</span>
-        <input className="settings-input" value={name} maxLength={100} autoFocus placeholder={category ? 'New category' : 'new-channel'} onChange={(e) => setName(e.target.value)} />
+        <input className="settings-input" disabled={busy} value={name} maxLength={100} autoFocus placeholder={category ? 'New category' : 'new-channel'} onChange={(e) => setName(e.target.value)} />
         {!category && <span className="settings-item-note">Lower case with dashes: “My Project” becomes my-project.</span>}
       </label>
       {!category && (
         <div className="settings-two">
           <label className="settings-field">
             <span className="settings-label">Type</span>
-            <select className="settings-input" value={type} onChange={(e) => setType(Number(e.target.value) as 0 | 2 | 5 | 15)}>
+            <select className="settings-input" disabled={busy} value={type} onChange={(e) => setType(Number(e.target.value) as 0 | 2 | 5 | 15)}>
               {CHANNEL_TYPES.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.label}
@@ -1182,7 +1470,7 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
           </label>
           <label className="settings-field">
             <span className="settings-label">Category</span>
-            <select className="settings-input" value={parent} onChange={(e) => setParent(e.target.value)}>
+            <select className="settings-input" disabled={busy} value={parent} onChange={(e) => setParent(e.target.value)}>
               <option value="">No category</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -1194,14 +1482,14 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
         </div>
       )}
       <Item label={category ? 'Private category' : 'Private channel'} note="Only you can see it at first. Add roles or members in its Permissions.">
-        <Switch label={category ? 'Private category' : 'Private channel'} checked={secret} onChange={setSecret} />
+        <Switch label={category ? 'Private category' : 'Private channel'} checked={secret} disabled={busy} onChange={setSecret} />
       </Item>
       <Feedback text={feedback.text} />
       <div className="settings-actions">
         <button type="button" className="button medium" onClick={onDone}>
           Cancel
         </button>
-        <button type="submit" className="button medium success" disabled={!name.trim()}>
+        <button type="submit" className="button medium success" disabled={busy || !allowed || !name.trim() || Boolean(parent && !categories.some(c => c.id === parent))}>
           Create
         </button>
       </div>
@@ -1213,18 +1501,41 @@ function ChannelsPage({ state }: { state: HubState }) {
   const guild = currentGuild(state)
   const [creating, setCreating] = useState<'channel' | 'category' | null>(null)
   const feedback = useFeedback()
+  const viewer = store.viewerGuard()
+  const access = useStore(d => d.accessVersion)
+  const checking = useStore(d => d.pendingAccess?.has(guild.id) || d.pendingAccess?.has('*'))
   const inGuild = (c: Channel) => (c.guild_id ?? state.guild.id) === guild.id
-  const byPosition = (a: Channel, b: Channel) => (a.position ?? 0) - (b.position ?? 0)
-  const categories = state.channels.filter((c) => c.type === 4 && inGuild(c)).sort(byPosition)
-  const channels = state.channels.filter((c) => c.type !== 4 && inGuild(c)).sort(byPosition)
+  const categories = state.channels.filter((c) => c.type === 4 && inGuild(c)).sort(byChannelOrder)
+  const channels = state.channels.filter((c) => c.type !== 4 && inGuild(c)).sort(byChannelOrder)
   const groups = [{ category: null as Channel | null, list: channels.filter((c) => !c.parent_id || !categories.some((k) => k.id === c.parent_id)) }, ...categories.map((category) => ({ category, list: channels.filter((c) => c.parent_id === category.id) }))]
   const move = (list: Channel[], index: number, by: -1 | 1) =>
     void feedback.run(async () => {
       const next = [...list]
       const [item] = next.splice(index, 1)
       next.splice(index + by, 0, item!)
+      const current = () => {
+        const live = store.data.state
+        return live && viewer() && store.data.accessVersion === access && !checking && currentGuild(live).id === guild.id &&
+          list.every(c => {
+            const row = store.channel(c.id)
+            return row && inGuild(row) && row.type === c.type && row.parent_id === c.parent_id && can(P.MANAGE_CHANNELS, row)
+          })
+      }
+      if (!current()) return
       const { channels: moved } = await api.reorderChannels(guild.id, next.map((c, i) => ({ id: c.id, position: i })))
-      for (const c of moved) store.apply('CHANNEL_UPDATE', c)
+      // A move acknowledges positions only. Validate the complete batch before
+      // touching a row; upserting stale channel snapshots can revive deletions.
+      if (!current() || moved.length !== next.length) return
+      const byId = new Map(moved.map(c => [c.id, c]))
+      const rows = next.map(c => store.channel(c.id)!)
+      if (!next.every((c, i) => {
+        const reply = byId.get(c.id)
+        return reply && inGuild(reply) && reply.type === c.type && reply.position === i &&
+          (rows[i]!.position === c.position || rows[i]!.position === i)
+      })) return
+      rows.forEach((c, position) => {
+        if (c.position !== position) store.apply('CHANNEL_UPDATE', { ...c, position })
+      })
     })
   const row = (c: Channel, list: Channel[], index: number) => (
     <div key={c.id} className={`settings-channel${c.type === 4 ? ' category' : ''}`}>
@@ -1234,10 +1545,10 @@ function ChannelsPage({ state }: { state: HubState }) {
         {topicText(c.topic) && <div className="settings-item-note">{topicText(c.topic)}</div>}
       </div>
       <div className="settings-row-tools">
-        <button className="icon-button" disabled={index === 0} onClick={() => move(list, index, -1)} aria-label={`Move ${c.name} up`} title="Move up">
+        <button className="icon-button" disabled={checking || index === 0} onClick={() => move(list, index, -1)} aria-label={`Move ${c.name} up`} title="Move up">
           <Icon name="down" size={16} className="settings-up" />
         </button>
-        <button className="icon-button" disabled={index === list.length - 1} onClick={() => move(list, index, 1)} aria-label={`Move ${c.name} down`} title="Move down">
+        <button className="icon-button" disabled={checking || index === list.length - 1} onClick={() => move(list, index, 1)} aria-label={`Move ${c.name} down`} title="Move down">
           <Icon name="down" size={16} />
         </button>
         <button className="icon-button" onClick={() => sessionActions.channelSettings?.(c.id)} aria-label={`Edit ${c.name}`} title="Edit">
@@ -1293,7 +1604,7 @@ function ServerNotificationsPage({ state }: { state: HubState }) {
 }
 
 function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string | null; label: string }) {
-  const feedback = useFeedback()
+  const feedback = useFeedback({ latestOnly: true })
   const set = (until: number | null) => void feedback.run(() => store.setNotification(scopeId, { muted_until: until }))
   return (
     <>
@@ -1332,6 +1643,62 @@ function ReduceMotion() {
 }
 
 // Discord's Advanced page: Developer Mode, kept on this device.
+function VoiceSettingsPage() {
+  const voice = useVoice()
+  const [devices, setDevices] = useState<Awaited<ReturnType<typeof outputs>>>([])
+  const [play, setPlay] = useState(playOnOpen)
+  const feedback = useFeedback()
+  useEffect(() => {
+    if (!canPickOutput || !navigator.mediaDevices) return
+    const media = navigator.mediaDevices
+    let latest = 0
+    const update = async () => {
+      const request = ++latest
+      const choices = await outputs()
+      if (request === latest) setDevices(choices)
+    }
+    void update()
+    media.addEventListener('devicechange', update)
+    return () => { latest++; media.removeEventListener('devicechange', update) }
+  }, [])
+  return (
+    <Page title="Voice & Video" stacked>
+      <Group title="Voice calls" note="Saved on this device. Voice messages use their own recording controls.">
+        <Item label="Mute microphone" note={voice.listenOnly ? 'You joined this call as a listener.' : undefined}>
+          <Switch label="Mute microphone" checked={voice.mute || voice.listenOnly} disabled={voice.listenOnly} onChange={setMute} />
+        </Item>
+        <Item label="Deafen" note="Turn off incoming call audio.">
+          <Switch label="Deafen" checked={voice.deaf} onChange={setDeaf} />
+        </Item>
+      </Group>
+      <Group title="Noise suppression">
+        <Radios name="noise" label="Noise suppression" value={voice.noise} options={[{ id: 'standard', label: 'Standard' }, { id: 'none', label: 'None' }]} onChange={value => void feedback.run(() => setNoise(value))} />
+      </Group>
+      <Group title="Audio output" note={devices.length > 1 ? undefined : 'Calls use the system audio output.'}>
+        {devices.length > 1 && <Radios name="output" label="Audio output" value={devices.some(d => d.id === voice.output) ? voice.output : 'default'} options={devices} onChange={id => void feedback.run(() => setOutput(id))} />}
+      </Group>
+      <Group title="Video">
+        <Item label="Play videos when opened" note="Start playback when you open a video in the viewer.">
+          <Switch label="Play videos when opened" checked={play} onChange={v => { setPlayOnOpen(v); setPlay(v) }} />
+        </Item>
+      </Group>
+      <Feedback text={feedback.text} />
+    </Page>
+  )
+}
+
+function KeybindsPage() {
+  const [query, setQuery] = useState('')
+  return (
+    <Page title="Keybinds" stacked>
+      <Group title="Keyboard shortcuts">
+        <input type="search" className="settings-input" aria-label="Filter shortcuts" placeholder="Filter by key or action" value={query} onChange={e => setQuery(e.target.value)} />
+        <ShortcutRows query={query} />
+      </Group>
+    </Page>
+  )
+}
+
 function AdvancedPage() {
   const [on, setOn] = useState(developerMode)
   return (
@@ -1353,10 +1720,12 @@ const USER_SECTIONS: NavItem[] = [
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'vault password api key token secret agent environment' },
 ]
 const APP_SECTIONS: NavItem[] = [
-  { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink chat background dot pattern dots gradient layout column widths reduced motion' },
+  { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink chat background dot pattern dots gradient app icon logo layout column widths reduced motion time format clock 12-hour 24-hour am pm' },
   { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'text readability text size in chat font scaling visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push test custom mute' },
   { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id' },
+  { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'call microphone mute deafen noise suppression audio output speaker playback' },
+  { id: 'keybinds', label: 'Keybinds', icon: 'keyboard', keywords: 'keyboard shortcuts keys hotkeys' },
   { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update automatically version' },
 ]
 const SERVER_SECTIONS: NavItem[] = [
@@ -1376,16 +1745,33 @@ const toSection = (id?: string) => {
 
 export function Settings({ initial, onClose }: { initial?: string; onClose: () => void }) {
   const state = useStore((d) => d.state)
+  const access = useStore(d => d.viewerVersion)
   const phone = usePhone()
   const [picked, setPicked] = useState<string | null>(() => toSection(initial) ?? (isPhone() ? null : 'account'))
-  if (!state) return null
-  const section = picked ?? (phone ? null : 'account')
+  // Windows share the persisted server selection. Never retarget an open
+  // Members layer to the server another window has just selected.
+  const [origin] = useState(() => ({ viewer: navigationViewer(state), guild: state && currentGuild(state).id }))
+  const moved = picked === 'members' && (!state || navigationViewer(state) !== origin.viewer || currentGuild(state).id !== origin.guild)
+  useLayoutEffect(() => {
+    if (picked !== 'members') return
+    if (moved) { onClose(); return }
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || (event.key === `guild:${origin.viewer}` && event.newValue !== origin.guild)) onClose()
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [picked, moved, origin, onClose])
+  if (!state || moved) return null
+  // A tablet can cross the phone breakpoint while Keybinds is open. Keep
+  // its selection for the wide layout but never show a page missing from
+  // the phone list (it would be titled just “Settings”).
+  const section = phone && picked === 'keybinds' ? null : picked ?? (phone ? null : 'account')
   const guild = currentGuild(state)
   const user: NavGroup[] = [
     // The owner's Privacy also holds his recording switch: only his search knows its words.
-    { heading: 'User Settings', items: recordsUse(state) ? USER_SECTIONS.map((i) => (i.id === 'privacy' ? { ...i, keywords: `${i.keywords} record how i use the app recording erase what was recorded` } : i)) : USER_SECTIONS },
+    { heading: 'User Settings', items: recordsUse(state) ? USER_SECTIONS.map((i) => (i.id === 'privacy' ? { ...i, keywords: `${i.keywords} record how i use the app recording show touches erase what was recorded` } : i)) : USER_SECTIONS },
     // Updates: this app's on desktop, the hub's own for its owner.
-    { heading: 'App Settings', items: APP_SECTIONS.filter((i) => i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
+    { heading: 'App Settings', items: APP_SECTIONS.filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
   ]
   // Channels, roles and permissions only for people who may manage them, like Discord.
@@ -1396,24 +1782,26 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const groups: NavGroup[] = phone ? [user[0]!, user[1]!, server, ...user.slice(2)] : serverSection ? [server] : user
   const page =
     section === 'account' ? <AccountPage state={state} />
-    : section === 'devices' ? <DevicesPage />
+    : section === 'devices' ? <DevicesPage key={access} />
     : section === 'notifications' ? <NotificationsPage state={state} />
     : section === 'appearance' ? <AppearancePage />
     : section === 'accessibility' ? <AccessibilityPage state={state} />
+    : section === 'voice' ? <VoiceSettingsPage />
+    : section === 'keybinds' ? <KeybindsPage />
     : section === 'updates' ? <UpdatesPage />
     : section === 'privacy' ? <PrivacyPage state={state} />
     : section === 'secrets' ? <SecretsPage />
     : section === 'advanced' ? <AdvancedPage />
-    : section === 'server' ? <ServerPage state={state} />
-    : section === 'channels' ? <ChannelsPage state={state} />
+    : section === 'server' ? <ServerPage key={guild.id} state={state} />
+    : section === 'channels' ? <ChannelsPage key={guild.id} state={state} />
     : section === 'server-notifications' ? <ServerNotificationsPage state={state} />
     : section === 'server-privacy' ? <PrivacyPage state={state} server={guild.name} />
     : section === 'roles' ? <RolesPage state={state} />
-    : section === 'members' ? <MembersPage state={state} />
+    : section === 'members' ? <MembersPage key={guild.id} state={state} />
     : section === 'permissions' ? <ServerPermissionsPage state={state} />
     : null
   return (
-    <Shell label={phone ? 'Settings' : serverSection ? 'Server settings' : 'User Settings'} groups={groups} section={section} onSection={setPicked} title="Settings" onClose={onClose} dialog={!phone && !serverSection} footer={(phone || !serverSection) && <AppVersion />}>
+    <Shell label={phone ? 'Settings' : serverSection ? 'Server settings' : 'User Settings'} groups={groups} section={section} onSection={setPicked} title="Settings" onClose={onClose} dialog={!serverSection} footer={(phone || !serverSection) && <AppVersion />}>
       {page}
     </Shell>
   )
@@ -1432,15 +1820,61 @@ function workspace(state: HubState, channel: Channel) {
   return { folder, model, agent, machine: category ?? null }
 }
 
+// A move or temporary loss of access keeps the draft. Explicit deletion ends
+// this editor lifetime, even if the same id appears again before a save lands.
+const deletedDrafts = new Map<string, number>()
+
 function ChannelOverview({ state, channel }: { state: HubState; channel: Channel }) {
   const thread = THREAD_TYPES.has(channel.type)
   const category = channel.type === 4
   const session = useStore((d) => d.sessions[channel.id])
-  const feedback = useFeedback()
-  const apply = (c: Channel) => store.apply(thread ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', c)
-  const categories = state.channels.filter((c) => c.type === 4 && c.guild_id === channel.guild_id).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+  const feedback = useFeedback({ latestOnly: true })
+  const viewer = store.viewerGuard()
+  const guild = channel.guild_id ?? state.guild.id
+  const target = `${guild}:${channel.type}:${channel.id}:${deletedDrafts.get(channel.id) ?? 0}`
+  useLayoutEffect(() => {
+    const off = store.onEvent((type, data) => {
+      if ((type === 'CHANNEL_DELETE' || type === 'THREAD_DELETE') && data.id === channel.id) {
+        deletedDrafts.set(channel.id, (deletedDrafts.get(channel.id) ?? 0) + 1)
+      }
+    })
+    return () => { off() }
+  }, [channel.id])
+  const access = useStore(d => d.accessVersion)
+  const checking = useStore(d => d.pendingAccess?.has(guild) || d.pendingAccess?.has('*'))
+  const categoryChange = useRef(0)
+  const pending = () => store.data.pendingAccess?.has(guild) || store.data.pendingAccess?.has('*')
+  // A channel patch returns a snapshot, including permissions. It must never
+  // put an earlier audience or editing capability back after a refresh.
+  const apply = (c: Channel) => {
+    if (viewer() && c.id === channel.id && !pending() && store.channel(channel.id) === channel) store.apply(thread ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', c)
+  }
+  const saveField = async (field: 'name' | 'topic' | 'parent_id', value: string | null) => {
+    const request = field === 'parent_id' ? ++categoryChange.current : null
+    const matches = (row: Channel) => row.id === channel.id && row.type === channel.type && (row.guild_id ?? state.guild.id) === guild
+    const current = () => {
+      const live = store.channel(channel.id)
+      if (!viewer() || !live || !matches(live) || pending() || access !== store.data.accessVersion ||
+          !can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, live)) throw new Error('Channel access changed. Check this edit again.')
+      if (field === 'parent_id' && value) {
+        const destination = store.channel(value)
+        if (!destination || destination.type !== 4 || (destination.guild_id ?? state.guild.id) !== guild) throw new Error('Choose a current category in this server.')
+      }
+      return live
+    }
+    const before = current()[field]
+    const result = await api.patchChannel(channel.id, field === 'name' ? { name: value! } : field === 'topic' ? { topic: value } : { parent_id: value })
+    if (request !== null && request !== categoryChange.current) return
+    const live = current()
+    // The hub normalises channel names. A topic or category, in contrast,
+    // must be the exact submitted value, including clearing the selection.
+    if (!matches(result) || (field === 'name' ? !result.name : (result[field] ?? null) !== value) ||
+        (live[field] !== before && live[field] !== result[field])) throw new Error('This channel changed. Check this edit again.')
+    if (live[field] !== result[field]) store.apply(thread ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', { ...live, [field]: result[field] })
+  }
+  const categories = state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild).sort(byChannelOrder)
   const ws = workspace(state, channel)
-  const editable = can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, channel)
+  const editable = !checking && can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, channel)
   const tagsFeedback = useFeedback()
   const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   const forumPost = parent && FORUM_TYPES.has(parent.type) && parent.available_tags?.length ? parent : undefined
@@ -1469,11 +1903,11 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   return (
     <Page title="Overview">
       <Group note={editable ? undefined : `You need ${thread ? 'Manage threads' : 'Manage channels'} to change these.`}>
-        <TextSetting label={thread ? 'Thread name' : category ? 'Category name' : 'Channel name'} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => api.patchChannel(channel.id, { name: v }).then(apply)} />
+        <TextSetting target={target} saveMode="recover" label={thread ? 'Thread name' : category ? 'Category name' : 'Channel name'} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => saveField('name', v)} />
         {/* The first title under the name, unless the list of earlier names below already says it. */}
         {thread && was && earlier.length <= 1 && <div className="settings-was">was: {was}</div>}
         {thread && named && (
-          <TextSetting label="Role" note="One line saying what this thread is for. It shows under the name in the channel list." value={channel.role_line ?? ''} max={200} allowEmpty disabled={!editable && channel.owner_id !== state.me.id} placeholder="What this thread is for" onSave={(v) => api.patchThread(channel.id, { role_line: v.trim() || null }).then(apply)} />
+          <TextSetting target={channel.id} label="Role" note="One line saying what this thread is for. It shows under the name in the channel list." value={channel.role_line ?? ''} max={200} allowEmpty disabled={!editable && channel.owner_id !== state.me.id} placeholder="What this thread is for" onSave={(v) => api.patchThread(channel.id, { role_line: v.trim() || null }).then(apply)} />
         )}
         {thread && earlier.length > 1 && (
           <Item label="Earlier names" stack>
@@ -1488,7 +1922,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
           </Item>
         )}
         {!thread && !category && (
-          <TextSetting label="Topic" note="Shown in the channel header. For a project channel, its folder goes here." value={channel.topic ?? ''} max={1024} multiline allowEmpty disabled={!editable} placeholder="What this channel is for" onSave={(v) => api.patchChannel(channel.id, { topic: v || null }).then(apply)} />
+          <TextSetting target={target} saveMode="recover" label="Topic" note="Shown in the channel header. For a project channel, its folder goes here." value={channel.topic ?? ''} max={1024} multiline allowEmpty disabled={!editable} placeholder="What this channel is for" onSave={(v) => saveField('topic', v || null)} />
         )}
         {!thread && !category && (
           <Item label="Category">
@@ -1497,7 +1931,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
               aria-label="Category"
               disabled={!editable}
               value={channel.parent_id ?? ''}
-              onChange={(e) => void feedback.run(() => api.patchChannel(channel.id, { parent_id: e.target.value || null }).then(apply))}
+              onChange={(e) => void feedback.run(() => saveField('parent_id', e.target.value || null))}
             >
               <option value="">No category</option>
               {categories.map((c) => (
@@ -1542,7 +1976,7 @@ function ChannelNotifications({ state, channel }: { state: HubState; channel: Ch
   const n = state.notifications
   const own = n?.settings[channel.id]
   const now = effective(state, channel)
-  const feedback = useFeedback()
+  const feedback = useFeedback({ latestOnly: true })
   const parentLevel = effective({ ...state, notifications: n ? { ...n, settings: { ...n.settings, [channel.id]: { level: null, muted_until: null } } } : n }, channel).level
   type Choice = NotifyLevel | 'inherit'
   const options: Array<{ id: Choice; label: string; note?: string }> = [{ id: 'inherit', label: 'Use the default', note: `${LEVEL_TEXT[parentLevel]}, from the ${channel.parent_id ? 'parent' : 'server'}.` }, ...LEVELS]
@@ -1561,10 +1995,9 @@ function ChannelNotifications({ state, channel }: { state: HubState; channel: Ch
 
 function ChannelOutput({ channel }: { channel: Channel }) {
   const output = useStore(() => store.isOutput(channel))
-  const locked = Boolean(channel.thread_metadata?.locked)
   return (
     <Page title="Output view">
-      <Group note={`How this ${THREAD_TYPES.has(channel.type) ? 'thread' : 'channel'} reads on every device. Output feed suits bots that only report: no composer, compact rows.${locked ? ' Locked threads start as a feed.' : ''}`}>
+      <Group note={`How this ${THREAD_TYPES.has(channel.type) ? 'thread' : 'channel'} reads on every device. Output feed suits bots that only report: no composer, compact rows.`}>
         <Radios
           name="output"
           label="Output view"
@@ -1653,9 +2086,11 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
   )
 }
 
-export function ChannelSettings({ channelId, initial, onClose }: { channelId: string; initial?: string; onClose: () => void }) {
+export function ChannelSettings({ channelId, initial, from, onClose }: { channelId: string; initial?: string; /** Opened from this channel's page: a pull down closes that too. */ from?: () => void; onClose: () => void }) {
   const state = useStore((d) => d.state)
-  const channel = useStore(() => store.channel(channelId))
+  const live = useStore(() => store.channel(channelId))
+  const [origin] = useState(() => ({ id: channelId, guild: live?.guild_id ?? state?.guild.id, type: live?.type }))
+  const channel = live && live.id === origin.id && (live.guild_id ?? state?.guild.id) === origin.guild && live.type === origin.type ? live : undefined
   const phone = usePhone()
   const [picked, setPicked] = useState<string | null>(() => initial ?? (isPhone() ? null : 'overview'))
   const closing = useRef(false)
@@ -1669,18 +2104,28 @@ export function ChannelSettings({ channelId, initial, onClose }: { channelId: st
   if (!state || !channel) return null
   const thread = THREAD_TYPES.has(channel.type)
   const category = channel.type === 4
-  const section = picked ?? (phone ? null : 'overview')
   const name = thread ? plain(channel.name ?? '') || 'untitled' : category ? (channel.name ?? '') : `#${channel.name}`
+  const manage = can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, channel)
+  const archive = thread && (manage || channel.owner_id === state.me.id)
   const items: NavItem[] = [
     { id: 'overview', label: 'Overview', icon: 'info' },
     { id: 'notifications', label: 'Notifications', icon: 'bell' },
     ...(category ? [] : [{ id: 'output', label: 'Output view', icon: 'feed' as const }]),
     // Overrides are for people who can change them (Discord shows the page to them only).
     ...(can(P.MANAGE_ROLES, channel) ? [{ id: 'permissions', label: 'Permissions', icon: 'key' as const }] : []),
-    ...(thread ? [{ id: 'archive', label: 'Archive', icon: 'archive' as const }] : []),
+    ...(archive ? [{ id: 'archive', label: 'Archive', icon: 'archive' as const }] : []),
   ]
-  const manage = can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, channel)
-  const groups: NavGroup[] = [{ heading: name, items }, ...(manage ? [{ items: [{ id: 'delete', label: `Delete ${thread ? 'thread' : category ? 'category' : 'channel'}`, icon: 'trash' as const, red: true }] }] : [])]
+  const remove: NavGroup[] = manage ? [{ items: [{ id: 'delete', label: `Delete ${thread ? 'thread' : category ? 'category' : 'channel'}`, icon: 'trash' as const, red: true }] }] : []
+  // A phone groups them as Discord's Thread Settings do: what it says and how it tells him, then what
+  // it is and who may use it, then its removal.
+  const first = new Set(['overview', 'notifications'])
+  const groups: NavGroup[] = phone
+    ? [{ heading: name, items: items.filter((i) => first.has(i.id)) }, { items: items.filter((i) => !first.has(i.id)) }, ...remove].filter((g) => g.items.length)
+    : [{ heading: name, items }, ...remove]
+  // A permission change can remove a page while its confirmation is open.
+  const section = groups.some((group) => group.items.some((item) => item.id === picked)) ? picked : (phone ? null : 'overview')
+  // Forget a revoked selection, so restoring access cannot reopen the action.
+  if (picked && picked !== section) setPicked(section)
   const page =
     section === 'overview' ? <ChannelOverview state={state} channel={channel} />
     : section === 'notifications' ? <ChannelNotifications state={state} channel={channel} />
@@ -1690,26 +2135,32 @@ export function ChannelSettings({ channelId, initial, onClose }: { channelId: st
     : section === 'delete' ? <DeletePage state={state} channel={channel} />
     : null
   return (
-    <Shell label="Channel settings" groups={groups} section={section} onSection={setPicked} title={name} onClose={onClose}>
+    <Shell label={phone ? (thread ? 'Thread Settings' : category ? 'Category Settings' : 'Channel Settings') : 'Channel settings'} groups={groups} section={section} onSection={setPicked} title={name} onClose={onClose} sheet from={from}>
       {page}
     </Shell>
   )
 }
 
+// A channel's settings opened from its page (ChannelPage): one pull down takes both away.
+let openFrom: ((id: string, from: () => void) => void) | null = null
+export const channelSettingsFrom = (id: string, from: () => void) => (openFrom ? openFrom(id, from) : sessionActions.channelSettings?.(id))
+
 // Mounted once by the app: opens either layer through sessionActions.
 export function SettingsHost() {
-  const [open, setOpen] = useState<{ kind: 'user'; section?: string; n: number } | { kind: 'channel'; id: string; section?: string; n: number } | null>(null)
+  const [open, setOpen] = useState<{ kind: 'user'; section?: string; n: number } | { kind: 'channel'; id: string; section?: string; from?: () => void; n: number } | null>(null)
   useEffect(() => {
     sessionActions.settings = (section) => setOpen({ kind: 'user', section, n: Date.now() })
     // At one of its sections too (a channel start's Add members or roles opens its Permissions).
     sessionActions.channelSettings = (id: string, section?: string) => setOpen({ kind: 'channel', id, section, n: Date.now() })
+    openFrom = (id, from) => setOpen({ kind: 'channel', id, from, n: Date.now() })
     return () => {
       delete sessionActions.settings
       delete sessionActions.channelSettings
+      openFrom = null
     }
   }, [])
   if (!open) return null
   // Only this layer: a closing fade that ends after another layer opened leaves that one alone.
   const close = () => setOpen((now) => (now?.n === open.n ? null : now))
-  return open.kind === 'user' ? <Settings key={open.n} initial={open.section} onClose={close} /> : <ChannelSettings key={open.n} channelId={open.id} initial={open.section} onClose={close} />
+  return open.kind === 'user' ? <Settings key={open.n} initial={open.section} onClose={close} /> : <ChannelSettings key={open.n} channelId={open.id} initial={open.section} from={open.from} onClose={close} />
 }

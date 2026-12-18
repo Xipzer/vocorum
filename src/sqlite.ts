@@ -55,9 +55,14 @@ export class SqliteDb {
   }
 
   // All statements in one transaction ('write' takes the write lock at once).
-  async batch(statements: InStatement[], mode: 'write' | 'read' | 'deferred' = 'deferred'): Promise<ResultSet[]> {
+  async batch(statements: InStatement[], mode: 'write' | 'read' | 'deferred' = 'deferred', check?: (read: (input: InStatement) => ResultSet) => boolean): Promise<ResultSet[]> {
     this.db.exec(mode === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN')
     try {
+      // Compare under the same lock as the write, with no yield in between.
+      if (check && !check(input => this.run(input))) {
+        this.db.exec('ROLLBACK')
+        return []
+      }
       const results = statements.map((s) => this.run(s))
       this.db.exec('COMMIT')
       return results

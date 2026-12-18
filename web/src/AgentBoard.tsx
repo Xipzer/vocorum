@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ApiError, call } from './api.ts'
 import { admit, fenceOf, LIVE_KINDS, parseBlock, WIDE, type Block, type ChoiceRefusal, type Parsed } from '../../src/board-blocks.ts'
 import { clearLive, setLive, useLiveBlock } from './board-live.ts'
-import { BoardBlock, showDiff, type BlockContext } from './BoardBlocks.tsx'
+import { BoardBlock, edgeOf, showDiff, type BlockContext } from './BoardBlocks.tsx'
 import { BOARD_CORRECT, BOARD_UPDATED, boardChanges, boardReadFailure, boardSections, boardTask, type BoardCorrection, type BoardPage } from './board-document.ts'
 import { Icon } from './icons.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { store, useStore } from './store.ts'
+import { dateTime } from './text.ts'
 
 type Board = NonNullable<BoardPage['board']>
 
@@ -147,16 +148,17 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
         <button className="icon-button" aria-label="Newer board version" disabled={i === versions.length - 1} onClick={() => { if (i === versions.length - 2) showLatest(); else { pick(versions[i + 1]!.v); setNotice('') } }}><Icon name="chevron" size={16}/></button>
       </div>
     </div>
-    <div className="ws-meta board-byline">{[board.machine, Number.isFinite(Date.parse(selected.updated_at)) ? new Date(selected.updated_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null, historical ? 'Earlier version · Read only' : !writable ? 'Read only' : null].filter(Boolean).join(' · ')}
+    <div className="ws-meta board-byline">{[board.machine, Number.isFinite(Date.parse(selected.updated_at)) ? dateTime(selected.updated_at) : null, historical ? 'Earlier version · Read only' : !writable ? 'Read only' : null].filter(Boolean).join(' · ')}
       {behind && <> · <button className="link-button board-newer" onClick={showLatest}>v{latest.v} is ready · Show</button></>}</div>
     {!historical && !behind && baseline !== latest.v && <div className="board-changes" role="status">{change ? `Since v${baseline}: ${change.added} ${change.added === 1 ? 'line' : 'lines'} added, ${change.removed} removed.` : `Your last viewed version (v${baseline}) is no longer in history.`}</div>}
     {sections.map((section, si) => <section key={si} className="board-section" aria-label={section.heading || 'Brief'}>
       {section.heading && <h3 className="ws-label">{section.heading}</h3>}
       {section.blocks.map((text, bi) => {
         const parsed = typed.get(`${si}:${bi}`)
-        if (parsed && 'block' in parsed) return <div key={bi} className="board-block" data-kind={parsed.block.kind} data-wide={WIDE.has(parsed.block.kind) || undefined} data-changed={change?.changed.has(`${si}:${bi}`) || undefined}>
-          {!historical && parsed.block.id !== undefined && LIVE_KINDS.has(parsed.block.kind) ? <LiveBlock thread={thread} v={selected.v} block={parsed.block} ctx={blockCtx}/> : <BoardBlock block={parsed.block} ctx={blockCtx}/>}
-        </div>
+        if (parsed && 'block' in parsed) {
+          const changed = change?.changed.has(`${si}:${bi}`)
+          return !historical && parsed.block.id !== undefined && LIVE_KINDS.has(parsed.block.kind) ? <LiveBlock key={bi} thread={thread} v={selected.v} block={parsed.block} changed={changed} ctx={blockCtx}/> : <BlockCard key={bi} block={parsed.block} changed={changed} ctx={blockCtx}/>
+        }
         if (parsed) return <div key={bi} className="board-line board-invalid" data-changed={change?.changed.has(`${si}:${bi}`) || undefined}><div className="board-prose"><span className="ws-meta">{parsed.invalid}. Shown as text.</span><Markdown text={text} ctx={ctx}/></div></div>
         const task = boardTask(text), done = task?.state === 'Done' || task?.state === 'Cancelled'
         return <div key={bi} className="board-line" data-changed={change?.changed.has(`${si}:${bi}`) || undefined} data-done={done || undefined} data-wait={/^(waiting on you|decisions)$/i.test(section.heading) || undefined}>
@@ -172,12 +174,19 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
 
 // A step, steps, log or progress block the agent may replace between versions: it follows its
 // own live copy (same id and kind), and only it redraws when that changes.
-function LiveBlock({ thread, v, block, ctx }: { thread: string; v: number; block: Block; ctx: BlockContext }) {
+// A typed block's card. Its left edge says the block's state as it is now (a live block's latest).
+function BlockCard({ block, changed, ctx }: { block: Block; changed?: boolean; ctx: BlockContext }) {
+  return <div className="board-block" data-kind={block.kind} data-wide={WIDE.has(block.kind) || undefined} data-changed={changed || undefined} data-edge={edgeOf(block)}>
+    <BoardBlock block={block} ctx={ctx}/>
+  </div>
+}
+
+function LiveBlock({ thread, v, block, changed, ctx }: { thread: string; v: number; block: Block; changed?: boolean; ctx: BlockContext }) {
   const text = useLiveBlock(thread, v, block.id)
   const live = useMemo(() => {
     const fence = text ? fenceOf(text) : null
     const parsed = fence && fence.kind === block.kind ? parseBlock(fence.kind, fence.body) : null
     return parsed && 'block' in parsed && parsed.block.id === block.id ? parsed.block : null
   }, [text, block.kind, block.id])
-  return <BoardBlock block={live ?? block} ctx={ctx}/>
+  return <BlockCard block={live ?? block} changed={changed} ctx={ctx}/>
 }

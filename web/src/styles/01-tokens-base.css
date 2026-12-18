@@ -38,6 +38,8 @@
   --bg-2: #0d0d10;
   --bg-3: #121216;
   --bg-4: #1a1a20;
+  --scrollbar: #5f606a;
+  --scrollbar-active: #666770;
   /* State fills: white overlays, so they read the same on any surface (Discord's steps). */
   --fill-hover: rgb(255 255 255 / 0.06);
   --fill-selected: rgb(255 255 255 / 0.1);
@@ -246,6 +248,8 @@
      outside its box (--button-h-touch). Phones keep our 44 and padding elsewhere (not measured). */
   --fw-button: var(--fw-medium);
   --button-h: var(--control);
+  --button-h-inline: 32px;
+  --button-hit-inset: calc((var(--button-h-inline) - var(--hit)) / 2);
   --button-h-md: 40px;
   --button-h-lg: 44px;
   --button-h-touch: 40px;
@@ -291,10 +295,19 @@
   --float-edge: 8px;
   --float-foot: max(8px, env(safe-area-inset-bottom));
   --float-r: var(--r-control);
+  /* The rail's foot blends into the list behind the user panel: the list's own paint
+     (--rail-blend) fades in from --rail-blend-top above the window's foot and is whole at
+     --rail-blend-solid. A colour theme gives the paint as its layers over the window's gradient
+     (colour-themes.css), drawn from the window's lower left as the sidebar's own. */
+  --rail-blend: var(--bg-1);
+  --rail-blend-top: calc(var(--float-foot) + var(--panel-h));
+  --rail-blend-solid: calc(var(--float-foot) + var(--panel-h) / 2);
+  --rail-blend-mask: linear-gradient(transparent, #000 calc(var(--rail-blend-top) - var(--rail-blend-solid)));
   /* The chat's foot where it is a layer of its own (the iPhone and iPad app, composer.css): over the
      chat's header (5) and a wide screen's channel list (6), under a phone's list (30), a chat
      pushed over it (31) and the side panels (35). */
   --z-chat-foot: 7;
+  --z-titlebar: 1000;
   /* The numbers of the Phone rules (below, in the phone block) that had no token yet, for what a
      phone and an iPad share with Discord's iOS app. The rest of the rules are tokens that were
      here already: corners --r-control 8, --r-group 12, --r-sheet-top and --list-panel-r 24; a
@@ -334,6 +347,10 @@
   --header-back: 40px;
   --fast: 120ms;
   --move: 220ms;
+  --job-fill: 150ms;
+  /* Discord's attachment turn, 13 opens across the two iPhone recordings:
+     10% to 90% in 166 to 167 ms (attach-turn, 13 Dec). */
+  --glyph-turn: 300ms ease-in-out;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   /* Phones: the list and a conversation push and pop, as Discord's iPhone app does. Measured 9 Dec
      from its films (a push at 120 fps fits within 0.5%, a pop within 0.8%): 180 ms, slow out of the
@@ -350,9 +367,13 @@
      scales with the distance it moves. The sheet clock (440 ms) is for a sheet or drawer that crosses
      the screen; a small panel of a few rows (the waiting list above the box) answers at once on
      --panel-in / --panel-out with --ease-out, never on this clock and never on a curve slow out of
-     its start (it was: Xipz found the waiting panel "stupidly slow", 12 Dec). */
+     its start (it was: Xipz found the waiting panel "stupidly slow", 12 Dec). What goes back into
+     what opened it also moves in its first frame, but arrives still moving and is gone (--panel-out-ease):
+     on --ease-out it came to rest round what opened it for the last half of its time, a small
+     container of its own there before it went (Xipz, 12 Dec: "it collapses as two pieces"). */
   --panel-in: 240ms;
   --panel-out: 200ms;
+  --panel-out-ease: cubic-bezier(0.25, 0.5, 0.6, 0.85);
   /* Going, measured from Discord's + drawer closed by a tap (9 Dec, 120 fps): the same 440 ms on a
      curve that leaves faster (fits within 0.3%). */
   --sheet-out: 440ms;
@@ -476,15 +497,18 @@
        between groups (--phone-group-gap). A sheet's grabber is 36 by 4 (--grab-w, --grab-h). */
     --float-edge: 24px;
     --float-r: 16px;
+    /* The rail meets the list's panel a gap above the card. */
+    --rail-blend: var(--list-panel);
+    --rail-blend-top: calc(var(--float-foot) + var(--panel-h) + var(--phone-gap));
     /* The You bar: a 60pt picture on the 56pt card, his status dot 14pt in a 3pt ring. */
     --you-face: 60px;
     --you-dot: 14px;
     --you-dot-ring: 3px;
     --box-dock-inset: 0px;
-    /* Discord's iPhone emoji grid (2130/007, on 440pt): rows of 41 with a 33pt emoji, ten across
-       at a 43.5pt pitch, which needs the grid 14pt wider each side than the sheet's own inset. */
+    /* Discord's iPhone grid (2130/007): ten across at 43.5pt pitch. Its 33pt box includes
+       whitespace: the actual glyph in the phone recording spans about 28pt. */
     --emoji-cell-row: 41px;
-    --emoji-glyph: 33px;
+    --emoji-glyph: 28px;
     --emoji-grid-bleed: 14px;
     /* Discord's iPhone menu beside a held server icon (2130/009): 220pt wide, 16pt corners. */
     --pop-menu-w: 220px;

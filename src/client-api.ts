@@ -19,21 +19,21 @@ import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import { generateSnowflake, SentBefore, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
 import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowflake'
-import { channelToAPI, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
+import { channelToAPI, isoTimestamp, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
 import { toOggOpus } from './attachments.ts'
 import { HttpError } from './auth.ts'
 import { sendDownload } from './app-releases.ts'
 import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
-import { BOOKMARKS_MAX, type DeviceRow, type NotificationSetting } from './store.ts'
+import { BOOKMARKS_MAX, sha256, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
 import { ChoiceRefused } from './workspace-board.ts'
-import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
+import { FEATURE, isDelivery, queueAnswer, QueueRefused, type Delivery } from './agent-queues.ts'
 import { DELIVERY_STATE_FEATURE } from './inbox.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
@@ -43,7 +43,9 @@ import { PLAN_USAGE_FEATURE } from './plan-usage.ts'
 
 const INTERACTION_WAIT_MS = 3000
 // Code in a message, fenced or inline: a mention inside it is text.
-const CODE = /```[\s\S]*?(```|$)|`[^`\n]*`/g
+// Consume escape pairs from the left. A doubled backslash leaves the next
+// mention live. A gap keeps text on opposite sides of code from joining up.
+const mentionText = (content: string) => content.replace(/\\[\\@<`]|```[\s\S]*?(```|$)|`[^`\n]*`/g, ' ')
 const MAX_SELECTED_MESSAGES = 100
 
 export type ClientReaction = { emoji: string; count: number; me: boolean }
@@ -62,6 +64,13 @@ const nonceOf = (value: unknown): string | null => {
   if (!text || text.length > 25) throw new HttpError(400, 'nonce must be a string or whole number of at most 25 characters')
   return text
 }
+// The app's id for one filled-in command form (web/src/outbox.ts), the same when it is run again unchanged.
+const attemptOf = (value: unknown): string | null => {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string' || !value || value.length > 100) throw new HttpError(400, 'attempt must be a string of at most 100 characters')
+  return value
+}
+type InteractionAnswer = { interactionId: string; acknowledged: boolean; type: number | null; data: unknown }
 
 // A message was asked to carry a file the hub does not hold whole: it has no row for it (the upload
 // never finished here), or fewer bytes on the disk than the row says. Nothing is posted. The app
@@ -75,6 +84,8 @@ export const MESSAGE_NONCE_FEATURE = 'message-nonce'
 
 // In /client/state features: mentions can be dismissed and restored (dismissMentions).
 const MENTIONS_DISMISS_FEATURE = 'mentions-dismiss'
+const SEARCH_SCOPE_FEATURE = 'search-scope'
+const SEARCH_TOOLS_FEATURE = 'search-tools'
 
 const badDelivery = (): never => {
   throw new HttpError(400, 'delivery must be queue or fork')
@@ -101,6 +112,8 @@ function requireMessageDelete(userId: string, authorId: string, permissions: big
 
 export class ClientApi {
   private readonly checkpoints = new StateCheckpoints()
+  // Commands being sent now, by person and attempt: the same attempt again joins the run.
+  private readonly commandAttempts = new Map<string, { fingerprint: string; answer: Promise<InteractionAnswer> }>()
 
   constructor(
     private readonly hub: Hub,
@@ -119,12 +132,21 @@ export class ClientApi {
     const device = await this.hub.auth.requireDevice(req)
     const v: Viewer = { userId: this.hub.userOf(device), device }
     this.hub.checkIdentity(req, v.userId)
+    // An already open tab can share a newly paired window's cookies. Compare
+    // its original writer to the authenticated viewer before reading a body.
+    const input = req.headers['x-vocorum-input']
+    if (mutating && input !== undefined) {
+      const { botUserId, guildId } = this.hub.options.config
+      if (input !== `${botUserId}.${guildId}:${v.userId}`) {
+        throw new HttpError(409, 'The signed-in account or hub changed. Reload to continue.')
+      }
+    }
     const send = (status: number, value: unknown) => endJson(res, status, value === undefined ? '' : this.hub.relativize(JSON.stringify(value)))
     let params: Record<string, string> | null
     if (method === 'GET' && pathname === '/client/state') {
       const since = req.headers['x-vocorum-state']
       const state = await this.state(v)
-      return send(200, typeof since === 'string' && (since === 'v1' || since.startsWith('v1-'))
+      return send(200, typeof since === 'string' && /^v[12](?:-|$)/.test(since)
         ? this.checkpoints.reply(state, v.userId, v.device.id, since) : state)
     }
     if (method === 'GET' && (params = match('/client/threads/:id/panels', pathname))) {
@@ -162,7 +184,7 @@ export class ClientApi {
     // What agents put beside the thread (workspace-items.ts): its items and all their versions.
     if (method === 'GET' && (params = match('/client/threads/:id/workspace', pathname))) {
       await this.channel(v, params['id']!)
-      return send(200, await this.hub.workspace.read(params['id']!, v.device.id))
+      return send(200, await this.hub.workspace.read(params['id']!, v.device.id, v.userId))
     }
     if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/seen', pathname))) {
       await this.channel(v, params['id']!)
@@ -192,7 +214,7 @@ export class ClientApi {
     // Remove, move first or retry an item: a click to that bot alone, and what it answered.
     if (method === 'POST' && (params = match('/client/threads/:id/queue/actions', pathname))) {
       try {
-        return send(200, await this.queueAction(v, params['id']!, await readJson(req)))
+        return send(200, await this.queueAction(v, params['id']!, await readJson(req), req.headers['x-queue-revision']?.toString()))
       } catch (error) {
         if (error instanceof QueueRefused) return send(error.status, { error: error.message, reason: error.reason })
         throw error
@@ -230,6 +252,7 @@ export class ClientApi {
     }
     if (method === 'PUT' && pathname === '/client/read') {
       const body = await readJson(req)
+      if (body['viewer'] !== undefined && body['viewer'] !== `${this.hub.options.config.botUserId}:${v.userId}`) throw new HttpError(409, 'The signed-in viewer changed')
       const visible = await this.hub.access.visibleChannels(v.userId)
       const pick = (value: unknown) => Object.entries((value ?? {}) as Record<string, unknown>).filter((e): e is [string, string] => /^\d{1,20}$/.test(e[0]) && visible.has(e[0]) && typeof e[1] === 'string' && /^\d{1,20}$/.test(e[1])).slice(0, 5000)
       const entries = pick(body['read'])
@@ -249,15 +272,44 @@ export class ClientApi {
       this.hub.events.send('OUTPUT_VIEW', { id: params['id'], output }, { userId: v.userId })
       return send(204, undefined)
     }
+    // Resolve a single open roster, never a guild-wide membership index.
+    if (method === 'GET' && (params = match('/client/channels/:id/thread-members', pathname))) {
+      const id = params['id']!
+      const view = await this.hub.access.view(v.userId)
+      const thread = await this.channel(v, id, P.READ_MESSAGE_HISTORY)
+      const unknown = () => new HttpError(404, 'Unknown thread')
+      if (!THREAD_TYPES.has(thread.type) || !thread.guildId || !view.listed.has(id)) throw unknown()
+      const rows = await this.prisma.threadMember.findMany({ where: { channelId: id }, select: { userId: true } })
+      // Being able to discover a public thread does not make you a participant.
+      // Project only identities already in this server, never profiles or devices.
+      const members = rows.some(row => row.userId === v.userId)
+        ? await this.prisma.guildMember.findMany({ where: { guildId: thread.guildId, userId: { in: rows.map(row => row.userId) } }, select: { userId: true } })
+        : []
+      // A parent permission change need not delete the thread membership row.
+      // Apply the same current read requirement to each projected participant.
+      const ids: string[] = []
+      for (const { userId } of members) if (await this.hub.access.can(userId, id, P.READ_MESSAGE_HISTORY)) ids.push(userId)
+      const current = await this.hub.auth.requireDevice(req)
+      if (current.id !== v.device.id || this.hub.userOf(current) !== v.userId || !this.hub.access.isCurrent(view)) throw unknown()
+      return send(200, { user_ids: ids })
+    }
     // Join Thread and Leave Thread, Discord's PUT and DELETE /channels/{id}/thread-members/@me.
     if ((params = match('/client/channels/:id/thread-members/@me', pathname)) && (method === 'PUT' || method === 'DELETE')) return send(204, await this.threadMembership(v, params['id']!, method === 'PUT'))
+    if (method === 'PUT' && pathname === '/client/favourites') {
+      const body = await readJson(req)
+      const ids = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 && value.length <= 5000 &&
+        value.every(id => typeof id === 'string' && /^[1-9]\d{0,19}$/.test(id)) && new Set(value).size === value.length
+      const { order, previous } = body
+      if (!ids(order) || !ids(previous)) throw new HttpError(400, 'Invalid pin order')
+      const visible = await this.hub.access.listedChannels(v.userId)
+      const ok = await this.hub.store.reorderFavourites(v.userId, visible, previous, order)
+      if (!ok) throw new HttpError(409, 'Your pins changed. Try again.')
+      return this.publishFavourites(v.userId, favourites => send(200, { favourites }))
+    }
     if ((params = match('/client/favourites/:id', pathname)) && (method === 'PUT' || method === 'DELETE')) {
       if (method === 'PUT') await this.channel(v, params['id']!)
       await this.hub.store.setFavourite(v.userId, params['id']!, method === 'PUT')
-      // The person's other devices follow, in the order they were added.
-      const visible = await this.hub.access.listedChannels(v.userId)
-      this.hub.events.send('FAVOURITES_UPDATE', { favourites: (await this.hub.store.favourites(v.userId)).filter((id) => visible.has(id)) }, { userId: v.userId })
-      return send(204, undefined)
+      return this.publishFavourites(v.userId, () => send(204, undefined))
     }
     // Close DM and opening it again, the person's own (Discord's Close DM). Only a direct message.
     if ((params = match('/client/closed-dms/:id', pathname)) && (method === 'PUT' || method === 'DELETE')) {
@@ -289,7 +341,26 @@ export class ClientApi {
           if (error instanceof SecretRefused) return send(409, { error: error.message, reason: 'looks_secret', spans: error.spans })
           throw error
         }
-        return send(200, await this.hub.inbox.withInbox(v.userId, await this.postMessage(v, params['id']!, body)))
+        const channelId = params['id']!
+        const { message, replay } = await this.submitMessage(v, channelId, body)
+        if (!replay) return send(200, await this.hub.inbox.withInbox(v.userId, message))
+        // Only the send is shared. Each retry must still be readable by this
+        // device. A changed projection retries reads, never the send or announcement.
+        const version = () => this.hub.events.history(id => id === channelId, v.userId)
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const before = version()
+          const { inbox } = await this.hub.inbox.withInbox(v.userId, message)
+          const grant = this.hub.access.generation
+          const channel = await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
+          const device = await this.hub.auth.requireDevice(req)
+          if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(404, 'Unknown channel')
+          const author = await this.prisma.user.findUniqueOrThrow({ where: { id: v.userId } })
+          const row = await this.sentRow(v, channelId, message.id)
+          const after = version()
+          if (grant !== this.hub.access.generation || before.instance !== after.instance || before.versions[channelId] !== after.versions[channelId]) continue
+          return send(200, { ...messageToAPI(row, author, channel.guildId ?? undefined), ...(inbox && { inbox }) })
+        }
+        throw new HttpError(409, 'Message or access changed. Refresh this chat.')
       }
     }
     if (method === 'POST' && (params = match('/client/channels/:id/messages/:mid/threads', pathname))) return send(200, await this.startThread(v, params['id']!, params['mid']!, await readJson(req, TEXT_LIMIT)))
@@ -306,6 +377,14 @@ export class ClientApi {
     if ((params = match('/client/channels/:id/messages/:mid', pathname))) {
       if (method === 'PATCH') {
         const body = await readJson(req, TEXT_LIMIT)
+        if ('flags' in body) throw new HttpError(400, 'Message flags cannot be set directly')
+        if ('suppress_embeds' in body) {
+          const stamp = body['edited_timestamp']
+          if (body['suppress_embeds'] !== true || Object.keys(body).length !== 2 || !(stamp === null || typeof stamp === 'string')) {
+            throw new HttpError(400, 'Send suppress_embeds: true and the last edited_timestamp only')
+          }
+          return send(200, await this.suppressEmbeds(req, v, params['id']!, params['mid']!, stamp))
+        }
         try {
           checkForSecrets(body)
         } catch (error) {
@@ -315,6 +394,35 @@ export class ClientApi {
         return send(200, await this.editMessage(v, params['id']!, params['mid']!, body))
       }
       if (method === 'DELETE') return send(204, await this.deleteMessage(v, params['id']!, params['mid']!))
+    }
+    if ((params = match('/client/channels/:id/messages/:mid/poll', pathname)) && (method === 'GET' || method === 'PUT')) {
+      const body = method === 'PUT' ? await readJson(req, 4096) : null
+      const permission = P.READ_MESSAGE_HISTORY | (body ? P.ADD_REACTIONS : 0n)
+      const channel = params['id']!
+      const row = await this.messageIn(v, channel, params['mid']!, permission)
+      const read = async () => {
+        const message = (await this.toClient(v, [row], () => undefined))[0]!
+        // Projecting counts can outlive the viewer's access or the poll itself.
+        // Recheck before accepting a ballot and before returning private results.
+        const current = await this.prisma.message.findUnique({ where: { id: row.id }, select: { extra: true, channelId: true } })
+        const device = await this.hub.auth.requireDevice(req)
+        if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(403, 'Viewer changed')
+        await this.channel(v, channel, permission)
+        if (!current || current.channelId !== row.channelId) throw new HttpError(404, 'Unknown poll')
+        if (current.extra !== row.extra) throw new HttpError(409, 'Poll changed')
+        return message
+      }
+      const message = await read()
+      const poll = message.poll
+      if (!poll) throw new HttpError(404, 'Unknown poll')
+      if (!body) return send(200, poll)
+      if ('origin' in message || 'discord_echo' in message) throw new HttpError(403, 'This poll is read-only')
+      const answers = body['answers']
+      if (!Array.isArray(answers) || (!poll.allow_multiselect && answers.length > 1) || new Set(answers).size !== answers.length || answers.some(id => !poll.answers.some(a => a.answer_id === id))) throw new HttpError(400, 'Invalid ballot')
+      if (poll.results?.is_finalized || (poll.expiry != null && !(Date.parse(poll.expiry) > Date.now()))) throw new HttpError(409, 'Poll closed')
+      await this.hub.store.ballot(row.id, row.channelId, v.userId, answers)
+      this.hub.events.send('POLL_CHANGED', { message_id: row.id }, { channelId: row.channelId })
+      return send(200, (await read()).poll)
     }
     // Who reacted with an emoji, as Discord's GET .../reactions/{emoji}: users by ID, after= and limit= (1-100, default 25).
     if ((params = match('/client/channels/:id/messages/:mid/reactions/:emoji', pathname)) && method === 'GET') {
@@ -336,7 +444,11 @@ export class ClientApi {
     if ((params = match('/client/channels/:id', pathname)) && method === 'GET') return send(200, await this.channelById(v, params['id']!))
     if (method === 'GET' && pathname === '/client/search') {
       const query = new URL(req.url ?? '/', 'http://x').searchParams
-      return send(200, await this.search(v, query.get('q') ?? '', { offset: Number(query.get('offset')) || 0, order: query.get('order') === 'oldest' ? 'oldest' : 'newest' }))
+      return send(200, await this.search(v, query.get('q') ?? '', {
+        offset: Number(query.get('offset')) || 0, order: query.get('order') === 'oldest' ? 'oldest' : query.get('order') === 'relevance' ? 'relevance' : 'newest',
+        context: query.get('context') === '1',
+        channelId: query.get('channel_id'), guildId: query.get('guild_id'),
+      }))
     }
     // Plans and keys the agents run on (plan-usage.ts): the hub owner's alone.
     if (method === 'GET' && pathname === '/client/usage/plans') {
@@ -401,6 +513,7 @@ export class ClientApi {
     const managed = await this.hub.members.handle(req, pathname, v)
     if (managed !== undefined) return send(200, managed)
     if (method === 'GET' && pathname === '/client/inbox') return send(200, await this.inbox(v, new URL(req.url ?? '/', 'http://x').searchParams))
+    if (method === 'POST' && pathname === '/client/inbox/alerts') return send(200, await this.acknowledgeAlerts(v, await readJson(req)))
     if (method === 'POST' && (pathname === '/client/mentions/dismiss' || pathname === '/client/mentions/restore')) return send(200, await this.dismissMentions(v, await readJson(req, TEXT_LIMIT), pathname.endsWith('/restore')))
     if (method === 'GET' && pathname === '/client/notifications') return send(200, await this.notificationState(v))
     if ((params = match('/client/guilds/:id/settings', pathname)) && method === 'PATCH') return send(200, await this.setGuildSettings(v, params['id']!, await readJson(req)))
@@ -442,7 +555,8 @@ export class ClientApi {
       const [entry] = await this.bookmarks(v, message.id)
       if (!entry && !added) throw new HttpError(400, `You can keep ${BOOKMARKS_MAX} bookmarks. Remove one to save another.`)
       if (!entry) throw new HttpError(404, 'Unknown message')
-      if (added) this.hub.events.send('SAVED_MESSAGE_CREATE', entry, { userId: v.userId })
+      if (added) this.hub.events.send('SAVED_MESSAGE_CREATE', entry, { userId: v.userId, channelId: message.channelId,
+        shape: async user => await this.hub.access.can(user, message.channelId, P.READ_MESSAGE_HISTORY) ? entry : null })
       return send(200, entry)
     }
     // A file of any size as the raw body (x-filename: its name, URI-encoded), or a multipart form.
@@ -565,6 +679,19 @@ export class ClientApi {
     const guildCommands = Object.fromEntries(await Promise.all(guilds.map(async (g) => [g.id, await this.hub.twin.getRegisteredCommands({ guildId: g.id })] as const)))
     const primary = guilds.find((g) => g.id === config.guildId) ?? guilds[0]
     const visible = new Set(view.listed.keys())
+    // A starter card needs only the writer of the last visible reply. Look up
+    // the indexed ids together, without loading each thread or its contents.
+    const threads = channels.filter(c => THREAD_TYPES.has(c.type))
+    const tips = new Map(threads.flatMap(c => c.lastMessageId && ((view.listed.get(c.id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n ? [[c.lastMessageId, c.id] as const] : []))
+    const writers = new Map<string, string>()
+    if (tips.size) {
+      const ids = [...tips.keys()]
+      const [replies, carriers] = await Promise.all([
+        this.prisma.message.findMany({ where: { id: { in: ids } }, select: { id: true, channelId: true, authorId: true } }),
+        this.hub.boards.carriers(ids),
+      ])
+      for (const row of replies) if (tips.get(row.id) === row.channelId && !carriers.has(row.id)) writers.set(row.channelId, row.authorId)
+    }
     const read = await this.hub.store.readState(v.userId)
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
     const machines = await this.hub.sessions.machines()
@@ -575,9 +702,10 @@ export class ClientApi {
       me: { id: v.userId },
       // True for the person who runs the hub: services, bots and guild registration.
       hub_owner: this.hub.access.isHubOwner(v.userId),
+      inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE] : [])],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, 'suppress-embeds', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -585,13 +713,14 @@ export class ClientApi {
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
       ...(this.hub.access.isHubOwner(v.userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
       bot: { id: config.botUserId },
+      input_guild_id: config.guildId,
       // The guilds this person is in, primary first. Channels and threads carry guild_id.
       guilds: guilds.map((g) => ({ id: g.id, name: g.name, icon: g.icon, owner_id: config.ownerUserId, permissions: String(view.guilds.get(g.id)!.perms) })),
       // Primary guild only: kept for older clients, use guilds and guildCommands.
       guild: primary ? { id: primary.id, name: primary.name } : null,
       channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
       // original_title, title_history, role_line, lifecycle: thread-names.ts.
-      threads: channels.filter((c) => THREAD_TYPES.has(c.type)).map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId, ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) })),
+      threads: threads.map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) })),
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // pending: never had a device (imported from Discord, or invited and not joined yet).
       users: users.map((u) => ({ ...userToAPI(u), color: profiles[u.id]?.color ?? null, ...(pending.has(u.id) && { pending: true }) })),
@@ -720,12 +849,42 @@ export class ClientApi {
     })
   }
 
-  async search(v: Viewer, q: string, options: { offset: number; order: 'newest' | 'oldest' }) {
-    const searched = await this.hub.search.search(q.slice(0, 500), { ...options, userId: v.userId, channels: await this.hub.access.listedChannels(v.userId) })
+  async search(v: Viewer, q: string, options: { offset: number; order: 'newest' | 'oldest' | 'relevance'; context?: boolean; channelId?: string | null; guildId?: string | null }) {
+    // The place the search was opened limits the channels searched. It is not
+    // another in: term: those are alternatives, and the query has a size limit.
+    const { channelId, guildId, offset, order } = options
+    if ((channelId != null && !/^\d{1,20}$/.test(channelId)) || (guildId != null && !/^\d{1,20}$/.test(guildId)) || (channelId && guildId)) throw new HttpError(400, 'Choose one channel or server')
+    const view = await this.hub.access.view(v.userId)
+    const channels = new Set([...view.listed].filter(([, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n).map(([id]) => id))
+    if (guildId || channelId) {
+      if (guildId && !view.guilds.has(guildId)) throw new HttpError(404, 'Unknown server')
+      if (channelId && !channels.has(channelId)) throw new HttpError(404, 'Unknown channel')
+      const where = guildId ? { guildId } : { parentId: channelId, type: { in: [...THREAD_TYPES] } }
+      const within = new Set((await this.prisma.channel.findMany({ where, select: { id: true } })).map(c => c.id))
+      if (channelId) within.add(channelId)
+      for (const id of channels) if (!within.has(id)) channels.delete(id)
+    }
+    const searched = await this.hub.search.search(q.slice(0, 500), { offset, order, userId: v.userId, channels, context: options.context })
     const { total, results } = searched
     const found = await this.withChannels(v, results.map((r) => r.messageId))
     const snippets = new Map(results.map((r) => [r.messageId, r.snippet]))
     return { total, ...('total_capped' in searched && { total_capped: true }), results: found.map((entry) => ({ ...entry, snippet: snippets.get(entry.message.id) ?? null })) }
+  }
+
+  // This endpoint has no authority to answer the alert or change its source.
+  async acknowledgeAlerts(v: Viewer, body: Body) {
+    if (!body || typeof body !== 'object') throw new HttpError(400, 'Invalid Inbox acknowledgement')
+    const { keys, revision, undo, viewer } = body
+    if (viewer !== `${this.hub.options.config.botUserId}:${v.userId}`) throw new HttpError(409, 'The signed-in viewer changed')
+    if (!Array.isArray(keys) || !keys.length || keys.length > 2000 || new Set(keys).size !== keys.length ||
+        keys.some(k => typeof k !== 'string' || !/^[a-f0-9]{64}$/.test(k)) ||
+        typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 ||
+        (undo !== undefined && (typeof undo !== 'number' || !Number.isSafeInteger(undo) || undo < 1))) throw new HttpError(400, 'Invalid Inbox acknowledgement')
+    const result = await this.hub.store.acknowledgeAlerts(v.userId, keys, revision, undo)
+    if (!result) throw new HttpError(409, 'Inbox changed. Refresh and try again.')
+    const receipt = { ...result, viewer }
+    this.hub.events.send('INBOX_ALERTS_UPDATE', receipt, { userId: v.userId })
+    return receipt
   }
 
   // Mentions he no longer wants in his list: gone from it and from the counts on all his devices
@@ -791,7 +950,9 @@ export class ClientApi {
         this.hub.events.send('SAVED_MESSAGE_DELETE', { channel_id: b.channelId, message_id: b.messageId }, { userId: v.userId })
       }
     }
-    return out
+    if (this.hub.access.isCurrent(view)) return out
+    const final = await this.hub.access.view(v.userId)
+    return out.filter(entry => ((final.listed.get(entry.channel.id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n)
   }
 
   // Deleted messages and channels take what was kept about them along: their bookmarks (only
@@ -822,6 +983,7 @@ export class ClientApi {
     const reactions = await this.prisma.reaction.findMany({ where: { messageId: { in: rows.map((row) => row.id) } } })
     // origin: 'discord' for messages mirrored from Discord; discord_echo: the Discord copy of one typed here.
     const origins = await this.hub.mirror.origins(rows.map((row) => row.id))
+    const ballots = await this.hub.store.pollCounts(rows.filter(row => row.extra?.includes('"poll"') && !origins.has(row.id)).map(row => row.id), v.userId)
     // The Workspace shows the board; the chat leaves out the message that carries it.
     const carriers = await this.hub.boards.carriers(rows.map((row) => row.id))
     // Where the viewer's own messages to an agent stand (inbox.ts); nobody else's.
@@ -839,6 +1001,16 @@ export class ClientApi {
         summary.set(reaction.emoji, entry)
       }
       const api = messageToAPI(row, author, guildOf(row.channelId))
+      if (api.poll && origins.has(row.id)) {
+        // An imported viewer's selection is not the hub reader's ballot.
+        for (const count of api.poll.results?.answer_counts ?? []) count.me_voted = false
+      } else if (api.poll) {
+        const previous = api.poll.results?.answer_counts ?? []
+        api.poll.results = { is_finalized: !!api.poll.results?.is_finalized, answer_counts: api.poll.answers.map(({ answer_id: id }) => {
+          const local = ballots.get(row.id)?.get(id)
+          return { id, count: (previous.find(c => c.id === id)?.count ?? 0) + (local?.count ?? 0), me_voted: !!local?.me_voted }
+        }) }
+      }
       const listed = new Set(api.mentions.map((u) => u.id))
       api.mentions = [...api.mentions, ...mentioned(row).flatMap((id) => (authors.has(id) && !listed.has(id) ? [userToAPI(authors.get(id)!)] : []))]
       return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }), ...inboxes.get(row.id) }
@@ -847,6 +1019,7 @@ export class ClientApi {
 
   // Oldest first. A thread's first page starts with its starter message, like Discord.
   async messages(v: Viewer, channelId: string, query: URLSearchParams) {
+    const grant = this.hub.access.generation
     const channel = await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
     const limit = Math.min(Math.max(Number(query.get('limit')) || 50, 1), 100)
     const cursor = (name: string) => {
@@ -878,7 +1051,9 @@ export class ClientApi {
       const starter = await this.starterOf(channel)
       if (starter) rows.unshift(starter)
     }
-    return { messages: await this.toClient(v, rows, () => channel.guildId ?? undefined), hasMore, ...(!before && !after && { privateReplies: this.hub.twin.privateReplies?.list(v.userId, channelId) ?? [] }) }
+    const messages = await this.toClient(v, rows, () => channel.guildId ?? undefined)
+    if (grant !== this.hub.access.generation) await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
+    return { messages, hasMore, ...(!before && !after && { privateReplies: this.hub.twin.privateReplies?.list(v.userId, channelId) ?? [] }) }
   }
 
   // A channel the viewer can view (404 otherwise, so hidden channels do not
@@ -921,19 +1096,74 @@ export class ClientApi {
 
   // --- writes
 
+  // Count only successful writes, while their readbacks overlap. A later
+  // pin, unpin or drag owns the event. An older drag still needs a current
+  // answer, but must never broadcast its old snapshot to the other windows.
+  private readonly pinReads = new Map<string, { version: number; pending: number }>()
+  private async publishFavourites(userId: string, reply: (favourites: string[]) => void) {
+    const reads = this.pinReads.get(userId) ?? { version: 0, pending: 0 }
+    this.pinReads.set(userId, reads)
+    reads.pending++
+    const mine = ++reads.version
+    let published = false
+    const finish = () => {
+      if (--reads.pending === 0) this.pinReads.delete(userId)
+    }
+    const publish = async (respond?: (favourites: string[]) => void) => {
+      const version = reads.version
+      const saved = await this.hub.store.favourites(userId)
+      const view = await this.hub.access.view(userId)
+      if (version !== reads.version || !this.hub.access.isCurrent(view)) return false
+      const favourites = saved.filter(id => view.listed.has(id))
+      if (mine === version) {
+        this.hub.events.send('FAVOURITES_UPDATE', { favourites }, { userId })
+        published = true
+      }
+      respond?.(favourites)
+      return true
+    }
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (await publish(reply)) return
+      }
+      throw new HttpError(503, 'Pins or permissions are changing. Try again.')
+    } catch (error) {
+      // The write committed. Other sessions cannot hear the writer's local
+      // recovery. Give just the latest publication one fresh, scoped read.
+      if (!published && mine === reads.version) {
+        reads.pending++
+        setTimeout(() => {
+          if (mine !== reads.version) return finish()
+          void publish().catch(() => {}).finally(finish)
+        }, 250).unref()
+      }
+      throw error
+    } finally {
+      finish()
+    }
+  }
+
   // With a nonce and enforce_nonce (Discord's), a send this person already made here comes back
   // as that message, and nothing new is made, posted or delivered: an outbox may send again
   // after a lost answer, a reload or a restart. The receipt is written with the message itself
   // (the twin's send-once.ts), so no stop of the hub leaves one without the other; the same send
   // twice at once is one send.
   async postMessage(v: Viewer, channelId: string, body: Body): Promise<Awaited<ReturnType<ClientApi['post']>>> {
+    return (await this.submitMessage(v, channelId, body)).message
+  }
+
+  private async submitMessage(v: Viewer, channelId: string, body: Body) {
     const nonce = nonceOf(body['nonce'])
-    if (nonce === null || body['enforce_nonce'] !== true) return this.post(v, channelId, body, nonce, false)
+    if (nonce === null || body['enforce_nonce'] !== true) return { message: await this.post(v, channelId, body, nonce, false), replay: false }
     const key = { channelId, authorId: v.userId, nonce }
-    return this.hub.twin.joinedSend(key, async () => {
+    let replay = true
+    const message = await this.hub.twin.joinedSend(key, async () => {
       const earlier = await this.hub.twin.sentBefore(key)
       if (earlier) return this.sentBefore(v, channelId, earlier)
-      const message = await this.post(v, channelId, body, nonce, true).catch((error) => {
+      const message = await this.post(v, channelId, body, nonce, true).then(created => {
+        replay = false
+        return created
+      }, (error) => {
         if (error instanceof SentBefore) return this.sentBefore(v, channelId, error.messageId)
         throw error
       })
@@ -942,13 +1172,20 @@ export class ClientApi {
       await this.hub.store.saveNonce(channelId, v.userId, nonce, message.id).catch((error) => console.error('[hub] receipt for an older version not kept:', error))
       return message
     })
+    return { message, replay }
   }
 
-  private async sentBefore(v: Viewer, channelId: string, messageId: string) {
-    const channel = await this.channel(v, channelId)
+  private async sentRow(v: Viewer, channelId: string, messageId: string) {
     const row = await this.prisma.message.findUnique({ where: { id: messageId } })
     // Sent, and deleted since: it is not sent again.
     if (!row) throw new HttpError(410, 'This message was sent and has been deleted since')
+    if (row.authorId !== v.userId || row.channelId !== channelId) throw new HttpError(404, 'Unknown message')
+    return row
+  }
+
+  private async sentBefore(v: Viewer, channelId: string, messageId: string) {
+    const channel = await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
+    const row = await this.sentRow(v, channelId, messageId)
     // Taken in, and never given out (the hub failed at that moment): given now.
     await this.hub.twin.announceIfOwed(messageId)
     const author = await this.prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
@@ -956,6 +1193,7 @@ export class ClientApi {
   }
 
   private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean) {
+    const grant = this.hub.access.generation
     const channel = await this.channel(v, channelId)
     // A voice channel has its own chat, as on Discord; Send Messages decides, as in a text channel.
     if (channel.type === ChannelType.GuildCategory) throw new HttpError(400, 'Cannot post here')
@@ -963,6 +1201,7 @@ export class ClientApi {
     const closed = this.hub.dms.closedNote(channelId)
     if (closed) throw new HttpError(409, closed)
     if (!(await this.hub.access.can(v.userId, channelId, thread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')
+    if (thread) await this.notLocked(v, channel)
     // Queue or fork instead of interrupting: only where the thread's agent takes it now, never
     // turned into an interrupt. A forward carries none.
     const delivery = body['delivery'] === undefined || body['delivery'] === null ? null : isDelivery(body['delivery']) ? body['delivery'] : badDelivery()
@@ -978,6 +1217,7 @@ export class ClientApi {
       const source = await this.messageIn(v, str(reference['channel_id'], 'message_reference.channel_id'), str(reference['message_id'], 'message_reference.message_id'), P.READ_MESSAGE_HISTORY)
       if (body['content'] || delivery || (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length)) throw new HttpError(400, 'A forward carries only the forwarded message')
       const from = await this.prisma.channel.findUnique({ where: { id: source.channelId } })
+      if (grant !== this.hub.access.generation) throw new HttpError(409, 'Permissions changed. Check the source and destination again.')
       const forwarded = await this.hub.twin.simulateUserMessage({
         channelId,
         userId: v.userId,
@@ -1045,24 +1285,82 @@ export class ClientApi {
     return attachments
   }
 
+  // Hiding a preview is a local flag change. A text edit would also advance
+  // the edit timestamp and could submit an unrelated, interrupted draft.
+  private async suppressEmbeds(req: http.IncomingMessage, v: Viewer, channelId: string, id: string, stamp: string | null) {
+    const access = this.hub.access
+    const view = await access.view(v.userId)
+    const channel = await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
+    const stale = () => new HttpError(409, 'Message or access changed. Refresh this chat.')
+    const local = async () => {
+      if ((await this.hub.mirror.origins([id])).has(id)) throw new HttpError(403, 'This message is read-only')
+    }
+    // Do not accept the parent-channel alias allowed for reading thread starters.
+    const original = await this.prisma.message.findUnique({ where: { id }, select: { channelId: true, authorId: true, content: true, embeds: true } })
+    if (!original || original.channelId !== channelId) throw new HttpError(404, 'Unknown message')
+    if (original.authorId !== v.userId) throw new HttpError(403, 'You can only hide previews on your own messages')
+    await local()
+    const author = await this.prisma.user.findUniqueOrThrow({ where: { id: v.userId } })
+    const { saved, changed } = await this.prisma.$transaction(async tx => {
+      const row = await tx.message.findUnique({ where: { id } })
+      if (!row || row.channelId !== channelId || row.authorId !== v.userId || !access.isCurrent(view)) throw stale()
+      if (row.content !== original.content || row.embeds !== original.embeds) throw stale()
+      if ((row.editedTimestamp ? isoTimestamp(row.editedTimestamp) : null) !== stamp) throw stale()
+      const embeds: unknown = JSON.parse(row.embeds)
+      if (!Array.isArray(embeds) || !embeds.length) throw new HttpError(409, 'No preview to hide')
+      const changed = !(row.flags & MessageFlags.SuppressEmbeds)
+      const saved = changed ? await tx.message.update({ where: { id }, data: { flags: row.flags | MessageFlags.SuppressEmbeds } }) : row
+      // The origin and access checks live outside the message database. A
+      // refusal here rolls the flag update back, including on a lost grant.
+      await local()
+      const device = await this.hub.auth.requireDevice(req)
+      if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId || !access.isCurrent(view)) throw stale()
+      return { saved, changed }
+    })
+    const update = messageToAPI(saved, author, channel.guildId ?? undefined)
+    // Never forward an author-only field from message extras to the channel.
+    Reflect.deleteProperty(update, 'inbox')
+    if (changed) this.hub.events.send('MESSAGE_UPDATE', update, { channelId })
+    return this.hub.inbox.withInbox(v.userId, update)
+  }
+
   async editMessage(v: Viewer, channelId: string, messageId: string, body: Body) {
-    const message = await this.messageIn(v, channelId, messageId)
+    const access = this.hub.access
+    const view = await access.view(v.userId)
+    const message = await this.messageIn(v, channelId, messageId, P.READ_MESSAGE_HISTORY)
     if (message.authorId !== v.userId) throw new HttpError(403, 'You can only edit your own messages')
+    const stamp = body['edited_timestamp']
+    const stale = () => new HttpError(409, 'Message or access changed. Review the latest version before saving.')
+    if (stamp !== undefined && stamp !== (message.editedTimestamp ? isoTimestamp(message.editedTimestamp) : null)) throw stale()
     const content = messageText(str(body['content'], 'content'))
     const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: message.channelId } })
-    return this.hub.twin.simulateUserMessageEdit({ channelId: message.channelId, messageId, content, mentionEveryone: await this.mentionsEveryone(v, channel, content), mentionRoles: await this.mentionedRoles(v, channel, content) })
+    const thread = THREAD_TYPES.has(channel.type)
+    if (!(await access.can(v.userId, channel.id, thread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot edit messages here')
+    if (thread) await this.notLocked(v, channel)
+    return this.hub.twin.simulateUserMessageEdit({
+      channelId: message.channelId, messageId, content,
+      mentionEveryone: await this.mentionsEveryone(v, channel, content),
+      mentionRoles: await this.mentionedRoles(v, channel, content),
+      // The message or grant can change while the mention checks run. A
+      // legacy client without a stamp still has to match our initial read.
+      checkEdit: current => {
+        if (!access.isCurrent(view)) throw stale()
+        if (!current || current.channelId !== message.channelId) throw new HttpError(404, 'Unknown message')
+        if (current.authorId !== v.userId || current.content !== message.content || current.editedTimestamp?.getTime() !== message.editedTimestamp?.getTime()) throw stale()
+      },
+    })
   }
 
   // Discord's mention_everyone: @everyone or @here outside code, in a server, from someone who may mention everyone.
   private async mentionsEveryone(v: Viewer, channel: { id: string; guildId: string | null }, content: string) {
-    return Boolean(channel.guildId) && /(?<![\w@])@(everyone|here)\b/.test(content.replace(CODE, '')) && (await this.hub.access.can(v.userId, channel.id, P.MENTION_EVERYONE))
+    return Boolean(channel.guildId) && /(?<![\w@])@(everyone|here)\b/.test(mentionText(content)) && (await this.hub.access.can(v.userId, channel.id, P.MENTION_EVERYONE))
   }
 
   // Discord's mention_roles: this server's roles mentioned outside code that the author may mention, a
   // mentionable role by anyone and any role with Mention Everyone. The @everyone role is not one of them.
   private async mentionedRoles(v: Viewer, channel: { id: string; guildId: string | null }, content: string) {
     if (!channel.guildId) return []
-    const ids = [...new Set([...content.replace(CODE, '').matchAll(/<@&(\d{5,20})>/g)].map((m) => m[1]!))].filter((id) => id !== channel.guildId)
+    const ids = [...new Set([...mentionText(content).matchAll(/<@&(\d{5,20})>/g)].map((m) => m[1]!))].filter((id) => id !== channel.guildId)
     if (ids.length === 0) return []
     const roles = await this.prisma.role.findMany({ where: { guildId: channel.guildId, id: { in: ids } }, select: { id: true, mentionable: true } })
     const any = roles.some((r) => !r.mentionable) && (await this.hub.access.can(v.userId, channel.id, P.MENTION_EVERYONE))
@@ -1121,15 +1419,25 @@ export class ClientApi {
     return thread
   }
 
-  // The thread's starter, or anyone with Manage Threads.
+  // A locked thread takes messages from moderators only, as on Discord (and the app's canSend): anyone
+  // else is refused here too, whatever the app shows. Buttons still answer, as Discord's interactions do in a
+  // locked thread. Bots post through the twin's own routes, not these.
+  private async notLocked(v: Viewer, channel: { id: string; locked?: boolean | null }) {
+    if (channel.locked && !(await this.hub.access.can(v.userId, channel.id, P.MANAGE_THREADS))) throw new ThreadLocked()
+  }
+
+  // The thread's starter, or anyone with Manage Threads. Locking and unlocking is for Manage Threads only, as on Discord.
   async patchThread(v: Viewer, channelId: string, body: Body) {
     const channel = await this.channel(v, channelId)
     if (!THREAD_TYPES.has(channel.type)) throw new HttpError(400, 'Only threads can be renamed or archived here')
-    if (channel.ownerId !== v.userId && !(await this.hub.access.can(v.userId, channelId, P.MANAGE_THREADS))) throw new HttpError(403, 'You cannot manage this thread')
+    const moderator = await this.hub.access.can(v.userId, channelId, P.MANAGE_THREADS)
+    if (channel.ownerId !== v.userId && !moderator) throw new HttpError(403, 'You cannot manage this thread')
+    if (typeof body['locked'] === 'boolean' && !moderator) throw new HttpError(403, 'Only moderators can lock or unlock a thread')
     if (typeof body['name'] === 'string' && body['name'].trim()) {
       await this.hub.twin.simulateThreadRename({ channelId, userId: v.userId, name: body['name'].trim().slice(0, 100) })
     }
     if (typeof body['archived'] === 'boolean') await this.hub.twin.simulateThreadArchive({ channelId, archived: body['archived'] })
+    if (typeof body['locked'] === 'boolean') await this.hub.twin.simulateThreadLock({ channelId, locked: body['locked'] })
     if (body['role_line'] === null || typeof body['role_line'] === 'string') await this.hub.threadNames.setRole(channelId, body['role_line'] as string | null)
     const updated = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })
     return { ...channelToAPI(updated), ...this.hub.threadNames.fields(channelId, Boolean(updated.archived)) }
@@ -1187,23 +1495,30 @@ export class ClientApi {
   // to open, a message update, a deferral) or {acknowledged: false}.
   // `by`: whose click, command or form this was. A bot that answers with a modal has opened it
   // for that person in that channel, and only then may they submit it.
-  private async waitForAck(interactionId: string, trace: { channel: string; kind: string; command?: string }, by?: string) {
+  private async waitForAck(interactionId: string, trace: { channel: string; kind: string; command?: string }, by?: string): Promise<InteractionAnswer> {
     const started = Date.now()
     traceInteraction('dispatched', interactionId, trace)
     const deadline = started + INTERACTION_WAIT_MS
     while (Date.now() < deadline) {
-      const row = await this.prisma.interactionResponse.findUnique({ where: { interactionId } })
-      if (row?.acknowledged) {
-        traceInteraction('acknowledged', interactionId, { ...trace, responseType: row.type, elapsedMs: Date.now() - started })
-        const data = row.data ? (JSON.parse(row.data) as unknown) : null
-        const modal = row.type === 9 ? (data as { custom_id?: unknown } | null)?.custom_id : undefined
-        if (by && typeof modal === 'string') await this.hub.store.modalOpened(by, trace.channel, modal)
-        return { interactionId, acknowledged: true, type: row.type, data }
+      const answer = await this.answered(interactionId, trace.channel, by)
+      if (answer) {
+        traceInteraction('acknowledged', interactionId, { ...trace, responseType: answer.type, elapsedMs: Date.now() - started })
+        return answer
       }
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     traceInteraction('no-ack', interactionId, { ...trace, elapsedMs: Date.now() - started })
     return { interactionId, acknowledged: false, type: null, data: null }
+  }
+
+  // The bot's acknowledgement of an interaction, or null while it has none.
+  private async answered(interactionId: string, channel: string, by?: string): Promise<InteractionAnswer | null> {
+    const row = await this.prisma.interactionResponse.findUnique({ where: { interactionId } })
+    if (!row?.acknowledged) return null
+    const data = row.data ? (JSON.parse(row.data) as unknown) : null
+    const modal = row.type === 9 ? (data as { custom_id?: unknown } | null)?.custom_id : undefined
+    if (by && typeof modal === 'string') await this.hub.store.modalOpened(by, channel, modal)
+    return { interactionId, acknowledged: true, type: row.type, data }
   }
 
   // The same rights as a button on a message in the thread. The hub runs nothing itself: the
@@ -1261,14 +1576,15 @@ export class ClientApi {
     }
   }
 
-  async queueAction(v: Viewer, threadId: string, body: Body) {
+  async queueAction(v: Viewer, threadId: string, body: Body, revision?: string) {
     const channel = await this.channel(v, threadId)
     if (!THREAD_TYPES.has(channel.type) || !(await this.hub.access.can(v.userId, threadId, P.SEND_MESSAGES_IN_THREADS))) throw new HttpError(403, 'You cannot send messages here')
-    const click = await this.hub.queues.click(threadId, body)
+    const click = await this.hub.queues.click(threadId, body, revision)
+    if (click.result !== undefined) return { custom_id: click.customId, result: click.result }
     let started: { id: string }
     try {
       click.arm()
-      started = await this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: click.messageId, customId: click.customId })
+      started = await this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: click.messageId, customId: click.customId, beforeDispatch: click.beforeDispatch })
     } catch (error) {
       click.done()
       throw error
@@ -1278,11 +1594,11 @@ export class ClientApi {
     try {
       const ack = await this.waitForAck(started.id, { channel: threadId, kind: 'queue' }, v.userId)
       // Not acknowledged in time: expired, so the bot cannot act on it later.
-      if (!ack.acknowledged && (await this.hub.twin.expireInteraction(started.id))) return { custom_id: click.customId, result: 'unanswered' }
+      const expired = !ack.acknowledged && await this.hub.twin.expireInteraction(started.id)
       // Its answer, also when it came just as the wait ended.
-      const data = ack.acknowledged ? ack.data : JSON.parse((await this.prisma.interactionResponse.findUnique({ where: { interactionId: started.id } }))?.data ?? 'null')
-      const said = (data as { outcome?: unknown } | null)?.outcome
-      return { custom_id: click.customId, result: ACTION_RESULTS.find((r) => r === said) ?? 'done' }
+      const result = expired ? 'unanswered' : queueAnswer(ack.acknowledged ? ack.data : JSON.parse((await this.prisma.interactionResponse.findUnique({ where: { interactionId: started.id } }))?.data ?? 'null'))
+      if (click.beforeDispatch) await this.hub.queues.answerEdit(started.id, result)
+      return { custom_id: click.customId, result }
     } catch (error) {
       await this.hub.twin.expireInteraction(started.id).catch(() => {})
       throw error
@@ -1393,16 +1709,73 @@ export class ClientApi {
     return channel.guildId!
   }
 
-  async command(v: Viewer, body: Body) {
+  // With the app's attempt id a command runs once for this person: the same attempt again (a lost
+  // answer, a reload, a restart of the hub) is given the interaction it started, the same attempt
+  // twice at once is one run, and another command under it is refused. Rights are checked on every
+  // request, so someone who lost the channel or the command is refused as for any command, and
+  // attempts are kept per person, so no one else is ever given one. Kept for COMMAND_ATTEMPT_MS.
+  async command(v: Viewer, body: Body): Promise<InteractionAnswer> {
     const channelId = str(body['channelId'], 'channelId')
-    const guildId = await this.checkCommand(v, channelId, str(body['name'], 'name'))
-    const options = await this.visibleOptions(v, guildId, commandOptions(body['options']))
+    const name = str(body['name'], 'name')
+    const attempt = attemptOf(body['attempt'])
+    const guildId = await this.checkCommand(v, channelId, name)
+    const asked = commandOptions(body['options'])
+    const options = await this.visibleOptions(v, guildId, asked)
     // Attachment options carry the id of a file this device uploaded.
     const fileIds = (list: CommandOption[]): string[] => list.flatMap((o) => [...(o.type === 11 && typeof o.value === 'string' ? [o.value] : []), ...fileIds(o.options ?? [])])
     const attachments = await this.attachmentsFor(v, fileIds(options))
-    const started = await this.hub.twin.simulateSlashCommand({ channelId, userId: v.userId, name: str(body['name'], 'name'), options, attachments })
-    const name = String(body['name'])
-    return this.waitForAck(started.id, { channel: channelId, kind: 'command', command: /^[\w-]{1,32}$/.test(name) ? name : '(command)' }, v.userId)
+    const trace = { channel: channelId, kind: 'command', command: /^[\w-]{1,32}$/.test(name) ? name : '(command)' }
+    const start = () => this.hub.twin.simulateSlashCommand({ channelId, userId: v.userId, name, options, attachments })
+    if (attempt === null) return this.waitForAck((await start()).id, trace, v.userId)
+    const fingerprint = await this.commandFingerprint(channelId, name, asked, attachments)
+    const key = `${v.userId}:${attempt}`
+    const running = this.commandAttempts.get(key)
+    if (running) {
+      if (running.fingerprint !== fingerprint) throw changedAttempt()
+      return running.answer
+    }
+    const answer = this.attemptCommand(v.userId, attempt, fingerprint, start, trace)
+    this.commandAttempts.set(key, { fingerprint, answer })
+    try {
+      return await answer
+    } finally {
+      if (this.commandAttempts.get(key)?.answer === answer) this.commandAttempts.delete(key)
+    }
+  }
+
+  private async attemptCommand(userId: string, attempt: string, fingerprint: string, start: () => Promise<{ id: string; delivered: number }>, trace: { channel: string; kind: string; command: string }) {
+    const earlier = await this.hub.store.claimCommandAttempt(userId, attempt, fingerprint)
+    if (earlier) {
+      if (earlier.fingerprint !== fingerprint) throw changedAttempt()
+      // Taken, and the hub stopped before it knew which interaction it started.
+      if (earlier.interactionId === null) throw new HttpError(409, 'This command may have run. Check the thread before running it again.')
+      return (await this.answered(earlier.interactionId, trace.channel, userId)) ?? { interactionId: earlier.interactionId, acknowledged: false, type: null, data: null }
+    }
+    let started: { id: string; delivered: number }
+    try {
+      started = await start()
+    } catch (error) {
+      // The twin gives the bot an interaction last: one that failed was not given.
+      await this.hub.store.releaseCommandAttempt(userId, attempt).catch((e) => console.error('[hub] command attempt not released:', e))
+      throw error
+    }
+    // No bot was connected to be given it: it cannot have run, so the same attempt may run again.
+    if (started.delivered === 0) await this.hub.store.releaseCommandAttempt(userId, attempt)
+    else await this.hub.store.commandAttemptStarted(userId, attempt, started.id)
+    return this.waitForAck(started.id, trace, userId)
+  }
+
+  // What a command asks, to tell the same attempt from another: a file by its name, type and bytes,
+  // as the app uploads its kept copy again (a new id) when it runs a reviewed attempt.
+  private async commandFingerprint(channelId: string, name: string, options: CommandOption[], attachments: APIAttachment[]) {
+    const files = new Map<string, string>()
+    for (const a of attachments) files.set(a.id, `${a.filename}:${a.content_type ?? ''}:${await this.hub.attachments.digest(a)}`)
+    const same = (list: CommandOption[]): CommandOption[] => list.map((o) => ({
+      ...o,
+      ...(o.type === 11 && typeof o.value === 'string' && { value: files.get(o.value) ?? o.value }),
+      ...(o.options && { options: same(o.options) }),
+    }))
+    return sha256(JSON.stringify([channelId, name, same(options)]))
   }
 
   // A channel option can only name a channel of this server that the person can see, as a
@@ -1426,10 +1799,13 @@ export class ClientApi {
 
   async autocomplete(v: Viewer, body: Body) {
     const channelId = str(body['channelId'], 'channelId')
-    const guildId = await this.checkCommand(v, channelId, str(body['name'], 'name'))
+    const name = str(body['name'], 'name')
+    const guildId = await this.checkCommand(v, channelId, name)
     const choices = await this.hub.twin
       .simulateAutocomplete({ channelId, userId: v.userId, name: str(body['name'], 'name'), options: await this.visibleOptions(v, guildId, commandOptions(body['options'])), focused: str(body['focused'], 'focused'), timeout: INTERACTION_WAIT_MS })
       .catch(() => [])
+    // A bot can answer after access to its thread or command was withdrawn.
+    if (choices.length && (await this.checkCommand(v, channelId, name)) !== guildId) return { choices: [] }
     return { choices }
   }
 }
@@ -1461,4 +1837,14 @@ function commandOptions(value: unknown, level = 1): CommandOption[] {
     const v = option.value
     return [{ name: option.name, type: option.type, ...((typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') && { value: v }), ...(Array.isArray(option.options) && { options: commandOptions(option.options, level + 1) }) }]
   })
+}
+
+const changedAttempt = () => new HttpError(409, 'This attempt was a different command. Run it again as a new one.')
+
+// Sending in a locked thread without Manage Threads (Discord answers 50083 there); the app reads the reason.
+class ThreadLocked extends HttpError {
+  readonly reason = 'thread_locked'
+  constructor() {
+    super(403, 'This thread has been locked. Only moderators can send messages.')
+  }
 }

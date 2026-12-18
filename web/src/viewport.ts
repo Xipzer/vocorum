@@ -89,7 +89,19 @@ function letGo(el: HTMLElement) {
     return void requestAnimationFrame(() => requestAnimationFrame(() => {
       dropping = null
       if (document.activeElement === el) el.blur()
+      for (const run of afterDrop.splice(0)) run()
     }))
   }
   el.blur()
+}
+
+// What waits for the box to let go (a sheet's focus, onceLetGo).
+const afterDrop: Array<() => void> = []
+/** Runs `run` once the message box the page is sending the keyboard down from has let go, at once
+ *  when there is none. What opens over the chat and takes the focus (a card sheet, a page in a
+ *  drawer) took it at once from the box, before the box had set off with the keyboard: the box
+ *  stood, then jumped (the lead in letGo, undone). */
+export function onceLetGo(run: () => void) {
+  if (dropping) afterDrop.push(run)
+  else run()
 }

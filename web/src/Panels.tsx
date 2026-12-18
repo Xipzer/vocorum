@@ -1,38 +1,48 @@
 // Side panels beside the thread (docked on desktop, full screen on phones):
 // message search and a channel's pins. Plus the mentions inbox view.
 
+import { keptTab, useKeepTab } from './tab-memory.ts'
+import { BotTag } from './BotTag.tsx'
+import { usePins, usePinNews } from './pin-news.ts'
 import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useScheduledCancellation } from './scheduled-cancel.ts'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
-import { below, sessionActions, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { drawerPull } from './gesture.ts'
+import { SwipeRow } from './SwipeRow.tsx'
+import { liveRows, rowControl } from './live-rows.ts'
 import { openSiteInWorkspace } from './board-route.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { profileSheet, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { api, call, type Bookmark, type Channel, type Presence, type HubRequest, type HubState, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
+import { api, ApiError, call, type Bookmark, type Channel, type Presence, type HubRequest, type HubState, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { Replicas } from './Replicas.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { useLayer } from './layers.ts'
+import { focusBack, focusNow, useBackEntry, useLayer } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
-import { authorName, DM_GUILD, dmName, isDm, machineOf, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useStore, useTyping } from './store.ts'
+import { authorName, DM_GUILD, dmName, isDm, machineOf, mentionsUser, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { whenHubAnswers } from './hub-away.ts'
-import { LIFECYCLE_NOTE, LIFECYCLE_TEXT } from './thread-names.ts'
+import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
 import { can, canInvite, P } from './perms.ts'
-import { clock, displayName, plain, sessionLine, summary } from './text.ts'
+import { clock, dateTime, displayName, plain, sessionLine, summary } from './text.ts'
+import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
 import { navFrame } from './nav-motion.ts'
+import { castEdge } from './edge.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
@@ -64,18 +74,53 @@ export function useWhere() {
 
 // Server snippets mark hits with **…**; shown as highlights, everything else as text.
 // Mentions arrive as ids (<@id>, <#id>) and read as the names the chat shows.
-export function Snippet({ text, userName, channelName }: { text: string; userName: (id: string) => string | null; channelName: (id: string) => string | null }) {
-  // Markdown syntax around the hits is noise in a one-line result.
-  const parts = text
-    .replace(/<@!?(\d+)>/g, (_, id: string) => `@${userName(id) ?? 'someone'}`)
-    .replace(/<#(\d+)>/g, (_, id: string) => `#${channelName(id) ?? 'channel'}`)
-    .replace(/```\w*|`/g, '')
-    .replace(/^#{1,6}\s+|^>\s?|^-#\s+/gm, '')
-    .split(/\*\*(.+?)\*\*/g)
-    .map((part, i) => (i % 2 ? part : part.replace(/[*_~]{1,3}/g, '')))
+export function Snippet({ text, source, userName, channelName }: { text: string; source: string; userName: (id: string) => string | null; channelName: (id: string) => string | null }) {
+  // Older hubs stripped backticks even around examples. Recover their
+  // literal ranges only when the masked source matches the hit exactly.
+  const marked = displayText(text)
+  const parts: string[] = []
+  let start = 0
+  // Consume escapes before testing for a delimiter. A literal star can
+  // touch the opening or closing ** of a hit inside code.
+  for (const m of marked.matchAll(/\\[^\w\s]|\*\*/gu)) {
+    if (m[0] !== '**') continue
+    parts.push(marked.slice(start, m.index))
+    start = m.index + 2
+  }
+  parts.push(marked.slice(start))
+  const literal = new Set<number>()
+  if (source.includes('`') && text.includes('<')) {
+    const raw = displayText(source).replace(/\*\*|__|~~/g, '')
+    const bare = raw.replace(/`+/g, '')
+    if (bare === parts.join('')) {
+      let at = 0
+      for (const piece of raw.split(/(\\[^\w\s]|```[\s\S]*?```|``[^`]*``|`[^`]*`)/gu)) {
+        const value = piece.replace(/`+/g, '')
+        if (piece.startsWith('`')) for (const m of value.matchAll(/</g)) literal.add(at + m.index)
+        at += value.length
+      }
+    }
+  }
+  // Consume escapes and references in one pass. Names are display text,
+  // never another chance to find a tag or introduce a highlight.
+  let offset = 0
+  const render = (part: string, i: number) => {
+    const value = part.replace(/\\([^\w\s]|_)|<@!?(\d+)>|<#(\d+)>|<@&\d+>|<a?:(\w+):\d+>|^#{1,6}\s+|^>\s?|^-#\s+|[*_~`]/gmu,
+      (tag, escaped, user, channel, emoji, index) => {
+        if (escaped) return escaped
+        if (literal.has(offset + index)) return tag
+        if (user) return `@${userName(user) ?? 'someone'}`
+        if (channel) return `#${channelName(channel) ?? 'channel'}`
+        if (emoji) return `:${emoji}:`
+        if (tag.startsWith('<@&')) return '@role'
+        return i % 2 ? tag : ''
+      })
+    offset += part.length
+    return i % 2 ? <mark key={i}>{value}</mark> : value
+  }
   return (
     <span className="snippet">
-      {parts.map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}
+      {parts.map(render)}
     </span>
   )
 }
@@ -127,7 +172,7 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
     if (!anchor || !on) return
     const down = (e: PointerEvent) => {
       const target = e.target as Element
-      if (box.current?.contains(target) || target.closest?.(`${anchor}, .sheet-layer, .overlay, .lightbox`)) return
+      if (box.current?.contains(target) || target.closest?.(`${anchor}, .panel-shield, .sheet-layer, .overlay, .lightbox`)) return
       close.current()
     }
     document.addEventListener('pointerdown', down)
@@ -147,14 +192,13 @@ function panelMotion(el: HTMLElement, modal: boolean, out: boolean): Promise<voi
   const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
   if (!(ms > 0)) return null
   const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
-  // Only transform and filter are animated, so the whole slide runs on the compositor. The edge
-  // shadow does not change during it: it is worn for the slide, not animated (an animated
-  // property the compositor cannot run takes the slide back to the main thread in Chromium).
+  // Only transform, filter and opacity are animated, so the whole slide runs on the compositor.
+  // The edge shadow is the panel's own and goes with it, as strong as its place allows (castEdge).
   const away = { transform: modal ? 'translateY(100%)' : 'translateX(100%)' }
   const here = { transform: 'none' }
-  if (!modal) el.style.boxShadow = '-12px 0 32px rgb(0 0 0 / 0.6)'
-  const anims = [el.animate(out ? [here, away] : [away, here], timing)]
-  // Beneath it: the list when the panel was opened from there (Scheduled on the rail), else the chat.
+  const anims = [el.animate(out ? [here, away] : [away, here], { ...timing, id: 'panel-move' })]
+  if (!modal) anims.push(castEdge(el, out ? 0 : 1, out ? 1 : 0, timing))
+  // Beneath it: the list when the panel was opened from there (Agents on the user bar), else the chat.
   const chat = document.querySelector<HTMLElement>('.sidebar.open') ?? document.querySelector<HTMLElement>('.app > .chat')
   if (chat && !modal) {
     // Where what lies beneath stands, covered (0) and uncovered (1): the push's own (nav-motion.ts).
@@ -164,9 +208,10 @@ function panelMotion(el: HTMLElement, modal: boolean, out: boolean): Promise<voi
   }
   return Promise.all(anims.map((a) => a.finished)).then(
     () => {
+      // A close may take another frame to unmount. Cancelling the filled animation
+      // used to put the entire panel back on screen in that gap.
+      if (out) el.style.transform = away.transform
       anims.forEach((a) => a.cancel())
-      // In place it has no edge to cast from; on its way out it keeps the shadow until it is gone.
-      if (!modal && !out) el.style.boxShadow = ''
     },
     () => {},
   )
@@ -177,17 +222,27 @@ export const panelShut = new WeakMap<Element, () => void>()
 
 // A panel's tabs, as Discord's: the words, and under the chosen one a line that slides to the next
 // (on the compositor; at once with reduced motion). Arrow keys, Home and End move between them.
-export function PanelTabs<T extends string>({ tabs, value, onChange, label }: { tabs: Array<{ id: T; label: ReactNode }>; value: T; onChange: (id: T) => void; label: string }) {
+export function PanelTabs<T extends string>({ tabs, value, onChange, label, instant = false }: { tabs: Array<{ id: T; label: ReactNode }>; value: T; onChange: (id: T) => void; label: string; instant?: boolean }) {
   const list = useRef<HTMLSpanElement>(null)
   const [placed, setPlaced] = useState(false)
   useLayoutEffect(() => {
+    if (instant) return
     const el = list.current
     const on = el?.querySelector<HTMLElement>('[aria-selected="true"]')
     if (!el || !on) return
-    el.style.setProperty('--beam-x', `${on.offsetLeft}px`)
-    el.style.setProperty('--beam-w', `${on.offsetWidth}`)
+    const place = () => {
+      // Measure both before writing either. A layout read between writes starts a
+      // slide at the old width, then cancels it to start another at the new width.
+      const { offsetLeft, offsetWidth } = on
+      el.style.setProperty('--beam-x', `${offsetLeft}px`)
+      el.style.setProperty('--beam-w', `${offsetWidth}`)
+    }
+    place()
     setPlaced(true)
-  })
+    const observer = new ResizeObserver(place)
+    for (const tab of el.querySelectorAll('[role=tab]')) observer.observe(tab)
+    return () => observer.disconnect()
+  }, [value, tabs.length, instant])
   const key = (e: React.KeyboardEvent, i: number) => {
     const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null
     if (next === null) return
@@ -197,13 +252,13 @@ export function PanelTabs<T extends string>({ tabs, value, onChange, label }: { 
     list.current?.querySelectorAll<HTMLElement>('[role=tab]')[tabs.indexOf(t)]?.focus()
   }
   return (
-    <span ref={list} className="panel-tabs" role="tablist" aria-label={label} data-placed={placed || undefined}>
+    <span ref={list} className="panel-tabs" role="tablist" aria-label={label} data-instant={instant || undefined} data-placed={(!instant && placed) || undefined}>
       {tabs.map((t, i) => (
         <button key={t.id} type="button" role="tab" aria-selected={value === t.id} tabIndex={value === t.id ? 0 : -1} className={`tab${value === t.id ? ' on' : ''}`} onClick={() => onChange(t.id)} onKeyDown={(e) => key(e, i)}>
           {t.label}
         </button>
       ))}
-      <i className="panel-tab-beam" aria-hidden="true" />
+      {!instant && <i className="panel-tab-beam" aria-hidden="true" />}
     </span>
   )
 }
@@ -214,20 +269,69 @@ export function PanelTabs<T extends string>({ tabs, value, onChange, label }: { 
 const Embedded = createContext(false)
 export const EmbeddedPanels = Embedded.Provider
 export function Panel(props: Parameters<typeof PanelFrame>[0]) {
-  return useContext(Embedded) ? <>{props.extra && <div className="panel-tools">{props.extra}</div>}{props.children}</> : <PanelFrame {...props} />
+  const drawer = useContext(InDrawer)
+  if (useContext(Embedded)) return <>{props.extra && <div className="panel-tools">{props.extra}</div>}{props.children}</>
+  return drawer ? <DrawerPanel {...props} close={drawer} /> : <PanelFrame {...props} />
 }
 
-function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; anchor?: string }) {
+// A phone's channel page and member list, as Discord's iPhone app (his film, 12 Dec 17:19): a
+// drawer that comes up from the foot of the screen at its whole height over the chat, which stays
+// under it, dimmed. It is the shared sheet (Sheet.tsx: its motion, its drag down, Back and Esc);
+// the panel in it keeps its head (Back and its actions) and its lists, as on a page.
+const InDrawer = createContext<(() => void) | null>(null)
+
+// The panel moves, its hit surface stays put. A tablet popout dismisses
+// on the outside tap's click, never on the press that starts it.
+function PanelShield({ dashboard, close }: { dashboard?: boolean; close?: () => void }) {
+  return <div className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => { e.stopPropagation(); close?.() }} />
+}
+export function PanelDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const spec: SheetSpec = { title, groups: [], cardClass: 'panel-sheet whole', card: (finish) => <InDrawer.Provider value={() => finish(() => {})}>{children}</InDrawer.Provider> }
+  return <><PanelShield /><Sheet spec={spec} onClose={onClose} /></>
+}
+
+// A panel's way back at the start of its head: the touch headers' full arrow, or a close X on a
+// phone's modal (one with an action). The same in a drawer as on a page.
+function PanelBack({ onClick, close = false }: { onClick: () => void; close?: boolean }) {
+  return (
+    <button className="icon-button panel-back" onClick={onClick} aria-label="Close panel">
+      <Icon name={close ? 'close' : 'backArrow'} size={24} />
+    </button>
+  )
+}
+
+function DrawerPanel({ title, icon, count, children, extra, kind, close }: Parameters<typeof PanelFrame>[0] & { close: () => void }) {
+  return (
+    <div className={`side-panel${kind ? ` ${kind}-panel` : ''}`}>
+      <header className="panel-head">
+        <PanelBack onClick={close} />
+        {icon && <Icon name={icon} size={20} className="panel-icon" />}
+        <div className="panel-title">
+          {title}
+          {count ? <span className="panel-count num">{count}</span> : null}
+        </div>
+        {extra}
+      </header>
+      {children}
+    </div>
+  )
+}
+
+function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
   const popout = usePopout(anchor, box, onClose)
-  const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, Boolean(action), out) : null)
+  const press = useLayerPress(kind)
+  const dashboard = kind === 'agents' || kind === 'machines'
+  const desktop = useDesktop()
+  const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, dashboard || Boolean(action), out) : null)
   const leaving = useRef(false)
   const close = () => {
     if (leaving.current) return
     const gone = moving(true)
     if (!gone) return onClose()
     leaving.current = true
-    void gone.then(onClose)
+    // Another command can replace this panel while it is sliding out.
+    void gone.then(() => { if (box.current) onClose() })
   }
   useLayoutEffect(() => void moving(false), [])
   // Live lists (Services, Scheduled, the inbox, threads): rows that change by themselves keep
@@ -246,62 +350,67 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     panelShut.set(el, onClose)
     return () => void panelShut.delete(el)
   }, [onClose])
-  // Under every menu and dialog on the layer stack: Escape reaches a panel last.
-  useLayer(true, close, { late: true })
-  // A modal on a phone (Threads) follows its header down, as an iOS sheet does: past a quarter
-  // of the height or on a fling it goes, short of that it springs back.
-  const drag = useRef<{ y: number; t: number; dy: number; v: number } | null>(null)
-  const pullDown = action && !popout ? {
-    onTouchStart: (e: React.TouchEvent) => {
-      if (e.touches.length !== 1 || !isPhone() || leaving.current || (e.target as Element).closest('button')) return
-      drag.current = { y: e.touches[0]!.clientY, t: Date.now(), dy: 0, v: 0 }
-    },
-    onTouchMove: (e: React.TouchEvent) => {
-      const d = drag.current
-      const el = box.current
-      if (!d || !el) return
-      const dy = Math.max(0, e.touches[0]!.clientY - d.y)
-      const now = Date.now()
-      if (now > d.t) Object.assign(d, { v: (dy - d.dy) / (now - d.t), t: now })
-      d.dy = dy
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-      // Its own layer while the finger moves it, so it is slid and not drawn again at each move.
-      el.style.willChange = 'transform'
-      el.style.transition = 'none'
-      el.style.transform = `translateY(${dy}px)`
-    },
-    onTouchEnd: () => {
-      const d = drag.current
-      const el = box.current
-      drag.current = null
-      if (!d || !el || !d.dy) return
-      const done = d.dy > el.offsetHeight / 4 || (Date.now() - d.t < 100 && d.v > 0.5)
-      const style = getComputedStyle(document.documentElement)
-      const token = style.getPropertyValue('--nav').trim()
-      const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000) * (done ? Math.max(0.5, 1 - d.dy / el.offsetHeight) : 0.5)
-      if (!(ms > 0)) return void (done && onClose())
-      leaving.current = done
-      const move = el.animate([{ transform: `translateY(${d.dy}px)` }, { transform: done ? 'translateY(100%)' : 'none' }], { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' })
-      void move.finished.then(() => {
-        if (done) return onClose()
-        el.style.transition = el.style.transform = el.style.willChange = ''
-        move.cancel()
-      }, () => {})
-    },
-  } : {}
-  return (
-    <aside ref={box} className={`side-panel${kind ? ` ${kind}-panel` : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}`} style={popout ?? undefined} role="complementary">
-      <header className="panel-head" {...pullDown}>
-        <button className="icon-button panel-back" onClick={close} aria-label="Close panel">
-          <Icon name={action ? 'close' : 'back'} size={22} />
-        </button>
+  // Remember the actual trigger before a field can autofocus. Switching
+  // dashboard tabs can reuse this frame with a different trigger.
+  const opener = useMemo(() => anchor ? focusNow() : null, [anchor])
+  // Escape reaches a panel last. A click outside or a jump owns its own focus.
+  useLayer(true, () => {
+    if (popout && anchor && opener?.matches(anchor)) focusBack(opener, box.current)
+    close()
+  }, { late: true })
+  const dismiss = useRef(onClose)
+  dismiss.current = onClose
+  const pulls = (dashboard || Boolean(action) || kind === 'inbox') && !popout
+  useEffect(() => {
+    const el = box.current
+    if (!pulls || !el) return
+    return drawerPull(el, () => {
+      if (!isPhone() || leaving.current) return null
+      let from = 0
+      return {
+        // Catch a spring-back on contact. An entrance can finish under a resting finger.
+        returning: el.getAnimations().find(a => a.id === 'panel-return'),
+        move(dy, _, first) {
+          if (first) {
+            swallowRelease()
+            for (const animation of el.getAnimations()) if (animation.id === 'panel-move') {
+              from = new DOMMatrix(getComputedStyle(el).transform).m42
+              animation.cancel()
+            }
+          }
+          el.style.transform = `translateY(${from + dy}px)`
+        },
+        end(dy, velocity, cancelled) {
+          const done = !cancelled && dy > 0 && velocity > -0.5 && (dy > el.offsetHeight / 4 || velocity > 0.5)
+          const style = getComputedStyle(document.documentElement)
+          const token = style.getPropertyValue('--nav').trim()
+          const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000) * (done ? Math.max(0.5, 1 - dy / el.offsetHeight) : 0.5)
+          leaving.current = done
+          el.style.transform = ''
+          if (!(ms > 0) || !el.isConnected || !(from + dy)) return void (done && dismiss.current())
+          const move = el.animate([{ transform: `translateY(${from + dy}px)` }, { transform: done ? 'translateY(100%)' : 'none' }], { id: done ? 'panel-move' : 'panel-return', duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' })
+          void move.finished.then(() => {
+            if (done) return box.current === el && dismiss.current()
+            move.cancel()
+          }, () => {})
+        },
+      }
+    })
+  }, [pulls])
+  // Keep the backdrop until the drawer has finished leaving. Dismiss on
+  // click, so the lift cannot activate the page underneath.
+  return <>
+    {!desktop && (dashboard || popout || isPhone()) && <PanelShield dashboard={dashboard} close={close} />}
+    <aside ref={box} onPointerDownCapture={press} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}`} style={popout ?? undefined} role="complementary">
+      <header className="panel-head">
+        <PanelBack onClick={close} close={Boolean(action)} />
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
         <div className="panel-title">
           {title}
           {count ? <span className="panel-count num">{count}</span> : null}
         </div>
         {extra}
-        <button className="icon-button panel-close" onClick={close} aria-label="Close">
+        <button className="icon-button panel-close" onClick={close} aria-label={kind === 'search' ? 'Close search' : 'Close'}>
           <Icon name="close" size={18} />
         </button>
         {action && (
@@ -312,50 +421,53 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
       </header>
       {children}
     </aside>
-  )
+  </>
 }
 
 // A lone picture in the pins popout: whole, within the popout's 420px and a phone's width.
 const PIN_PICTURE = { maxW: 340, maxH: 300 }
 
 export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump }) {
-  const [pins, setPins] = useState<Message[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const list = useStore((d) => d.messages[channelId]?.list)
-  const pinnedKey = (list ?? []).filter((m) => m.pinned).map((m) => m.id).join(',')
+  // A new pin can be much older than the chat's loaded window.
+  const news = usePinNews(channelId)
+  const pinnedKey = [...new Set([...(list ?? []).filter((m) => m.pinned).map((m) => m.id), ...(news ?? [])])].join(',')
   const desk = useDesk()
   const state = useStore((d) => d.state)
-  useEffect(() => {
-    api.pins(channelId).then((r) => setPins(r.messages), (e: Error) => setError(e.message))
-  }, [channelId, pinnedKey])
+  const { pins, error, remove, retry } = usePins(channelId, pinnedKey, true)
+  const desktop = useDesktop()
+  const canUnpin = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
   return (
     <Panel title="Pinned messages" icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor=".chat-header [aria-label='Pinned messages']">
-      <div className="panel-body">
-        {error && <div className="error panel-pad">{error}</div>}
+      <div className="panel-body" {...liveRows}>
+        {error && <div className="error panel-pad" role="alert">{error} <button className="link-button" onClick={retry}>Retry</button></div>}
+        {!error && !pins && <p className="ws-meta panel-pad" role="status">Loading pinned messages…</p>}
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
-        {pins?.map((m) => (
-          <div key={m.id} className="pin">
+        {pins?.map((m) => {
+          const author = shownAuthor(state, channelId, m.author)
+          const unpin = canUnpin && <button className="icon-button" aria-label="Unpin" title="Unpin"
+            onClick={() => void whenHubAnswers(() => api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.say)}>
+            <Icon name="close" size={16} />
+          </button>
+          return <div key={m.id} className="pin">
             <div className="result-head">
-              <Avatar id={m.author.id} name={shownAuthor(state, channelId, m.author)} size="inline" />
-              <b style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{shownAuthor(state, channelId, m.author)}</b>
-              <span className="num">{when(m.timestamp)}</span>
-              <span className="pin-actions">
-                <button className="icon-button" onClick={() => onJump(channelId, m.id)} aria-label="Jump to message" title="Jump">
-                  <Icon name="chevron" size={16} />
-                </button>
-                {(can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)) && <button
-                  className="icon-button"
-                  onClick={() => void whenHubAnswers(() => api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => setPins((p) => p?.filter((x) => x.id !== m.id) ?? null), store.say)}
-                  aria-label="Unpin"
-                  title="Unpin"
-                >
-                  <Icon name="close" size={16} />
-                </button>}
-              </span>
+              <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} actions={!desktop && unpin}>
+                <Avatar id={m.author.id} name={author} size="inline" />
+                <span className="pin-by">
+                  <b style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{author}</b>
+                  <span className="num">{when(m.timestamp)}</span>
+                </span>
+                <span className="pin-actions">
+                  <button className="icon-button" onClick={() => onJump(channelId, m.id)} aria-label="Jump to message" title="Jump">
+                    <Icon name="chevron" size={16} />
+                  </button>
+                  {desktop && unpin}
+                </span>
+              </NotificationRow>
             </div>
             {/* As Discord's: the words, then what the message carries, shown and not named. */}
             <div className="pin-body">
-              {m.content && <div className="pin-text"><Markdown text={m.content.length > 600 ? `${m.content.slice(0, 600)}…` : m.content} ctx={ctx} /></div>}
+              {m.content && <div className="pin-text"><Markdown text={m.content} limit={600} ctx={ctx} /></div>}
               {Boolean(m.attachments?.length || m.embeds?.length) && (
                 <div className="pin-media">
                   <Attachments attachments={m.attachments ?? []} flags={m.flags} ctx={ctx} single={PIN_PICTURE} />
@@ -365,7 +477,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
               {!m.content && !m.attachments?.length && !m.embeds?.length && <span className="muted">{summary(m)}</span>}
             </div>
           </div>
-        ))}
+        })}
       </div>
       {desk && pins?.length === 0 && (
         <p className="pins-protip">
@@ -383,24 +495,82 @@ const DISMISS_FEATURE = 'mentions-dismiss'
 const DISMISS_ASKS = 20
 
 function useMentions(guildId?: string, channelId?: string) {
+  const access = useStore(d => d.accessVersion)
   const [mentions, setMentions] = useState<Mention[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const seen = useStore((d) => d.seen)
   const canDismiss = useStore((d) => d.state?.features?.includes(DISMISS_FEATURE) === true)
   const [again, setAgain] = useState(0)
+  const dismissedDuringRead = useRef<Set<string> | null>(null)
+  const writes = useRef(Promise.resolve())
+  // An Undo belongs to the exact rows this window dismissed. A later
+  // dismissal elsewhere can have the same IDs but is not ours to undo.
+  const targets = useRef(new Map<string, Mention>())
+  const queued = useRef(new Map<string, Mention>())
+  // Rows whose badge this window has taken away and not given back: a refusal gives back only these,
+  // once, whatever an Undo did while it was out.
+  const lowered = useRef(new Set<Mention>())
+  const canUndo = (m: Mention) => targets.current.get(m.message.id) === m
+  const forget = (items: Mention[]) => {
+    for (const m of items) if (canUndo(m)) targets.current.delete(m.message.id)
+  }
+  const listed = useRef(mentions)
+  useLayoutEffect(() => { listed.current = mentions }, [mentions])
+  // The listing, its retry and any outstanding Undo belong to this grant.
+  // Clear them before painting, even after a previous retry or restore.
+  useLayoutEffect(() => {
+    setMentions(null)
+    setError(null)
+    writes.current = Promise.resolve()
+    targets.current.clear()
+    queued.current.clear()
+    lowered.current.clear()
+  }, [access, guildId, channelId])
   useEffect(() => {
     let live = true
-    if (!again) setMentions(null)
+    const dismissed = dismissedDuringRead.current = new Set<string>()
     setError(null)
-    api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => { if (live) setMentions(r.mentions) }, (e: Error) => { if (live) setError(e.message) })
+    const current = () => live && access === store.data.accessVersion
+    api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => {
+      if (current()) setMentions(r.mentions.filter(m => !dismissed.has(m.message.id)))
+    }, (e: Error) => { if (current()) setError(e.message) }).finally(() => {
+      if (dismissedDuringRead.current === dismissed) dismissedDuringRead.current = null
+    })
     return () => { live = false }
-  }, [guildId, channelId, again])
+  }, [access, guildId, channelId, again])
   // Dismissed on another of his devices: gone here too. Taken back there: read again.
   useEffect(() => {
     const off = store.onEvent((type, data) => {
-      if (type === 'MENTIONS_RESTORED') return setAgain((n) => n + 1)
+      if (type === 'RESYNC' || type === 'MENTIONS_RESTORED') {
+        if (type === 'RESYNC') {
+          targets.current.clear()
+          queued.current.clear()
+        } else for (const id of data.message_ids ?? []) {
+          targets.current.delete(id)
+          queued.current.delete(id)
+        }
+        return setAgain(n => n + 1)
+      }
+      if (type === 'MESSAGE_UPDATE' || type === 'MESSAGE_DELETE' || type === 'MESSAGE_DELETE_BULK') {
+        const ids = new Set<string>(type === 'MESSAGE_DELETE_BULK' ? data.ids : [data.id])
+        let changed = false
+        for (const id of ids) {
+          dismissedDuringRead.current?.add(id)
+          queued.current.delete(id)
+          if (targets.current.delete(id)) changed = true
+        }
+        if (changed || listed.current?.some(m => ids.has(m.message.id))) {
+          setMentions(all => all && all.filter(m => !ids.has(m.message.id)))
+          if (type === 'MESSAGE_UPDATE') setAgain(n => n + 1)
+        }
+        return
+      }
       if (type !== 'MENTIONS_DISMISSED') return
       const gone = new Set((data as { message_ids?: string[] }).message_ids ?? [])
+      for (const id of gone) {
+        dismissedDuringRead.current?.add(id)
+        if (queued.current.delete(id)) targets.current.delete(id)
+      }
       setMentions((list) => list && list.filter((m) => !gone.has(m.message.id)))
     })
     return () => void off()
@@ -410,32 +580,72 @@ function useMentions(guildId?: string, channelId?: string) {
   // Unread ones stop counting on their chats at once; the hub's own counts follow.
   const count = (gone: Mention[], by: 1 | -1) => {
     const per = new Map<string, number>()
-    for (const m of gone) if (unread(m)) per.set(m.channel.id, (per.get(m.channel.id) ?? 0) + by)
+    for (const m of gone) {
+      if (by < 0 ? lowered.current.has(m) : !lowered.current.has(m)) continue
+      if (by < 0) lowered.current.add(m)
+      else lowered.current.delete(m)
+      if (unread(m)) per.set(m.channel.id, (per.get(m.channel.id) ?? 0) + by)
+    }
     for (const [id, n] of per) store.shiftMentions(id, n)
   }
+  // What the hub did not take is put back as it was: a refused dismissal counts again, a refused Undo not.
+  const settle = (items: Mention[], restoring: boolean) => count(items, restoring ? -1 : 1)
+  // Keep the UI optimistic, but send Undo after the dismissal it reverses.
+  // The panel may already have closed by the time the first write finishes.
+  const write = (items: Mention[], restoring: boolean) => {
+    const viewer = store.viewerGuard()
+    const current = () => viewer() && access === store.data.accessVersion
+    writes.current = writes.current.then(async () => {
+      if (!current()) return
+      const active = restoring ? items.filter(canUndo) : items.filter(m => queued.current.get(m.message.id) === m)
+      if (!active.length) return
+      if (!restoring) for (const m of active) queued.current.delete(m.message.id)
+      const result = await api.dismissMentions(active.map(m => m.message.id), restoring)
+      if (!current()) return
+      const accepted = new Set(result.message_ids)
+      const refused = active.filter(m => !accepted.has(m.message.id))
+      forget(restoring ? active : refused)
+      // Empty/partial success emits no event for the missing rows. Drop any
+      // optimistic copies and reconcile against what the reader can see now.
+      if (refused.length) {
+        settle(refused, restoring)
+        if (restoring) setMentions(all => all && all.filter(m => !refused.includes(m)))
+        setAgain(n => n + 1)
+      }
+    }).catch((e: Error) => {
+      if (!current()) return
+      forget(items)
+      setError(e.message)
+      settle(items, restoring)
+      setAgain(n => n + 1)
+    })
+  }
   /** They leave the page at once and the hub is told; refused, they come back with why. */
-  const dismiss = (gone: Mention[]) => {
+  const dismiss = (requested: Mention[], offerUndo = false) => {
+    if (!canDismiss || access !== store.data.accessVersion) return
+    const visible = new Set(listed.current)
+    const gone = requested.filter(m => visible.has(m))
     if (!gone.length) return
+    for (const m of gone) {
+      dismissedDuringRead.current?.add(m.message.id)
+      queued.current.set(m.message.id, m)
+      if (offerUndo) targets.current.set(m.message.id, m)
+    }
     const ids = new Set(gone.map((m) => m.message.id))
     setMentions((all) => all && all.filter((m) => !ids.has(m.message.id)))
     count(gone, -1)
-    api.dismissMentions([...ids]).catch((e: Error) => {
-      setError(e.message)
-      count(gone, 1)
-      setAgain((n) => n + 1)
-    })
+    write(gone, false)
   }
   /** Undo: back where they were, by their time. */
-  const restore = (back: Mention[]) => {
+  const restore = (items: Mention[]) => {
+    if (!canDismiss || access !== store.data.accessVersion) return
+    const back = items.filter(canUndo)
     if (!back.length) return
     setMentions((all) => all && [...all, ...back.filter((m) => !all.some((x) => x.message.id === m.message.id))].sort((a, b) => (snowflakeGt(a.message.id, b.message.id) ? -1 : 1)))
     count(back, 1)
-    api.dismissMentions(back.map((m) => m.message.id), true).catch((e: Error) => {
-      setError(e.message)
-      setAgain((n) => n + 1)
-    })
+    write(back, true)
   }
-  return { list, error, unread, canDismiss, dismiss, restore }
+  return { list, error, unread, canDismiss, dismiss, restore, canUndo, forget, retry: () => setAgain(n => n + 1) }
 }
 
 // A mention's right-click menu, as Discord's: Mark As Read or Mark Unread, Jump, and Dismiss where
@@ -457,8 +667,18 @@ function mentionMenu(m: Mention, unread: boolean, at: SheetAt, jump: () => void,
   }
 }
 
-// A mention in the inbox: the whole row opens it; on hover (always on touch) Jump and, where he
-// can dismiss mentions, an × that takes it out for good, as the Mentions page's rows.
+// Keep desktop's inline columns and hover actions. On touch the main target stays
+// on the face, and the same secondary buttons are reached by swipe or Actions.
+// A channel or schedule can outlive the action that was revealed. Retire the
+// old controls (including keyboard focus) when their target changes.
+function NotificationRow({ label, target, actions, children }: { label: string; target?: string; actions: ReactNode; children: ReactNode }) {
+  const desktop = useDesktop()
+  return desktop || !actions ? <>{children}{actions}</> : (
+    <SwipeRow key={target} className="notification-swipe" label={label} actions={actions}>{children}</SwipeRow>
+  )
+}
+
+// A mention in the inbox: the whole row opens it.
 function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; unread: boolean; onJump: Jump; showServer?: boolean; onDismiss?: (gone: Mention[]) => void }) {
   const where = useWhere()
   const state = useStore((d) => d.state)
@@ -471,30 +691,41 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
   const server = showServer && !isDm(m.channel) ? guilds.find((g) => g.id === store.guildOf(m.channel.id))?.name : null
   const jump = () => onJump(m.channel.id, m.message.id)
   const [menu, setMenu] = useState<SheetSpec | null>(null)
-  return (
-    <div className={`ov-item mention-row${unread ? ' unread' : ''}`} onContextMenu={(e) => (e.preventDefault(), setMenu(mentionMenu(m, unread, { x: e.clientX, y: e.clientY }, jump, onDismiss && (() => onDismiss([m])))))}>
-      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
-      <button className="mention-open" onClick={jump}>
-        <span className="ov-main">
-          <i className={`st ${unread ? 'waiting' : 'idle'}`} />
-          <span className="ov-title">
-            <span className="ov-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{shownAuthor(state, m.channel.id, m.message.author)}</span>
-            <span className="ov-age title-age num">{when(m.message.timestamp)}</span>
-            <span className="ov-where">{[server, where(m.channel)].filter(Boolean).join(' · ')}</span>
-          </span>
-        </span>
-        <span className="ov-line">{summary(m.message, name)}</span>
-      </button>
-      <span className="mention-actions">
-        <button className="button cm-jump" onClick={jump}>
-          Jump
+  const showMenu = (at: SheetAt) => setMenu(mentionMenu(m, unread, at, jump, onDismiss && (() => onDismiss([m]))))
+  const press = usePress(showMenu)
+  const author = shownAuthor(state, m.channel.id, m.message.author)
+  const actions = (
+    <span className="mention-actions">
+      <button className="button cm-jump" onClick={jump}>Jump</button>
+      {onDismiss && (
+        <button className="icon-button cm-act cm-dismiss" onClick={() => onDismiss([m])} aria-label="Dismiss" title="Dismiss: it leaves Mentions for good">
+          <Icon name="close" size={16} />
         </button>
-        {onDismiss && (
-          <button className="icon-button cm-act cm-dismiss" onClick={() => onDismiss([m])} aria-label="Dismiss" title="Dismiss: it leaves Mentions for good">
-            <Icon name="close" size={16} />
-          </button>
-        )}
-      </span>
+      )}
+    </span>
+  )
+  return (
+    <div data-mention={m.message.id} className={`ov-item mention-row${unread ? ' unread' : ''}`} onContextMenu={e => {
+      if (e.defaultPrevented) return
+      e.preventDefault()
+      showMenu({ x: e.clientX, y: e.clientY })
+    }}>
+      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
+      <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} actions={actions}>
+        <button className="mention-open" {...press} onClick={jump}>
+          <span className="ov-main">
+            <i className={`st ${unread ? 'waiting' : 'idle'}`} />
+            <span className="ov-title">
+              <span className="mention-by">
+                <span className="ov-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</span>
+                <time className="ov-age title-age num" dateTime={m.message.timestamp}>{when(m.message.timestamp)}</time>
+              </span>
+              <span className="ov-where">{[server, where(m.channel)].filter(Boolean).join(' · ')}</span>
+            </span>
+          </span>
+          <span className="ov-line">{summary(m.message, name)}</span>
+        </button>
+      </NotificationRow>
     </div>
   )
 }
@@ -526,34 +757,43 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
   const old = isOld(m)
   const jump = (x: Mention) => onJump(x.channel.id, x.message.id)
   const [menu, setMenu] = useState<SheetSpec | null>(null)
-  return (
-    <div className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`} onContextMenu={(e) => (e.preventDefault(), setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))))}>
-      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
-      <button className="cm-main" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <i className={`cm-dot${fresh ? ' on' : ''}`} aria-label={failed ? 'Failed' : fresh ? 'Unread' : undefined} />
-        <b className="cm-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{shownAuthor(state, m.channel.id, m.message.author)}</b>
-        <span className="cm-text">{firstLine(m.message.content, name) || summary(m.message, name)}</span>
-      </button>
-      {/* The right column: how many times and when; on hover (always on touch) the actions in its place. */}
-      <span className="cm-meta">
-        {fold.rest.length > 0 && <span className="cm-count num" title={`${fold.rest.length + 1} times, the latest ${when(m.message.timestamp)}`}>{fold.rest.length + 1}×</span>}
-        <time className="cm-time num" dateTime={m.message.timestamp}>{when(m.message.timestamp)}</time>
-      </span>
-      <span className="cm-actions">
-        {fresh && (
-          <button className="icon-button cm-act" onClick={() => store.markSeen(m.channel.id, m.message.id)} aria-label="Mark read" title="Mark read">
-            <Icon name="check" size={18} />
-          </button>
-        )}
-        <button className="button cm-jump" onClick={() => jump(m)}>
-          Jump
+  const desktop = useDesktop()
+  const author = shownAuthor(state, m.channel.id, m.message.author)
+  const meta = (
+    <span className="cm-meta">
+      {fold.rest.length > 0 && <span className="cm-count num" title={`${fold.rest.length + 1} times, the latest ${when(m.message.timestamp)}`}>{fold.rest.length + 1}×</span>}
+      <time className="cm-time num" dateTime={m.message.timestamp}>{when(m.message.timestamp)}</time>
+    </span>
+  )
+  const actions = (
+    <span className="cm-actions">
+      {fresh && (
+        <button className="icon-button cm-act" onClick={() => store.markSeen(m.channel.id, m.message.id)} aria-label="Mark read" title="Mark read">
+          <Icon name="check" size={18} />
         </button>
-        {onDismiss && (
-          <button className="icon-button cm-act cm-dismiss" onClick={() => onDismiss(mentionsOf([fold]))} aria-label="Dismiss" title={fold.rest.length ? `Dismiss all ${fold.rest.length + 1}: they leave Mentions for good` : 'Dismiss: it leaves Mentions for good'}>
-            <Icon name="close" size={16} />
-          </button>
-        )}
-      </span>
+      )}
+      <button className="button cm-jump" onClick={() => jump(m)}>
+        Jump
+      </button>
+      {onDismiss && (
+        <button className="icon-button cm-act cm-dismiss" onClick={() => onDismiss(mentionsOf([fold]))} aria-label="Dismiss" title={fold.rest.length ? `Dismiss all ${fold.rest.length + 1}: they leave Mentions for good` : 'Dismiss: it leaves Mentions for good'}>
+          <Icon name="close" size={16} />
+        </button>
+      )}
+    </span>
+  )
+  return (
+    <div data-mention={m.message.id} className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`} onContextMenu={(e) => (e.preventDefault(), setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))))}>
+      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
+      <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} actions={actions}>
+        <button className="cm-main" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <i className={`cm-dot${fresh ? ' on' : ''}`} aria-label={failed ? 'Failed' : fresh ? 'Unread' : undefined} />
+          <b className="cm-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</b>
+          {!desktop && meta}
+          <span className="cm-text">{firstLine(m.message.content, name) || summary(m.message, name)}</span>
+        </button>
+        {desktop && meta}
+      </NotificationRow>
       {open && (
         <div className="cm-full">
           <p className="cm-body">{fullText(m.message, name)}</p>
@@ -582,23 +822,26 @@ function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: 
   const channel = group.newest.channel
   const server = showServer ? (isDm(channel) ? 'Direct messages' : store.guilds().find((g) => g.id === store.guildOf(channel.id))?.name) : null
   const fresh = group.folds.some((f) => [f.latest, ...f.rest].some(unread))
+  const items = mentionsOf(group.folds)
+  const dismiss = onDismiss && (
+    <button className="icon-button cm-act cm-dismiss cm-dismiss-group" onClick={() => onDismiss(items)} aria-label="Dismiss all here" title="Dismiss all here: they leave Mentions for good">
+      <Icon name="close" size={16} />
+    </button>
+  )
   return (
     <section className="cm-group" aria-label={where(channel)}>
       <header className={`cm-group-head${onDismiss ? ' can-dismiss' : ''}`}>
-        <span className="cm-where">
-          <span className="cm-place">{isDm(channel) ? `@${dmName(store.channel(channel.id) ?? (channel as Channel), store.data.state?.me.id ?? '')}` : where(channel)}</span>
-          {server && <span className="cm-server">{server}</span>}
-        </span>
-        {fresh && (
-          <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, group.newest.message.id)} aria-label="Mark read" title="Mark all here read">
-            <Icon name="check" size={18} />
-          </button>
-        )}
-        {onDismiss && (
-          <button className="icon-button cm-act cm-dismiss cm-dismiss-group" onClick={() => onDismiss(mentionsOf(group.folds))} aria-label="Dismiss all here" title="Dismiss all here: they leave Mentions for good">
-            <Icon name="close" size={16} />
-          </button>
-        )}
+        <NotificationRow label={`mentions in ${where(channel)}`} target={items.map(m => m.message.id).join(',')} actions={dismiss}>
+          <span className="cm-where">
+            <span className="cm-place">{isDm(channel) ? `@${dmName(store.channel(channel.id) ?? (channel as Channel), store.data.state?.me.id ?? '')}` : where(channel)}</span>
+            {server && <span className="cm-server">{server}</span>}
+          </span>
+          {fresh && (
+            <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, group.newest.message.id)} aria-label="Mark read" title="Mark all here read">
+              <Icon name="check" size={18} />
+            </button>
+          )}
+        </NotificationRow>
       </header>
       {group.folds.map((f) => (
         <MentionLine key={f.latest.message.id} fold={f} unread={unread} asking={asking} onJump={onJump} onDismiss={onDismiss} />
@@ -639,22 +882,19 @@ function DensitySwitch({ value, onChange }: { value: Density; onChange: (d: Dens
   )
 }
 
-// The Mentions page: mentions across every server, each marked with its server, and a
-// chooser in the header that narrows the list to one. What asks him something comes first.
-export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump: Jump; onSearch: () => void }) {
+// The Inbox's compact view keeps the server chooser, folding, triage and undo of old links.
+function CompactMentions({ source, onJump, only, setOnly }: { source: ReturnType<typeof useMentions>; onJump: Jump; only: string | null; setOnly: (id: string | null) => void }) {
   // Mentions arrive by themselves: what he is looking at stays where it is.
   const scroller = useRef<HTMLDivElement>(null)
   useScrollAnchor(scroller)
-  const { list: every, error, unread, canDismiss, dismiss, restore } = useMentions()
+  const { list: every, error, unread, canDismiss, dismiss, restore } = source
   const sessions = useStore((d) => d.sessions)
-  const [only, setOnly] = useState<string | null>(null)
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const guilds = store.guilds()
   const dms = useStore((d) => Boolean(d.state?.private_channels))
   const places = [...guilds.map((g) => ({ id: g.id, name: g.name })), ...(dms ? [{ id: DM_GUILD, name: 'Direct messages' }] : [])]
   const picked = places.find((g) => g.id === only)
-  const list = picked ? every?.filter((m) => (isDm(m.channel) ? DM_GUILD : store.guildOf(m.channel.id)) === picked.id) : every
-  const count = list?.filter(unread).length ?? 0
+  const list = every
   // The agent still waits on this very message: answered or not, it has been read.
   const needs = list ? needsYou(list, unread, (m) => sessions[m.channel.id]?.state === 'waiting' && sessions[m.channel.id]?.ask?.messageId === m.message.id) : new Set<string>()
   const [density, setDensity] = useDensity()
@@ -683,20 +923,44 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
     setUndo(null)
   }
   // Dismissed mentions are gone for good; for 8 s the toast can still bring the last ones back.
-  const [gone, setGone] = useState<Mention[] | null>(null)
+  const [batch, setGone] = useState<Mention[] | null>(null)
+  const undoPlace = useRef<{ id: string; access?: number; y: number; restoring: boolean } | null>(null)
+  const mentionRow = (id: string) => scroller.current?.querySelector<HTMLElement>(`[data-mention="${CSS.escape(id)}"] .cm-main`)
+  useLayoutEffect(() => {
+    const at = undoPlace.current, body = scroller.current
+    if (!body || !at?.restoring) return
+    const row = mentionRow(at.id)
+    if (at.access !== store.data.accessVersion || (document.activeElement !== document.body && document.activeElement !== row)) {
+      undoPlace.current = null
+      return
+    }
+    // The optimistic row can be replaced once by the server's receipt.
+    if (row && document.activeElement !== row) {
+      body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - at.y
+      row.focus({ preventScroll: true })
+    }
+  }, [every])
+  useLayoutEffect(() => { undoPlace.current = null }, [only])
+  const gone = batch?.filter(source.canUndo)
   useEffect(() => {
-    if (!gone) return
-    const t = window.setTimeout(() => setGone(null), 8000)
+    if (!batch) return
+    const t = window.setTimeout(() => { source.forget(batch); setGone(null) }, 8000)
     return () => window.clearTimeout(t)
-  }, [gone])
+  }, [batch])
   const onDismiss = canDismiss
     ? (ms: Mention[]) => {
-        dismiss(ms)
+        if (batch) source.forget(batch)
+        const id = ms[0]?.message.id, row = id && mentionRow(id)
+        undoPlace.current = row && scroller.current ? { id, access: store.data.accessVersion,
+          y: row.getBoundingClientRect().top - scroller.current.getBoundingClientRect().top, restoring: false } : null
+        dismiss(ms, true)
         setUndo((u) => (u ? { ...u, toast: false } : u))
         setGone(ms)
       }
     : undefined
   const takeBack = () => {
+    const at = undoPlace.current
+    if (at && gone?.some(m => m.message.id === at.id)) at.restoring = true
     restore(gone ?? [])
     setGone(null)
   }
@@ -714,18 +978,8 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
         })
       : onDismiss?.(rest)
   return (
-    <section className="chat overview">
-      <header className="chat-header">
-        <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
-          <Icon name="back" size={22} className="phone-only" />
-          <Icon name="sidebar" size={20} className="desk-only-icon" />
-        </button>
-        <div className="chat-titles">
-          <span className="chat-title">
-            <Icon name="at" size={20} className="title-icon" />
-            Mentions
-          </span>
-          <span className="chat-sub">
+    <>
+          <div className="panel-meta compact-scope">
             {places.length > 1 ? (
               <button
                 className="mention-scope"
@@ -745,20 +999,8 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
               picked?.name ?? guilds[0]?.name
             )}
             {' · last 14 days'}
-          </span>
-        </div>
-        <span className="chat-actions">
-          {count > 0 && (
-            <button className="button cm-read-all" onClick={() => store.markAllSeen([...new Set(list!.filter(unread).map((m) => m.channel.id))])}>
-              Mark all read
-            </button>
-          )}
-          <button className="icon-button" onClick={onSearch} aria-label="Search messages" title={`Search (${isMac ? "⌘F" : "Ctrl+F"})`}>
-            <Icon name="search" />
-          </button>
-        </span>
-      </header>
-      <div className="messages" ref={scroller}>
+          </div>
+      <div className="panel-body" ref={scroller} {...liveRows}>
         <div className="ov mentions-page">
           {error && <div className="error">{error}</div>}
           {(list?.length ?? 0) > 0 && (
@@ -819,7 +1061,7 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
           </button>
         </div>
       )}
-      {gone && (
+      {gone && gone.length > 0 && (
         <div className="snackbar ok cm-toast" role="status">
           <Icon name="check" size={18} />
           <span>{`Dismissed ${gone.length} ${gone.length === 1 ? 'mention' : 'mentions'}`}</span>
@@ -829,7 +1071,7 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
         </div>
       )}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
-    </section>
+    </>
   )
 }
 
@@ -838,7 +1080,7 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
 const UNREAD_CHATS = 25
 const UNREAD_LINES = 3
 function useUnreadChats() {
-  const state = useStore((d) => d.state)
+  const state = useSearchState()
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   if (!state) return []
@@ -885,28 +1127,35 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
   const path = [server, parent && (parent.type === 4 ? parent.name : `#${parent.name}`)].filter(Boolean).join(' › ')
   const count = mentions ? mentions.filter(m => unread?.(m)).length : messages.length + more
   const found = { id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }
+  const readTo = mentions?.[0]?.message.id ?? last
+  const actions = (
+    <>
+      {state && <button className="icon-button" title="Notifications" aria-label="Notifications" onClick={(e) => setMenu(bellSheet(state, channel, below(e.currentTarget), store.notice, setMenu))}><Icon name="bell" size={18} /></button>}
+      <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, readTo)} aria-label="Mark read" title="Mark read">
+        <Icon name="check" size={18} />
+      </button>
+    </>
+  )
   return (
     <section className="cm-group unread-chat inbox-card" aria-label={where(found)}>
       <header className="cm-group-head">
-        <button className="inbox-place" onClick={() => onJump(channel.id, first)}>
-        <span className="inbox-server">{guild?.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : server?.slice(0, 1)}</span>
-        {desktop && <Icon name="chevron" size={12} />}
-        <span className="cm-where">
-          <span className="inbox-title">{isDm(channel) ? `@${dmName(channel, state?.me.id ?? '')}` : channel.type === 0 ? `#${channel.name}` : channel.name || where(found)}
-            {count > 0 && <span className="count-badge num">{count}</span>}
+        <NotificationRow target={readTo} label={where(found)} actions={actions}>
+          <button className="inbox-place" onClick={() => onJump(channel.id, first)}>
+          <span className="inbox-server">{guild?.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : server?.slice(0, 1)}</span>
+          {desktop && <Icon name="chevron" size={12} />}
+          <span className="cm-where">
+            <span className="inbox-title">{isDm(channel) ? `@${dmName(channel, state?.me.id ?? '')}` : channel.type === 0 ? `#${channel.name}` : channel.name || where(found)}
+              {count > 0 && <span className="count-badge num">{count}</span>}
+            </span>
+            {path && <span className="cm-server">{path}</span>}
           </span>
-          {path && <span className="cm-server">{path}</span>}
-        </span>
-        </button>
-        {state && <button className="icon-button" title="Notifications" aria-label="Notifications" onClick={(e) => setMenu(bellSheet(state, channel, below(e.currentTarget), store.notice, setMenu))}><Icon name="bell" size={18} /></button>}
-        <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, mentions?.[0]?.message.id)} aria-label="Mark read" title="Mark read">
-          <Icon name="check" size={18} />
-        </button>
+          </button>
+        </NotificationRow>
         <button className="icon-button" aria-label={collapsed ? 'Expand card' : 'Collapse card'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><Icon name={collapsed ? 'chevron' : 'down'} size={18} /></button>
       </header>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       {!collapsed && messages.map((m, i) => (
-        <div key={m.id} className={`cm-row aged${mentions ? ' mention-row' : ''}${!mentions || unread?.(mentions[i]!) ? ' unread' : ''}`}
+        <div key={m.id} data-mention={mentions ? m.id : undefined} className={`cm-row aged${mentions ? ' mention-row' : ''}${!mentions || unread?.(mentions[i]!) ? ' unread' : ''}`}
           onContextMenu={mentions ? e => {
             e.preventDefault()
             const item = mentions[i]!
@@ -916,7 +1165,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           <div className="cm-main" role={desktop ? undefined : 'button'} tabIndex={desktop ? undefined : 0} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') onJump(channel.id, m.id) }} onClick={(e) => { if (!(e.target as Element).closest('button,a')) onJump(channel.id, m.id) }}>
             <Avatar id={m.author.id} name={shownAuthor(state, channel.id, m.author)} size="inline" version={m.author.avatar} />
             <span className="inbox-by"><b className="cm-author" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
-            {desktop && m.author.bot && <span className="bot-tag">APP</span>}
+            {desktop && m.author.bot && <BotTag />}
             <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>
             {desktop && <button className="button cm-jump" onClick={() => onJump(channel.id, m.id)}>Jump</button>}
             {desktop && mentions && onDismiss && <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss([mentions[i]!])}><Icon name="close" size={16} /></button>}
@@ -959,6 +1208,11 @@ function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext })
   </div>
 }
 
+// A jump closes Inbox. Keep just the picked row and its position until
+// Mentions next opens, not an absolute scrollTop or a copy of the message.
+let mentionPlace: { id: string; y: number; top: number; access?: number } | undefined
+store.onViewerChange(() => { mentionPlace = undefined })
+
 function MentionCards({ list, onJump, unread, onDismiss }: { list: Mention[]; onJump: Jump } & CardMentions) {
   const state = useStore((d) => d.state)
   const groups = new Map<string, Mention[]>()
@@ -988,13 +1242,53 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
 
 // The inbox (bell in the user panel): everything that wants you, across every server:
 // sessions waiting on you or failed, then mentions.
-export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void }) {
-  const { list, error, unread, canDismiss, dismiss } = useMentions()
-  const sessions = useStore((d) => d.sessions)
+function InboxRead({ error, retry }: Pick<ReturnType<typeof useMentions>, 'error' | 'retry'>) {
+  if (error) return <div role="alert" className="error panel-pad">{error} <button className="link-button" onClick={retry}>Try again</button></div>
+  return <div role="status" aria-label="Loading inbox">
+    {[72, 58, 81].map(width => <div className="skeleton-message" aria-hidden="true" key={width}>
+      <i className="skeleton-avatar" />
+      <i className="skeleton-bar name" style={{ width: 104 }} />
+      <i className="skeleton-bar" style={{ width: `${width}%` }} />
+    </div>)}
+  </div>
+}
+
+export function InboxPanel({ onClose, onJump, onOpen, guildId, startMentions }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; guildId?: string; startMentions?: boolean }) {
+  const source = useMentions()
+  const { list, error, unread, canDismiss, dismiss } = source
   const machineName = useMachineName()
-  const needs = Object.values(sessions)
-    .filter((s) => s.state === 'waiting' || s.state === 'failed')
-    .sort((a, b) => b.since.localeCompare(a.since))
+  const alerts = useInboxAlerts()
+  const { needs } = alerts
+  const [marking, setMarking] = useState(false)
+  const [feedback, setFeedback] = useState<{ viewer: string; text: string; undo?: () => void; error?: boolean } | null>(null)
+  useEffect(() => {
+    if (!feedback) return
+    const timer = window.setTimeout(() => setFeedback(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [feedback])
+  const write = async (keys: string[], undo?: number) => {
+    const { viewer } = alerts
+    setMarking(true)
+    const result = await acknowledge(viewer, keys, undo)
+    setMarking(false)
+    if (!result) return
+    if (result.error) setFeedback({ viewer, text: result.error, error: true })
+    else setFeedback(undo ? null : { viewer, text: keys.length === 1 ? 'Alert dismissed' : `${keys.length} alerts dismissed`, undo: () => void write(keys, result.revision) })
+  }
+  const mark = (ids: string[]) => {
+    if (marking || !ids.length || !ids.every(id => alerts.digests.has(id))) return
+    void write(ids.map(id => alerts.digests.get(id)!))
+  }
+  const alertRow = (identity: string, title: string, content: ReactNode) => {
+    if (!alerts.supported) return <Fragment key={identity}>{content}</Fragment>
+    const action = <button type="button" className="icon-button alert-dismiss" disabled={marking || !alerts.digests.has(identity)}
+      aria-label={`Dismiss ${title} from Inbox`} title="Dismiss from Inbox" onClick={() => void mark([identity])}>
+      <Icon name="close" size={18} />{!desktop && <span>Dismiss</span>}
+    </button>
+    return <div className="inbox-alert" key={`${alerts.viewer}:${identity}`}>
+      <NotificationRow label={title} actions={action}>{content}</NotificationRow>
+    </div>
+  }
   const unreadCount = list?.filter(unread).length ?? 0
   // Agents' requests: pending first, then what was decided in the last 15 minutes.
   const allRequests = useStore((d) => d.requests)
@@ -1005,67 +1299,197 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
   const reminders = useStore((d) => d.reminders) ?? []
   const due = reminders.filter(isDue).reverse()
   const upcoming = reminders.filter((r) => !isDue(r))
-  const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
+  const more = alerts.count - needs.length
   const bookmarks = useStore((d) => d.bookmarks) ?? []
+  const reads = useStore(d => d.inboxReads)
+  const lists = ['bookmarks', 'reminders', 'requests'] as const
+  const listStatus = (key: typeof lists[number]) => {
+    const status = reads?.[key]
+    if (!status || status === 'ready') return null
+    return <InboxRead error={status === 'failed' ? `Could not load ${key}.` : null} retry={() => void store.loadInboxList(key).catch(() => {})} />
+  }
+  const failed = lists.find(key => reads?.[key] === 'failed')
+  const pending = lists.some(key => reads?.[key] === 'loading')
   // For you (what wants him) or Unreads (every chat he has not read), as Discord's inbox.
   const desktop = useDesktop()
-  const [tab, setTab] = useState<'you' | 'unreads' | 'mentions' | 'bookmarks' | 'reminders' | 'scheduled'>('you')
-  useEffect(() => { if (!desktop && !['you', 'unreads', 'mentions'].includes(tab)) setTab('you') }, [desktop, tab])
+  type Destination = 'bookmarks' | 'reminders' | 'scheduled'
+  type InboxTab = 'you' | 'unreads' | 'mentions' | Destination
+  // Bookmarks and Reminders are tabs on a computer; on a phone they open from For you.
+  const offered: InboxTab[] = desktop ? ['you', 'unreads', 'mentions', 'bookmarks', 'reminders'] : ['you', 'unreads', 'mentions']
+  const [tab, setTab] = useState<InboxTab>(() => startMentions ? 'mentions' : keptTab('inbox', offered) ?? 'you')
+  // Phone More opens a child of For you. Its Back belongs to this Inbox,
+  // not the page behind it. Keep the reading anchor local to this opening.
+  const notificationsBody = useRef<HTMLDivElement>(null)
+  const place = useRef<{ top: number; id?: string; y?: number; access?: number } | null>(null)
+  const enter = (target: Destination) => {
+    const body = notificationsBody.current
+    if (body) {
+      const { top, bottom } = body.getBoundingClientRect()
+      const row = [...body.querySelectorAll<HTMLElement>('[data-mention]')].find(el => {
+        const rect = el.getBoundingClientRect()
+        return rect.bottom > top && rect.top < bottom
+      })
+      place.current = { top: body.scrollTop, id: row?.dataset.mention, y: row && row.getBoundingClientRect().top - top, access: store.data.accessVersion }
+    }
+    setTab(target)
+  }
+  const child = !desktop && (tab === 'bookmarks' || tab === 'reminders' || tab === 'scheduled')
+  const entry = useBackEntry(child, () => setTab('you'))
+  useKeepTab('inbox', offered.includes(tab) ? tab : 'you')
+  useLayoutEffect(() => {
+    if (child) return
+    const body = notificationsBody.current, at = place.current
+    place.current = null
+    if (!body || !at || at.access !== store.data.accessVersion) return
+    const row = at.id && body.querySelector<HTMLElement>(`[data-mention="${CSS.escape(at.id)}"]`)
+    if (row && at.y !== undefined) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - at.y
+    else body.scrollTop = at.top
+  }, [child])
+  const [compact, setCompact] = useState(!!startMentions)
+  const [only, setOnly] = useState<string | null>(null)
+  const mentionBody = useRef<HTMLDivElement>(null)
+  const jumpFromCard: Jump = (channelId, id) => {
+    const body = mentionBody.current
+    const row = body?.querySelector(`[data-mention="${CSS.escape(id)}"]`)
+    mentionPlace = body && row ? { id, top: body.scrollTop, y: row.getBoundingClientRect().top - body.getBoundingClientRect().top, access: store.data.accessVersion } : undefined
+    onJump(channelId, id)
+  }
+  useLayoutEffect(() => {
+    const body = mentionBody.current, at = mentionPlace
+    if (!body || !at) return
+    mentionPlace = undefined
+    if (at.access !== store.data.accessVersion) return
+    const row = body.querySelector(`[data-mention="${CSS.escape(at.id)}"]`)
+    if (!row) { body.scrollTop = at.top; return }
+    body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - at.y
+    row.querySelector<HTMLElement>('.cm-jump, .cm-main[tabindex]')?.focus({ preventScroll: true })
+  }, [tab, compact, list])
   const messageTab = tab === 'you' || tab === 'unreads' || tab === 'mentions'
+  // A disappearing card (or an access refresh replacing the entire list)
+  // must not give the next Enter to another action or typing to the chat.
+  const inboxTabs = useRef<HTMLDivElement>(null)
+  const inboxAction = useRef<{ action: Element; list: Element; row: boolean } | null>(null)
+  const inboxRows = {
+    ...liveRows,
+    onFocus: (e: React.FocusEvent<HTMLDivElement>) => {
+      const list = e.currentTarget
+      if (list.contains(e.target)) inboxAction.current = { action: e.target, list, row: rowControl(e.target, list) }
+    },
+    onBlur: (e: React.FocusEvent<HTMLDivElement>) => { if (e.relatedTarget) inboxAction.current = null },
+  }
+  useLayoutEffect(() => {
+    const lost = inboxAction.current
+    if (!lost || lost.action.isConnected) return
+    inboxAction.current = null
+    // A sliding row's control on a list that stays goes to that list, as in every other list (liveRows).
+    if (lost.row && lost.list.isConnected) return
+    if (messageTab && document.activeElement === document.body) inboxTabs.current?.focus({ preventScroll: true })
+  })
+  const [include, setInclude] = useState({ everyone: true, roles: true, servers: true })
+  const [filters, setFilters] = useState<SheetAt | null>(null)
+  const filter = (key: keyof typeof include, label: string) => ({ label, check: desktop, toggle: !desktop, checked: include[key], run: () => setInclude(prev => ({ ...prev, [key]: !prev[key] })) })
+  const state = useStore(d => d.state)
+  const notifications = !desktop && tab === 'you'
+  const restrictServer = desktop && guildId && !include.servers
+  const filtered = (notifications || (desktop && tab === 'mentions')) && (!include.everyone || !include.roles || !!restrictServer)
+  // An explicit @user still counts when the same post also pings a role or everyone.
+  const scoped = tab === 'mentions' && compact && only ? list?.filter(m => (isDm(m.channel) ? DM_GUILD : store.guildOf(m.channel.id)) === only) : list
+  const visible = filtered && state ? scoped?.filter(({ channel, message }) => {
+    if (restrictServer && (isDm(channel) || store.guildOf(channel.id) !== guildId)) return false
+    if (!message.mention_everyone && !message.mention_roles?.length) return true
+    return mentionsUser({ ...message, mention_everyone: include.everyone && message.mention_everyone }, state.me.id, include.roles ? rolesHere(state, channel.id) : [])
+  }) : scoped
   const chats = useUnreadChats()
-  const readAll = tab === 'unreads' ? chats.map((c) => c.id) : [...new Set((list ?? []).filter(unread).map((m) => m.channel.id))]
+  const readAll = tab === 'unreads' ? chats.map((c) => c.id) : [...new Set((visible ?? []).filter(unread).map((m) => m.channel.id))]
+  const readAlerts = tab === 'you' && alerts.supported ? alerts.keys : []
+  const hasUnread = readAll.length > 0 || readAlerts.length > 0
+  const markAll = () => {
+    if (readAlerts.length) void mark(readAlerts)
+    if (readAll.length) store.markAllSeen(readAll)
+  }
   // Ctrl+Shift+E (Cmd on a Mac) while it is open: its top entry read, as Discord's. The top unread
-  // chat on Unreads; the newest unread mention (its chat read up to it) on For you.
+  // chat on Unreads; the first alert on For you, then the newest unread mention.
   const top = useRef<() => void>(() => {})
   top.current = () => {
     if (!messageTab) return
     if (tab === 'unreads') return chats[0] && store.markSeen(chats[0].id)
-    const m = list?.find(unread)
+    if (readAlerts.length) return void mark([readAlerts[0]!])
+    const m = visible?.find(unread)
     if (m) store.markSeen(m.channel.id, m.message.id)
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'e') return
       e.preventDefault()
-      top.current()
+      if (!e.repeat) top.current()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  if (tab === 'scheduled') return <ScheduledPanel onClose={entry.back} onJump={onJump} onOpen={onOpen} />
   return (
     <Panel
+      key={child ? tab : 'inbox'}
       title="Inbox"
       icon="inbox"
       kind="inbox"
       count={due.length + pendingCount + needs.length + unreadCount + more}
-      onClose={onClose}
+      onClose={child ? entry.back : onClose}
       anchor=".inbox-button"
       extra={
-        messageTab && (desktop || readAll.length > 0) ? (
-          <button className="button inbox-read-all" aria-label="Mark all read" title="Mark all read" disabled={!readAll.length} onClick={() => store.markAllSeen(readAll)}>
-            {desktop ? <Icon name="check" size={20} /> : 'Mark all read'}
-          </button>
-        ) : undefined
+        messageTab ? <>
+          {tab === 'mentions' && <button className="button inbox-read-all" aria-label={compact ? 'Show mention cards' : 'Group mentions'} title={compact ? 'Show mention cards' : 'Group mentions'} onClick={() => setCompact(v => !v)}><Icon name={compact ? 'inbox' : 'feed'} size={18} /></button>}
+          {desktop && tab === 'mentions' && <button className="button inbox-read-all" aria-label="Filter mentions" title="Filter mentions" aria-pressed={filtered} aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}><Icon name="filter" size={18} /></button>}
+          {(desktop || hasUnread) && <button key={JSON.stringify(readAlerts)} className="button inbox-read-all cm-read-all" aria-label="Mark all read" title="Mark all read" disabled={!hasUnread || marking || (tab === 'you' && alerts.loading) || readAlerts.some(id => !alerts.digests.has(id))} onClick={markAll}>
+          {desktop ? <Icon name={tab === 'unreads' ? 'doubleTick' : 'check'} size={20} /> : 'Mark all read'}
+        </button>}
+        {notifications && <button className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}>
+          <Icon name="more" size={20} />
+        </button>}
+        </> : undefined
       }
     >
-      <div className="panel-meta inbox-tabs">
-        <PanelTabs label="Inbox" value={tab} onChange={setTab} tabs={[
+      {filters && <Sheet spec={notifications ? { title: 'Notifications', at: filters, groups: [[
+        { ...filter('roles', 'Show Role Mentions'), icon: 'at' },
+        { ...filter('everyone', 'Show Indirect Mentions'), icon: 'bell', sub: '@here and @everyone' },
+      ], [
+        { label: 'Bookmarks', icon: 'bookmark', run: () => enter('bookmarks') },
+        { label: 'Reminders', icon: 'clock', run: () => enter('reminders') },
+        { label: 'Scheduled Messages', icon: 'clock', run: () => enter('scheduled'), disabled: store.data.reminders === null },
+        { label: 'Notification Settings', icon: 'bell', run: () => sessionActions.settings?.('notifications') },
+      ]] } : { title: 'Filter mentions', at: filters, groups: [[
+        filter('everyone', 'Include @everyone mentions'),
+        filter('roles', 'Include @role mentions'),
+        ...(guildId ? [filter('servers', 'Include all servers')] : []),
+      ]] }} onClose={() => setFilters(null)} />}
+      <div className="panel-meta inbox-tabs" ref={inboxTabs} tabIndex={-1} onKeyDown={e => {
+        // Suppress type-anywhere only while focus is parked here.
+        if (e.target === e.currentTarget && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault()
+      }}>
+        <PanelTabs instant={desktop} label="Inbox" value={tab} onChange={setTab} tabs={[
           { id: 'you', label: 'For you' },
           { id: 'unreads', label: <>Unreads{chats.length > 0 && <span className="num"> {chats.length}</span>}</> },
-          { id: 'mentions', label: 'Mentions' },
-          ...(desktop ? [{ id: 'bookmarks' as const, label: 'Bookmarks' }, { id: 'reminders' as const, label: 'Reminders' }, { id: 'scheduled' as const, label: 'Scheduled' }] : []),
+          { id: 'mentions', label: <span title={unreadCount ? `${unreadCount} unread ${unreadCount === 1 ? 'mention' : 'mentions'}` : undefined}>Mentions</span> },
+          ...(desktop || tab === 'bookmarks' ? [{ id: 'bookmarks' as const, label: 'Bookmarks' }] : []),
+          ...(desktop || tab === 'reminders' ? [{ id: 'reminders' as const, label: 'Reminders' }] : []),
         ]} />
       </div>
-      {tab === 'scheduled' ? <EmbeddedPanels value><ScheduledPanel onClose={onClose} onOpen={onOpen} onJump={onJump} /></EmbeddedPanels>
-      : tab === 'bookmarks' ? <div className="panel-body">{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : <Empty icon="bookmark" title="No bookmarks" />}</div>
-      : tab === 'reminders' ? <div className="panel-body">{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : <Empty icon="bell" title="No reminders" />}</div>
-      : tab === 'mentions' ? <div className="panel-body"><MentionCards list={list ?? []} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /></div> : tab === 'unreads' ? (
-        <div className="panel-body">
+      {tab === 'you' && feedback?.viewer === alerts.viewer && <div className="panel-meta inbox-feedback" role={feedback.error ? 'alert' : 'status'}>
+        {feedback.text}
+        {feedback.undo && <button className="link-button" disabled={marking} onClick={feedback.undo}>Undo</button>}
+      </div>}
+      {tab === 'bookmarks' ? <div className="panel-body">{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</div>
+      : tab === 'reminders' ? <div className="panel-body">{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="bell" title="No reminders" />}</div>
+      : tab === 'mentions' && !visible ? <div className="panel-body"><InboxRead error={error} retry={source.retry} /></div>
+      : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} />
+        : tab === 'mentions' ? <div className="panel-body" ref={mentionBody} {...inboxRows}><MentionCards list={visible ?? []} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /></div> : tab === 'unreads' ? (
+          <div className="panel-body" {...inboxRows}>
           <Unreads chats={chats} onJump={onJump} />
         </div>
       ) : (
-      <div className="panel-body">
-        {error && <div className="error panel-pad">{error}</div>}
+        <div className="panel-body" ref={notificationsBody} {...inboxRows}>
+          {alerts.failed && <div role="alert">Could not check dismissed alerts.</div>}
+          {error && <InboxRead error={error} retry={source.retry} />}
         {reminders.length > 0 && (
           <div className="panel-section">
             Reminders {due.length > 0 && <span className="num">{due.length}</span>}
@@ -1087,8 +1511,8 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
             Needs you <span className="num">{needs.length}</span>
           </div>
         )}
-        {needs.map((s) => (
-          <button key={s.id} className="result thread-row" onClick={() => onOpen(s.id)}>
+        {needs.map(({ session: s, identity }) => alertRow(identity, plain(s.title),
+          <button className="result thread-row" onClick={() => onOpen(s.id)}>
             <span className="link-title">
               <i className={`st ${s.state}`} />
               <b>{plain(s.title)}</b>
@@ -1099,13 +1523,23 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
             <span className="result-where">{[s.project && `#${s.project}`, s.machine && machineName(s.machine)].filter(Boolean).join(' · ')}</span>
           </button>
         ))}
-        {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
-        {(list?.length ?? 0) > 0 && (
-          <div className="panel-section">
-            Mentions <span className="num">{list!.length}</span>
+        {alerts.sections.map(section => section.rows.length > 0 && <Fragment key={section.id}>
+          <div className="panel-section">{section.title} <span className="num">{section.rows.length}</span></div>
+          {section.rows.map(a => alertRow(a.identity, a.title,
+            <button className="result thread-row" onClick={() => onOpen(`x:${section.id}`)}>
+              <span className="link-title"><i className={`st ${a.failed ? 'failed' : 'waiting'}`} /><b>{a.title}</b></span>
+              <span className="result-where">{a.text}</span>
+            </button>
+          ))}
+        </Fragment>)}
+          {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
+          {notifications && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
+          {(visible?.length ?? 0) > 0 && (
+            <div className="panel-section">
+              Mentions <span className="num">{visible!.length}</span>
           </div>
         )}
-        {desktop && list?.length ? <MentionCards list={list} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /> : list?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
+          {desktop && visible?.length ? <MentionCards list={visible} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /> : visible?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
         {bookmarks.length > 0 && (
           <div className="panel-section">
             Bookmarks <span className="num">{bookmarks.length}</span>
@@ -1114,7 +1548,10 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
         {bookmarks.map((b) => (
           <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />
         ))}
-        {reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && list?.length === 0 && bookmarks.length === 0 && <Empty icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty>}
+        {failed && listStatus(failed)}
+        {!failed && !error && reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && !list?.length && bookmarks.length === 0 && (
+          list && !pending && !alerts.loading ? <Empty icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
+        )}
       </div>
       )}
     </Panel>
@@ -1122,32 +1559,49 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
 }
 
 // A bookmarked message: who said what, when and where; the cross removes it on every device.
+// A saved row can be replaced under an open picker or a delayed response.
+// The id alone does not say that this is still the same action target.
+function useSavedRow(target: Bookmark | Reminder) {
+  const row = useRef<HTMLDivElement>(null)
+  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const grant = useStore(d => d.accessVersion)
+  const viewer = store.viewerGuard()
+  const current = () => viewer() && grant === store.data.accessVersion && Boolean('saved_at' in target
+    ? store.data.bookmarks?.includes(target) : store.data.reminders?.includes(target))
+  useLayoutEffect(() => { setSheet(null); setError(null) }, [target, grant])
+  useLayoutEffect(() => {
+    const el = row.current
+    return () => {
+      const panel = el?.closest('.inbox-panel')
+      if (!el || !panel || !el.contains(document.activeElement)) return
+      const rows = Array.from(panel.querySelectorAll<HTMLElement>('.reminder-row'))
+      const index = rows.indexOf(el)
+      queueMicrotask(() => {
+        if (el.isConnected || !panel.isConnected || document.activeElement !== document.body) return
+        const neighbour = [...rows.slice(index + 1), ...rows.slice(0, index).reverse()]
+          .find(r => r.isConnected && r.querySelector('.reminder-main:enabled'))
+        const next = neighbour?.querySelector<HTMLElement>('.reminder-main') ?? panel.querySelector<HTMLElement>('.inbox-tabs [aria-selected=true]')
+        next?.focus({ preventScroll: true })
+      })
+    }
+  }, [])
+  return { row, current, sheet, setSheet, error, setError }
+}
+
 function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump }) {
   const where = useWhere()
-  const [error, setError] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const { row, current, sheet, setSheet, error, setError } = useSavedRow(b)
   const reminders = useStore((d) => d.reminders !== null)
   const text = summary(b.message)
   const state = useStore((d) => d.state)
   // A bot is named as the chat names it: by its machine.
   const name = authorName(state?.machine_bots, b.message.author, machineOf(state, store.channel(b.channel.id) ?? ({ ...b.channel, name: b.channel.name ?? undefined } as Channel)))
-  return (
-    <div className="reminder-row">
-      <button className="reminder-main" onClick={() => onJump(b.channel.id, b.message.id)}>
-        <span className="reminder-text">
-          <b>{name}: </b>
-          {text.slice(0, 140)}
-        </span>
-        <span className="reminder-when num">
-          <Icon name="bookmark" size={14} />
-          <time dateTime={b.message.timestamp}>{when(b.message.timestamp)}</time>
-          <span className="reminder-where">{isDm(b.channel) ? `@${dmName(store.channel(b.channel.id) ?? (b.channel as Channel), store.data.state?.me.id ?? '')}` : where(b.channel)}</span>
-        </span>
-        {error && <span className="reminder-error">{error}</span>}
-      </button>
+  const actions = (
+    <>
       {/* Remind me: a reminder about this message, as the message's own menu makes. */}
       {reminders && (
-        <button className="icon-button reminder-cancel" onClick={(e) => setSheet(remindSheet(below(e.currentTarget), { channelId: b.channel.id, messageId: b.message.id }, setError, (r) => {
+        <button className="icon-button reminder-cancel" onClick={(e) => current() && setSheet(remindSheet(below(e.currentTarget), { channelId: b.channel.id, messageId: b.message.id, current }, setError, (r) => {
           // Its row above reads the message's words at once: the bookmark has them, the chat may not be loaded.
           store.upsertReminder({ ...r, message: r.message ?? { content: b.message.content, author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null } } })
           store.notice(`Reminder set for ${remindTime(r.at)}.`)
@@ -1155,9 +1609,27 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
           <Icon name="clock" size={16} />
         </button>
       )}
-      <button className="icon-button reminder-cancel" onClick={() => void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => setError(e.message))} aria-label="Remove bookmark" title="Remove bookmark">
+      <button className="icon-button reminder-cancel" onClick={() => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(e.message) })} aria-label="Remove bookmark" title="Remove bookmark">
         <Icon name="close" size={16} />
       </button>
+    </>
+  )
+  return (
+    <div ref={row} className="reminder-row">
+      <NotificationRow label={`bookmark from ${name}, ${when(b.message.timestamp)}`} actions={actions}>
+        <button className="reminder-main" onClick={() => current() && onJump(b.channel.id, b.message.id)}>
+          <span className="reminder-text">
+            <b>{name}: </b>
+            {text.slice(0, 140)}
+          </span>
+          <span className="reminder-when num">
+            <Icon name="bookmark" size={14} />
+            <time dateTime={b.message.timestamp}>{when(b.message.timestamp)}</time>
+            <span className="reminder-where">{isDm(b.channel) ? `@${dmName(store.channel(b.channel.id) ?? (b.channel as Channel), store.data.state?.me.id ?? '')}` : where(b.channel)}</span>
+          </span>
+          {error && <span className="reminder-error">{error}</span>}
+        </button>
+      </NotificationRow>
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </div>
   )
@@ -1165,40 +1637,48 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
 
 // A reminder: due ones lead with Done and Later; upcoming ones say when, and can go.
 function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { reminder: Reminder; due: boolean; onJump: Jump; onOpen: (id: string) => void; fullText?: boolean }) {
-  const [sheet, setSheet] = useState<SheetSpec | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const channel = store.channel(r.channel_id)
+  const { row, current, sheet, setSheet, error, setError } = useSavedRow(r)
+  const removing = useRef<Reminder | null>(null)
+  const channel = useStore(() => store.channel(r.channel_id))
   const where = channel ? (isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : `#${plain(channel.name ?? '')}`) : 'a channel you can no longer see'
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
   const message = r.message ?? (loaded ? { content: loaded.content, author: loaded.author } : null)
   const text = r.note ?? (message ? plain(message.content) : '')
-  const go = () => (r.message_id ? onJump(r.channel_id, r.message_id) : onOpen(r.channel_id))
+  const go = () => current() && (r.message_id ? onJump(r.channel_id, r.message_id) : onOpen(r.channel_id))
   // Done dismisses a fired one on every device; the cross cancels an upcoming one.
-  const done = () => void api.forget(r.id).then(() => store.dropReminder(r.id), (e: Error) => setError(e.message))
+  const done = () => {
+    if (!current() || removing.current === r) return
+    removing.current = r
+    void api.forget(r.id).then(() => { if (current()) store.dropReminder(r.id) }, (e: Error) => { if (current()) setError(e.message) })
+      .finally(() => { if (removing.current === r) removing.current = null })
+  }
+  const cancel = !due && (
+    <button className="icon-button reminder-cancel" onClick={done} aria-label="Cancel reminder" title="Cancel reminder">
+      <Icon name="close" size={16} />
+    </button>
+  )
   return (
-    <div className={`reminder-row${due ? ' due' : ''}`}>
-      <button className="reminder-main" onClick={go}>
-        {text && <span className="reminder-text">{message?.author && !r.note ? <b>{authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel))}: </b> : null}{fullText ? text : text.slice(0, 140)}</span>}
-        <span className="reminder-when num">
-          <Icon name="bell" size={14} />
-          <time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time>
-          <span className="reminder-where">{where}</span>
-        </span>
-        {error && <span className="reminder-error">{error}</span>}
-      </button>
-      {due ? (
+    <div ref={row} className={`reminder-row${due ? ' due' : ''}`} data-edge={due ? 'info' : undefined}>
+      <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindTime(r.at)} in ${where}`} actions={cancel}>
+        <button className="reminder-main" disabled={!channel} onClick={go}>
+          {text && <span className="reminder-text">{message?.author && !r.note ? <b>{authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel))}: </b> : null}{fullText ? text : text.slice(0, 140)}</span>}
+          <span className="reminder-when num">
+            <Icon name="bell" size={14} />
+            <time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time>
+            <span className="reminder-where">{where}</span>
+          </span>
+          {error && <span className="reminder-error">{error}</span>}
+        </button>
+      </NotificationRow>
+      {due && (
         <span className="reminder-actions">
-          <button className="button" onClick={(e) => setSheet(remindSheet(below(e.currentTarget), { reminder: r }, setError))}>
+          <button className="button" onClick={(e) => current() && removing.current !== r && setSheet(remindSheet(below(e.currentTarget), { reminder: r, current }, setError))}>
             Later
           </button>
           <button className="button" onClick={done}>
             Done
           </button>
         </span>
-      ) : (
-        <button className="icon-button reminder-cancel" onClick={done} aria-label="Cancel reminder" title="Cancel reminder">
-          <Icon name="close" size={16} />
-        </button>
       )}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </div>
@@ -1212,9 +1692,11 @@ const USUAL_ROUTINE = new Set(['active', 'planned', 'pending'])
 export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channelId?: string; onClose: () => void; onOpen: (id: string) => void; onJump: Jump }) {
   const machineName = useMachineName()
   const all = useStore((d) => d.scheduled)
+  useStore(d => d.state?.channels)
+  useStore(d => d.state?.threads)
   const reminders = (useStore((d) => d.reminders) ?? []).filter((r) => !r.due && (!channelId || r.channel_id === channelId))
   const list = channelId ? all.filter((s) => s.channel_id === channelId) : all
-  const [error, setError] = useState<string | null>(null)
+  const cancellation = useScheduledCancellation()
   const routines = useStore((d) => d.routines)
     .map((m) => ({ ...m, routines: m.routines.filter((r) => !channelId || r.channel_id === channelId || r.thread_id === channelId) }))
     .filter((m) => m.routines.length)
@@ -1223,30 +1705,33 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
     const c = store.channel(id)
     return c ? (isDm(c) ? `@${dmName(c, store.data.state?.me.id ?? '')}` : `#${plain(c.name ?? '')}`) : 'a channel you can no longer see'
   }
-  const cancel = (id: string) => void api.forget(id).then(() => store.upsertScheduled({ ...all.find((s) => s.id === id)!, status: 'cancelled' }), (e: Error) => setError(e.message))
   return (
     <Panel title="Scheduled" icon="clock" count={list.length + reminders.length + routineCount} onClose={onClose}>
-      <div className="panel-body scheduled-list">
-        {error && <div className="error panel-pad">{error}</div>}
+      <div className="panel-body scheduled-list" {...liveRows}>
+        {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
         {list.length > 0 && (
           <div className="panel-section">
             Messages <span className="num">{list.length}</span>
           </div>
         )}
         {list.map((s) => (
-          <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`}>
-            <button className="reminder-main" onClick={() => onOpen(s.channel_id)}>
-              <span className="reminder-when num">
-                <Icon name={s.cron ? 'repeat' : 'clock'} size={14} />
-                {s.status === 'failed' ? 'Not sent' : s.cron ? cronLabel(s.cron, s.next_at) : s.next_at ? remindTime(s.next_at) : ''}
-                {!channelId && <span className="reminder-where">{where(s.channel_id)}</span>}
-              </span>
-              <span className="reminder-text">{plain(s.content)}</span>
-              {s.status === 'failed' && s.last_result && <span className="reminder-error">{s.last_result}</span>}
-            </button>
-            <button className="icon-button reminder-cancel" onClick={() => cancel(s.id)} aria-label="Cancel scheduled message" title="Cancel">
-              <Icon name="close" size={16} />
-            </button>
+          <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-edge={s.status === 'failed' ? 'failed' : undefined}>
+            <NotificationRow target={JSON.stringify([s.channel_id, s.next_at, s.cron, s.status, s.content])} label={`scheduled message in ${where(s.channel_id)}`} actions={
+              <button className="icon-button reminder-cancel" disabled={cancellation.busy(s)} onClick={() => void cancellation.cancel(s)} aria-label="Cancel scheduled message" title="Cancel">
+                <Icon name="close" size={16} />
+              </button>
+            }>
+              <button className="reminder-main" disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
+                <span className="reminder-when num">
+                  <Icon name={s.cron ? 'repeat' : 'clock'} size={14} />
+                  {s.status === 'failed' ? 'Not sent' : s.cron ? cronLabel(s.cron, s.next_at) : s.next_at ? <time dateTime={new Date(s.next_at).toISOString()}>{remindTime(s.next_at)}</time> : ''}
+                  {!channelId && <span className="reminder-where">{where(s.channel_id)}</span>}
+                </span>
+                <span className="reminder-text">{plain(s.content)}</span>
+                {s.status === 'failed' && s.last_result && <span className="reminder-error">{s.last_result}</span>}
+                {cancellation.errors.has(s) && <span className="reminder-error" role="alert">{cancellation.errors.get(s)}</span>}
+              </button>
+            </NotificationRow>
           </div>
         ))}
         {reminders.length > 0 && (
@@ -1268,7 +1753,7 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
               // Kimaki's usual states say nothing; any other (paused, failed…) is said on the row.
               const state = r.status && !USUAL_ROUTINE.has(r.status) ? r.status : null
               return (
-                <div key={r.id} className={`reminder-row routine${state ? ` ${state === 'paused' ? 'paused' : 'flagged'}` : ''}`}>
+                <div key={r.id} className={`reminder-row routine${state ? ` ${state === 'paused' ? 'paused' : 'flagged'}` : ''}`} data-edge={state && state !== 'paused' ? 'failed' : undefined}>
                   <button className="reminder-main" onClick={() => target && onOpen(target)} disabled={!target}>
                     <span className="reminder-when num">
                       <Icon name={r.schedule.startsWith('at ') ? 'clock' : 'repeat'} size={14} />
@@ -1332,29 +1817,54 @@ function InviteOutcome({ request, invite }: { request: HubRequest; invite: Invit
 }
 
 export function RequestCard({ request }: { request: HubRequest }) {
-  const [busy, setBusy] = useState<'approve' | 'deny' | 'undo' | null>(null)
+  const busy = useStore(d => Boolean(d.deciding?.[request.id]))
   const [error, setError] = useState<string | null>(null)
+  const viewer = store.viewerGuard()
   const act = (kind: 'approve' | 'deny' | 'undo') => {
-    setBusy(kind)
+    if (!viewer()) return
     setError(null)
-    void (async () => {
-      if (kind === 'deny') await api.deny(request.id)
-      else if (kind === 'undo') store.upsertRequest(await api.undo(request.id))
+    const current = () => {
+      const r = store.data.requests.find(r => r.id === request.id)
+      return kind === 'undo' ? r?.status === 'approved' && r.undoable : r?.status === 'pending' && r.expires_at > Date.now()
+    }
+    const send = async (active: () => boolean) => {
+      if (!current()) return store.loadInboxList('requests')
+      if (kind === 'deny') {
+        await api.deny(request.id)
+        if (active() && current()) store.upsertRequest({ ...request, status: 'denied', decided_at: Date.now() })
+      } else if (kind === 'undo') {
+        const result = await api.undo(request.id)
+        if (active()) store.upsertRequest(result)
+      }
       else if (native) await approveInApp(request.id)
       else {
         const { challengeId, options } = await api.approveOptions(request.id)
-        await api.approve(request.id, challengeId, await startAuthentication({ optionsJSON: options }))
+        if (!active() || !current()) return
+        const proof = await startAuthentication({ optionsJSON: options })
+        if (!active() || !current()) return
+        const { result } = await api.approve(request.id, challengeId, proof)
+        if (active() && current()) store.upsertRequest({ ...request, status: 'approved', result, decided_at: Date.now() })
       }
-      await store.loadRequests()
-    })()
-      .catch((e: unknown) => setError(approvalError(e)))
-      .finally(() => setBusy(null))
+      if (active()) await store.loadInboxList('requests')
+    }
+    void store.decide(request.id, async active => {
+      try {
+        await send(active)
+      } catch (e) {
+        if (!active()) return
+        // Keep both surfaces locked until the other device's decision arrives.
+        if (e instanceof ApiError && e.status === 409) await store.loadInboxList('requests')
+        throw e
+      }
+    }).catch((e: unknown) => {
+      if (current()) setError(approvalError(e))
+    })
   }
   const pending = request.status === 'pending'
   const invite = inviteOf(request)
   const failure = request.status !== 'failed' ? null : typeof request.result === 'string' ? request.result : ((request.result as { error?: string } | null)?.error ?? null)
   return (
-    <div className={`request-card ${request.status}`}>
+    <div className={`request-card ${request.status}`} data-edge={pending ? 'waiting' : request.status === 'failed' ? 'failed' : undefined}>
       <div className="request-summary">{request.summary}</div>
       {/* The summary above is the hub's own account of the change; the reason is the asker's. */}
       {request.reason && (
@@ -1371,10 +1881,10 @@ export function RequestCard({ request }: { request: HubRequest }) {
       {invite && <InviteOutcome request={request} invite={invite} />}
       {pending && (
         <div className="request-actions">
-          <button className="button" disabled={busy !== null} onClick={() => act('deny')}>
+          <button className="button" disabled={busy} onClick={() => act('deny')}>
             Deny
           </button>
-          <button className="button success" disabled={busy !== null} onClick={() => act('approve')}>
+          <button className="button success" disabled={busy} onClick={() => act('approve')}>
             <Icon name="key" size={16} />
             Approve
           </button>
@@ -1382,7 +1892,7 @@ export function RequestCard({ request }: { request: HubRequest }) {
       )}
       {request.status === 'approved' && request.undoable && (
         <div className="request-actions">
-          <button className="button" disabled={busy !== null} onClick={() => act('undo')}>
+          <button className="button" disabled={busy} onClick={() => act('undo')}>
             Undo
           </button>
         </div>
@@ -1549,7 +2059,7 @@ function until(iso: string | null): string {
   const s = (Date.parse(iso) - Date.now()) / 1000
   if (s < 60) return 'next in <1m'
   if (s < 3600) return `next in ${Math.round(s / 60)}m`
-  return `next ${new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
+  return `next ${clock(iso)}`
 }
 
 function ago(iso: string): string {
@@ -1728,10 +2238,13 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
   const job = service?.runs ? all.find((s) => s.unit === service.runs) : undefined
   const key = `${service?.status}-${service?.since}-${job?.status}`
   useEffect(() => {
+    let live = true
+    setSheet(null)
     Promise.all([api.serviceEvents(unit), job ? api.serviceEvents(job.unit) : Promise.resolve({ events: [] })]).then(
-      ([a, b]) => setEvents([...a.events, ...b.events].sort((x, y) => y.at - x.at)),
-      (e: Error) => setError(e.message),
+      ([a, b]) => { if (live) setEvents([...a.events, ...b.events].sort((x, y) => y.at - x.at)) },
+      (e: Error) => { if (live) setError(e.message) },
     )
+    return () => { live = false }
   }, [unit, key, job?.unit])
   // A timer's own words: Run now starts its job once, Pause and Resume stop and start the timer.
   const words = (verb: 'start' | 'stop' | 'restart', target: string) =>
@@ -1797,7 +2310,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
                 <i />
                 <span>
                   <b>{SERVICE_LABEL[service.status]}</b>
-                  {service.since && ` since ${new Date(service.since).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`}
+                  {service.since && ` since ${dateTime(service.since)}`}
                   {service.status === 'failed' && service.sub ? ` (${service.sub})` : ''}
                 </span>
               </div>
@@ -1813,7 +2326,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
               {service.kind === 'timer' && (
                 <>
                   <dt>Next run</dt>
-                  <dd>{service.status === 'stopped' ? 'paused' : service.next ? new Date(service.next).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : 'none'}</dd>
+                  <dd>{service.status === 'stopped' ? 'paused' : service.next ? dateTime(service.next) : 'none'}</dd>
                 </>
               )}
               {service.kind === 'service' && (
@@ -1884,7 +2397,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
         <ol className="history">
           {events && historyRows(events).map((e, i) => (
             <li key={i} className={e.kind === 'failed' || e.kind === 'crashed' ? 'bad' : ''}>
-              <span className="num">{new Date(e.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
+              <span className="num">{dateTime(e.at)}</span>
               <span>
                 {e.count > 1 ? `${e.count} new versions` : (EVENT_TEXT[e.kind] ?? e.kind)}
                 {e.unit !== unit && e.unit !== service?.runs ? ` (${short(e.unit)})` : ''}
@@ -2035,12 +2548,21 @@ function threadKeys(e: React.KeyboardEvent<HTMLElement>) {
 // The same list as a centred dialog over the darkened app (See all in the channel list), as
 // Discord's thread browser: the header holds the search, the filter, Create and the close button.
 export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { channelId: string; modal?: boolean; onClose: () => void; onOpen: (id: string) => void; onCreate: () => void }) {
-  const state = useStore((d) => d.state)
+  const state = useSearchState()
   const sessions = useStore((d) => d.sessions)
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const entry = useStore((d) => d.messages[channelId])
   const [query, setQuery] = useState('')
+  // Arrow navigation gives a card real focus. If a refresh removes it,
+  // send typing back to this search before the chat can take the keys.
+  const threadField = useRef<HTMLInputElement>(null)
+  const focusedThread = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    if (!focusedThread.current || focusedThread.current.isConnected) return
+    focusedThread.current = null
+    if (document.activeElement === document.body) threadField.current?.focus({ preventScroll: true })
+  })
   // The same status filter as the channel list, kept for this channel's panel alone.
   const [mask, setMask] = useThreadFilter(state?.me.id ?? '', `panel:${channelId}`)
   // Ages and the run clock move on while the panel stays open.
@@ -2054,7 +2576,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const creates = Boolean(state && channel && channel.type === 0 && machineOf(state, channel) && can(P.SEND_MESSAGES, channel) && can(P.CREATE_PUBLIC_THREADS, channel))
   const q = query.trim().toLowerCase()
   const unread = (t: Channel) => snowflakeGt(lasts[t.id], seen[t.id])
-  const named = (state?.threads ?? []).filter((t) => t.parent_id === channelId && (!q || plain(t.name ?? '').toLowerCase().includes(q)))
+  const named = (state?.threads ?? []).filter((t) => t.parent_id === channelId && matchesTitle(t, q))
   const threads = named
     .filter((t) => mask & markBit(sessions[t.id]?.state, unread(t)))
     .sort((a, b) => (BigInt(lasts[b.id] ?? b.id) > BigInt(lasts[a.id] ?? a.id) ? 1 : -1))
@@ -2079,14 +2601,19 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
     <div className="thread-search-tools">
       <label className="search">
         <Icon name="search" size={18} />
-        <input autoFocus={!window.matchMedia('(pointer: coarse)').matches} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search thread names" aria-label="Search thread names" />
+        <input ref={threadField} autoFocus={!window.matchMedia('(pointer: coarse)').matches} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search thread names" aria-label="Search thread names" />
       </label>
       <ThreadFilter mask={mask} change={setMask} />
     </div>
   )
   const row = (t: Channel) => <ThreadCard key={t.id} thread={t} session={sessions[t.id]} unread={unread(t)} starter={loaded.get(t.id)} from={from} names={names} onOpen={onOpen} />
   const body = (
-    <div className="panel-body" onKeyDown={threadKeys}>
+    <div className="panel-body" onKeyDown={threadKeys}
+      onFocusCapture={e => { focusedThread.current = e.target.closest('.thread-open') }}
+      onBlurCapture={e => { if (e.relatedTarget) focusedThread.current = null }}
+      onMouseDownCapture={e => {
+        if (e.button === 0 && document.activeElement === threadField.current && e.target instanceof Element && e.target.closest('.thread-open')) e.preventDefault()
+      }}>
       {threads.length === 0 &&
         (named.length > 0 ? (
           <div className="mark-empty" role="status">
@@ -2181,10 +2708,12 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
 // machine_bots: that bot is not listed again); and who of them is online. The list and the phone
 // header's "N Online" both count from here.
 type MemberRow = { key: string; user: HubState['users'][number]; machine?: { machine: string; online: boolean; activity?: string | null } }
-export function memberRows(state: HubState, channel: Channel | undefined, presence: Record<string, Presence>) {
-  const people = peopleIn(state, channel)
+const memberOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+export function memberRows(state: HubState, channel: Channel | undefined, presence: Record<string, Presence>, participants?: ReadonlySet<string>) {
+  const people = peopleIn(state, channel).filter(u => !participants || participants.has(u.id))
   const expanded: MemberRow[] = people.flatMap((u) => {
-    const machines = u.bot ? presence[u.id]?.machines : undefined
+    // A shared bot's other machines are not additional thread members.
+    const machines = u.bot && !participants ? presence[u.id]?.machines : undefined
     return machines?.length ? machines.map((m) => ({ key: `${u.id}:${m.machine}`, user: u, machine: m })) : [{ key: u.id, user: u }]
   })
   const shownAsMachine = new Set(expanded.flatMap((r) => (r.machine ? [machineBotId(state, r.machine.machine)] : [])).filter(Boolean))
@@ -2194,20 +2723,64 @@ export function memberRows(state: HubState, channel: Channel | undefined, presen
   return { rows, isOn }
 }
 
-// Who is in this channel's server (a direct message: its two people): people with their
-// devices and where they are, each machine's bot.
+// Keep identities only for the currently open, authorised roster. Never
+// substitute the server list while loading or if an older hub lacks the read.
+function useThreadRoster(id: string | undefined, left: boolean) {
+  const viewer = useStore(d => d.viewerVersion)
+  const [result, setResult] = useState<{ id: string; viewer: typeof viewer; ids: Set<string> } | null>(null)
+  useEffect(() => {
+    setResult(null)
+    if (!id || left) return
+    let revision = 0
+    const read = () => {
+      const request = ++revision
+      setResult(null)
+      void call<{ user_ids: string[] }>(`/client/channels/${id}/thread-members`).then(({ user_ids }) => {
+        if (request === revision && viewer === store.data.viewerVersion) setResult({ id, viewer, ids: new Set(user_ids) })
+      }, () => {
+        if (request === revision) setResult({ id, viewer, ids: new Set() })
+      })
+    }
+    read()
+    const off = store.onEvent((type, data) => {
+      if (type === 'RESYNC' || (type === 'THREAD_ROSTER_CHANGED' && data.id === id) || (type === 'THREAD_MEMBER_UPDATE' && data.id === id && data.joined)) read()
+    })
+    return () => { revision++; off() }
+  }, [id, left, viewer])
+  return !left && result && result.id === id && result.viewer === viewer ? result.ids : null
+}
+
 export function MembersPanel({ channelId, onClose }: { channelId: string; onClose: () => void }) {
-  const state = useStore((d) => d.state)
+  const state = useSearchState()
+  const thread = state?.threads.find(t => t.id === channelId)
+  const here = thread ?? state?.channels.find(c => c.id === channelId)
+  const left = !!state?.left_threads?.includes(channelId)
+  const participants = useThreadRoster(thread?.id, left)
   const typing = useTyping(channelId)
   const machineName = useMachineName()
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const [opened, setOpened] = useState<string | null>(null)
+  const viewer = store.settingsViewer()
+  useEffect(() => {
+    setOpened(null)
+    setSheet(null)
+  }, [viewer])
   const presence = usePresences()
   const page = useContext(Embedded)
   // A phone and an iPad, as Discord's iOS member lists: each group is a card of rows. A computer's
   // column keeps its plain rows.
   const cards = !useDesktop()
-  if (!state) return null
+  const compact = !useDesk()
+  if (!state || !here) return null
+  if (thread && !participants?.size) return (
+    <Panel title="Members" icon="members" kind="members" onClose={onClose}>
+      <div className="panel-body">
+        <div className="panel-section">Thread members</div>
+        <div className="panel-empty">{left || participants ? 'Member list unavailable' : 'Loading members…'}</div>
+        <div className="member-note">{state.device.name} · here</div>
+      </div>
+    </Panel>
+  )
   // A member's profile card, beside the list as Discord's; the row stays lit while it is open.
   const profile = (e: React.MouseEvent, key: string, of: ProfileOf) => {
     const row = e.currentTarget.getBoundingClientRect()
@@ -2230,11 +2803,14 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   const notesOf = (u: (typeof state.users)[number]) => {
     const p = presence[u.id]
     const notes: string[] = []
-    if (u.pending) notes.push('Not joined yet')
+    if (u.pending) notes.push('Not yet on Vocorum')
     const custom = !u.bot && liveCustom(u.id === state.me.id ? state.user_status?.custom_status : p?.custom_status)
     if (custom && !isTyping(u.id)) notes.push(custom.text)
-    if (u.bot && p?.activity && !p.machines?.length) notes.push(p.activity)
     if (isTyping(u.id)) notes.push(u.bot ? 'working here' : 'typing here')
+    // Keep explicit status and live typing in the phone drawer. A device or
+    // machine's passive activity belongs in the expanded profile there.
+    if (compact) return notes
+    if (u.bot && p?.activity && !p.machines?.length) notes.push(p.activity)
     for (const d of p?.devices ?? []) notes.push(`${d.name}${d.visible ? '' : ' (away)'} · ${where(d.channel_id)}`)
     if (u.bot && p?.machines?.length) notes.push(p.machines.map((m) => `${machineName(m.machine)}${m.online ? '' : ' (offline)'}`).join(', '))
     return notes
@@ -2251,7 +2827,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
         <span className="member-name">
           <span className="member-line">
             <b style={{ color: nameColor(state, here, u.id) }}><E>{u.global_name ?? u.username}</E></b>
-            {u.bot && <span className="bot-tag">BOT</span>}
+            {u.bot && <BotTag />}
             {u.id === owner && (
               <span className="owner-crown" role="img" aria-label="Server Owner" title="Server Owner">
                 <Icon name="crown" size={14} />
@@ -2263,7 +2839,15 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       </button>
     )
   }
-  const { rows, isOn } = memberRows(state, all.find((c) => c.id === channelId), presence)
+  const { rows, isOn } = memberRows(state, here, presence, thread ? participants! : undefined)
+  if (opened && !rows.some(row => row.key === opened)) {
+    setOpened(null)
+    setSheet(null)
+  }
+  // Sort the names actually shown, after merging each machine with its bot.
+  // The role and online groups below inherit this order without changing counts.
+  const label = (r: MemberRow) => r.machine ? machineName(r.machine.machine) : r.user.global_name ?? r.user.username
+  rows.sort((a, b) => memberOrder.compare(label(a), label(b)))
   const render = (r: MemberRow) => {
     if (!r.machine) return row(r.user)
     const u = r.user
@@ -2274,7 +2858,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     const ownStatus = own ? presence[own.id]?.status : undefined
     const st = !r.machine.online ? 'offline' : ownStatus && ownStatus !== 'offline' && ownStatus !== 'invisible' ? ownStatus : 'online'
     const working = isTyping(u.id) || (own !== undefined && isTyping(own.id))
-    const notes = working ? ['working here'] : [...(r.machine.activity ? [r.machine.activity] : []), ...(own ? notesOf(own) : [])]
+    const notes = working ? ['working here'] : compact ? [] : [...(r.machine.activity ? [r.machine.activity] : []), ...(own ? notesOf(own) : [])]
     return (
       <button key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} onClick={(e) => profile(e, r.key, { user: u, machine: r.machine!.machine })}>
         <span className="member-avatar">
@@ -2284,7 +2868,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
         <span className="member-name">
           <span className="member-line">
             <b style={{ color: authorColor(state, here, u.id, r.machine.machine) }}>{machineName(r.machine.machine)}</b>
-            <span className="bot-tag">BOT</span>
+            <BotTag />
           </span>
           {notes.length > 0 && <span className="member-note">{notes[0]}{notes.length > 1 ? `, +${notes.length - 1}` : ''}</span>}
         </span>
@@ -2294,10 +2878,8 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   const offline = rows.filter((r) => !isOn(r))
   // As Discord: a role shown separately heads the online people whose highest such role it is;
   // everyone else online follows under Online. Machines stay with Online.
-  const here = all.find((c) => c.id === channelId)
   // As Discord's: a channel's list crowns the server's owner and, as a page, opens with Invite
   // Members; a thread's list does neither (his iPad captures, 11 Dec).
-  const thread = state.threads.some((t) => t.id === channelId)
   const owner = thread ? undefined : ownerOf(state, here)
   const invite = page && !thread && here !== undefined && !isDm(here) && canInvite(here.guild_id)
   const groupOf = (r: MemberRow) => (r.machine ? undefined : rolesOf(state, here, r.user.id).find((role) => role.hoist))

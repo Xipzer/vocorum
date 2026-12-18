@@ -35,6 +35,26 @@ const unfold = async (p: Page) => {
   await p.mouse.move(900, 400)
 }
 
+for (const theme of ['vocorum','dark']) check(`hover reads a restored model without executing a command, ${theme}`, async () => {
+  const [thread] = await seedThreads(f.demo, [{ name: 'Restored model', model: 'openai/gpt-6.3-astra', level: 'high' }])
+  const p = await f.page('desktop', { theme })
+  try {
+    const writes: string[] = []
+    p.on('request', r => { if (r.url().endsWith('/client/commands')) writes.push(r.method()) })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (!await row(p, thread!.id).isVisible()) await unfold(p)
+    await row(p, thread!.id).hover()
+    const card = p.locator('.thread-peek')
+    await card.waitFor()
+    await expect.poll(() => card.locator('.thread-peek-model-name').textContent()).toBe('subq-savant-1.4')
+    expect(await card.locator('.thread-peek-level').textContent()).toBe('max')
+    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/hover-${theme}.png`, animations: 'disabled' })
+    await row(p, ids[1]!).hover()
+    await expect.poll(() => p.locator('.thread-peek:not(.out) .thread-peek-model-name').textContent()).toBe('Claude Opus 5.5')
+    expect(writes).toEqual([])
+  } finally { await p.context().close() }
+})
+
 check('the hover card wraps a long name inside itself and names the model, its maker and level', async () => {
   const p = await f.page('desktop')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -75,12 +95,143 @@ check('unfolding "N older" with a still pointer opens no hover card on the row t
   await p.context().close()
 })
 
+for (const theme of ['vocorum', 'dark']) check(`Reasoning queries the current thread when its model is missing from autocomplete, ${theme}`, async () => {
+  const p = await f.page('desktop', { theme })
+  try {
+    const [thread] = await seedThreads(f.demo, [{ name: 'Current model', model: 'openai/gpt-6.3-astra' }])
+    const id = thread!.id
+    const levels = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
+    const writes: unknown[] = []
+    await p.route('**/client/autocomplete', r => {
+      const body = r.request().postDataJSON()
+      if (body.focused !== 'variant') return r.continue()
+      const current = body.channelId === id && body.options.every((o: { name: string }) => o.name === 'variant')
+      return r.fulfill({ json: { choices: current ? levels.map(value => ({ name: value, value })) : [] } })
+    })
+    await p.route('**/client/commands', r => {
+      writes.push(r.request().postDataJSON())
+      return r.fulfill({ json: { acknowledged: true } })
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (!await row(p, id).isVisible()) await unfold(p)
+    await row(p, id).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: /Model.*GPT-6.3 Astra/ }).waitFor()
+    await p.getByRole('menuitem', { name: /^Reasoning/ }).hover()
+    const menu = p.locator('.sheet-fly')
+    await menu.getByText(/No model known yet|^Default$/).first().waitFor()
+    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/effort-${theme}.png`, animations: 'disabled' })
+    expect(await menu.getByRole('menuitemradio').allTextContents()).toEqual(['Default', 'Low', 'Medium', 'High', 'Xhigh', 'Max'])
+    expect(writes).toEqual([])
+    await menu.getByRole('menuitemradio', { name: 'High', exact: true }).click()
+    await expect.poll(() => writes).toEqual([{ channelId: id, name: 'model', options: [
+      { name: 'variant', type: 3, value: 'high' }, { name: 'scope', type: 3, value: 'session' },
+    ] }])
+  } finally { await p.context().close() }
+})
+
+for (const theme of ['vocorum', 'dark']) check(`model shortcuts keep API-only choices in searchable results, ${theme}`, async () => {
+  const p = await f.page('desktop', { theme })
+  try {
+    const options = [
+      { name: 'OpenAI · Old', value: 'openai/old', access: 'plan', released: 1 },
+      { name: 'OpenAI · Metered', value: 'openai/metered', access: 'api', released: 12 },
+      { name: 'OpenAI · Recent', value: 'openai/recent', access: 'plan', released: 11 },
+      ...Array.from({ length: 9 }, (_, i) => ({ name: `Studio · Local ${i}`, value: `studio/local-${i}` })),
+    ]
+    let writes = 0
+    await p.route('**/client/commands', r => { writes++; return r.fulfill({ json: { acknowledged: true } }) })
+    await p.route('**/client/autocomplete', r => {
+      const query = r.request().postDataJSON().options[0].value
+      return r.fulfill({ json: { choices: query === 'legacy' ? [{ name: 'OpenAI · Legacy', value: 'openai/legacy', access: 'api' }] : options } })
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await unfold(p)
+    await row(p, ids[1]!).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: /^Model/ }).hover()
+    const fly = p.getByRole('menu', { name: 'Model', exact: true })
+    const provider = fly.getByRole('menuitem', { name: 'OpenAI', exact: true })
+    await provider.waitFor()
+    expect(await fly.getByRole('menuitemradio').count()).toBe(0)
+    await provider.hover()
+    const rows = p.getByRole('menu', { name: 'OpenAI', exact: true }).getByRole('menuitemradio')
+    await rows.first().waitFor()
+    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/picker-${theme}.png`, animations: 'disabled' })
+    expect(await rows.count()).toBe(3)
+    expect(await rows.first().textContent()).toContain('Recent')
+    expect(await rows.last().textContent()).toContain('API only')
+    expect(await fly.textContent()).not.toContain('Metered')
+    await fly.getByText('Browse models').click()
+    const search = p.getByRole('searchbox', { name: 'Search models' })
+    await search.fill('legacy')
+    const older = p.getByRole('radio', { name: /Legacy.*API only/ })
+    await older.waitFor()
+    await search.press('Enter')
+    expect(writes).toBe(0)
+    expect(await older.isVisible()).toBe(true)
+  } finally { await p.context().close() }
+})
+
+for (const theme of ['vocorum', 'dark']) check(`provider navigation and personal shortcuts without changing the thread, ${theme}`, async () => {
+  const p = await f.page('desktop', { theme })
+  try {
+    const before = calls.length
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await unfold(p)
+    await p.evaluate(() => {
+      const owner = localStorage.getItem('input:active')!
+      localStorage.setItem(`model-picks:${owner}`, JSON.stringify(['missing/provider', 'google/gemini-4-pro', 'anthropic/claude-fable-5-2', 'anthropic/claude-fable-5-2']))
+    })
+    await row(p, ids[1]!).click({ button: 'right' })
+    const model = p.getByRole('menuitem', { name: /^Model/ })
+    await model.focus()
+    await p.keyboard.press('ArrowRight')
+    const menu = (name: string) => p.getByRole('menu', { name, exact: true })
+    const focused = () => p.evaluate(() => document.activeElement?.textContent)
+    await expect.poll(focused).toBe('Recently used')
+    await p.keyboard.press('ArrowRight')
+    await expect.poll(focused).toContain('Gemini')
+    expect(await menu('Recently used').getByRole('menuitemradio').count()).toBe(2)
+    await p.keyboard.press('ArrowLeft')
+    await p.keyboard.press('ArrowDown')
+    await p.keyboard.press('ArrowRight')
+    await expect.poll(focused).toContain('Fable')
+    expect(await menu('Frequently used').getByRole('menuitemradio').count()).toBe(1)
+    await p.keyboard.press('Escape')
+    await expect.poll(focused).toBe('Frequently used')
+    await menu('Model').getByText('Anthropic', { exact: true }).hover()
+    const provider = menu('Anthropic')
+    await provider.getByRole('menuitemradio', { checked: true }).waitFor()
+    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/categories-${theme}.png`, animations: 'disabled' })
+    const boxes = await p.locator('.sheet-fly').evaluateAll(els => els.map(e => e.getBoundingClientRect().toJSON()))
+    expect(boxes.length).toBe(2)
+    expect(boxes[1].left >= boxes[0].right || boxes[1].right <= boxes[0].left).toBe(true)
+    expect(calls.length).toBe(before)
+  } finally { await p.context().close() }
+})
+
+check('bot catalogue fields survive autocomplete, hub and search without a switch', async () => {
+  const p = await f.page('desktop')
+  const before = calls.length
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await unfold(p)
+    await row(p, ids[1]!).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: /^Model/ }).hover()
+    await p.locator('.sheet-fly').getByText('Browse models').click()
+    await p.getByRole('searchbox', { name: 'Search models' }).fill('route-demo')
+    await p.getByText('By key', { exact: true }).waitFor()
+    expect(await p.locator('.bulk-model-row').allTextContents()).toEqual(['NewerPlan', 'OlderPlan', 'By keyAPI only'])
+    expect(calls.length).toBe(before)
+  } finally { await p.context().close() }
+})
+
 check('a right-click switches one thread through /model, keeping its level', async () => {
   const p = await f.page('desktop')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await unfold(p)
   await row(p, ids[1]!).click({ button: 'right' })
   await p.getByRole('menuitem', { name: /^Model/ }).hover()
+  await p.getByRole('menuitem', { name: 'Anthropic', exact: true }).hover()
   const fable = p.locator('.sheet-fly').getByRole('menuitemradio', { name: 'Claude Fable 5.2' })
   await fable.click()
   await expect.poll(() => calls.at(-1)).toEqual({ channelId: ids[1], model: 'anthropic/claude-fable-5-2', variant: 'high', scope: 'session' })
@@ -122,6 +273,77 @@ check('Ctrl and Shift pick threads; one dialog moves them all, and Escape ends t
   await p.keyboard.press('Escape')
   await expect.poll(() => p.locator('.channel-list .channel.picked').count()).toBe(0)
   await p.context().close()
+})
+
+check('a late model reply cannot replace the chosen reasoning, including on a partial retry', async () => {
+  const p = await f.page('desktop')
+  const before = calls.length
+  let release = () => {}
+  const delayed = new Promise<void>(resolve => { release = resolve })
+  const first = 'claude-fable'
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await unfold(p)
+    for (const id of ids.slice(0, 2)) await row(p, id).click({ modifiers: ['Control'] })
+    await p.locator('.bulk-bar').getByRole('button', { name: 'Change model and reasoning' }).click()
+    await p.route('**/client/autocomplete', async route => {
+      if (route.request().postData()?.includes(first)) await delayed
+      await route.continue()
+    })
+    const sent = p.waitForRequest(r => r.url().endsWith('/client/autocomplete') && !!r.postData()?.includes(first))
+    await p.getByRole('radio', { name: /Claude Fable/ }).click()
+    await sent
+    await p.getByRole('radio', { name: /Gemini/ }).click()
+    const low = p.getByRole('radio', { name: 'Low' })
+    await low.click()
+    const arrived = p.waitForResponse(r => r.url().endsWith('/client/autocomplete') && !!r.request().postData()?.includes(first))
+    release()
+    await (await arrived).finished()
+    // Fail only the first attempt on one thread. The other must not run twice.
+    let refuse = true
+    await p.route('**/client/commands', route => {
+      if (!refuse || route.request().postDataJSON().channelId !== ids[0]) return route.continue()
+      refuse = false
+      return route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } })
+    })
+    await p.getByRole('button', { name: 'Change 2' }).click()
+    const again = p.getByRole('button', { name: 'Try again' })
+    await again.waitFor()
+    expect(await low.getAttribute('aria-checked')).toBe('true')
+    expect(await p.getByRole('radio', { name: /Claude Fable/ }).isEnabled()).toBe(false)
+    await again.click()
+    await expect.poll(() => calls.length - before).toBe(2)
+    expect(calls.slice(before)).toEqual([ids[1], ids[0]].map(channelId => ({ channelId, model: 'google/gemini-4-pro', variant: 'low', scope: 'session' })))
+  } finally { release(); await p.context().close() }
+}, 60_000)
+
+check('an edited retry updates the current model and leaves the earlier footer intact', async () => {
+  const t = await f.demo.kimaki.threads.create({ name: 'Retry on another model' })
+  const footer = await t.send('-# *main ⋅ 5s ⋅ claude-opus-5-5#high*')
+  const text = '-# retrying <t:123:R>, at <t:123:f> (attempt 2): busy'
+  const retry = await t.send(text)
+  const model = () => f.hub.sessions.summaryOf(t.id)?.model
+  await expect.poll(model).toEqual({ id: 'claude-opus-5-5', effort: 'high' })
+  await retry.edit(`${text}\n-# Switched to GPT-6.3 Astra by Alex`)
+  await expect.poll(model).toEqual({ id: 'GPT-6.3 Astra', name: 'GPT-6.3 Astra' })
+  expect((await footer.fetch(true)).content).toBe(footer.content)
+})
+
+check('a public model switch survives new steps and a cold lookup without its private receipt', async () => {
+  const t = await f.demo.kimaki.threads.create({ name: 'Model after a switch' })
+  await t.send('-# *using anthropic/claude-opus-5-5 high ⋅ build*')
+  await t.send('-# Switched model to GPT-6.3 Astra (max)')
+  await t.send('-# ┣ read _notes_')
+  const model = () => f.hub.sessions.summaryOf(t.id)?.model
+  const expected = { id: 'GPT-6.3 Astra', name: 'GPT-6.3 Astra', effort: 'max' }
+  await expect.poll(model).toEqual(expected)
+  for (let i = 0; i < 31; i++) await t.send(`step ${i}`)
+  await f.hub.sessions.recompute(t.id)
+  expect(model()).toEqual(expected)
+  ;(f.hub.sessions as unknown as { models: Map<string, unknown> }).models.delete(t.id)
+  await f.hub.sessions.recompute(t.id)
+  await f.hub.sessions.focused(f.hub.options.config.ownerUserId, t.id)
+  expect(model()).toEqual(expected)
 })
 
 check('an older line names the provider only once the thread is opened, not for every thread at a start', async () => {
@@ -166,8 +388,9 @@ for (const [device, size] of [['a phone', 'phone'], ['an iPad', { width: 1376, h
     expect(await sheet.getByRole('menuitem', { name: /^Model/ }).innerText()).toContain('local-fast')
     expect(await sheet.getByRole('menuitem', { name: /^Reasoning/ }).innerText()).toContain('Default')
     expect(await p.locator('.thread-peek').count()).toBe(0)
-    // Model is a sheet of its own there, the one in use ticked.
+    // Open the provider before selecting a model. The active one is ticked.
     await sheet.getByRole('menuitem', { name: /^Model/ }).tap()
+    await sheet.getByRole('menuitem', { name: 'gpu-box', exact: true }).tap()
     await sheet.getByRole('menuitemradio', { name: 'local-fast' }).waitFor()
     expect(await sheet.getByRole('menuitemradio', { name: 'local-fast' }).getAttribute('aria-checked')).toBe('true')
     expect(await p.locator('.sheet-layer').getAttribute('class')).toBe(size === 'phone' ? 'sheet-layer phone' : 'sheet-layer phone tablet')

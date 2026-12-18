@@ -180,10 +180,10 @@ test('apps get notifications on their socket: NOTIFY when nothing is in front, m
   expect(notify.d).toMatchObject({ kind: 'mention', body: '@you the build finished', tag: general.id, channel_id: general.id, message_id: mention.id, url: `/?channel=${general.id}&message=${mention.id}` })
   expect(typeof notify.d['title']).toBe('string')
 
-  // In front: held back, like Web Push.
+  // In front on the destination: held back, like Web Push.
   events.length = 0
-  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: true } }))
-  await waitFor(() => t.hub.presence.visibleDevices(t.config.ownerUserId).size === 1)
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true } }))
+  await waitFor(() => t.hub.events.reading(t.config.ownerUserId, general.id).size === 1)
   await new Promise((r) => setTimeout(r, 3100))
   await general.send(`<@${t.config.ownerUserId}> you are looking already`)
   await new Promise((r) => setTimeout(r, 300))

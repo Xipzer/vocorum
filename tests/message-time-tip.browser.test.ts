@@ -19,12 +19,14 @@ beforeAll(async () => {
 afterAll(async () => { if (behaviour) await f.stop() })
 
 const tip = (p: Page) => p.locator('.tip:not(.out)').innerText({ timeout: 2000 }).catch(() => null)
-// What Discord's <t:…:F> stamp says for the same moment, in the page's own language.
+// What Discord's <t:…:F> stamp says for the same moment, in the page's own language. The app follows the
+// device unless the Time format setting says otherwise (Settings > Appearance): with 'auto' both read the
+// page's own language, so the test holds whatever the test browser's locale is.
 const whole = (p: Page, iso: string) => p.evaluate((iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' }), iso)
 const sent = async (id: string) => (await f.demo.website.messages.fetch(id)).createdAt.toISOString()
 
 test.skipIf(!behaviour)('a message head\'s time and a follow-on message\'s time show the whole date and time', async () => {
-  const p = await f.page('desktop')
+  const p = await f.page('desktop', { timeFormat: 'auto' })
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator(`#m-${first} .message-head .message-time`).hover()
   await expect.poll(() => tip(p)).toBe(await whole(p, await sent(first)))

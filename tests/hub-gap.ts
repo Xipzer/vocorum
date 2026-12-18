@@ -9,9 +9,16 @@ import WebSocket from 'ws'
 import type { Fold } from './fold-kit.ts'
 import { LOGIN, waitFor } from './helpers.ts'
 
-/** Set up on `p` before it opens the hub (`ios`: as the app, as `f.page` takes it); `hellos` counts the socket's hellos so far. */
-export async function hubGap(f: Fold, p: Page, ios?: boolean | string[]) {
+/**
+ * Set up on `p` before it opens the hub (`ios`: as the app, as `f.page` takes it); `hellos` counts the socket's hellos so far.
+ * `refuse`: in a browser each try while the hub is away is closed at once, as a hub that is not
+ * listening does, and `tries` keeps when each came; otherwise the one try waits for the hub.
+ * `away(notice)` is a planned restart: the hub says HUB_RESTARTING with `notice` before it closes.
+ */
+export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refuse = false } = {}) {
   let gate = Promise.resolve(), resume = () => {}, cut = async () => {}, rejoin = () => {}, hellos = 0
+  let tell = (_frame: string) => {}, down = false
+  const tries: number[] = []
   const hello = (raw: string | Buffer) => void ((JSON.parse(String(raw)) as { t: string }).t === 'HELLO' && hellos++)
   if (ios) {
     const cookie = (await p.context().cookies(f.origin.replace('http:', 'https:'))).map((c) => `${c.name}=${c.value}`).join('; ')
@@ -23,29 +30,38 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[]) {
       }
       client.onMessage((m) => { if (hub?.readyState === WebSocket.OPEN) hub.send(m) })
       join()
+      tell = (frame) => client.send(frame)
       cut = async () => { hub?.close(); hub = null; client.send(JSON.stringify({ t: 'CLOSED' })) }
       rejoin = join
     })
   } else {
     await p.routeWebSocket('**/client/events', async (client) => {
+      if (refuse && down) {
+        tries.push(Date.now())
+        return void client.close()
+      }
       await gate
       const server = client.connectToServer()
+      tell = (frame) => client.send(frame)
       cut = async () => { await Promise.all([client.close({ code: 1000 }), server.close({ code: 1000 })]) }
       server.onMessage((raw) => { hello(raw); client.send(raw) })
     })
     rejoin = () => resume()
   }
   const hub = (url: URL) => url.origin === f.origin
-  const away = async () => {
+  const away = async (notice?: { update: boolean }) => {
     gate = new Promise<void>((r) => (resume = r))
+    down = true
     await p.route(hub, (r) => r.abort())
+    if (notice) tell(JSON.stringify({ t: 'HUB_RESTARTING', d: notice }))
     await cut()
   }
   const back = async () => {
     const before = hellos
+    down = false
     await p.unroute(hub)
     rejoin()
     await waitFor(() => hellos > before)
   }
-  return { away, back, hellos: () => hellos }
+  return { away, back, hellos: () => hellos, tries: () => [...tries] }
 }

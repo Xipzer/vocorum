@@ -1,5 +1,108 @@
 import { expect, test, vi } from 'vitest'
-import { topicText } from '../web/src/text.ts'
+import { plain, summary, topicText } from '../web/src/text.ts'
+
+const preview = (content: string) => ({ content, attachments: [], flags: 0, components: [] })
+
+test('saved and confirmation excerpts resolve only live tags with the current access', () => {
+  const source = String.raw`\@here \<@7> <\@!7> \<#8> \<@&9> ` + '`<@7> <#8> \\@here`' + ' <@7> <#8>'
+  const literal = '@here <@7> <@!7> <#8> <@&9> <@7> <#8> \\@here'
+  for (const access of ['first', null, 'new']) {
+    const user = vi.fn(() => access && `${access} user`)
+    const channel = vi.fn(() => access && `${access} channel`)
+    const expected = literal + (access ? ` @${access} user #${access} channel` : ' @someone #channel')
+    expect(plain(source, user, channel)).toBe(expected)
+    expect(user.mock.calls).toEqual([['7']])
+    expect(channel.mock.calls).toEqual([['8']])
+    expect(summary(preview(source), user, channel)).toBe(expected)
+  }
+})
+
+test('plain text keeps escaped punctuation and code literally without looking up example IDs', () => {
+  const resolve = vi.fn(() => 'Not public')
+  const source = String.raw`\*literal\* \<@!7> \\\<#8> \@everyone` + '\n``x `<@4>` **markup**``\n```txt\n<#2>\n```'
+  expect(plain(source, resolve, resolve)).toBe('*literal* <@!7> \\<#8> @everyone x `<@4>` **markup**')
+  expect(resolve).not.toHaveBeenCalled()
+})
+
+test('plain and summary round-trip literal slot characters in text, code and resolved names', () => {
+  const symbol = '\u{f0000}'
+  const source = `\\@here ${symbol} \`${symbol} <#3>\` <@7> <#8>`
+  const user = () => `reader${symbol}`
+  const channel = () => `notes${symbol}`
+  const expected = `@here ${symbol} ${symbol} <#3> @reader${symbol} #notes${symbol}`
+  expect(plain(source, user, channel)).toBe(expected)
+  expect(summary(preview(source), user, channel)).toBe(expected)
+})
+
+test('plain masks before clipping and bounds repeated escape and code input', () => {
+  const user = vi.fn(() => 'Not public')
+  const line = ['FIXTURE', 'PASSWORD'].join('_') + '=' + 'sample'.repeat(4)
+  expect(plain('\\@here\n'.padStart(16_000 - 18, ' ') + line)).toBe('@here ••••••')
+  expect(plain('\\'.repeat(40_000) + '<@1>', user)).toBe('\\'.repeat(8000))
+  expect(plain('`<#1> ' + 'x'.repeat(40_000) + '`', user, user)).toMatch(/^<#1> x/)
+  expect(plain('`'.repeat(40_000) + '<@2>', user).length).toBeLessThanOrEqual(16_000)
+  expect(user).not.toHaveBeenCalled()
+})
+
+test('a reply keeps escaped names, IDs, roles, channels and broadcasts literal without resolving them', () => {
+  const resolve = vi.fn(() => 'Not visible')
+  const m = preview(String.raw`\@owner \@here \@everyone \<@12> \<@!34> \<@&56> \<#78>
+**<\@12>** <\#78> \*literal\*`)
+  const raw = m.content
+  expect(summary(m, resolve, resolve)).toBe('@owner @here @everyone <@12> <@!34> <@&56> <#78> <@12> <#78> *literal*')
+  expect(resolve).not.toHaveBeenCalled()
+  expect(m.content).toBe(raw)
+})
+
+test('each pair of backslashes leaves one slash and only an odd remainder escapes a mention', () => {
+  for (let n = 0; n <= 6; n++) {
+    const prefix = '\\'.repeat(n), slashes = '\\'.repeat(Math.floor(n / 2))
+    const user = vi.fn(() => 'Reader'), channel = vi.fn(() => 'notes')
+    const body = [`${prefix}<@!1>`, `${prefix}<#2>`, `${prefix}@here`, `${prefix}<@&3>`].join(' ')
+    expect(summary(preview(body), user, channel)).toBe([
+      slashes + (n % 2 ? '<@!1>' : '@Reader'), slashes + (n % 2 ? '<#2>' : '#notes'), slashes + '@here', slashes + '<@&3>',
+    ].join(' '))
+    expect(user).toHaveBeenCalledTimes(n % 2 ? 0 : 1)
+    expect(channel).toHaveBeenCalledTimes(n % 2 ? 0 : 1)
+  }
+})
+
+test('a reply never resolves mention-shaped code, even beside live mentions or in a component', () => {
+  const user = vi.fn((id: string) => id === '1' ? 'Reader' : 'Hidden user')
+  const channel = vi.fn((id: string) => id === '2' ? 'notes' : 'Hidden channel')
+  const text = '**<@1>** `\\@here <@3> <#4> **raw**`\n``use `<@5>` here``\n```txt\n<@6> <#7>\n```\n<#2>'
+  expect(summary({ ...preview(''), components: [{ type: 10, content: text }] }, user, channel))
+    .toBe('@Reader \\@here <@3> <#4> **raw** use `<@5>` here #notes')
+  expect(user.mock.calls).toEqual([['1']])
+  expect(channel.mock.calls).toEqual([['2']])
+})
+
+test('summary keeps unresolved fallbacks and masks before cutting a preview containing escapes', () => {
+  const m = preview(String.raw`\<@1> <@1> <@!1> \<#2> <#2> <@&3> \@here`)
+  expect(summary(m)).toBe('<@1> @someone @someone <#2> #channel <@&3> @here')
+  expect(summary(m, () => null, () => null)).toBe(summary(m))
+  const prefix = '\\@here\n'.padStart(16_000 - 18, ' ')
+  const line = ['FIXTURE', 'PASSWORD'].join('_') + '=' + 'sample'.repeat(4)
+  expect(summary(preview(prefix + line))).toBe('@here ••••••')
+})
+
+test('a code span closing beyond the preview limit cannot resolve names inside it', () => {
+  const user = vi.fn((id: string) => id === '1' ? 'Reader' : 'Hidden')
+  const m = preview('<@1> `<@2> <#3> ' + 'x'.repeat(16_000) + '`')
+  expect(summary(m, user, user)).toMatch(/^@Reader <@2> <#3> x/)
+  expect(user.mock.calls).toEqual([['1']])
+})
+
+test('a preview keeps an invalid timestamp literal, including a very large negative time', () => {
+  const text = 'See <t:8640000000001> and <t:-8640000000002:R>'
+  expect(plain(text)).toBe(text)
+})
+
+test('a preview boundary cannot expose the beginning of a hidden value', () => {
+  const prefix = 'SAFE\n'.padStart(16_000 - 18, ' ')
+  const line = ['FIXTURE', 'PASSWORD'].join('_') + '=' + 'sample'.repeat(4)
+  expect(plain(prefix + line)).toBe('SAFE ••••••')
+})
 
 test("a project channel's topic reads as its folder, not as the bot's tags", () => {
   expect(topicText('<kimaki><directory>/home/alice/code/site</directory><app>123456789012345678</app></kimaki>')).toBe('~/code/site')
@@ -19,6 +122,8 @@ test('a message with no text of its own is summed up by what its components say,
   expect(summary({ ...base, components: [{ type: 17, components: [{ type: 10, content: '## Deploy' }, { type: 9, components: [{ type: 10, content: 'All **green**' }], accessory: { type: 2, label: 'Open' } }] }] })).toBe('Deploy All green')
   expect(summary({ ...base, attachments: [{ filename: 'a.png', content_type: 'image/png' }, { filename: 'b.png', content_type: 'image/png' }] as never })).toBe('Image and 1 more')
   expect(summary({ ...base, flags: 1 << 13, attachments: [{ filename: 'v.ogg', content_type: 'audio/ogg', duration_secs: 75 }] as never })).toBe('Voice message, 1:15')
+  // The same length as the note's player reads (X014: player 0:06, reply 0:05 for a 5.3 s take).
+  expect(summary({ ...base, flags: 1 << 13, attachments: [{ filename: 'v.ogg', content_type: 'audio/ogg', duration_secs: 5.3 }] as never })).toBe('Voice message, 0:06')
   expect(summary(base)).toBe('Message')
 })
 
@@ -133,4 +238,17 @@ test("a message's links: from its words and its components, named by their words
     { url: 'https://example.com/post', title: 'A post', picture: '/attachments/1/2/t.png?hm=x' },
     { url: 'https://example.com/other', title: 'Other' },
   ])
+})
+
+test('a line too short for an address shows none: a Discord link reads as the name it points to, or goes', async () => {
+  const { linkless } = await import('../web/src/text.ts')
+  const names = (id: string) => (id === '222' ? 'Voice loop and ops' : null)
+  const link = (...ids: string[]) => [new URL('/channels', 'https://discord.com').href, ...ids].join('/')
+  expect(linkless(`Latency notes from ${link('111', '222')}`, names)).toBe('Latency notes from #Voice loop and ops')
+  expect(linkless(`See <${link('111', '222', '333')}> first`, names)).toBe('See #Voice loop and ops first')
+  // A channel the client does not know, another site's address, and one cut short go, with their brackets.
+  expect(linkless(`Notes (${link('111', '999')}) for later`, names)).toBe('Notes for later')
+  expect(linkless('Read https://example.com/a/b, then reply', names)).toBe('Read, then reply')
+  expect(linkless(`Continuing from the previous thread (${link('2049')}`, names)).toBe('Continuing from the previous thread')
+  expect(linkless('No address here', names)).toBe('No address here')
 })

@@ -1,11 +1,11 @@
 // A thread's long jobs (a download, a copy, a training run), as the hub keeps them (docs/live-jobs.md):
-// read once per thread when it is first shown, then kept current from THREAD_JOB, and read again
-// after a reconnect. No model turn anywhere: a script beside the job tells its machine's bot, the
+// read on entry, kept current from THREAD_JOB, and refreshed for open chats on reconnect.
+// No model turn anywhere: a script beside the job tells its machine's bot, the
 // bot tells the hub, the hub tells every window that shows the thread. A hub without the feature
 // answers nothing and nothing is asked.
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import { call } from './api.ts'
+import { ApiError, call } from './api.ts'
 import { store } from './store.ts'
 
 export type JobState = 'running' | 'stalled' | 'done' | 'failed'
@@ -21,6 +21,9 @@ export type Job = {
   detail: string | null
   error: string | null
   message_id: string | null
+  run_id?: string
+  cancellable?: boolean
+  cancel?: { id: string; state: 'requested' | 'cancelled' | 'failed'; error?: string }
   stale_after_s: number
   /** Hub-clock ms. */
   started_at: number
@@ -31,11 +34,16 @@ export type Job = {
 const FEATURE = 'jobs'
 const NONE: Job[] = []
 const lists = new Map<string, Job[]>()
-const asked = new Set<string>()
-// How long each job took between its last two reports (hub clock both, so no clock of this device in it),
-// learned as the reports arrive: the time its bar takes to reach the newer one.
-const gaps = new Map<string, number>()
-const gapKey = (j: Pick<Job, 'thread_id' | 'id'>) => `${j.thread_id}/${j.id}`
+// Cache a few recent chats for fast back navigation, but don't subscribe them
+// to reconnects. Each mounted chat owns a share, independent of its footer.
+const shown = new Map<string, { count: number }>()
+const recent = new Set<string>()
+const KEEP_RECENT = 32
+// A newer read supersedes an older one. While it is in flight remember which
+// job ids changed, including deletions (there is no timestamp for those).
+const pending = new Map<string, Set<string>>()
+const failed = new Set<string>()
+const denied = new Set<string>()
 const cards = new Map<string, Map<string, Job>>()
 const listeners = new Map<string, Set<() => void>>()
 function useChanges(key: string) {
@@ -53,6 +61,11 @@ function tell(key: string) {
   listeners.get(key)?.forEach((notify) => notify())
 }
 function replace(thread: string, jobs: Job[]) {
+  for (const old of lists.get(thread) ?? NONE) {
+    if (!old.run_id || !requests.has(attempt(old))) continue
+    const current = jobs.find(j => j.id === old.id && j.run_id === old.run_id)
+    if (!current || !live(current) || current.cancel || !current.cancellable) requests.delete(attempt(old))
+  }
   const before = cards.get(thread)
   const next = new Map<string, Job>()
   // Lists are newest first. If two jobs share a message, show the newest.
@@ -63,45 +76,167 @@ function replace(thread: string, jobs: Job[]) {
   for (const [id, job] of next) if (before?.get(id) !== job) tell(`${thread}:${id}`)
   if (before) for (const id of before.keys()) if (!next.has(id)) tell(`${thread}:${id}`)
 }
-const has = () => store.data.state?.features?.includes(FEATURE) === true
+const available = (thread: string) => !store.data.pendingAccess && store.data.state?.features?.includes(FEATURE) === true && !!store.channel(thread)
 // Newest first, as the hub lists them: the unfinished ones by when they last moved.
 const order = (jobs: Job[]) => [...jobs].sort((a, b) => b.updated_at - a.updated_at)
 
-function read(thread: string) {
-  if (!has()) return
-  asked.add(thread)
+// Compare snapshots of the same thread/job, irrespective of how they arrived.
+// Older reporters have no run id: the hub starts a new clock on a retry.
+// Neither the display label nor the message carrying the card identifies a run.
+function freshness(next: Job, current: Job) {
+  if (next.run_id !== current.run_id || (!next.run_id && next.started_at !== current.started_at)) {
+    return next.started_at - current.started_at
+  }
+  if (live(current) !== live(next)) return live(next) ? -1 : 1
+  if (live(next) && current.cancel && (!next.cancel ||
+    (current.cancel.state === 'failed' && next.cancel.state !== 'failed'))) return -1
+  return next.updated_at - current.updated_at
+}
+
+function read(thread: string, retry = true) {
+  if (!available(thread) || !shown.has(thread)) {
+    if (recent.has(thread)) {
+      pending.delete(thread)
+      failed.add(thread)
+    }
+    return
+  }
+  failed.delete(thread)
+  const changed = new Set<string>()
+  pending.set(thread, changed)
   void call<{ jobs: Job[] }>(`/client/threads/${thread}/jobs`).then(
     ({ jobs }) => {
-      replace(thread, order(jobs))
+      if (pending.get(thread) !== changed) return
+      pending.delete(thread)
+      if (!available(thread)) return forget(thread)
+      denied.delete(thread)
+      // A frame during reconnect may be newer than our cache but older than
+      // the read. Keep event-only additions and deletions, compare overlaps.
+      const current = new Map((lists.get(thread) ?? NONE).map(j => [j.id, j]))
+      const merged = new Map<string, Job>()
+      for (const id of changed) {
+        const job = current.get(id)
+        if (job) merged.set(id, job)
+      }
+      for (const job of jobs) {
+        if (job.thread_id !== thread) continue
+        const old = current.get(job.id)
+        if (!old && changed.has(job.id)) continue
+        const age = old ? freshness(job, old) : 1
+        merged.set(job.id, old && (age < 0 || (age === 0 && changed.has(job.id))) ? old : job)
+      }
+      replace(thread, order([...merged.values()]))
     },
-    // Out of reach: what was read stays; the reconnect reads again.
-    () => {},
+    // Keep the last good list. Retry once, then on re-entry or reconnect.
+    (error) => {
+      if (pending.get(thread) !== changed) return
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        forget(thread)
+        denied.add(thread)
+        return
+      }
+      if (retry && shown.has(thread)) window.setTimeout(() => {
+        if (pending.get(thread) === changed) read(thread, false)
+      }, 1500)
+      else {
+        pending.delete(thread)
+        failed.add(thread)
+      }
+    },
   )
 }
 
+function forget(thread: string) {
+  denied.delete(thread)
+  recent.delete(thread)
+  pending.delete(thread)
+  failed.delete(thread)
+  if (lists.has(thread)) replace(thread, NONE)
+  lists.delete(thread)
+  cards.delete(thread)
+}
+
+function retire(thread: string) {
+  // Don't lose the in-flight attempt guard. A failed POST is reconciled on
+  // return, never by replaying it or trusting the old snapshot after a gap.
+  if (lists.get(thread)?.some(job => requests.has(attempt(job)))) {
+    pending.delete(thread)
+    failed.add(thread)
+  } else forget(thread)
+}
+
+function clearJobs() {
+  denied.clear()
+  pending.clear()
+  requests.clear()
+  shown.clear()
+  recent.clear()
+  failed.clear()
+  for (const thread of lists.keys()) replace(thread, NONE)
+  lists.clear()
+  cards.clear()
+}
+if (typeof window !== 'undefined') store.onViewerChange(clearJobs)
 if (typeof window !== 'undefined')
   store.onEvent((type, data) => {
-    if (type === 'RESYNC') for (const thread of asked) read(thread)
+    if (type === 'ACCESS_CHANGED' || type === 'CHANNEL_PERMISSIONS_UPDATE') return clearJobs()
+    if (type === 'CHANNEL_DELETE' || type === 'THREAD_DELETE') return forget(data.id)
+    if (type === 'RESYNC') {
+      for (const thread of shown.keys()) read(thread)
+      for (const thread of recent) retire(thread)
+      return
+    }
     if (type !== 'THREAD_JOB') return
     const d = data as { thread_id: string; job?: Job; id?: string; deleted?: boolean }
+    if (!shown.has(d.thread_id) && !recent.has(d.thread_id)) return
+    if (!available(d.thread_id) || denied.has(d.thread_id)) return
     const now = lists.get(d.thread_id) ?? NONE
-    if (d.deleted) {
+    if (d.deleted && d.id) {
+      pending.get(d.thread_id)?.add(d.id)
       replace(d.thread_id, now.filter((j) => j.id !== d.id))
-      if (d.id) gaps.delete(gapKey({ thread_id: d.thread_id, id: d.id }))
-    } else if (d.job) {
-      const before = now.find((j) => j.id === d.job!.id)
-      // A report moves updated_at; the hub calling the job stalled does not.
-      if (before && d.job.updated_at > before.updated_at) gaps.set(gapKey(d.job), d.job.updated_at - before.updated_at)
+    } else if (d.job && (!d.job.thread_id || d.job.thread_id === d.thread_id)) {
+      // A delayed gateway snapshot must not resurrect a finished attempt,
+      // replace a newer run, or turn an answered request back into a button.
+      const incoming = d.job
+      const current = now.find(j => j.id === incoming.id)
+      if (current) {
+        const age = freshness(incoming, current)
+        if (age < 0) return
+        // Two commits can share a millisecond. Only a read begun after this
+        // frame can resolve the tie, including two different run ids.
+        if (age === 0) {
+          if (JSON.stringify(incoming) !== JSON.stringify(current)) read(d.thread_id)
+          return
+        }
+      }
+      pending.get(d.thread_id)?.add(d.job.id)
       replace(d.thread_id, order([d.job, ...now.filter((j) => j.id !== d.job!.id)]))
     }
   })
 
 /** One feature subscription per chat, even when the footer is hidden. */
 export function useReadJobs(thread: string) {
-  const feature = useSyncExternalStore(store.subscribe, has)
+  // Permission refresh retires the old view before the new channel list is
+  // authorised. Reacquire the mounted reader only when that list is ready.
+  const feature = useSyncExternalStore(store.subscribe, () => available(thread))
+  const viewer = useSyncExternalStore(store.subscribe, () => store.data.viewerVersion)
   useEffect(() => {
-    if (feature && !asked.has(thread)) read(thread)
-  }, [thread, feature])
+    if (!feature) return
+    const view = shown.get(thread) ?? { count: 0 }
+    shown.set(thread, view)
+    recent.delete(thread)
+    if (++view.count === 1 && !pending.has(thread) && (!lists.has(thread) || failed.has(thread))) read(thread)
+    return () => {
+      if (shown.get(thread) !== view || --view.count) return
+      shown.delete(thread)
+      if (!available(thread)) return forget(thread)
+      recent.add(thread)
+      for (const id of recent) {
+        if (recent.size <= KEEP_RECENT) break
+        retire(id)
+      }
+    }
+  }, [thread, feature, viewer])
 }
 
 /** A thread's jobs, newest first; empty until read and on a hub without them. */
@@ -116,23 +251,74 @@ export function useJobFor(thread: string, messageId: string): Job | null {
 
 export const live = (j: Job) => j.state === 'running' || j.state === 'stalled'
 
-/** How far, in words: "33.2 of 304.5 GB · 11%", "33.2 GB" with no max, "" with no value. */
-export function amount(j: Job) {
-  if (j.value === null) return ''
+// Both buttons address one attempt. A message or a job id alone can outlive it.
+const attempt = (j: Job) => `cancel:${j.thread_id}:${j.id}:${j.run_id}`
+const requests = new Map<string, { state: 'sending' | 'failed' }>()
+const permitted = () => store.data.state?.hub_owner === true && store.data.state.features?.includes('job-cancel') === true
+// A runner can withdraw support after refusing. Its answer still belongs to this run.
+export const hasCancelStatus = (j: Job) => !!j.run_id && live(j) && (j.cancellable === true || j.cancel?.state === 'failed')
+export function useJobCancel(j: Job) {
+  const allowed = useSyncExternalStore(store.subscribe, permitted)
+  const online = useSyncExternalStore(store.subscribe, () => store.data.online)
+  // Bind the action to the access that displayed the card or list row. After
+  // loss and restoration the very same run can be visible again.
+  const access = useSyncExternalStore(store.subscribe, () => store.data.accessVersion)
+  const key = attempt(j)
+  const request = useSyncExternalStore(useChanges(key), () => requests.get(key)?.state)
+  if (!allowed || !hasCancelStatus(j)) return null
+  return { online, request, send: () => cancel(j, access) }
+}
+
+async function cancel(j: Job, access: number | undefined) {
+  const viewer = store.data.viewerVersion
+  const { thread_id: thread, id, run_id } = j
+  if (access !== store.data.accessVersion || !available(thread) || denied.has(thread)) return
+  const key = attempt(j)
+  const current = () => lists.get(thread)?.find(job => job.id === id && job.run_id === run_id)
+  const active = current()
+  if (!permitted() || !store.data.online || !run_id || !active?.cancellable || !live(active) || active.cancel || requests.get(key)?.state === 'sending') return
+  // A thread removal can retire a request without changing the viewer. Its
+  // reply must never complete or clear a later request under the same key.
+  const sending = { state: 'sending' } as const
+  const owns = () => viewer === store.data.viewerVersion && requests.get(key) === sending
+  requests.set(key, sending)
+  tell(key)
+  try {
+    const { job } = await call<{ job: Job }>(`/client/threads/${thread}/jobs/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST', json: { run_id }, signal: AbortSignal.timeout(15_000),
+    })
+    if (!owns()) return
+    const now = current()
+    if (!now || !live(now) || now.cancel || !now.cancellable) return
+    if (job.thread_id !== thread || job.id !== id || job.run_id !== run_id || !job.cancel) throw new Error('Unconfirmed request')
+    // A late acknowledgement must not roll back progress or a finished run.
+    pending.get(thread)?.add(id)
+    replace(thread, lists.get(thread)!.map(item => item !== now ? item : live(job) ? { ...now, cancel: job.cancel } : job))
+  } catch {
+    if (!owns()) return
+    requests.set(key, { state: 'failed' })
+    tell(key)
+    // The POST may have arrived. Reconcile, but never replay it automatically.
+    read(thread)
+  } finally {
+    if (owns()) {
+      requests.delete(key)
+      tell(key)
+    }
+  }
+}
+
+export type Progress = Pick<Job, 'label' | 'value' | 'max' | 'unit' | 'state' | 'detail'>
+
+/** How far, in words. Zero is a meaningful last position for a failed job. */
+export function amount(j: Progress) {
+  if (j.state === 'done' && (j.max === null || j.value === null)) return j.value ? `${j.value}${j.unit ? ` ${j.unit}` : ''} · 100%` : '100%'
+  if (j.value === null || (j.value === 0 && j.state !== 'failed')) return ''
   const unit = j.unit ? ` ${j.unit}` : ''
   if (j.max === null) return `${j.value}${unit}`
-  return `${j.value} of ${j.max}${unit} · ${percent(j)}%`
+  const pct = percent(j)
+  return `${j.value} of ${j.max}${unit}${pct || j.state === 'failed' ? ` · ${pct}%` : ''}`
 }
-export const percent = (j: Job) => (j.value === null || j.max === null ? null : Math.floor(part(j)!))
+export const percent = (j: Progress) => (j.value === null || j.max === null ? null : Math.floor(part(j)!))
 /** How far of 100, not rounded: where the bar stands (the words round down to a whole percent). */
-export const part = (j: Job) => (j.value === null || j.max === null ? null : Math.max(0, Math.min(100, (j.value / j.max) * 100)))
-
-// A job that reports every ten minutes does not keep its bar ten minutes behind its number.
-const GLIDE_MAX_MS = 30_000
-/** How long a running job's bar takes to reach its newest report: the time the job took to get there, so
- *  the bar moves at the job's own pace and is still moving when the next report comes. Null until two
- *  reports were seen, and for a job that is not running. */
-export function glide(j: Job): number | null {
-  const gap = j.state === 'running' ? gaps.get(gapKey(j)) : undefined
-  return gap === undefined ? null : Math.min(gap, GLIDE_MAX_MS)
-}
+export const part = (j: Progress) => (j.value === null || j.max === null ? null : Math.max(0, Math.min(100, (j.value / j.max) * 100)))

@@ -11,6 +11,14 @@
 .channel-start .start-who {
   display: none;
 }
+@media (pointer: coarse), (max-width: 1024px) {
+  .thread-start .start-icon {
+    width: 64px;
+    height: 64px;
+    margin-bottom: 16px;
+  }
+  .thread-start p { font: var(--fw-regular) 16px/20px var(--font); }
+}
 @media (min-width: 1025px) and (pointer: fine) {
   .channel-start:not(.dm-start) {
     padding-top: 16px;

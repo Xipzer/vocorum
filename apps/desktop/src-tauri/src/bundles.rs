@@ -185,6 +185,12 @@ pub fn unpack(archive: &[u8], manifest: &Manifest, into: &Path) -> Result<(), St
 impl Bundles {
   pub fn new(dir: &Path, app_version: &str) -> Bundles {
     let dir = dir.join("ui");
+    // A bundle whose download the last close cut off. No store runs yet, and `prune` leaves these alone.
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+      if entry.file_name().to_string_lossy().ends_with(".tmp") && entry.path().is_dir() {
+        let _ = std::fs::remove_dir_all(entry.path());
+      }
+    }
     let mut saved: Saved = std::fs::read(dir.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     saved.at_start();
     let bundles = Bundles { dir, saved: Mutex::new(saved), active: Mutex::new(None) };
@@ -252,7 +258,8 @@ impl Bundles {
     if let Ok(entries) = std::fs::read_dir(&self.dir) {
       for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if entry.path().is_dir() && !keep.contains(&name) {
+        // `<seq>.tmp` is a bundle being stored: a page that draws or a trial that ends meanwhile prunes too.
+        if entry.path().is_dir() && !keep.contains(&name) && !name.ends_with(".tmp") {
           let _ = std::fs::remove_dir_all(entry.path());
         }
       }
@@ -354,12 +361,20 @@ impl Bundles {
     let root = self.dir.join(manifest.seq.to_string());
     let tmp = self.dir.join(format!("{}.tmp", manifest.seq));
     let _ = std::fs::remove_dir_all(&tmp);
-    unpack(archive, manifest, &tmp.join("files"))?;
-    std::fs::write(tmp.join("manifest.json"), manifest_bytes).map_err(|e| e.to_string())?;
-    std::fs::write(tmp.join("manifest.sig"), signature).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::rename(&tmp, &root).map_err(|e| e.to_string())?;
+    let staged = unpack(archive, manifest, &tmp.join("files"))
+      .and_then(|()| std::fs::write(tmp.join("manifest.json"), manifest_bytes).map_err(|e| e.to_string()))
+      .and_then(|()| std::fs::write(tmp.join("manifest.sig"), signature).map_err(|e| e.to_string()));
+    if let Err(error) = staged {
+      let _ = std::fs::remove_dir_all(&tmp);
+      return Err(error);
+    }
+    // Every prune holds `saved`: the bundle is never on disk under its number without being the ready one.
     let mut saved = self.saved.lock().unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    if let Err(error) = std::fs::rename(&tmp, &root) {
+      let _ = std::fs::remove_dir_all(&tmp);
+      return Err(error.to_string());
+    }
     saved.ready = Some(manifest.seq);
     self.save(&saved);
     self.prune(&saved);
@@ -617,6 +632,25 @@ mod tests {
     }
     assert!(!trial_tick(&mut shown, false));
     assert!(trial_tick(&mut shown, true));
+  }
+
+  #[test]
+  fn a_bundle_being_stored_survives_a_prune_and_a_start_clears_a_cut_off_one() {
+    let dir = std::env::temp_dir().join(format!("vocorum-bundle-prune-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for name in ["1", "2", "3.tmp/files"] {
+      std::fs::create_dir_all(dir.join("ui").join(name)).unwrap();
+    }
+    // The page reports it drew (or a trial ends) while bundle 3 is still being unpacked.
+    let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved::default()), active: Mutex::new(None) };
+    bundles.prune(&Saved { current: Some(2), good: Some(2), ..Saved::default() });
+    let left = |name: &str| dir.join("ui").join(name).is_dir();
+    assert!(!left("1") && left("2") && left("3.tmp/files"));
+    // A start after the app closed mid-download: no store is running, the cut-off one goes.
+    drop(bundles);
+    let _ = Bundles::new(&dir, "0.2.70");
+    assert!(!left("3.tmp") && !left("2"));
+    let _ = std::fs::remove_dir_all(&dir);
   }
 
   #[test]

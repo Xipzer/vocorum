@@ -3,12 +3,17 @@
 // origin with a pinned CA and a device key, and the event socket is held by the
 // app so alerts arrive with the window closed. In a browser none of this loads.
 
-type Frame = { t: string; d: any }
-type Info = { version: string; build?: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; /** A link the app is pairing from now: the hub's short name. */ pairing?: string | null; update?: string | null; features?: string[] }
+import { eventSequence } from './event-sequence.ts'
+
+type Frame = { t: string; d: any; s?: number }
+type Info = { version: string; build?: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; /** A link the app is pairing from now: the hub's short name. */ pairing?: string | null; update?: string | null; features?: string[]; ui?: { running: number | null; ready: number | null; builtin: number } }
 
 export const native = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
-const core = () => import('@tauri-apps/api/core')
+// Reuse the bridge loaded for the socket. A fresh dynamic import can wait behind the
+// very touch whose haptic it carries. A failed load must still be retryable.
+let bridge: Promise<typeof import('@tauri-apps/api/core')> | undefined
+const core = () => bridge ??= import('@tauri-apps/api/core').catch((error) => { bridge = undefined; throw error })
 
 // WebKitGTK paints in software (the app turns its GPU path off), so looping
 // animations step at a few frames a second there instead of sixty.
@@ -29,17 +34,19 @@ export const appReady: Promise<Info | null> = native ? appInfo().catch(() => nul
 
 /** Whether the app around this page can do something an older app could not (see /app/info). */
 export const appCan = (feature: string) => Boolean(native && info?.features?.includes(feature))
+export const iosApp = () => native && info?.platform === 'ios'
 
 // Links people share point at the hub's own address, not the app's internal one.
 export function shareOrigin(): string {
   return (native && info?.origin) || location.origin
 }
 
-export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen: () => void, onStatus: (online: boolean) => void): () => void {
+export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean) => void, onStatus: (online: boolean) => void): () => void {
   let closed = false
   void core().then(({ Channel, invoke }) => {
     if (closed) return
     const channel = new Channel<Frame>()
+    const accept = eventSequence(onOpen)
     // On Windows a large frame comes as its text in pieces (events.rs says why), in order; the last one completes it.
     const parts = new Map<number, string[]>()
     channel.onmessage = (frame) => {
@@ -52,10 +59,14 @@ export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen
         parts.delete(id)
         frame = JSON.parse(list.join('')) as Frame
       }
+      if (frame.t === 'HELLO' || frame.t === 'CLOSED') parts.clear()
+      if (!accept(frame)) return
       const { t, d } = frame
       if (t === 'HELLO') {
         onStatus(true)
-        onOpen()
+        // The hub's own greeting (numbered): the shell sent this page's focus on the new connection.
+        // A page joining an open socket gets the shell's unnumbered one, and no focus reply.
+        onOpen(frame.s === 0)
       } else if (t === 'CLOSED') onStatus(false)
       else onEvent(t, d)
     }

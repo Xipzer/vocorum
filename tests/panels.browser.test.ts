@@ -3,6 +3,8 @@
 // (badge, list, jump). Screenshots go to $HUB_SCREENSHOTS.
 // Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
 
+import { snowflake } from '../src/config.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -71,6 +73,11 @@ let browser: Browser
 let page: Page
 let origin: string
 
+// The chip and linked-session cases also run individually. Populate the
+// shared thread once, then load each case's additions before opening its UI.
+const sessionsDb = () => createClient({ url: `file:${path.join(process.env['VOCORUM_KIMAKI_DIRS']!, 'kimaki.db')}` })
+const refreshLinks = () => (hub.sessions.links as unknown as { loadSessions: () => Promise<void> }).loadSessions()
+
 beforeAll(async () => {
   if (!ready) return
   fs.mkdirSync(shots, { recursive: true })
@@ -99,6 +106,12 @@ beforeAll(async () => {
   hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
   await hub.start()
   demo = await startDemoBot(hub)
+  const db = sessionsDb()
+  try {
+    await db.execute('CREATE TABLE thread_sessions (thread_id TEXT PRIMARY KEY, session_id TEXT NOT NULL)')
+    await db.execute({ sql: 'INSERT INTO thread_sessions VALUES (?, ?)', args: [demo.thread.id, `ses_${'a'.repeat(26)}`] })
+  } finally { db.close() }
+  await refreshLinks()
   // An older message deep in the thread, so search has to page back to reach it.
   await demo.thread.send('The flamingo migration note lives in docs/flamingo.md')
   for (let i = 0; i < 60; i++) await demo.thread.send(`filler ${i}`)
@@ -163,15 +176,25 @@ async function checkCardEdge(card: import('playwright-core').Locator, file?: str
       return (data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!
     }
     const colour = rgb(3 * scale, img.height / 2)
+    const middle = (x: number) => rgb(x * scale, img.height / 2)
+    // Screenshots round fractional bounds outwards. Check the entire right
+    // edge for a copy of the stripe rather than assuming the last pixel is it.
+    const right = Array.from({ length: Math.ceil(4 * scale) }, (_, i) => rgb(img.width - i - 1, img.height / 2))
     const has = (x: number, y: number) => rgb(x * scale, y < 0 ? img.height + y * scale : y * scale) === colour
     return {
       solidMiddle: colour !== rgb(7 * scale, img.height / 2),
-      top: has(4, 3), bottom: has(4, -3),
+      // The accent touches the outline. A repeated sliver of it on the far
+      // side can look like a second outline, even on a neutral preview.
+      flush: middle(1.5) === colour && middle(5.5) !== colour,
+      cleanRight: !right.includes(colour),
+      // The bar is inside the card's 1px outline and follows its inner curve (card-edges.css, Discord's):
+      // 4px from each end it is solid; the outline shows round it.
+      top: has(4, 4), bottom: has(4, -4),
       roundTop: !has(1, 1), roundBottom: !has(1, -2),
       straightInside: !has(6, 3) && !has(6, -3),
     }
   }, image.toString('base64'))
-  expect(result).toEqual({ solidMiddle: true, top: true, bottom: true, roundTop: true, roundBottom: true, straightInside: true })
+  expect(result).toEqual({ solidMiddle: true, flush: true, cleanRight: true, top: true, bottom: true, roundTop: true, roundBottom: true, straightInside: true })
 }
 
 test.skipIf(!ready)('card accents reach both corners on short and wrapping messages', async () => {
@@ -242,8 +265,22 @@ test.skipIf(!ready)('pins: pin from the More menu, see it in the panel, unpin', 
   expect(await message.locator('.message-actions').getByRole('button').evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')).slice(-4))).toEqual(['Add reaction', 'Reply', 'Forward', 'More'])
   await message.locator('.message-actions').getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: 'Pin Message', exact: true }).click()
+  const confirmation = page.locator('.sheet.confirm')
+  await confirmation.getByRole('menuitem', { name: 'Cancel' }).click()
+  await confirmation.waitFor({ state: 'detached' })
+  expect(await page.locator('.message.system', { hasText: 'pinned' }).count()).toBe(0)
+  await message.focus()
+  await page.keyboard.press('p')
+  await confirmation.waitFor()
+  // Opening scales the question in. Its final size still has to fit.
+  expect(await confirmation.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(a => a.finished))
+    const r = el.getBoundingClientRect()
+    return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+  })).toBe(true)
+  await confirmation.getByRole('menuitem', { name: 'Pin', exact: true }).click()
   await page.locator('.message.system', { hasText: 'pinned' }).waitFor()
-  await page.getByRole('button', { name: 'Pinned messages' }).click()
+  await page.getByRole('button', { name: 'Pinned messages', exact: true }).click()
   const pin = page.locator('.pin', { hasText: 'Found it' })
   await pin.waitFor()
   await page.screenshot({ path: path.join(shots, 'pins-panel.png') })
@@ -281,7 +318,7 @@ test.skipIf(!ready)('pins: a pinned picture, with or without words, shows the pi
   const worded = await demo.website.send({ content: 'zz-pin-with-words', files: [{ name: 'tall.png', attachment: png(600, 1400, [200, 80, 60]) }] })
   for (const m of [bare, worded]) await m.pin()
   await visit(p, `${origin}/#/c/${demo.website.id}`)
-  await p.getByRole('button', { name: 'Pinned messages' }).click()
+  await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
   const panel = p.locator('.pins-panel')
   await panel.locator('.pin').nth(1).waitFor()
   const frame = (await panel.boundingBox())!
@@ -316,10 +353,10 @@ test.skipIf(!ready)("the image viewer on a computer says who posted the picture 
   const by = viewer.locator('.lightbox-by')
   expect(await by.locator('.lightbox-author').innerText()).toBe(await p.locator(`#m-${posted.id}`).evaluate((el) => { let at: Element | null = el; while (at && !at.querySelector('.message-head .author')) at = at.previousElementSibling; return at!.querySelector('.message-head .author')!.textContent }))
   expect(Math.abs(Date.parse((await by.locator('time').getAttribute('datetime'))!) - posted.createdTimestamp)).toBeLessThan(1000)
-  expect(await by.locator('time').innerText()).toMatch(/^Today at \d{2}:\d{2}$/)
+  expect(await by.locator('time').innerText()).toMatch(/^Today at \d{1,2}:\d{2}(\s[AP]M)?$/)
   expect(await viewer.locator('.lightbox-name').innerText()).toBe('chart.png')
   // The tools, in Discord's order, each named: Download keeps its word.
-  expect(await viewer.locator('.lightbox-bar').locator('button, a').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label') ?? e.textContent?.trim()))).toEqual(['Zoom in', 'Forward', 'Download', 'Open in browser', 'Close'])
+  expect(await viewer.locator('.lightbox-bar').locator('button, a').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label') ?? e.textContent?.trim()))).toEqual(['Zoom in', 'Copy Image', 'Forward', 'Download', 'Open in browser', 'Close'])
   expect(await viewer.getByRole('link', { name: 'Download' }).innerText()).toContain('Download')
   // Open in browser is a link to the file itself, in a new tab.
   const link = viewer.getByRole('link', { name: 'Open in browser' })
@@ -333,7 +370,7 @@ test.skipIf(!ready)("the image viewer on a computer says who posted the picture 
   await p.keyboard.press('Escape')
   // A pinned picture has no row to speak for it: the viewer is as it was there.
   await posted.pin()
-  await p.getByRole('button', { name: 'Pinned messages' }).click()
+  await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
   await p.locator('.pins-panel .pin .media-open').first().click()
   await viewer.waitFor()
   expect(await viewer.locator('.lightbox-by').count()).toBe(0)
@@ -346,10 +383,11 @@ test.skipIf(!ready)("the image viewer on a computer says who posted the picture 
 test.skipIf(!ready)('mentions: a ping shows a badge, the inbox lists it, a click jumps and clears it', async () => {
   await visit(page, `${origin}/#/overview`)
   const { ownerUserId } = hub.options.config
-  await demo.website.send(`<@${ownerUserId}> the deploy needs your login`)
+  const ping = await demo.website.send(`<@${ownerUserId}> the deploy needs your login`)
   const badge = page.locator('.sidebar .channel', { hasText: 'website' }).locator('.badge')
   await expect.poll(() => badge.textContent()).toBe('1')
-  await page.getByRole('navigation', { name: 'Servers' }).locator('.rail-global[aria-label^="Mentions"]').click()
+  await page.locator('.inbox-button').click()
+  await page.getByRole('tab', { name: 'Mentions' }).click()
   const row = page.locator('.cm-row', { hasText: 'the deploy needs your login' })
   await row.waitFor()
   await expect(row.getAttribute('class')).resolves.toContain('unread')
@@ -358,14 +396,21 @@ test.skipIf(!ready)('mentions: a ping shows a badge, the inbox lists it, a click
   await row.locator('.cm-jump').click()
   await page.locator('.message.highlight', { hasText: 'the deploy needs your login' }).waitFor()
   await expect.poll(() => badge.count()).toBe(0)
+  // The channel row hides its count when selected. The rail clears it
+  // only once the reader actually reaches the message.
+  await page.locator('.rail-item.active .rail-badge').waitFor({ state: 'detached' })
+  // Leave before the next batch. The read must reach the hub even when
+  // the chat is not opened again, or the server badge comes back.
+  await page.goto('about:blank')
+  await expect.poll(async () => (await hub.store.readState(ownerUserId))[demo.website.id]).toBe(ping.id)
 })
 
 test.skipIf(!ready)('linked sessions: liaisons and a spawned child show under the open thread and in the panel', async () => {
   const partner = await demo.kimaki.threads.create({ name: 'Liaison partner' })
-  const db = createClient({ url: `file:${path.join(process.env['VOCORUM_KIMAKI_DIRS']!, 'kimaki.db')}` })
-  await db.execute('CREATE TABLE thread_sessions (thread_id TEXT PRIMARY KEY, session_id TEXT NOT NULL)')
-  await db.execute({ sql: 'INSERT INTO thread_sessions VALUES (?, ?), (?, ?)', args: [demo.thread.id, 'ses_aaaaaaaaaaaaaaaaaaaaaaaaaa', partner.id, 'ses_bbbbbbbbbbbbbbbbbbbbbbbbbb'] })
+  const db = sessionsDb()
+  await db.execute({ sql: 'INSERT INTO thread_sessions VALUES (?, ?)', args: [partner.id, `ses_${'b'.repeat(26)}`] })
   db.close()
+  await refreshLinks()
   // Each names the other: one by session ID, one by thread link.
   await demo.thread.send('Asking the partner session ses_bbbbbbbbbbbbbbbbbbbbbbbbbb about the schema')
   await partner.send(`Replying to https://discord.com/channels/${hub.options.config.guildId}/${demo.thread.id}`)
@@ -398,13 +443,14 @@ test.skipIf(!ready)('linked sessions: liaisons and a spawned child show under th
   await expect.poll(() => page.locator('.sidebar .linked-row').allTextContents()).toEqual(['Fix footer on short turnsparent'])
 })
 
-test.skipIf(!ready)('output view: a locked thread has no composer, a pinned panel on top and look-alike posts folded', async () => {
+test.skipIf(!ready)('output view: a thread shown as an output feed has no composer, a pinned panel on top and look-alike posts folded', async () => {
   const log = await demo.kimaki.threads.create({ name: 'Build log' })
   const board = await log.send('### Status\n✅ **API**: up\n⚠️ **Homelab**: asleep\n❌ **Voice notes**: down\n-# checked 20:35')
   await board.pin()
   for (const n of [707, 512, 98, 1204]) await log.send(`**Deployed build ${n}**\nFiles changed in this build: **${n}**`)
   await log.send('**Nightly run 30 finished** with 59 tests skipped')
-  await log.setLocked(true)
+  // Shown as a feed by his choice (Show as output feed); a locked thread is no longer one by itself.
+  expect(await page.evaluate((id) => fetch(`/client/channels/${id}/output`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ output: true }) }).then((r) => r.status), log.id)).toBeLessThan(300)
 
   await visit(page, `${origin}/#/c/${log.id}`)
   await page.locator('.output-panel .status-row.bad', { hasText: 'Voice notes' }).waitFor()
@@ -427,7 +473,7 @@ test.skipIf(!ready)('output view: a locked thread has no composer, a pinned pane
   await page.locator('.footer textarea').waitFor()
 })
 
-test.skipIf(!ready)('services: the user panel flags a failure, the panel groups units, a restart is confirmed and recorded', async () => {
+test.skipIf(!ready)('services: Machines flags a failure, the panel groups units, a restart is confirmed and recorded', async () => {
   page.setDefaultTimeout(8000)
   // The command lands while a poll is on its way, past the point where it read which threads ran
   // what (here one held 3 s by a slow systemctl, as on a busy machine): the poll the command asks
@@ -462,7 +508,8 @@ test.skipIf(!ready)('services: the user panel flags a failure, the panel groups 
     })
     const answered = page.waitForResponse((r) => list(new URL(r.url())) && r.request().method() === 'GET', { timeout: 30_000 })
     await visit(page, `${origin}/#/overview`)
-    await page.getByRole('button', { name: 'Services: 1 failed' }).click()
+    await page.locator('.machines-button .count-badge').waitFor()
+    await openDashboardTab(page, 'Services')
     await panel.locator('.panel-section', { hasText: 'Needs attention' }).waitFor()
     await expect(panel.locator('.service-row').allTextContents()).resolves.toEqual([expect.stringContaining('crashy'), expect.stringContaining('web-api'), expect.stringContaining('nightly')])
     await expect(panel.getByText('dbus').count()).resolves.toBe(0)
@@ -497,7 +544,6 @@ test.skipIf(!ready)('services: the user panel flags a failure, the panel groups 
 
 test.skipIf(!ready)('links: a hub thread link and a session ID show as named chips, with a link sheet', async () => {
   const partner = await demo.kimaki.threads.create({ name: 'Chip target' })
-  await new Promise((r) => setTimeout(r, 300))
   await demo.thread.send(`See https://discord.com/channels/${hub.options.config.guildId}/${partner.id} and ses_aaaaaaaaaaaaaaaaaaaaaaaaaa`)
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.reload()
@@ -514,13 +560,13 @@ test.skipIf(!ready)('links: a hub thread link and a session ID show as named chi
 
 test.skipIf(!ready)("linked sessions: links Kimaki records itself (session_links) show too, without a message to jump to", async () => {
   const other = await demo.kimaki.threads.create({ name: 'Linked in Kimaki only' })
-  const db = createClient({ url: `file:${path.join(process.env['VOCORUM_KIMAKI_DIRS']!, 'kimaki.db')}` })
+  const db = sessionsDb()
   await db.execute({ sql: 'INSERT INTO thread_sessions VALUES (?, ?)', args: [other.id, 'ses_cccccccccccccccccccccccccc'] })
   await db.execute('CREATE TABLE session_links (session_id TEXT, linked_session_id TEXT, source TEXT, created_at INTEGER, last_contact_at INTEGER, PRIMARY KEY (session_id, linked_session_id))')
   const now = Date.now()
   await db.execute({ sql: "INSERT INTO session_links VALUES ('ses_aaaaaaaaaaaaaaaaaaaaaaaaaa', 'ses_cccccccccccccccccccccccccc', 'manual', ?, ?), ('ses_cccccccccccccccccccccccccc', 'ses_aaaaaaaaaaaaaaaaaaaaaaaaaa', 'manual', ?, ?)", args: [now, now, now, now] })
   db.close()
-  await (hub.sessions.links as unknown as { loadSessions: () => Promise<void> }).loadSessions()
+  await refreshLinks()
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.getByRole('button', { name: /Linked sessions: \d+/ }).click()
   const item = page.locator('.link-item', { hasText: 'Linked in Kimaki only' })
@@ -587,7 +633,7 @@ test.skipIf(!ready)('columns: drag the channel list wider, fold it by dragging p
       const b = (await page.locator(last).last().boundingBox())!
       return [Math.round(a.x - o.x), Math.round(o.x + o.width - b.x - b.width)]
     }
-    expect(await inset('.user-panel', '.user-panel .avatar', '.user-panel > .services-button > svg')).toEqual([14, 14])
+    expect(await inset('.user-panel', '.user-panel .avatar', '.user-panel .user-audio > button > svg')).toEqual([14, 14])
     expect(await inset('.footer', '.composer .attach svg', '.composer .mic svg')).toEqual([18, 18])
   }
   await drag(96)
@@ -669,7 +715,7 @@ test.skipIf(!ready)('bell and members: mute a thread from the bell; the member l
   await page.getByRole('button', { name: 'Members', exact: true }).click()
   await members.waitFor({ state: 'detached' })
   // Pinned is a 422px popout with its own head, as Discord's.
-  await page.getByRole('button', { name: 'Pinned messages' }).click()
+  await page.getByRole('button', { name: 'Pinned messages', exact: true }).click()
   await expect.poll(() => page.locator('.pins-panel.popout').boundingBox().then((b) => b?.width)).toBe(422)
   await page.locator('.pins-panel .panel-head').waitFor()
   await page.keyboard.press('Escape')
@@ -1216,7 +1262,7 @@ test.skipIf(!ready)('media: embeds, attachment mosaics with a lightbox, spoilers
   const post = async (m: { authorId?: string; content?: string; type?: number; attachments?: unknown[]; embeds?: unknown[]; editedTimestamp?: Date; messageReference?: unknown }, extra?: Record<string, unknown>) => {
     const id = generateSnowflake()
     clock += 20_000
-    await hub.twin.mirrorMessage({ id, channelId: media.id, authorId: m.authorId ?? botId, content: m.content ?? '', timestamp: new Date(clock), type: m.type, attachments: m.attachments, embeds: m.embeds, editedTimestamp: m.editedTimestamp, messageReference: m.messageReference }, { extra })
+    await hub.twin.mirrorMessage({ id, channelId: media.id, authorId: m.authorId ?? botId, content: m.content ?? '', timestamp: new Date(clock), type: m.type, attachments: m.attachments, embeds: m.embeds, editedTimestamp: m.editedTimestamp, messageReference: m.messageReference, passthrough: extra })
     return id
   }
 
@@ -1276,15 +1322,20 @@ test.skipIf(!ready)('media: embeds, attachment mosaics with a lightbox, spoilers
   await p.getByText('Pair this device').click()
   await visit(p, `${origin}/#/c/${media.id}`)
   await p.locator('.message', { hasText: 'Thanks, noted.' }).waitFor()
-  // The socket's first resync reloads the page from REST; live events go after it.
-  await p.waitForTimeout(1500)
+  await p.locator('.system-light.green').first().waitFor({ state: 'attached' })
 
-  // Live-only fields (the hub's REST copy drops them): forward, poll, sticker, command line.
+  // Live and stored messages must agree. The poll card rechecks this viewer's ballot.
+  const ballot = p.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname.startsWith(`/client/channels/${media.id}/messages/`) && r.url().endsWith('/poll'))
   await post({ authorId: ownerUserId, messageReference: { type: 1, message_id: '1', channel_id: demo.kimaki.id } }, { message_reference: { type: 1, message_id: '1', channel_id: demo.kimaki.id }, message_snapshots: [{ message: { content: 'The flamingo migration note lives in **docs/flamingo.md**', timestamp: new Date(Date.now() - 3_600_000).toISOString(), attachments: [], embeds: [] } }] })
   await post({ authorId: ownerUserId }, { poll: { question: { text: 'Which model for the nightly run?' }, answers: [{ answer_id: 1, poll_media: { text: 'claude-opus-5-5' } }, { answer_id: 2, poll_media: { text: 'local llama' } }, { answer_id: 3, poll_media: { text: 'skip tonight' } }], expiry: new Date(Date.now() + 5 * 3_600_000).toISOString(), allow_multiselect: false, results: { is_finalized: false, answer_counts: [{ id: 1, count: 7, me_voted: true }, { id: 2, count: 3, me_voted: false }, { id: 3, count: 1, me_voted: false }] } } })
   await post({ authorId: botId, content: 'Model set to **claude-opus-5-5** for this session.' }, { interaction_metadata: { id: '1', type: 2, name: 'model', user: { id: ownerUserId, username: 'owner', global_name: 'Owner' } } })
   await post({ authorId: ownerUserId }, { sticker_items: [{ id: '749054660769218631', name: 'Wave', format_type: 3 }] })
-  await p.locator('.poll').waitFor()
+  const refreshed = await ballot
+  expect(refreshed.status()).toBe(200)
+  const poll = p.locator('.poll')
+  await expect.poll(() => poll.locator('.poll-question').textContent()).toBe('Which model for the nightly run?')
+  await expect.poll(() => poll.locator('.poll-foot').textContent()).toContain('11 votes')
+  await expect.poll(() => poll.locator('[aria-pressed="true"]').count()).toBe(0)
 
   const shot = async (text: string, name: string, sel = '.message') => {
     const el = p.locator(sel, { hasText: text }).last()
@@ -1390,6 +1441,40 @@ test.skipIf(!ready)('older threads: hovering the older row previews them, See al
   await page.locator('.overlay').getByRole('dialog', { name: 'Threads' }).waitFor()
   await page.keyboard.press('Escape')
   await page.locator('.overlay').waitFor({ state: 'detached' })
+})
+
+for (const theme of ['vocorum','dark']) test.skipIf(!ready)(`late relay edit and sticker fallback alongside system rows ${theme}`, async () => {
+  const { generateSnowflake } = await import('discord-digital-twin/src')
+  const thread = await demo.kimaki.threads.create({name:`Status ${theme}`})
+  const p = await page.context().newPage()
+  try {
+    await p.route('https://media.discordapp.net/stickers/**', route => route.abort())
+    await visit(p,`${origin}/#/c/${thread.id}`)
+    await p.evaluate(value => { document.documentElement.dataset['theme'] = value }, theme)
+    const box = p.locator('.composer textarea').first()
+    await box.fill('Independent draft')
+    const send = async (type: number, content: string, extra?: Record<string,unknown>) => {
+      const id = generateSnowflake()
+      await hub.twin.mirrorMessage({id, channelId:thread.id,authorId:hub.options.config.ownerUserId,type,content,timestamp:new Date()}, {extra})
+      return id
+    }
+    const join = await send(7,'')
+    await p.locator(`#m-${join}.system`).waitFor()
+    await send(4,'Fresh title')
+    await p.locator('.system',{hasText:'Fresh title'}).waitFor()
+    await send(0,'Sticker check',{sticker_items:[{id:snowflake(),format_type:1,name:'Water'},{id:snowflake(),format_type:3,name:'Wave'}]})
+    await expect.poll(() => p.locator('.sticker.missing').allInnerTexts()).toEqual(['Water','Wave'])
+    const relay = await thread.send('-# » **Agent:** Progress\n-# - Original result')
+    const row = p.locator(`#m-${relay.id}`)
+    await row.locator('.relay-toggle').click()
+    await row.locator('li').waitFor()
+    await relay.edit('-# » **Agent:** Progress\n-# - Revised result')
+    await row.getByText('Revised result').waitFor()
+    await p.screenshot({path:path.join(shots, `relay-${theme}.png`)})
+    await relay.delete()
+    await row.waitFor({state:'detached'})
+    expect(await box.inputValue()).toBe('Independent draft')
+  } finally { await p.close() }
 })
 
 test.skipIf(!ready)('relays and tool lines: Kimaki-injected prompt stays quiet, opens to subtext lists', async () => {
@@ -1508,9 +1593,10 @@ test.skipIf(!ready)('command results: private receipt, paged picker, edited next
   const command = async (name: string) => {
     const box = screen.locator('.composer textarea')
     await box.fill(`/${name}`)
-    // A command with no options runs as it is picked, by Enter or by a tap, as on Discord.
+    // On a phone even a command with no options waits for Send.
     if (name === 'model') await box.press('Enter')
     else await screen.locator('.slash-item').first().click()
+    await screen.getByRole('button', { name: 'Run command' }).tap()
     await expect.poll(() => box.inputValue()).toBe('')
   }
   try {
@@ -1532,15 +1618,32 @@ test.skipIf(!ready)('command results: private receipt, paged picker, edited next
     await expect.poll(() => screen.locator('.select-trigger:focus').allTextContents()).toEqual(['Select a model'])
     await next.click()
     await choices.getByRole('option', { name: /Previous page/ }).waitFor()
+    // At half height the list continues below the viewport. The visible sheet
+    // must cover the bottom edge, then land flush there when drawn up.
     const geometry = await choices.evaluate((el) => {
       const list = el.querySelector('[role=listbox]')!
       const r = el.getBoundingClientRect()
-      return { bottom: Math.round(r.bottom), x: r.left, scroll: list.scrollHeight > list.clientHeight, spill: document.documentElement.scrollWidth > innerWidth }
+      return { bottom: el.contains(document.elementFromPoint(innerWidth / 2, innerHeight - 1)), x: r.left, scroll: list.scrollHeight > list.clientHeight, spill: document.documentElement.scrollWidth > innerWidth }
     })
-    expect(geometry).toEqual({ bottom: 844, x: 0, scroll: true, spill: false })
-    // Discord on iPhone: 54px for a label, 62 with a description, 16px over 12px.
-    const rows = await choices.evaluate((el) => [...el.querySelectorAll('[role=option]')].slice(0, 2).map((n) => [Math.round(n.getBoundingClientRect().height), getComputedStyle(n).fontSize, getComputedStyle(n.querySelector('.sheet-sub-label') ?? n).fontSize]))
-    expect(rows).toEqual([[54, '16px', '16px'], [62, '16px', '12px']])
+    expect(geometry).toEqual({ bottom: true, x: 0, scroll: true, spill: false })
+    const visibleChoices = () => choices.getByRole('option').evaluateAll(options => options.filter(option => {
+      const box = option.getBoundingClientRect()
+      return box.bottom <= innerHeight && option.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    }).length)
+    const initial = await visibleChoices()
+    expect(initial).toBeGreaterThan(0)
+    await choices.getByRole('listbox').evaluate(el => el.scrollBy(0, 30))
+    await expect.poll(() => choices.evaluate(el => Math.round(el.getBoundingClientRect().bottom - innerHeight))).toBe(0)
+    expect(await visibleChoices()).toBeGreaterThan(initial)
+    // Preserve the phone's minimum touch area and extra space for a description.
+    const rows = await choices.getByRole('option').evaluateAll(options => options.slice(0, 2).map(n => ({
+      height: n.getBoundingClientRect().height, label: getComputedStyle(n).fontSize,
+      sub: n.querySelector('.sheet-sub-label') ? getComputedStyle(n.querySelector('.sheet-sub-label')!).fontSize : null,
+    })))
+    expect(rows[0]!.height).toBeGreaterThanOrEqual(54)
+    expect(rows[1]!.height).toBeGreaterThanOrEqual(62)
+    expect(rows[1]!.height).toBeGreaterThan(rows[0]!.height)
+    expect(rows.map(r => [r.label, r.sub])).toEqual([['16px', null], ['16px', '12px']])
     await screen.screenshot({ path: path.join(shots, 'command-sheet-phone.png'), animations: 'disabled' })
     await choices.getByRole('option', { name: /^Studio 21 / }).click()
     const level = prompt.getByRole('button', { name: 'Select a thinking level' })
@@ -1952,17 +2055,23 @@ test.skipIf(!ready)('list pills: a row below the fold shows a pill 26px tall, 6p
   await p2.locator('.sidebar .channel.older[aria-label*="#kimaki"]').click()
   await p2.locator('.channel-list').evaluate((el) => { el.scrollTop = 0 })
   await demo.thread.send('zz-unread ping')
-  // The pill follows the message's arrival, which a busy machine can hold back past any fixed wait.
-  await expect.poll(() => p2.locator('.list-pill').count(), { timeout: 15_000 }).toBe(1)
-  const info = await p2.evaluate(() => ({ unread: document.querySelectorAll('.channel-list .channel.unread').length, pills: [...document.querySelectorAll('.list-pill')].map((p) => p.textContent), h: document.querySelector('.channel-list')!.scrollHeight, ch: document.querySelector('.channel-list')!.clientHeight }))
+  // The pill follows the message's arrival, which a busy machine can hold back past any fixed wait. It
+  // springs in once the list has rested and goes by itself, and the row may be read again soon after:
+  // it is caught as it shows and measured where it comes to rest (its spring finished at once).
+  await p2.locator('.list-pill').waitFor({ timeout: 15_000 })
+  const at = await p2.evaluate(() => {
+    const pill = document.querySelector<HTMLElement>('.list-pill')!
+    for (const a of pill.getAnimations()) a.finish()
+    const r = pill.getBoundingClientRect(), panel = document.querySelector('.user-panel')!.getBoundingClientRect()
+    return { pills: document.querySelectorAll('.list-pill').length, pill: { x: r.x, y: r.y, width: r.width, height: r.height }, panel: { x: panel.x, y: panel.y, width: panel.width } }
+  })
   // Unread, or a mention if an earlier test left one below the fold: either way one pill.
-  expect(info.pills.length).toBe(1)
+  expect(at.pills).toBe(1)
   // Discord: 26px tall, 6px above the user panel.
-  const pill = await p2.locator('.list-pill').boundingBox()
-  const panel = await p2.locator('.user-panel').boundingBox()
-  expect(Math.round(pill!.height)).toBe(26)
-  expect(Math.round(panel!.y - (pill!.y + pill!.height))).toBe(6)
-  expect(Math.round(pill!.x + pill!.width)).toBe(Math.round(panel!.x + panel!.width))
+  const { pill, panel } = at
+  expect(Math.round(pill.height)).toBe(26)
+  expect(Math.round(panel.y - (pill.y + pill.height))).toBe(6)
+  expect(Math.round(pill.x + pill.width)).toBe(Math.round(panel.x + panel.width))
   const side = await p2.locator('.sidebar').boundingBox()
   await p2.screenshot({ path: path.join(shots, 'list-pills.png'), clip: { x: side!.x, y: 0, width: side!.width, height: 360 } })
   await ctx2.close()
@@ -2003,7 +2112,7 @@ test.skipIf(!ready)('requests: an agent asks, the bell counts it, the owner appr
   await expect.poll(() => cards.count()).toBe(2)
   const robin = cards.filter({ hasText: 'Robin reviews' })
   await checkCardEdge(robin)
-  await expect(robin.locator('.request-meta').textContent()).resolves.toMatch(/^from agent session docs · expires (at|tomorrow) \d\d:\d\d$/)
+  await expect(robin.locator('.request-meta').textContent()).resolves.toMatch(/^from agent session docs · expires (at|tomorrow) \d{1,2}:\d\d(\s[AP]M)?$/)
   const shot = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), deviceScaleFactor: 2, viewport: { width: 1280, height: 800 } })
   const p2 = await shot.newPage()
   await visit(p2, `${origin}/#/c/${demo.kimaki.id}`)
@@ -2055,7 +2164,7 @@ test.skipIf(!ready)('one chat at a time: switching channels with the Services pa
   const rows = page.locator('.sidebar .channel')
   await (await listedThread(page, 'Fix footer on short turns', { channel: 'kimaki' })).click()
   await page.locator('.chat-title', { hasText: 'Fix footer' }).waitFor()
-  await page.locator('.user-panel > .services-button').click()
+  await openDashboardTab(page, 'Services')
   await page.locator('.side-panel').first().waitFor()
   await rows.filter({ hasText: '#general' }).click()
   await page.locator('.chat-title', { hasText: 'general' }).waitFor()
@@ -2146,7 +2255,11 @@ test.skipIf(!ready)('thread cards: the meta line starts under the name, in the c
     })
   const card = page.locator('.thread-card').first()
   await card.waitFor()
-  expect(await textLeft(card.locator('.thread-card-meta'))).toBe(await textLeft(card.locator('.thread-card-name')))
+  // The last writer's picture starts the second line, under the title.
+  const author = card.locator('.thread-card-author')
+  await author.locator('.avatar').waitFor()
+  expect(await author.innerText()).not.toBe('')
+  expect(Math.round((await author.boundingBox())!.x)).toBe(await textLeft(card.locator('.thread-card-name')))
   // Discord's desktop words: "N Messages ›" (or "1 Message ›").
   expect((await card.locator('.thread-card-count').innerText()).trim()).toMatch(/^\d+ Messages?$/)
   if (process.env['CARD_SHOTS']) for (const theme of ['vocorum', 'dark']) {
@@ -2163,20 +2276,48 @@ test.skipIf(!ready)('thread cards: the meta line starts under the name, in the c
   await page.keyboard.press('Escape')
 }, 30_000)
 
-test.skipIf(!ready)('overview on a phone: the always-visible dismiss button never covers the age', async () => {
+test.skipIf(!ready)('overview on a phone: disclosing Dismiss keeps the age visible and readable', async () => {
   const { ownerUserId } = hub.options.config
   const ask = await demo.kimaki.threads.create({ name: 'Pick the release train' })
   await ask.send(`<@${ownerUserId}> **Question:** Beta first, or straight to stable?`)
   const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
-  const p = await ctx.newPage()
-  await visit(p, `${origin}/#/overview`)
-  const item = p.locator('.ov-item', { hasText: 'Pick the release train' })
-  await item.waitFor()
-  const age = (await item.locator('.ov-age').boundingBox())!
-  const dismiss = (await item.locator('.ov-dismiss').boundingBox())!
-  expect(await item.locator('.ov-dismiss').evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
-  expect(dismiss.x - (age.x + age.width)).toBeGreaterThanOrEqual(4)
-  await ctx.close()
+  try {
+    const p = await ctx.newPage()
+    await visit(p, `${origin}/#/overview`)
+    const item = p.locator('.ov-item', { hasText: 'Pick the release train' })
+    const age = item.locator('.ov-age')
+    const actions = item.getByRole('button', { name: 'Actions for Pick the release train' })
+    const dismiss = item.getByRole('button', { name: 'Dismiss', exact: true })
+    await actions.scrollIntoViewIfNeeded()
+    const readable = () => age.evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })
+    expect(await age.innerText()).toBe('now')
+    await expect.poll(readable).toBe(true)
+    expect(await actions.getAttribute('aria-expanded')).toBe('false')
+    expect(await dismiss.count()).toBe(0)
+    // The labelled alternative to swiping must also work from the keyboard.
+    await actions.press('Enter')
+    await dismiss.click({ trial: true })
+    expect(await actions.getAttribute('aria-expanded')).toBe('true')
+    expect(await dismiss.evaluate(el => getComputedStyle(el).opacity)).toBe('1')
+    const action = (await dismiss.boundingBox())!
+    // The rail may sit beside or below the words. It must clear the age
+    // in either layout and leave the title fully in view.
+    await expect.poll(() => age.evaluate((el, button) => {
+      const date = el.getBoundingClientRect()
+      return Math.max(button.x - date.right, button.y - date.bottom)
+    }, action)).toBeGreaterThanOrEqual(4)
+    expect(await item.locator('.ov-title').evaluate(el => {
+      const b = el.getBoundingClientRect()
+      return b.left >= 0 && b.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1
+    })).toBe(true)
+    expect(await age.innerText()).toBe('now')
+    expect(await readable()).toBe(true)
+    await dismiss.tap()
+    await item.waitFor({ state: 'detached' })
+  } finally { await ctx.close() }
 }, 60_000)
 
 test.skipIf(!ready)('thread card on a phone: a long name gives way, the message count stays whole', async () => {
@@ -2228,15 +2369,36 @@ test.skipIf(!ready)("can't reach the hub: a plain card with Try again, and it re
 }, 60_000)
 
 test.skipIf(!ready)('a server with no channels welcomes the owner with first steps', async () => {
-  const p = await page.context().newPage()
-  await rewriteState(p, state => ({ ...state, channels: [], threads: [] }))
-  // An earlier test may have left Overview as the last view; ask for a channel that isn't there.
-  await visit(p, `${origin}/#/c/1`)
-  await p.getByRole('heading', { name: /Welcome to/ }).waitFor()
-  for (const step of ['Connect a machine', 'Move from Discord', 'Add a device', 'Invite people']) await p.locator('.welcome-step', { hasText: step }).waitFor()
-  await p.locator('.welcome-step', { hasText: 'Add a device' }).click()
-  await p.locator('.settings-layer').getByText('Devices').first().waitFor()
-  await p.close()
+  // Keep the owner's session but no saved destination. A missing channel link
+  // deliberately shows recovery for that link, not a new server's welcome.
+  const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  try {
+    await ctx.addCookies(await page.context().cookies())
+    const p = await ctx.newPage()
+    await rewriteState(p, state => ({ ...state, channels: [], threads: [] }))
+    const writes: boolean[] = []
+    await p.route('**/client/discord-copy', route => {
+      if (route.request().method() !== 'GET') writes.push(route.request().postDataJSON().copy)
+      return route.fulfill({ json: { hub: writes.at(-1) ?? false, channels: {} } })
+    })
+    await visit(p, `${origin}/#/`)
+    const welcome = p.locator('.welcome')
+    await welcome.getByRole('heading', { name: /Welcome to/ }).waitFor()
+    for (const step of ['Connect a machine', 'Move from Discord', 'Add a device', 'Invite people']) await welcome.locator('.welcome-step', { hasText: step }).waitFor()
+    const copy = welcome.getByRole('switch', { name: 'Copy conversations to Discord' })
+    const confirm = welcome.getByRole('alertdialog', { name: 'Copy to Discord' })
+    expect(await copy.isChecked()).toBe(false)
+    await copy.click()
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    expect(await copy.isChecked()).toBe(false)
+    expect(writes).toEqual([])
+    await copy.click()
+    await confirm.getByRole('button', { name: 'Turn on' }).click()
+    await expect.poll(() => copy.isChecked()).toBe(true)
+    expect(writes).toEqual([true])
+    await welcome.locator('.welcome-step', { hasText: 'Add a device' }).click()
+    await p.locator('.settings-layer').getByText('Devices').first().waitFor()
+  } finally { await ctx.close() }
 }, 60_000)
 
 test.skipIf(!ready)('a hub no machine has connected to shows its owner the first steps at the start of a channel', async () => {
@@ -2347,8 +2509,9 @@ test.skipIf(!ready)('a catch-up banner excludes arrivals already read and clears
   expect(await p.locator('.new-divider').count()).toBe(0)
   const history=p.locator('.chat-history');await expect.poll(()=>history.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThan(2)
   await expect.poll(async ()=>(await hub.store.readState(hub.options.config.ownerUserId))[thread.id]).toBe(live.id)
-  // Point at the history gutter, not the centre of a nested scrollable code/media block.
-  await history.hover({ position: { x: 4, y: 40 } });await p.mouse.wheel(0,-46);await expect.poll(()=>history.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeGreaterThan(35);const before=await history.evaluate(el=>el.scrollTop)
+  // Point at the history gutter, not the centre of a nested scrollable code/media block, and past
+  // the 8px column handle that now lies wholly on the chat's side of the edge (18-columns.css).
+  await history.hover({ position: { x: 12, y: 40 } });await p.mouse.wheel(0,-46);await expect.poll(()=>history.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeGreaterThan(35);const before=await history.evaluate(el=>el.scrollTop)
   await p.waitForTimeout(80); const unseen=await thread.send('Arrived while scrolled away');await p.locator(`#m-${unseen.id}`).waitFor()
   await p.waitForTimeout(500);expect(Math.abs(await history.evaluate(el=>el.scrollTop)-before)).toBeLessThan(2)
   expect((await hub.store.readState(hub.options.config.ownerUserId))[thread.id]).not.toBe(unseen.id)
@@ -2506,7 +2669,7 @@ test.skipIf(!ready)('reminders: Remind me on a message; when it fires the Inbox 
   const due = p.locator('.reminder-row.due', { hasText: 'zz-remind-me' })
   await due.waitFor()
   await checkCardEdge(due, 'edge-reminder.png')
-  expect(await due.locator('time').innerText()).toMatch(/\d\d:\d\d/)
+  expect(await due.locator('time').innerText()).toMatch(/\d{1,2}:\d\d/)
   expect(await due.innerText()).not.toMatch(/\bDue\b/)
   // Later and Done are equal choices, on every due row: both neutral.
   for (const name of ['Later', 'Done']) await expectFill(due.getByRole('button', { name }), NEUTRAL)
@@ -2611,7 +2774,7 @@ test.skipIf(!ready)('Kimaki routines show in Scheduled, read-only, under their m
     { id: 'k1', prompt: 'Run the weekly test suite and summarise failures', schedule: '0 9 * * 1 (UTC)', channel_id: demo.kimaki.id, thread_id: null, agent: 'build', model: null, next_run: new Date(Date.now() + 86_400_000).toISOString(), status: 'active' },
   ] }] } }))
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
-  await p.locator('.user-panel > .scheduled-button').click()
+  await openDashboardTab(p, 'Scheduled')
   await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
   const row = p.locator('.reminder-row.routine', { hasText: 'weekly test suite' })
   await row.waitFor()

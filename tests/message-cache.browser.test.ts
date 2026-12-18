@@ -37,10 +37,19 @@ const keptDb = (p: Page) => p.evaluate(() => new Promise<number>((resolve) => {
 test.skipIf(!behaviour)('a chat this device opened before shows from its first frame, then what the hub has, and nothing is kept after sign-out', async () => {
   // A device of its own: this test signs it out at the end.
   const p = await f.page({ width: 1440, height: 900 })
+  await p.addInitScript(() => {
+    const read = IDBIndex.prototype.getAll
+    IDBIndex.prototype.getAll = function (...args) {
+      if (this.objectStore.transaction.db.name === 'vocorum-messages') performance.mark('full-page-read')
+      return read.apply(this, args)
+    }
+  })
   await f.go(p, `#/c/${kept.id}`)
   await rows(p).filter({ hasText: 'Kept line 29' }).waitFor()
   // Kept a moment after it shows.
   await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
+  // Opening the cache reads the saved messages once. Saving a page needs only eviction metadata.
+  expect(await p.evaluate(() => performance.getEntriesByName('full-page-read').length)).toBe(1)
   await f.go(p, `#/c/${other.id}`)
   await rows(p).filter({ hasText: 'Elsewhere.' }).waitFor()
 

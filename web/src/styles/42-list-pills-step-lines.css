@@ -8,6 +8,9 @@
 }
 .list-pill-dock.top {
   top: 0;
+  /* The top strip comes down from the list's top edge, as the bottom one rises from behind the
+     account bar: nothing of it shows above the edge, over the search row. */
+  clip-path: inset(0 -24px -200px -24px);
 }
 .list-pill-dock.bottom {
   bottom: 0;
@@ -24,12 +27,13 @@
   transition: filter var(--t-fast);
 }
 .list-pill-dock.top .list-pill {
-  top: 4px;
+  top: var(--pill-top-gap);
 }
 /* Over the user panel (or the voice strip above it): clear of it by --pill-gap, ending where the
    panel ends. The script says where the panel is (--pill-lift, --pill-right on the dock, App.tsx ListPills). */
 .list-pill-dock {
   --pill-gap: 6px;
+  --pill-top-gap: 4px;
 }
 .list-pill-dock.bottom .list-pill {
   bottom: calc(var(--pill-gap) + var(--pill-lift, 2px));
@@ -57,6 +61,22 @@
 .step-line.tool-web { --tool: var(--step-web); }
 .step-line.tool-agent { --tool: var(--step-agent); }
 .step-line.failed .step-glyph { color: var(--danger-text); }
+/* A reference can move to the next line as a whole. If it is wider than the
+   message itself, wrap its words inside the same clickable pill. */
+.step-line .channel-chip {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+.step-line .channel-chip .chip-lead { white-space: normal; }
+.step-line code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 .step-glyph {
   color: var(--tool);
   white-space: pre;
@@ -95,12 +115,6 @@
   border: 1px solid transparent;
 }
 
-/* Inside the neutral border, a full-height insert shares the outer corner. */
-.container.accented {
-  border-left: 1px solid var(--card-line, var(--line-raised));
-  border-radius: 8px;
-  padding-left: 16px;
-}
 /* The bottom pill lives outside the scrolling list (so nothing clips it), anchored to
    the foot of the sidebar column and lifted to 6px above the user panel. */
 .side-main > .list-pill-dock.bottom {
@@ -109,21 +123,24 @@
   right: 8px;
   bottom: 0;
 }
+@media (min-width: 768px) and (pointer: fine) {
+  /* Stop the moving strip and its hit area at the account or voice bar. */
+  .side-main > .list-pill-dock.bottom {
+    clip-path: inset(-100vh -16px var(--pill-lift, 2px));
+  }
+}
 
 
-/* The top pill has a band of its own above the list, as wide as the list's rows: while it shows the
-   list starts under it, so it never lies over a row (App.tsx ListPills scrolls the list by the band,
-   so no row moves when it comes or goes). The pill and a 4px gap above and below it. */
+/* The top pill hangs from a zero-height dock at the top of the list's panel, over the list: it floats
+   over the rows as Discord's does and takes no room, so no row moves when it comes or goes. Inside
+   the panel with the rows' inset; it springs in and away by itself (list-pill.ts). */
 .side-main > .list-pill-dock.top {
   position: relative;
   flex: none;
   margin: 0 8px 0 12px;
 }
-.side-main > .list-pill-dock.top.shown {
-  height: calc(4px + 26px + 4px);
-}
 /* Where the columns fold (18-columns.css) every child of the list's panel is as wide as the open
-   panel, so it clips rather than reflows while folding: the band is too, like the list beside it. A
+   panel, so it clips rather than reflows while folding: the dock is too, like the list beside it. A
    side margin would push it past the panel's line, so the pill takes the rows' own inset inside it
    (the list's 8px each side, 23-metrics-desktop.css). */
 @media (min-width: 768px) {

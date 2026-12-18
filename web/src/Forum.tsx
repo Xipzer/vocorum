@@ -6,6 +6,7 @@ import { Avatar } from './Avatar.tsx'
 import { api, type Channel, type ForumTag, type HubState } from './api.ts'
 import { Empty } from './Panels.tsx'
 import { SearchField } from './Chat.tsx'
+import { ChannelTopic } from './ChannelTopic.tsx'
 import { CustomEmoji, E, Emoji } from './emoji.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { Icon } from './icons.tsx'
@@ -81,6 +82,13 @@ function TagMenu({ tags, picked, onChange }: { tags: ForumTag[]; picked: string[
   )
 }
 
+// A new post needs the forum's own current grant. A guild default cannot
+// tell us whether the channel permits posting or applying moderated tags.
+function usePostAccess(forum: Channel) {
+  const pending = useStore(d => d.pendingAccess?.has('*') || d.pendingAccess?.has(forum.guild_id ?? d.state?.guild.id ?? ''))
+  return pending || !forum.permissions ? null : can(P.SEND_MESSAGES, forum)
+}
+
 export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: Channel; state: HubState; onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
@@ -90,7 +98,8 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
   const filter = (filters[channel.id] ?? []).filter((id) => tags.some((t) => t.id === id))
   const setFilter = (ids: string[]) => setFilters((f) => ({ ...f, [channel.id]: ids }))
   const toggle = (id: string) => setFilter(filter.includes(id) ? filter.filter((x) => x !== id) : [...filter, id])
-  const canPost = can(P.SEND_MESSAGES, channel)
+  const canPost = usePostAccess(channel)
+  const topic = topicText(channel.topic)
   const posts = state.threads
     .filter((t) => t.parent_id === channel.id && (!filter.length || Boolean(t.applied_tags?.some((id) => filter.includes(id)))))
     .sort((a, b) => Number(Boolean(a.thread_metadata?.archived)) - Number(Boolean(b.thread_metadata?.archived)) || snowflakeTime(lasts[b.id] ?? b.id) - snowflakeTime(lasts[a.id] ?? a.id))
@@ -110,7 +119,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
               </span>
             </span>
           </div>
-          {topicText(channel.topic) && <span className="chat-sub">{topicText(channel.topic)}</span>}
+          {topic && <span className="chat-sub"><ChannelTopic topic={topic} /></span>}
         </div>
         <span className="chat-actions">
           <SearchField onSearch={onSearch} guildId={channel.guild_id ?? state.guild.id} />
@@ -137,7 +146,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
             )}
           </div>
         )}
-        {canPost && composing && <NewPost forum={channel} onOpen={onOpen} onClose={() => setComposing(false)} />}
+        {composing && <NewPost key={state.me.id} forum={channel} onOpen={onOpen} onClose={() => setComposing(false)} />}
         {posts.length === 0 ? (
           filter.length ? (
             <Empty icon="threads" title="No posts with these tags">
@@ -202,18 +211,32 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
   // went elsewhere meanwhile stays there; the post is in the forum's list either way.
   const here = useRef(true)
   useEffect(() => () => void (here.current = false), [])
-  const ready = name.trim() && content.trim() && !busy
+  const canPost = usePostAccess(forum)
+  const available = forum.available_tags
+  const missingList = tags.length > 0 && !available
+  // A deleted tag leaves the draft. A restricted tag stays selected until
+  // its author removes it or regains access, including across a refusal.
+  if (canPost !== null && available) {
+    const retained = tags.filter(id => available.some(t => t.id === id))
+    if (retained.length !== tags.length) setTags(retained)
+  }
+  const selected = available?.filter(t => tags.includes(t.id)) ?? []
+  const restricted = canPost !== null && !can(P.MANAGE_THREADS, forum) ? selected.filter(t => t.moderated) : []
+  const ready = canPost && !missingList && !restricted.length && name.trim() && content.trim() && !busy
   const post = () => {
     if (!ready) return
+    const viewer = store.viewerGuard()
     setBusy(true)
     setError(null)
     api
       .newPost(forum.id, { name: name.trim(), content: content.trim(), ...(tags.length && { applied_tags: tags }) })
       .then(({ thread }) => {
+        if (!viewer()) return
         store.apply('THREAD_CREATE', thread)
         if (here.current) onOpen(thread.id)
       })
       .catch((e: Error) => {
+        if (!viewer()) return
         setError(e.message)
         setBusy(false)
       })
@@ -227,18 +250,31 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
       }}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
-      <input className="settings-input forum-new-title" autoFocus maxLength={100} placeholder="Post title" aria-label="Post title" value={name} onChange={(e) => setName(e.target.value)} />
-      <TagPicker forum={forum} picked={tags} onChange={setTags} />
+      <input className="settings-input forum-new-title" readOnly={busy} autoFocus maxLength={100} placeholder="Post title" aria-label="Post title" value={name} onChange={(e) => setName(e.target.value)} />
+      {!forum.permissions ? (
+        <div className="forum-tags">{selected.map(tag => <TagChip key={tag.id} tag={tag} />)}</div>
+      ) : <TagPicker forum={forum} picked={tags} disabled={busy || !canPost} onChange={setTags} />}
+      {restricted.length > 0 && (
+        <div role="status">
+          Only moderators can apply {restricted.map(t => t.name).join(', ')}.{' '}
+          {restricted.map(t => <button key={t.id} type="button" className="link-button" disabled={busy || !canPost}
+            onClick={() => setTags(ids => ids.filter(id => id !== t.id))}>Remove {t.name}</button>)}
+        </div>
+      )}
       <textarea
+        readOnly={busy}
         className="settings-input"
         rows={4}
         placeholder="Write the first message"
         aria-label="First message"
         value={content}
         onChange={(e) => setContent(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && post()}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post() } }}
       />
-      {error && <div className="error">{error}</div>}
+      {canPost === null ? <div role="status">Posting permissions are not confirmed.</div>
+        : !canPost ? <div role="status">You cannot post in this forum.</div>
+        : missingList && <div role="status">Selected tags are unavailable.</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="forum-new-actions">
         <button type="button" className="button" onClick={onClose}>
           Cancel

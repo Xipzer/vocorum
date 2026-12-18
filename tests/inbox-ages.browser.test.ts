@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
+import { openDashboardTab } from './dashboard-tab.ts'
 import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -36,20 +37,74 @@ async function inbox(size: 'desktop' | 'phone', theme: 'vocorum' | 'dark' = 'voc
 // The gap from the end of a title to the start of its age, in px.
 const gap = (title: Locator, age: Locator) => Promise.all([title.boundingBox(), age.boundingBox()]).then(([t, a]) => Math.round(a!.x - (t!.x + t!.width)))
 
+test.skipIf(!behaviour)('the Inbox keeps the selected line under Mentions on hover and filters broadcasts without hiding direct mentions', async () => {
+  const p = await f.page('desktop')
+  try {
+    await p.route('**/client/inbox', async route => {
+      const response = await route.fetch()
+      const { mentions } = await response.json()
+      const m = mentions[0]
+      await route.fulfill({ json: { mentions: [
+        { ...m, message: { ...m.message, content: 'Broadcast', mentions: [], mention_everyone: true } },
+        { ...m, message: { ...m.message, id: '123456789012345678', content: `<@${f.owner}> direct`, mention_everyone: true } },
+      ] } })
+    })
+    // Leave the unread #website fixture untouched for the age and dismissal checks.
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.inbox-button').click()
+    const panel = p.locator('.inbox-panel')
+    const mentions = panel.getByRole('tab', { name: 'Mentions' })
+    await mentions.click()
+    const bookmarks = panel.getByRole('tab', { name: 'Bookmarks' })
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await bookmarks.hover()
+    const line = (tab: Locator, pseudo = '::after') => tab.evaluate((el, part) => {
+      const s = getComputedStyle(el, part)
+      return [s.content, s.height, Math.round(Math.abs(parseFloat(s.width) - el.getBoundingClientRect().width)), s.transitionDuration, s.transform, s.opacity]
+    }, pseudo)
+    expect(await line(mentions)).toEqual(['""', '2px', 0, '0s', 'none', '1'])
+    expect(await line(bookmarks, '::before')).toEqual(await line(mentions))
+    await p.mouse.move(0, 0)
+    expect((await line(bookmarks, '::before'))[0]).toBe('none')
+    await bookmarks.click()
+    expect((await line(bookmarks))[5]).toBe('1')
+    await expect.poll(() => line(mentions)).toEqual(['""', '2px', 0, '0.22s', 'none', '0'])
+    await mentions.click()
+    await panel.getByText('Broadcast').waitFor()
+    await panel.getByRole('button', { name: 'Filter mentions' }).click()
+    const filters = p.getByRole('menuitemcheckbox')
+    await filters.filter({ hasText: 'Include all servers' }).waitFor()
+    await filters.filter({ hasText: 'Include @everyone' }).click()
+    await panel.getByText('Broadcast').waitFor({ state: 'detached' })
+    await panel.getByText(/direct/).first().waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('Inbox has Bookmarks and Reminders, Agents has Scheduled', async () => {
+  const p = await inbox('desktop')
+  try {
+    const tabs = p.getByRole('tablist', { name: 'Inbox' })
+    expect(await tabs.getByRole('tab').count()).toBe(5)
+    expect(await tabs.getByRole('tab', { name: 'Scheduled' }).count()).toBe(0)
+    for (const [name, empty] of [['Bookmarks', 'No bookmarks'], ['Reminders', 'No reminders']] as const) {
+      await tabs.getByRole('tab', { name }).click()
+      await p.locator('.inbox-panel').getByText(empty).waitFor()
+    }
+    await p.keyboard.press('Escape')
+    const agents = await openDashboardTab(p, 'Scheduled')
+    await agents.getByText('Nothing scheduled').waitFor()
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!behaviour)('a mention, a session that needs him and an unread line each read their age right after their title', async () => {
   const p = await inbox('desktop')
   const tabs = p.getByRole('tablist', { name: 'Inbox' })
-  expect(await tabs.getByRole('tab').count()).toBe(6)
-  for (const [name, empty] of [['Bookmarks', 'No bookmarks'], ['Reminders', 'No reminders'], ['Scheduled', 'Nothing scheduled']] as const) {
-    await tabs.getByRole('tab', { name }).click()
-    await p.locator('.inbox-panel').getByText(empty).waitFor()
-  }
   await tabs.getByRole('tab', { name: 'For you' }).click()
   const mention = p.locator('.mention-row').first()
   await mention.waitFor()
-  // The path is on the card, with the author, APP tag and time on the message.
+  // The path is on the card, with the author, BOT tag and time on the message.
   expect(await mention.locator('.cm-author').innerText()).toBe('Workstation')
-  expect(await mention.locator('.bot-tag').innerText()).toBe('APP')
+  expect(await mention.locator('.bot-tag').innerText()).toBe('BOT')
   expect(await mention.locator('.title-age').innerText()).toMatch(/^\d{2}:\d{2}$/)
   expect(await p.locator('.inbox-card .cm-server').first().innerText()).toContain('Home')
   const needs = p.locator('.thread-row').first()
@@ -82,7 +137,7 @@ test.skipIf(!behaviour)('a mention, a session that needs him and an unread line 
   await p.context().close()
 }, 90_000)
 
-inBoth('on touch the inbox mention keeps Jump showing, and Jump opens the message', async (app, mode) => {
+inBoth('on touch the mention keeps its time clear of Actions, which reveals Jump and Dismiss', async (app, mode) => {
   // Each mode has a mention of its own to jump to.
   const said = `touch check as ${mode}`
   await f.demo.website.send(`<@${f.owner}> one more for the ${said}.`)
@@ -90,6 +145,11 @@ inBoth('on touch the inbox mention keeps Jump showing, and Jump opens the messag
   const p = await inbox('phone', 'vocorum', app)
   const mention = p.locator('.mention-row', { hasText: said })
   await mention.waitFor()
+  const actions = mention.getByRole('button', { name: /^Actions for/ })
+  const time = await mention.locator('.title-age').boundingBox()
+  expect(time!.x + time!.width).toBeLessThanOrEqual((await actions.boundingBox())!.x)
+  expect(await mention.getByRole('button', { name: 'Dismiss' }).count()).toBe(0)
+  await actions.tap()
   expect(await mention.getByRole('button', { name: 'Jump' }).isVisible()).toBe(true)
   expect(await mention.getByRole('button', { name: 'Dismiss' }).isVisible()).toBe(true)
   await mention.getByRole('button', { name: 'Jump' }).tap()
@@ -111,7 +171,7 @@ test.skipIf(!behaviour)('a mention’s right-click menu marks it read, and then 
   await row.click({ button: 'right' })
   await p.locator('.sheet').getByText('Mark Unread').click()
   await expect.poll(() => row.getAttribute('class')).toContain('unread')
-  await p.locator('.user-panel > .inbox-button').click()
+  await p.getByRole('button', { name: 'Show mention cards' }).click()
   const popout = p.locator('.mention-row', { hasText: 'right-click check' })
   await popout.click({ button: 'right' })
   expect(await p.locator('.sheet').getByText('Mark As Read').count()).toBe(1)

@@ -11,6 +11,7 @@ import { canConfirm, confirmed } from './step-up.ts'
 import { store, useMachineName } from './store.ts'
 import { Switch } from './Switch.tsx'
 import type { Screen } from './terminal-widget.ts'
+import { dateTime } from './text.ts'
 
 type Status = { hub_on: boolean; machine_on: boolean; online: boolean; level_ok: boolean; session: { opened_at: number; device: string } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'close'; text: string | null; device: string; at: number }
@@ -26,7 +27,6 @@ const REASON: Record<string, string> = {
   not_private: 'Open the app over your private network to use the terminal.',
 }
 const said = (e: unknown) => (e instanceof ApiError && e.reason && REASON[e.reason]) || (e instanceof Error ? e.message : String(e))
-const clock = (ms: number) => new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
 
 export function TerminalPanel({ machine, onClose }: { machine: string; onClose: () => void }) {
   const name = useMachineName()(machine)
@@ -99,7 +99,7 @@ export function TerminalPanel({ machine, onClose }: { machine: string; onClose: 
           </div>
           {status && !status.level_ok && <p className="tm-problem">{REASON['level']}</p>}
           {status && !status.online && <p className="tm-problem">{REASON['offline']}</p>}
-          {status?.session && <p className="db-quiet">A session is open from {status.session.device} since {clock(status.session.opened_at)}. Opening here ends it.</p>}
+          {status?.session && <p className="db-quiet">A session is open from {status.session.device} since {dateTime(status.session.opened_at)}. Opening here ends it.</p>}
           <button className="button success" disabled={!ready || busy || !canConfirm()} onClick={() => void open()}>
             Open terminal
           </button>
@@ -113,7 +113,7 @@ export function TerminalPanel({ machine, onClose }: { machine: string; onClose: 
           <ol>
             {history.map((h, i) => (
               <li key={i} className={h.kind}>
-                <span className="num">{clock(h.at)}</span>
+                <span className="num">{dateTime(h.at)}</span>
                 <span>{h.kind === 'command' ? <code>{h.text}</code> : h.kind === 'open' ? `Opened from ${h.device}` : `Ended${h.text ? `: ${h.text}` : ''}`}</span>
               </li>
             ))}

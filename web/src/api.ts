@@ -2,8 +2,10 @@
 // In the app the same paths are served by Rust, which signs in with the device key.
 
 import { appCan, connectNativeEvents, native, nativeAlertsOn, sendNativeFocus } from './native.ts'
+import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
 import { StateReader } from './state-reader.ts'
+import { eventSequence } from './event-sequence.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
 export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean }
@@ -39,6 +41,7 @@ export type Reaction = { emoji: string; count: number; me: boolean }
 export type Message = {
   inbox?: InboxReceipt
   origin?: string
+  discord_echo?: string
   voice_note?: { duration_secs?: number; attachment_id?: string }
   id: string
   channel_id: string
@@ -80,7 +83,7 @@ export type Message = {
 }
 // A channel as the hub sends it: with the id of its newest message, which the store keeps apart
 // from the channel (store.lasts, useLast, useLasts), since it moves with every message anywhere.
-export type ChannelIn = Channel & { last_message_id?: string | null }
+export type ChannelIn = Channel & { last_message_id?: string | null; last_author_id?: string }
 export type Channel = {
   id: string
   type: number
@@ -144,7 +147,10 @@ export type VoiceState = { guild_id?: string; channel_id: string | null; user_id
 // The state as the hub sends it: with everyone's presence, which the store keeps apart from it
 // (store.presences, usePresence, usePresences), since it moves whenever anyone's does.
 export type HubStateIn = HubState & { presence?: Record<string, Presence> }
+export type InboxAlerts = { revision: number; keys: string[] }
 export type HubState = {
+  inbox_alerts?: InboxAlerts
+  input_guild_id?: string
   history?: { instance: string; versions: Record<string, number> }
   // What this hub can do that an older one cannot (delivery, thread-names, message-nonce).
   features?: string[]
@@ -195,6 +201,8 @@ export type HubState = {
 }
 export type FoundChannel = { id: string; name: string | null; type: number; parent_id: string | null }
 export type SearchResult = { message: Message; channel: FoundChannel; snippet: string | null }
+export type SearchWithin = { channel_id: string } | { guild_id: string }
+export type SearchOrder = 'newest' | 'oldest' | 'relevance'
 export type Mention = { message: Message; channel: FoundChannel; read: boolean }
 export type Bookmark = { message: Message; channel: FoundChannel; saved_at: string }
 export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
@@ -212,10 +220,11 @@ export type ServiceEvent = { unit: string; at: number; kind: string; detail: str
 export type Guild = { id: string; name: string; icon: string | null; owner_id?: string; permissions?: string }
 // open: the row an open hub signs this computer's browsers in as, with no pairing.
 export type SecretInfo = { name: string; machines: string[]; created_at: number; updated_at: number; last_used: { at: number; machine: string; thread: string } | null }
-export type DeviceUi = { commit: string; source: 'built-in' | 'bundle'; seq: number | null }
+// app.ui is what the shell would serve its page; loaded is the bundle a page last said it drew (device-ui.ts).
+export type { DeviceLoaded, DeviceUi }
 /** A "felt wrong" mark as the hub kept it: when, which device, the app and screens it ran, and each gesture's kind, ms to its first change and frames lost (c). */
 export type FeltMark = { at: number; device: string; name: string | null; app: string; ui?: string; events: Array<{ k: string; t: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number }> }
-export type DeviceInfo = { id: string; name: string; created_at: number | string; last_seen_at: number | string | null; current: boolean; online: boolean; push: boolean; open?: boolean; kind?: 'web' | 'app'; app?: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null; at: number } }
+export type DeviceInfo = { id: string; name: string; created_at: number | string; last_seen_at: number | string | null; current: boolean; online: boolean; push: boolean; open?: boolean; kind?: 'web' | 'app'; app?: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null; at: number }; loaded?: DeviceLoaded }
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export type SessionSummary = {
@@ -255,7 +264,7 @@ export type HubUpdate = {
   run: { status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
   // Where an update's new screens show: browser pages at once; the apps with their own next
   // update, or the next time they open when this hub serves signed UI bundles.
-  reach?: { pages: true; apps: 'bundles' | 'next-app-update' }
+  reach?: { pages: true; apps: 'bundles' | 'next-app-update'; ui?: { seq: number; commit: string } }
 }
 
 export class ApiError extends Error {
@@ -274,7 +283,10 @@ export class ApiError extends Error {
 /** How much of a big file the app is handed at a time (see `upload`). */
 const UPLOAD_PIECE = 8 * 1024 * 1024
 
+import { currentInput, writer } from './input-owner.ts'
+
 export async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const owner = writer()
   const headers = new Headers(init.headers)
   let body = init.body
   if (init.json !== undefined) {
@@ -291,6 +303,10 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
   }
   // A dropped connection surfaces as the browser's own words ("Load failed" in Safari,
   // "Failed to fetch" in Chrome); say what it means instead.
+  if (writer() && path.startsWith('/client/') && !path.startsWith('/client/auth/') && init.method && !['GET','HEAD'].includes(init.method)) {
+    if (owner !== writer() || !currentInput()) throw new ApiError(0, 'This window belongs to a previous account. Reload to continue.')
+    headers.set('x-vocorum-input', writer()!)
+  }
   const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(() => {
     throw new ApiError(0, "Can't reach the hub. Check the connection and try again.")
   })
@@ -317,6 +333,10 @@ function post<T>(path: string, headers: Record<string, string>, body: Blob, prog
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest()
     x.open('POST', path)
+    if (writer()) {
+      if (!currentInput()) throw new ApiError(0, 'This window belongs to a previous account. Reload to continue.')
+      x.setRequestHeader('x-vocorum-input', writer()!)
+    }
     x.withCredentials = true
     for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v)
     x.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) progress(Math.min(1, e.loaded / e.total)) }
@@ -334,6 +354,7 @@ const readState = (resume?: boolean) => resume === undefined ? call<HubStateIn>(
   : states.read(resume, since => call('/client/state', { headers: { 'x-vocorum-state': since } }))
 
 export const api = {
+  poll: (channel: string, message: string, answers?: number[]) => call<Poll>(`/client/channels/${channel}/messages/${message}/poll`, answers ? { method: 'PUT', json: { answers } } : {}),
   status: () => call<{ signedIn: boolean; device: { id: string; name: string } | null; open?: boolean; local?: boolean }>('/client/auth/status'),
   // The hub's own updates (owner only): what is new, install it, and whether it installs by itself.
   hubUpdate: () => call<HubUpdate>('/client/hub/update'),
@@ -359,7 +380,8 @@ export const api = {
   dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
   send: (channelId: string, body: { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number; secret_ok?: boolean }) =>
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body }),
-  edit: (channelId: string, messageId: string, content: string, secretOk = false) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content, ...(secretOk && { secret_ok: true }) } }),
+  edit: (channelId: string, messageId: string, content: string, edited_timestamp: string | null, secretOk = false) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content, edited_timestamp, ...(secretOk && { secret_ok: true }) } }),
+  suppressEmbeds: (channelId: string, message: Message) => call(`/client/channels/${channelId}/messages/${message.id}`, { method: 'PATCH', json: { suppress_embeds: true, edited_timestamp: message.edited_timestamp ?? null } }),
   remove: (channelId: string, messageId: string) => call(`/client/channels/${channelId}/messages/${messageId}`, { method: 'DELETE' }),
   // Discord's message forward (message_reference type 1); the hub adds the snapshot.
   forward: (channelId: string, from: { channel_id: string; message_id: string }, receipt: { nonce: string; enforce_nonce: boolean }) =>
@@ -371,7 +393,7 @@ export const api = {
   reactors: (channelId: string, messageId: string, emoji: string, after?: string, limit = 100) =>
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
-  patchThread: (channelId: string, body: { name?: string; archived?: boolean; role_line?: string | null }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
+  patchThread: (channelId: string, body: { name?: string; archived?: boolean; locked?: boolean; role_line?: string | null }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
   /** `progress`: told the part sent so far, 0 to 1, as it goes. */
   upload: async (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void) => {
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
@@ -404,7 +426,7 @@ export const api = {
     }
     return call<Attachment>('/client/uploads', { method: 'POST', body: form })
   },
-  search: (q: string, offset = 0, order: 'newest' | 'oldest' = 'newest') => call<{ total: number; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}`),
+  search: (q: string, offset = 0, order: SearchOrder = 'newest', within?: SearchWithin, context = false) => call<{ total: number; total_capped?: boolean; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}${within ? '&' + new URLSearchParams(within) : ''}${context ? '&context=1' : ''}`),
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),
   services: () => call<{ available: boolean; services: Service[]; replicas?: Record<string, { cutAt: number | null; ageSeconds: number | null; level: 'green' | 'amber' | 'red'; verify: { ok: boolean; at: number; seconds: number } | null }> }>('/client/services'),
   serviceEvents: (unit: string) => call<{ events: ServiceEvent[] }>(`/client/services/${encodeURIComponent(unit)}/events`),
@@ -420,7 +442,7 @@ export const api = {
   bookmark: (channelId: string, messageId: string, on: boolean) => call<Bookmark | undefined>(`/client/bookmarks/${channelId}/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
   pin: (channelId: string, messageId: string, on: boolean) => call(`/client/channels/${channelId}/pins/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
   overview: () => call<{ machines: MachineSummary[]; sessions: SessionSummary[]; server_time_ms?: number }>('/client/overview'),
-  markRead: (read: Record<string, string>) => call('/client/read', { method: 'PUT', json: { read } }),
+  markRead: (read: Record<string, string>, keepalive = false, viewer?: string) => call('/client/read', { method: 'PUT', json: { read, viewer }, keepalive }),
   routines: () => call<{ machines: MachineRoutines[] }>('/client/routines'),
   schedules: () => call<{ schedules: Schedule[] }>('/client/schedules'),
   schedule: (body: { channel_id: string; content: string; flags?: number; at?: number; cron?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body, ...(body.cron && { zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) } }),
@@ -429,7 +451,7 @@ export const api = {
   snooze: (id: string, at: number) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at } }),
   dms: () => call<{ channels: Channel[] }>('/client/dms'),
   openDm: (to: { recipient_id: string } | { machine: string }) => call<Channel>('/client/dms', { method: 'POST', json: to }),
-  markUnread: (channelId: string, messageId: string) => call('/client/read', { method: 'PUT', json: { unread: { [channelId]: messageId } } }),
+  markUnread: (channelId: string, messageId: string, viewer?: string) => call('/client/read', { method: 'PUT', json: { unread: { [channelId]: messageId }, viewer } }),
   setOutput: (channelId: string, output: boolean | null) => call(`/client/channels/${channelId}/output`, output === null ? { method: 'DELETE' } : { method: 'PUT', json: { output } }),
   notifications: () => call<NotificationState>('/client/notifications'),
   setNotification: (scopeId: string, body: { level?: NotifyLevel | null; muted_until?: number | null }) => call(`/client/notifications/${scopeId}`, { method: 'PUT', json: body }),
@@ -439,9 +461,11 @@ export const api = {
   pushTest: () => call<{ sent: number; failed: number }>('/client/push/test', { method: 'POST' }),
   threadMember: (threadId: string, joined: boolean) => call(`/client/channels/${threadId}/thread-members/@me`, { method: joined ? 'PUT' : 'DELETE' }),
   favourite: (channelId: string, on: boolean) => call(`/client/favourites/${channelId}`, { method: on ? 'PUT' : 'DELETE' }),
+  reorderFavourites: (order: string[], previous: string[]) => call<{ favourites: string[] }>('/client/favourites', { method: 'PUT', json: { order, previous } }),
   closeDm: (channelId: string, closed: boolean) => call(`/client/closed-dms/${channelId}`, { method: closed ? 'PUT' : 'DELETE' }),
   interaction: (body: Record<string, unknown>) => call<InteractionResult>('/client/interactions', { method: 'POST', json: body }),
-  command: (channelId: string, name: string, options: unknown[]) => call<InteractionResult>('/client/commands', { method: 'POST', json: { channelId, name, options } }),
+  // `attempt`: the saved form's identity, the same when he runs it again unchanged after a restart.
+  command: (channelId: string, name: string, options: unknown[], attempt?: string) => call<InteractionResult>('/client/commands', { method: 'POST', json: { channelId, name, options, ...(attempt && { attempt }) } }),
   autocomplete: (channelId: string, name: string, options: unknown[], focused: string) =>
     call<{ choices: Array<{ name: string; value: string | number }> }>('/client/autocomplete', { method: 'POST', json: { channelId, name, options, focused } }),
   me: () => call<Me>('/client/me'),
@@ -490,6 +514,8 @@ export const api = {
   deleteRole: (guildId: string, roleId: string) => call<{ deleted: string }>(`/client/guilds/${guildId}/roles/${roleId}`, { method: 'DELETE' }),
   setOverwrite: (channelId: string, targetId: string, body: { type: 0 | 1; allow: string; deny: string } | null) =>
     call<{ channel_id: string; permission_overwrites: Overwrite[] }>(`/client/channels/${channelId}/permissions/${targetId}`, body ? { method: 'PUT', json: body } : { method: 'DELETE' }),
+  reviewCategory: (id: string) => call<{ channel_id: string; category_id: string; channel: string; category: string; before: Overwrite[]; source: Overwrite[]; revision: string }>(`/client/channels/${id}/category-sync`, { cache: 'no-store' }),
+  syncCategory: (id: string, revision: string) => call<{ channel_id: string; category_id: string }>(`/client/channels/${id}/category-sync`, { method: 'POST', json: { revision } }),
 }
 
 // Where this window is, for presence: sent on change and again after every reconnect.
@@ -527,8 +553,13 @@ export function reportTyping(channels: string[]) {
   sendFocus()
 }
 
-// Reconnecting event socket. `onOpen` runs after every (re)connect so the app can resync.
-export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: () => void, onStatus: (online: boolean) => void): () => void {
+// How long a planned restart (HUB_RESTARTING) is taken at its word: a hub still away after this
+// has not come back from it, and is out of reach as after a fault.
+export const RESTART_MS = 60_000
+
+// Reconnecting event socket. `onOpen` runs after every (re)connect so the app can resync; `focus`
+// when the hub has just accepted the connection and is answering this window's focus, live runs included.
+export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean) => void, onStatus: (online: boolean) => void): () => void {
   if (native) {
     sendNativeFocus(focus)
     return connectNativeEvents(onEvent, onOpen, onStatus)
@@ -537,28 +568,38 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: () =
   let closed = false
   let delay = 500
   let retry: ReturnType<typeof setTimeout> | undefined
+  // Until when the hub said it is restarting: it is back in a second or two, so it is tried every
+  // 300 ms until its hello, not at a doubling delay that would leave him waiting seconds after it is back.
+  let restarting = 0
   // One socket at a time: opening clears the pending retry, and nothing is heard from a socket that was replaced.
   const open = () => {
     clearTimeout(retry)
     if (closed || socket?.readyState === WebSocket.CONNECTING || socket?.readyState === WebSocket.OPEN) return
     const ws = (socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/client/events`))
+    const accept = eventSequence(onOpen)
     ws.onmessage = (message) => {
       if (socket !== ws) return
-      const { t, d } = JSON.parse(String(message.data)) as { t: string; d: any }
+      const frame = JSON.parse(String(message.data)) as { t: string; d: any; s?: number }
+      if (!accept(frame)) return
+      const { t, d } = frame
       if (t === 'HELLO') {
         delay = 500
+        restarting = 0
         liveSocket = ws
         ws.send(JSON.stringify({ op: 'focus', d: focus }))
         onStatus(true)
-        onOpen()
+        onOpen(frame.s === 0)
         return
       }
+      if (t === 'HUB_RESTARTING') restarting = Date.now() + RESTART_MS
       onEvent(t, d)
     }
     ws.onclose = () => {
       if (socket !== ws) return
+      if (liveSocket === ws) liveSocket = null
       onStatus(false)
       if (closed) return
+      if (Date.now() < restarting) return void (retry = setTimeout(open, 300))
       retry = setTimeout(open, delay)
       delay = Math.min(delay * 2, 15_000)
     }
@@ -573,6 +614,11 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: () =
     closed = true
     clearTimeout(retry)
     document.removeEventListener('visibilitychange', wake)
-    socket?.close()
+    // Closing is asynchronous. Retire this viewer's callbacks before a new
+    // subscription can receive HELLO, including any already queued frames.
+    const retired = socket
+    socket = null
+    if (liveSocket === retired) liveSocket = null
+    retired?.close()
   }
 }

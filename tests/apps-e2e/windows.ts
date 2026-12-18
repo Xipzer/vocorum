@@ -7,10 +7,12 @@
 // release's program runs from the test folder with its own profile, and the checks
 // that need the installed app (installing, updating, the notification) are left out.
 
-import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFile, execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createHash, X509Certificate } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
+import { promisify } from 'node:util'
 import type { AppRun } from './types.ts'
 
 const POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -29,6 +31,28 @@ const node = ps('(Get-Command node).Source')
 
 // The person's own Vocorum is on this PC.
 export const occupied = fs.existsSync(toWsl(installed))
+
+// The throwaway hub listens before Windows forwards WSL's ports. Windows' clock can also be a
+// few seconds behind WSL, so TLS rejects a freshly issued server certificate as not yet valid.
+// Check both from the client's side before the app's one-shot enrolment. Never retry a pairing.
+export async function waitForEnrolment(link: string, serverCert: string) {
+  const params = new URL(link).searchParams
+  const port = Number(params.get('hp'))
+  if (params.get('a') !== '127.0.0.1' || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Expected a loopback test hub')
+  const { stdout } = await promisify(execFile)('/mnt/c/Windows/System32/curl.exe', [
+    '-q', '--noproxy', '*', '--fail', '--silent', '--show-error', '--max-time', '2',
+    '--retry-connrefused', '--retry', '5', '--retry-delay', '1', `http://127.0.0.1:${port}/vocorum-ca.crt`,
+  ], { cwd: '/mnt/c', encoding: 'buffer', timeout: 15_000, maxBuffer: 16 * 1024 })
+  if (createHash('sha256').update(stdout).digest('hex') !== params.get('fp')) throw new Error('Windows reached the wrong test hub')
+  const validFrom = Math.max(new X509Certificate(stdout).validFromDate.getTime(), new X509Certificate(fs.readFileSync(serverCert)).validFromDate.getTime())
+  const ahead = validFrom - Number(ps('[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()'))
+  if (!Number.isFinite(ahead) || ahead > 15_000) throw new Error('Check the Windows and WSL clocks: test hub certificate not yet valid')
+  if (ahead > 0) {
+    console.log(`Waiting ${ahead} ms for the test hub certificate to be valid on Windows`)
+    await sleep(ahead)
+  }
+}
+
 // The program under test: the installed one, or a copy in the test folder.
 let program = installed
 // Only what this test started: the person's app has the same process name.

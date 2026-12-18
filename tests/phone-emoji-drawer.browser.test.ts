@@ -4,7 +4,7 @@
 // down; + swaps to the + sheet in place and back; the keyboard key brings the keyboard back.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 
@@ -13,6 +13,116 @@ beforeAll(async () => {
   f = await startFold()
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
+
+for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour || engine !== 'chromium')(`emoji body stroke hands excess travel to the drawer ${theme}`, async () => {
+  const p = await f.page('phone', { theme }, { ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    const box = p.locator('.composer textarea').first()
+    await box.fill('Keep this draft')
+    await p.getByRole('button', { name: 'Emoji', exact: true }).tap()
+    const drawer = p.getByRole('region', { name: 'Emoji' })
+    const grid = drawer.locator('.emoji-scroll')
+    await grid.locator('.emoji-cell').first().waitFor()
+    const c = await p.context().newCDPSession(p)
+    const stroke = async (dy: number) => {
+      const r = (await grid.boundingBox())!
+      const x = r.x + r.width / 2, y = r.y + 105
+      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      for (let i = 1; i <= 10; i++) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + dy * i / 10 }] })
+      await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    await stroke(-260)
+    await expect.poll(() => drawer.getAttribute('data-height'), { timeout: 1200 }).toBe('full')
+    await grid.evaluate(el => { el.scrollTop = 90 })
+    expect(await grid.evaluate(el => el.scrollTop)).toBe(90)
+    await stroke(335)
+    await expect.poll(() => drawer.getAttribute('data-height'), { timeout: 1200 }).toBe('half')
+    expect(await grid.evaluate(el => el.scrollTop)).toBe(0)
+    expect(await box.inputValue()).toBe('Keep this draft')
+  } finally { await p.context().close() }
+})
+
+for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour || engine !== 'chromium')(`full-height picker on a restored draft returns to typing at the insertion point ${theme}`, async () => {
+  const p = await f.page({ width: 360, height: 740 }, { theme, 'emoji:recent': JSON.stringify(['🎒']) }, { touch: true, ios: true })
+  try {
+    const capture = async (name: string) => {
+      const dir = process.env['HUB_SCREENSHOTS']
+      if (dir) await p.screenshot({ path: `${dir}/picker-${name}-${theme}.png` })
+    }
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    const box = p.locator('.composer textarea').first()
+    const draft = 'Keep this draft '
+    await box.fill(draft)
+    await p.reload()
+    await expect.poll(() => box.inputValue()).toBe(draft)
+    await p.getByRole('button', { name: 'Emoji', exact: true }).tap()
+    const drawer = p.getByRole('region', { name: 'Emoji' })
+    const first = drawer.locator('.emoji-cell').first()
+    await first.waitFor()
+    const c = await p.context().newCDPSession(p)
+    const pull = async (dy: number) => {
+      const r = (await drawer.locator('.attach-grab').boundingBox())!
+      const x = r.x + r.width / 2, y = r.y + r.height / 2
+      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{x,y}] })
+      for (let i = 1; i <= 8; i++) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + dy * i / 8 }] })
+      await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    const top = () => drawer.evaluate(el => Math.round(el.getBoundingClientRect().top))
+    const foot = () => drawer.locator('.emoji-rail').evaluate(el => Math.round(el.getBoundingClientRect().bottom))
+    const half = await top()
+    await capture('half')
+    await pull(-300)
+    await expect.poll(() => drawer.getAttribute('data-height')).toBe('full')
+    expect(await top()).toBeLessThan(half - 200)
+    expect(await foot()).toBe(740)
+    await capture('full')
+    await first.tap()
+    await pull(245)
+    await expect.poll(top).toBe(half)
+    expect(await foot()).toBe(740)
+    expect(await box.evaluate(el => el === document.activeElement)).toBe(false)
+    const value = await box.inputValue()
+    expect.soft(value.startsWith(draft)).toBe(true)
+    expect(value.length).toBeGreaterThan(draft.length)
+    await capture('picked')
+    await p.getByRole('button', { name: 'Keyboard', exact: true }).tap()
+    await appKeyboard(p, 295)
+    await drawer.waitFor({ state: 'detached' })
+    await p.keyboard.press('x')
+    expect(await box.inputValue()).toBe(value + 'x')
+    await capture('returned')
+    await p.getByRole('button', { name: 'Emoji', exact: true }).tap()
+    await appKeyboard(p, 0)
+    const back = drawer.getByRole('button', { name: 'Delete' })
+    await back.tap()
+    await back.tap()
+    expect(await box.inputValue()).toBe(draft)
+  } finally { await p.context().close() }
+}, 30_000)
+
+test.skipIf(!behaviour)('an unreadable or full recent list cannot block an emoji pick or lose a draft', async () => {
+  const p = await f.page('phone', { 'emoji:recent': '{' }, { ios: true })
+  try {
+    const errors: string[] = []
+    p.on('pageerror', e => errors.push(e.message))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const box = p.locator('.composer textarea').first()
+    await box.fill('Draft ')
+    await box.blur()
+    await p.evaluate(() => {
+      const write = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'emoji:recent') throw new DOMException('Full', 'QuotaExceededError')
+        write.call(this, key, value)
+      }
+    })
+    await p.getByRole('button', { name: 'Emoji', exact: true }).tap()
+    await p.locator('.emoji-picker .emoji-cell').first().tap()
+    expect(await box.inputValue()).toMatch(/^Draft \p{Extended_Pictographic}/u)
+    expect(errors).toEqual([])
+  } finally { await p.context().close() }
+})
 
 test.skipIf(!behaviour)('phone: the box\'s emoji button opens Discord\'s picker in the keyboard\'s place, picks go into the box, + and the keyboard key swap in place', async () => {
   const p = await f.page({ width: 440, height: 956 }, {}, { touch: true })

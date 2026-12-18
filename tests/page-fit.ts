@@ -14,8 +14,13 @@ export const measure = (p: Page): Promise<Seen> => p.evaluate(() => {
     if (style.display === 'none' || style.visibility !== 'visible') continue
     const r = el.getBoundingClientRect()
     if (!r.width || !r.height) continue
-    // A scroller from one side of the screen to the other is a page, and a page does not slide sideways.
-    if (/auto|scroll/.test(style.overflowX) && r.left <= 0.5 && r.right >= W - 0.5 && el.scrollWidth > el.clientWidth + 1) sideways.push(`${name(el)} scrolls ${el.scrollWidth} in ${el.clientWidth}`)
+    // A horizontal strip of tabs can scroll within the page. Its own bounds, the page and
+    // every tab still get the clipping and pinch checks below.
+    if (/auto|scroll/.test(style.overflowX) && r.left <= 0.5 && r.right >= W - 0.5 && el.scrollWidth > el.clientWidth + 1) {
+      const tabs = el.matches('[role="tablist"]:not([aria-orientation="vertical"])') && el.children.length > 1 &&
+        [...el.children].every(child => child.matches('[role="tab"]') && child.getBoundingClientRect().width <= el.clientWidth)
+      if (!tabs) sideways.push(`${name(el)} scrolls ${el.scrollWidth} in ${el.clientWidth}`)
+    }
     // Its box as drawn: what the ancestors that clip leave of it. A fixed box is clipped by none above it.
     let left = r.left, right = r.right
     let fixed = style.position === 'fixed'

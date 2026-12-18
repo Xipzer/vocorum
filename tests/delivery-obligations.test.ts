@@ -7,6 +7,7 @@ import { ChannelType } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { Hub } from '../src/hub.ts'
+import { P } from '../src/access.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 type Frame = { op: number; t?: string; s?: number; d?: Record<string, any> }
@@ -16,6 +17,7 @@ type Ack = { messageId?: unknown; threadId?: unknown; sessionId?: unknown; revis
 const V1 = 'fixture-v1', OLD = 'fixture-old', OTHER = 'fixture-other'
 let t: Awaited<ReturnType<typeof startTestHub>>
 let owner: TestDevice, reader: TestDevice
+let readerId: string
 const credentials: Record<string, string> = {}
 const channels: Record<string, string> = {}
 const sockets: WebSocket[] = []
@@ -78,6 +80,7 @@ beforeAll(async () => {
   t = await startTestHub({ extensions: [] })
   owner = await pairedDevice(t.hub)
   const invite = await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'reader' } })
+  readerId = invite.user.id
   await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: 'reader@example.test' })
   for (const machine of [V1, OLD, OTHER]) {
     const minted = await t.hub.store.addBot(machine)
@@ -135,6 +138,61 @@ test('a message written into a socket that died silently is given again at the n
   await waitFor(() => third.creates(marker.id)[0])
   expect(third.creates(message.id)).toHaveLength(0)
   third.ws.terminate()
+})
+
+for (const voice of [false, true]) test(`reconnecting with a lost ${voice ? 'voice' : 'file'} send response preserves the original bytes and one acceptance`, async () => {
+  const first = await connect(V1)
+  const bytes = Buffer.alloc(7000, voice ? 7 : 5)
+  const form = new FormData()
+  form.append('file', new Blob([bytes], { type: voice ? 'audio/ogg' : 'text/plain' }), voice ? 'voice-message.ogg' : 'notes.txt')
+  const file = await owner.json<{ id: string; url: string }>('/client/uploads', { method: 'POST', body: form })
+  const path = `/client/channels/${channels[V1]}/messages`
+  const json = { content: voice ? '' : 'attached notes', attachmentIds: [file.id], voice, nonce: voice ? 'lost-voice' : 'lost-file', enforce_nonce: true }
+  const response = await owner.fetch(path, { method: 'POST', json })
+  expect(response.status).toBe(200)
+  await response.body?.cancel()
+  const original = await waitFor(() => first.creates().find(f => f.d?.['nonce'] === json.nonce))
+  const obligation = obligationOf(original)!
+  first.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+  const next = await connect(V1)
+  const device = await pairedDevice(t.hub, `again-${voice}`)
+  const post = () => device.json<{ id: string; channel_id: string; inbox: Inbox }>(path, { method: 'POST', json })
+  const [a, b] = await Promise.all([post(), post()])
+  expect(a.id).toBe(original.d?.['id'])
+  expect(b.id).toBe(a.id)
+  expect(obligationOf(await waitFor(() => next.owed(a.id)[0]))).toEqual(obligation)
+  const receipt = accepted(a, obligation)
+  for (let i = 0; i < 2; i++) expect((await ack(obligation.id, receipt)).status).toBe(200)
+  expect((await post()).inbox.state).toBe('accepted')
+  expect(next.owed(a.id)).toHaveLength(1)
+  const rows = (await history(V1, device)).filter(m => m.id === a.id)
+  expect(rows).toMatchObject([{ content: json.content, attachments: [{ id: file.id }], inbox: { state: 'accepted' } }])
+  const served = await device.fetch(file.url.split('?')[0]!)
+  expect(Buffer.from(await served.arrayBuffer()).equals(bytes)).toBe(true)
+  next.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
+test('a failed delivery stays visible after reconnect and a nonce retry cannot resubmit it', async () => {
+  const bot = await connect(V1)
+  const path = `/client/channels/${channels[V1]}/messages`
+  const json = { content: 'keep for review', nonce: 'failed-retry', enforce_nonce: true }
+  const message = await owner.json<{ id: string; channel_id: string }>(path, { method: 'POST', json })
+  const obligation = obligationOf(await waitFor(() => bot.owed(message.id)[0]))!
+  expect((await ack(obligation.id, accepted(message, obligation, { outcome: 'undelivered', sessionId: null, reason: 'No session' }))).status).toBe(200)
+  bot.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+  const next = await connect(V1)
+  const device = await pairedDevice(t.hub, 'review')
+  const expected = { id: message.id, content: json.content, inbox: { state: 'failed', reason: 'No session' } }
+  expect(await device.json(path, { method: 'POST', json })).toMatchObject(expected)
+  expect((await history(V1, device)).filter(m => m.id === message.id)).toMatchObject([expected])
+  const marker = await send(V1, 'after the refusal')
+  await waitFor(() => next.owed(marker.id)[0])
+  expect(next.creates(message.id)).toHaveLength(0)
+  next.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
 })
 
 test('the ack rules: the same ack again is fine, another outcome or a stale revision is refused, an unknown id is not found, a wrong message is a bad request', async () => {
@@ -262,6 +320,150 @@ test('a fenced replacement is a new revision of the same obligation: the old rev
   bot.ws.terminate()
   back.ws.terminate()
   await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
+// Drop both responses, then delay the device's nonce retry after the hub has
+// read its delivery state. Only a concurrent edit, delete or grant changes.
+test.each(['unchanged', 'edit', 'delete', 'revoke', 'history'] as const)('lost acknowledgement: delayed mention replay after %s', async change => {
+  const bot = await connect(V1)
+  const channel = channels[V1]!
+  const path = `/client/channels/${channel}/messages`
+  const permission = `/client/channels/${channel}/permissions/${readerId}`
+  const json = { content: `<@${t.config.ownerUserId}> check ${change}`, nonce: `lost-mention-${change}`, enforce_nonce: true }
+  const post = () => reader.fetch(path, { method: 'POST', json })
+  const first = await post()
+  expect(first.status).toBe(200)
+  await first.body?.cancel()
+  const created = await waitFor(() => bot.creates().find(f => f.d?.['content'] === json.content))
+  const message = { id: String(created.d!['id']), channel_id: channel }
+  const obligation = obligationOf(created)!
+  expect(obligation.revision).toBe(1)
+  const answer = () => ack(obligation.id, accepted(message, obligation))
+  const settled = await answer()
+  expect(settled.status).toBe(200)
+  await settled.body?.cancel()
+  await waitFor(() => deliveries(readerFrames, message.id).some(i => i.state === 'accepted'))
+  const snapshot = async (viewer: TestDevice) => {
+    await t.hub.search.flush()
+    const state = await viewer.json('/client/state')
+    const list = (await viewer.json('/client/inbox')).mentions as Array<{message: {id:string}}>
+    return { read: state.read[channel], count: state.mentions[channel] ?? 0, visible: list.some(x => x.message.id === message.id) }
+  }
+  expect((await snapshot(owner)).visible).toBe(true)
+  expect((await snapshot(reader)).visible).toBe(false)
+  if (change === 'unchanged') await owner.json('/client/mentions/dismiss', {method:'POST', json:{message_ids:[message.id]}})
+  const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>()
+  const original = t.hub.inbox.withInbox.bind(t.hub.inbox)
+  const gate = vi.spyOn(t.hub.inbox, 'withInbox').mockImplementationOnce(async (user, item) => {
+    const result = await original(user, item)
+    entered.resolve()
+    await resume.promise
+    return result
+  })
+  const pending = post()
+  const restricted = change === 'revoke' || change === 'history'
+  try {
+    await Promise.race([entered.promise, pending.then(() => { throw Error('retry did not reach projection') })])
+    if (change === 'edit') await reader.json(`${path}/${message.id}`, { method: 'PATCH', json: { content: 'corrected text' } })
+    if (change === 'delete') await reader.json(`${path}/${message.id}`, { method: 'DELETE' })
+    if (restricted) await owner.json(permission, {method:'PUT',json:{type:1,allow:'0',deny:String(change === 'history' ? P.READ_MESSAGE_HISTORY : P.VIEW_CHANNEL)}})
+    const before = await Promise.all([snapshot(owner),snapshot(reader)])
+    expect(before.map(state => state.visible)).toEqual([restricted, false])
+    const durable = await t.hub.twin.obligations.byId(obligation.id)
+    resume.resolve()
+    const retry = await pending
+    const repeat = await answer()
+    expect(await t.hub.twin.obligations.byId(obligation.id)).toEqual(durable)
+    if (durable) {
+      expect(durable).toMatchObject({ messageId: message.id, channelId: channel, revision: 1, state:'accepted' })
+      expect(repeat.status).toBe(200)
+      expect((await ack(obligation.id, accepted(message,obligation,{revision:2}))).status).toBe(409)
+      expect((await ack(obligation.id, accepted(message,obligation,{messageId:'123'}))).status).toBe(400)
+    } else expect(repeat.status).toBe(404)
+    expect(await Promise.all([snapshot(owner),snapshot(reader)])).toEqual(before)
+    expect(bot.creates(message.id)).toHaveLength(1)
+    expect(deliveries(readerFrames,message.id).map(x=>x.state)).toEqual(['committed','accepted'])
+    expect(deliveries(ownerFrames,message.id)).toHaveLength(0)
+    const stored = await t.hub.twin.prisma.message.findUnique({where:{id:message.id}})
+    if (change === 'delete') expect(stored).toBeNull()
+    else expect(stored?.content).toBe(change === 'edit' ? 'corrected text' : json.content)
+    const status = change === 'delete' ? 410 : change === 'revoke' ? 404 : change === 'history' ? 403 : 200
+    for (const res of [retry,await post()]) {
+      expect(res.status).toBe(status)
+      if (status === 200) expect(await res.json()).toMatchObject({...message,content:stored!.content,inbox:{state:'accepted',revision:1}})
+      else expect(await res.text()).not.toContain(json.content)
+    }
+    expect(await Promise.all([snapshot(owner),snapshot(reader)])).toEqual(before)
+    expect(bot.creates(message.id)).toHaveLength(1)
+    expect(await t.hub.twin.prisma.message.count({ where: { channelId: channel, authorId: readerId, content: json.content } })).toBe(change === 'edit' || change === 'delete' ? 0 : 1)
+    expect(await t.hub.twin.obligations.byId(obligation.id)).toEqual(durable)
+  } finally {
+    resume.resolve();gate.mockRestore();bot.ws.terminate()
+    if (restricted) await owner.json(permission,{method:'DELETE'})
+  }
+})
+
+test('a delayed nonce reply carries the current revision, never the answer to the prior one', async () => {
+  const bot = await connect(V1)
+  const channel = channels[V1]!
+  const json = { content: `<@${t.config.ownerUserId}> revision fixture`, nonce: 'delayed-revision', enforce_nonce: true }
+  const post = () => reader.json(`/client/channels/${channel}/messages`, {method:'POST',json})
+  const message = await post()
+  const first = obligationOf(await waitFor(() => bot.owed(message.id)[0]))!
+  expect((await ack(first.id,accepted(message,first))).status).toBe(200)
+  const original = t.hub.inbox.withInbox.bind(t.hub.inbox)
+  const gate = vi.spyOn(t.hub.inbox,'withInbox').mockImplementationOnce(async (user,item) => {
+    const result = await original(user,item)
+    const next = await t.hub.inbox.reassign(message.id,OTHER)
+    expect(next?.revision).toBe(first.revision+1)
+    return result
+  })
+  try {
+    const replay = await post()
+    expect(replay).toMatchObject({id:message.id,inbox:{machine:OTHER,revision:2,state:'committed'}})
+    expect((await ack(first.id,accepted(message,first),OTHER)).status).toBe(409)
+    expect(bot.owed(message.id)).toHaveLength(1)
+  } finally { gate.mockRestore();bot.ws.terminate() }
+})
+
+test('two callers sharing a pending send still get separate views of a later edit', async () => {
+  const bot = await connect(V1)
+  const channel = channels[V1]!
+  const path = `/client/channels/${channel}/messages`
+  const json = { content: `<@${t.config.ownerUserId}> pending`, nonce: 'joined-edit', enforce_nonce: true }
+  const post = () => reader.fetch(path, { method: 'POST', json })
+  const durable = Promise.withResolvers<string>()
+  const release = Promise.withResolvers<void>()
+  const save = t.hub.store.saveNonce.bind(t.hub.store)
+  const pause = vi.spyOn(t.hub.store, 'saveNonce').mockImplementationOnce(async (...args) => {
+    await save(...args)
+    durable.resolve(args[3])
+    await release.promise
+  })
+  const joined = vi.spyOn(t.hub.twin, 'joinedSend')
+  const first = post()
+  try {
+    const id = await durable.promise
+    const obligation = obligationOf(await waitFor(() => bot.owed(id)[0]))!
+    const acceptedOnce = await ack(obligation.id, accepted({ id, channel_id: channel }, obligation))
+    expect(acceptedOnce.status).toBe(200)
+    await acceptedOnce.body?.cancel()
+    const retry = post()
+    await waitFor(() => joined.mock.calls.length === 2)
+    await reader.json(`${path}/${id}`, { method: 'PATCH', json: { content: 'new text' } })
+    release.resolve()
+    await (await first).body?.cancel()
+    const response = await retry
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ id, content: 'new text', inbox: { revision: 1, state: 'accepted' } })
+    expect(bot.creates(id)).toHaveLength(1)
+    expect(pause).toHaveBeenCalledOnce()
+  } finally {
+    release.resolve()
+    pause.mockRestore()
+    joined.mockRestore()
+    bot.ws.terminate()
+  }
 })
 
 test('a bot without delivery-v1 works as before: no obligation, no inbox anywhere', async () => {

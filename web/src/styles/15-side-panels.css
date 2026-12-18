@@ -57,6 +57,7 @@
   color: var(--text-muted);
 }
 .panel-tabs {
+  --tab-ink: var(--tab-accent, var(--accent));
   position: relative;
   display: flex;
   gap: 14px;
@@ -69,14 +70,17 @@
   bottom: 0;
   width: 1px;
   height: 2px;
-  background: var(--accent);
+  background: var(--tab-ink);
+  pointer-events: none;
   transform-origin: 0 0;
   transform: translateX(var(--beam-x, 0)) scaleX(var(--beam-w, 0));
   transition: transform calc(var(--fast) * 1.75) var(--ease-out);
-  visibility: hidden;
+  /* Measuring the tabs forces layout. Keep the line out of it until both coordinates
+     are set, or its first visible frame starts a transition from zero width at x=0. */
+  display: none;
 }
 .panel-tabs[data-placed] > .panel-tab-beam {
-  visibility: visible;
+  display: block;
 }
 .panel-tabs[data-placed] > .tab.on {
   box-shadow: none;
@@ -84,10 +88,40 @@
 .panel-tabs > .tab {
   transition: color var(--t-fast);
 }
+.panel-tabs[role=tablist] > .tab.on {
+  color: var(--tab-ink);
+}
 @media (hover: hover) {
-  .panel-tabs > .tab:not(.on):hover {
-    color: var(--text);
+  .panel-tabs[role=tablist] > .tab:hover {
+    color: var(--text-strong);
   }
+  .panel-tabs[role=tablist]:not([data-instant]) > .tab:not(.on):hover {
+    box-shadow: inset 0 -2px var(--tab-ink);
+  }
+}
+/* Inbox-style popouts: hover and selection are independent. Each tab draws its own
+   line immediately, without measuring or moving a shared indicator. */
+.panel-tabs[data-instant] > .tab {
+  position: relative;
+  box-shadow: none;
+  transition: background-color 300ms ease;
+}
+.panel-tabs[data-instant] > .tab::before,
+.panel-tabs[data-instant] > .tab::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--tab-ink);
+  z-index: 1;
+  pointer-events: none;
+}
+/* Only the outgoing selection fades. A hover has its own line so moving across
+   several tabs never leaves a trail. --move is zero with reduced motion. */
+.panel-tabs[data-instant] > .tab::after { content: ''; opacity: 0; transition: opacity var(--move) linear; }
+.panel-tabs[data-instant] > .tab.on::after { opacity: 1; transition: none; }
+@media (hover: hover) {
+  .panel-tabs[data-instant] > .tab:not(.on):hover::before { content: ''; }
 }
 .panel-body {
   flex: 1;
@@ -334,8 +368,18 @@ mark {
 .channel-page-kind .link-button { font: inherit; color: var(--link); text-decoration: none; }
 .channel-page-topic { flex: none; margin: 12px 16px 0; font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--text-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .channel-page-tabs { flex: none; margin-top: 12px; padding: 0 16px; border-bottom: 1px solid var(--line-strong); }
-.channel-page-tabs .panel-tabs { gap: 24px; }
+.channel-page-tabs .panel-tabs { gap: 24px; margin-bottom: -1px; }
 .channel-page-tabs .tab { padding: 10px 0; }
+/* A phone, as Discord's iPhone members sheet (his film, 12 Dec, 389.5): semibold 14pt tab labels
+   whose middle is 30pt under the "Thread in" line's and 23pt over the rule, then "Online — N" in
+   16pt, its middle 34pt under the rule and 17pt over the first card. */
+@media (max-width: 767px) {
+  .channel-page-name { font-weight: var(--fw-bold); }
+  .channel-page-kind .link-button { color: var(--channel-link, var(--link)); }
+  .channel-page-tabs { margin-top: 1px; }
+  .channel-page-tabs .tab { padding: 10px 0 13px; font: var(--fw-semibold) var(--fs-small) / 20px var(--font); }
+  .channel-panel .panel-section { margin: 19px 0 7px; font: var(--fw-medium) var(--fs-body) / 20px var(--font); }
+}
 /* A touch tablet: the page is the whole screen there too, not a column beside the chat. */
 @media (min-width: 768px) and (pointer: coarse) {
   .app > .channel-panel { position: fixed; inset: var(--window-top, 0px) 0 0; width: 100%; z-index: 35; box-shadow: none; }
@@ -344,13 +388,23 @@ mark {
   .channel-panel > .panel-head > .panel-back { display: inline-grid; }
   .channel-panel > .panel-head > .panel-close { display: none; }
 }
+/* A phone: the page, or the member list, in its drawer (Panels.tsx PanelDrawer, Discord's from his
+   film): the panel lies in the sheet, which scrolls it whole, its head held at the sheet's top. The
+   sheet's top is under the status bar, so the head has no room of its own for it. */
+.sheet-layer.phone .sheet.panel-sheet { padding: 0 0 max(16px, env(safe-area-inset-bottom)); }
+/* Discord's has no grabber: its head, Back and the actions, is at its top. */
+.sheet-layer.phone .panel-sheet > .grab { display: none; }
+.sheet-layer.phone .panel-sheet > .side-panel { position: static; width: auto; min-height: 100%; padding: 0; background: none; }
+.sheet-layer.phone .panel-sheet > .side-panel > .panel-head { position: sticky; top: 0; z-index: 1; height: var(--header); padding: 0 8px 0 4px; border-bottom-color: transparent; background: var(--sheet); }
+.sheet-layer.phone .panel-sheet > .side-panel > .panel-head > .panel-back { display: inline-grid; }
+.sheet-layer.phone .panel-sheet .panel-body { flex: none; overflow: visible; padding-bottom: 0; }
 /* Members on the page opens with Discord's Invite Members row: a grouped card the width of the
    page's 16px insets (the body adds its own 8px), its icon, words and a chevron. */
 .invite-row { display: flex; align-items: center; gap: 12px; width: calc(100% - 16px); min-height: var(--sheet-row-h); margin: 12px 8px 8px; padding: 0 12px 0 16px; border: 0; border-radius: var(--r-float); background: var(--group); color: var(--text-strong); font: var(--fw-medium) var(--fs-body) / 20px var(--font); text-align: start; cursor: pointer; }
 .invite-row > span { flex: 1; }
 .invite-row > svg { flex: none; color: var(--text-muted); }
 @media (hover: hover) { .invite-row:hover { background-image: linear-gradient(var(--fill-hover), var(--fill-hover)); } }
-.invite-row:active { background-image: linear-gradient(var(--fill-press), var(--fill-press)); }
+.invite-row:not(:where(.held *, html[data-moving] *)):active { background-image: linear-gradient(var(--fill-press), var(--fill-press)); }
 /* Media, Links and Files (Finds.tsx), on the page and in Search: a row is its mark (a picture,
    or a glyph on a tile), its title, and a quiet line under it. */
 .find-rows { display: flex; flex-direction: column; }

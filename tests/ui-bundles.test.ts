@@ -55,7 +55,13 @@ test('the newest signed manifest is offered byte for byte; one still waiting for
   publish(2, Buffer.from('bundle two'), { sign: false })
   const offered = await owner.json('/client/ui/manifest')
   // A signed bundle is there: an update reaches the desktop app as well.
-  expect((await owner.json('/client/hub/update')).reach).toEqual({ pages: true, apps: 'bundles' })
+  const reach = { pages: true, apps: 'bundles', ui: { seq: 1, commit: 'c'.repeat(40) } }
+  expect((await owner.json('/client/hub/update')).reach).toEqual(reach)
+  const spy = vi.spyOn(t.hub.uiBundles, 'latest')
+  try {
+    expect((await owner.json('/client/hub/update')).reach).toEqual(reach)
+    expect(spy).not.toHaveBeenCalled()
+  } finally { spy.mockRestore() }
   expect(offered.seq).toBe(1)
   expect(offered.hubApi).toBe(1)
   expect(offered.manifest).toBe(first.manifest)
@@ -64,6 +70,19 @@ test('the newest signed manifest is offered byte for byte; one still waiting for
   expect(bundle.status).toBe(200)
   expect(bundle.headers.get('cache-control')).toContain('immutable')
   expect(Buffer.from(await bundle.arrayBuffer()).toString()).toBe('bundle one')
+})
+
+test('the summary drops invalid identities and refreshes on publication', async () => {
+  const file = path.join(dir, 'manifests', '2.json')
+  publish(2, Buffer.from('two'))
+  for (const body of ['{', JSON.stringify({ seq: 1, commit: 'd'.repeat(40) }), JSON.stringify({ seq: 2, commit: 'not a hash' })]) {
+    fs.writeFileSync(file, body)
+    t.hub.uiBundles.look()
+    expect((await owner.json('/client/hub/update')).reach.ui).toBeUndefined()
+  }
+  publish(2, Buffer.from('two'))
+  t.hub.uiBundles.look()
+  expect((await owner.json('/client/hub/update')).reach.ui).toEqual({ seq: 2, commit: 'c'.repeat(40) })
 })
 
 test('only bundles named by their hash are served', async () => {
@@ -122,6 +141,35 @@ test('the shell reports a lost page and a memory warning; the reason is kept as 
   expect((await member.fetch('/client/ui/report', { method: 'POST', json: { status: 'memory-warning', reason: 'footprint 2 MB, available 3 MB' } })).status).toBe(200)
   expect((await member.fetch('/client/ui/reports')).status).toBe(403)
   warned.mockRestore()
+})
+
+test('what a shell would serve is never taken for what a page loaded; the last load keeps its time', async () => {
+  const tablet = await pairedDevice(t.hub, 'Sample tablet')
+  const row = async () => (await tablet.json('/client/devices')).devices.find((d: { name: string }) => d.name === 'Sample tablet')
+  const id = (await row()).id
+  // The shell names the pack it would serve when it connects; no page has drawn it.
+  await t.hub.store.setDeviceApp(id, { version: '0.2.68', build: null, platform: 'windows', ui: { commit: 'abc1234def56', source: 'bundle', seq: 37 } })
+  expect((await row()).app.ui).toEqual({ commit: 'abc1234def56', source: 'bundle', seq: 37 })
+  expect((await row()).loaded).toBeUndefined()
+  // Only a page that drew says what it loaded. A report that waited on the device keeps when it happened.
+  const before = Date.now()
+  await tablet.json('/client/ui/report', { method: 'POST', json: { status: 'loaded', seq: 36, commit: 'd'.repeat(40), ago: 3 * 86_400 } })
+  let loaded = (await row()).loaded
+  expect(loaded).toMatchObject({ seq: 36, commit: 'd'.repeat(40) })
+  expect(loaded.at).toBeLessThanOrEqual(Date.now() - 3 * 86_400_000)
+  expect(loaded.at).toBeGreaterThanOrEqual(before - 3 * 86_400_000)
+  expect((await row()).app.ui.seq).toBe(37)
+  // The shell connecting again, a refusal or an older report that waited longer do not change it.
+  await t.hub.store.setDeviceApp(id, { version: '0.2.68', build: null, platform: 'windows', ui: { commit: 'abc1234def56', source: 'bundle', seq: 37 } })
+  await tablet.json('/client/ui/report', { method: 'POST', json: { status: 'refused', seq: 37, reason: 'signature does not match' } })
+  await tablet.json('/client/ui/report', { method: 'POST', json: { status: 'loaded', seq: 35, ago: 5 * 86_400 } })
+  expect((await row()).loaded).toEqual(loaded)
+  // It is kept by the hub's store, not only in memory.
+  expect((await t.hub.store.deviceLoaded()).get(id)).toEqual(loaded)
+  await tablet.json('/client/ui/report', { method: 'POST', json: { status: 'loaded', seq: 37, commit: 'e'.repeat(40) } })
+  loaded = (await row()).loaded
+  expect(loaded).toMatchObject({ seq: 37, commit: 'e'.repeat(40) })
+  expect(loaded.at).toBeGreaterThan(Date.now() - 60_000)
 })
 
 test('a device without a session gets nothing', async () => {

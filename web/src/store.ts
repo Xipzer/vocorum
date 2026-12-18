@@ -2,19 +2,22 @@
 // REST API and the event socket.
 
 import { keepClicked } from './chosen.ts'
-import { useCallback, useRef, useSyncExternalStore } from 'react'
+import { bindInput, inputOwner } from './input-owner.ts'
+import { ApiError } from './api.ts'
+import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { KEEP_CHATS, keepPage, keptPage, messagesRead, openMessages } from './message-cache.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_UPDATED } from './board-document.ts'
 import { patchLive } from './board-live.ts'
 import { BOARD_AUTO_OPEN, nextTurn } from './board-route.ts'
-import { forgetMissingImages, forgetPicture } from './Avatar.tsx'
+import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
+import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
 import { activitySummary } from './activity.ts'
 import { displayName, machineLabel } from './text.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
-import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
+import { deliveryOf, forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
 import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 
@@ -29,7 +32,7 @@ export type Gap = { after: string; before: string }
 // are in the list behind a gap that stands for what may be missing.
 // `sent`: this person's latest send from this window, by the id of its row: the local one, or
 // the hub's when it had none until then (a file, a voice note). `filling`: the gap being loaded.
-export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true; kept?: true; readAt?: string }
+export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; initialPending?: boolean; initialFailed?: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true; kept?: true; readAt?: string }
 
 // A state response alone never certifies the messages already in memory.
 // Record the viewer and version known *before* the newest page was requested.
@@ -49,9 +52,36 @@ const RETRY_MS = [2000, 30_000] as const
 const KEEP_HIDDEN = 100
 // Discord's IS_VOICE_MESSAGE flag.
 const IS_VOICE = 1 << 13
+
+// A hub without nonces must still identify the same files, reply and delivery choice.
+// In particular an empty caption says nothing about which photo was posted.
+export function matchesLegacySend(m: Message, content: string, files: Message['attachments'] = [], reply?: string, delivery?: Delivery) {
+  return !m.nonce && !((m.flags ?? 0) & IS_VOICE) && m.content === content &&
+    m.message_reference?.message_id === reply && deliveryOf(m) === delivery &&
+    files.length === m.attachments.length && files.every((file, i) => file.id === m.attachments[i]!.id)
+}
 export const KEEP_AT_BOTTOM = 200
 
+const unfinished = (m: Message) => m.local || m.pending || m.local_voice
+
+// A history read needs the original boundary until it settles. Keep one
+// continuous stretch: an unfinished send cannot be fetched again by paging.
+function retained(page: ChannelMessages, keep: number, cut?: string) {
+  if (page.loading) return page
+  const { list } = page
+  let start = 0
+  while (start < list.length && (start < list.length - keep || (cut && snowflakeGt(cut, list[start]!.id)))) {
+    if (unfinished(list[start]!)) break
+    start++
+  }
+  if (!start) return page
+  const tail = list.slice(start)
+  return { ...page, list: tail, hasMore: true, gaps: openGaps(tail, page.gaps) }
+}
+
+type InboxList = 'bookmarks' | 'reminders' | 'requests'
 type Data = {
+  inboxReads?: Partial<Record<InboxList, 'loading' | 'failed' | 'ready'>>
   state: HubState | null
   messages: Record<string, ChannelMessages>
   // In conversation order, but never used as a history cursor or counted as unread.
@@ -59,8 +89,15 @@ type Data = {
   // channel id -> user id -> typing until (ms)
   typing: Record<string, Record<string, number>>
   online: boolean
+  // Private result sets belong to the access and connection that requested them.
+  accessVersion?: number
+  // Guilds whose old directory cannot supply search results until refreshed.
+  pendingAccess?: ReadonlySet<string>
+  viewerVersion?: number
   /** A slow first event greeting is not a failed connection. */
   eventsClosed?: boolean
+  // A greeting confirms transport, not the presence snapshot for that connection.
+  presencePending?: boolean
   seen: Record<string, string>
   sessions: Record<string, SessionSummary>
   /** Whether the hub's list of sessions has been read since the app opened (it is empty until then). */
@@ -74,9 +111,11 @@ type Data = {
   links: Record<string, number>
   output: Record<string, boolean>
   services: Service[] | null
-  replicas?: Awaited<ReturnType<typeof api.services>>['replicas']
+  replicas?: ReplicaSamples
   // Changes agents asked for, waiting on the hub owner (owner only).
   requests: HubRequest[]
+  deciding?: Record<string, symbol>
+  privacyDraft?: Partial<NonNullable<HubState['privacy']>>
   // This person's reminders, soonest first; null on a hub without them.
   reminders: Reminder[] | null
   // Messages waiting to be posted (and ones that failed), soonest first.
@@ -95,6 +134,12 @@ type Data = {
 }
 
 export const THREAD_TYPES = new Set([10, 11, 12])
+
+// A server's channels in Discord's order: in each category (and among those with none) the text
+// channels first, by position, then the voice ones (voice, stage), by position; ties by age.
+const VOICE_TYPES = new Set([2, 13])
+export const byChannelOrder = (a: Channel, b: Channel) =>
+  Number(VOICE_TYPES.has(a.type)) - Number(VOICE_TYPES.has(b.type)) || (a.position ?? 0) - (b.position ?? 0) || (snowflakeGt(a.id, b.id) ? 1 : snowflakeGt(b.id, a.id) ? -1 : 0)
 
 export function snowflakeGt(a: string | null | undefined, b: string | null | undefined) {
   if (!a) return false
@@ -168,6 +213,7 @@ class Keyed<T> {
 }
 
 class Changes<T> {
+  clear() { this.made.clear() }
   private made = new Map<string, { change: (value: T) => T; taken: number }>()
   private asked = new Set<number>()
   private clock = 0
@@ -177,7 +223,7 @@ class Changes<T> {
     const entry = { change, taken: pending ? Infinity : ++this.clock }
     this.made.delete(key)
     this.made.set(key, entry)
-    this.forget()
+    if (!pending && !this.asked.size) this.made.delete(key)
     return entry
   }
   has(key: string, entry: object) {
@@ -187,7 +233,7 @@ class Changes<T> {
   taken(key: string, entry: { taken: number }) {
     if (!this.has(key, entry)) return
     entry.taken = ++this.clock
-    this.forget()
+    if (!this.asked.size) this.made.delete(key)
   }
   // The hub did not take it, or something else settled the matter.
   drop(key: string, entry?: object) {
@@ -217,18 +263,127 @@ class Changes<T> {
 
 type Seen = Record<string, string>
 
+type Receipt = { at: string; base?: string; key?: string; member?: string }
 class Store {
-  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: typeof localStorage === 'undefined' ? {} : JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, sessionsRead: false, machines: [], favourites: [], closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null, opened: {} }
+  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null, opened: {} }
   // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
   // the hub had one does not undo it.
   private reads = new Changes<Seen>()
   private saves = new Changes<Bookmark[]>()
   // Reads waiting to be sent, each with its change in `reads`.
-  private unsentRead: Record<string, { at: string; change: { taken: number } }> = {}
+  private unsentRead: Record<string, Receipt> = {}
+  // Display positions are not acknowledgements. Keep the intent until the hub confirms it.
+  private journals = new Map<string, Record<string, Receipt>>()
+  private pending: Record<string, Receipt> = {}
+  private delivering = new Set<Receipt>()
+  private echoed = new WeakSet<Receipt>()
+  private remote: Record<string, string> = {}
+  private readChanges = new WeakMap<Receipt, { taken: number }>()
+  private accountEpoch = 0
+  // A callback created by an older screen cannot act on a reused item id.
+  viewerGuard() {
+    const epoch = this.accountEpoch
+    return () => epoch === this.accountEpoch
+  }
+  private receiptOwner = ''
+  private journal(owner: string) {
+    const existing = this.journals.get(owner)
+    if (existing) return existing
+    const pending: Record<string, Receipt> = {}
+    try {
+      const legacy = `pendingReads:${owner}`
+      const prefix = `${legacy}:`
+      const valid = (v: unknown) => typeof v === 'string' && /^\d{1,20}$/.test(v)
+      // Import the previous journal before removing it. A failed write leaves the original intact.
+      const raw = localStorage.getItem(legacy)
+      if (raw) {
+        const saved: Record<string, Receipt> = JSON.parse(raw)
+        for (const [id, r] of Object.entries(saved)) if (valid(id) && valid(r?.at) && (r.base === undefined || valid(r.base))) {
+          localStorage.setItem(`${prefix}${id}:legacy:${r.at}`, JSON.stringify({ at: r.at, base: r.base }))
+        }
+        if (localStorage.getItem(legacy) === raw) localStorage.removeItem(legacy)
+      }
+      const keys = new Set(Object.keys(localStorage))
+      for (const key of keys) {
+        if (!key.startsWith(prefix) || key.includes('/')) continue
+        const channel = key.slice(prefix.length).split(':')[0]!
+        try {
+          const value = JSON.parse(localStorage.getItem(key) ?? 'null')
+          const rows: Record<string, Receipt> = channel === 'bulk' ? value : { [channel]: value }
+          for (const [id, r] of Object.entries(rows)) {
+            if (!valid(id) || !valid(r?.at) || (r.base !== undefined && !valid(r.base))) continue
+            const member = channel === 'bulk' ? `${key}/${id}` : undefined
+            if (member && keys.has(member)) continue
+            const read = { at: r.at, base: r.base, key, member }
+            const prior = pending[id]
+            if (!prior || snowflakeGt(r.at, prior.at) || (r.at === prior.at && key > prior.key!)) {
+              pending[id] = read
+              if (prior) this.forgetRead(prior)
+            } else this.forgetRead(read)
+          }
+        } catch { /* one damaged record does not hide the rest */ }
+      }
+    } catch { /* storage unavailable */ }
+    this.journals.set(owner, pending)
+    return pending
+  }
+  // A completion owns only its exact storage key. Never rewrite a whole viewer's journal.
+  private storageKeys() {
+    try { return new Set(Object.keys(localStorage)) } catch { return undefined }
+  }
+  private currentRead(read: Receipt, keys?: Set<string>) {
+    const has = (key: string) => keys ? keys.has(key) : localStorage.getItem(key) !== null
+    try { return !read.key || (has(read.key) && !(read.member && has(read.member))) } catch { return true }
+  }
+  private forgetRead(read: Receipt) {
+    try {
+      if (read.member) {
+        if (this.currentRead(read)) localStorage.setItem(read.member, '1')
+      } else if (read.key) localStorage.removeItem(read.key)
+    } catch { /* storage unavailable */ }
+  }
+  private updateBase(read: Receipt, at: string) {
+    read.base = at
+    try {
+      if (read.key && this.currentRead(read)) {
+        if (read.member) {
+          const id = read.member.split('/')[1]!
+          const rows = JSON.parse(localStorage.getItem(read.key)!)
+          rows[id].base = at
+          localStorage.setItem(read.key, JSON.stringify(rows))
+        } else localStorage.setItem(read.key, JSON.stringify({ at: read.at, base: at }))
+      }
+    } catch { /* keep the in-memory position */ }
+  }
+  private cancelRead(id: string, manual = false) {
+    if (manual) {
+      const prefix = `pendingReads:${this.receiptOwner}:${id}:`
+      try {
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith(prefix)) localStorage.removeItem(key)
+          if (key.startsWith(`pendingReads:${this.receiptOwner}:bulk:`) && !key.includes('/') && JSON.parse(localStorage.getItem(key) ?? 'null')?.[id]) localStorage.setItem(`${key}/${id}`, '1')
+        }
+      } catch { /* storage unavailable */ }
+    }
+    if (!this.pending[id]) return
+    this.forgetRead(this.pending[id]!)
+    delete this.pending[id]
+    delete this.unsentRead[id]
+    this.reads.drop(id)
+  }
   private readTimer: number | undefined
   private accessTimer: number | undefined
   private listeners = new Set<() => void>()
   private eventListeners = new Set<(t: string, d: any) => void>()
+  // Local cache invalidation is not a hub event and is never replayed.
+  private viewerCaches = new Set<() => void>()
+  // Unlike viewerVersion this is stable across ordinary permission refreshes.
+  settingsViewer() {
+    const s = this.data.state
+    return s ? JSON.stringify([s.bot.id, s.me.id, s.device.id]) : ''
+  }
+  private privacyWrites = new Map<string, symbol>()
+  onViewerChange(reset: () => void) { this.viewerCaches.add(reset) }
 
   // Every hub event after the store applied it; 'RESYNC' after a reconnect.
   onEvent = (listener: (t: string, d: any) => void) => {
@@ -308,6 +463,11 @@ class Store {
   // The id of each channel's newest message: it moves with every message anywhere. Read it with
   // useLast (one channel), useLasts (a list that orders or marks its rows by it) or store.lasts.
   private newest = new Keyed<string>(() => this.applying > 0)
+  // Only cards for the affected thread subscribe; a reply must not redraw
+  // the channel tree, and a card must never borrow a previous reply's author.
+  private writers = new Keyed<string>(() => this.applying > 0)
+  onWriter = (id: string, listener: () => void) => this.writers.on(id, listener)
+  lastWriter = (id: string) => this.writers.all[id]
   get lasts() {
     return this.newest.all
   }
@@ -325,12 +485,29 @@ class Store {
   // Each response can predate only events heard since its own request. Sharing
   // the oldest request's events could add a channel back after access was lost.
   private stateLoads = new Map<number, Array<[string, any]>>()
+  private acceptedStateRead = 0
+
+  // Only a successfully applied read begun after this point can disprove
+  // a committed write. Older in-flight reads and failed reads cannot.
+  stateReadAfterNow() {
+    const boundary = Math.max(this.acceptedStateRead, ...this.stateLoads.keys())
+    return () => this.acceptedStateRead > boundary
+  }
+
+  private connection = 0
+  // Each state that lands, and the last one asked and landed on the open connection.
+  private snapshots = 0
+  // Each resync (a reconnect or a missed frame): a catch-up begun before it cannot cover what it missed.
+  private gaps = 0
+  private settled: { connection: number; snapshot: number } | null = null
 
   private duringStateLoad(type: string, data: any) {
     for (const changes of this.stateLoads.values()) changes.push([type, data])
   }
 
   async loadState(resume = false) {
+    const connection = this.connection
+    const pending = this.data.pendingAccess
     let state: Awaited<ReturnType<typeof api.state>>
     const asked = this.reads.ask()
     this.stateLoads.set(asked, [])
@@ -345,6 +522,14 @@ class Store {
     // must not prevent the first one from repairing a disconnected chat.
     const changes = this.stateLoads.get(asked)
     if (!changes) return
+    // A later revocation replaces the set even for the same guild. Discard
+    // this snapshot before it can bind another viewer or replay stale rows.
+    if (this.data.pendingAccess && pending !== this.data.pendingAccess) {
+      this.stateLoads.delete(asked)
+      this.reads.fail(asked)
+      return
+    }
+    if (typeof window !== 'undefined' && !bindInput(state)) return
     this.stateLoads.delete(asked)
     for (const pending of this.stateLoads.keys()) if (pending < asked) {
       this.stateLoads.delete(pending)
@@ -354,9 +539,11 @@ class Store {
     if (state.private_channels) state.channels = [...state.channels, ...state.private_channels.map((c) => ({ ...c, guild_id: DM_GUILD }))]
     // Each channel's newest message id is kept apart from the channel (see `lasts`).
     const lasts: Record<string, string> = {}
+    const writers: Record<string, string> = {}
     const apart = (list: ChannelIn[]): Channel[] =>
-      list.map(({ last_message_id, ...c }) => {
+      list.map(({ last_message_id, last_author_id, ...c }) => {
         if (last_message_id) lasts[c.id] = last_message_id
+        if (last_message_id && last_author_id) writers[c.id] = last_author_id
         return c
       })
     state.channels = apart(state.channels)
@@ -366,58 +553,218 @@ class Store {
     // Read state lives on the hub so every device agrees; localStorage is the offline copy.
     // The hub's positions win (one may have moved back: mark unread), except what this person
     // read or marked unread here that the hub may not have had when it answered.
-    let seen = this.reads.land(asked, { ...this.data.seen, ...(state.read ?? {}) })
-    // First sight is read: an owner who has never read anything starts with nothing unread.
-    if (Object.keys(state.read ?? {}).length === 0 && Object.keys(this.data.seen).length === 0) {
-      seen = { ...lasts }
-      void api.markRead(seen).catch(() => {})
+    const owner = `${state.bot.id}:${state.me.id}`
+    const switched = this.receiptOwner !== owner
+    let local = this.data.seen
+    if (switched) {
+      if (this.receiptOwner) {
+        try { localStorage.setItem(`seen:${this.receiptOwner}`, JSON.stringify(local)) } catch { /* storage unavailable */ }
+      }
+      this.receiptOwner = owner
+      this.pending = this.journal(owner)
+      this.unsentRead = {}
+      this.reads.clear()
+      local = {}
+      try { local = JSON.parse(localStorage.getItem(`seen:${owner}`) ?? '{}') ?? {} } catch { /* no usable local copy */ }
     }
+    this.remote = { ...state.read }
+    const visible = new Set([...state.channels, ...state.threads].map(c => c.id))
+    for (const [id, read] of Object.entries(this.pending)) {
+      const at = this.remote[id]
+      // A backwards move from the last confirmed position is a manual unread.
+      if (!this.currentRead(read) || (at && (!snowflakeGt(read.at, at) || (read.base && snowflakeGt(read.base, at))))) {
+        this.cancelRead(id)
+        continue
+      }
+      if (at && at !== read.base) {
+        this.updateBase(read, at)
+      }
+      if (!visible.has(id)) {
+        delete this.unsentRead[id]
+        this.reads.drop(id)
+      } else if (switched || !this.reads.has(id, this.readChanges.get(read) ?? {})) this.trackRead(id, read)
+    }
+    let seen = this.reads.land(asked, { ...local, ...this.remote })
+    // First sight is read: an owner who has never read anything starts with nothing unread.
+    const firstSight = Object.keys(state.read ?? {}).length === 0 && Object.keys(seen).length === 0
+    if (firstSight) {
+      seen = { ...lasts }
+      // First sight uses the same pending frontier as a later read, so a
+      // dropped initial acknowledgement is recoverable on the next greeting.
+      this.queueBulk(Object.entries(seen))
+    }
+    // A read still on its way can already cover the snapshot's last
+    // message. Don't restore its older badge. New arrivals, and manual
+    // moves back to unread, are replayed below.
+    const mentions = { ...state.mentions }
+    for (const id in mentions) if (lasts[id] && !snowflakeGt(lasts[id], seen[id])) delete mentions[id]
+    const previous = this.data.state
+    const handoff = previous && (switched || previous.device.id !== state.device.id || previous.hub_owner !== state.hub_owner)
     this.batch(() => {
+      if (handoff) {
+        this.accountEpoch++
+        forgetMissingImages()
+        this.inboxLoads.clear()
+        this.saves.clear()
+        this.scheduleChanges = null
+        this.asking.clear()
+        for (const controller of this.initialPages.values()) controller.abort()
+        this.initialPages.clear()
+        this.refreshAfter.clear()
+        this.currentReads.clear()
+        for (const id of this.catchUps.keys()) this.catchUpOver(id)
+        this.hidden.clear()
+        this.recentCreates.clear()
+        // An unmatched author receipt is private to the previous connection.
+        this.receipts = new Receipts()
+        this.set({ messages: {}, held: {}, typing: {}, bookmarks: null, scheduled: [], reminders: null,
+          inboxReads: {}, requests: [], deciding: {}, notice: null, noticeAction: null })
+        this.linkReads.clear()
+        this.privacyWrites.clear()
+        this.set({ privacyDraft: {} })
+        this.loadingOverview = null
+        this.servicesHeard++
+        this.replicasHeard++
+        this.set({ accessVersion: (this.data.accessVersion ?? 0) + 1, viewerVersion: (this.data.viewerVersion ?? 0) + 1,
+          linked: {}, opened: {}, privateReplies: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, replicas: undefined })
+      }
+      if (previous && (previous.me.id !== state.me.id || previous.device.id !== state.device.id || state.hub_owner === false)) {
+        this.inboxLoads.delete('requests')
+        this.set({ requests: [], deciding: {} })
+      }
+      this.snapshots++
       this.newest.replace(lasts)
+      this.writers.replace(writers)
       this.present.replace(presence ?? {})
-      this.set({ state, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions: state.mentions ?? {}, links: state.links ?? {}, output: state.output ?? {} })
+      // Navigation replaces the subscription when the viewer changes. Its
+      // first greeting must be its own, not the former viewer's.
+      if (previous && (switched || previous.device.id !== state.device.id)) {
+        this.connection++
+        this.set({ online: false, eventsClosed: false, presencePending: true })
+      } else if (connection === this.connection && this.data.online) {
+        this.settled = { connection, snapshot: this.snapshots }
+        this.set({ presencePending: false })
+      }
+      if (pending && pending === this.data.pendingAccess) this.set({ pendingAccess: undefined })
+      this.notificationWrites.clear()
+      // A read begun before the last dismissal or Undo can arrive after it.
+      const current = this.data.state
+      if (current?.me.id === state.me.id && current.bot.id === state.bot.id && current.inbox_alerts && state.inbox_alerts && current.inbox_alerts.revision > state.inbox_alerts.revision) {
+        state.inbox_alerts = current.inbox_alerts
+      }
+      this.acceptedStateRead = asked
+      this.set({ state, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? {}, output: state.output ?? {} })
+      if (handoff) for (const reset of this.viewerCaches) reset()
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)
       // Repair the snapshot before telling any readers. Compare each arrival
       // to the snapshot's tail, not to another (possibly newer) arrival.
-      for (const [type, data] of changes) {
+      for (const [type, data] of handoff ? [] : changes) {
         if (type !== 'MESSAGE_CREATE') this.applyEvent(type, data, true)
         else if (this.channel(data.channelId) && snowflakeGt(data.id, lasts[data.channelId])) {
           if (data.mention && snowflakeGt(data.id, this.data.seen[data.channelId])) this.shiftMentions(data.channelId, 1)
-          this.bumpLastMessage(data.channelId, data.id)
+          this.bumpLastMessage(data.channelId, data.id, data.authorId)
         }
       }
     })
+    if (pending && !this.data.pendingAccess) {
+      retryForbiddenPictures()
+      // A later live arrival can hide a suppressed message behind a current
+      // tail. Reconcile only changed, still-readable histories on screen.
+      if (previous && !handoff && !resume) for (const id of this.shown.keys()) {
+        const page = this.data.messages[id]
+        const version = historyVersion(state, id)
+        if (!version || version === historyVersion(previous, id) || !this.channel(id) || !page || page.loading || page.readAt === version) continue
+        void this.loadMessages(id, { refresh: true, inPlace: true }).catch(() => {})
+      }
+    }
     // The offline copy, with what landed during the load applied on top.
     clearTimeout(this.seenTimer ?? undefined)
     this.seenTimer = null
-    localStorage.setItem('seen', JSON.stringify(this.data.seen))
+    try { localStorage.setItem(`seen:${owner}`, JSON.stringify(this.data.seen)) } catch { /* the hub still holds its copy */ }
+    if (switched || firstSight) this.flushReads()
+    if (switched || handoff) {
+      for (const id of this.shown.keys()) if (this.channel(id)) void this.loadMessages(id).catch(() => {})
+    }
     void this.loadOverview()
-    void api.schedules().then(
-      ({ schedules }) =>
-        this.set({
-          reminders: sortReminders(schedules.filter((x) => x.kind === 'reminder' && x.status !== 'cancelled' && x.status !== 'dismissed').map(toReminder)),
-          scheduled: sortScheduled(schedules.filter(waiting)),
-        }),
-      () => this.set({ reminders: null, scheduled: [] }),
-    )
-    void this.loadBookmarks().catch(() => {})
-    void api.routines().then(({ machines }) => this.set({ routines: machines }), () => this.set({ routines: [] }))
+    void this.loadInboxList('reminders').catch(() => {})
+    void this.loadInboxList('bookmarks').catch(() => {})
+    const viewer = this.data.viewerVersion
+    void api.routines().then(({ machines }) => {
+      if (viewer === this.data.viewerVersion) this.set({ routines: machines })
+    }, () => { if (viewer === this.data.viewerVersion) this.set({ routines: [] }) })
     // Services and machine health are the hub owner's alone.
     if (state.hub_owner !== false) {
       void this.loadServices().catch(() => {})
-      void this.loadRequests().catch(() => {})
-    } else this.set({ services: null, replicas: undefined, requests: [] })
+      void this.loadInboxList('requests').catch(() => {})
+    } else {
+      this.inboxLoads.delete('requests')
+      this.set({ services: null, replicas: undefined, requests: [], inboxReads: { ...this.data.inboxReads, requests: 'ready' } })
+    }
+  }
+
+  // The three lists arrive independently of mentions. A failed read is not
+  // evidence that the list is empty. Retry only the list that failed.
+  private inboxLoads = new Map<InboxList, symbol>()
+  private scheduleChanges: Set<string> | null = null
+  async loadInboxList(list: InboxList) {
+    if (list === 'requests' && this.data.state?.hub_owner === false) return
+    const key = Symbol()
+    this.inboxLoads.set(list, key)
+    this.set({ inboxReads: { ...this.data.inboxReads, [list]: 'loading' } })
+    try {
+      if (list === 'bookmarks') await this.loadBookmarks(key)
+      else if (list === 'requests') {
+        const before = new Set(this.data.requests)
+        const { requests } = await api.requests()
+        if (this.inboxLoads.get(list) === key) {
+          // A decision can arrive over the socket while this snapshot is in flight.
+          const merged = new Map(requests.map(r => [r.id, r]))
+          for (const current of this.data.requests) {
+            const row = merged.get(current.id)
+            if (!before.has(current) || (row?.status === 'pending' && current.status !== 'pending')) merged.set(current.id, current)
+          }
+          this.set({ requests: [...merged.values()].sort((a, b) => b.created_at - a.created_at) })
+        }
+      } else {
+        // Preserve changes that arrived after this read began, including removals.
+        const changed = this.scheduleChanges = new Set<string>()
+        try {
+          const { schedules } = await api.schedules()
+          if (this.inboxLoads.get(list) !== key) return
+          const untouched = schedules.filter(s => !changed.has(s.id))
+          this.set({
+            reminders: sortReminders([
+              ...untouched.filter(s => s.kind === 'reminder' && s.status !== 'cancelled' && s.status !== 'dismissed').map(toReminder),
+              ...(this.data.reminders ?? []).filter(r => changed.has(r.id)),
+            ]),
+            scheduled: sortScheduled([...untouched.filter(waiting), ...this.data.scheduled.filter(s => changed.has(s.id))]),
+          })
+        } finally {
+          if (this.scheduleChanges === changed) this.scheduleChanges = null
+        }
+      }
+      if (this.inboxLoads.get(list) === key) this.set({ inboxReads: { ...this.data.inboxReads, [list]: 'ready' } })
+    } catch (error) {
+      if (this.inboxLoads.get(list) === key) this.set({ inboxReads: { ...this.data.inboxReads, [list]: 'failed' } })
+      throw error
+    }
   }
 
   private loadingOverview: Set<string> | null = null
+  private ownsFleet() {
+    return !this.data.pendingAccess && this.data.state != null && this.data.state.hub_owner !== false
+  }
 
   async loadOverview() {
+    if (this.data.pendingAccess) return
+    const access = this.data.accessVersion
+    const before = this.data.machines
     const changed = this.loadingOverview = new Set<string>()
     const overview = await api.overview().catch(() => null)
     if (this.loadingOverview !== changed) return
     this.loadingOverview = null
-    if (!overview) return
+    if (!overview || this.data.accessVersion !== access) return
     const sampleTime = this.data.online ? overview.server_time_ms : undefined
     const sessions = Object.fromEntries(overview.sessions.map((s) => [s.id, sampleRun(activitySummary(s), sampleTime)]))
     // An end/start frame received during reconnect wins over an older response.
@@ -426,7 +773,25 @@ class Store {
       if (current) sessions[id] = current
       else delete sessions[id]
     }
-    this.set({ sessions, sessionsRead: true, machines: overview.machines })
+    // Keep the authorised snapshot unless live rows crossed it. An owner's
+    // fleet update also carries newer connection status for idle machines.
+    const machines = this.data.state?.hub_owner === false
+      ? changed.size ? memberMachines(overview.machines, sessions) : overview.machines
+      : before === this.data.machines ? overview.machines : this.data.machines
+    this.set({ sessions, sessionsRead: true, machines })
+  }
+
+  private updateSession(id: string, session?: SessionSummary) {
+    this.loadingOverview?.add(id)
+    const prior = this.data.sessions[id]
+    if (!session && !prior) return
+    const sessions = { ...this.data.sessions }
+    if (session) sessions[id] = session
+    else delete sessions[id]
+    const recount = prior?.machine !== session?.machine || prior?.state !== session?.state
+    const machines = recount && this.data.state?.hub_owner === false && this.data.sessionsRead
+      ? memberMachines(this.data.machines, sessions) : this.data.machines
+    this.set({ sessions, machines })
   }
 
   // A choice shows at once; if the hub does not take it, it is put back and the caller hears why.
@@ -440,6 +805,39 @@ class Store {
     }
   }
 
+  // One of his settings (a notification level, hiding muted channels, a thread joined or left, a DM
+  // closed): each click shows at once and is sent after the one before it, so the hub ends on his last
+  // click. Two refused clicks must restore the last real choice, not the first refused one: replay only
+  // surviving edits for this setting. A fresh snapshot or a matching hub event replaces the whole batch.
+  // A click whose account has gone is neither sent nor reported.
+  private notificationWrites = new Map<string, { restore: () => void; edits: Array<() => void>; pending: number }>()
+  private choiceSends = new Map<string, Promise<unknown>>()
+  private async notificationChoice(key: string, edit: () => void, restore: () => void, send: () => Promise<unknown>) {
+    const viewer = this.viewerGuard()
+    const writes = this.notificationWrites
+    const batch = writes.get(key) ?? { restore, edits: [], pending: 0 }
+    writes.set(key, batch)
+    batch.edits.push(edit)
+    batch.pending++
+    const sent = (this.choiceSends.get(key) ?? Promise.resolve()).catch(() => {}).then(() => viewer() ? send() : undefined)
+    this.choiceSends.set(key, sent)
+    try {
+      await this.choose(edit, () => {
+        if (writes.get(key) !== batch) return
+        batch.edits = batch.edits.filter(item => item !== edit)
+        this.batch(() => {
+          batch.restore()
+          for (const apply of batch.edits) apply()
+        })
+      }, () => sent)
+    } catch (error) {
+      if (viewer()) throw error
+    } finally {
+      if (!--batch.pending && writes.get(key) === batch) writes.delete(key)
+      if (this.choiceSends.get(key) === sent) this.choiceSends.delete(key)
+    }
+  }
+
   private notification(scopeId: string, to: (was: NotifySetting) => NotifySetting) {
     const state = this.data.state
     const n = state?.notifications
@@ -448,11 +846,32 @@ class Store {
 
   async setNotification(scopeId: string, body: { level?: 'all' | 'mentions' | 'nothing' | null; muted_until?: number | null }) {
     const was = this.data.state?.notifications?.settings[scopeId] ?? { level: null, muted_until: null }
-    await this.choose(() => this.notification(scopeId, (now) => ({ ...now, ...body })), () => this.notification(scopeId, () => was), () => api.setNotification(scopeId, body))
+    await this.notificationChoice(scopeId, () => this.notification(scopeId, current => ({ ...current, ...body })),
+      () => this.notification(scopeId, () => was), () => api.setNotification(scopeId, body))
+  }
+
+  async setPrivacy(key: keyof NonNullable<HubState['privacy']>, value: boolean) {
+    if (!this.data.state?.privacy || this.privacyWrites.has(key)) return
+    const write = Symbol()
+    this.privacyWrites.set(key, write)
+    this.set({ privacyDraft: { ...this.data.privacyDraft, [key]: value } })
+    try {
+      await api.patchMe({ [key]: value })
+      if (this.privacyWrites.get(key) === write) await this.loadState()
+    } finally {
+      if (this.privacyWrites.get(key) === write) {
+        this.privacyWrites.delete(key)
+        const draft = { ...this.data.privacyDraft }
+        delete draft[key]
+        this.set({ privacyDraft: draft })
+      }
+    }
   }
 
   async setHideMuted(guildId: string, on: boolean) {
-    await this.choose(() => this.hideMuted(guildId, on), () => this.hideMuted(guildId, !on), () => api.setGuildSettings(guildId, { hide_muted_channels: on }))
+    const was = Boolean(this.data.state?.notifications?.hide_muted?.includes(guildId))
+    await this.notificationChoice(`hide:${guildId}`, () => this.hideMuted(guildId, on),
+      () => this.hideMuted(guildId, was), () => api.setGuildSettings(guildId, { hide_muted_channels: on }))
   }
 
   private hideMuted(guildId: string, on: boolean) {
@@ -467,9 +886,14 @@ class Store {
   async setUserStatus(body: { status?: ChosenStatus; custom_status?: CustomStatus | null }) {
     const was = this.data.state?.user_status ?? { status: 'online' as const, custom_status: null }
     const show = (status: typeof was) => this.data.state && this.set({ state: { ...this.data.state, user_status: status } })
-    await this.choose(() => show({ ...was, ...body }), () => show(was), async () => {
+    const pending = { ...was, ...body }
+    // A newer picker choice or remote update supersedes both success and rollback.
+    const settle = (status: typeof was) => {
+      if (this.data.state?.user_status === pending) show(status)
+    }
+    await this.choose(() => show(pending), () => settle(was), async () => {
       const me = await api.patchMe(body)
-      if (me.user_status) show(me.user_status)
+      if (me.user_status) settle(me.user_status)
     })
   }
 
@@ -478,22 +902,150 @@ class Store {
     if (state?.notifications) this.set({ state: { ...state, notifications: { ...state.notifications, push_subscribed: on } } })
   }
 
+  // When a write commits but its publication fails, sibling tabs get no
+  // socket event. Share only an invalidation; each tab checks its own access.
+  private pinChannel?: BroadcastChannel
+  watchFavourites = () => {
+    const { state } = this.data
+    if (!state || !window.BroadcastChannel) return
+    const viewer = this.viewerGuard()
+    let channel: BroadcastChannel
+    try { channel = new BroadcastChannel(`vocorum-pins:${inputOwner(state)}`) } catch { return }
+    this.pinChannel = channel
+    channel.onmessage = () => {
+      if (viewer() && this.pinChannel === channel) void this.readFavourites()
+    }
+    return () => {
+      if (this.pinChannel === channel) this.pinChannel = undefined
+      channel.close()
+    }
+  }
+
+  private pinCheck = 0
+  private uncertainPin(error: unknown) {
+    return error instanceof ApiError && (error.status === 0 || error.status >= 500)
+  }
+
+  // Never repeat a mutation on an uncertain acknowledgement. The first
+  // read can hit the same permission churn, so allow one read-only retry.
+  private async readFavourites() {
+    const viewer = this.viewerGuard(), check = ++this.pinCheck
+    // A permission snapshot already on the wire can predate this commit.
+    // Let it settle before checking, without keeping a listener on failure.
+    if (this.data.pendingAccess) await new Promise<void>(resolve => {
+      const finish = () => { clearTimeout(limit); off(); resolve() }
+      const off = this.subscribe(() => {
+        if (!this.data.pendingAccess || !viewer() || check !== this.pinCheck) finish()
+      })
+      const limit = setTimeout(finish, 2000)
+    })
+    const { state, favourites, accessVersion, viewerVersion } = this.data
+    if (!state) return
+    const current = () => viewer() && check === this.pinCheck && !this.data.pendingAccess &&
+      this.data.accessVersion === accessVersion && this.data.viewerVersion === viewerVersion && this.data.favourites === favourites
+    for (let attempt = 0; attempt < 2 && current(); attempt++) {
+      let saved: HubState
+      try { saved = await api.state() } catch (error) {
+        const busy = error instanceof ApiError && error.status === 409
+        if (attempt || !(busy || this.uncertainPin(error)) || !current()) return
+        await new Promise(resolve => setTimeout(resolve, 250))
+        continue
+      }
+      if (!current() || inputOwner(saved) !== inputOwner(state) || saved.device.id !== state.device.id) return
+      const update = { favourites: saved.favourites }
+      this.duringStateLoad('FAVOURITES_UPDATE', update)
+      this.set(update)
+      return saved.favourites
+    }
+  }
+
+  // A recovered order can arrive while a local request is still on the
+  // wire. Keep that choice visible over the new base, without writing again.
+  private favouriteBatch?: {
+    base: string[]; shown: string[]; edits: Array<{ id: string; on: boolean; settled: boolean }>; pending: number
+    current: () => boolean
+  }
+  private showFavourites(batch: NonNullable<Store['favouriteBatch']>) {
+    let ids = batch.base
+    for (const { id, on } of batch.edits) {
+      if (on === ids.includes(id)) continue
+      ids = on ? [id, ...ids] : ids.filter(item => item !== id)
+    }
+    batch.shown = ids
+    this.set({ favourites: ids })
+  }
   async toggleFavourite(channelId: string) {
-    const on = !this.data.favourites.includes(channelId)
-    const show = (listed: boolean) => this.set({ favourites: [...this.data.favourites.filter((id) => id !== channelId), ...(listed ? [channelId] : [])] })
-    await this.choose(() => show(on), () => show(!on), () => api.favourite(channelId, on))
+    const viewer = this.viewerGuard(), { accessVersion: access, viewerVersion } = this.data
+    const current = this.data.favourites
+    const same = () => viewer() && access === this.data.accessVersion && viewerVersion === this.data.viewerVersion
+    const batch = this.favouriteBatch?.shown === current && this.favouriteBatch.current() ? this.favouriteBatch :
+      (this.favouriteBatch = { base: current, shown: current, edits: [], pending: 0, current: same })
+    const edit = { id: channelId, on: !current.includes(channelId), settled: false }
+    batch.edits.push(edit)
+    batch.pending++
+    try {
+      await this.choose(() => this.showFavourites(batch), () => {
+        if (!same() || this.data.favourites !== batch.shown) return
+        batch.edits.splice(batch.edits.indexOf(edit), 1)
+        this.showFavourites(batch)
+      }, () => api.favourite(channelId, edit.on))
+    } catch (error) {
+      if (!viewer()) return
+      if (this.uncertainPin(error) && (this.data.favourites === batch.shown || access !== this.data.accessVersion)) {
+        this.pinChannel?.postMessage(null)
+        if (batch.pending === 1) {
+          const saved = await this.readFavourites()
+          if (!viewer() || saved?.includes(channelId) === edit.on) return
+        }
+      }
+      throw error
+    } finally {
+      edit.settled = true
+      if (!--batch.pending && this.favouriteBatch === batch) this.favouriteBatch = undefined
+    }
+  }
+
+  // The whole viewer-visible order is the compare-and-set value. A refresh
+  // can finish before the write commits: in that case only a fresh read
+  // under the new access is safe, never the old reply or a replayed drag.
+  async reorderFavourites(order: string[], previous: string[]) {
+    const viewer = this.viewerGuard(), { viewerVersion, accessVersion } = this.data
+    const current = () => viewer() && this.data.viewerVersion === viewerVersion && this.data.accessVersion === accessVersion && this.data.favourites === previous
+    if (!this.data.state || !current()) return
+    const ids = new Set(previous)
+    if (order.length !== ids.size || order.some(id => !ids.delete(id))) return
+    try {
+      const { favourites } = await api.reorderFavourites(order, previous)
+      if (current()) this.set({ favourites })
+    } catch (error) {
+      if (!viewer()) return
+      const uncertain = this.uncertainPin(error)
+      const conflict = error instanceof ApiError && error.status === 409
+      const warn = current()
+      if ((warn && (uncertain || conflict)) || (uncertain && accessVersion !== this.data.accessVersion)) {
+        if (uncertain) this.pinChannel?.postMessage(null)
+        const saved = await this.readFavourites()
+        if (saved) {
+          const confirmed = saved.length === order.length && saved.every((id, i) => order[i] === id)
+          if (warn && !confirmed && this.data.favourites === saved) this.say(error as Error)
+          return
+        }
+      }
+      if (current()) this.say(error as Error)
+    }
   }
 
   // Close DM (Discord's), or open it again: it leaves his list until a newer message comes.
   async setDmClosed(channelId: string, closed: boolean) {
-    const was = this.data.closedDms
-    const show = (on: boolean) => { const next = { ...this.data.closedDms }; if (on) next[channelId] = Date.now(); else delete next[channelId]; this.set({ closedDms: next }) }
-    await this.choose(() => show(closed), () => this.set({ closedDms: was }), () => api.closeDm(channelId, closed))
+    const was = this.data.closedDms[channelId]
+    const show = (at: number | undefined) => { const next = { ...this.data.closedDms }; if (at !== undefined) next[channelId] = at; else delete next[channelId]; this.set({ closedDms: next }) }
+    await this.notificationChoice(`dm:${channelId}`, () => show(closed ? Date.now() : undefined), () => show(was), () => api.closeDm(channelId, closed))
   }
 
   // Join Thread or Leave Thread.
   async setThreadMember(threadId: string, joined: boolean) {
-    await this.choose(() => this.threadMember(threadId, joined), () => this.threadMember(threadId, !joined), () => api.threadMember(threadId, joined))
+    const was = !this.data.state?.left_threads?.includes(threadId)
+    await this.notificationChoice(`thread:${threadId}`, () => this.threadMember(threadId, joined), () => this.threadMember(threadId, was), () => api.threadMember(threadId, joined))
   }
 
   private threadMember(threadId: string, joined: boolean) {
@@ -504,7 +1056,9 @@ class Store {
   }
 
   setOnline(online: boolean) {
-    if (online) return this.set({ online })
+    this.connection++
+    if (online) return this.set({ online, presencePending: true })
+    this.replicasHeard++ // A pending services read predates this disconnect.
     this.loadingOverview = null
     forgetRunClocks()
     const sessions = Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => [id, s.runStartedAt == null ? s : { ...s, runStartedAt: null }]))
@@ -513,7 +1067,7 @@ class Store {
       const staleFrom = m.staleFrom ?? m.list.findLast((x) => !x.local)?.id
       return [id, staleFrom === m.staleFrom ? m : { ...m, staleFrom }]
     }))
-    this.set({ online, sessions, messages, eventsClosed: true })
+    this.set({ online, sessions, messages, eventsClosed: true, presencePending: true, accessVersion: (this.data.accessVersion ?? 0) + 1 })
     // No catch-up is tried while the hub is out of reach: the next connection starts one.
     for (const tries of this.catchUps.values()) {
       window.clearTimeout(tries.retry)
@@ -527,12 +1081,39 @@ class Store {
   private catchUps = new Map<string, { hold?: number; retry?: number; delay: number }>()
   private receipts = new Receipts()
 
-  private historyReceipts(messages: Message[], current?: ChannelMessages) {
+  // Only a page that still owns its read may confirm a send. Match the hub's
+  // rows before mixing in the cache, live arrivals or the rest of the window.
+  private acceptHistory(channelId: string, messages: Message[], current?: ChannelMessages) {
     const viewer = this.data.state?.me.id
     const previous = new Map<string, Message>()
     for (const m of current?.list ?? []) if (m.inbox) previous.set(m.id, m)
     for (const m of current?.waiting ?? []) if (m.inbox) previous.set(m.id, m)
-    return messages.map(m => this.receipts.row(viewer, m, previous.get(m.id)))
+    const rows = messages.map(m => this.receipts.row(viewer, m, previous.get(m.id)))
+    const latest = current?.list ?? []
+    const received = new Map<string, Message>()
+    for (const m of rows) {
+      // A thread can also contain its starter from the parent channel.
+      if (m.nonce && viewer && m.author.id === viewer && m.channel_id === channelId && !m.local && !m.private_reply) received.set(m.nonce, m)
+    }
+    if (!received.size) return { rows, latest }
+
+    // A visible placeholder can outlive another window clearing storage.
+    // Conversely, on a first page the sender may not have drawn one yet.
+    const confirmed = new Set<string>()
+    for (const m of latest) {
+      if (!m.local || !m.nonce || m.author.id !== viewer || m.channel_id !== channelId) continue
+      const row = received.get(m.nonce)
+      if (row && Boolean((row.flags ?? 0) & IS_VOICE) === Boolean(m.local_voice)) confirmed.add(m.nonce)
+    }
+    for (const sender of this.senders) {
+      for (const nonce of confirmed) if (sender.arrived(nonce, received.get(nonce)!) === false) confirmed.delete(nonce)
+      if (confirmed.size === received.size) continue
+      for (const pending of sender.waitingIn(channelId)) {
+        const row = received.get(pending.nonce)
+        if (row && !confirmed.has(pending.nonce) && Boolean((row.flags ?? 0) & IS_VOICE) === Boolean(pending.voice)) sender.arrived(pending.nonce, row)
+      }
+    }
+    return { rows, latest: confirmed.size ? latest.filter(m => !m.local || !m.nonce || !confirmed.has(m.nonce)) : latest }
   }
 
   private delivery({ id, channel_id, inbox }: Pick<Message, 'id' | 'channel_id' | 'inbox'>) {
@@ -595,11 +1176,13 @@ class Store {
   // shows. Only the newest page is fetched, and if it does not reach the loaded messages the
   // space between them is a gap, which the open chat then loads by itself (fillGap).
   async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}): Promise<void> {
+    const epoch = this.accountEpoch
     // A chat not in memory that this device kept (message-cache.ts): its kept page shows at once,
     // as a list caught up in place, stale from its newest message, so live ones wait for the
     // catch-up and the hub's newest page takes the kept page's place without a jump.
     if (!this.data.messages[channelId] && !older && !refresh) {
       await messagesRead()
+      if (epoch !== this.accountEpoch) return
       const kept = keptPage(channelId)
       if (kept?.length && !this.data.messages[channelId]) {
         this.setMessages(channelId, { list: kept, hasMore: true, loading: false, staleFrom: kept.at(-1)!.id, kept: true })
@@ -612,25 +1195,52 @@ class Store {
     const last = this.lasts[channelId]
     // Not while a failed catch-up waits for its next try: that comes in its own time.
     if (current && !older && !refresh && !current.loading && !this.catchUps.get(channelId)?.retry && (current.staleFrom || (last && snowflakeGt(last, current.list.at(-1)?.id ?? '0')))) refresh = true
-    // One load at a time for a channel. A refresh asked for meanwhile (a reconnect) runs when it ends.
-    if (current?.loading && refresh) this.refreshAfter.add(channelId)
-    if (current?.loading || (current && !older && !refresh)) return
+    // A first page asked before the event greeting need not finish before
+    // its replacement. Paging and bounded catch-ups still run one at a time.
+    if (current?.loading) {
+      if (!refresh) return
+      // A catch-up begun on this connection after its latest state already covers what the
+      // connection missed: wait for it rather than read the same page again after it.
+      const running = this.currentReads.get(channelId)
+      if (running && running.connection === this.connection && running.snapshot === this.snapshots && running.gap === this.gaps) return running.done
+      const pending = this.initialPages.get(channelId)
+      if (!pending) { this.refreshAfter.add(channelId); return }
+      pending.abort()
+      this.initialPages.delete(channelId)
+    } else if (current && !older && !refresh) return
     if (older && (!current || !current.hasMore)) return
-    const keep = inPlace && !older && Boolean(current?.list.length)
-    this.setMessages(channelId, { ...current, list: current?.list ?? [], hasMore: current?.hasMore ?? true, loading: true })
+    // Live rows can precede the very first history response. They are not a
+    // cached page, even when a reconnect or a manual retry takes over.
+    const firstPage = !older && (!current || current.initialPending || current.initialFailed)
+    const keep = inPlace && !older && !firstPage && Boolean(current?.list.length)
+    this.setMessages(channelId, { ...current, list: current?.list ?? [], hasMore: firstPage ? false : current?.hasMore ?? true, loading: true, initialPending: firstPage, initialFailed: undefined })
     // A refresh that has not answered in CATCH_UP_MS is given up and counts as failed: the
     // channel can load nothing else meanwhile, the gap of an overdue catch-up included.
     const catchUp = !older && (refresh || current?.staleFrom) ? new AbortController() : undefined
+    const initial = !older && !catchUp ? new AbortController() : undefined
+    if (initial) this.initialPages.set(channelId, initial)
     const givenUp = catchUp && window.setTimeout(() => catchUp.abort(), CATCH_UP_MS)
+    const settled = this.settled
+    let finish = () => {}
+    const reading = catchUp && settled?.connection === this.connection && settled.snapshot === this.snapshots
+      ? { connection: settled.connection, snapshot: settled.snapshot, gap: this.gaps, done: new Promise<void>((resolve) => { finish = resolve }) } : null
+    if (reading) this.currentReads.set(channelId, reading)
     try {
       const before = older ? current?.list[0]?.id : undefined
       const priorPrivate = this.data.privateReplies[channelId]
+      const access = this.data.accessVersion
       const readAt = historyVersion(this.data.state, channelId)
-      const page = await api.messages(channelId, before, catchUp?.signal)
-      if (page.privateReplies && this.data.privateReplies[channelId] === priorPrivate) this.set({ privateReplies: { ...this.data.privateReplies, [channelId]: page.privateReplies.map((m) => ({ ...m, private_reply: true })) } })
+      const page = await api.messages(channelId, before, (catchUp ?? initial)?.signal)
+      // Native transports may complete a cancelled request. It no longer
+      // owns the page, its private replies, or the replacement's loading bit.
+      if (epoch !== this.accountEpoch || initial?.signal.aborted) return
+      catchUp?.signal.throwIfAborted()
+      if (access === this.data.accessVersion && page.privateReplies && this.data.privateReplies[channelId] === priorPrivate) this.set({ privateReplies: { ...this.data.privateReplies, [channelId]: page.privateReplies.map((m) => ({ ...m, private_reply: true })) } })
       const now = this.data.messages[channelId]
-      page.messages = this.historyReceipts(page.messages, now)
-      const latest = now?.list ?? []
+      // A page cut off by Jump to present cannot acknowledge anything.
+      if (older && now?.list[0]?.id !== before) return this.setMessages(channelId, { ...now, list: now?.list ?? [], hasMore: now?.hasMore ?? true, loading: false })
+      const { rows, latest } = this.acceptHistory(channelId, page.messages, now)
+      page.messages = rows
       if (older) {
         this.setMessages(channelId, { ...now, list: [...page.messages, ...latest], hasMore: page.hasMore, loading: false })
         return
@@ -640,12 +1250,12 @@ class Store {
       // slept. Only local sends and rows that arrived during this read can
       // stand beyond its end. A row already cached is not a live arrival.
       const cached = new Set<string>()
-      for (const m of current?.list ?? []) if (!m.local && snowflakeGt(m.id, end)) cached.add(m.id)
+      if (!firstPage) for (const m of current?.list ?? []) if (!m.local && snowflakeGt(m.id, end)) cached.add(m.id)
       const newer = [...latest, ...(now?.waiting ?? [])].filter(m => {
-        if (m.local) return !m.nonce || !page.messages.some(row => row.author.id === m.author.id && row.nonce === m.nonce)
+        if (m.local) return true
         return snowflakeGt(m.id, end) && !cached.has(m.id)
       })
-      if (!keep || !first) this.setMessages(channelId, { list: mergeById(page.messages, newer), hasMore: page.hasMore, loading: false, readAt })
+      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(page.messages, newer)), hasMore: page.hasMore, loading: false, readAt })
       else {
         // What is loaded stays; the page replaces its own span (so deletions there show).
         // After a sleep only what was loaded when the socket closed is known to be whole:
@@ -653,7 +1263,7 @@ class Store {
         // nothing about the ones before it.
         const whole = latest.filter((m) => !snowflakeGt(m.id, end) && !(now?.staleFrom && snowflakeGt(m.id, now.staleFrom)))
         const kept = page.hasMore ? whole.filter((m) => snowflakeGt(first, m.id)) : []
-        const list = mergeById(kept, [...page.messages, ...newer])
+        const list = reuseHistory(latest, mergeById(kept, [...page.messages, ...newer]))
         // A gap only when the newest page starts after everything whole: it does not overlap.
         const tail = kept.length && kept.length === whole.length ? kept.at(-1)?.id : undefined
         // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
@@ -664,13 +1274,18 @@ class Store {
       this.catchUpOver(channelId)
       this.showWaiting(channelId)
     } catch (error) {
+      if (epoch !== this.accountEpoch || initial?.signal.aborted) return
       const now = this.data.messages[channelId]
-      this.setMessages(channelId, { ...now, list: now?.list ?? current?.list ?? [], hasMore: current?.hasMore ?? false, loading: false })
+      const list = now?.list ?? current?.list ?? []
+      this.setMessages(channelId, { ...now, list, hasMore: firstPage ? false : current?.hasMore ?? false, loading: false, initialPending: undefined, initialFailed: firstPage || (!older && !list.length) })
       if (!older && now?.staleFrom) this.catchUpFailed(channelId)
       throw error
     } finally {
       window.clearTimeout(givenUp)
-      this.refreshQueued(channelId)
+      if (initial && this.initialPages.get(channelId) === initial) this.initialPages.delete(channelId)
+      if (reading && this.currentReads.get(channelId) === reading) this.currentReads.delete(channelId)
+      finish()
+      if (epoch === this.accountEpoch && !initial?.signal.aborted) this.refreshQueued(channelId)
     }
   }
 
@@ -692,7 +1307,9 @@ class Store {
   }
 
 
+  private initialPages = new Map<string, AbortController>()
   private refreshAfter = new Set<string>()
+  private currentReads = new Map<string, { connection: number; snapshot: number; gap: number; done: Promise<void> }>()
   private refreshQueued(channelId: string) {
     // A catch-up that just failed has its next try set: the queued one is that try.
     if (this.refreshAfter.delete(channelId) && !this.catchUps.get(channelId)?.retry) void this.loadMessages(channelId, { refresh: true, inPlace: this.shown.has(channelId) }).catch(() => {})
@@ -703,6 +1320,7 @@ class Store {
   // him first, as older history loads above him; anyone else from its older side. The gap of an
   // overdue catch-up is only loaded from its older side: what is known to be whole grows from there.
   async fillGap(channelId: string, after: string, older = false) {
+    const epoch = this.accountEpoch
     const current = this.data.messages[channelId]
     const gap = current?.gaps?.find((g) => g.after === after)
     if (!current || current.loading || !gap) return
@@ -710,31 +1328,73 @@ class Store {
     this.setMessages(channelId, { ...current, loading: true, filling: after })
     try {
       const page = older ? await api.messages(channelId, gap.before) : await api.messagesAfter(channelId, after)
+      if (epoch !== this.accountEpoch) return
       const now = this.data.messages[channelId]!
-      page.messages = this.historyReceipts(page.messages, now)
+      // The gap went with the stretch above it meanwhile (toPresent): its page has nowhere to go.
+      if (!now.gaps?.some((g) => g.after === after && g.before === gap.before)) return this.setMessages(channelId, { ...now, loading: false, filling: undefined })
+      const { rows, latest } = this.acceptHistory(channelId, page.messages, now)
+      page.messages = rows
       const start = page.messages[0]?.id, end = page.messages.at(-1)?.id
       const gaps = (now.gaps ?? []).flatMap((g) => g.after !== after ? [g]
         : older ? (page.hasMore && start && snowflakeGt(start, g.after) && snowflakeGt(g.before, start) ? [{ after: g.after, before: start }] : [])
         : page.hasMore && end && snowflakeGt(g.before, end) ? [{ after: end, before: g.before }] : [])
-      const list = mergeById(now.list, page.messages)
+      const list = mergeById(latest, page.messages)
       // Filling the gap of an overdue catch-up: what is known to be whole now reaches the end of
       // this page, and a page that reaches the newest message is the catch-up itself.
       const stale = now.staleFrom !== after ? {} : page.hasMore ? { staleFrom: end ?? after } : { staleFrom: undefined, overdue: undefined }
       this.setMessages(channelId, { ...now, list, loading: false, filling: undefined, gaps: openGaps(list, gaps), ...stale })
       if (now.staleFrom === after && !page.hasMore) this.catchUpOver(channelId)
     } catch (error) {
+      if (epoch !== this.accountEpoch) return
       const now = this.data.messages[channelId]
       if (now) this.setMessages(channelId, { ...now, loading: false, filling: undefined })
       throw error
     } finally {
-      this.refreshQueued(channelId)
+      if (epoch === this.accountEpoch) this.refreshQueued(channelId)
     }
   }
 
+  // History cursors are exclusive. Read forward from the requested id, then
+  // back from its real successor. This works across sparse snowflakes without
+  // guessing a neighbouring id, and never walks the intervening history.
+  async loadJumpWindow(channelId: string, id: string, current: () => boolean, deleted: ReadonlySet<string>, landing: () => void) {
+    const viewer = this.viewerGuard(), access = this.data.accessVersion
+    const valid = () => viewer() && current() && this.data.accessVersion === access && !this.data.pendingAccess
+    if (!valid()) return
+    const newer = await api.messagesAfter(channelId, id)
+    if (!valid() || deleted.has(`${channelId}:${id}`)) return
+    const successor = newer.messages.find(m => m.channel_id === channelId)
+    const older = await api.messages(channelId, successor?.id)
+    if (!valid()) return
+    const page = this.data.messages[channelId]
+    if (!page || page.list.some(m => m.id === id)) return
+    const gap = page.gaps?.find(g => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
+    const before = gap?.before ?? page.list[0]?.id
+    if (!before || !snowflakeGt(before, id)) return
+    const rows = [...older.messages, ...newer.messages].filter(m => m.channel_id === channelId &&
+      !deleted.has(`${channelId}:${m.id}`) && snowflakeGt(before, m.id) && (!gap || snowflakeGt(m.id, gap.after)))
+    if (!rows.some(m => m.id === id)) return
+    // Keep both sides of the existing view and mark only the remaining holes.
+    const gaps = (page.gaps ?? []).filter(g => g !== gap)
+    if (gap && older.hasMore && !older.messages.some(m => m.id === gap.after)) gaps.push({ after: gap.after, before: rows[0]!.id })
+    if (newer.hasMore && !newer.messages.some(m => m.id === before)) gaps.push({ after: rows.at(-1)!.id, before })
+    gaps.sort((a, b) => snowflakeGt(a.after, b.after) ? 1 : -1)
+    const accepted = this.acceptHistory(channelId, rows, page)
+    const list = mergeById(accepted.latest, accepted.rows)
+    if (gaps.length) landing()
+    this.setMessages(channelId, { ...page, list, hasMore: gap ? page.hasMore : older.hasMore, gaps: openGaps(list, gaps) })
+  }
+
   private setMessages(channelId: string, value: ChannelMessages) {
+    // A page (including a failed read) may finish after the final pane closed.
+    // Reopening removes the channel from hidden before it needs the older rows.
+    if (!this.shown.has(channelId)) {
+      const cut = this.hidden.has(channelId) ? value.gaps?.at(-1)?.before : undefined
+      value = retained(value, KEEP_HIDDEN, cut)
+    }
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
     // What an open chat shows, once whole, is kept on the device for the next time it opens.
-    if (!value.loading && !value.staleFrom && !value.filling && this.shown.has(channelId)) keepPage(channelId, value.list)
+    if (!value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId)) keepPage(channelId, value.list)
   }
 
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
@@ -759,7 +1419,10 @@ class Store {
   // to go in a chat, and hears that the hub has one.
   senders: Array<{
     waitingIn: (channelId: string) => Array<{ nonce: string; content: string; flags?: number; reply?: { id: string; ping: boolean }; delivery?: Delivery; attachments?: Message['attachments']; voice?: Message['local_voice']; failed?: string; final?: boolean; waiting?: boolean }>
-    arrived: (nonce: string, m: Message) => void
+    // false: the local row under this nonce is a different send of the sender's (the slot was
+    // reused, as after a handoff). The row stays and the hub's copy shows beside it.
+    arrived: (nonce: string, m: Message) => boolean | void
+    legacyVoiceNonce?: (message: Message) => string | undefined
   }> = []
 
   /** The hub took the message the outbox sent with this nonce: its copy takes the sending row's place. */
@@ -785,8 +1448,10 @@ class Store {
   }
 
   /** A send the hub refused: its row goes. */
-  dropNonce(channelId: string, nonce: string) {
-    const row = this.data.messages[channelId]?.list.find((r) => r.local && r.nonce === nonce)
+  // `own`: which local row is the sender's. After a handoff another owner's
+  // row can share the channel and nonce, and only the sender can tell them apart.
+  dropNonce(channelId: string, nonce: string, own: (r: Message) => boolean = () => true) {
+    const row = this.data.messages[channelId]?.list.find((r) => r.local && r.nonce === nonce && own(r))
     if (row) this.dropLocal(channelId, row.id)
   }
 
@@ -799,7 +1464,9 @@ class Store {
   /** One message on its way, shown as its row unless a row has its nonce already. */
   showNonce(channelId: string, o: ReturnType<Store['senders'][number]['waitingIn']>[number]) {
     const page = this.data.messages[channelId]
-    if (!page || page.list.some((r) => r.nonce === o.nonce)) return
+    const viewer = this.data.state?.me.id
+    if (!page || page.list.some(r => r.nonce === o.nonce && r.channel_id === channelId && r.author.id === viewer &&
+      !r.private_reply && Boolean((r.flags ?? 0) & IS_VOICE) === Boolean(o.voice))) return
     const replied = o.reply ? page.list.find((r) => r.id === o.reply!.id) : undefined
     this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, o.voice, o.nonce, o.attachments)
     if (o.failed) this.failNonce(channelId, o.nonce, o.failed, o.final)
@@ -838,9 +1505,26 @@ class Store {
     // The hub's copy of a message shown locally takes its place. A copy that is already here
     // (its live event after the reply to the send) is not the copy of a later message with the
     // same words.
-    const known = page.list.find((row) => row.id === m.id)
+    // A strictly newer id cannot already be in this ordered list. Keep the full
+    // reconciliation below for a delayed event, an edit or a local send's receipt.
+    const append = snowflakeGt(m.id, page.list.at(-1)?.id)
+    const known = append ? undefined : page.list.find((row) => row.id === m.id)
     m = this.receipts.row(this.data.state?.me.id, m, known ?? page.waiting?.find(row => row.id === m.id))
-    const local = !known && m.author.id === this.data.state?.me.id ? m.nonce ? page.list.find((row) => row.local && row.nonce === m.nonce) : page.list.find((row) => row.local && row.content === m.content && Boolean(row.local_voice) === Boolean((m.flags ?? 0) & IS_VOICE)) : undefined
+    // An HTTP confirmation has already removed its own local row. It must not claim
+    // another pending send with the same words, even on an older hub.
+    let local: Message | undefined
+    if (!known && !sent && m.author.id === this.data.state?.me.id) {
+      if (m.nonce) local = page.list.find(row => row.local && row.nonce === m.nonce)
+      else if ((m.flags ?? 0) & IS_VOICE) {
+        // A local player holds a blob URL, not the uploaded attachment identity.
+        const nonce = this.senders.find(sender => sender.legacyVoiceNonce)?.legacyVoiceNonce?.(m)
+        if (nonce) local = page.list.find(row => row.local && row.local_voice && row.nonce === nonce)
+      } else if (!this.data.state?.features?.includes('message-nonce')) {
+        const matches = page.list.filter(row => row.local && !row.local_voice &&
+          matchesLegacySend(m, row.content, row.attachments, row.message_reference?.message_id, deliveryOf(row)))
+        if (matches.length === 1) local = matches[0]
+      }
+    }
     // Back from a sleep, other people's messages wait for the newest page: shown now, one
     // would stand right under what was loaded, as if nothing had been missed in between.
     // For a bounded time: once the catch-up is overdue they are shown, behind a gap.
@@ -848,13 +1532,12 @@ class Store {
       this.setMessages(m.channel_id, { ...page, waiting: mergeById(page.waiting ?? [], [m]) })
       return this.holdBack(m.channel_id)
     }
-    if (local && local.nonce) for (const sender of this.senders) sender.arrived(local.nonce, m)
-    const merged = mergeById(local ? page.list.filter((row) => row !== local) : page.list, [m])
-    // A chat nobody shows keeps only its newest messages, as when it was left: one an agent keeps
-    // posting to grew without end, and every message re-sorted the whole list.
-    const hidden = !this.shown.has(m.channel_id) && !page.loading && merged.length > KEEP_HIDDEN
-    const list = hidden ? merged.slice(-KEEP_HIDDEN) : merged
-    this.setMessages(m.channel_id, { ...page, list, ...(hidden && { hasMore: true, gaps: openGaps(list, page.gaps) }), ...(page.staleFrom && page.overdue && { gaps: hole(page.staleFrom, list, hidden ? openGaps(list, page.gaps) : page.gaps) }) })
+    if (local && local.nonce) {
+      const nonce = local.nonce
+      if (this.senders.map(sender => sender.arrived(nonce, m)).includes(false)) local = undefined
+    }
+    const merged = append && !local ? [...page.list, m] : mergeById(local ? page.list.filter((row) => row !== local) : page.list, [m])
+    this.setMessages(m.channel_id, { ...page, list: merged, ...(page.staleFrom && page.overdue && { gaps: hole(page.staleFrom, merged, page.gaps) }) })
   }
 
   dismissPrivateReply(channelId: string, id: string) {
@@ -864,6 +1547,7 @@ class Store {
 
   // Discord's Mark Unread: read up to just before the message, here and on every device.
   markUnread(channelId: string, messageId: string) {
+    this.cancelRead(channelId, true)
     const before = String(BigInt(messageId) - 1n)
     // In place of any read of this channel still on its way.
     const change = this.reads.make(channelId, (seen) => ({ ...seen, [channelId]: before }), true)
@@ -872,8 +1556,9 @@ class Store {
     this.set({ held: { ...this.data.held, [channelId]: messageId } })
     // The mentions from there on are unread again: counted at once where the messages are loaded.
     const counted = this.countMentions(channelId, before)
-    void api.markUnread(channelId, messageId).then(
+    void api.markUnread(channelId, messageId, this.receiptOwner).then(
       () => {
+        if (!this.reads.has(channelId, change)) return
         this.reads.taken(channelId, change)
         if (!counted) this.askMentions(channelId, before)
       },
@@ -884,13 +1569,15 @@ class Store {
   // A read position put back where it was (Undo on the Mentions page), here and on every device;
   // unlike Mark Unread it does not hold the chat. No position: nothing in it read.
   restoreSeen(channelId: string, messageId: string | undefined) {
+    this.cancelRead(channelId, true)
     const at = messageId ?? '0'
     const change = this.reads.make(channelId, (seen) => ({ ...seen, [channelId]: at }), true)
     delete this.unsentRead[channelId]
     this.setSeen(channelId, messageId ?? null)
     const counted = this.countMentions(channelId, at)
-    void api.markUnread(channelId, String(BigInt(at) + 1n)).then(
+    void api.markUnread(channelId, String(BigInt(at) + 1n), this.receiptOwner).then(
       () => {
+        if (!this.reads.has(channelId, change)) return
         this.reads.taken(channelId, change)
         if (!counted) this.askMentions(channelId, at)
       },
@@ -925,17 +1612,27 @@ class Store {
   }
 
   // The same count from the hub, once it has the new position: its unread mentions here.
-  private asking = new Set<string>()
-  private askMentions(channelId: string, after: string) {
-    if (this.asking.has(channelId)) return
-    this.asking.add(channelId)
+  private asking = new Map<string, { after: string }>()
+  private askMentions(channelId: string, after: string, retry = true) {
+    if (this.asking.get(channelId)?.after === after) return
+    const before = this.data.mentions[channelId]
+    const grant = this.data.accessVersion
+    const read = { after }
+    this.asking.set(channelId, read)
     void api.inbox({ channelId }).then(
       ({ mentions }) => {
+        if (this.asking.get(channelId) !== read) return
         this.asking.delete(channelId)
         // Not if the position moved again meanwhile: that move counted for itself.
-        if ((this.data.seen[channelId] ?? '0') === after) this.setMentions(channelId, mentions.filter((m) => !m.read).length)
+        if (grant !== this.data.accessVersion || (this.data.seen[channelId] ?? '0') !== after) return
+        // A newer mention may already have landed while the count was in flight.
+        if (before !== this.data.mentions[channelId]) {
+          if (retry) this.askMentions(channelId, after, false)
+          return
+        }
+        this.setMentions(channelId, mentions.filter((m) => !m.read).length)
       },
-      () => void this.asking.delete(channelId),
+      () => { if (this.asking.get(channelId) === read) this.asking.delete(channelId) },
     )
   }
 
@@ -953,7 +1650,7 @@ class Store {
     const privateReplies = { ...this.data.privateReplies }
     for (const id of this.hidden) {
       const page = messages[id]
-      if (page && (page.loading || page.filling || page.waiting?.length || page.list.some(m => m.local || m.pending || m.local_voice))) continue
+      if (page && (page.loading || page.filling || page.waiting?.length || page.list.some(unfinished))) continue
       this.hidden.delete(id)
       delete messages[id]
       delete privateReplies[id]
@@ -978,19 +1675,35 @@ class Store {
       this.shown.delete(channelId)
       // Gaps belong to the view that slept: opening the channel again starts from the newest.
       const current = this.data.messages[channelId]
-      const cut = current?.gaps?.at(-1)?.before
-      if (current && cut && !current.loading) this.setMessages(channelId, { ...current, list: current.list.filter((m) => !snowflakeGt(cut, m.id)), hasMore: true, gaps: undefined })
-      this.trimMessages(channelId, KEEP_HIDDEN)
+      if (current) {
+        const closed = retained(current, KEEP_HIDDEN, current.gaps?.at(-1)?.before)
+        if (closed !== current) this.setMessages(channelId, closed)
+      }
       this.catchUpOver(channelId)
       this.rememberClosed(channelId)
     }
   }
 
+  // Jump to present: the list becomes what it keeps at the newest message, the stretch after its
+  // last gap and at most KEEP_AT_BOTTOM of it, as Discord's jump loads its newest page in place of
+  // the one shown. Not when that stretch still holds `from`, the message at the top of the view:
+  // the list runs on from there to the newest with nothing missing, and the view glides down it.
+  // Returns whether the list was cut.
+  toPresent(channelId: string, from: string | undefined) {
+    const current = this.data.messages[channelId]
+    if (!current?.list.length) return false
+    const cut = current.gaps?.at(-1)?.before
+    const list = (cut ? current.list.filter((m) => !snowflakeGt(cut, m.id)) : current.list).slice(-KEEP_AT_BOTTOM)
+    if (list.length === current.list.length || (from && !snowflakeGt(list[0]!.id, from))) return false
+    this.setMessages(channelId, { ...current, list, hasMore: true, gaps: undefined })
+    return true
+  }
+
   trimMessages(channelId: string, keep: number) {
     const current = this.data.messages[channelId]
-    if (!current || current.loading || current.list.length <= keep) return
-    const list = current.list.slice(-keep)
-    this.setMessages(channelId, { ...current, list, hasMore: true, gaps: openGaps(list, current.gaps) })
+    if (!current) return
+    const trimmed = retained(current, keep)
+    if (trimmed !== current) this.setMessages(channelId, trimmed)
   }
 
   // Leaving a channel marked unread lets reading it count again.
@@ -1018,11 +1731,15 @@ class Store {
     this.seenTimer ??= setTimeout(this.saveSeen, 300_000)
   }
   saveSeen = () => {
+    // On hide the page can go away before the batch is due. The local
+    // copy alone would lose to the hub's older position on reopening.
+    this.flushReads()
     if (!this.seenTimer) return
     clearTimeout(this.seenTimer)
     this.seenTimer = null
     try {
-      if (localStorage.getItem('seen') !== null) localStorage.setItem('seen', JSON.stringify(this.data.seen))
+      const key = `seen:${this.receiptOwner}`
+      if (localStorage.getItem(key) !== null) localStorage.setItem(key, JSON.stringify(this.data.seen))
     } catch {
       // Storage full or unavailable: the hub has the reads.
     }
@@ -1036,28 +1753,140 @@ class Store {
     this.keepSeen()
     // The mention counts stay the same object unless this chat had some: every view of them
     // (the sidebar among them) would be drawn again for nothing.
-    const { [channelId]: _, ...mentions } = this.data.mentions
-    this.set(channelId in this.data.mentions ? { seen, mentions } : { seen })
-    // Sent 400 ms later, batched, so a quick pass through threads costs one request.
-    this.unsentRead[channelId] = { at: last, change: this.reads.make(channelId, (seen) => (snowflakeGt(last, seen[channelId]) ? { ...seen, [channelId]: last } : seen), true) }
+    const { [channelId]: cleared, ...mentions } = this.data.mentions
+    this.set(cleared ? { seen, mentions } : { seen })
+    // A quick pass through threads costs one request. If a badge went away,
+    // send that batch this turn, while the view is still alive. A bulk
+    // mark-read finishes adding all its channels before the first flush.
+    this.queueRead(channelId, last)
     window.clearTimeout(this.readTimer)
-    this.readTimer = window.setTimeout(() => {
-      const batch = Object.entries(this.unsentRead)
-      this.unsentRead = {}
-      void api.markRead(Object.fromEntries(batch.map(([id, read]) => [id, read.at]))).then(
-        () => {
-          for (const [id, read] of batch) this.reads.taken(id, read.change)
-        },
-        // Not taken: each goes with the next batch, unless the channel was read further or marked unread since.
-        () => {
-          for (const [id, read] of batch) if (this.reads.has(id, read.change)) this.unsentRead[id] = read
-        },
-      )
-    }, 400)
+    if (cleared) queueMicrotask(this.flushReads)
+    else this.readTimer = window.setTimeout(this.flushReads, 400)
+  }
+
+  private queueBulk(entries: [string, string][]) {
+    // Each operation owns its own packs. Individual cancellations never rewrite siblings.
+    for (let start = 0; start < entries.length; start += 250) {
+      const rows: Record<string, Receipt> = {}
+      for (const [id, at] of entries.slice(start, start + 250)) rows[id] = { at, base: this.remote[id] }
+      let key: string | undefined
+      try {
+        key = `pendingReads:${this.receiptOwner}:bulk:${crypto.getRandomValues(new Uint32Array(4)).join('.')}`
+        localStorage.setItem(key, JSON.stringify(rows))
+      } catch { key = undefined }
+      for (const [id, read] of Object.entries(rows)) {
+        if (key) {
+          read.key = key
+          read.member = `${key}/${id}`
+          if (this.pending[id]) this.forgetRead(this.pending[id]!)
+        }
+        this.pending[id] = read
+        this.trackRead(id, read)
+      }
+    }
+  }
+
+  private queueRead(id: string, at: string) {
+    const prior = this.pending[id]
+    const read: Receipt = { at, base: this.remote[id] }
+    try {
+      const key = `pendingReads:${this.receiptOwner}:${id}:${crypto.getRandomValues(new Uint32Array(4)).join('.')}`
+      localStorage.setItem(key, JSON.stringify(read))
+      read.key = key
+      if (prior) this.forgetRead(prior)
+    } catch { /* in-memory delivery still works */ }
+    this.pending[id] = read
+    this.trackRead(id, read)
+  }
+
+  private trackRead(id: string, read: Receipt) {
+    this.readChanges.set(read, this.reads.make(id, seen => snowflakeGt(read.at, seen[id]) ? { ...seen, [id]: read.at } : seen, true))
+    if (!this.delivering.has(read)) this.unsentRead[id] = read
+  }
+
+  private flushReads = () => {
+    if (this.readTimer !== undefined) window.clearTimeout(this.readTimer)
+    this.readTimer = undefined
+    const queued = Object.entries(this.unsentRead)
+    if (!queued.length) return
+    const keys = queued.length > 1 ? this.storageKeys() : undefined
+    const entries = queued.filter(([id, read]) => {
+      if (!this.channel(id)) return false
+      if (this.currentRead(read, keys)) return true
+      this.cancelRead(id)
+      return false
+    })
+    this.unsentRead = {}
+    // PUT /client/read accepts only the first 5000 entries, even on success.
+    for (let i = 0; i < entries.length; i += 5000) this.sendReads(entries.slice(i, i + 5000))
+  }
+
+  private sendReads(batch: [string, Receipt][]) {
+    const owner = this.receiptOwner
+    const pending = this.pending
+    for (const [, read] of batch) this.delivering.add(read)
+    // Keep a navigating page's request alive. A bulk read can exceed the
+    // browser's 64 KiB limit (two ids of up to 20 digits per entry).
+    const finish = (ok: boolean) => {
+        const keys = batch.length > 1 || batch[0]?.[1].member ? this.storageKeys() : undefined
+        const confirmed = new Map<string, Set<string>>()
+        for (const [id, read] of batch) {
+          this.delivering.delete(read)
+          if (pending[id] !== read) continue
+          if (!ok && !this.echoed.has(read)) {
+            if (pending === this.pending && this.reads.has(id, this.readChanges.get(read)!)) this.unsentRead[id] = read
+            continue
+          }
+          if (pending === this.pending && !this.channel(id)) {
+            this.reads.drop(id, this.readChanges.get(read))
+            continue
+          }
+          delete pending[id]
+          if (!this.currentRead(read, keys)) {
+            if (pending === this.pending) this.reads.drop(id, this.readChanges.get(read))
+            continue
+          }
+          if (read.member && read.key) {
+            const ids = confirmed.get(read.key) ?? new Set<string>()
+            ids.add(id)
+            confirmed.set(read.key, ids)
+          } else this.forgetRead(read)
+          if (pending === this.pending) {
+            if (snowflakeGt(read.at, this.remote[id])) this.remote[id] = read.at
+            this.reads.taken(id, this.readChanges.get(read)!)
+          }
+        }
+        for (const [key, ids] of confirmed) {
+          try {
+            const all = Object.keys(JSON.parse(localStorage.getItem(key) ?? '{}'))
+            if (all.every(id => ids.has(id) || keys?.has(`${key}/${id}`))) {
+              localStorage.removeItem(key)
+              for (const id of all) if (keys?.has(`${key}/${id}`)) localStorage.removeItem(`${key}/${id}`)
+            } else for (const id of ids) localStorage.setItem(`${key}/${id}`, '1')
+          } catch { /* retry unconfirmed records on reload */ }
+        }
+    }
+    void api.markRead(Object.fromEntries(batch.map(([id, read]) => [id, read.at])), batch.length <= 1024, owner).then(() => finish(true), () => finish(false))
   }
 
   markAllSeen(channelIds: string[]) {
-    for (const id of channelIds) this.markSeen(id)
+    const seen = { ...this.data.seen }, mentions = { ...this.data.mentions }
+    const entries: [string, string][] = []
+    let cleared = false
+    for (const id of channelIds) {
+      const last = this.lasts[id]
+      if (!last || id in this.data.held || !snowflakeGt(last, seen[id]) || !this.channel(id)) continue
+      seen[id] = last
+      entries.push([id, last])
+      if (mentions[id]) { delete mentions[id]; cleared = true }
+    }
+    if (!entries.length) return
+    this.keepSeen()
+    this.queueBulk(entries)
+    this.set(cleared ? { seen, mentions } : { seen })
+    window.clearTimeout(this.readTimer)
+    if (cleared) queueMicrotask(this.flushReads)
+    else this.readTimer = window.setTimeout(this.flushReads, 400)
   }
 
   channel(id: string): Channel | undefined {
@@ -1067,19 +1896,33 @@ class Store {
 
   // A chat the lists do not have, asked for by id (#/c/<id>): kept apart from them, so it shows
   // where it is opened and nowhere else. Unknown to the hub (or not this person's): nothing.
-  async openById(id: string) {
-    if (!/^\d{1,20}$/.test(id) || this.channel(id) || this.data.opened[id] === null) return
+  async openById(id: string, retry = false) {
+    if (!/^\d{1,20}$/.test(id) || this.channel(id) || (!retry && this.data.opened[id] === null)) return
+    if (retry) {
+      const { [id]: failed, ...opened } = this.data.opened
+      this.set({ opened })
+    }
+    const access = this.data.accessVersion
     // Its newest message is not kept in `lasts`: nothing counts it unread.
     const { last_message_id: _newest, ...channel } = await api.channel(id).catch(() => ({ id: '', type: -1 }) as ChannelIn)
-    if (this.channel(id)) return
+    if (access !== this.data.accessVersion || this.channel(id)) return
     this.set({ opened: { ...this.data.opened, [id]: channel.id === id ? channel : null } })
   }
 
   // A direct message: the hub's one if it exists, else a new one; it joins the list at once.
+  private openingDms = new Map<string, Promise<Channel>>()
+  private dmChoice = 0
   async openDm(to: { recipient_id: string } | { machine: string }) {
+    const choice = ++this.dmChoice
     const existing = this.data.state?.channels.find((c) => isDm(c) && ('machine' in to ? c.machine?.toLowerCase() === to.machine.toLowerCase() : !c.machine && c.recipients?.some((u) => u.id === to.recipient_id)))
     if (existing) return existing
-    const c = await api.openDm(to)
+    const from = location.hash
+    const account = this.data.state?.me.id
+    const key = `${account}:${'machine' in to ? `machine:${to.machine.toLowerCase()}` : to.recipient_id}`
+    const load = this.openingDms.get(key) ?? api.openDm(to).finally(() => this.openingDms.delete(key))
+    this.openingDms.set(key, load)
+    const c = await load
+    if (choice !== this.dmChoice || location.hash !== from || this.data.state?.me.id !== account) throw new DOMException('Navigation changed', 'AbortError')
     this.addUsers(c.recipients ?? [])
     this.upsertChannel({ ...c, guild_id: DM_GUILD })
     return c
@@ -1101,8 +1944,11 @@ class Store {
   private upsertChannel(heard: ChannelIn) {
     const state = this.data.state
     if (!state) return
-    const { last_message_id, ...channel } = heard
-    if ('last_message_id' in heard) this.newest.set(channel.id, last_message_id || null)
+    const { last_message_id, last_author_id, ...channel } = heard
+    if ('last_message_id' in heard) {
+      if (last_message_id !== this.lasts[channel.id] || last_author_id) this.writers.set(channel.id, last_message_id ? last_author_id : null)
+      this.newest.set(channel.id, last_message_id || null)
+    }
     const key = THREAD_TYPES.has(channel.type) ? 'threads' : 'channels'
     const list = state[key]
     const index = list.findIndex((c) => c.id === channel.id)
@@ -1113,6 +1959,7 @@ class Store {
 
   removeMessages(channelId: string, ids: readonly string[]) {
     const gone = new Set(ids)
+    if (gone.has(this.lasts[channelId] ?? '')) this.writers.set(channelId, null)
     const remove = (list: Message[]) => list.filter((m) => !(m.channel_id === channelId && gone.has(m.id)))
     this.patchMessages(channelId, remove)
     for (const id of ids) if (this.isBookmarked(id)) this.editBookmarks(`saved:${id}`, unsave(id))
@@ -1125,8 +1972,11 @@ class Store {
     if (current) this.setMessages(channelId, { ...current, list: fn(current.list), ...(current.waiting && { waiting: fn(current.waiting) }) })
   }
 
-  private bumpLastMessage(channelId: string, messageId: string) {
-    if (this.channel(channelId) && snowflakeGt(messageId, this.lasts[channelId])) this.newest.set(channelId, messageId)
+  private bumpLastMessage(channelId: string, messageId: string, authorId: string) {
+    const channel = this.channel(channelId)
+    if (!channel) return
+    if (snowflakeGt(messageId, this.lasts[channelId])) this.newest.set(channelId, messageId)
+    if (THREAD_TYPES.has(channel.type) && messageId === this.lasts[channelId]) this.writers.set(channelId, authorId)
   }
 
   // Remember the live dispatch, not the bubble: a POST can put the row here
@@ -1162,6 +2012,7 @@ class Store {
         for (const listener of this.listeners) listener()
       }
       this.newest.tell()
+      this.writers.tell()
       this.present.tell()
       const later = [...this.later]
       this.later.clear()
@@ -1194,6 +2045,29 @@ class Store {
   }
 
   private applyEvent(t: string, d: any, replay = false) {
+    if (!replay && (t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE' || t === 'CHANNEL_DELETE' || t === 'THREAD_DELETE')) {
+      const drop = <T,>(all: Record<string, T>) => {
+        if (t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE') return {}
+        const { [d.id]: removed, ...rest } = all
+        return removed ? rest : all
+      }
+      const refresh = t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE'
+      this.set({
+        accessVersion: (this.data.accessVersion ?? 0) + 1,
+        opened: drop(this.data.opened), privateReplies: drop(this.data.privateReplies), linked: drop(this.data.linked),
+        ...(refresh && { pendingAccess: new Set(this.data.pendingAccess).add(d.guild_id ?? '*') }),
+      })
+      if (refresh) {
+        const pending = this.data.pendingAccess
+        window.clearTimeout(this.accessTimer)
+        this.accessTimer = window.setTimeout(() => void this.loadState().catch(() => {
+          if (pending === this.data.pendingAccess) this.retryState()
+        }), 150)
+        this.servicesHeard++
+        this.replicasHeard++
+        this.set({ viewerVersion: (this.data.viewerVersion ?? 0) + 1, links: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, replicas: undefined })
+      }
+    }
     // A replay can carry a newer receipt, but must not undo an edit or
     // deletion, announce the message again or start another turn.
     if (t === 'MESSAGE_CREATE' && this.repeatedCreate(d)) {
@@ -1211,6 +2085,8 @@ class Store {
       // Mentions he dismissed or took back, on this device or another: the unread counts as the hub has them now.
       case 'MENTIONS_DISMISSED':
       case 'MENTIONS_RESTORED':
+        if (!replay && this.stateLoads.size) this.duringStateLoad(t, d)
+        this.asking.clear()
         if (d?.mentions && typeof d.mentions === 'object') this.set({ mentions: d.mentions })
         break
       case 'PANEL_UPDATE':
@@ -1241,8 +2117,17 @@ class Store {
       // Another of this person's devices read, or marked unread, a channel.
       case 'MESSAGE_ACK': {
         const { channel_id: id, message_id: at, manual } = d as { channel_id: string; message_id: string | null; manual: boolean }
+        if (!manual && id in this.data.held) break
+        const pending = this.pending[id]
+        if (!manual && pending?.member && at && !snowflakeGt(pending.at, at) && this.delivering.has(pending)) this.echoed.add(pending)
+        else if (manual || (at && pending && !snowflakeGt(pending.at, at))) this.cancelRead(id, manual)
+        else if (pending && at && snowflakeGt(at, pending.base)) {
+          this.updateBase(pending, at)
+        }
+        if (manual || (at && snowflakeGt(at, this.remote[id]))) this.remote[id] = at ?? '0'
         if (manual) {
           this.reads.drop(id)
+          delete this.unsentRead[id]
           this.setSeen(id, at)
           // Marked unread, here or on another device: the mentions after it count again.
           if (!this.countMentions(id, at ?? '0')) this.askMentions(id, at ?? '0')
@@ -1251,6 +2136,10 @@ class Store {
           if (!snowflakeGt(this.lasts[id], at)) {
             const { [id]: _, ...mentions } = this.data.mentions
             this.set({ mentions })
+          } else if (this.data.mentions[id]) {
+            // Another window read through a submitted cutoff, not the newer
+            // tail. Only this channel's undismissed mentions after it count.
+            this.askMentions(id, at)
           }
         }
         break
@@ -1275,11 +2164,11 @@ class Store {
         // The person's own message is their next turn: an agent may open the board again.
         if (me && message.author.id === me) nextTurn(message.channel_id)
         const mention = Boolean(me && mentionsUser(message, me, rolesHere(this.data.state, message.channel_id)))
-        if (this.stateLoads.size && news) this.duringStateLoad(t, { channelId: message.channel_id, id: message.id, mention })
+        if (this.stateLoads.size && news) this.duringStateLoad(t, { channelId: message.channel_id, id: message.id, authorId: message.author.id, mention })
         if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
         this.receiveMessage(message)
-        if (news) this.bumpLastMessage(message.channel_id, message.id)
+        if (news) this.bumpLastMessage(message.channel_id, message.id, message.author.id)
         if (news && this.readers.get(message.channel_id)?.()) this.markSeen(message.channel_id, message.id)
         const typing = this.data.typing[message.channel_id]
         if (typing?.[message.author.id]) {
@@ -1314,7 +2203,12 @@ class Store {
         this.editBookmarks(`saved:${d.message_id}`, unsave(d.message_id))
         break
       case 'MESSAGE_DELETE':
-        this.removeMessages(d.channel_id, [d.id])
+        if (!replay && this.stateLoads.size) this.duringStateLoad(t, d)
+        if (!replay) this.removeMessages(d.channel_id, [d.id])
+        if (this.lasts[d.channel_id] === d.id) {
+          this.writers.set(d.channel_id, d.last_author_id)
+          if ('last_message_id' in d) this.newest.set(d.channel_id, d.last_message_id)
+        }
         break
       case 'MESSAGE_DELETE_BULK':
         this.removeMessages(d.channel_id, d.ids)
@@ -1353,21 +2247,26 @@ class Store {
       case 'CHANNEL_DELETE': {
         const state = this.data.state
         if (state) this.set({ state: { ...state, channels: state.channels.filter((c) => c.id !== d.id), threads: state.threads.filter((c) => c.id !== d.id) } })
+        if (this.data.sessions[d.id]) this.updateSession(d.id)
         this.newest.set(d.id, null)
+        this.writers.set(d.id, null)
         break
       }
       case 'SERVICES': {
+        if (!this.ownsFleet()) break
         this.servicesHeard++
         this.replicasHeard++
-        const { services, replicas } = d as Pick<Data, 'services' | 'replicas'>
-        this.set({ services, replicas })
+        const { services, replicas } = d as Awaited<ReturnType<typeof api.services>>
+        this.set({ services, replicas: sampleReplicas(this.data.replicas, replicas, performance.now()) })
         break
       }
       // What changed alone (this window said it takes it: api.ts focus `takes`). Without a list yet
       // there is nothing to change: the panel reads the whole list when it opens.
       case 'SERVICES_CHANGED': {
+        if (!this.ownsFleet()) break
         this.replicasHeard++
-        const { changed, removed, replicas } = d as { changed: Service[]; removed: string[]; replicas?: Data['replicas'] }
+        const { changed, removed, replicas: reports } = d as { changed: Service[]; removed: string[]; replicas?: ReplicaReports }
+        const replicas = sampleReplicas(this.data.replicas, reports, performance.now())
         const list = this.data.services
         // A copy can change before the first service list arrives. Keep that GET
         // eligible for services, but never let it overwrite newer copy status.
@@ -1392,11 +2291,6 @@ class Store {
         if (state?.guilds) this.set({ state: { ...state, guilds: state.guilds.map((x) => (x.id === g.id ? { ...x, name: g.name, ...icon } : x)), guild: state.guild.id === g.id ? { ...state.guild, name: g.name } : state.guild } })
         break
       }
-      // Who may see what changed: refetch, once for a burst.
-      case 'ACCESS_CHANGED':
-        window.clearTimeout(this.accessTimer)
-        this.accessTimer = window.setTimeout(() => void this.loadState().catch(() => {}), 150)
-        break
       case 'CHANNEL_PERMISSIONS_UPDATE': {
         const channel = this.channel(d.channel_id)
         if (channel) this.upsertChannel({ ...channel, permission_overwrites: d.permission_overwrites as Overwrite[] })
@@ -1427,7 +2321,12 @@ class Store {
         // The user as the event has them (a new name or picture), as USER_UPDATE does.
         const users = t === 'GUILD_MEMBER_REMOVE' ? state.users : state.users.some((u) => u.id === user.id) ? state.users.map((u) => (u.id === user.id ? { ...u, ...user } : u)) : [...state.users, user]
         if (t !== 'GUILD_MEMBER_REMOVE') forgetPicture(user.id)
-        this.set({ state: { ...state, users, members: { ...state.members, [d.guild_id]: members } } })
+        // A member removal may arrive without a final voice leave. Remove only
+        // that server's entry, including older frames which omit guild_id.
+        const voice_states = t === 'GUILD_MEMBER_REMOVE' ? state.voice_states?.filter(v =>
+          v.user_id !== user.id || (v.guild_id ?? (v.channel_id && this.guildOf(v.channel_id))) !== d.guild_id
+        ) : state.voice_states
+        this.set({ state: { ...state, users, voice_states, members: { ...state.members, [d.guild_id]: members } } })
         break
       }
       case 'MACHINE_ICONS_UPDATE': {
@@ -1454,10 +2353,20 @@ class Store {
         this.set({ output: output === null ? rest : { ...rest, [id]: output } })
         break
       }
-      case 'FAVOURITES_UPDATE':
-        this.set({ favourites: (d as { favourites: string[] }).favourites })
+      case 'FAVOURITES_UPDATE': {
+        const { favourites } = d as { favourites: string[] }
+        const batch = this.favouriteBatch
+        if (batch?.shown === this.data.favourites && batch.current() && !this.data.pendingAccess) {
+          batch.base = favourites
+          // A socket confirmation can beat HTTP. Once the choice is visible
+          // in the saved list, a subsequent remote change must win.
+          batch.edits = batch.edits.filter(edit => !edit.settled && batch.shown.includes(edit.id) !== favourites.includes(edit.id))
+          this.showFavourites(batch)
+        } else this.set({ favourites })
         break
+      }
       case 'CLOSED_DMS_UPDATE':
+        for (const key of this.notificationWrites.keys()) if (key.startsWith('dm:')) this.notificationWrites.delete(key)
         this.set({ closedDms: (d as { closed_dms: Record<string, number> }).closed_dms })
         break
       case 'SESSION_LINKS': {
@@ -1471,10 +2380,15 @@ class Store {
       case QUEUE_EVENT:
         receiveQueue(d)
         break
+      case 'INBOX_ALERTS_UPDATE':
+        this.receiveInboxAlerts(d)
+        break
       case 'SESSION_STATE': {
-        this.loadingOverview?.add(d.id)
-        const { [d.id]: _, ...rest } = this.data.sessions
-        this.set({ sessions: d.removed ? rest : { ...this.data.sessions, [d.id]: sampleRun(activitySummary(d as SessionSummary), this.data.online ? d.server_time_ms : undefined) } })
+        const state = this.data.state
+        if (this.data.pendingAccess || !state) break
+        // Late frames can name a thread that is no longer in the member's lists.
+        if (!d.removed && state.hub_owner === false && !byId(state.threads, d.id) && !byId(state.channels, d.id)) break
+        this.updateSession(d.id, d.removed ? undefined : sampleRun(activitySummary(d as SessionSummary), this.data.online ? d.server_time_ms : undefined))
         break
       }
       case 'VOICE_STATE_UPDATE': {
@@ -1500,15 +2414,18 @@ class Store {
         break
       }
       case 'NOTIFICATION_SETTINGS_UPDATE': {
+        this.notificationWrites.delete(d.scope_id)
         const state = this.data.state
         const n = state?.notifications
         if (state && n) this.set({ state: { ...state, notifications: { ...n, settings: { ...n.settings, [d.scope_id]: { level: d.level, muted_until: d.muted_until } } } } })
         break
       }
       case 'THREAD_MEMBER_UPDATE':
+        this.notificationWrites.delete(`thread:${d.id}`)
         this.threadMember(d.id, d.joined)
         break
       case 'USER_GUILD_SETTINGS_UPDATE':
+        this.notificationWrites.delete(`hide:${d.guild_id}`)
         this.hideMuted(d.guild_id, d.hide_muted_channels)
         break
       case 'REQUEST_CREATE':
@@ -1516,7 +2433,7 @@ class Store {
         this.upsertRequest(d as HubRequest)
         break
       case 'MACHINES_UPDATE':
-        this.set({ machines: d as MachineSummary[] })
+        if (this.ownsFleet()) this.set({ machines: d as MachineSummary[] })
         break
       case 'TYPING_START': {
         // A notice lasts ten seconds; one from before this window showed the channel says what is left.
@@ -1540,7 +2457,7 @@ class Store {
 
   guildOf(channelId: string): string | undefined {
     const state = this.data.state
-    return [...(state?.channels ?? []), ...(state?.threads ?? [])].find((c) => c.id === channelId)?.guild_id ?? state?.guild.id
+    return this.channel(channelId)?.guild_id ?? state?.guild.id
   }
 
   // Slash commands registered in the channel's guild.
@@ -1550,21 +2467,46 @@ class Store {
     return (guild ? state?.guildCommands?.[guild] : undefined) ?? state?.commands ?? []
   }
 
-  // Output-only view: the owner's choice, else Discord-locked threads (read-only feeds).
+  // Output-only view: the owner's choice. A locked thread is not a feed by itself: it stays a chat, with the
+  // box for who may manage threads and the locked banner alone for everyone else (perms.ts canSend).
   isOutput(channel: Channel): boolean {
-    return this.data.output[channel.id] ?? Boolean(channel.thread_metadata?.locked)
+    return this.data.output[channel.id] ?? false
   }
 
+  private outputWrites = new Map<string, boolean>()
   async setOutput(channel: Channel, output: boolean) {
-    const auto = Boolean(channel.thread_metadata?.locked)
-    const value = output === auto ? null : output
-    const { [channel.id]: _, ...rest } = this.data.output
-    this.set({ output: value === null ? rest : { ...rest, [channel.id]: value } })
-    await api.setOutput(channel.id, value)
+    const id = channel.id
+    const viewer = this.data.viewerVersion
+    // Returning to the same account starts a fresh queue. The old request
+    // must not claim the new selection or surface its failure here.
+    const key = `${viewer ?? 0}:${id}`
+    const pending = this.outputWrites.has(key)
+    this.outputWrites.set(key, output)
+    if (pending) return
+    const user = this.data.state?.me.id
+    try {
+      while (viewer === this.data.viewerVersion && this.data.state?.me.id === user && this.channel(id)) {
+        const next = this.outputWrites.get(key)!
+        try {
+          await api.setOutput(id, next || null)
+          if (viewer !== this.data.viewerVersion || this.data.state?.me.id !== user || !this.channel(id)) return
+          this.apply('OUTPUT_VIEW', { id, output: next || null })
+        } catch (error) {
+          if (viewer === this.data.viewerVersion && this.data.state?.me.id === user && this.channel(id)) this.say(error as Error)
+        }
+        if (this.outputWrites.get(key) === next) break
+      }
+    } finally { this.outputWrites.delete(key) }
   }
 
   private noticeTimer = 0
   // For a choice made from a menu, which has nowhere else to say why it failed.
+  receiveInboxAlerts(receipt: { viewer: string; revision: number; keys: string[] }) {
+    const state = this.data.state
+    if (!state?.inbox_alerts || receipt.viewer !== `${state.bot.id}:${state.me.id}` || receipt.revision <= state.inbox_alerts.revision) return
+    this.set({ state: { ...state, inbox_alerts: { revision: receipt.revision, keys: receipt.keys } } })
+  }
+
   readonly say = (error: Error) => this.notice(error.message)
 
   notice(text: string, action?: { label: string; run: () => void }) {
@@ -1574,11 +2516,13 @@ class Store {
   }
 
   upsertScheduled(s: Schedule) {
+    this.scheduleChanges?.add(s.id)
     const rest = this.data.scheduled.filter((x) => x.id !== s.id)
     this.set({ scheduled: waiting(s) ? sortScheduled([...rest, s]) : rest })
   }
 
   upsertReminder(reminder: Reminder) {
+    this.scheduleChanges?.add(reminder.id)
     this.set({ reminders: sortReminders([reminder, ...(this.data.reminders ?? []).filter((r) => r.id !== reminder.id)]) })
   }
 
@@ -1597,7 +2541,7 @@ class Store {
     return made
   }
 
-  private async loadBookmarks() {
+  private async loadBookmarks(key: symbol) {
     const asked = this.saves.ask()
     let list: Bookmark[]
     try {
@@ -1606,8 +2550,11 @@ class Store {
       this.saves.fail(asked)
       throw error
     }
+    if (this.inboxLoads.get('bookmarks') !== key) return this.saves.fail(asked)
+    this.bookmarkReads++
     this.set({ bookmarks: this.saves.land(asked, list) })
   }
+  private bookmarkReads = 0
 
   upsertBookmark(bookmark: Bookmark) {
     this.editBookmarks(`saved:${bookmark.message.id}`, save(bookmark))
@@ -1615,19 +2562,25 @@ class Store {
   }
 
   async toggleBookmark(channelId: string, messageId: string) {
+    const epoch = this.accountEpoch
     const was = this.data.bookmarks?.find((b) => b.message.id === messageId)
     if (!was) {
       const saved = await api.bookmark(channelId, messageId, true)
-      if (saved) this.upsertBookmark(saved)
+      if (saved && epoch === this.accountEpoch) this.upsertBookmark(saved)
       return
     }
     const key = `saved:${messageId}`
+    const reads = this.bookmarkReads
     let made: { taken: number } | undefined
     await this.choose(
       () => { made = this.editBookmarks(key, unsave(messageId), true) },
       () => {
+        if (!made || !this.saves.has(key, made)) return
         this.saves.drop(key, made)
-        if (this.data.bookmarks) this.set({ bookmarks: save(was)(this.data.bookmarks) })
+        // A list read since the click is newer than the row it took away: whether the hub still has
+        // the row (or still shows it to him) is for a new read to say, not for the old copy.
+        if (reads !== this.bookmarkReads) void this.loadInboxList('bookmarks').catch(() => {})
+        else if (this.data.bookmarks) this.set({ bookmarks: save(was)(this.data.bookmarks) })
       },
       () => api.bookmark(channelId, messageId, false),
     )
@@ -1635,17 +2588,31 @@ class Store {
   }
 
   dropReminder(id: string) {
+    this.scheduleChanges?.add(id)
     this.set({ reminders: (this.data.reminders ?? []).filter((r) => r.id !== id) })
   }
 
 
 
-  async loadRequests() {
-    const { requests } = await api.requests()
-    this.set({ requests })
+  // Inbox and the chat can both show the same action, and either can remount.
+  async decide(id: string, send: (active: () => boolean) => Promise<void>) {
+    if (this.data.deciding?.[id] || this.data.state?.hub_owner === false) return
+    const key = Symbol()
+    const active = () => this.data.deciding?.[id] === key
+    this.set({ deciding: { ...this.data.deciding, [id]: key } })
+    try {
+      await send(active)
+    } finally {
+      if (active()) {
+        const { [id]: _, ...rest } = this.data.deciding ?? {}
+        this.set({ deciding: rest })
+      }
+    }
   }
 
   upsertRequest(request: HubRequest) {
+    if (this.data.state?.hub_owner === false) return
+    if (request.status === 'pending' && this.data.requests.some(r => r.id === request.id && r.status !== 'pending')) return
     this.set({ requests: [request, ...this.data.requests.filter((r) => r.id !== request.id)].sort((a, b) => b.created_at - a.created_at) })
   }
 
@@ -1654,24 +2621,47 @@ class Store {
   private servicesHeard = 0
   private replicasHeard = 0
 
+  private serviceRead = 0
+  private serviceLanded = 0
   async loadServices() {
+    if (!this.ownsFleet()) return
+    const viewer = this.data.viewerVersion
+    const read = ++this.serviceRead
     const heard = this.servicesHeard
     const copies = this.replicasHeard
     const { services, replicas } = await api.services()
-    if (this.data.state?.hub_owner === false) return
-    if (heard === this.servicesHeard) this.set(copies === this.replicasHeard ? { services, replicas } : { services })
+    if (viewer !== this.data.viewerVersion || !this.ownsFleet() || read < this.serviceLanded) return
+    this.serviceLanded = read
+    if (heard === this.servicesHeard) this.set(copies === this.replicasHeard
+      ? { services, replicas: sampleReplicas(this.data.replicas, replicas, performance.now()) } : { services })
   }
 
+  // The action's answer is a list like any read's, ordered with them by when it was asked for: a read
+  // sent before it is older, one sent after it (a reconnect) is newer. Neither the answer nor the read
+  // outranks the other by arriving last.
   async controlService(unit: string, verb: 'start' | 'stop' | 'restart') {
+    const viewer = this.data.viewerVersion
+    const read = ++this.serviceRead
     const heard = this.servicesHeard
     const { services } = await api.serviceControl(unit, verb)
+    if (viewer !== this.data.viewerVersion || !this.ownsFleet() || read < this.serviceLanded) return
+    this.serviceLanded = read
     if (heard === this.servicesHeard) this.set({ services })
   }
 
+  private linkReads = new Map<string, symbol>()
   async loadLinks(channelId: string) {
-    const { links } = await api.links(channelId)
-    const counts = { ...this.data.links, [channelId]: links.length }
-    this.set({ linked: { ...this.data.linked, [channelId]: links }, links: counts })
+    const access = this.data.accessVersion
+    const read = Symbol()
+    this.linkReads.set(channelId, read)
+    try {
+      const { links } = await api.links(channelId)
+      if (this.data.accessVersion !== access || this.linkReads.get(channelId) !== read) return
+      const counts = { ...this.data.links, [channelId]: links.length }
+      this.set({ linked: { ...this.data.linked, [channelId]: links }, links: counts })
+    } finally {
+      if (this.linkReads.get(channelId) === read) this.linkReads.delete(channelId)
+    }
   }
 
 
@@ -1683,14 +2673,24 @@ class Store {
     }, delay)
   }
 
-  async resync() {
+  /** After a reconnect (`focus`: a new hub connection, whose focus reply carries the live runs) or a missed frame. */
+  async resync(focus = false) {
+    this.gaps++
+    // HELLO can invalidate the first link read before a row has ever been
+    // cached. Its mounted view won't run its channel-change effect again.
+    const links = new Set(this.linkReads.keys())
+    for (const id of this.shown.keys()) if (this.data.linked[id] || this.data.links[id]) links.add(id)
+    this.set({ accessVersion: (this.data.accessVersion ?? 0) + 1, opened: {}, privateReplies: {} })
     forgetMissingImages()
-    this.emit('RESYNC', null)
+    this.emit('RESYNC', { focus })
     const previous = this.data.state
     // A state load that fails is tried again, and does not hold back the messages.
     window.clearTimeout(this.stateRetry)
     await this.loadState(true).catch(() => this.retryState())
-    if (this.data.services) void this.loadServices().catch(() => {})
+    for (const id of links) if (this.channel(id)) void this.loadLinks(id).catch(() => {})
+    // A failed read batch may be the last action in the old chat. No new
+    // read in the current chat should be needed to send it again.
+    this.flushReads()
     const next = this.data.state
     const prior = previous?.history, current = next?.history
     const comparable = prior && current && prior !== current && prior.instance === current.instance && previous?.me.id === next?.me.id
@@ -1723,7 +2723,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
+const REPLAYED = new Set(['MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.
@@ -1765,6 +2765,30 @@ function openGaps(list: Message[], gaps: Gap[] | undefined) {
   return open.length ? open : undefined
 }
 
+// A page from the hub is authoritative, including fields that disappeared. Compare the
+// final rows in snowflake order so an insertion or deletion doesn't invalidate its neighbours.
+function reuseHistory(previous: Message[], next: Message[]) {
+  if (!previous.length) return next
+  let old = 0
+  for (let i = 0; i < next.length; i++) {
+    const row = next[i]!
+    while (old < previous.length && snowflakeGt(row.id, previous[old]!.id)) old++
+    const prior = previous[old]
+    if (prior?.id === row.id) {
+      if (prior === row || (!prior.local && !row.local && sameFields(prior, row))) next[i] = prior
+      old++
+    }
+  }
+  return previous.length === next.length && next.every((m, i) => m === previous[i]) ? previous : next
+}
+
+function sameFields(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameFields(Reflect.get(a, key), Reflect.get(b, key)))
+}
+
 function mergeById(base: Message[], incoming: Message[]) {
   const map = new Map(base.map((m) => [m.id, m]))
   for (const m of incoming) map.set(m.id, { ...map.get(m.id), ...m })
@@ -1790,6 +2814,33 @@ export function nameVersion(state: HubState | null): number {
   named.channels = state.channels
   named.threads = state.threads
   return named.version
+}
+
+// Members get thread events, never the owner's fleet totals. Use the same
+// projected sessions as Agents, retaining the hub's order, spelling and status.
+function memberMachines(machines: MachineSummary[], sessions: Data['sessions']): MachineSummary[] {
+  const totals = new Map<string, MachineSummary>()
+  for (const id in sessions) {
+    const { machine, state } = sessions[id]!
+    if (!machine) continue
+    const key = machine.toLowerCase()
+    let row = totals.get(key)
+    if (!row) {
+      row = { name: machine, online: null, running: 0, waiting: 0, failed: 0 }
+      totals.set(key, row)
+    }
+    if (state === 'busy') row.running++
+    else if (state === 'waiting' || state === 'failed') row[state]++
+  }
+  const rows: MachineSummary[] = []
+  for (const m of machines) {
+    const key = m.name.toLowerCase(), row = totals.get(key)
+    if (!row) continue
+    totals.delete(key)
+    rows.push({ ...m, running: row.running, waiting: row.waiting, failed: row.failed })
+  }
+  // First visible thread on another machine since the snapshot.
+  return rows.concat([...totals.values()])
 }
 
 // Counts over every session and every mention, which the rail, the inbox button and the open chat
@@ -1839,6 +2890,18 @@ export function userById(list: User[], id: string): User | undefined {
   return index.get(id)
 }
 
+// Only search and pickers need to hide these rows while a refresh is in
+// flight. Keep the mounted reader, its draft and other servers in place.
+export function useSearchState() {
+  const state = useStore(d => d.state)
+  const pending = useStore(d => d.pendingAccess)
+  return useMemo(() => {
+    if (!state || !pending) return state
+    const listed = (c: Channel) => !pending.has('*') && !pending.has(c.guild_id ?? state.guild.id)
+    return { ...state, channels: state.channels.filter(listed), threads: state.threads.filter(listed) }
+  }, [state, pending])
+}
+
 // `same` keeps the earlier value while it holds, for a component that shows less of a part of
 // the store than changes in it: it is drawn again only for what it shows.
 export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => boolean): T {
@@ -1855,6 +2918,12 @@ export function useSession(threadId: string): SessionSummary | undefined {
   const subscribe = useCallback((listener: () => void) => store.onSession(threadId, listener), [threadId])
   return useSyncExternalStore(subscribe, () => store.data.sessions[threadId])
 }
+// Only the starter cards for this thread need to know who replied.
+export function useLastWriter(id: string) {
+  const subscribe = useCallback((listener: () => void) => store.onWriter(id, listener), [id])
+  return useSyncExternalStore(subscribe, () => store.lastWriter(id))
+}
+
 // The id of one channel's newest message, drawn again only when that one moves.
 export function useLast(channelId: string | null | undefined): string | undefined {
   const subscribe = useCallback((listener: () => void) => (channelId ? store.onLast(channelId, listener) : () => {}), [channelId])

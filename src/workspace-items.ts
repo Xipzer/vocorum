@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { generateSnowflake } from 'discord-digital-twin/src'
-import { THREAD_TYPES } from './access.ts'
+import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import { encodedRuns, maskSecrets } from './workspace-board.ts'
@@ -44,7 +44,7 @@ const ACTION_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/
 // What a page asked its agent to do stays readable to the bot this long after the click.
 const ACTION_TTL_MS = 10 * 60_000
 export const ACTION_PREFIX = 'ws:'
-type Action = { thread: string; item: string; v: number; name: string; data: unknown; user: string; machine: string; at: number }
+type Action = { thread: string; item: string; v: number; attachment: string; name: string; data: unknown; user: string; machine: string; at: number }
 // What each kind may be. A page is one self-contained HTML file.
 const DOC_TYPES = /^(text\/(markdown|plain|csv)|application\/(pdf|json)|image\/(png|jpeg|gif|webp)|audio\/[\w.+-]+|video\/[\w.+-]+)$/
 const EXTENSIONS: Record<string, string> = { 'text/html': 'html', 'text/markdown': 'md', 'text/plain': 'txt', 'text/csv': 'csv', 'application/pdf': 'pdf', 'application/json': 'json', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
@@ -97,12 +97,13 @@ export class WorkspaceItems {
   }
 
   // A thread's items, newest change first, each with all its versions, for one device.
-  async read(thread: string, device: string): Promise<{ thread_id: string; items: WorkspaceItem[] }> {
+  async read(thread: string, device: string, viewer?: string): Promise<{ thread_id: string; items: WorkspaceItem[] }> {
     const items = (await this.db.execute({ sql: 'SELECT id, kind, title, machine, v, updated_at FROM workspace_items WHERE thread = ? ORDER BY updated_at DESC, id', args: [thread] })).rows
     if (items.length === 0) return { thread_id: thread, items: [] }
     const versions = (await this.db.execute({ sql: 'SELECT id, v, attachment, at FROM workspace_versions WHERE thread = ? ORDER BY v', args: [thread] })).rows
     const seen = new Map((await this.db.execute({ sql: 'SELECT id, v FROM workspace_seen WHERE device = ? AND thread = ?', args: [device, thread] })).rows.map((r) => [String(r['id']), Number(r['v'])]))
-    const sent = (await this.db.execute({ sql: 'SELECT id, v, briefing, user, picks, answers, text, at FROM workspace_briefing_answers WHERE thread = ? ORDER BY v, at', args: [thread] })).rows
+    const sent = viewer && await this.hub.access.can(viewer, thread, P.READ_MESSAGE_HISTORY)
+      ? (await this.db.execute({ sql: 'SELECT id, v, briefing, user, picks, answers, text, at FROM workspace_briefing_answers WHERE thread = ? AND user = ? ORDER BY v, at', args: [thread, viewer] })).rows : []
     const out: WorkspaceItem[] = []
     for (const item of items) {
       const id = String(item['id'])
@@ -115,6 +116,8 @@ export class WorkspaceItems {
       }
       out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }), ...answersOf(sent, id) })
     }
+    if (viewer && !(await this.hub.access.can(viewer, thread, P.VIEW_CHANNEL))) throw new HttpError(403, 'Workspace no longer visible')
+    if (viewer && sent.length && !(await this.hub.access.can(viewer, thread, P.READ_MESSAGE_HISTORY))) for (const item of out) delete item.answers
     return { thread_id: thread, items: out }
   }
 
@@ -132,45 +135,64 @@ export class WorkspaceItems {
   // and clicked to the item's machine as `ws:<item>:<v>:<id>`. The bot reads what was asked with
   // GET /hub/workspace/:thread/actions/:id. Only the newest version of an item can ask.
   async action(thread: string, id: string, userId: string, body: Record<string, unknown>) {
-    const item = (await this.db.execute({ sql: 'SELECT machine, v FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+    const item = (await this.db.execute({ sql: 'SELECT machine, v, attachment FROM workspace_items JOIN workspace_versions USING(thread,id,v) WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
     if (!item) throw new HttpError(404, 'Unknown item')
     const v = Number.isSafeInteger(body['v']) ? (body['v'] as number) : bad('v must be a version number')
     if (v !== Number(item['v'])) throw new HttpError(409, 'This version is no longer the newest: open the newest and try again')
+    // A closed item can be published again under the same name and version.
+    if (body['attachment'] !== undefined && body['attachment'] !== String(item['attachment'])) throw new HttpError(409, 'This page has been replaced. Open the newest page.')
     const name = typeof body['name'] === 'string' && ACTION_NAME.test(body['name']) ? body['name'] : bad('name is 1 to 32 of a-z, 0-9, - and _')
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { archived: true } })
     if (channel?.archived) throw new HttpError(409, 'This thread is archived')
     // A Briefing's Send: kept once its agent takes it, and only once per version.
-    const answers = name === BRIEFING_KIND ? await this.checkSend(thread, id, v, body['data']) : null
     const machine = String(item['machine']).toLowerCase()
     // A component click needs a message: the newest of the hub bot's in the thread that carries no board.
     const recent = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: this.hub.options.config.botUserId }, orderBy: { id: 'desc' }, take: 20, select: { id: true } })
     const carriers = await this.hub.boards.carriers(recent.map((r) => r.id))
     const target = recent.find((r) => !carriers.has(r.id))
     if (!target) throw new HttpError(409, 'The agent has no message in this thread')
+    const action = { thread, item: id, v, attachment: String(item['attachment']), name, data: body['data'] ?? null, user: userId, machine, at: Date.now() }
+    if (!(await this.currentAction(action))) throw new HttpError(409, 'Open the current page before sending')
+    const answers = name === BRIEFING_KIND ? await this.checkSend(thread, id, v, body['data']) : null
     for (const [key, kept] of this.actions) if (Date.now() - kept.at > ACTION_TTL_MS) this.actions.delete(key)
     const actionId = crypto.randomBytes(9).toString('base64url')
-    this.actions.set(actionId, { thread, item: id, v, name, data: body['data'] ?? null, user: userId, machine, at: Date.now() })
-    if (answers) this.sending.add(answers.key)
+    this.actions.set(actionId, action)
+    let active = true
     return {
       customId: `${ACTION_PREFIX}${id}:${v}:${actionId}`,
       messageId: target.id,
       forget: () => {
+        if (!active) return
+        active = false
         this.actions.delete(actionId)
         if (answers) this.sending.delete(answers.key)
       },
       // The agent took it: a Briefing's answers are kept, and its readers hear of them.
       taken: async (): Promise<SentAnswers | null> => {
+        if (!active) throw new HttpError(409, 'Action no longer active')
+        active = false
         if (!answers) return null
-        this.sending.delete(answers.key)
-        return this.keepAnswers(thread, id, v, answers, userId)
+        try { return await this.keepAnswers(thread, id, v, answers, userId, action.attachment) }
+        finally { this.sending.delete(answers.key) }
       },
     }
   }
 
+  private async currentAction(action: Action) {
+    if (!(await this.hub.access.can(action.user, action.thread, P.SEND_MESSAGES_IN_THREADS))) return false
+    if (action.name === BRIEFING_KIND && !(await this.hub.access.can(action.user, action.thread, P.READ_MESSAGE_HISTORY))) return false
+    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: action.thread }, select: { archived: true, locked: true } })
+    if (!channel || channel.archived) return false
+    if (channel.locked && !(await this.hub.access.can(action.user, action.thread, P.MANAGE_THREADS))) return false
+    const current = await this.db.execute({ sql: 'SELECT 1 FROM workspace_items JOIN workspace_versions USING(thread,id,v) WHERE thread=? AND id=? AND v=? AND attachment=? AND lower(machine)=?', args: [action.thread, action.item, action.v, action.attachment, action.machine] })
+    return current.rows.length > 0
+  }
+
   // A Briefing's answers, kept once per version: the page shows them as sent and sends no more.
-  private async keepAnswers(thread: string, id: string, v: number, answers: { briefing: string; picks: Picks; answers: Answer[]; text: string }, userId: string): Promise<SentAnswers> {
+  private async keepAnswers(thread: string, id: string, v: number, answers: { briefing: string; picks: Picks; answers: Answer[]; text: string }, userId: string, attachment: string): Promise<SentAnswers> {
     const at = Date.now()
-    await this.db.execute({ sql: 'INSERT OR IGNORE INTO workspace_briefing_answers (thread, id, v, briefing, user, picks, answers, text, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', args: [thread, id, v, answers.briefing, userId, JSON.stringify(answers.picks), JSON.stringify(answers.answers), answers.text, at] })
+    const saved = await this.db.execute({ sql: 'INSERT OR IGNORE INTO workspace_briefing_answers (thread, id, v, briefing, user, picks, answers, text, at) SELECT thread,id,v,?,?,?,?,?,? FROM workspace_versions WHERE thread=? AND id=? AND v=? AND attachment=?', args: [answers.briefing, userId, JSON.stringify(answers.picks), JSON.stringify(answers.answers), answers.text, at, thread, id, v, attachment] })
+    if (!saved.rowsAffected) throw new HttpError(409, 'Answers already sent or page closed')
     const item = (await this.db.execute({ sql: 'SELECT kind, title, machine, v, updated_at FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
     if (item) this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: String(item['kind']), title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString() }, { channelId: thread })
     return { v, briefing: answers.briefing, picks: answers.picks, answers: answers.answers, text: answers.text, user_id: userId, at: new Date(at).toISOString() }
@@ -189,8 +211,12 @@ export class WorkspaceItems {
     const text = typeof d['text'] === 'string' && d['text'].trim() && d['text'].length <= TEXT_LIMIT ? d['text'] : bad('text is the answers in words')
     const key = `${thread}\0${id}\0${v}\0${briefing}`
     if (this.sending.has(key)) throw new HttpError(409, 'These answers are on their way to the agent')
-    const kept = await this.db.execute({ sql: 'SELECT 1 FROM workspace_briefing_answers WHERE thread = ? AND id = ? AND v = ? AND briefing = ?', args: [thread, id, v, briefing] })
-    if (kept.rows.length) throw new HttpError(409, 'Answers were already sent from this version')
+    // Claim before the first asynchronous read and hold through the durable insert.
+    this.sending.add(key)
+    try {
+      const kept = await this.db.execute({ sql: 'SELECT 1 FROM workspace_briefing_answers WHERE thread = ? AND id = ? AND v = ? AND briefing = ?', args: [thread, id, v, briefing] })
+      if (kept.rows.length) throw new HttpError(409, 'Answers were already sent from this version')
+    } catch (error) { this.sending.delete(key); throw error }
     return { key, briefing, picks, answers, text }
   }
 
@@ -224,6 +250,7 @@ export class WorkspaceItems {
       const action = this.actions.get(asked[2]!)
       if (!action || action.thread !== asked[1] || action.machine !== machine.toLowerCase() || Date.now() - action.at > ACTION_TTL_MS) throw new HttpError(404, 'Unknown action')
       const user = await this.hub.twin.prisma.user.findUnique({ where: { id: action.user }, select: { id: true, username: true, globalName: true } })
+      if (!user || !(await this.currentAction(action)) || this.actions.get(asked[2]!) !== action) throw new HttpError(404, 'Unknown action')
       return { item: action.item, v: action.v, name: action.name, data: action.data, user: { id: action.user, name: user?.globalName || user?.username || 'user' } }
     }
     // PUT .../items/:id/answers: the Briefing was answered on the other chat (Discord), whose bot already
@@ -233,15 +260,18 @@ export class WorkspaceItems {
     if (elsewhere) {
       if (req.method !== 'PUT') throw new HttpError(405, 'Method not allowed')
       const thread = elsewhere[1]!, id = elsewhere[2]!
-      const row = (await this.db.execute({ sql: 'SELECT machine, v FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+      const row = (await this.db.execute({ sql: 'SELECT machine, v, attachment FROM workspace_items JOIN workspace_versions USING(thread,id,v) WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
       // Another machine's item is as unknown to this one as one that is not there.
       if (!row || String(row['machine']).toLowerCase() !== machine.toLowerCase()) { req.resume(); throw new HttpError(404, 'Unknown item') }
       const body = await readJson(req)
       const v = Number.isSafeInteger(body['v']) && (body['v'] as number) > 0 ? (body['v'] as number) : bad('v must be a version number')
       if (v !== Number(row['v'])) throw new HttpError(409, 'This version is no longer the newest')
       const userId = typeof body['user_id'] === 'string' && (await this.hub.twin.prisma.user.findUnique({ where: { id: body['user_id'] }, select: { id: true } })) ? body['user_id'] : bad('user_id is the person who answered')
+      if (body['attachment'] !== undefined && body['attachment'] !== String(row['attachment'])) throw new HttpError(409, 'Page replaced')
+      if (!(await this.currentAction({ thread, item: id, v, attachment: String(row['attachment']), name: BRIEFING_KIND, user: userId, machine: machine.toLowerCase(), data: null, at: Date.now() }))) throw new HttpError(403, 'Cannot record answers here')
       const answers = await this.checkSend(thread, id, v, body)
-      return this.keepAnswers(thread, id, v, answers, userId)
+      try { return await this.keepAnswers(thread, id, v, answers, userId, String(row['attachment'])) }
+      finally { this.sending.delete(answers.key) }
     }
     // POST .../items/:id/show: asks him to look at the version that is there, with no new version.
     const look = /^\/hub\/workspace\/(\d{1,20})\/items\/([^/]+)\/show$/.exec(pathname)

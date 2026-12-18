@@ -2,8 +2,7 @@
 // category, channel or thread (Discord's levels: all messages, mentions only,
 // nothing; plus mute until). Pushes go to installed PWAs for messages the
 // settings allow and for sessions that start waiting on the owner ("needs
-// you"), unless a device is in front: then the open app shows it, or the person is on
-// Do Not Disturb.
+// you"). A device reading the destination is quiet; Do Not Disturb covers all devices.
 
 import { getMessageVisibleText } from 'discord-digital-twin/src'
 import type { Hub } from './hub.ts'
@@ -210,19 +209,18 @@ export class Notifications {
     }
   }
 
-  // One push to a person about a channel, if their settings allow it and no device of theirs is in front.
+  // One notice per eligible device, subject to the person's settings.
   async deliver(userId: string, where: NonNullable<Awaited<ReturnType<Notifications['chain']>>>, n: { kind: PushKind; title: string; body: string; message_id: string | null }) {
     const channelId = where.chain[0]!
     // Never about a test fixture (fixtures.ts): a rig's typing is nobody's news.
     if (!(await this.hub.access.listed(userId, channelId))) return
     if (!shouldNotify(n.kind, effectiveSetting(where.chain, await this.hub.store.notificationSettings(userId)))) return
-    // A device in front shows it in the app (Discord also holds phone pushes while the desktop is active).
-    if (this.hub.presence.visibleDevices(userId).size > 0) return
     const key = `${userId}:${channelId}`
     const previous = this.lastPush.get(key)
     const rank = { message: 0, mention: 1, needs_you: 2, reminder: 2, security: 3 }
     if (previous && Date.now() - previous.at < REPEAT_MS && rank[n.kind] <= rank[previous.kind]) return
-    this.lastPush.set(key, { at: Date.now(), kind: n.kind })
+    const attempt = { at: Date.now(), kind: n.kind }
+    this.lastPush.set(key, attempt)
     const payload: PushPayload = {
       ...n,
       title: where.guildName && this.hub.guilds.length > 1 ? `${n.title} · ${where.guildName}` : n.title,
@@ -231,16 +229,27 @@ export class Notifications {
       channel_id: channelId,
       guild_id: where.guildId,
     }
-    await this.pushAll(payload, { userId })
+    const { sent, failed } = await this.pushAll(payload, { userId, unlessReading: channelId })
+    // Suppressing every route must not mute the first notice after leaving the chat.
+    if (!sent && !failed && this.lastPush.get(key) === attempt) {
+      if (previous) this.lastPush.set(key, previous)
+      else this.lastPush.delete(key)
+    }
   }
 
-  async pushAll(payload: PushPayload, only: { userId?: string; deviceId?: string }) {
+  async pushAll(payload: PushPayload, only: { userId?: string; deviceId?: string; unlessReading?: string }) {
     // Do Not Disturb: no notifications at all, like Discord on desktop.
     if (only.userId && this.hub.presence.doNotDisturb(only.userId)) return { sent: 0, failed: 0 }
-    const targets = (await this.hub.store.pushSubscriptions()).filter((t) => (!only.deviceId || t.deviceId === only.deviceId) && (!only.userId || (t.userId ?? this.owner) === only.userId))
+    const subscriptions = await this.hub.store.pushSubscriptions()
+    // Decide once for both adapters, after the lookup. One foreground tab quiets its
+    // own device, not another reader. Test alerts and reminders remain explicit.
+    const quiet = only.userId && only.unlessReading ? this.hub.events.reading(only.userId, only.unlessReading) : new Set<string>()
+    const apps = this.hub.events.notifyApps(payload, only, quiet)
+    const targets = subscriptions.filter((t) =>
+      !quiet.has(t.deviceId) && !apps.has(t.deviceId) &&
+      (!only.deviceId || t.deviceId === only.deviceId) && (!only.userId || (t.userId ?? this.owner) === only.userId))
     const results = await Promise.all(targets.map((t) => this.pushOne(t, payload)))
-    const apps = this.hub.events.notifyApps(payload, only)
-    return { sent: results.filter((r) => r === 'sent').length + apps, failed: results.filter((r) => r !== 'sent').length }
+    return { sent: results.filter((r) => r === 'sent').length + apps.size, failed: results.filter((r) => r !== 'sent').length }
   }
 
   private async pushOne(target: PushTarget & { deviceId: string }, payload: PushPayload) {

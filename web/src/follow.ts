@@ -9,11 +9,17 @@ import { glide, type Glide } from './text.ts'
 export type Follow = 'end' | 'free' | { glide: 'end' | 'place' }
 
 // How far the list is from its end, and how close counts as being there.
-export const fromEnd = (el: HTMLElement) => el.scrollHeight - el.clientHeight - el.scrollTop
+const bottom = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight)
+export const fromEnd = (el: HTMLElement) => bottom(el) - el.scrollTop
 export const isEnd = (el: HTMLElement) => fromEnd(el) <= 3
 // A wheel, a key or a finger let go of moves the list for a moment after its event (a wheel's
 // smooth step, a fling's momentum); each scroll of that run carries it on by as much.
 const MOMENT = 200
+
+// The keyboard trades list translation for scroll outside React. It must ask the
+// same reader as the chat's layout and ResizeObserver paths before doing so.
+const readers = new WeakMap<HTMLElement, Following>()
+export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? false
 
 export class Following {
   state: Follow = 'end'
@@ -28,6 +34,20 @@ export class Following {
   // His own hand on the list: a finger or a mouse button held on it, and until when a wheel, a key,
   // a status bar tap or a finger just let go of still moves it.
   private held = false
+  private pressed?: { row: HTMLElement; top: number; scroll: number }
+  private coasting = false
+  private pane?: HTMLElement
+  private correction?: number
+  bind(el: HTMLElement) {
+    this.pane = el
+    readers.set(el, this)
+    return () => {
+      window.clearTimeout(this.correction)
+      this.pressed = undefined
+      this.pane = undefined
+      readers.delete(el)
+    }
+  }
   private his = 0
   // A finger that went down on the list itself: where, where it is now, and the touchmove that
   // set it moving. Its drag sends the keyboard down once (Chat.tsx), as Discord's on-drag dismissal
@@ -44,10 +64,29 @@ export class Following {
     this.size = { pane: el.clientHeight, content: el.scrollHeight }
   }
 
-  hold(down: boolean, finger?: { clientX: number; clientY: number }) {
+  hold(down: boolean, finger?: { clientX: number; clientY: number; target?: EventTarget | null }) {
+    // While a finger rests on a message, a row above can gain or lose height
+    // (for example, its first reaction). Keep the actual pressed row in place.
+    const row = down && finger?.target && finger.target instanceof Element ? finger.target.closest<HTMLElement>('.message') : null
+    this.pressed = row && this.pane?.contains(row) ? { row, top: row.offsetTop, scroll: this.pane.scrollTop } : undefined
+    // Chromium can anchor to the bottom itself after a long answer shrinks and
+    // starts wrapping again. That moves the reader even without a scroll write.
+    this.pane?.toggleAttribute('data-held', down)
+    this.coasting = !down && this.finger !== null && this.upright() && Math.abs(this.finger.dy) > SLOP
     this.held = down
     this.finger = down && finger ? { x: finger.clientX, y: finger.clientY, dx: 0, dy: 0 } : null
     this.nudge()
+    if (!down && this.pane && fromEnd(this.pane) < -1) this.correctAfterLift(this.pane)
+  }
+  // WebKit can leave the viewport past a shortened list without another resize.
+  // Wait for the last momentum scroll, then correct only an actual overrun.
+  private correctAfterLift(el: HTMLElement) {
+    window.clearTimeout(this.correction)
+    this.correction = window.setTimeout(() => {
+      if (this.held || this.pane !== el || fromEnd(el) >= -1) return
+      if (performance.now() < this.his) return this.correctAfterLift(el)
+      this.keep(el)
+    }, MOMENT)
   }
   /** A move of the finger held on the list. Returns the drag's first move when the list cannot
    *  scroll the way the finger goes and it has gone past the slop, mostly up or down. */
@@ -57,6 +96,7 @@ export class Following {
     f.moved ??= e
     f.dx = t.clientX - f.x
     f.dy = t.clientY - f.y
+    if (e.touches.length !== 1 || Math.hypot(f.dx, f.dy) > SLOP) this.pressed = undefined
     if (Math.abs(f.dy) <= SLOP || !this.upright()) return undefined
     // Up the screen shows newer messages, of which there are none at the end; down shows older, none at the top.
     if (f.dy < 0 ? fromEnd(el) >= 1 : el.scrollTop > 0) return undefined
@@ -68,9 +108,21 @@ export class Following {
     this.his = performance.now() + MOMENT
   }
 
+  // A stream can grow without a scroll event. Yield before the first automatic
+  // write, including a footer resize in the same frame. An ordinary tap with no
+  // growth leaves follow intact. A selection can outlive the finger that made it.
+  reading(el: HTMLElement) {
+    const selection = el.ownerDocument?.getSelection()
+    const busy = this.held || (this.coasting && performance.now() < this.his) ||
+      (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) || el.parentElement?.classList.contains('picking')
+    if (busy && fromEnd(el) > 1) this.release()
+    return Boolean(busy)
+  }
+
   // Every scroll the list makes itself goes through here.
   scroll = (el: HTMLElement, top: number) => {
-    el.scrollTop = top
+    // Keep the requested position inside the current list even during a fling.
+    el.scrollTop = Math.max(0, Math.min(top, bottom(el)))
     this.at = el.scrollTop
     this.look(el)
   }
@@ -89,10 +141,36 @@ export class Following {
     if (this.state === 'end') this.state = 'free'
   }
 
-  // A reader at the end stays there, through new messages and changes of size.
+  // A reader at the end stays there, through new messages and changes of size. Also when the view
+  // stands past the end: a list that got shorter under it (its old pages let go on reaching the
+  // newest, a line taken back) is fitted by WebKit only while no touch on it counts as under way,
+  // and otherwise keeps the view where it was, below the newest message with nothing drawn, until
+  // the page places it. A finger or a fling that pulls the list past its end is his, and left to him.
   keep(el: HTMLElement) {
+    const pressed = this.pressed
+    if (pressed && el === this.pane) {
+      if (el.scrollTop !== pressed.scroll || !el.contains(pressed.row)) this.pressed = undefined
+      else {
+        const top = pressed.row.offsetTop
+        if (top !== pressed.top) {
+          this.scroll(el, pressed.scroll + top - pressed.top)
+          pressed.top = top
+          pressed.scroll = el.scrollTop
+        }
+      }
+    }
     if (this.state !== 'end') return
-    if (fromEnd(el) > 1) el.scrollTop = el.scrollHeight
+    const from = fromEnd(el)
+    if (from > 1 && this.reading(el)) return
+    if (from > 1) return this.scroll(el, bottom(el))
+    if (from < -1 && !this.held) {
+      // A jump can discard older pages while the previous scroll is still
+      // coasting. If the old position no longer exists, waiting for momentum
+      // to stop leaves a blank pane. Keep genuine edge bounce under the hand.
+      const cut = el.scrollHeight < this.size.content && this.at > bottom(el) + 1
+      if (cut || performance.now() >= this.his) return this.scroll(el, bottom(el))
+      if (this.pane === el) this.correctAfterLift(el)
+    }
     this.at = el.scrollTop
     this.look(el)
   }
@@ -129,12 +207,20 @@ export class Following {
     this.leaving = false
     if (end && isEnd(el)) this.settle(el, 'end')
     else this.state = { glide: end ? 'end' : 'place' }
-    glide(el, end ? () => el.scrollHeight - el.clientHeight : () => to, this.motion, () => this.settle(el, end ? 'end' : undefined), (top) => this.scroll(el, top))
+    glide(el, end ? () => bottom(el) : to, this.motion, () => this.settle(el, end ? 'end' : undefined), (top) => this.scroll(el, top))
   }
 
   // Where a glide under way is heading, else where the list is: the next paging step starts there.
   heading(el: HTMLElement) {
     return this.motion.frame ? this.motion.to : el.scrollTop
+  }
+
+  // Jump to present takes over the previous fling, but never a held finger
+  // or a new gesture. Otherwise keep() can drop a jump that trims old pages.
+  toPresent(el: HTMLElement) {
+    this.stop(el)
+    this.coasting = false
+    this.his = 0
   }
 
   // Input stops a glide, and the view is by where that left it.

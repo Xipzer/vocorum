@@ -93,10 +93,18 @@
 /* A new server's welcome: Discord's checklist (centred heading, 440 wide rows of icon,
    title and note, a chevron or copy mark at the end). */
 .welcome {
+  /* The chat frame is pinned on a phone. Scroll the checklist inside it. */
+  overflow-y: auto;
+  min-height: 0;
   width: 100%;
   max-width: 440px;
-  padding: 0 16px;
+  padding: 16px 16px max(16px, env(safe-area-inset-bottom));
   text-align: center;
+}
+@media (max-width: 767px) {
+  .welcome {
+    margin-top: calc(env(safe-area-inset-top) + 48px);
+  }
 }
 .welcome h1 {
   margin: 0;
@@ -158,10 +166,7 @@
 .welcome-text span {
   font: 400 14px/18px var(--font);
   color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .welcome-text code {
   font: 13px/18px var(--mono);
@@ -170,12 +175,6 @@
 /* A choice among the first steps: a switch instead of a link, its note in full. */
 .welcome-choice {
   cursor: default;
-}
-.welcome-text .welcome-wrap {
-  white-space: normal;
-  overflow: visible;
-}
-.welcome-choice {
   --set-switch: 40px;
   --set-knob: 18px;
 }

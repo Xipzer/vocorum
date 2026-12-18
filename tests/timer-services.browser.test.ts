@@ -3,6 +3,7 @@
 // red Stop); no "Waiting since" the timer's start. Its history gathers the many new versions one
 // run makes into one row. FOLD_SHOTS takes the page in both themes.
 
+import { openDashboardTab } from './dashboard-tab.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -40,7 +41,7 @@ afterAll(async () => { if (ready) await f.stop() })
 async function open(theme: 'vocorum' | 'dark' = 'vocorum') {
   const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
-  await p.locator('.user-panel > .services-button').click()
+  await openDashboardTab(p, 'Services')
   await p.locator('.service-row', { hasText: 'vocorum-sync' }).click()
   await p.locator('.service-detail .history li').first().waitFor()
   return p

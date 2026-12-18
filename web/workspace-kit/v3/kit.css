@@ -390,6 +390,22 @@
   background: var(--vk-card);
 }
 .vk-card > :last-child { margin-bottom: 0; }
+/* A card's state as its left edge (v3 on, opt-in): the app's own formula (web/src/card-edges.css),
+   copied here because a page's frame has none of the app's sheets. A bar from the outer edge, the
+   outer radius, its inner face flat 5px in; the card keeps its neutral outline. */
+:where([data-edge]) { position: relative; }
+[data-edge]::before {
+  content: ''; position: absolute; pointer-events: none;
+  inset: -1px;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  background: linear-gradient(to right, var(--vk-edge, var(--vk-line-raised)) 4px, transparent 4px) padding-box;
+}
+[data-edge='info'], [data-edge='running'] { --vk-edge: var(--vk-accent); }
+[data-edge='waiting'], [data-edge='stale'] { --vk-edge: var(--vk-warn); }
+[data-edge='done'] { --vk-edge: var(--vk-ok); }
+[data-edge='failed'] { --vk-edge: var(--vk-danger); }
+[data-edge='idle'] { --vk-edge: var(--vk-line-raised); }
 .vk-card-title {
   margin: 0 0 12px;
   color: var(--vk-text-strong);

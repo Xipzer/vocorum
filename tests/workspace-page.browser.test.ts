@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { snowflake } from '../src/config.ts'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, webDir, type Fold } from './fold-kit.ts'
@@ -70,6 +71,88 @@ async function openOnPhone(p: Page) {
   await p.locator('.sheet-item', { hasText: /^Workspace/ }).click()
 }
 const workspaceButton = (p: Page) => p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ })
+
+test.skipIf(!behaviour || !kit)('a delayed Workspace read cannot roll back an update or bring back a closed document', async () => {
+  const p = await f.page('desktop')
+  const headers = { 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': 'Plan' }
+  const url = `**/client/threads/${work.id}/workspace`
+  const plan = pop(p).locator('.look-doc')
+  try {
+    await put('plan', '# First draft', headers)
+    await f.go(p, `#/c/${work.id}?w=plan`)
+    await plan.getByText('First draft').waitFor()
+    const draft = p.locator('.app > .chat .composer textarea')
+    await draft.fill('Keep this question')
+    for (const closing of [false, true]) {
+      const ready = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const done = Promise.withResolvers<void>()
+      await p.route(url, async (route) => {
+        const response = await route.fetch()
+        ready.resolve()
+        await release.promise
+        await route.fulfill({ response }).catch(() => {})
+        done.resolve()
+      }, { times: 1 })
+      try {
+        await put('plan', '# Superseded draft', headers)
+        await ready.promise
+        if (closing) {
+          const reply = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/plan`, { method: 'DELETE', headers: { authorization: `Bot ${f.demo.credential}` } })
+          expect(reply.ok).toBe(true)
+          await pop(p).locator('.wsp-empty').waitFor()
+        } else {
+          await put('plan', '# Final plan', headers)
+          await plan.getByText('Final plan').waitFor()
+        }
+      } finally { release.resolve() }
+      await done.promise
+      await p.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+      expect.soft(await pop(p).locator('.wsp-title .look-name').innerText()).toBe(closing ? 'Workspace' : 'Plan')
+      expect.soft(await pop(p).locator('.look-versions').allTextContents()).toEqual(closing ? [] : ['v3/3'])
+      expect.soft(await draft.inputValue()).toBe('Keep this question')
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour || !kit)('a changed viewer cannot inherit an open workspace after a failed refresh',async()=>{
+  const p=await f.page('desktop')
+  try {
+    await f.go(p,`#/c/${work.id}?w=rollout-notes`)
+    const doc=pop(p).locator('.look-doc')
+    await doc.getByText('Rollout notes').waitFor()
+    await p.route(`**/client/threads/${work.id}/workspace`, r=>r.fulfill({status:503}))
+    const other = snowflake()
+    await p.route('**/client/state', async r=>{
+      const response=await r.fetch({headers:{...r.request().headers(),'x-vocorum-state':''}})
+      const body=await response.json();delete body.checkpoint
+      body.me={...body.me,id: other}
+      await r.fulfill({response,json:body})
+    })
+    const changed=p.waitForResponse('**/client/state')
+    f.hub.events.send('ACCESS_CHANGED',{guild_id:work.guildId})
+    await (await changed).finished()
+    await expect.poll(()=>doc.count(),{timeout:2500}).toBe(0)
+  }finally{await p.context().close()}
+})
+
+test.skipIf(!behaviour || !kit)('an offline Workspace keeps the current page, but a loss of access removes it until access returns', async () => {
+  const p = await f.page('phone')
+  const url = `**/client/threads/${work.id}/workspace`
+  try {
+    await f.go(p, `#/c/${work.id}?w=rollout-notes`)
+    const doc = pop(p).locator('.look-doc')
+    await doc.getByText('Rollout notes').waitFor()
+    for (const status of [503, 403, 200]) {
+      if (status !== 200) await p.route(url, (route) => route.fulfill({ status }), { times: 1 })
+      const read = p.waitForResponse((r) => r.url().endsWith(`/client/threads/${work.id}/workspace`) && r.status() === status)
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: work.guildId })
+      await (await read).finished()
+      if (status === 403) await pop(p).locator('.wsp-empty').waitFor()
+      else await doc.getByText('Rollout notes').waitFor()
+    }
+  } finally { await p.context().close() }
+})
 
 test.skipIf(!behaviour || !kit)('a page the agent wrote is shown live, with no origin, and talks to the Workspace only through the bridge', async () => {
   const p = await f.page('desktop')

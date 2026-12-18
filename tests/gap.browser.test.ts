@@ -644,6 +644,10 @@ test.skipIf(!ready)('Mark unread before a gap counts the mentions inside it too,
     await page.route(/\/messages\?.*after=/, async route => { await held; await route.continue().catch(() => {}) })
     await d.wake(away.at(-1)!.id)
     await expect.poll(() => hole(page).count()).toBe(1)
+    // What precedes the unread line here is a whole page of loading
+    // placeholders, not the last message the reader saw.
+    const gap = page.locator('.history-gap:has(+ .new-divider)')
+    expect(await gap.evaluate(el => getComputedStyle(el, '::after').animationName)).not.toBe('last-read')
     expect([await shown(page, away[3]!.id), await shown(page, away[12]!.id), await shown(page, away[40]!.id)]).toEqual([0, 0, 1])
     await page.locator(`#m-${sent[45]!.id}`).click({ button: 'right' })
     await page.locator('.sheet-item', { hasText: 'Mark unread' }).click()

@@ -13,8 +13,10 @@ import { Icon } from './icons.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { bellSheet } from './notify.ts'
 import { EmbeddedPanels, MembersPanel, Panel, PanelTabs, PinsPanel, ThreadsPanel, type Jump } from './Panels.tsx'
+import { ChannelTopic } from './ChannelTopic.tsx'
 import { can, P } from './perms.ts'
-import { below, sessionActions, Sheet, type SheetSpec } from './Sheet.tsx'
+import { below, Sheet, type SheetSpec } from './Sheet.tsx'
+import { channelSettingsFrom } from './Settings.tsx'
 import { store, useStore } from './store.ts'
 import { plain, topicText } from './text.ts'
 
@@ -47,8 +49,8 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate,
       extra={
         <span className="channel-page-acts">
           <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" size={22} /></button>
-          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), (text) => store.notice(text), setSheet))} aria-label="Notifications"><Icon name="bell" size={22} /></button>
-          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => sessionActions.channelSettings?.(channel.id)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" size={22} /></button>}
+          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), (text) => store.notice(text), setSheet, 'header'))} aria-label="Notifications"><Icon name="bell" size={22} /></button>
+          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => channelSettingsFrom(channel.id, onClose)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" size={22} /></button>}
           <button className="icon-button" onClick={onMore} aria-label="More options"><Icon name="more" size={22} /></button>
         </span>
       }
@@ -62,7 +64,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate,
           </div>
         </div>
       </div>
-      {topic && <p className="channel-page-topic">{topic}</p>}
+      <ChannelTopic topic={topic} page />
       <div className="channel-page-tabs">
         <PanelTabs tabs={tabs} value={tab} onChange={setTab} label="About this channel" />
       </div>

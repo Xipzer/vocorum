@@ -1,0 +1,146 @@
+// App downloads on iOS need a visible destination. Use the system sheet with
+// the actual attachment, never an internal address or a public copy of it.
+import { useEffect, useState } from 'react'
+import { Dialog } from './Dialog.tsx'
+import { appCan, invoke, iosApp } from './native.ts'
+import { showCopyResult } from './clipboard.tsx'
+import { store, useStore } from './store.ts'
+
+export function attachmentPath(url: string) {
+  const at = new URL(url, location.href)
+  if (at.protocol !== location.protocol || at.host !== location.host || at.username || at.password || !at.pathname.startsWith('/attachments/')) return null
+  if (!/^\/attachments\/\d+\/[^/]+$/.test(at.pathname)) return null
+  // A preview can carry sizing hints. Export the original, passing only a
+  // complete attachment signature. The app also authenticates the request.
+  const ex = at.searchParams.get('ex'), hm = at.searchParams.get('hm')
+  return at.pathname + (ex && hm && /^[a-f0-9]+$/i.test(ex) && /^[a-f0-9]+$/i.test(hm) ? `?ex=${ex}&hm=${hm}` : '')
+}
+
+type Ready = { file: File; valid: () => boolean; copy: boolean }
+
+// Previews and exports request the whole original. A successful HTTP range
+// is not a whole file. Content-Length counts encoded bytes when compressed.
+export function originalProblem(response: Response, received?: number, allowEmpty = false) {
+  if (response.status === 401 || response.status === 403) return 'You do not have access to this file.'
+  if (response.status === 404 || response.status === 410) return 'This file is unavailable.'
+  if (!response.ok) return 'Could not load this file. Try again.'
+  const length = response.headers.get('content-length')
+  const mismatch = received !== undefined && length !== null && !response.headers.has('content-encoding') && received !== Number(length)
+  if (response.status !== 200 || response.headers.has('content-range') || mismatch || (!allowEmpty && received === 0)) {
+    return 'This file is incomplete.'
+  }
+}
+
+let offer: ((ready: Ready | null) => void) | undefined
+let loading: { request: AbortController; valid: () => boolean } | undefined
+const failed = () => showCopyResult(false, 'Could not share this file. Try Open Media Link in Safari.')
+const cancelled = (e: unknown) => e === 'cancelled' || (e instanceof DOMException && e.name === 'AbortError')
+
+async function share(ready: Ready, retry: boolean) {
+  if (!ready.valid()) return
+  try {
+    await navigator.share({ files: [ready.file] })
+  } catch (e) {
+    if (cancelled(e) || !ready.valid()) return
+    if (retry && e instanceof DOMException && e.name === 'NotAllowedError' && offer) offer(ready)
+    else failed()
+  }
+}
+
+async function prepare(path: string, name: string, copyCurrent?: () => boolean, source?: HTMLElement) {
+  // The fallback belongs to the original clipboard press. A newer copy can
+  // replace it while its file is still loading, even before abort takes effect.
+  if (loading?.valid()) return
+  loading?.request.abort()
+  const request = new AbortController()
+  const access = store.data.accessVersion, viewer = store.viewerGuard()
+  const valid = () => !request.signal.aborted && viewer() && access === store.data.accessVersion && (!source || source.isConnected) && (!copyCurrent || copyCurrent())
+  loading = { request, valid }
+  const copy = Boolean(copyCurrent)
+  try {
+    if (appCan('media-export') && !copy) {
+      await invoke('export_attachment', { path, action: 'share' })
+      return
+    }
+    if (!navigator.share) return failed()
+    const response = await fetch(path, { signal: request.signal, redirect: 'error' })
+    if (!valid()) return
+    const problem = originalProblem(response, response.body ? undefined : 0)
+    if (problem) return showCopyResult(false, problem)
+    // Older shells have no native streaming export. Bound the in-memory fallback.
+    const limit = 64 * 1024 * 1024
+    if (!response.body || Number(response.headers.get('content-length')) > limit) throw new Error()
+    const reader = response.body.getReader()
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    let size = 0
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      if (!valid() || (size += value.length) > limit) { await reader.cancel(); throw new Error() }
+      chunks.push(value)
+    }
+    if (!valid()) return
+    const incomplete = originalProblem(response, size)
+    if (incomplete) return showCopyResult(false, `${incomplete} Try again.`)
+    const type = response.headers.get('content-type')?.split(';')[0] ?? ''
+    const file = new File(chunks, name.replace(/[\\/]/g, '_') || 'attachment', { type })
+    if (navigator.canShare && !navigator.canShare({ files: [file] })) return failed()
+    const ready = { file, valid, copy }
+    // A slow fetch may have outlived WebKit's transient activation. A fresh
+    // tap uses the bytes already fetched, with no second network round trip.
+    if (copy || navigator.userActivation?.isActive === false) offer?.(ready)
+    else await share(ready, true)
+  } catch (e) {
+    if (valid() && !cancelled(e)) {
+      if (appCan('media-export') && typeof e === 'string' && e) showCopyResult(false, e)
+      else if (e instanceof TypeError) showCopyResult(false, 'Could not load this file. Try again.')
+      else failed()
+    }
+  } finally {
+    if (loading?.request === request) loading = undefined
+  }
+}
+
+export function exportFile(url: string, name: string, copyCurrent?: () => boolean, source?: HTMLElement) {
+  if (!iosApp()) return false
+  const path = attachmentPath(url)
+  if (!path) return false
+  if (!source || source.isConnected) void prepare(path, name, copyCurrent, source)
+  return true
+}
+
+export function MediaExport() {
+  const [ready, setReady] = useState<Ready | null>(null)
+  // A confirmation can be open when a live edit removes its source. Check
+  // again on tap as well: removal can precede the observer notification.
+  useEffect(() => {
+    if (!ready) return
+    const dismiss = () => { if (!ready.valid()) setReady(old => old === ready ? null : old) }
+    const observer = new MutationObserver(dismiss)
+    observer.observe(document.body, { childList: true, subtree: true })
+    dismiss()
+    return () => observer.disconnect()
+  }, [ready])
+  const access = useStore(d => d.accessVersion)
+  useEffect(() => {
+    if (!iosApp()) return
+    offer = setReady
+    const download = (e: MouseEvent) => {
+      const a = e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[download]')
+      if (a && e.isTrusted && !e.defaultPrevented && exportFile(a.href, a.download, undefined, a)) e.preventDefault()
+    }
+    document.addEventListener('click', download, true)
+    return () => {
+      document.removeEventListener('click', download, true)
+      loading?.request.abort()
+      loading = undefined
+      offer = undefined
+      setReady(null)
+    }
+  }, [access])
+  if (!ready?.valid()) return null
+  return <Dialog layer="media-export" title={ready.copy ? 'Copy Image' : 'Save to device'} onClose={() => setReady(null)}
+    footer={<button className="button medium" onClick={() => { setReady(null); void share(ready, false) }}>Open Share Sheet</button>}>
+    {ready.copy ? 'Direct copy was unavailable. Choose Copy in the share sheet.' : 'Choose Save Image or Save to Files in the share sheet.'}
+  </Dialog>
+}

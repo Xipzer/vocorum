@@ -7,9 +7,9 @@
 // Overlay mode, chosen by the page with <meta name="vocorum-keyboard" content="overlay">: resizing a
 // WKWebView inside the keyboard's animation cannot be smooth (WebKit lays the page out at the new
 // size at once, so the box jumps ahead of the keyboard or lags behind it). In overlay mode the web
-// view keeps the full screen, the app holds its scroll view still (WebKit would pan it to the focused
-// box), and the page gets --kb-height (the keyboard's final height on screen, 0 when down) with the
-// duration and curve before the keyboard moves, so it can move its own layers in step on the GPU.
+// view keeps the full screen and is not told of the keyboard at all (see `deafen`): the page gets
+// --kb-height (the keyboard's final height on screen, 0 when down) with the duration and curve
+// before the keyboard moves, so it can move its own layers in step on the GPU.
 // The page hears of a move some milliseconds after the keyboard set off, so each announcement also
 // says when it was made: data-kb-at on <html>, in the page's own Date.now() terms, written first.
 // (An attribute, not a property: a new value on the root's style has the whole page styled again.)
@@ -29,10 +29,11 @@ import os
 
 final class Keyboard: NSObject {
   private weak var webview: WKWebView?
+  /// Times the screen's frames while the keyboard moves (Moves.swift).
+  var moves: Moves?
   private var resized: NSLayoutConstraint?
   private var full: NSLayoutConstraint?
   private var overlay = false
-  private var still: NSKeyValueObservation?
   private var sized: NSKeyValueObservation?
   private var loaded: NSKeyValueObservation?
   // Where the keyboard last said it would end, in screen coordinates (.null: no keyboard seen yet).
@@ -58,13 +59,14 @@ final class Keyboard: NSObject {
       webview.topAnchor.constraint(equalTo: parent.topAnchor),
       resized!,
     ])
-    still = webview.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] view, _ in
-      guard let self = self, self.overlay, view.contentOffset != .zero else { return }
-      view.contentOffset = .zero
-    }
     // The web view's own scroll view must not inset or scroll for the keyboard: it no longer
     // lies under it.
     webview.scrollView.contentInsetAdjustmentBehavior = .never
+    // WebKit is not told of the keyboard from the start (see `deafen`), not only once the page has
+    // chosen overlay mode: the page's choice is read some time after it loads, and a keyboard that came
+    // first was heard by WebKit and never taken back (Simulator, 12 Dec: the first keyboard of the run
+    // left WebKit taking 498 points as covered for the rest of it).
+    Keyboard.deafen(webview, true)
     // Made now, not at the first announcement: a view added during the keyboard's first move would
     // not move with it, and the first move is the one that starts late.
     makeProbe()
@@ -92,8 +94,8 @@ final class Keyboard: NSObject {
 
   // Back from another app (an iPad with a hardware keyboard, 6 Dec: the box, the chat header and the user
   // panel were gone after switching back from Discord): the web view is laid out again for the keyboard
-  // as it is now, its scroll view is put back unscrolled in either mode (WebKit may have panned it for a
-  // field while the app was away), and the page's choice of mode is read again.
+  // as it is now, its scroll view is put back unscrolled in either mode (a scroll left from before
+  // overlay mode, or WebKit's own in the other mode), and the page's choice of mode is read again.
   @objc private func returned() {
     guard let webview = webview, let resized = resized, let full = full else { return }
     // The one to drop first, so the two never hold at once.
@@ -157,7 +159,44 @@ final class Keyboard: NSObject {
     resized.isActive = !on
     full.isActive = on
     webview?.superview?.layoutIfNeeded()
+    if let webview = webview { Keyboard.deafen(webview, on) }
     if on { webview?.scrollView.contentOffset = .zero }
+  }
+
+  // In overlay mode the page owns the keyboard (this class tells it, and it moves its own layers), so
+  // WebKit must not act on the keyboard too. Told of it, WKWebView takes the keyboard's frame as
+  // covering the bottom of its view, insets its scroll view by that much and, at every letter typed,
+  // scrolls the view to bring the caret above it. With an iPad's hardware keyboard the bar and the
+  // predictive row count as 220 points, the message box lies under that line, and WebKit scrolled the
+  // view by 220 on each letter; the app put the scroll back at once (it held the scroll view still),
+  // but the web process went on taking the view as scrolled by 220, so the two processes disagreed on
+  // what is visible, and as WebKit redrew it dropped what it took to be off screen: what was drawn in
+  // the list, the chat and the box went blank a little more with each letter (item 62, 11 Dec;
+  // reproduced in the Simulator and gone with this). Not told of the keyboard, WebKit holds nothing
+  // as covered and never scrolls for it; the scroll view stays at rest by itself.
+  // UIKit's keyboard notifications are what tell it: the web view is taken off them when this class
+  // starts, and put back on with the same selectors WebKit registers (WKWebViewIOS.mm,
+  // -_registerForNotifications) if a page leaves overlay mode, so WebKit's own handling returns with
+  // the resized web view. A page that never asks for overlay mode keeps a deaf WebKit: its web view
+  // ends at the keyboard's top, so no keyboard ever covers it and WebKit has nothing to reveal or
+  // inset for (and today every page of the app asks for overlay mode on load, and none leaves it).
+  // A selector this WebKit lacks is left alone.
+  static let webKitKeyboardObservers: [(NSNotification.Name, String)] = [
+    (UIResponder.keyboardWillChangeFrameNotification, "_keyboardWillChangeFrame:"),
+    (UIResponder.keyboardDidChangeFrameNotification, "_keyboardDidChangeFrame:"),
+    (UIResponder.keyboardWillShowNotification, "_keyboardWillShow:"),
+    (UIResponder.keyboardDidShowNotification, "_keyboardDidShow:"),
+    (UIResponder.keyboardWillHideNotification, "_keyboardWillHide:"),
+  ]
+
+  static func deafen(_ webview: WKWebView, _ deaf: Bool) {
+    let center = NotificationCenter.default
+    for (name, selector) in webKitKeyboardObservers {
+      let sel = NSSelectorFromString(selector)
+      guard webview.responds(to: sel) else { continue }
+      center.removeObserver(webview, name: name, object: nil)
+      if !deaf { center.addObserver(webview, selector: sel, name: name, object: nil) }
+    }
   }
 
   // "#rrggbb", "#rgb" or "rgb(r, g, b[, a])"; nil for anything else or a see-through colour.
@@ -300,6 +339,7 @@ final class Keyboard: NSObject {
     // The move's timing first, then the same announcement as every other change.
     announce(extra: "r.dataset.kbAt = '\(at)'; r.style.setProperty('--kb-duration', '\(Int((duration * 1000).rounded()))ms'); r.style.setProperty('--kb-curve', '\(curve(raw))'); ")
     startWatch()
+    moves?.keyboardMoves(duration: duration) { [weak self] in self?.keyboardTop() }
     if overlay { return }
     // The guide follows the keyboard; laying out inside the keyboard's own animation moves the
     // web view with it rather than after it.

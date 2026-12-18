@@ -7,9 +7,10 @@
 import type http from 'node:http'
 import { randomUUID } from 'node:crypto'
 import type { Duplex } from 'node:stream'
-import { WebSocketServer, type WebSocket } from 'ws'
+import { WebSocket, WebSocketServer } from 'ws'
 import { closeGently } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
+import { P, THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 import type { DeviceUi } from './store.ts'
 import { traceInteraction } from './interaction-trace.ts'
@@ -127,7 +128,17 @@ export class ClientEvents {
     this.historyChanged(channelId)
   }
   private wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
-  private sockets = new Map<WebSocket, DeviceConnection>()
+  private sockets = new Map<WebSocket, DeviceConnection & { sequence: number }>()
+
+  // Number only frames actually delivered to this window, after all viewer,
+  // fixture and focus checks. A new socket has its own sequence starting at
+  // HELLO. Native-only notifications and restart control are out of band.
+  private write(socket: WebSocket, frame: string) {
+    const peer = this.sockets.get(socket)
+    if (!peer || socket.readyState !== WebSocket.OPEN) return
+    // The JSON envelope is already encoded once for all eligible windows.
+    socket.send(`{"s":${++peer.sequence},${frame.slice(1)}`)
+  }
   private unobserve: (() => void) | null = null
   private ping: NodeJS.Timeout | null = null
   private queue: Promise<void> = Promise.resolve()
@@ -166,8 +177,13 @@ export class ClientEvents {
   }
 
   // Before stop(): every device's socket is told that the hub is closing it and given graceMs to
-  // answer. An app tells that from a fault, and comes back at its shortest retry delay.
-  close(graceMs: number) {
+  // answer. An app tells that from a fault, and comes back at its shortest retry delay. First a
+  // HUB_RESTARTING frame says it is planned ({update}: an update is installing), which an app reads
+  // the same way whether it holds the socket itself or the native shell holds it (that one passes
+  // frames on, not close reasons): it shows the hub restarting, not "Can't reach the hub" (film 1, X129).
+  close(graceMs: number, notice: { update: boolean } = { update: false }) {
+    const frame = JSON.stringify({ t: 'HUB_RESTARTING', d: notice })
+    for (const socket of this.sockets.keys()) if (socket.readyState === WebSocket.OPEN) socket.send(frame)
     return closeGently([...this.sockets.keys()], graceMs, 'hub restarting')
   }
 
@@ -218,15 +234,25 @@ export class ClientEvents {
     for (const [socket, connection] of this.sockets) if (connection.deviceId === deviceId) socket.close(4001, 'Device revoked')
   }
 
-  // A notification for the person's connected apps, shown natively (apps have no Web Push).
-  notifyApps(payload: unknown, only: { userId?: string; deviceId?: string }) {
-    let sent = 0
+  reading(userId: string, channelId: string): Set<string> {
+    const devices = new Set<string>()
+    for (const [ws, c] of this.sockets) {
+      if (ws.readyState === WebSocket.OPEN && c.userId === userId && c.visible && c.channelId === channelId) devices.add(c.deviceId)
+    }
+    return devices
+  }
+
+  // A reconnect can briefly leave two sockets for one app. A revoked socket can
+  // also be closing while it is still in this map. Only count one open route.
+  notifyApps(payload: unknown, only: { userId?: string; deviceId?: string }, quiet: ReadonlySet<string>) {
+    const notified = new Set<string>()
     for (const [ws, c] of this.sockets) {
       if (c.kind !== 'app' || (only.userId && c.userId !== only.userId) || (only.deviceId && c.deviceId !== only.deviceId)) continue
+      if (ws.readyState !== WebSocket.OPEN || quiet.has(c.deviceId) || notified.has(c.deviceId)) continue
       ws.send(JSON.stringify({ t: 'NOTIFY', d: payload }))
-      sent++
+      notified.add(c.deviceId)
     }
-    return sent
+    return notified
   }
 
   connections(): DeviceConnection[] {
@@ -249,7 +275,32 @@ export class ClientEvents {
     void this.deliver(event, data, audience).catch((error) => console.error('[events]', error))
   }
 
+  // Hub-originated events can finish their visibility checks out of order. Socket
+  // sequence numbers are assigned *after* those checks. Track only overlapping
+  // sends, per thread and stream, so a slow reader cannot rewind a newer state.
+  private streams = new Map<string, { issued: number; pending: number; written: WeakMap<WebSocket, number> }>()
   private async deliver(event: string, data: unknown, audience: Audience) {
+    const id = event === 'SESSION_STATE' ? (data as Data).id : event === 'THREAD_LIVE' ? audience.live : undefined
+    if (!id) return this.deliverToReaders(event, data, audience)
+    const key = `${event}:${id}`
+    const stream = this.streams.get(key) ?? { issued: 0, pending: 0, written: new WeakMap<WebSocket, number>() }
+    this.streams.set(key, stream)
+    const sequence = ++stream.issued
+    stream.pending++
+    try {
+      await this.deliverToReaders(event, data, audience, socket => {
+        if ((stream.written.get(socket) ?? 0) > sequence) return false
+        stream.written.set(socket, sequence)
+        return true
+      })
+    } finally {
+      if (!--stream.pending) this.streams.delete(key)
+    }
+  }
+
+  private async deliverToReaders(event: string, data: unknown, audience: Audience, current?: (socket: WebSocket) => boolean) {
+    const message = event === 'SAVED_MESSAGE_CREATE' || event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
+    const grants = message ? new Map<string, number>() : undefined
     const decisions = new Map<string, unknown | null>()
     let sent = 0
     for (const [socket, connection] of this.sockets) {
@@ -257,13 +308,28 @@ export class ClientEvents {
       if (audience.live && connection.live && !connection.live.has(audience.live)) continue
       if (audience.takes && !connection.takes.has(audience.takes)) continue
       if (audience.lacks && connection.takes.has(audience.lacks)) continue
-      if (!decisions.has(userId)) decisions.set(userId, (await this.allowed(userId, audience)) ? (audience.shape ? await audience.shape(userId) : data) : null)
+      if (!decisions.has(userId)) {
+        grants?.set(userId, this.hub.access.generation)
+        decisions.set(userId, (await this.allowed(userId, audience)) ? (audience.shape ? await audience.shape(userId) : data) : null)
+      }
       if (audience.channelId && connection.channelId !== audience.channelId && (await this.hub.access.fixture(userId, audience.channelId))) continue
-      const payload = decisions.get(userId)
+      let payload = decisions.get(userId)
       if (payload !== null && payload !== undefined) {
+        // One global invalidation may have concerned a different channel.
+        // Check this unsent window again. Two changes could be revoke and
+        // regrant, so never carry an old payload across that boundary.
+        if (grants && grants.get(userId) !== this.hub.access.generation) {
+          const next = this.hub.access.generation
+          if (next !== grants.get(userId)! + 1 || !audience.channelId || !await this.allowed(userId, audience)) continue
+          if (connection.channelId !== audience.channelId && await this.hub.access.fixture(userId, audience.channelId)) continue
+          payload = audience.shape ? await audience.shape(userId) : data
+          if (payload == null || next !== this.hub.access.generation) continue
+        }
+        if (audience.live && connection.live && !connection.live.has(audience.live)) continue
+        if (current && !current(socket)) continue
         const frame = this.hub.relativize(JSON.stringify({ t: event, d: payload }))
         this.large(event, frame.length)
-        socket.send(frame)
+        this.write(socket, frame)
         sent++
       }
     }
@@ -282,18 +348,20 @@ export class ClientEvents {
     this.typers.set(data.channel_id, users.set(user, { at: now, data }))
   }
   private async sendTyping(socket: WebSocket, connection: DeviceConnection, channel: string) {
-    for (const { at, data } of this.typers.get(channel)?.values() ?? []) {
+    for (const [user, notice] of this.typers.get(channel) ?? []) {
+      const { at, data } = notice
       if (Date.now() - at > TYPING_MS) continue
       const guildId = typeof data.guild_id === 'string' ? data.guild_id : undefined
       if (!(await this.visible(connection.userId, 'TYPING_START', data, guildId)) || !connection.typing?.has(channel) || socket.readyState !== socket.OPEN) return
+      if (this.typers.get(channel)?.get(user) !== notice || Date.now() - at >= TYPING_MS) continue
       // With what is left of its ten seconds: the window shows it no longer than one that was there.
-      socket.send(this.hub.relativize(JSON.stringify({ t: 'TYPING_START', d: { ...data, expires_in_ms: TYPING_MS - (Date.now() - at) } })))
+      this.write(socket, this.hub.relativize(JSON.stringify({ t: 'TYPING_START', d: { ...data, expires_in_ms: TYPING_MS - (Date.now() - at) } })))
     }
   }
 
   private async sendLive(socket: WebSocket, connection: DeviceConnection, thread: string) {
     if (!(await this.hub.access.can(connection.userId, thread, 0n)) || !connection.live?.has(thread) || socket.readyState !== socket.OPEN) return
-    socket.send(this.hub.relativize(JSON.stringify({ t: 'THREAD_LIVE', d: this.hub.liveRuns.read(thread) })))
+    this.write(socket, this.hub.relativize(JSON.stringify({ t: 'THREAD_LIVE', d: this.hub.liveRuns.read(thread) })))
   }
 
   private traceMessage(data: unknown, recipients: number, privateReply: boolean, edited = false) {
@@ -312,10 +380,44 @@ export class ClientEvents {
     return true
   }
 
+  // A single deletion can leave the thread pointing at a missing reply.
+  // Repair only that pointer, and only if no later reply has replaced it.
+  private async previousReply(channelId: string, deleted: string) {
+    const db = this.hub.twin.prisma
+    const thread = await db.channel.findUnique({ where: { id: channelId }, select: { type: true, lastMessageId: true } })
+    if (!thread || !THREAD_TYPES.has(thread.type) || thread.lastMessageId !== deleted) return
+    // A thread can have one hidden Workspace carrier above its last real reply.
+    const rows = await db.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 2, select: { id: true, authorId: true } })
+    const carriers = await this.hub.boards.carriers(rows.map(row => row.id))
+    const last = rows.find(row => !carriers.has(row.id))
+    const id = last?.id ?? null
+    const saved = await db.channel.updateMany({ where: { id: channelId, lastMessageId: deleted }, data: { lastMessageId: id } })
+    if (saved.count) return { last_message_id: id, last_author_id: last?.authorId }
+  }
+
   private async dispatch(event: string, data: Data) {
     if (STRUCTURE.has(event) && !REMOVALS.has(event)) this.hub.access.invalidate()
-    if (event === 'THREAD_MEMBERS_UPDATE' && data.id) for (const added of data.added_members ?? []) if (added.user_id) await this.hub.api.threadRejoined(added.user_id, { id: data.id, guildId: data.guild_id })
+    if (event === 'THREAD_MEMBERS_UPDATE' && data.id) {
+      const id = data.id
+      for (const added of data.added_members ?? []) if (added.user_id) await this.hub.api.threadRejoined(added.user_id, { id, guildId: data.guild_id })
+      // Never relay the gateway's member IDs, counts or join/leave direction.
+      // Only connected participants who can read the roster need a refresh.
+      if (this.sockets.size) {
+        const connected = [...new Set([...this.sockets.values()].map(c => c.userId))]
+        const members = await this.hub.twin.prisma.threadMember.findMany({ where: { channelId: id, userId: { in: connected } }, select: { userId: true } })
+        const users = new Set(members.map(m => m.userId))
+        this.send('THREAD_ROSTER_CHANGED', { id }, { channelId: id, users, shape: async userId => {
+          const view = await this.hub.access.view(userId)
+          if (!((view.listed.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY)) return null
+          const member = await this.hub.twin.prisma.threadMember.findUnique({ where: { channelId_userId: { channelId: id, userId } }, select: { userId: true } })
+          return member && this.hub.access.isCurrent(view) ? { id } : null
+        } })
+      }
+      return
+    }
     if (event === 'MESSAGE_DELETE' && data.channel_id && data.id) await this.hub.boards.removed(data.channel_id, data.id)
+    const previous = event === 'MESSAGE_DELETE' && data.channel_id && data.id
+      ? await this.previousReply(data.channel_id, data.id).catch(error => { console.error('[thread reply]', error) }) : undefined
     if (event === 'THREAD_DELETE' && data.id) await this.hub.boards.removed(data.id)
     if (event === 'THREAD_DELETE' && data.id) await this.hub.threadNames.removed(data.id)
     if (event === 'THREAD_DELETE' && data.id) await this.hub.workspace.removed(data.id)
@@ -337,6 +439,8 @@ export class ClientEvents {
     if ((event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') && await this.hub.boards.isCarrier(data)) data = { ...data, board_carrier: true }
     if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = { ...data, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }
     const payload = this.hub.relativize(JSON.stringify({ t: event, d: data }))
+    // Viewing the channel alone does not grant access to its earlier messages.
+    const historyPayload = previous && JSON.stringify({ t: event, d: { ...data, ...previous } })
     // The shared payload never carries a receipt. Look it up only for an
     // authorised author and reuse that version across their devices.
     let authorPayload: string | undefined
@@ -345,16 +449,38 @@ export class ClientEvents {
     // count or new row anywhere else, and a rig in it still sees its messages come.
     const where = REMOVALS.has(event) ? undefined : (event.startsWith('CHANNEL_') && event !== 'CHANNEL_PINS_UPDATE') || event.startsWith('THREAD_') ? data.id : data.channel_id
     const fixtureFor = new Map<string, boolean>()
+    // Visibility, fixture and receipt lookups may span a revocation, even
+    // when the same reader is later allowed back into the channel.
+    const message = event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
+    const grants = message ? new Map<string, number>() : undefined
+    // A live channel is usable before the next full state read. Its effective
+    // permissions belong to the reader, never to the raw gateway payload.
+    const channelChange = event === 'CHANNEL_CREATE' || event === 'CHANNEL_UPDATE' || event === 'THREAD_CREATE' || event === 'THREAD_UPDATE'
     let sent = 0
     for (const [socket, connection] of this.sockets) {
       if (event === 'TYPING_START' && connection.typing && !connection.typing.has(data.channel_id ?? '')) continue
-      if (!users.has(connection.userId)) users.set(connection.userId, await this.visible(connection.userId, event, data, guildId))
+      if (channelChange && data.id) {
+        const view = await this.hub.access.view(connection.userId)
+        const grant = view.channels.get(data.id)
+        if (!grant || !(grant & P.VIEW_CHANNEL) || !this.hub.access.isCurrent(view)) continue
+        if (connection.channelId !== data.id && !view.listed.has(data.id)) continue
+        const frame = this.hub.relativize(JSON.stringify({ t: event, d: { ...data, permissions: String(grant) } }))
+        this.large(event, frame.length)
+        this.write(socket, frame)
+        sent++
+        continue
+      }
+      if (!users.has(connection.userId)) {
+        grants?.set(connection.userId, this.hub.access.generation)
+        users.set(connection.userId, await this.visible(connection.userId, event, data, guildId))
+      }
       if (where && users.get(connection.userId) && connection.channelId !== where) {
         if (!fixtureFor.has(connection.userId)) fixtureFor.set(connection.userId, await this.hub.access.fixture(connection.userId, where))
         if (fixtureFor.get(connection.userId)) continue
       }
       if (users.get(connection.userId)) {
         let outgoing = payload
+        if (historyPayload && data.channel_id && await this.hub.access.can(connection.userId, data.channel_id, P.READ_MESSAGE_HISTORY)) outgoing = historyPayload
         if (event === 'MESSAGE_CREATE' && data.id && connection.userId === data.author?.id) {
           if (authorPayload === undefined) {
             const receipt = (await this.hub.inbox.forAuthor(connection.userId, [{ id: data.id, author: data.author }])).get(data.id)
@@ -362,8 +488,14 @@ export class ClientEvents {
           }
           outgoing = authorPayload
         }
+        if (grants && grants.get(connection.userId) !== this.hub.access.generation) {
+          const next = this.hub.access.generation
+          if (next !== grants.get(connection.userId)! + 1 || !where || !await this.visible(connection.userId, event, data, guildId)) continue
+          if (connection.channelId !== where && await this.hub.access.fixture(connection.userId, where)) continue
+          if (next !== this.hub.access.generation) continue
+        }
         this.large(event, outgoing.length)
-        socket.send(outgoing)
+        this.write(socket, outgoing)
         sent++
       }
     }
@@ -395,7 +527,7 @@ export class ClientEvents {
       const userId = this.hub.userOf(device)
       this.hub.checkIdentity(req, userId)
       this.wss.handleUpgrade(req, socket, head, (ws) => {
-        const connection: DeviceConnection = { deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
+        const connection: DeviceConnection & { sequence: number } = { sequence: 0, deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
         this.sockets.set(ws, connection)
         ws.on('error', () => ws.terminate())
         this.hub.presence.changed()
@@ -434,13 +566,13 @@ export class ClientEvents {
           this.hub.presence.changed()
         })
         // An app's shell says what it is when it connects: `x-vocorum-app: 0.2.55; build 412; ios`,
-        // or without a build, `0.2.55; windows`; and the UI it draws, `...; ui 1a2b3c4d5e6f built-in`
-        // or `...; ui 1a2b3c4d5e6f bundle 7`.
+        // or without a build, `0.2.55; windows`; and the UI it would serve its page, `...; ui 1a2b3c4d5e6f built-in`
+        // or `...; ui 1a2b3c4d5e6f bundle 7`. Only a page's `loaded` report (ui-bundles.ts) says one drew.
         const [version, ...rest] = String(req.headers['x-vocorum-app'] ?? '').split(';').map((part) => part.trim())
         const [, commit, source, seq] = rest.map((part) => /^ui\s+(\S+)\s+(built-in|bundle)(?:\s+(\d{1,9}))?$/i.exec(part)).find(Boolean) ?? []
         const ui = commit ? { commit: commit.toLowerCase(), source: source!.toLowerCase(), ...(seq && { seq: Number(seq) }) } : undefined
         if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui)\s/i.test(part)), ui })
-        ws.send(JSON.stringify({ t: 'HELLO', d: { deviceId: device.id, userId } }))
+        ws.send(JSON.stringify({ t: 'HELLO', d: { deviceId: device.id, userId }, s: 0 }))
       })
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500

@@ -5,12 +5,28 @@ import { api, reportFocus, type Channel, type HubState, type NotifyLevel } from 
 import { sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { byId, store, THREAD_TYPES } from './store.ts'
 import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
+import { isDesktop } from './viewport.ts'
+import { clock } from './text.ts'
+
+// A permission prompt can outlive its viewer. Don't subscribe, unsubscribe or
+// publish its answer against the account that happens to be active later.
+function pushGuard() {
+  const current = store.viewerGuard()
+  const version = store.data.viewerVersion
+  return () => {
+    if (!current() || version !== store.data.viewerVersion) throw new Error('Access changed. Check notification settings again.')
+  }
+}
 
 // The app shows alerts itself from its own connection; the hub needs no push subscription.
 async function nativeAlerts(on: boolean): Promise<string> {
+  const check = pushGuard()
   const text = await setNativeAlerts(on)
   // What holds now is the app's to say: turning them on changes nothing while the system refuses them.
-  store.setPushSubscribed((await nativeAlertsOn()) ?? on)
+  check()
+  const allowed = await nativeAlertsOn()
+  check()
+  store.setPushSubscribed(allowed ?? on)
   return text
 }
 
@@ -97,19 +113,32 @@ export async function enablePush(): Promise<string> {
   if (native) return nativeAlerts(true)
   const key = store.data.state?.notifications?.vapid_public_key
   if (!pushSupported() || !key) return 'This browser can’t receive notifications. On iPhone, add Vocorum to the Home Screen first.'
+  const check = pushGuard()
   const permission = await Notification.requestPermission()
+  check()
   if (permission !== 'granted') return 'Notifications are blocked for this site. Allow them in the browser’s site settings, then try again.'
   const reg = await navigator.serviceWorker.ready
-  const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }))
+  const existing = await reg.pushManager.getSubscription()
+  check()
+  const sub = existing ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }))
+  check()
   await api.pushSubscribe(sub.toJSON())
+  check()
   store.setPushSubscribed(true)
   return 'Notifications are on for this device.'
 }
 
 export async function disablePush(): Promise<string> {
   if (native) return nativeAlerts(false)
-  if (pushSupported()) await (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe()
+  const check = pushGuard()
+  if (pushSupported()) {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription()
+    check()
+    await sub?.unsubscribe()
+  }
+  check()
   await api.pushUnsubscribe()
+  check()
   store.setPushSubscribed(false)
   return 'Notifications are off for this device.'
 }
@@ -120,7 +149,7 @@ const HOUR = 3_600_000
 export const MUTE_FOR = { '15 minutes': 15 * 60_000, '1 hour': HOUR, '3 hours': 3 * HOUR, '8 hours': 8 * HOUR, '24 hours': 24 * HOUR }
 export const FOREVER = 100 * 365 * 24 * HOUR
 export const forever = (until: number) => until > Date.now() + 365 * 24 * HOUR
-const mutedUntil = (t: number) => `Muted ${forever(t) ? 'until you turn it back on' : `until ${new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`}`
+const mutedUntil = (t: number) => `Muted ${forever(t) ? 'until you turn it back on' : `until ${clock(t)}`}`
 
 // A place people set notifications for, in the word the menus use.
 // A direct message is a conversation, in Discord's words (Mute Conversation).
@@ -129,13 +158,19 @@ const MUTES: Array<[string, number]> = [...Object.entries(MUTE_FOR).map(([d, ms]
 
 type Setter = (body: { level?: NotifyLevel | null; muted_until?: number | null }) => void
 const setter = (id: string, onDone: (text: string) => void): Setter => (body) => void store.setNotification(id, body).catch((e: Error) => onDone(e.message))
+const durations = (set: Setter): SheetAction[] => MUTES.map(([label, ms]) => ({ label, run: () => set({ muted_until: Date.now() + ms }) }))
 
 // Discord's Mute item: a submenu of how long, or Unmute while it is muted.
 function muteAction(place: Channel, muted: number | null, at: SheetAt, open: (spec: SheetSpec) => void, set: Setter): SheetAction {
   const kind = kindOf(place)
   if (muted && muted > Date.now()) return { label: `Unmute ${kind}`, icon: 'bell', sub: mutedUntil(muted), run: () => set({ muted_until: null }) }
-  const menu = (): SheetSpec => ({ at, plain: true, title: `Mute ${kind}`, groups: [MUTES.map(([label, ms]) => ({ label, run: () => set({ muted_until: Date.now() + ms }) }))] })
+  const menu = (): SheetSpec => ({ at, plain: true, title: `Mute ${kind}`, groups: [durations(set)] })
   return { label: `Mute ${kind}`, icon: 'silent', run: () => open(menu()), more: menu }
+}
+
+// The rail targets the clicked server, which need not be the current one.
+export function serverMuteAction(state: HubState, id: string, at: SheetAt, open: (spec: SheetSpec) => void): SheetAction {
+  return muteAction({ id, type: -1 } as Channel, state.notifications?.settings[id]?.muted_until ?? null, at, open, setter(id, text => store.notice(text)))
 }
 
 // The levels a place can take. A channel or category can also follow what is above it, as on
@@ -150,25 +185,41 @@ function levelActions(state: HubState, place: Channel, set: Setter, withDefault:
   ]
 }
 
-// The bell: this channel's mute and level, as Discord's, and push for this device.
-export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone: (text: string) => void, open: (spec: SheetSpec) => void): SheetSpec {
+// Banner holds and menu actions open settings. Only a touch header bell leads with durations.
+export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone: (text: string) => void, open: (spec: SheetSpec) => void, entry: 'settings' | 'header' = 'settings'): SheetSpec {
   const now = effective(state, channel)
   const set = setter(channel.id, onDone)
   const subscribed = state.notifications?.push_subscribed
+  const mentions: SheetAction[] = channel.type !== -1 ? [{ label: 'Mentions in this chat', icon: 'at', run: () => sessionActions.mentions?.(channel.id) }] : []
+  const levels = levelActions(state, channel, set, true)
+  const device: SheetAction[] = subscribed
+    ? [
+        { label: 'Send a test notification', icon: 'bolt', run: () => void api.pushTest().then((r) => onDone(r.sent ? 'Test sent to this device.' : 'The test could not be delivered.'), (e: Error) => onDone(e.message)) },
+        { label: 'Turn off notifications on this device', icon: 'silent', red: true, run: () => void disablePush().then(onDone, (e: Error) => onDone(e.message)) },
+      ]
+    : [{ label: 'Turn on notifications on this device', icon: 'bell', run: () => void enablePush().then(onDone, (e: Error) => onDone(e.message)) }]
+  // Unmute only clears this place. A parent mute must not turn the local
+  // action into an Unmute that does nothing, even when both places are muted.
+  const until = state.notifications?.settings[channel.id]?.muted_until ?? null
+  const parent = chain(state, channel).find(id => id !== channel.id && (state.notifications?.settings[id]?.muted_until ?? 0) > Date.now())
+  const scope = parent && byId(state.channels, parent)
+  const inheritedMute = parent ? (scope ? scope.type === 4 ? 'Category muted' : 'Channel muted' : 'Server muted') : null
+  const subtitle = [inheritedMute, `${LEVEL_TEXT[now.level]}${now.inherited ? ' (default)' : ''}`].filter(Boolean).join(' · ')
+  const mute = muteAction(channel, until, at, open, set)
+  // Rows of one kind share a card, as Discord's sheets: this chat's (its mentions, its mute), the
+  // levels, this device's.
+  if (entry !== 'header' || isDesktop() || channel.type === -1) return { at, title: 'Notifications', subtitle, groups: [[...mentions, mute], levels, device] }
+  // Reached from the mute choices, as Discord's Notification Settings: the levels first.
+  const settings: SheetSpec = { at, title: 'Notification Settings', subtitle, groups: [levels, [...mentions, ...device]] }
+  // Touch opens the durations immediately. Only a local mute can be undone here.
+  const muted = !!until && until > Date.now()
+  const kind = kindOf(channel)
   return {
-    at,
-    title: 'Notifications',
-    subtitle: `${LEVEL_TEXT[now.level]}${now.inherited ? ' (default)' : ''}`,
+    at, tablet: true, title: `${muted ? 'Unmute' : 'Mute'} this ${kind}`,
+    subtitle: channel.name ? `“${channel.name}”` : undefined,
     groups: [
-      ...(channel.type !== -1 ? [[{ label: 'Mentions in this chat', icon: 'at' as const, run: () => sessionActions.mentions?.(channel.id) }]] : []),
-      [muteAction(channel, now.mutedUntil, at, open, set)],
-      levelActions(state, channel, set, true),
-      subscribed
-        ? [
-            { label: 'Send a test notification', run: () => void api.pushTest().then((r) => onDone(r.sent ? 'Test sent to this device.' : 'The test could not be delivered.'), (e: Error) => onDone(e.message)) },
-            { label: 'Turn off notifications on this device', red: true, run: () => void disablePush().then(onDone, (e: Error) => onDone(e.message)) },
-          ]
-        : [{ label: 'Turn on notifications on this device', run: () => void enablePush().then(onDone, (e: Error) => onDone(e.message)) }],
+      muted ? [mute] : durations(set),
+      [{ label: 'Notification Settings', sub: settings.subtitle, chevron: true, run: () => open({ ...settings, tablet: true }) }],
     ],
   }
 }

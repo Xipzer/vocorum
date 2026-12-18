@@ -108,7 +108,7 @@ test.skipIf(!ready)('a docked column grows with the window in one line: no step 
     try {
       await thread(p, demo.thread.id)
       expect(await p.locator('.wide-screen').count()).toBe(0)
-      await p.locator('.scheduled-button').first().click()
+      await p.getByRole('button', { name: /^Linked sessions/ }).first().click()
       await p.locator('.app > .side-panel').waitFor()
       const w = (await p.locator('.app > .side-panel').boundingBox())!.width
       expect(Math.abs(w - docked(width)), `docked at ${width}: ${w}`).toBeLessThan(0.5)

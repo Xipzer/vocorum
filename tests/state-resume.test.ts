@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest'
 import { P } from '../src/access.ts'
+import { StateCheckpoints } from '../src/state-checkpoints.ts'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
 
-type Snapshot = Record<string, unknown> & { checkpoint?: { id: string; base?: string; reuse?: string[] } }
+type Snapshot = Record<string, unknown> & { checkpoint?: { id: string; base?: string; reuse?: string[]; rows?: Record<string, ([number, number] | { id: string })[]> } }
 const read = (device: TestDevice, since?: string) => device.json<Snapshot>('/client/state', since ? { headers: { 'x-vocorum-state': since } } : {})
 
 // Independent reader: a change response authorises reuse of named fields
@@ -15,8 +16,38 @@ function restore(before: Snapshot, reply: Snapshot) {
     expect(Object.hasOwn(state, field)).toBe(false)
     state[field] = before[field]
   }
+  for (const [field, parts] of Object.entries(checkpoint?.rows ?? {})) {
+    expect(Object.hasOwn(state, field)).toBe(false)
+    const old = before[field] as unknown[]
+    state[field] = parts.flatMap(p => Array.isArray(p) ? old.slice(p[0], p[0] + p[1]) : [p])
+  }
   return state
 }
+
+test('one edited thread among 500 transfers one row; insertion, moves and removals use the last authorised order', async () => {
+  const hub = new StateCheckpoints()
+  const ids = { me: { id: 'me' }, bot: { id: 'bot' }, device: { id: 'phone', name: 'Phone' } }
+  const threads = Array.from({ length: 500 }, (_, i) => ({ id: String(i), type: 11, name: `Thread ${i}`, parent_id: 'one', permissions: '1024' }))
+  const fetch = (since: string): Snapshot => JSON.parse(JSON.stringify(hub.reply({ ...ids, threads }, 'me', 'phone', since)))
+  const first = fetch('v2')
+  const full = JSON.stringify(first).length
+  const old = fetch('v1')
+  threads[12]!.name = 'Renamed'
+  const wire = fetch(first.checkpoint!.id)
+  const after = restore(first, wire)
+  expect(after.threads).toEqual(threads)
+  expect(JSON.stringify(wire).length).toBeLessThan(full / 20)
+  expect(JSON.stringify(wire)).not.toContain('Thread 11')
+  expect(JSON.stringify(wire)).toContain('Renamed')
+  expect(fetch(old.checkpoint!.id).threads).toEqual(threads)
+  threads.splice(3, 2)
+  threads.unshift(threads.pop()!, { ...threads[0]!, id: 'new' })
+  const moved = fetch(wire.checkpoint!.id)
+  expect(restore({ ...after, checkpoint: wire.checkpoint }, moved).threads).toEqual(threads)
+  expect(JSON.stringify(moved).length).toBeLessThan(full / 20)
+  threads.length = 0
+  expect(fetch(moved.checkpoint!.id).threads).toEqual([])
+})
 
 test('reconnecting transfers only changed sections and reconstructs a fresh state, including removals', async () => {
   const t = await startTestHub({ extensions: [] })
@@ -59,16 +90,25 @@ test('a member cannot reuse owner state; after access is revoked the reconstruct
     const member = new TestDevice(t.hub, { 'tailscale-user-login': login })
     await member.pair(invite.code)
     const { id } = await owner.json(`${guild}/channels`, { method: 'POST', json: { name: 'project' } })
+    for (const name of ['first', 'second', 'shared']) {
+      const channel = name === 'shared' ? (await owner.json(`${guild}/channels`, { method: 'POST', json: { name } })).id : id
+      const m = await owner.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content: name } })
+      await owner.json(`/client/channels/${channel}/messages/${m.id}/threads`, { method: 'POST', json: { name } })
+    }
     t.hub.events.importedHistory(id)
-    const mine = await read(owner, 'v1')
+    const mine = await read(owner, 'v2')
     const before = await read(member, mine.checkpoint!.id)
     expect(before.checkpoint?.base).toBeUndefined()
     expect(before.channels).toContainEqual(expect.objectContaining({ id }))
+    expect(before.threads).toContainEqual(expect.objectContaining({ parent_id: id }))
     await owner.json(`/client/channels/${id}/permissions/${memberId}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.VIEW_CHANNEL) } })
     const after = await read(member, before.checkpoint!.id)
     expect(after.checkpoint?.reuse).not.toContain('channels')
-    expect(after.channels).not.toContainEqual(expect.objectContaining({ id }))
-    expect(restore(before, after)).toEqual(await read(member))
+    expect(after.checkpoint?.rows?.threads).toBeDefined()
+    const restored = restore(before, after)
+    expect(restored.channels).not.toContainEqual(expect.objectContaining({ id }))
+    expect(restored.threads).not.toContainEqual(expect.objectContaining({ parent_id: id }))
+    expect(restored).toEqual(await read(member))
     expect((await read(owner)).channels).toContainEqual(expect.objectContaining({ id }))
   } finally { await t.cleanup() }
 })

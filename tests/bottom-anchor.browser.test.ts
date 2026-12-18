@@ -35,8 +35,8 @@ type Mode = 'desktop' | 'app'
 const modes: Mode[] = ['desktop', 'app']
 
 
-async function open(mode: Mode, thread: ThreadChannel = long) {
-  const p = mode === 'desktop' ? await f.page('desktop') : await f.page('phone', {}, { touch: true, ios: true })
+async function open(mode: Mode, thread: ThreadChannel = long, theme = 'vocorum') {
+  const p = mode === 'desktop' ? await f.page('desktop') : await f.page('phone', { theme }, { touch: true, ios: true })
   await f.go(p, `#/c/${thread.id}`)
   await p.locator('.app > .chat .chat-history .message').last().waitFor()
   await p.waitForFunction(() => { const el = document.querySelector('.app > .chat .chat-history')!; return el.scrollHeight - el.clientHeight - el.scrollTop < 2 }, null, { polling: 'raf' })
@@ -204,6 +204,131 @@ const cases: Array<{ name: string; modes?: Mode[]; room?: Mode[]; chromium?: Mod
 ]
 let edited: Message | undefined
 let base = 0
+
+test.skipIf(!behaviour || engine === 'webkit')('app: a reaction arriving above a stationary finger keeps the same message under it', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Read between updates' })
+  await thread.send('Earlier notes\n' + 'One more line before the sample.\n'.repeat(36))
+  const sample = await thread.send('A short example\n```txt\nValues 1, 2 and 3\n```')
+  const held = await thread.send('This sentence should stay under my finger.')
+  await thread.send('Later notes\n' + 'One more line after the sample.\n'.repeat(36))
+  const p = await open('app', thread, 'dark')
+  try {
+    const cdp = await p.context().newCDPSession(p)
+    const row = p.locator(`#m-${held.id}`)
+    await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await settle(p)
+    const before = (await row.boundingBox())!
+    const point = { x: before.x + before.width / 2, y: before.y + before.height / 2 }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    await sample.react('👍')
+    await p.locator(`#m-${sample.id} .reaction`).first().waitFor()
+    await frames(p, 2)
+    expect(await row.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point)).toBe(true)
+    expect((await row.boundingBox())!.y).toBe(before.y)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour || engine === 'webkit')('app: wrapped text after steps cannot move the held row without a scroll write', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Report' })
+  for (let i = 0; i < 22; i++) {
+    await thread.send(`Checking the report section ${i}.`)
+    await thread.send(`-# ┣ shell _Check section ${i}_`)
+  }
+  const full = Array.from({ length: 36 }, (_, i) => `Section ${i} passed.`).join(' ')
+  const answer = await thread.send(full)
+  for (const theme of ['vocorum', 'dark']) {
+    const p = await open('app', thread, theme)
+    try {
+      await answer.edit(`Starting ${theme}`)
+      await settle(p)
+      const cdp = await p.context().newCDPSession(p)
+      const at = await p.locator('.chat-history').first().evaluate(el => {
+        const bounds = el.getBoundingClientRect(), y = bounds.top + bounds.height / 2
+        const row = [...el.querySelectorAll('.message')].find(r => r.getBoundingClientRect().bottom >= y)!
+        return { point: { x: bounds.right - 8, y }, top: row.getBoundingClientRect().top, id: row.id }
+      })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at.point] })
+      for (const end of [5, 12, 22, 36]) {
+        const text = full.split('. ').slice(0, end).join('. ')
+        await answer.edit(text)
+        await p.locator(`#m-${answer.id}`, { hasText: text }).waitFor()
+        await frames(p, 2)
+        expect((await p.locator(`#${at.id}`).boundingBox())!.y).toBe(at.top)
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    } finally { await p.context().close() }
+  }
+}, 60_000)
+
+for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour || engine === 'webkit')(`app: streaming respects a held line, drag and lift (${theme})`, async () => {
+  const reply = await long.send('Streaming result')
+  const p = await open('app', long, theme)
+  try {
+    const cdp = await p.context().newCDPSession(p)
+    const target = p.locator('.chat-history').first()
+    const start = await target.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      const y = rect.top + rect.height / 2
+      const row = [...el.querySelectorAll('.message')].find(n => n.getBoundingClientRect().bottom >= y)!
+      const writes: number[] = []
+      const prop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+      Object.defineProperty(el, 'scrollTop', { configurable: true, get: prop.get, set(v) { writes.push(v); prop.set!.call(el, v) } })
+      Object.assign(window, { writes })
+      return { id: row.id, top: row.getBoundingClientRect().top, x: rect.right - 8, y }
+    })
+    const read = () => p.evaluate(id => ({ top: document.getElementById(id)!.getBoundingClientRect().top, writes: (window as unknown as { writes: number[] }).writes }), start.id)
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', dy = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: start.x, y: start.y + dy }] })
+    await send('touchStart')
+    for (const n of [1, 2, 4, 5, 6, 4]) {
+      await reply.edit(`Streaming result ${n}` + '\nNext line'.repeat(n))
+      await p.locator(`#m-${reply.id}`, { hasText: `Streaming result ${n}` }).waitFor()
+      await frames(p, 2)
+      expect.soft(await read()).toEqual({ top: start.top, writes: [] })
+    }
+    const carrier = await long.send('Checking files')
+    const job = await fetch(`${f.origin}/hub/jobs/${long.id}/stream-hold`, {
+      method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ label: 'Checking files', value: 2, max: 4, message_id: carrier.id, state: 'running' }),
+    })
+    expect(job.ok).toBe(true)
+    await p.locator(`#m-${carrier.id} .job-card`).waitFor()
+    expect.soft(await read()).toEqual({ top: start.top, writes: [] })
+    await appKeyboard(p, 200)
+    await frames(p, 3)
+    expect.soft(await read()).toEqual({ top: start.top, writes: [] })
+    await appKeyboard(p, 0)
+    await send('touchMove', 55)
+    await frames(p, 3)
+    await long.send('-# ┣ read src/example.ts')
+    await send('touchMove', 105)
+    await send('touchEnd')
+    await long.send('While coasting')
+    await p.getByText('While coasting').last().waitFor()
+    await frames(p, 16)
+    expect((await read()).writes).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour || engine === 'webkit')('app: text selection keeps its place when new messages arrive', async () => {
+  const p = await open('app')
+  try {
+    const anchor = p.locator('.chat-history .message .markdown').last()
+    const top = await anchor.evaluate(el => {
+      // Stand in for the app's text selection mode.
+      el.style.userSelect = 'text'
+      window.getSelection()!.selectAllChildren(el)
+      return window.getSelection()!.getRangeAt(0).getBoundingClientRect().top
+    })
+    const words = await p.evaluate(() => window.getSelection()!.toString())
+    expect(words.length).toBeGreaterThan(0)
+    await long.send('While selected')
+    await p.getByText('While selected').last().waitFor()
+    await frames(p, 3)
+    expect(await p.evaluate(() => window.getSelection()!.getRangeAt(0).getBoundingClientRect().top)).toBe(top)
+    expect(await p.evaluate(() => window.getSelection()!.toString())).toBe(words)
+  } finally { await p.context().close() }
+})
 
 for (const mode of modes)
   for (const c of cases.filter((c) => (c.modes ?? modes).includes(mode)))

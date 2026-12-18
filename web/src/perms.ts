@@ -4,7 +4,7 @@
 
 import type { Channel } from './api.ts'
 import type { IconName } from './icons.tsx'
-import { store } from './store.ts'
+import { store, THREAD_TYPES } from './store.ts'
 
 export const P = {
   CREATE_INSTANT_INVITE: 1n << 0n,
@@ -96,6 +96,14 @@ export function can(want: bigint, channel?: Channel | string | null, guildId?: s
   return (have & want) === want
 }
 
+// Whether he may post in a channel: Send Messages, in a thread Send Messages in Threads. A locked thread takes
+// messages only from who may manage threads, as on Discord, which keeps the message box for moderators and
+// shows everyone else the locked notice instead. An archived thread is each surface's own case.
+export function canSend(channel: Channel): boolean {
+  if (!THREAD_TYPES.has(channel.type)) return can(P.SEND_MESSAGES, channel)
+  return can(P.SEND_MESSAGES_IN_THREADS, channel) && (!channel.thread_metadata?.locked || can(P.MANAGE_THREADS, channel))
+}
+
 // A private channel: @everyone (the overwrite whose id is the server's) may not view it, as Create
 // Channel's Private switch makes it. Its glyph carries a lock, as Discord's.
 export function isPrivate(channel: Channel): boolean {
@@ -108,8 +116,8 @@ export function isPrivate(channel: Channel): boolean {
 // voice channel's speaker, an announcement channel's megaphone, else the #, each with the lock when
 // the channel is private.
 export function channelIcon(channel: Channel): IconName {
-  if (channel.type === 15) return 'threads'
   const locked = isPrivate(channel)
+  if (channel.type === 15) return locked ? 'threads-lock' : 'threads'
   if (channel.type === 2) return locked ? 'voice-lock' : 'voiceChannel'
   if (channel.type === 5) return locked ? 'megaphone-lock' : 'megaphone'
   return locked ? 'hash-lock' : 'hash'

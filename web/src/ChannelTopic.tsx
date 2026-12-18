@@ -1,0 +1,31 @@
+import { useState } from 'react'
+import { Dialog } from './Dialog.tsx'
+import { DrawerClose, Sheet } from './Sheet.tsx'
+import { useDesktop } from './viewport.ts'
+
+// On touch the title goes to the channel page. Its three-line topic can
+// still be clipped, so open the same reader there as in a desktop header.
+export function ChannelTopic({ topic, page = false }: { topic: string; page?: boolean }) {
+  const desktop = useDesktop()
+  const [open, setOpen] = useState(false)
+  if (!topic) return null
+  if (!desktop && !page) return <span className="sub-topic">{topic}</span>
+  const body = <div className="channel-topic-text" dir="auto">{topic}</div>
+  const close = () => setOpen(false)
+  return (
+    <>
+      <button className={page ? 'channel-page-topic' : 'sub-topic'} aria-haspopup="dialog" aria-label="Show channel topic" onClick={() => setOpen(true)}>{topic}</button>
+      {open && (desktop ? <Dialog title="Channel topic" onClose={close}>{body}</Dialog> : (
+        <Sheet onClose={close} spec={{ title: 'Channel topic', tablet: true, groups: [], cardClass: 'topic-sheet', card: (finish) => (
+          <>
+            <DrawerClose onClick={() => finish(() => {})} />
+            <div className="sheet-head">
+              <div className="sheet-titles"><div className="sheet-title">Channel topic</div></div>
+            </div>
+            {body}
+          </>
+        ) }} />
+      ))}
+    </>
+  )
+}

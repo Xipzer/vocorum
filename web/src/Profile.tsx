@@ -1,25 +1,42 @@
 // A member's profile card, as Discord's popout: banner, avatar with presence, name, what
 // they are doing, and the member menu's actions as buttons. A bottom sheet on phones.
 
-import { accentChoices, chosenAccent } from './accent.ts'
-import { useState } from 'react'
+import { BotTag } from './BotTag.tsx'
+import { copyText } from './clipboard.tsx'
+import { accentChoices, useChosenAccent } from './accent.ts'
+import { useLayoutEffect, useState } from 'react'
 import type { User } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { E } from './emoji.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { plain, wallHue } from './text.ts'
 import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
 import { liveCustom, ownStatus, STATUS_SUB, STATUS_TEXT } from './Status.tsx'
+import { askLogOut } from './LogOut.tsx'
 import type { ChosenStatus } from './api.ts'
 import { rolesOf } from './scope.ts'
+import { PanelTabs } from './Panels.tsx'
+import { useDesktop } from './viewport.ts'
+import { chrome } from './TitleBar.tsx'
 
 export type ProfileOf = { user: User; machine?: string | null }
 type Action = { label: string; icon: IconName; run: () => void }
 
+export async function copyUserId(id: string) {
+  await copyText(id, 'User ID copied')
+}
+
 export function profileSheet(of: ProfileOf, at: SheetAt, channelId: string | null): SheetSpec {
   const title = authorName(store.data.state?.machine_bots, of.user, of.machine)
-  return { title, at, groups: [], card: (finish) => <ProfileCard of={of} channelId={channelId} finish={finish} /> }
+  // A message can outlive its author's membership. Unlike the members panel,
+  // its opener stays mounted, so retire the card and any queued sheet action.
+  const viewer = store.viewerGuard()
+  const guild = channelId && store.guildOf(channelId)
+  const member = () => guild ? store.data.state?.members?.[guild]?.find(m => m.user_id === of.user.id) : undefined
+  const scoped = Boolean(member())
+  const current = () => viewer() && (!scoped || Boolean(member()))
+  return { title, at, groups: [], card: finish => <ProfileCard of={of} channelId={channelId} current={current} finish={finish} /> }
 }
 
 /** What his own card carries on a phone, where tapping himself opens it as Discord's iPhone app
@@ -27,15 +44,24 @@ export function profileSheet(of: ProfileOf, at: SheetAt, channelId: string | nul
 export type SelfCard = { onCustom: () => void; settings: () => void; addDevice?: () => void; signOut?: () => void; accent?: { value: () => string | null; pick: (value: string) => void } }
 
 export function selfSheet(user: User, self: SelfCard): SheetSpec {
-  return { title: 'Your profile', groups: [], cardClass: 'profile-sheet self-sheet', card: (finish) => <ProfileCard of={{ user }} channelId={null} finish={finish} self={self} /> }
+  return { title: 'Your profile', groups: [], cardClass: 'profile-sheet self-sheet whole', card: (finish) => <ProfileCard of={{ user }} channelId={null} finish={finish} self={self} /> }
 }
 
-function ProfileCard({ of, channelId, finish, self }: { of: ProfileOf; channelId: string | null; finish: (run: () => void) => void; self?: SelfCard }) {
+function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; channelId: string | null; finish: (run: () => void) => void; self?: SelfCard; current?: () => boolean }) {
+  const desktop = useDesktop()
+  const [tab, setTab] = useState<'main' | 'activity'>('main')
   const state = useStore((d) => d.state)
   const typing = useTyping(channelId)?.[of.user.id]
-  const p = usePresence(of.user.id)
-  if (!state) return null
-  const { user, machine } = of
+  const pending = useStore(d => !d.online || d.presencePending)
+  const latest = usePresence(of.user.id)
+  const p = pending ? undefined : latest
+  const removed = current && !current()
+  useLayoutEffect(() => {
+    if (removed) finish(() => {})
+  }, [removed, finish])
+  if (!state || removed) return null
+  const { machine } = of
+  const user = state.users.find(u => u.id === of.user.id) ?? of.user
   const me = user.id === state.me.id
   const running = machine ? p?.machines?.find((m) => m.machine.toLowerCase() === machine.toLowerCase()) : undefined
   const status = machine ? (running?.online ? 'online' : 'offline') : me ? ownStatus(state, p) : (p?.status ?? 'offline')
@@ -50,32 +76,51 @@ function ProfileCard({ of, channelId, finish, self }: { of: ProfileOf; channelId
   }
   const working = (typing ?? 0) > Date.now()
   // Where Discord lists roles: an agent's machine and what it is doing, a person's devices.
-  const chips: Array<{ dot: string; text: string }> = user.bot
+  const chips: Array<{ id?: string; dot: string; text: string }> = user.bot
     ? [
         ...(machine ? [{ dot: status, text: machine }] : []),
         { dot: working || running?.activity || p?.activity ? 'busy' : 'none', text: working ? 'Working here' : (running?.activity ?? (machine ? null : p?.activity) ?? (status === 'offline' ? 'Offline' : 'Idle')) },
       ]
-    : (p?.devices ?? []).map((d) => ({ dot: d.visible ? 'online' : 'idle', text: `${d.name}${d.visible ? '' : ' (away)'} · ${where(d.channel_id)}` }))
-  const presence = user.bot ? null : user.pending ? 'Not joined yet' : STATUS_TEXT[status]
+    : (p?.devices ?? []).map((d) => ({ id: d.id, dot: d.visible ? 'online' : 'idle', text: `${d.name}${d.visible ? '' : ' (away)'} · ${where(d.channel_id)}` }))
+  const statusText = pending ? 'Status unavailable' : STATUS_TEXT[status]
+  const presence = user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText
   // Discord's Roles: what the person holds in the server the card was opened in.
   const roles = machine ? [] : rolesOf(state, channelId ? store.channel(channelId) : undefined, user.id)
-  const openDm = (to: { recipient_id: string }) => void store.openDm(to).then((c) => (location.hash = `#/c/${c.id}`)).catch(() => {})
+  const guildId = channelId ? store.guildOf(channelId) : state.guild.id
+  const joined = !machine && !user.pending && guildId ? state.members?.[guildId]?.find(m => m.user_id === user.id)?.joined_at : undefined
+  const activity = !desktop && tab === 'activity'
+  const member = () => guildId ? store.data.state?.members?.[guildId]?.find(m => m.user_id === user.id) : undefined
+  const target = member()
+  const allowed = () => (!current || current()) && member() === target
+  const openDm = (to: { recipient_id: string }) => {
+    void store.openDm(to).then(c => {
+      if (allowed()) location.hash = `#/c/${c.id}`
+    }).catch(() => {})
+  }
   const actions: Action[] = [
     ...(!user.bot && !me && state.private_channels ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
     ...(me && sessionActions.settings ? [{ label: 'Edit Profile', icon: 'pencil' as const, run: () => sessionActions.settings?.('account') }] : []),
-    ...(self ? [] : [machine ? { label: 'Copy machine name', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(machine) } : { label: 'Copy user ID', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(user.id) }]),
+    ...(self ? [] : [machine ? { label: 'Copy machine name', icon: 'copy' as const, run: () => void copyText(machine) } : { label: 'Copy user ID', icon: 'copy' as const, run: () => void copyUserId(user.id) }]),
   ]
+  const buttons = <div className="profile-actions">
+    {actions.map((a, i) => (
+      <button key={a.label} className={`button${desktop && i === 0 ? ' success' : ''}`} onClick={() => {
+        const run = () => { if (allowed()) a.run() }
+        if (self && !chrome) run()
+        else finish(run)
+      }}>
+        <Icon name={a.icon} size={16} />
+        {a.label}
+      </button>
+    ))}
+  </div>
   return (
     <>
       <div className="profile-banner" style={{ background: hue }} />
-      {self && (
-        <button className="icon-button profile-close" aria-label="Close" onClick={() => finish(() => {})}>
-          <Icon name="close" size={20} />
-        </button>
-      )}
+      {self && <DrawerClose onClick={() => finish(() => {})} />}
       <div className="profile-avatar">
-        <Avatar id={user.id} name={name} size="panel" version={user.avatar} machine={machine} />
-        <i className={`presence ${status}`} role="img" aria-label={STATUS_TEXT[status]} />
+        <Avatar id={user.id} name={name} size="panel" version={user.avatar} machine={machine} immediate />
+        <i className={`presence ${pending ? 'unknown' : status}`} role="img" aria-label={statusText} />
       </div>
       {self && (
         <button className="profile-bubble" onClick={() => finish(self.onCustom)}>
@@ -86,18 +131,29 @@ function ProfileCard({ of, channelId, finish, self }: { of: ProfileOf; channelId
         <div className="profile-name"><E>{name}</E></div>
         <div className="profile-user">
           {user.username}
-          {user.bot && <span className="bot-tag">BOT</span>}
+          {user.bot && <BotTag />}
         </div>
         {custom && !self && <div className="profile-custom"><E>{custom.text}</E></div>}
         {presence && <div className="profile-presence">{presence}</div>}
-        {chips.length > 0 && (
+        {!desktop && <>
+          {buttons}
+          <PanelTabs label="Profile" value={tab} onChange={setTab} tabs={[{ id: 'main', label: 'Main' }, { id: 'activity', label: 'Activity' }]} />
+        </>}
+        {activity && <div className="profile-heading">{user.bot ? 'Machine activity' : 'Devices'}</div>}
+        {!desktop && !activity && machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machine} · {STATUS_TEXT[status]}</div></>}
+        {activity && !pending && !chips.length && <div className="profile-presence">No current activity</div>}
+        {!pending && (desktop || activity) && chips.length > 0 && (
           <div className="profile-chips" aria-label={user.bot ? 'Machine and state' : 'Devices'}>
             {chips.map((c) => (
-              <span key={c.text} className="profile-chip"><i className={`chip-dot ${c.dot}`} />{c.text}</span>
+              <span key={c.id ?? c.text} className="profile-chip"><i className={`chip-dot ${c.dot}`} />{c.text}</span>
             ))}
           </div>
         )}
-        {roles.length > 0 && (
+        {!desktop && !activity && joined && Number.isFinite(Date.parse(joined)) && <div className="profile-since">
+          <div className="profile-heading">Member since</div>
+          <time dateTime={joined}>{new Date(joined).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</time>
+        </div>}
+        {!activity && roles.length > 0 && (
           <>
             <div className="profile-heading">Roles</div>
             <ul className="profile-chips" aria-label="Roles">
@@ -107,19 +163,12 @@ function ProfileCard({ of, channelId, finish, self }: { of: ProfileOf; channelId
             </ul>
           </>
         )}
-        <div className="profile-actions">
-          {actions.map((a, i) => (
-            <button key={a.label} className={`button${i === 0 ? ' success' : ''}`} onClick={() => finish(a.run)}>
-              <Icon name={a.icon} size={16} />
-              {a.label}
-            </button>
-          ))}
-        </div>
-        {self && <SelfSections self={self} finish={finish} />}
+        {desktop && buttons}
+        {self && !activity && <SelfSections self={self} finish={finish} />}
       </div>
       {self && (
         <div className="profile-dock">
-          <button onClick={() => finish(self.settings)}>
+          <button onClick={() => chrome ? finish(self.settings) : self.settings()}>
             <Icon name="gear" size={22} />
             Settings
           </button>
@@ -132,6 +181,7 @@ function ProfileCard({ of, channelId, finish, self }: { of: ProfileOf; channelId
 function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => void) => void }) {
   const chosen = useStore((d) => d.state?.user_status?.status ?? 'online')
   const [accent, setAccent] = useState(() => self.accent?.value() ?? null)
+  const selectedAccent = useChosenAccent(accent)
   const pick = (status: ChosenStatus) => void store.setUserStatus({ status }).catch(store.say)
   return (
     <>
@@ -153,7 +203,7 @@ function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => vo
           <div className="profile-heading">Accent colour</div>
           <div className="profile-group" role="radiogroup" aria-label="Accent colour">
             {accentChoices(accent).map((c) => {
-              const on = chosenAccent(accent) === c.id
+              const on = selectedAccent === c.id
               return (
                 <button key={c.id} className="profile-row" role="radio" aria-checked={on} onClick={() => (setAccent(c.value), self.accent!.pick(c.value))}>
                   <i className="swatch" style={{ background: c.hex }} />
@@ -167,7 +217,7 @@ function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => vo
       )}
       {self.addDevice && (
         <div className="profile-group">
-          <button className="profile-row" onClick={() => finish(self.addDevice!)}>
+          <button className="profile-row" onClick={() => chrome ? finish(self.addDevice!) : self.addDevice?.()}>
             <Icon name="phone" size={20} />
             <span className="profile-row-text">Add a device</span>
           </button>
@@ -175,7 +225,7 @@ function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => vo
       )}
       {self.signOut && (
         <div className="profile-group">
-          <button className="profile-row red" onClick={() => finish(self.signOut!)}>
+          <button className="profile-row red" onClick={() => finish(askLogOut)}>
             <Icon name="signout" size={20} />
             <span className="profile-row-text">Log Out</span>
           </button>

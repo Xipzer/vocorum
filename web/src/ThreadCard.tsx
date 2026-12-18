@@ -1,61 +1,126 @@
-// A thread row's hover card, in the tooltip's place: its whole name (wrapped, never cut), the
-// role line and the name it had, what its agent is doing, and the model it runs on with its
-// maker's mark and reasoning level. Quiet: the theme's popout surface, one coloured mark, no
-// backdrop. Pointers only; it never takes a press (Discord's tooltip motion and delay).
+// A thread row's hover card, in the tooltip's place, as Discord's popouts: its name (two lines,
+// then an ellipsis), the role line and the name it had; its state as a chip, with how long or how
+// long ago; what its agent last did, with the tool's glyph; and a quiet footer with the model, its
+// maker's mark and reasoning level. No address shows in it: a link reads as a name or goes. No
+// backdrop. Pointers only; it never takes a press (Discord's tooltip motion and delay). A finger
+// has no hover: a long press opens the row's sheet, whose subtitle carries the same state.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SessionSummary } from './api.ts'
 import { E } from './emoji.tsx'
+import { Icon, type IconName } from './icons.tsx'
+import { openLayer } from './layers.ts'
+import { toolKind } from './markdown.tsx'
 import { listen } from './perf.ts'
 import { ProviderMark, makerName, modelName } from './providers.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ago } from './SettingsKit.tsx'
-import { motion } from './text.ts'
+import { linkless, motion } from './text.ts'
+import { store } from './store.ts'
+import { selectedModel } from './models.ts'
 
 // As the sidebar's tooltips: rows wait, so running the pointer down the list stays quiet, and
 // moving to the next row soon after keeps the card up without waiting again.
 const DELAY = 400
 const AGAIN = 600
 let lastHidden = 0
+let lastTop = 0
+
+// All sidebar previews keep the row clear. Size to the room beside the list
+// before measuring height: a model can wrap, and a long list can scroll.
+export function useSidebarPreview(anchor: Element | null, kind: 'card' | 'threads' | 'linked') {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!anchor || !el) return
+    const sidebar = anchor.closest('.sidebar')
+    const place = () => {
+      const row = anchor.getBoundingClientRect()
+      const bar = sidebar?.getBoundingClientRect()
+      const left = kind === 'card' ? row.right + 12 : (bar?.right ?? row.right) + 8
+      const start = (bar?.top ?? 0) + 8
+      const end = window.innerHeight - 8
+      el.style.left = `${left}px`
+      el.style.setProperty('--preview-room', `${window.innerWidth - left - 8}px`)
+      if (kind !== 'card') el.style.maxHeight = `${end - start}px`
+      const h = el.offsetHeight
+      const mid = row.top + row.height / 2
+      const preferred = kind === 'card' ? mid - h / 2 : kind === 'linked' ? row.top - 8 : row.top
+      const top = Math.max(start, Math.min(preferred, end - h))
+      el.style.top = `${top}px`
+      if (kind === 'card') el.style.setProperty('--arrow', `${Math.max(8, Math.min(mid - top, h - 8))}px`)
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(anchor)
+    observer.observe(el)
+    if (sidebar) observer.observe(sidebar)
+    window.addEventListener('resize', place)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+    }
+  }, [anchor, kind])
+  return ref
+}
 
 export function useThreadCard() {
-  const [at, setAt] = useState<DOMRect | null>(null)
+  const [at, setAt] = useState<HTMLElement | null>(null)
   const [out, setOut] = useState(false)
   const timer = useRef(0)
-  const row = useRef<HTMLElement | null>(null)
-  const stopWaiting = useRef<(() => void) | null>(null)
-  const hide = () => {
+  const hover = useRef<{ shown: boolean; off: () => void } | null>(null)
+  const hide = (leavingRow = false) => {
+    const current = hover.current
+    if (!current) return
+    current.off()
+    hover.current = null
     clearTimeout(timer.current)
-    if (!row.current) return
-    row.current = null
-    lastHidden = Date.now()
+    // Crossing a row before its preview opens isn't a card-to-card handoff.
+    if (!current.shown) return
+    lastHidden = leavingRow ? Date.now() : 0
     setOut(true)
     timer.current = window.setTimeout(() => (setAt(null), setOut(false)), motion() === 'auto' ? 0 : 50)
   }
   const open = (el: HTMLElement) => {
-    row.current = el
+    if (hover.current) return
     clearTimeout(timer.current)
+    // Scrolling can keep the same row under the pointer. Cancel even a pending
+    // preview, then wait for fresh pointer movement before arming another.
+    const off = listen(window, 'scroll', () => hide(), true)
+    const current = { shown: false, off }
+    hover.current = current
     setOut(false)
-    const show = () => row.current === el && el.isConnected && setAt(el.getBoundingClientRect())
-    if (Date.now() - lastHidden < AGAIN) show()
-    else timer.current = window.setTimeout(show, DELAY)
+    const top = el.closest('.channel-list')?.scrollTop ?? 0
+    const show = () => {
+      if (hover.current !== current || !el.isConnected) return
+      current.shown = true
+      lastTop = top
+      setAt(el)
+    }
+    // The browser can send pointerleave before the list's scroll event.
+    // Only hand off a visible card while the list is still in the same place.
+    if (top === lastTop && Date.now() - lastHidden < AGAIN) show()
+    else {
+      setAt(null)
+      timer.current = window.setTimeout(show, DELAY)
+    }
   }
   useEffect(() => {
-    if (!at) return
+    if (!at || out) return
     const gone = () => hide()
-    const offScroll = listen(window, 'scroll', gone, true)
+    const layer = openLayer(gone, { late: true })
     window.addEventListener('pointerdown', gone, true)
     window.addEventListener('blur', gone)
     return () => {
-      offScroll()
+      layer.close()
       window.removeEventListener('pointerdown', gone, true)
       window.removeEventListener('blur', gone)
     }
-  }, [at])
+  }, [at, out])
   useEffect(() => () => {
     clearTimeout(timer.current)
-    stopWaiting.current?.()
+    hover.current?.off()
   }, [])
   return {
     at,
@@ -63,43 +128,42 @@ export function useThreadCard() {
     hover: {
       // The browser also says the pointer entered when rows move under a still pointer (unfolding
       // "N older" slides a thread into its place), so the card waits for the pointer's own move.
-      onPointerEnter: (e: React.PointerEvent<HTMLElement>) => {
-        if (e.pointerType !== 'mouse') return
-        const el = e.currentTarget
-        stopWaiting.current?.()
-        const off = listen(el, 'pointermove', (m) => {
-          if (m.pointerType !== 'mouse') return
-          off()
-          stopWaiting.current = null
-          open(el)
-        })
-        stopWaiting.current = off
+      onPointerMoveCapture: (e: React.PointerEvent<HTMLElement>) => {
+        if (e.pointerType === 'mouse' && !e.buttons) open(e.currentTarget)
       },
-      onPointerLeave: () => {
-        stopWaiting.current?.()
-        stopWaiting.current = null
-        hide()
-      },
+      onPointerLeave: () => hide(true),
     },
   }
 }
 
-const STATE: Record<string, string> = { busy: 'Working', waiting: 'Waiting for you', failed: 'Failed' }
+// The state as a chip in the thread's own state colours, those of the row it describes
+// (thread-card.css): the two never disagree.
+const STATE: Record<SessionSummary['state'], string> = { busy: 'Working', waiting: 'Waiting for you', done: 'Done', failed: 'Failed', idle: 'Idle' }
 const level = (effort: string | undefined) => (effort && effort !== 'default' && effort !== 'none' ? effort : null)
+// A step's tool by what it does, as the chat's step lines colour it.
+const TOOL_ICON: Record<ReturnType<typeof toolKind>, IconName> = { shell: 'code', write: 'pencil', read: 'search', web: 'external', agent: 'threads', other: 'bolt' }
+const duration = (ms: number) => (ms < 3_600_000 ? `${Math.floor(ms / 60_000)} min` : `${Math.floor(ms / 3_600_000)} h`)
+
+/** A step line ("shell Build the docs"): its tool, when the first word names one, and the rest. */
+function Step({ text }: { text: string }) {
+  const m = /^(\S+)\s+(\S.*)$/.exec(text)
+  const kind = m ? toolKind(m[1]!) : 'other'
+  const tool = kind === 'other' ? null : m![1]!
+  return (
+    <div className={`thread-peek-step tool-${kind}`}>
+      <Icon name={TOOL_ICON[kind]} size={14} className="thread-peek-step-glyph" />
+      <span className="thread-peek-step-text">
+        {tool && <span className="thread-peek-step-tool">{tool} </span>}
+        {tool ? m![2] : text}
+      </span>
+    </div>
+  )
+}
 
 /** `state`: the row's, so the card and the row's mark never disagree. */
-export function ThreadCard({ at, out, title, role, was, session, state }: { at: DOMRect; out: boolean; title: string; role: string | null; was: string | null; session: SessionSummary | undefined; state: SessionSummary['state'] | undefined }) {
-  const card = useRef<HTMLDivElement>(null)
+export function ThreadCard({ at, out, title, role, was, session, state }: { at: HTMLElement; out: boolean; title: string; role: string | null; was: string | null; session: SessionSummary | undefined; state: SessionSummary['state'] | undefined }) {
+  const card = useSidebarPreview(at, 'card')
   const [, tick] = useState(0)
-  // Beside the sidebar, level with the row; kept 8px inside the window, the arrow on the row.
-  useLayoutEffect(() => {
-    const el = card.current
-    if (!el) return
-    const mid = at.top + at.height / 2
-    const top = Math.max(8, Math.min(mid - el.offsetHeight / 2, window.innerHeight - el.offsetHeight - 8))
-    el.style.top = `${top}px`
-    el.style.setProperty('--arrow', `${mid - top}px`)
-  })
   const running = state === 'busy'
   useEffect(() => {
     if (!running) return
@@ -107,25 +171,52 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
     return () => window.clearInterval(t)
   }, [running])
   const age = running ? elapsedRun(session) : null
-  const status = state && STATE[state] ? (state === 'failed' && session?.retrying ? 'Waiting to retry' : STATE[state]) : null
-  const detail = state === 'waiting' ? session?.ask?.text : state === 'failed' ? session?.error : running ? session?.lastStep : null
-  const model = session?.model
+  const status = state ? (state === 'failed' && session?.retrying ? 'Waiting to retry' : STATE[state]) : null
+  // When: how long it has run, or when it last moved.
+  const when = running ? (age !== null && age >= 60_000 ? duration(age) : null) : session ? ago(session.since) : null
+  // No address shows here: a link reads as the name of what it points to, or goes.
+  const words = (text: string | null | undefined) => (text ? linkless(text, id => store.channel(id)?.name ?? null) || null : null)
+  // A continuation URL is an automatic hand-off, not a name. Keep real former
+  // names, including ones such as “Follow up on the release”.
+  const former = was && /^continu(?:ing|ed) from\b.*https?:\/\//i.test(was) ? null : words(was)
+  const step = running ? words(session?.lastStep) : null
+  // The chip already says it asks: the question without its "Question:".
+  const detail = state === 'waiting' ? words(session?.ask?.text?.replace(/^\s*question:\s*/i, '')) : state === 'failed' ? words(session?.error) : null
+  const [checked, setChecked] = useState<{ session: SessionSummary; model: SessionSummary['model'] }>()
+  const id = session?.id
+  useEffect(() => {
+    if (out || !session || !id) return
+    let open = true
+    const initial = store.data.sessions[id]
+    // No lookups for rows scrolled past during the opening delay. A late
+    // answer cannot overwrite a newer switch or a different hovered thread.
+    const timer = window.setTimeout(() => {
+      void selectedModel(id).then(model => {
+        if (open && model && initial === store.data.sessions[id]) setChecked({ session, model })
+      }, () => {})
+    }, 60)
+    return () => { open = false; window.clearTimeout(timer) }
+  }, [at, out, id, session])
+  const model = checked && checked.session === session ? checked.model : session?.model
   return createPortal(
-    <div ref={card} className={`thread-peek${out ? ' out' : ''}`} role="tooltip" style={{ left: at.right + 12 }}>
-      <div className="thread-peek-title"><E>{title}</E></div>
-      {role && <div className="thread-peek-role">{role}</div>}
-      {was && <div className="thread-peek-was">Was: {was}</div>}
+    <div ref={card} className={`thread-peek${out ? ' out' : ''}`} role="tooltip">
+      <div className="thread-peek-title"><E>{words(title) ?? 'Thread'}</E></div>
+      {role && <div className="thread-peek-role">{words(role)}</div>}
+      {former && <div className="thread-peek-was">Was: {former}</div>}
       {status && (
         <div className="thread-peek-state">
-          <i className={`st ${state}`} aria-hidden />
-          <span>{status}{age !== null && age >= 60_000 ? ` · ${age < 3_600_000 ? `${Math.floor(age / 60_000)} min` : `${Math.floor(age / 3_600_000)} h`}` : ''}</span>
+          <span className="thread-peek-chip" data-state={state}>
+            <i aria-hidden />
+            {status}
+          </span>
+          {when && <span className="thread-peek-when">{when}</span>}
         </div>
       )}
+      {step && <Step text={step} />}
       {detail && <div className="thread-peek-detail">{detail}</div>}
-      {!status && session && state !== 'idle' && <div className="thread-peek-quiet">Last active {ago(session.since)}</div>}
       {model && (
         <div className="thread-peek-model" title={`${makerName(model) ? `${makerName(model)}: ` : ''}${model.provider ? `${model.provider}/` : ''}${model.id}`}>
-          <ProviderMark model={model} />
+          <ProviderMark model={model} size={14} />
           <span className="thread-peek-model-name">{modelName(model)}</span>
           {level(model.effort) && <span className="thread-peek-level">{level(model.effort)}</span>}
           {model.agent && <span className="thread-peek-agent">{model.agent}</span>}

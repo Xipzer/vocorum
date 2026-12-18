@@ -316,8 +316,13 @@ img.emoji.jumbo {
   transition: opacity var(--t-fast);
 }
 .codeblock:hover .codeblock-tools,
+.codeblock-tools[data-failed],
 .codeblock-tools:focus-within {
   opacity: 1;
+}
+.codeblock-tools [role='alert'] {
+  color: var(--danger-text);
+  font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font);
 }
 @media (hover: none) {
   .codeblock-tools {
@@ -370,4 +375,3 @@ img.emoji.jumbo {
   color: var(--text-strong);
   text-decoration: underline;
 }
-

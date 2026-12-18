@@ -14,9 +14,9 @@ import { Icon } from './icons.tsx'
 import { extensions } from './extensions.tsx'
 import { can, canInvite, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
-import { canPickOutput, join, leave, outputs, setDeaf, setMute, setNoise, setOutput, useVoice, type VoiceUi } from './voice.ts'
+import { inputRetries, join, leave, outputs, setDeaf, setMute, setNoise, setOutput, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
-import { usePresence } from './store.ts'
+import { usePresence, useStore } from './store.ts'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
 const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting…' : v.listenOnly ? 'Voice connected · Listen-only' : 'Voice connected'
@@ -68,7 +68,8 @@ export function VoicePeople({ state, channel }: { state: HubState; channel: Chan
 // takes over (the ring says it); a person never shows one.
 function Activity({ state, id, speaking, tile }: { state: HubState; id: string; speaking: boolean; tile?: boolean }) {
   const text = usePresence(id)?.activity
-  if (!text || speaking) return null
+  const pending = useStore(d => d.presencePending)
+  if (!text || speaking || pending || !state.users.some(u => u.id === id && u.bot)) return null
   return (
     <span className={tile ? 'voice-activity tile' : 'voice-activity'} role="status">
       <i className="voice-activity-dots" aria-hidden="true">
@@ -85,7 +86,11 @@ function Activity({ state, id, speaking, tile }: { state: HubState; id: string; 
 function StateIcons({ v, tile }: { v: VoiceState; tile?: boolean }) {
   return (
     <>
-      {v.self_deaf ? <Icon name="headphones-off" size={14} className="voice-flag" /> : v.self_mute ? <Icon name="mic-off" size={14} className="voice-flag" /> : tile ? <Icon name="mic" size={14} className="voice-mic" /> : null}
+      {v.self_deaf || v.self_mute ? (
+        <span className="voice-flag" role="img" aria-label={v.self_deaf ? 'Deafened' : 'Muted'}>
+          <Icon name={v.self_deaf ? 'headphones-off' : 'mic-off'} size={14} />
+        </span>
+      ) : tile ? <Icon name="mic" size={14} className="voice-mic" /> : null}
     </>
   )
 }
@@ -93,7 +98,7 @@ function StateIcons({ v, tile }: { v: VoiceState; tile?: boolean }) {
 // The audio settings menu: deafen, noise suppression, where sound plays. Phones read as
 // Discord's: a heading over each group, a switch on Deafen, the choices by their own names.
 async function settingsSheet(at: SheetSpec['at'], voice: VoiceUi): Promise<SheetSpec> {
-  const devices = canPickOutput ? await outputs() : []
+  const [devices, retries] = await Promise.all([outputs(), inputRetries()])
   const phone = isPhone()
   const groups: SheetAction[][] = [
     [{ label: 'Deafen', sub: 'Turns off all sound', icon: 'headphones-off', toggle: true, checked: voice.deaf, run: () => setDeaf(!voice.deaf) }],
@@ -102,8 +107,43 @@ async function settingsSheet(at: SheetSpec['at'], voice: VoiceUi): Promise<Sheet
       { label: phone ? 'None' : 'Noise suppression: none', radio: true, checked: voice.noise === 'none', run: () => void setNoise('none') },
     ],
   ]
-  if (devices.length > 1) groups.push(devices.map((d, i) => ({ label: d.label || (d.deviceId === 'default' ? 'System default' : `Speaker ${i + 1}`), radio: true, checked: (voice.output || 'default') === d.deviceId, run: () => void setOutput(d.deviceId) })))
-  return { title: 'Voice settings', at, groups, headings: ['Voice & Video Settings', 'Noise Suppression', 'Audio Output'] }
+  const headings = ['Voice & Video Settings', 'Noise Suppression']
+  if (retries.length) {
+    headings.push('Microphone')
+    groups.push(retries.map(({ label, retry }) => ({ label, duringTap: true, run: () => void retry() })))
+  }
+  if (devices.length > 1) {
+    headings.push('Audio Output')
+    groups.push(devices.map(({ id, label }) => ({ label, radio: true, checked: (voice.output || 'default') === id, run: () => void setOutput(id) })))
+  }
+  return { title: 'Voice settings', at, groups, headings }
+}
+
+// The desktop bar also works before a call: the same mute and deafen state, device
+// choices and noise controls the call uses. Opening a menu never starts capture.
+export function UserAudioControls() {
+  const voice = useVoice()
+  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const control = (input: boolean) => {
+    const off = input ? voice.mute || voice.listenOnly : voice.deaf
+    const label = input ? off ? 'Unmute' : 'Mute' : off ? 'Undeafen' : 'Deafen'
+    const menu = input ? 'Microphone options' : 'Audio output options'
+    return <span className={`user-audio-pair${off ? ' off' : ''}`}>
+      <button type="button" aria-label={label} title={label} aria-pressed={off} disabled={input && voice.listenOnly} onClick={() => input ? setMute(!voice.mute) : setDeaf(!voice.deaf)}>
+        <Icon name={input ? off ? 'mic-off' : 'mic' : off ? 'headphones-off' : 'headphones'} />
+      </button>
+      <button type="button" aria-label={menu} title={menu} aria-haspopup="menu" onClick={e => void settingsSheet(below(e.currentTarget), voice).then(setSheet)}>
+        <Icon name="down" size={16} />
+      </button>
+    </span>
+  }
+  return <>
+    <div className="user-audio">
+      {control(true)}{control(false)}
+      <button type="button" aria-label="Open settings" title="User settings" onClick={() => sessionActions.settings?.()}><Icon name="gear" size={22} /></button>
+    </div>
+    {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
+  </>
 }
 
 // The controls: mute, deafen, settings, leave; or mute, Join and the chat before joining. On phones the
@@ -187,7 +227,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
   }
   const people = inVoice(state, channel.id)
   // Before the hub confirms the join, this device shows itself at once.
-  const tiles = here && !people.some((v) => v.user_id === state.me.id) ? [...people, { user_id: state.me.id, channel_id: channel.id, self_mute: voice.mute, self_deaf: voice.deaf }] : people
+  const tiles = here && !people.some((v) => v.user_id === state.me.id) ? [...people, { user_id: state.me.id, channel_id: channel.id, self_mute: voice.mute || voice.listenOnly, self_deaf: voice.deaf }] : people
   return (
     <section className="chat voice-view">
       <header className="chat-header">

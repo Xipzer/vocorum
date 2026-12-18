@@ -2,43 +2,56 @@
 // into steps) and the footer, which is the whole input area.
 
 import { developerMode } from './developer.ts'
+import { motionAt } from './motion.ts'
+import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
-import { createContext, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { api, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
+import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { api, ApiError, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
 import { Avatar, DmAvatar } from './Avatar.tsx'
+import { BotTag } from './BotTag.tsx'
 import { wasTitle } from './thread-names.ts'
 import { profileSheet } from './Profile.tsx'
 import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
-import { Components, unshown, type Interact } from './components.tsx'
+import { AnswerScope, Components, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers, WorkspaceCard } from './Media.tsx'
-import { JobCard, JobLines } from './JobCard.tsx'
+import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { useWork, type Work } from './working.ts'
 import { QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
-import { keepsHead } from './queue.ts'
+import { keepsHead, queueEditKey, queueEditLive, useThreadQueue } from './queue.ts'
 import { deliveryOf } from './busy-contract.ts'
-import { Markdown, toolKind, type MarkdownContext } from './markdown.tsx'
-import { recordingOf } from './recording.ts'
+import { Markdown, StepTitle, toolKind, type MarkdownContext } from './markdown.tsx'
+import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useLast, useStore, useTyping, usePresences, type Gap, mentionTotal, sessionCounts } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useLast, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { useAsked } from './board-asks.ts'
 import { useUnseenAsk } from './workspace-items.ts'
 import { ChannelStart } from './ChannelStart.tsx'
+import { ChannelTopic } from './ChannelTopic.tsx'
+import { usePinNews, usePins } from './pin-news.ts'
+import { removeKeptMessages } from './message-cache.ts'
+import { LockedBanner } from './LockedBanner.tsx'
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SendMark } from './SendMark.tsx'
+import { voiceJustSent } from './voice-outbox.ts'
+import { editDraft, editIds, reactionDrafts, sameEdit, type EditProposal } from './outbox.ts'
+import { currentInput } from './input-owner.ts'
+import { displayText } from '../../src/secret-patterns.ts'
 import { channelIcon } from './perms.ts'
-import { extensions } from './extensions.tsx'
+import { useInboxAlerts } from './inbox-alerts.ts'
 import { renamer, renameThread } from './RenameThread.tsx'
-import { customName, E, Emoji, emojify } from './emoji.tsx'
+import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
 import { clock, fullStamp, headTime, pageStep, plain, summary, topicText, wallHue, motion } from './text.ts'
 import { Following, fromEnd, isEnd } from './follow.ts'
+import { CollapseHere } from './CollapseHere.tsx'
+import { SLOP } from './gesture.ts'
 import { frontScroller } from './status-tap.ts'
 import { shareOrigin } from './native.ts'
 import { remindSheet, remindTime } from './remind.ts'
@@ -52,7 +65,7 @@ import type { HubRequest } from './api.ts'
 const NO_REQUESTS: HubRequest[] = []
 import { bellSheet, effective, threadActions } from './notify.ts'
 import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { can, isHubOwner, P } from './perms.ts'
+import { can, canSend, isHubOwner, P } from './perms.ts'
 import { drawn, handling, listen, mark, ownScroll, rendered, timed } from './perf.ts'
 import { keptPage } from './message-cache.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from './steps.ts'
@@ -60,8 +73,10 @@ import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from 
 import { isFailure, isRetryOnly, resumeParts, waitLine } from './resume.ts'
 import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone } from './viewport.ts'
-import { focusBox, messageBox, usePane } from './message-box.ts'
+import { focusBox, typeIntoBox, usePane } from './message-box.ts'
+import { layerOpen } from './layers.ts'
 import { barCount, barHeight, voiceClock, waveBars, waveformBytes } from './waveform.ts'
+import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, type UnsentActions } from './unsent.ts'
 import { useFailed, whenHubAnswers } from './hub-away.ts'
@@ -73,7 +88,6 @@ const IS_COMPONENTS_V2 = 1 << 15
 const SUPPRESS_EMBEDS = 1 << 2
 // A forward is a copy: its buttons and menus show, but answer nothing.
 const NO_INTERACT: Interact = async () => false
-const IS_VOICE = 1 << 13
 const LOADING = 1 << 7
 // Discord gives up on a deferred reply when its interaction token expires.
 const DEFER_TTL_MS = 15 * 60_000
@@ -87,7 +101,18 @@ const SPEEDS = [1, 1.5, 2]
 // for the width there is, filling as it plays (read each frame, not on the media clock's
 // quarter-second ticks), a click or drag on them to seek, the time left once started, the speed
 // and the volume (a click mutes it).
-function VoiceMessage({ url, duration, waveform }: { url: string; duration?: number; waveform?: string }) {
+function VoiceMark({ message }: { message: Message }) {
+  const [sent, setSent] = useState(() => voiceJustSent(message.id))
+  useEffect(() => {
+    if (!sent) return
+    const timer = window.setTimeout(() => setSent(false), 650)
+    return () => clearTimeout(timer)
+  }, [sent])
+  const sending = message.local && !message.local_waiting && message.local_failed === undefined
+  return sending || sent ? <SendMark size={16} done={sent} /> : <Icon name="mic" size={16} />
+}
+
+function VoiceMessage({ url, duration, waveform, originalSize, channelId, messageId, sender }: { url: string; duration?: number; waveform?: string; originalSize?: number; channelId: string; messageId: string; sender: string }) {
   const audio = useRef<HTMLAudioElement>(null)
   const wave = useRef<HTMLDivElement>(null)
   const [playing, setPlaying] = useState(false)
@@ -98,13 +123,46 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
     setPlaying(false)
     setFailed(true)
   }
+  const toggle = () => {
+    const el = audio.current
+    if (!el) return
+    if (!el.paused) return el.pause()
+    void el.play().catch(error => {
+      // Switching notes or closing the dock can interrupt a pending play().
+      // The recording is still available for a later tap.
+      // A browser may require a fresh gesture. Keep Play available, just as
+      // in the mini player; a refused gesture says nothing about the file.
+      if (audio.current === el && error?.name !== 'AbortError' && error?.name !== 'NotAllowedError') fail()
+    })
+  }
   const [count, setCount] = useState(0)
   const [at, setAt] = useState(0)
-  const [length, setLength] = useState(duration ?? 0)
+  useLayoutEffect(() => {
+    const el = audio.current
+    if (el) return () => closeNote(el)
+  }, [failed])
+  // The row's estimate can change before the browser knows the media duration.
+  const [measured, setMeasured] = useState(0)
+  const length = measured || duration || 0
+  const readLength = (e: React.SyntheticEvent<HTMLAudioElement>) => {
+    const seconds = e.currentTarget.duration
+    setMeasured(Number.isFinite(seconds) && seconds > 0 ? seconds : 0)
+  }
   const [speed, setSpeed] = useState(0)
   const [muted, setMuted] = useState(false)
-  const bytes = useMemo(() => waveformBytes(waveform), [waveform])
-  const bars = useMemo(() => waveBars(bytes, count), [bytes, count])
+  const supplied = useMemo(() => waveformBytes(waveform), [waveform])
+  const [listened, setListened] = useState(false)
+  const [recovered, setRecovered] = useState<number[]>([])
+  const bytes = supplied.length ? supplied : recovered
+  const bars = useMemo(() => bytes.length ? waveBars(bytes, count) : [], [bytes, count])
+  useEffect(() => {
+    if (!originalSize || !listened || failed || bytes.length) return
+    const controller = new AbortController()
+    void recoverLevels(url, originalSize, length, controller.signal).then(levels => {
+      if (levels && !controller.signal.aborted) setRecovered(levels)
+    }).catch(() => { /* A seek rail still works when level analysis is unavailable. */ })
+    return () => controller.abort()
+  }, [url, originalSize, listened, failed, bytes.length, length])
   useLayoutEffect(() => {
     const el = wave.current
     if (!el) return
@@ -114,7 +172,7 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
     watch.observe(el)
     return () => watch.disconnect()
   }, [failed])
-  const total = length || duration || 0
+  const total = length
   // Read each frame, drawn only when a bar fills or the time left changes by a second: no render
   // of the message at every frame while it plays.
   const steps = useRef({ bars: 0, total: 0 })
@@ -147,11 +205,11 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
     const box = wave.current?.getBoundingClientRect()
     if (box?.width) seek((clientX - box.left) / box.width)
   }
-  if (failed) return <span className="voice-transcript" role="status">Recording unavailable</span>
+  if (failed) return <span className="voice-unavailable" role="status">Recording unavailable</span>
   return (
     <div className="voice-message">
       {/* A note sent a moment ago has no recording here yet (voice-outbox.ts showSending): it plays once it has. */}
-      <button className="voice-play" disabled={!url} onClick={() => (playing ? audio.current?.pause() : void audio.current?.play().catch(fail))} aria-label={playing ? 'Pause voice note' : 'Play voice note'}>
+      <button className="voice-play" disabled={!url} onClick={toggle} aria-label={playing ? 'Pause voice note' : 'Play voice note'}>
         <Icon name={playing ? 'pause' : 'play'} size={16} />
       </button>
       <div
@@ -177,6 +235,7 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
           seek((at + step) / total)
         }}
       >
+        {!bars.length && <i className="voice-track" aria-hidden="true"><i style={{ width: `${progress * 100}%` }} /></i>}
         {bars.map((value, index) => (
           <span key={index} className={(index + 0.5) / bars.length <= progress ? 'played' : ''} style={{ height: barHeight(value) }} />
         ))}
@@ -202,17 +261,26 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
         muted={muted}
         onError={fail}
         preload="none"
-        onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0 && setLength(e.currentTarget.duration)}
+        onPlaying={() => setListened(true)}
+        onLoadedMetadata={readLength}
+        onDurationChange={readLength}
         onPlay={(e) => {
+          if (e.currentTarget.paused) return
+          playingNote(e.currentTarget, channelId, messageId, sender)
           e.currentTarget.playbackRate = SPEEDS[speed]!
           setPlaying(true)
         }}
         onPause={(e) => {
+          if (!e.currentTarget.paused) return
+          pausedNote(e.currentTarget)
           setPlaying(false)
           setAt(e.currentTarget.currentTime)
         }}
         onSeeked={(e) => setAt(e.currentTarget.currentTime)}
         onEnded={(e) => {
+          // A queued end event may arrive after the next play or seek.
+          if (!e.currentTarget.ended) return
+          closeNote(e.currentTarget)
           setPlaying(false)
           e.currentTarget.currentTime = 0
           setAt(0)
@@ -242,7 +310,14 @@ const SKELETON = [
 ]
 // Where a reader who had scrolled up left each chat: the first message at the top of the
 // view, and how far below the top it was. A reader at the newest message comes back there.
-const places = new Map<string, { id: string; y: number }>()
+type ReadingRow = { id: string; y: number }
+const places = new Map<string, ReadingRow[]>()
+store.onViewerChange(() => places.clear())
+// A closed chat may next open from the saved page rather than live history.
+store.onEvent((type, data) => {
+  if (type === 'MESSAGE_DELETE') removeKeptMessages(data.channel_id, [data.id])
+  if (type === 'MESSAGE_DELETE_BULK') removeKeptMessages(data.channel_id, data.ids)
+})
 
 function HistorySkeleton({ label = 'Loading earlier messages' }: { label?: string }) {
   return (
@@ -356,7 +431,7 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
 
 // The agent's tools as they run, from its live feed: each with its title and, folded unless
 // this device chose otherwise, its progress so far. They give way to the step lines when the run ends.
-function LiveTools({ threadId }: { threadId: string }) {
+function LiveTools({ threadId, ctx }: { threadId: string; ctx: MarkdownContext }) {
   drawn('live-tools')
   const tools = useLiveRun(threadId)?.tools.filter((t) => t.status === 'running') ?? []
   const [shown, show] = useShown('progress')
@@ -364,10 +439,10 @@ function LiveTools({ threadId }: { threadId: string }) {
   return (
     <>
       {tools.map((t) => (
-        <div key={t.id} className="live-tool">
+        <div key={t.id} className="live-tool markdown">
           <div className={`subtext step-line tool-${toolKind(t.name)}`}>
             <span className="step-glyph">┣ </span>
-            <span className="step-tool">{t.name}</span>{t.title && <> <em>{t.title}</em></>}
+            <span className="step-tool">{t.name}</span>{t.title && <StepTitle tool={t.name} text={t.title} ctx={ctx} live />}
             {t.progress && <StepToggle shown={shown} label="Show progress" onClick={() => show(!shown)} />}
           </div>
           {t.progress && shown && <LiveText text={t.progress} live className="step-text step-progress" />}
@@ -385,7 +460,7 @@ function LiveSteps({ entry, ctx, threadId }: { entry: StepEntry; ctx: MarkdownCo
   return (
     <div className="steps-live">
       {!shadowed && <StepRows lines={[entry]} ctx={ctx} live={threadId} />}
-      <LiveTools threadId={threadId} />
+      <LiveTools threadId={threadId} ctx={ctx} />
     </div>
   )
 }
@@ -429,12 +504,18 @@ const Steps = memo(function Steps({ messages, ctx, render, picked, tailOf = '', 
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
         <div className="steps-list">
           <StepRows lines={lines} ctx={ctx} live={working ? tailOf : ''} />
-          {working && <LiveTools threadId={tailOf} />}
+          {working && <LiveTools threadId={tailOf} ctx={ctx} />}
         </div>
       ))}
       {live && <LiveSteps entry={all.at(-1)!} ctx={ctx} threadId={tailOf} />}
     </div>
   )
+}, (a, b) => {
+  // Grouping creates fresh arrays on every streamed edit. Compare the messages in
+  // order, so editing the answer doesn't redraw every earlier tool group.
+  return a.ctx === b.ctx && a.render === b.render && a.picked === b.picked && a.tailOf === b.tailOf &&
+    a.head === b.head && a.botName === b.botName && a.onSheet === b.onSheet && a.channelId === b.channelId &&
+    a.messages.length === b.messages.length && a.messages.every((m, i) => m === b.messages[i])
 })
 const NO_ROWS: RenderMessage = () => null
 
@@ -500,6 +581,21 @@ function systemLine(message: Message, who: ReactNode, otherName: ReactNode, plac
 const QUICK = ['👍', '✅', '👀']
 const quickEmoji = (count: number) => [...new Set([...recentEmoji().filter((e) => !customName(e)), ...QUICK, '❤️'])].slice(0, count)
 const menuQuick = () => quickEmoji(4)
+// Resolve custom recents only while the menu is open, and only against this server's emoji.
+function PhoneReactions({ channelId, draw }: { channelId: string; draw: (emoji: string) => ReactNode }) {
+  const [recent] = useState(recentEmoji)
+  const [allowed, setAllowed] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (!recent.some(e => customName(e))) return
+    let active = true
+    void serverEmoji(store.guildOf(channelId)).then(list => {
+      if (active) setAllowed(new Set(list.map(customTag)))
+    })
+    return () => { active = false }
+  }, [channelId, recent])
+  const used = recent.filter(e => !customName(e) || allowed.has(e))
+  return <>{[...new Set([...used, ...QUICK, '❤️', '🎉', '😂'])].slice(0, 6).map(draw)}</>
+}
 // The reaction a double tap on a message gives on a phone, as on Discord's iPhone app.
 const DOUBLE_TAP_KEY = 'emoji:double-tap'
 export const doubleTapEmoji = () => localStorage.getItem(DOUBLE_TAP_KEY) ?? QUICK[0]!
@@ -524,7 +620,7 @@ function unsentSheet(message: Message, actions: UnsentActions, at?: SheetAt): Sh
   return { at, title, subtitle: why, groups: [[
     ...(actions.retry ? [{ label: 'Retry', icon: 'repeat' as const, run: actions.retry }] : []),
     ...(actions.more ?? []),
-    ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(message.content) }] : []),
+    ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
   ], [{ label: 'Delete', icon: 'trash' as const, red: true, run: actions.discard }]] }
 }
 // A committed message may still be waiting for the agent. Only an explicit
@@ -600,7 +696,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
       <span className="author" {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={message.author.bot && botName ? (message.author.global_name ?? message.author.username) : undefined}>
         <E>{name}</E>
       </span>
-      {message.author.bot && <span className="bot-tag">BOT</span>}
+      {message.author.bot && <BotTag />}
       <span className="message-time" title={edited ?? fullStamp(message.timestamp)}>{headTime(message.timestamp)}</span>
       {silent && <SilentMark />}
       {deliveryOf(message) && <QueueTag message={message} />}
@@ -646,10 +742,11 @@ const MessageItem = memo(function MessageItem({
   reference,
   onReply,
   onJump,
+  onPins,
   onResult,
   onError,
   botName,
-  onSheet,
+  onSheet: openSheet,
   onSelect,
   current,
   feed = false,
@@ -665,7 +762,7 @@ const MessageItem = memo(function MessageItem({
   switched?: Message
   current: boolean
   botName: string | null
-  onSheet: (spec: SheetSpec) => void
+  onSheet: (spec: SheetSpec & { signal?: AbortSignal }) => void
   onSelect?: (messageId: string) => void
   message: Message
   compact: boolean
@@ -674,7 +771,8 @@ const MessageItem = memo(function MessageItem({
   /** The message this one replies to, when it is loaded. */
   reference?: Message
   onReply: (m: Message, ping?: boolean) => void
-  onJump: (id: string) => void
+  onJump: (id: string, fromReply?: string) => void
+  onPins: () => void
   onResult: (result: InteractionResult, messageId: string) => void
   onError: (text: string) => void
 }) {
@@ -684,24 +782,130 @@ const MessageItem = memo(function MessageItem({
   // event cost a search of hundreds of threads for each row in the open chat.
   const inThread = useStore((d) => Boolean(d.state && byId(d.state.threads, message.channel_id)))
   const [editing, setEditing] = useState<string | null>(null)
-  // An edit the hub held back as a secret: where, for the bar over the edit box.
-  const [editHeld, setEditHeld] = useState<SecretSpan[] | null>(null)
-  const saveEdit = (content: string, secretOk = false) =>
-    api.edit(channelId, message.id, content, secretOk).then(
-      () => (setEditing(null), setEditHeld(null)),
-      (err: Error) => {
+  const draft = useMemo(() => message.author.id === me && !message.local ? editDraft(channelId, message.id) : null, [channelId, message.id, message.author.id, me, message.local])
+  const [savedEdit, setSavedEdit] = useState(() => {
+    try { return draft?.read() ?? null } catch { return null }
+  })
+  const [unfinished, setUnfinished] = useState(() => {
+    try { return draft?.unfinished() ?? null } catch { return null }
+  })
+  const [editBase, setEditBase] = useState<string | null>(null)
+  const [queueItem, setQueueItem] = useState<string>()
+  const editQueue = useThreadQueue(channelId, editing !== null && !!queueItem)
+  const replaced = queueItem && !queueEditLive(channelId, message.id, queueItem, editQueue)
+  // Reopening an older scratch edit does not constitute a review of another
+  // window's saved work, even when both started at the same message version.
+  const unseen = unfinished && savedEdit && !sameEdit(unfinished, savedEdit) && (!unfinished.basedOn || unfinished.basedOn !== savedEdit.attempt)
+  const revision = message.edited_timestamp ?? null
+  const changedEdit = editing !== null && editBase !== revision
+  const writable = useStore(d => {
+    if (editing === null || !draft || d.pendingAccess || replaced || unseen) return false
+    const channel = store.channel(channelId)
+    return Boolean(channel && canSend(channel) && can(P.READ_MESSAGE_HISTORY, channel))
+  })
+  const keepTyping = (text: string | null) => {
+    const next = text === null ? null : { text, stamp: editBase, queueItem, basedOn: unfinished ? unfinished.basedOn : savedEdit?.attempt }
+    setUnfinished(next)
+    try { draft?.typing(next) } catch { onError('Could not keep the edit. Keep this window open.') }
+  }
+  const [saving, setSaving] = useState(false)
+  // A late response, echo or history row has to describe this author's
+  // exact target and advance the version the author actually reviewed.
+  const confirms = (edit: EditProposal, row: Message) =>
+    row?.id === message.id && row.channel_id === message.channel_id && row.author?.id === me && !row.local && !row.pending &&
+    row.content === edit.text && !!row.edited_timestamp && Date.parse(row.edited_timestamp) > (edit.stamp === null ? 0 : Date.parse(edit.stamp))
+  const retire = async (edit: EditProposal) => {
+    if (!draft) return
+    await draft.change(edit, null, true)
+    setSavedEdit(current => sameEdit(current, edit) ? null : current)
+    // A scratch copy from before attempt IDs may still be present on reload.
+    if (sameEdit(unfinished, edit) && sameEdit(draft.unfinished(), edit)) keepTyping(null)
+    if (editBase === edit.stamp) setEditing(current => current === edit.text ? null : current)
+  }
+  useEffect(() => {
+    if (!draft || saving || !savedEdit || !confirms(savedEdit, message)) return
+    void retire(savedEdit).catch(() => { /* Another window may already have replaced the draft. */ })
+  }, [draft, saving, savedEdit, message.content, revision, message.pending])
+  // A vault reply can outlive the bar, even across a change back to the same words.
+  const editVersion = useRef(0)
+  const [editHeld, setEditHeld] = useState<{ version: number; text: string; spans: SecretSpan[] } | null>(null)
+  const invalidateApproval = () => {
+    setEditHeld(null)
+    return ++editVersion.current
+  }
+  const cancelEdit = async () => {
+    if (saving) return
+    const version = invalidateApproval()
+    try {
+      // An independent tab draft is offered first. Cancelling it reveals
+      // the shared proposal instead of discarding a second unseen revision.
+      if (savedEdit && (!unfinished || sameEdit(unfinished, savedEdit))) await draft?.change(savedEdit, null)
+      setSavedEdit(draft?.read() ?? null)
+      if (editVersion.current !== version) return // New typing while waiting for the draft lock.
+      keepTyping(null)
+      setEditing(null)
+    } catch { onError('Could not remove the saved edit. Check the other window.') }
+  }
+  const saveEdit = async (content: string, secretOk = false) => {
+    if (saving || !writable || changedEdit || !draft) return
+    if (secretOk && editHeld?.version !== editVersion.current) return
+    const version = invalidateApproval()
+    const valid = store.viewerGuard()
+    const current = () => store.data.messages[channelId]?.list.find(m => m.id === message.id && m.author.id === me)
+    const canSubmit = () => {
+      const row = current(), channel = store.channel(channelId)
+      return valid() && !store.data.pendingAccess && channel && canSend(channel) && row && (row.edited_timestamp ?? null) === editBase &&
+        (!queueItem || queueEditLive(channelId, message.id, queueItem))
+    }
+    // A stale approval must not even replace the saved proposal with vault names.
+    if (secretOk && (!currentInput() || !canSubmit())) return
+    setSaving(true)
+    try {
+      const proposal = { text: content, stamp: editBase, queueItem, attempt: crypto.randomUUID() }
+      try { await draft.change(savedEdit, proposal) }
+      catch (err) {
+        onError(err instanceof DOMException ? 'Could not keep this edit on this device. Keep this window open.' : (err as Error).message)
+        return
+      }
+      setSavedEdit(proposal)
+      // Once staged, do not let a redundant per-tab copy hide the next
+      // revision saved in another window. Leave independent typing alone.
+      if (unfinished?.text === content && sameEdit(draft.unfinished(), unfinished)) keepTyping(null)
+      // Another window may have held the draft lock across a replacement.
+      if (!canSubmit() || (secretOk && editVersion.current !== version)) return
+      let receipt: Message
+      try { receipt = await api.edit(channelId, message.id, content, editBase, secretOk) }
+      catch (err) {
+        if (!valid() || editVersion.current !== version) return
         const spans = heldSpans(err)
-        if (spans && !secretOk) setEditHeld(spans)
-        else onError(err.message)
-      },
-    )
-  const answeredFrom = useRef<HTMLElement | null>(null)
+        if (spans && !secretOk) setEditHeld({ version, text: content, spans })
+        else onError((err as Error).message)
+        return
+      }
+      // A delayed response cannot retire a correction against a removed or
+      // superseded original. New history can still confirm the exact words.
+      const now = current()
+      if (!valid() || !now || !confirms(proposal, receipt)) return
+      if ((now.edited_timestamp ?? null) !== editBase && (now.content !== content || now.edited_timestamp !== receipt.edited_timestamp)) return
+      try { await retire(proposal) }
+      catch { onError('Edited. A saved edit remains on this device.'); return }
+      setEditing(current => current === editing ? null : current)
+    } finally { setSaving(false) }
+  }
+  const answeredFrom = useRef<{ button: HTMLElement; height: number } | null>(null)
   useLayoutEffect(() => {
-    const button = answeredFrom.current
-    if (!button) return
+    if (!answeredFrom.current) return
+    const { button, height } = answeredFrom.current
     answeredFrom.current = null
-    if (button.isConnected || document.activeElement !== document.body) return
+    if (button.isConnected) return
     const row = document.getElementById(`m-${message.id}`)
+    // A bot can replace the entire selector with a short confirmation. Let
+    // normal bottom following take up the space as the control folds away.
+    if (row && height > row.offsetHeight) {
+      const { ms, ease } = motionAt(row, '--nav', '--nav-ease')
+      if (ms) row.animate([{ minHeight: `${height}px` }, { minHeight: `${row.offsetHeight}px` }], { duration: ms, easing: ease })
+    }
+    if (document.activeElement !== document.body) return
     ;(row?.querySelector<HTMLElement>('.select-trigger:not(:disabled)') ?? row)?.focus({ preventScroll: true })
   }, [message.components, message.id])
   const [picker, setPicker] = useState<DOMRect | null>(null)
@@ -709,22 +913,59 @@ const MessageItem = memo(function MessageItem({
   const [unanswered, setUnanswered] = useState(false)
   // The emoji picker opened from the phone sheet's Edit: it chooses the double tap's reaction.
   const [tapPicker, setTapPicker] = useState<DOMRect | null>(null)
+  // The confirmation and pickers belong to the version the reader saw.
+  // Unrelated arrivals and ordinary reaction updates leave them alone.
+  const lifetime = useRef<AbortController | null>(null)
+  // A pending hold belongs to the same revision as a sheet already open.
+  const actionSignal = useCallback(() => (lifetime.current ??= new AbortController()).signal, [])
+  const onSheet = useCallback((spec: SheetSpec) => {
+    openSheet({ ...spec, signal: actionSignal() })
+  }, [openSheet, actionSignal])
+  const viewer = useStore(d => d.viewerVersion)
+  useLayoutEffect(() => {
+    setEditHeld(null)
+    return () => { editVersion.current++ }
+  }, [viewer, draft, message.content, revision, writable])
+  useLayoutEffect(() => {
+    setPicker(null)
+    setTapPicker(null)
+    return () => { lifetime.current?.abort(); lifetime.current = null }
+  }, [viewer, channelId, message.id, message.author.id, message.content, message.edited_timestamp])
   const dmsOn = useStore((d) => Boolean(d.state?.private_channels))
   const [dialog, setDialog] = useState<'thread' | 'forward' | null>(null)
-  useEffect(() => {
+  // Menu actions can outlive the row version they were built from. Resolve
+  // the editor on activation and never replace an open edit, even an empty one.
+  const mine = message.author.id === me
+  const beginEdit = () => editors.get(message.id)?.()
+  useLayoutEffect(() => {
+    if (!mine || (!message.content && !unfinished && !savedEdit)) return
     editors.set(message.id, () => {
-      setEditing(message.content)
-      document.getElementById(`m-${message.id}`)?.scrollIntoView({ block: 'nearest' })
+      if (editing === null) {
+        const review = unfinished ?? savedEdit
+        setEditBase(review ? review.stamp : revision)
+        setQueueItem(review ? review.queueItem : queueEditKey(channelId, message.id))
+      }
+      setEditing(current => current ?? unfinished?.text ?? savedEdit?.text ?? message.content)
+      const row = document.getElementById(`m-${message.id}`)
+      row?.querySelector<HTMLTextAreaElement>('.edit-box textarea')?.focus({ preventScroll: true })
+      row?.scrollIntoView({ block: 'nearest' })
     })
     return () => void editors.delete(message.id)
-  }, [message.id, message.content])
+  }, [channelId, message.id, message.content, revision, draft, editing, savedEdit, unfinished, mine])
   const { hot, warm } = useMessageToolbar()
   // Reactions toggle like Discord's: yours lights up; clicking it again (on the message or
   // the toolbar) takes it off.
   const mineOn = (emoji: string) => Boolean(message.reactions_summary?.find((r) => r.emoji === emoji)?.me)
-  const toggle = (emoji: string) => void api.react(channelId, message.id, emoji, !mineOn(emoji)).catch((e: Error) => onError(e.message))
+  const reactions = useMemo(() => reactionDrafts(channelId, message.id), [channelId, message.id, me])
+  const [pendingReactions, setPendingReactions] = useState(() => {
+    try { return reactions.read() } catch { return [] }
+  })
+  const changeReaction = async (action: Promise<void>) => {
+    try { await action } catch (e) { onError((e as Error).message) }
+    try { setPendingReactions(reactions.read()) } catch { onError('Could not read reactions on this device.') }
+  }
+  const toggle = (emoji: string) => void changeReaction(reactions.send(emoji, !mineOn(emoji)))
   const canManage = can(P.MANAGE_MESSAGES, channelId)
-  const mine = message.author.id === me
   const pinOk = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
   const bookmarked = useStore(() => store.isBookmarked(message.id))
   const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch((e: Error) => onError(e.message))
@@ -739,6 +980,8 @@ const MessageItem = memo(function MessageItem({
   const embeds = (message.flags ?? 0) & SUPPRESS_EMBEDS ? [] : message.embeds.filter((embed) => !feed || !embed.type || embed.type === 'rich')
   const used = message.interaction_metadata ?? message.interaction
   const usedName = message.interaction_metadata?.name ?? message.interaction?.name
+  const actor = used?.user ?? message.interaction?.user
+  const contextCommand = message.type === 23
   // A person's name in a line of the chat (who a reply is to, who used a command, who a system row
   // is about): in their name's colour here, as the message head's. A bot's is its machine's.
   const named = (id: string, text: ReactNode, machine?: string | null) => {
@@ -751,7 +994,7 @@ const MessageItem = memo(function MessageItem({
   const usedId = used?.id
   const opensPicker = Boolean(usedId && replyPicker.opens(usedId))
   const pickerOpened = useMemo(() => (opensPicker ? () => replyPicker.opened(usedId!) : undefined), [opensPicker, usedId, replyPicker.opened])
-  const receipt = message.author.bot && usedName === 'model' && !message.components?.length ? modelReceipt(message.content, switched && switchedLine(switched.content)) : null
+  const receipt = !contextCommand && message.author.bot && usedName === 'model' && !message.components?.length ? modelReceipt(message.content, switched && switchedLine(switched.content)) : null
   // Kimaki's permission prompt shows as an approval card.
   const ask = message.author.bot ? parsePermission(message.content) : null
   // A link to one of the hub's requests (an agent filed it) carries the request's card,
@@ -764,17 +1007,25 @@ const MessageItem = memo(function MessageItem({
   // Components V2 message shows files only through its components, as on Discord.
   // Kimaki's Resume controls on a failed run make the line one failure row; other components stay below.
   const resume = message.author.bot && !ask && !v2 ? resumeParts(message.components) : null
+  const Answers = resume ? AnswerScope : Fragment
   const components = message.components?.length && !ask ? (resume ? (resume.rest.length ? resume.rest : null) : message.components) : null
   // A buttons message answered: as on Discord, the bot's own edit shows, one grey line
   // `clicked "<label>"` (edited) in place of the buttons.
   const clicked = clickedLabel(message)
   const attachments = components ? (v2 ? [] : unshown(message.attachments, components)) : message.attachments
-  const spoken = Boolean((message.flags ?? 0) & IS_VOICE)
+  const spoken = isVoiceNote(message)
   // A long job's live card, in the place of the bot's text bar for it (jobs.ts).
   const job = useJobFor(channelId, message.id)
+  const jobView = message.author.bot && !mine ? jobMessage(job, message.content) : null
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
   const thinking = message.author.bot && Boolean((message.flags ?? 0) & LOADING)
-  const recording = spoken ? recordingOf(message) : undefined
+  const recording = recordingOf(message)
+  const player = recording ?? (spoken && message.local ? message.local_voice : undefined)
+  // Retire the captured waveform and its audio together, even if the next row reuses the file.
+  const playbackBlocked = useStore(d => !!d.pendingAccess)
+  // Keep the heading beside a playable note. When only words are available,
+  // leave them in full, even for a long transcript.
+  const foldTranscript = player && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
   const needs = !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || (message.content.includes(`<@${me}>`) && !FOOTER.test(message.content)))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
@@ -794,31 +1045,61 @@ const MessageItem = memo(function MessageItem({
   const settled = message.author.bot && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
   const settledRest = settled ? message.content.split('\n').slice(1).join('\n').trim() : ''
   const failed = Boolean(resume) || (message.author.bot && /^\s*[×✗✕❌]\s/.test(message.content))
-  const interact: Interact = async (body) => {
-    if (body.type === 'select' && document.activeElement instanceof HTMLElement && document.activeElement.matches('.select-trigger')) answeredFrom.current = document.activeElement
+  const interact: Interact = async (body, stillCurrent) => {
+    const button = document.activeElement
+    if (body.type === 'select' && button instanceof HTMLElement && button.matches('.select-trigger')) {
+      answeredFrom.current = { button, height: button.closest<HTMLElement>('.message')?.offsetHeight ?? 0 }
+    }
     setUnanswered(false)
     try {
       const result = await api.interaction({ ...body, channelId, messageId: message.id })
+      if (stillCurrent && !stillCurrent()) return false
       // Not answered in time: said under its buttons, as Discord does, not in a toast.
       if (!result.acknowledged) return setUnanswered(true), false
       onResult(result, message.id)
     } catch (e) {
+      if (stillCurrent && !stillCurrent()) return false
       onError(e instanceof Error ? e.message : String(e))
       return false
     }
   }
   const addReaction = (at: SheetAt) => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0))
-  const mention = () => {
-    const box = messageBox()
-    if (!box) return
-    focusBox(box)
-    const text = `<@${message.author.id}> `
-    if (!document.execCommand('insertText', false, text)) {
-      box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end')
-      box.dispatchEvent(new Event('input', { bubbles: true }))
-    }
-  }
+  const mention = () => { typeIntoBox(`<@${message.author.id}> `) }
   const remind = (at: SheetAt) => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)))
+  // The menu and P both preview the same message before making a public pin.
+  // Unpin stays a direct action, including when the connection is recovering.
+  const changePin = (at: SheetAt) => {
+    const pin = !message.pinned
+    const apply = () => void whenHubAnswers(() => api.pin(channelId, message.id, pin), pin ? 'The message was not pinned.' : 'The message was not unpinned.')
+      .catch((e: Error) => onError(e.message))
+    if (!pin) return apply()
+    onSheet({
+      at,
+      title: 'Pin message?',
+      confirm: true,
+      subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || `Message from ${name}`,
+      groups: [[{ label: 'Pin', icon: 'pin', run: apply }, { label: 'Cancel', icon: 'close', run: () => {} }]],
+    })
+  }
+  const pinAction = (at: SheetAt) => pinOk ? [{ label: message.pinned ? 'Unpin Message' : 'Pin Message', icon: 'pin' as const, run: () => changePin(at) }] : []
+  const removePreviews = mine && embeds.length && message.channel_id === channelId && !message.local && !message.pending && !privateReply && !message.origin && !message.discord_echo && !feed && !forward && editing === null && store.data.state?.features?.includes('suppress-embeds')
+    ? (button: HTMLButtonElement) => {
+        const { accessVersion } = store.data
+        const signal = actionSignal()
+        const valid = () => !signal.aborted && button.isConnected && store.data.viewerVersion === viewer && store.data.accessVersion === accessVersion && !store.data.pendingAccess
+        if (!valid()) return
+        const remove = async () => {
+          if (!valid()) return
+          try { await api.suppressEmbeds(channelId, message) }
+          catch (e) { if (valid()) onError(e instanceof Error ? e.message : 'Could not remove the previews.') }
+        }
+        onSheet({
+          at: below(button), title: 'Remove link previews?', confirm: true,
+          subtitle: 'This hides the previews for everyone. The message and its links stay.',
+          groups: [[{ label: 'Remove previews', icon: 'close', red: true, run: () => void remove() }, { label: 'Cancel', run: () => {} }]],
+        })
+      }
+    : undefined
   // Discord's iPhone sheet (from its capture): no title, the message is in view; the row of quick
   // reactions ending in Add reaction (our four, kept); the double tap line; then cards in Discord's
   // order: reply and forward; copy, unread, pin, bookmark, reminder, message and mention the author,
@@ -829,39 +1110,40 @@ const MessageItem = memo(function MessageItem({
       at,
       title: name,
       headless: true,
+      messageActions: true,
       // Discord's stands with its top 40% down the screen (measured on its iPhone app: 382 of 956pt).
       half: { shown: 0.6 },
       lead: (finish) => [
-        ...menuQuick().map((emoji) => (
+        <PhoneReactions key="quick" channelId={channelId} draw={emoji => (
           <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`}>
-            <Emoji emoji={emoji} />
+            <Emoji immediate emoji={emoji} />
           </button>
-        )),
+        )} />,
         <button key="add" className="sheet-quick add" onClick={() => finish(() => addReaction(at))} aria-label="Add reaction">
           <Icon name="smile" size={24} />
         </button>,
         <p key="tap" className="sheet-double-tap">
-          Double tap a message to <Emoji emoji={doubleTapEmoji()} />{' '}
+          Double tap a message to <Emoji immediate emoji={doubleTapEmoji()} />{' '}
           <button className="sheet-double-tap-edit" onClick={() => finish(() => setTapPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)))}>Edit</button>
         </p>,
       ],
       groups: [
         [
-          ...(mine && message.content ? [{ label: 'Edit Message', icon: 'pencil' as const, run: () => setEditing(message.content) }] : []),
+          ...(mine && message.content ? [{ label: 'Edit Message', icon: 'pencil' as const, run: beginEdit }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, run: () => setDialog('forward') }]),
           ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: 'Create Thread', icon: 'thread' as const, run: () => setDialog('thread') }] : []),
         ],
         [
-          ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(message.content) }] : []),
+          ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
           { label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(channelId, message.id) },
-          ...(pinOk ? [{ label: message.pinned ? 'Unpin Message' : 'Pin Message', icon: 'pin' as const, run: () => void whenHubAnswers(() => api.pin(channelId, message.id, !message.pinned), message.pinned ? 'The message was not unpinned.' : 'The message was not pinned.').catch((e: Error) => onError(e.message)) }] : []),
+          ...pinAction(at),
           ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, chevron: true, run: () => remind(at) }] : []),
           ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => (location.hash = `#/c/${c.id}`)).catch(() => {}) }] : []),
           ...(message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
-          { label: 'Copy Message Link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
-          ...(developerMode() ? [{ label: 'Copy Message ID', icon: 'hash' as const, run: () => void navigator.clipboard?.writeText(message.id) }] : []),
+          { label: 'Copy Message Link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
+          ...(developerMode() ? [{ label: 'Copy Message ID', icon: 'hash' as const, run: () => void copyText(message.id) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
         mine || canManage ? [{ label: 'Delete Message', icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
@@ -875,7 +1157,7 @@ const MessageItem = memo(function MessageItem({
       title: name,
       lead: (finish) => menuQuick().map((emoji) => (
         <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
-          <Emoji emoji={emoji} />
+          <Emoji immediate emoji={emoji} />
         </button>
       )),
       subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
@@ -884,25 +1166,25 @@ const MessageItem = memo(function MessageItem({
           { label: 'Add Reaction', icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
         ],
         [
-          ...(mine && message.content ? [{ label: 'Edit Message', icon: 'pencil' as const, run: () => setEditing(message.content) }] : []),
+          ...(mine && message.content ? [{ label: 'Edit Message', icon: 'pencil' as const, run: beginEdit }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, run: () => setDialog('forward') }]),
           ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: 'Create Thread', icon: 'thread' as const, run: () => setDialog('thread') }] : []),
         ],
         [
-          ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(message.content) }] : []),
-          ...(pinOk ? [{ label: message.pinned ? 'Unpin Message' : 'Pin Message', icon: 'pin' as const, run: () => void whenHubAnswers(() => api.pin(channelId, message.id, !message.pinned), message.pinned ? 'The message was not unpinned.' : 'The message was not pinned.').catch((e: Error) => onError(e.message)) }] : []),
+          ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
+          ...pinAction(at),
           ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)) }] : []),
           { label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(channelId, message.id) },
-          { label: 'Copy Message Link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
+          { label: 'Copy Message Link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           // Vocorum's own, after Discord's.
           ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
         mine || canManage ? [{ label: 'Delete Message', icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
         // Discord's desktop shows the ID last, in Developer Mode only.
-        developerMode() ? [{ label: 'Copy Message ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(message.id) }] : [],
+        developerMode() ? [{ label: 'Copy Message ID', icon: 'hash', run: () => void copyText(message.id) }] : [],
       ],
     })
   // As in Discord, deleting asks first: there is no undo.
@@ -919,13 +1201,30 @@ const MessageItem = memo(function MessageItem({
   const held = usePress((at) => {
     const unsent = message.local && (message.local_failed !== undefined || message.local_waiting) ? unsentActions(message) : null
     return unsent ? onSheet(unsentSheet(message, unsent, at)) : openMenu(at)
-  })
+  }, actionSignal)
   // A picture's own menu (image-menu.tsx), and anything drawn outside the row (the viewer), are not the row's.
-  const press = { ...held, onContextMenu: (e: React.MouseEvent<HTMLElement>) => (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest?.('[data-media-menu]') ? undefined : held.onContextMenu(e)) }
+  const press = { ...held, onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+    if (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest?.('[data-media-menu], video[controls], audio[controls]')) return
+    // Only offer the selection when the click landed on it. Snapshot the
+    // text before moving focus to the menu can clear the highlighted range.
+    const selection = isDesktop() && window.getSelection()
+    if (selection && !selection.isCollapsed && selection.rangeCount) {
+      const range = selection.getRangeAt(0)
+      const hit = range.intersectsNode(e.currentTarget) && Array.from(range.getClientRects()).some(r =>
+        e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)
+      const text = hit && (emojiSelection(range)?.text ?? selection.toString())
+      if (text) {
+        e.preventDefault()
+        return onSheet({ at: { x: e.clientX, y: e.clientY }, title: 'Selected text', groups: [[{ label: 'Copy Selection', icon: 'copy', run: () => void copyText(text) }]] })
+      }
+    }
+    held.onContextMenu(e)
+  } }
   // A phone's double tap on the message reacts with the chosen emoji (Discord's iPhone app); a tap
   // on a link, a button or a picture stays theirs. Already given, it stays.
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null)
   const tapTwice = (e: React.MouseEvent) => {
+    if ((e.target as Element).closest('.spoiler')) return
     // A row of his own the hub does not have (waiting, or refused), on a phone: a tap on it offers
     // what its sender can do with it (Retry, Copy Text or Save audio, Delete), as Discord's.
     const unsent = isPhone() && message.local && (message.local_failed !== undefined || message.local_waiting) && !(e.target as Element).closest('button, a') ? unsentActions(message) : null
@@ -947,15 +1246,36 @@ const MessageItem = memo(function MessageItem({
   // A focused message takes Discord's keys: arrows move, R reply, E edit, P pin,
   // + react, Delete delete, Esc back to the message box.
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.target !== e.currentTarget || e.defaultPrevented || layerOpen()) return
     const el = e.currentTarget
+    if (e.metaKey || e.ctrlKey || e.altKey) {
+      if (e.shiftKey) return
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'Enter' && !message.local) {
+        if (!e.repeat) store.markUnread(channelId, message.id)
+      } else if (!e.altKey && e.key.toLowerCase() === 'c' && message.content && window.getSelection()?.isCollapsed) {
+        if (!e.repeat) void copyText(message.content)
+      } else return
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
     const go = (to: Element | undefined) => to instanceof HTMLElement && (to.focus(), to.scrollIntoView({ block: 'nearest' }))
     const all = () => [...(el.closest('.messages')?.querySelectorAll('.message[tabindex]') ?? [])]
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
     if (key === 'ArrowUp' || key === 'ArrowDown') go(all()[all().indexOf(el) + (key === 'ArrowUp' ? -1 : 1)])
     else if (key === 'r') onReply(message)
-    else if (key === 'e' && mine && message.content) setEditing(message.content)
-    else if (key === 'p' && pinOk) void api.pin(channelId, message.id, !message.pinned).catch((err: Error) => onError(err.message))
+    else if (key === 'q' && !e.shiftKey && message.content) {
+      // The focused row owns the destination, including in a split. Quote above
+      // the current line without replacing a selection left in the draft.
+      const box = el.closest('.chat')?.querySelector<HTMLTextAreaElement>('.composer textarea')
+      if (!box || box.disabled || box.readOnly || e.repeat) return
+      focusBox(box)
+      const start = box.value.slice(0, box.selectionStart).lastIndexOf('\n') + 1
+      box.setSelectionRange(start, start)
+      typeIntoBox(message.content.replace(/^/gm, '> ') + '\n', box)
+    }
+    else if (key === 'e' && mine && message.content) beginEdit()
+    else if (key === 'p' && pinOk) changePin(below(el))
     else if (key === '+' || key === '=') setPicker(el.getBoundingClientRect())
     else if ((key === 'Delete' || key === 'Backspace') && (mine || canManage)) confirmDelete(below(el))
     else if (key === 'Escape') el.closest('.chat')?.querySelector<HTMLElement>('.composer textarea')?.focus()
@@ -972,9 +1292,9 @@ const MessageItem = memo(function MessageItem({
   if (message.type === 6) {
     const target = message.message_reference?.message_id
     return (
-      <div className="message system">
+      <div id={`m-${message.id}`} className="message system">
         <Icon name="pin" size={14} />
-        <span className="clip">
+        <span className="system-rename">
           {who} pinned{' '}
           {target ? (
             <button className="link-button" onClick={() => onJump(target)}>
@@ -982,7 +1302,8 @@ const MessageItem = memo(function MessageItem({
             </button>
           ) : (
             'a message'
-          )}
+          )}.{' '}
+          <button className="link-button" onClick={onPins}>See all pinned messages</button>
         </span>
         <span className="message-time">{clock(message.timestamp)}</span>
       </div>
@@ -995,18 +1316,18 @@ const MessageItem = memo(function MessageItem({
     return (
       <div id={`m-${message.id}`} className={`message system ${system.tone ?? ''}`}>
         <Icon name={system.icon} size={16} />
-        <span className="clip">{system.text}</span>
-        <span className="message-time">{clock(message.timestamp)}</span>
+        <span className={message.type === 7 ? 'system-rename' : 'clip'}>{system.text}</span>
+        {message.type === 7 ? <SystemTime timestamp={message.timestamp} /> : <span className="message-time">{clock(message.timestamp)}</span>}
       </div>
     )
   if (message.type === 4) {
     return (
-      <div className="message system">
+      <div id={`m-${message.id}`} className="message system">
         <Icon name="pencil" size={14} />
-        <span className="clip">
-          {who} renamed the {inThread ? 'session' : 'channel'} to <strong>{plain(message.content, ctx.userName, ctx.channelName)}</strong>
+        <span className="system-rename">
+          {who} renamed the {inThread ? 'session' : 'channel'} to <strong dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</strong>
         </span>
-        <span className="message-time">{clock(message.timestamp)}</span>
+        <SystemTime timestamp={message.timestamp} />
       </div>
     )
   }
@@ -1027,54 +1348,61 @@ const MessageItem = memo(function MessageItem({
               </span>
               {named(reference.author.id, <>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, reference.author.bot ? botName : null)}</>, reference.author.bot ? botName : null)}
               <span className="reply-text">{summary(reference, ctx.userName, ctx.channelName)}</span>
-              {!reference.content && (reference.attachments.length > 0 || reference.embeds.length > 0) && <Icon name="image" size={16} className="reply-media" />}
+              {isVoiceNote(reference) ? <Icon name="mic" size={16} className="reply-media" /> : !reference.content && (reference.attachments.length > 0 || reference.embeds.length > 0) && <Icon name="image" size={16} className="reply-media" />}
             </span>
           </div>
         ) : (
-          <div className="reply-preview missing" onClick={() => onJump(replyId)}>
-            <span className="reply-spine" />
-            <span className="reply-text">Click to see the original message</span>
-          </div>
+          <MissingReply channelId={channelId} target={replyId} onJump={id => onJump(id, message.id)} />
         ))}
-      {!reference && used && (
+      {(contextCommand || (!reference && used)) && (
         <div className="reply-preview interaction">
           <span className="reply-spine" />
-          <span className="reply-avatar">
-            <Avatar id={used.user.id} name={used.user.global_name ?? used.user.username} size="inline" version={users.find((u) => u.id === used.user.id)?.avatar} />
-          </span>
-          {named(used.user.id, used.user.global_name ?? used.user.username)}
+          {actor && <>
+            <span className="reply-avatar">
+              <Avatar id={actor.id} name={actor.global_name ?? actor.username} size="inline" version={users.find((u) => u.id === actor.id)?.avatar} />
+            </span>
+            {named(actor.id, actor.global_name ?? actor.username)}
+          </>}
           <span className="reply-text">
-            {/* Discord's: the command glyph and the name without its slash; the slash is in the tooltip. */}
-            used {usedName ? <span className="mention used-command" title={`/${usedName}`}><Icon name="apps" size={10} />{usedName}</span> : 'a command'}
+            {actor && 'used '}{usedName ? <span className="mention used-command" title={contextCommand ? usedName : `/${usedName}`}><Icon name="apps" size={10} />{usedName}</span> : contextCommand ? (actor ? 'a context menu command' : 'Context menu command') : 'a command'}
           </span>
         </div>
       )}
       {compact && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
       <div className="message-body">
         {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, message.author.bot ? botName : null)} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
-        {spoken && <div className="voice-note-label"><Icon name="mic" size={16} />Voice note</div>}
+        {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
+        <Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null ? (
           <div className="edit-box">
-            {editHeld && <SecretGuard key={editing} text={editing} spans={editHeld} channelId={channelId} editing onSend={(content, ok) => saveEdit(content, ok)} onCancel={() => setEditHeld(null)} />}
+            {changedEdit && <div className="send-waiting" role="status">
+              <span>Message changed. Current text: {displayText(message.content)}</span>
+              <button type="button" className="link-button" disabled={saving || !writable} onClick={() => { setEditBase(revision); invalidateApproval() }}>Keep my correction</button>
+            </div>}
+            {!writable && <div className="subtext" role="status">{unseen ? 'Another correction is saved. Copy your words before cancelling to review it.' : replaced ? 'This queue item is no longer available to edit. Your words are kept here.' : 'You can’t save this edit here right now.'}</div>}
+            {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
             <textarea
               autoFocus
               value={editing}
-              onChange={(e) => setEditing(e.target.value)}
+              readOnly={saving}
+              onCompositionStart={invalidateApproval}
+              onChange={(e) => { invalidateApproval(); setEditing(e.target.value); keepTyping(e.target.value) }}
               onKeyDown={(e) => {
-                if (e.key === 'Escape') (setEditing(null), setEditHeld(null))
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Escape') void cancelEdit()
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
-                  void saveEdit(editing)
+                  if (!e.repeat) void saveEdit(editing)
                 }
               }}
             />
             {/* Discord's words, the two verbs doing what the keys do. */}
             <div className="subtext">
-              escape to <button type="button" className="link-button" onClick={() => (setEditing(null), setEditHeld(null))}>cancel</button> • enter to <button type="button" className="link-button" onClick={() => void saveEdit(editing)}>save</button>
+              escape to <button type="button" className="link-button" disabled={saving} onClick={() => void cancelEdit()}>cancel</button> • enter to <button type="button" className="link-button" disabled={saving || changedEdit || !writable} onClick={() => void saveEdit(editing)}>save</button>
             </div>
           </div>
         ) : (
-          job ? <JobCard job={job} /> : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (!foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
@@ -1084,12 +1412,18 @@ const MessageItem = memo(function MessageItem({
           </span>
         )}
         {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}
-        <Embeds embeds={embeds} ctx={ctx} />
-        {recording && <VoiceMessage key={recording.url} url={recording.url} duration={recording.duration_secs ?? message.voice_note?.duration_secs} waveform={recording.waveform} />}
-        {!recording && message.local_voice && <VoiceMessage key={message.local_voice.url} url={message.local_voice.url} duration={message.local_voice.duration_secs} waveform={message.local_voice.waveform} />}
+        <Embeds embeds={embeds} ctx={ctx} onRemove={removePreviews} />
+        {player && !playbackBlocked && <VoiceMessage key={JSON.stringify([viewer, channelId, message.id, message.author.id, player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
+        {foldTranscript && <details className="voice-words">
+          <summary>Transcript</summary>
+          <div className="voice-transcript">{message.content}</div>
+        </details>}
+        {spoken && !player && (message.voice_note || attachments.length > 0) && (
+          <div className="voice-unavailable" role="status">Recording unavailable</div>
+        )}
         <Attachments attachments={spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments} ctx={ctx} posted={posted} />
         {message.sticker_items?.length ? <Stickers items={message.sticker_items} /> : null}
-        {message.poll && <PollCard poll={message.poll} />}
+        {message.poll && <PollCard key={message.id} initial={message.poll} channel={message.channel_id} message={message.id} readOnly={!!message.origin || !!message.discord_echo} />}
         {linked.length > 0 && (
           <div className="inline-requests">
             {linked.map((r) => (
@@ -1098,9 +1432,17 @@ const MessageItem = memo(function MessageItem({
           </div>
         )}
         {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} onFirstOpened={pickerOpened} />}
+        </Answers>
+        {(savedEdit !== null || unfinished !== null) && editing === null && <div className="send-waiting" role="status">Edit saved on this device <button className="link-button" onClick={beginEdit}>Review edit</button></div>}
+        {pendingReactions.map(({ emoji, on, nonce }) => (
+          <div key={nonce} className="send-waiting" role="status">
+            {mineOn(emoji) === on ? `Reaction ${emoji} already ${on ? 'added' : 'removed'}` : <button className="link-button" onClick={() => void changeReaction(reactions.send(emoji, on, nonce))}>Retry {on ? 'adding' : 'removing'} {emoji}</button>}
+            <button className="link-button" onClick={() => void changeReaction(reactions.forget(nonce))}>Dismiss</button>
+          </div>
+        ))}
         {message.local && (message.local_failed !== undefined || message.local_waiting) && <SendState message={message} onSheet={onSheet} />}
         {mine && !message.local && message.inbox && <InboxState inbox={message.inbox} />}
-        {components && unanswered && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{name} didn't respond in time</div>}
+        {unanswered && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{name} didn't respond in time</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
           <div className="reactions">
@@ -1112,7 +1454,7 @@ const MessageItem = memo(function MessageItem({
             </button>
           </div>
         ) : null}
-        {picker && <EmojiPicker anchor={picker} guildId={store.guildOf(channelId)} onPick={(e) => !mineOn(e) && toggle(e)} onClose={() => setPicker(null)} />}
+        {picker && <EmojiPicker multiple anchor={picker} guildId={store.guildOf(channelId)} onPick={(e) => !mineOn(e) && toggle(e)} onClose={() => setPicker(null)} />}
         {tapPicker && <EmojiPicker anchor={tapPicker} guildId={store.guildOf(channelId)} onPick={setDoubleTap} onClose={() => setTapPicker(null)} />}
         {!feed && (message as Message & { thread?: { id: string } }).thread?.id !== channelId && message.id !== channelId && <StarterThread messageId={message.id} threadId={(message as Message & { thread?: { id: string } }).thread?.id} ctx={ctx} />}
       </div>
@@ -1130,7 +1472,7 @@ const MessageItem = memo(function MessageItem({
         </button>
         {/* As Discord's: Reply on another person's message, Edit on your own, then Forward; Pin is under More. */}
         {mine && message.content ? (
-          <button onClick={() => setEditing(message.content)} aria-label="Edit" title="Edit">
+          <button onClick={beginEdit} aria-label="Edit" title="Edit">
             <Icon name="pencil" size={20} />
           </button>
         ) : (
@@ -1203,6 +1545,121 @@ function replyTarget(message: Message) {
   return message.message_reference?.type === 1 ? undefined : message.message_reference?.message_id
 }
 
+// A missing row alone never proves deletion. Keep a bounded set of confirmed
+// targets for this viewer and tab only, without keeping the original words.
+const deletedKey = 'reply-deletions'
+let deletedViewer = ''
+const deletedTargets = new Set<string>()
+function knownDeletions() {
+  const viewer = store.settingsViewer()
+  if (viewer !== deletedViewer) {
+    deletedViewer = viewer
+    deletedTargets.clear()
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(deletedKey) ?? 'null')
+      if (viewer && saved?.viewer === viewer && Array.isArray(saved.ids)) {
+        for (const key of saved.ids.slice(-128)) if (typeof key === 'string') deletedTargets.add(key)
+      }
+    } catch { /* The in-memory record still works without session storage. */ }
+  }
+  return deletedTargets
+}
+store.onViewerChange(() => {
+  deletedViewer = ''
+  deletedTargets.clear()
+  try { sessionStorage.removeItem(deletedKey) } catch { /* storage unavailable */ }
+})
+store.onEvent((type, data) => {
+  if (type !== 'MESSAGE_DELETE' && type !== 'MESSAGE_DELETE_BULK') return
+  const channel = data.channel_id
+  if (!channel || !store.settingsViewer()) return
+  // The referring row may still be on an older page or in an unopened chat.
+  const removed: string[] = type === 'MESSAGE_DELETE' ? [data.id] : data.ids
+  const ids = knownDeletions()
+  for (const id of removed) {
+    if (typeof id !== 'string' || !id) continue
+    const key = `${channel}:${id}`
+    ids.delete(key)
+    ids.add(key)
+    if (ids.size > 128) ids.delete(ids.values().next().value!)
+  }
+  try { sessionStorage.setItem(deletedKey, JSON.stringify({ viewer: deletedViewer, ids: [...ids] })) } catch { /* tab memory only */ }
+})
+
+// A correction belongs to the author even if its row disappears. Offer
+// read-only recovery without ever moving it into the message composer.
+function MissingEdits({ channel, messages }: { channel: Channel; messages: Message[] }) {
+  const viewer = useStore(d => d.viewerVersion)
+  const [ids, setIds] = useState(() => editIds(channel.id))
+  const [open, setOpen] = useState<{ id: string; saved: EditProposal | null; unfinished: EditProposal | null } | null>(null)
+  useEffect(() => {
+    const refresh = () => setIds(editIds(channel.id))
+    refresh()
+    const off = store.onEvent((type, data) => {
+      if ((type === 'MESSAGE_DELETE' || type === 'MESSAGE_DELETE_BULK') && data.channel_id === channel.id) refresh()
+    })
+    return () => { off() }
+  }, [channel.id, viewer])
+  if (!ids.size || store.data.pendingAccess || !can(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY, channel)) return null
+  return [...ids].map(id => {
+    if (messages.some(m => m.id === id)) return null
+    const draft = editDraft(channel.id, id)
+    // Discard only the version shown when Review was opened. A rerender
+    // during review must not quietly retarget that action to newer words.
+    const reviewing = open?.id === id
+    let saved: EditProposal | null, unfinished: EditProposal | null
+    try {
+      saved = reviewing ? open.saved : draft.read()
+      unfinished = reviewing ? open.unfinished : draft.unfinished()
+    } catch { return null }
+    const words = unfinished ?? saved
+    if (words === null) return null
+    const discard = async () => {
+      try {
+        if (saved && (!unfinished || sameEdit(unfinished, saved))) await draft.change(saved, null)
+        if (unfinished && sameEdit(draft.unfinished(), unfinished)) draft.typing(null)
+        setOpen(null)
+        setIds(editIds(channel.id))
+      } catch { store.notice('Could not remove the saved edit. Check the other window.') }
+    }
+    return <div key={id} className="send-waiting">
+      <span>{knownDeletions().has(`${channel.id}:${id}`) ? 'Original message was deleted' : 'Original message not loaded'}</span>
+      <button className="link-button" onClick={() => setOpen(reviewing ? null : { id, saved, unfinished })}>{reviewing ? 'Close' : 'Review edit'}</button>
+      {reviewing && <>
+        <textarea aria-label="Saved correction" readOnly value={words.text} />
+        <button className="link-button" onClick={() => void discard()}>Discard edit</button>
+      </>}
+    </div>
+  })
+}
+
+function MissingReply({ channelId, target, onJump }: { channelId: string; target: string; onJump: (id: string) => void }) {
+  const [deleted, setDeleted] = useState(() => knownDeletions().has(`${channelId}:${target}`))
+  useLayoutEffect(() => {
+    const check = () => setDeleted(knownDeletions().has(`${channelId}:${target}`))
+    check()
+    const off = store.onEvent(type => { if (type === 'MESSAGE_DELETE' || type === 'MESSAGE_DELETE_BULK') check() })
+    return () => { off() }
+  }, [channelId, target])
+  const complete = useStore(d => {
+    const page = d.messages[channelId]
+    return page && !page.loading && !page.hasMore && !page.gaps?.length && !page.staleFrom && !page.initialPending && !page.initialFailed
+  })
+  const unavailable = deleted || complete
+  const jump = () => onJump(target)
+  return <div className="reply-preview missing" style={unavailable ? { cursor: 'default' } : undefined}
+    role={unavailable ? undefined : 'button'} tabIndex={unavailable ? undefined : 0} onClick={unavailable ? undefined : jump}
+    onKeyDown={unavailable ? undefined : e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump() } }}>
+    <span className="reply-spine" />
+    <span className="reply-text">{deleted ? 'Original message was deleted' : complete ? 'Original message unavailable' : 'Click to see the original message'}</span>
+  </div>
+}
+
+function SystemTime({ timestamp }: { timestamp: string }) {
+  const full = fullStamp(timestamp)
+  return <time className="message-time" dateTime={timestamp} title={full} aria-label={full}>{clock(timestamp)}</time>
+}
+
 // "X started a thread": the thread as a card you can open, like Discord's.
 function ThreadCreated({ message, who, ctx }: { message: Message; who: ReactNode; ctx: MarkdownContext }) {
   const id = message.message_reference?.channel_id
@@ -1234,6 +1691,11 @@ function StarterThread({ messageId, threadId, ctx }: { messageId: string; thread
 function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: Channel }) {
   const session = useStore((d) => d.sessions[id])
   const last = useLast(thread?.id)
+  const writer = useLastWriter(id)
+  const state = useStore(d => d.state)
+  const author = last && writer && state && thread && can(P.READ_MESSAGE_HISTORY, thread) ? userById(state.users, state.user_aliases?.[writer] ?? writer) : undefined
+  const machine = author?.bot ? machineOf(state, thread) : null
+  const label = authorName(state?.machine_bots, author, machine)
   const count = thread?.message_count
   return (
     <>
@@ -1258,6 +1720,11 @@ function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: C
         </span>
       </span>
       <span className="thread-card-meta">
+        {author && state && <span className="thread-card-author" style={{ color: authorColor(state, thread, author.id, machine) }}>
+          <Avatar id={author.id} name={label} machine={machine} size="inline" version={author.avatar} />
+          {author.bot && <BotTag />}
+          <span>{label}</span>
+        </span>}
         {session?.lastStep && <span className="thread-card-last">{session.lastStep}</span>}
         {last && <span className="muted num">{ago(snowflakeDate(last))}</span>}
         {!session?.lastStep && !last && <span className="thread-card-last quiet">There are no recent messages in this thread.</span>}
@@ -1330,7 +1797,7 @@ const follows = (prev: Message | undefined, message: Message) => Boolean(prev &&
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.
-function items(list: Message[], gaps?: Gap[]): Item[] {
+function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
   const out: Item[] = []
   let prev: Message | undefined
   let before: Message | undefined
@@ -1345,6 +1812,13 @@ function items(list: Message[], gaps?: Gap[]): Item[] {
     before = message
     if (cut) prev = undefined
     const last = cut ? undefined : out.at(-1)
+    // A folded step, retry or model receipt normally has no row of its own.
+    // A direct link needs the actual message, not its group's summary.
+    if (message.id === reveal) {
+      out.push({ kind: 'message', message, compact: false })
+      prev = message
+      continue
+    }
     if (!message.private_reply && !message.interaction_metadata && isToolOnly(message)) {
       if (last?.kind === 'steps' && last.messages[0]!.author.id === message.author.id) last.messages.push(message)
       else out.push({ kind: 'steps', id: message.id, messages: [message], head: !follows(prev, message) })
@@ -1354,7 +1828,7 @@ function items(list: Message[], gaps?: Gap[]): Item[] {
     // Two or more retry lines right before the failure they led to fold into one line.
     if (isRetryOnly(message)) {
       let end = at
-      while (end < list.length && isRetryOnly(list[end]!) && list[end]!.author.id === message.author.id) end++
+      while (end < list.length && list[end]!.id !== reveal && isRetryOnly(list[end]!) && list[end]!.author.id === message.author.id) end++
       const next = list[end]
       if (end - at >= 2 && next && next.author.id === message.author.id && isFailure(next)) {
         out.push({ kind: 'retries', id: message.id, messages: list.slice(at, end), head: !follows(prev, message) })
@@ -1364,7 +1838,7 @@ function items(list: Message[], gaps?: Gap[]): Item[] {
       }
     }
     // Kimaki's "Switched model to …" line right after a /model receipt says the same thing again.
-    if (last?.kind === 'message' && !last.switched && message.author.bot && message.author.id === last.message.author.id && (last.message.interaction_metadata ?? last.message.interaction)?.name === 'model' && !last.message.components?.length && isModelReceipt(last.message.content) && switchedLine(message.content)) {
+    if (last?.kind === 'message' && last.message.type !== 23 && !last.switched && message.author.bot && message.author.id === last.message.author.id && (last.message.interaction_metadata ?? last.message.interaction)?.name === 'model' && !last.message.components?.length && isModelReceipt(last.message.content) && switchedLine(message.content)) {
       last.switched = message
       prev = message
       continue
@@ -1423,20 +1897,12 @@ function ago(iso: string): string {
 
 // The output panel: the newest pinned bot message, kept on top and updated in place.
 function usePanel(channelId: string, output: boolean) {
-  const [pins, setPins] = useState<Message[]>([])
   const list = useStore((d) => d.messages[channelId]?.list)
   const pinnedKey = (list ?? []).filter((m) => m.pinned).map((m) => m.id).join(',')
-  useEffect(() => {
-    if (!output) return
-    let live = true
-    api.pins(channelId).then((r) => live && setPins(r.messages), () => {})
-    return () => {
-      live = false
-    }
-  }, [channelId, output, pinnedKey])
-  const pin = pins.find((m) => m.author.bot)
+  const { pins, remove } = usePins(output ? channelId : '', pinnedKey)
+  const pin = pins?.find((m) => m.author.bot)
   // Prefer the loaded copy: it carries live edits.
-  return [pin ? (list?.find((m) => m.id === pin.id) ?? pin) : null, (ids: readonly string[]) => setPins((prev) => prev.filter((m) => !ids.includes(m.id)))] as const
+  return [pin ? (list?.find((m) => m.id === pin.id) ?? pin) : null, remove] as const
 }
 
 // In place of a message's buttons once one was pressed and the bot answered (Discord shows a grey
@@ -1455,8 +1921,9 @@ function ClickedMarker({ label, style, at }: { label: string; style?: number; at
 }
 
 // Look-alike posts folded behind the newest: "83 more like this".
-function Run({ messages, render, picked }: { messages: Message[]; render: RenderMessage; picked: Set<string> | null }) {
+function Run({ messages, render, picked, reveal }: { messages: Message[]; render: RenderMessage; picked: Set<string> | null; reveal?: { id: string } }) {
   const [open, setOpen] = useState(false)
+  useLayoutEffect(() => { if (reveal) setOpen(true) }, [reveal])
   const latest = messages.at(-1)!
   const earlier = messages.slice(0, -1)
   const holdsPick = earlier.some((m) => picked?.has(m.id))
@@ -1517,10 +1984,43 @@ function OnlineHere({ channel }: { channel: Channel }) {
   return <span className="chat-sub sub-online"><i className="presence online" aria-hidden />{n} Online</span>
 }
 
-// The header's second line: who is working, else what the caller shows there.
-function WorkingTitle({ channelId, children }: { channelId: string; children: ReactNode }) {
-  const work = useWork(channelId)
-  return work.busy ? <span className="chat-sub">{work.names[0]} is working</span> : <>{children}</>
+// Only crossing the empty/occupied edge moves the dots and words. Their contents
+// (including the clock) and the controls beside them can change independently.
+function useActivityMotion(active: boolean) {
+  const slot = useRef<HTMLDivElement>(null)
+  const parts = useRef<Element[]>([])
+  // Refresh the pair even when just the indicator changes (typing to work).
+  const words = (el: HTMLSpanElement | null) => {
+    if (el) parts.current = [el.previousElementSibling!, el]
+  }
+  useLayoutEffect(() => {
+    const root = slot.current!, pair = parts.current
+    if (!active) parts.current = []
+    if (!pair.length || (!active && root.firstElementChild) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+    // The live row goes away immediately. Keep only its last painted words
+    // and dots for the exit, never a timer, button or extra layout space.
+    const tail = active ? null : document.createElement('div')
+    if (tail) {
+      tail.className = 'footer-line activity-out'
+      tail.inert = true
+      tail.setAttribute('aria-hidden', 'true')
+      tail.append(...pair.map(part => part.cloneNode(true)))
+      root.append(tail)
+    }
+    // Both parts rise through the same edge, despite their different heights.
+    // Keep the moving pixels and their hit area above the box.
+    const edge = root.getBoundingClientRect().bottom
+    const targets = tail ? [tail] : pair
+    const gaps = targets.map(el => edge - el.getBoundingClientRect().bottom)
+    const animations = targets.map((el, i) => el.animate([
+      { transform: 'translateY(12px)', clipPath: `inset(-6px -6px ${12 - gaps[i]!}px)`, opacity: 0 },
+      { transform: 'translateY(0)', clipPath: `inset(-6px -6px ${-gaps[i]!}px)`, opacity: 1 },
+    ], { duration: 100, easing: 'ease-in-out', direction: active ? 'normal' : 'reverse', fill: tail ? 'both' : 'none' }))
+    if (tail) animations[0]!.onfinish = animations[0]!.oncancel = () => tail.remove()
+    return () => { animations.forEach(a => a.cancel()); tail?.remove() }
+  }, [active])
+  return { slot, words }
 }
 
 // Above the message box: who is working or typing, else what is scheduled here. The line lies
@@ -1533,20 +2033,18 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
   const offered = useDeliveryOffered(channelId)
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
+  const { slot, words } = useActivityMotion(work.names.length > 0)
   const said = work.names.length > 0 && (
     <>
       {work.busy ? <WorkingDots /> : <span className="busy-dot" />}
-      <span className="num">
+      <span className="num" ref={words}>
         <strong>{work.names.join(', ')}</strong> {work.busy ? <>is working<WorkingFor work={work} /></> : 'is typing'}
       </span>
     </>
   )
   const running = jobs.some(live)
-  const line = said || running ? (
-    <div className="footer-line">
-      {said}
-      <JobLines jobs={jobs} onJump={onJump} beside={Boolean(said)} />
-    </div>
+  const line = said ? (
+    <div className="footer-line">{said}</div>
   ) : scheduled > 0 ? (
     <div className="footer-line">
       <button className="link-button scheduled-link num" onClick={() => sessionActions.scheduled?.(channelId)}>
@@ -1555,7 +2053,9 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
       </button>
     </div>
   ) : null
-  return offered ? <SendStrip channelId={channelId} left={said || undefined} otherwise={line} jobs={jobs} onJump={onJump} /> : line
+  return <div ref={slot} className="status-line" data-place={ROW_PLACE}>
+    {offered || running ? <SendStrip channelId={channelId} left={said || undefined} otherwise={line} jobs={jobs} onJump={onJump} onEdit={id => editors.get(id)?.()} /> : line}
+  </div>
 }
 
 // The fade's height above the line over the message box (08-composer.css, --fade-above).
@@ -1621,9 +2121,8 @@ export function Chat({
   const noticeAction = useStore((d) => d.noticeAction)
   const scheduledHere = useStore((d) => d.scheduled.filter((s) => s.channel_id === channel.id && s.status === 'pending').length)
   const schedulesOn = useStore((d) => d.reminders !== null)
-  // Scrolled a screen or more above the newest, and the "New messages" line out of sight above.
+  // Scrolled a screen or more above the newest.
   const [away, setAway] = useState(false)
-  const [newAbove, setNewAbove] = useState(false)
   const [caughtUp, setCaughtUp] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -1638,26 +2137,38 @@ export function Chat({
   const [startedCount, setStartedCount] = useState(0)
   const answered = useRef(new Map<string, string>())
   const jumping = useRef(0)
+  const [reveal, setReveal] = useState<{ id: string }>()
+  const retryFirst = useRef<HTMLButtonElement>(null)
+  const waitingJump = useRef<(() => void) | null>(null)
   useEffect(() => () => {
     follow.stop(null)
     jumping.current++
   }, [])
   // The place the reader left this chat at, until it is restored or given up.
-  const place = useRef(jumpTo ? undefined : places.get(channel.id))
+  // On a hash change the channel can commit before the message request
+  // arrives as a prop. The cached tail must not be read during that commit.
+  const hasDestination = Boolean(jumpTo || /^#\/c\/(\d+)\/\d+/.exec(location.hash)?.[1] === channel.id)
+  const place = useRef(hasDestination ? undefined : places.get(channel.id))
+  const restoring = useRef({ pages: 0, oldest: '' })
   const history = useMessageHistory(channel.id, entry, scroller, follow)
   useEffect(() => ownScroll(scroller.current, 'list-scroll'), [])
   const isThread = THREAD_TYPES.has(channel.type)
   // The hub's owner, before any machine has connected: the start of a channel shows what to do first.
   const firstRun = useStore((d) => d.state?.hub_owner === true && d.state.machines.length === 0)
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
-  const sendOk = can(isThread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES, channel)
+  const sendOk = canSend(channel)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
+  const newPins = usePinNews(channel.id)
   const favourite = useStore((d) => d.favourites.includes(channel.id))
   const muted = useStore((d) => (d.state ? effective(d.state, channel).mutedUntil !== null : false))
   const header = useRef<HTMLElement>(null)
   // What the stylesheet has taken off the toolbar (`.fold` in a narrow header, everything on a
   // phone) is listed in More. The stylesheet alone decides when: this only reads the result.
   const folded = () => !header.current?.querySelector('.fold')?.getClientRects().length
+  // The options capture permissions and actions at opening. A new viewer
+  // or a permissions refresh invalidates that snapshot even in the same chat.
+  const menuViewer = useStore(d => d.viewerVersion)
+  useLayoutEffect(() => setSheet(null), [menuViewer])
   // Title tap: everything the header holds, as one sheet (the only way in on phones).
   // The More menu (desktop "…", phone title tap): everything that isn't on the toolbar.
   const threadSheet = (at: SheetAt) => {
@@ -1693,7 +2204,7 @@ export function Chat({
         manageThread ? [{ label: channel.thread_metadata?.archived ? 'Unarchive' : 'Archive', icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: () => void whenHubAnswers(() => api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch((e: Error) => setToast(e.message)) }] : [],
         [
           { label: isThread ? 'Edit thread' : 'Edit channel', icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
-          { label: 'Copy link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channel.id}`) },
+          { label: 'Copy link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
         ],
         membership,
       ].filter((g): g is SheetAction[] => g.length > 0) as SheetAction[][],
@@ -1704,10 +2215,11 @@ export function Chat({
   // too, so the count is what the bell counts outside this chat: mentions, sessions waiting on
   // him or failed, requests and due reminders.
   const mentionsElsewhere = useStore((d) => mentionTotal(d.mentions) - (d.mentions[channel.id] ?? 0))
-  const sessionsElsewhere = useStore((d) => { const c = sessionCounts(d.sessions); return c.needs.size - (c.needs.has(channel.id) ? 1 : 0) })
+  const alerts = useInboxAlerts()
+  const sessionsElsewhere = alerts.count - (alerts.needs.some(a => a.session.id === channel.id) ? 1 : 0)
   const needsElsewhere = sessionsElsewhere + useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length + (d.reminders ?? []).filter((r) => r.due).length)
-  const elsewhere = mentionsElsewhere + needsElsewhere + extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
-  const output = useStore((d) => d.output[channel.id] ?? Boolean(channel.thread_metadata?.locked))
+  const elsewhere = mentionsElsewhere + needsElsewhere
+  const output = useStore(() => store.isOutput(channel))
   const [panel, removePins] = usePanel(channel.id, output)
   const selection = useMessageSelection(channel.id, (ids) => { store.removeMessages(channel.id, ids); removePins(ids) })
   // A thread opened beside its channel is the pane last used, as Discord focuses the thread it opens.
@@ -1791,22 +2303,52 @@ export function Chat({
   // An arrival moves the channel's last message id even when the reader is pages
   // back or in another app. Acknowledge only a committed, visible tail.
   const renderedTail = useRef<Message | undefined>(undefined)
+  // Only a visible first-page placeholder gives way to a fade. Cached rows,
+  // older history, edits and reconnects keep their opacity and scroll anchor.
+  const placeholder = !entry || (entry.loading && entry.list.length === 0)
+  const wasPlaceholder = useRef(false)
+  useLayoutEffect(() => {
+    const el = content.current
+    if (wasPlaceholder.current && !placeholder && el && entry?.list.length) {
+      const { ms, ease } = motionAt(el, '--nav', '--nav-ease')
+      if (ms) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: ease })
+    }
+    wasPlaceholder.current = placeholder
+  }, [placeholder])
   // Back from a sleep, until the newest page is in: messages may be missing above the newest
   // one shown (the person's own send), so reaching it reads nothing yet.
-  const stale = useCallback(() => Boolean(store.data.messages[channel.id]?.staleFrom), [channel.id])
+  const stale = useCallback(() => {
+    const page = store.data.messages[channel.id]
+    return Boolean(page?.staleFrom || page?.initialPending || page?.initialFailed || waitingJump.current)
+  }, [channel.id])
   const atEnd = useCallback(() => {
     const el = scroller.current
-    return Boolean(el?.clientHeight && follow.state === 'end' && !stale() && document.visibilityState === 'visible' && document.hasFocus() && isEnd(el))
-  }, [stale])
+    return Boolean(el?.clientHeight && !place.current && !hasDestination && follow.state === 'end' && !stale() &&
+      !el.closest('[aria-hidden="true"]') && document.visibilityState === 'visible' && document.hasFocus() && isEnd(el))
+  }, [stale, hasDestination])
   const readVisibleEnd = useCallback(() => {
     const last = renderedTail.current
     if (last?.channel_id === channel.id && atEnd()) store.markSeen(channel.id, last.id)
   }, [channel.id, atEnd])
   useEffect(() => store.follow(channel.id, atEnd), [channel.id, atEnd])
   useEffect(() => {
+    // Returning to the same mounted chat from the phone list need not
+    // change its messages or produce a scroll event.
+    const chat = scroller.current?.closest('.app > .chat')
+    const visibility = new MutationObserver(() => {
+      // Back to Channels keeps this chat mounted. Retire its destination
+      // on departure, even if the same chat reopens before the reply lands.
+      if (chat?.getAttribute('aria-hidden') === 'true') {
+        jumping.current++
+        waitingJump.current = null
+        history.supersede()
+      } else readVisibleEnd()
+    })
+    if (chat) visibility.observe(chat, { attributes: true, attributeFilter: ['aria-hidden'] })
     window.addEventListener('focus', readVisibleEnd)
     document.addEventListener('visibilitychange', readVisibleEnd)
     return () => {
+      visibility.disconnect()
       window.removeEventListener('focus', readVisibleEnd)
       document.removeEventListener('visibilitychange', readVisibleEnd)
     }
@@ -1818,7 +2360,11 @@ export function Chat({
   useEffect(() => {
     const inPlace = opened.current === channel.id
     opened.current = channel.id
-    void store.loadMessages(channel.id, { inPlace }).catch((e: Error) => { if (!inPlace) setToast(e.message) })
+    // The first page has its own retry line. A second error over the footer
+    // would still cover Jump to present after a successful retry on a tablet.
+    void store.loadMessages(channel.id, { inPlace }).catch((e: Error) => {
+      if (!inPlace && !store.data.messages[channel.id]?.initialFailed) setToast(e.message)
+    })
   }, [channel.id, last])
   // A gap opened under the reader (back from sleep): like Discord, they stay where they were,
   // even if that was the bottom, and the jump bar takes them to the newest.
@@ -1829,6 +2375,15 @@ export function Chat({
     seenGaps.current = gapKey
   }
 
+  // Give the destination the first real page before keep() can scroll to
+  // the tail. Its delayed scroll event could otherwise acknowledge the tail
+  // while the older page containing the target is still on its way.
+  useLayoutEffect(() => {
+    if (!entry || entry.initialPending || entry.initialFailed || jumpTo) return
+    const resume = waitingJump.current
+    waitingJump.current = null
+    resume?.()
+  }, [entry, jumpTo])
   useLayoutEffect(() => {
     renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
     const el = scroller.current
@@ -1849,21 +2404,39 @@ export function Chat({
       setCaughtUp(true)
     }
     lastSent.current = entry?.sent
+    // A transient tail on the first render is not the reader's destination.
+    if (place.current || hasDestination) follow.release()
     follow.keep(el)
     measure(el)
     readVisibleEnd()
   }, [list, entry?.list, entry?.sent, startedCount, readVisibleEnd])
-  // Back where the reader left it, while that message is still loaded (far back history is let go
-  // on leaving): held there while the list catches up, until it is settled or the reader moves the view.
+  // Closed histories are trimmed, so the saved row can be just beyond the
+  // cache after a burst. Page back only while this view still owns its place.
   useLayoutEffect(() => {
-    const at = place.current, el = scroller.current
-    if (!at || !el || !entry) return
-    const row = document.getElementById(`m-${at.id}`)
+    const saved = place.current, el = scroller.current
+    if (!saved?.length || !el || !entry) return
     const settled = !entry.loading && !history.filling
-    if (row && el.contains(row)) {
+    // The leading row can be deleted while away. Keep the next surviving
+    // row at its own offset, including when the chat has a split pane.
+    let restored = false
+    for (const at of saved) {
+      const row = el.querySelector<HTMLElement>(`#m-${CSS.escape(at.id)}`)
+      if (!row) continue
       follow.scroll(el, el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y)
       follow.settle(el)
       measure(el)
+      restored = true
+      break
+    }
+    if (!restored && settled && entry.hasMore && !entry.staleFrom && snowflakeGt(entry.list[0]?.id, saved[0]!.id)) {
+      const attempt = restoring.current, oldest = entry.list[0]!.id
+      // Stop at a failed or non-advancing page. Bound work on a long absence.
+      if (attempt.oldest !== oldest && attempt.pages < 4) {
+        attempt.oldest = oldest
+        attempt.pages++
+        void store.loadMessages(channel.id, { older: true }).catch(() => {})
+        return
+      }
     }
     if (settled) place.current = undefined
   }, [entry, history.filling])
@@ -1871,28 +2444,48 @@ export function Chat({
     const el = scroller.current
     places.delete(channel.id)
     if (!el || follow.state === 'end' || glidingToEnd() || isEnd(el)) return
-    const view = el.getBoundingClientRect().top
-    const row = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((n) => n.getBoundingClientRect().top >= view)
-    if (row) places.set(channel.id, { id: row.id.slice(2), y: row.getBoundingClientRect().top - view })
+    const view = el.getBoundingClientRect(), saved: ReadingRow[] = []
+    for (const row of el.querySelectorAll<HTMLElement>('[id^="m-"]')) {
+      const box = row.getBoundingClientRect()
+      if (box.height && box.top >= view.top) saved.push({ id: row.id.slice(2), y: box.top - view.top })
+      if (saved.length === 3) break
+    }
+    if (saved.length) places.set(channel.id, saved)
   }, [])
 
   const glidingToEnd = () => typeof follow.state === 'object' && follow.state.glide === 'end'
   const measure = (el: HTMLDivElement) => {
     // On the way to the end by a glide the reader has already asked for the present: no bar offers it again.
     setAway(!glidingToEnd() && fromEnd(el) > Math.max(el.clientHeight, 400))
-    const divider = el.querySelector('.new-divider')
-    setNewAbove(Boolean(divider && divider.getBoundingClientRect().bottom < el.getBoundingClientRect().top))
   }
+  // Jump to present, as Discord's: straight to the newest message. From far back, or above a stretch
+  // that is not loaded, the list becomes its newest messages and is drawn at its end in the same frame
+  // (gliding down what is loaded went one page at a time, through the stretch loading by itself, and
+  // flashed what it passed). Only from where the list runs on to the newest does it glide.
   const toPresent = () => {
     const el = scroller.current
     if (!el) return
+    waitingJump.current = null
+    jumping.current++
     place.current = undefined
     setCaughtUp(true)
     setAway(false)
-    follow.glide(el, 'end')
+    const view = el.getBoundingClientRect().top
+    const top = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((n) => n.getBoundingClientRect().bottom > view)
+    follow.toPresent(el)
+    if (!store.toPresent(channel.id, top?.id.slice(2))) return follow.glide(el, 'end')
+    // Kept at the end from here: the render that draws the newest messages puts the view there before it is shown.
+    follow.settle(el, 'end')
   }
-  // Input stops a glide. One that was going to the end leaves the reader short of it: the bar is back.
-  const stopGlide = () => {
+  // A tap during a fling can have a touchend but no click: the browser consumes
+  // it to stop the fling. Only take a single stationary tap on the jump button.
+  const presentTouch = useRef<React.Touch | undefined>(undefined)
+  // Input supersedes a pending message lookup as well as a glide.
+  const stopGlide = (target?: EventTarget) => {
+    // The retry is part of the same request, not a new scroll or destination.
+    if (target === retryFirst.current) return
+    waitingJump.current = null
+    jumping.current++
     place.current = undefined
     const el = scroller.current, toEnd = glidingToEnd()
     follow.stop(el)
@@ -1939,6 +2532,8 @@ export function Chat({
     if (drag && dragKeyboardDown(el)) mark('kb-dismiss-scroll', { at: drag })
   }
   const page = (el: HTMLDivElement, key: string) => {
+    jumping.current++
+    waitingJump.current = null
     place.current = undefined
     const max = el.scrollHeight - el.clientHeight
     const to = Math.min(max, Math.max(0, follow.heading(el) + (key === 'PageUp' ? -1 : 1) * pageStep(el)))
@@ -1955,6 +2550,7 @@ export function Chat({
     const el = scroller.current
     const inner = content.current
     if (!el || !inner) return
+    const unbind = follow.bind(el)
     heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
     underLine(el)
     const observer = new ResizeObserver(() => {
@@ -1964,7 +2560,7 @@ export function Chat({
     })
     observer.observe(inner)
     observer.observe(el)
-    return () => observer.disconnect()
+    return () => { unbind(); observer.disconnect() }
   }, [])
   // The pane's height changed (the keyboard or the + sheet came or went, the box grew): what he was
   // reading stays in view, as on Discord. At the end it stays at the end; scrolled up, the same
@@ -1999,6 +2595,7 @@ export function Chat({
   const resized = (el: HTMLDivElement) => {
     const was = heldView.current
     if (!was.height || el.clientHeight === was.height || typeof follow.state === 'object') return false
+    if (follow.reading(el)) return true
     if (follow.state === 'end' || was.fromEnd <= 3) {
       follow.scroll(el, el.scrollHeight)
       follow.settle(el, 'end')
@@ -2048,38 +2645,88 @@ export function Chat({
     opened: pickerOpened,
   }), [opensReply, pickerOpened])
 
-  // Scroll to a message, loading older pages until it is there (search, pins, replies).
+  // Explicit targets can skip to a bounded window. Unread boundaries and
+  // replies still follow their existing page and gap rules.
   // One jump at a time: it ends when another starts or the chat closes.
-  const jump = async (id: string) => {
-    const mine = ++jumping.current
+  const jump = async (id: string, unreadAfter?: string, fromReply?: string) => {
     stopGlide()
-    for (let pages = 0, i = 0; jumping.current === mine && pages < 40 && i < 400 && !document.getElementById(`m-${id}`); i++) {
+    const mine = jumping.current
+    const access = store.data.accessVersion
+    const current = () => {
+      if (jumping.current !== mine || store.data.accessVersion !== access) return false
+      if (!fromReply) return true
+      // Deleting either end retires this lookup, including a late paging error.
+      const removed = knownDeletions()
+      return !removed.has(`${channel.id}:${fromReply}`) && !removed.has(`${channel.id}:${id}`)
+    }
+    const page = store.data.messages[channel.id]
+    // An incomplete first page says nothing about whether the message exists.
+    // Wait for a real page, even across retries, without polling or reading its tail.
+    if (!page || page.initialPending || page.initialFailed) {
+      waitingJump.current = () => { if (current()) void jump(id, unreadAfter, fromReply) }
+      return
+    }
+    const explicit = !unreadAfter && !fromReply
+    let located = false, revealing = 0, pages = 0, attempts = 0
+    for (; current() && pages < 40 && attempts < 400; attempts++) {
+      if (!unreadAfter && scroller.current?.querySelector(`#m-${id}`)) break
       const loaded = store.data.messages[channel.id]
+      // Another page being fetched does not prevent revealing a loaded job.
+      if (!unreadAfter && loaded?.list.some(m => m.id === id && m.channel_id === channel.id)) {
+        if (!revealing) setReveal({ id })
+        if (++revealing > 3) break
+        await new Promise(r => requestAnimationFrame(r))
+        continue
+      }
       if (!loaded || loaded.loading) {
         await new Promise((r) => setTimeout(r, 50))
         continue
       }
-      if (loaded.list.some((m) => m.id === id)) {
-        await new Promise((r) => requestAnimationFrame(r))
+      // The oldest visible NEW can be the start of a later page. Reach the
+      // saved read boundary before choosing a destination, including holes.
+      const gap = unreadAfter
+        ? loaded.gaps?.find(g => snowflakeGt(g.before, unreadAfter) && !snowflakeGt(g.before, id))
+        : loaded.gaps?.find(g => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
+      if (unreadAfter && !gap && (!loaded.hasMore || !snowflakeGt(loaded.list[0]?.id, unreadAfter))) {
+        const first = loaded.list.find(m => m.channel_id === channel.id && !m.private_reply && !m.board_carrier &&
+          (heldAt || m.author.id !== state.me.id) && snowflakeGt(m.id, unreadAfter))
+        if (!first) return
+        id = first.id
+        unreadAfter = undefined
+        await new Promise(r => requestAnimationFrame(r))
         continue
       }
-      const gap = loaded.gaps?.find((g) => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
-      if (gap) {
-        follow.release()
-        pages++
-        await store.fillGap(channel.id, gap.after).catch(() => {})
-        continue
-      }
-      if (!loaded.hasMore) break
+      if (!gap && !loaded.hasMore) break
+      if (explicit && (located || knownDeletions().has(`${channel.id}:${id}`))) break
+      if (explicit && store.data.pendingAccess) return
       follow.release()
       pages++
-      await store.loadMessages(channel.id, { older: true }).catch(() => {})
+      try {
+        if (explicit) {
+          located = true
+          await store.loadJumpWindow(channel.id, id, current, knownDeletions(), history.landing)
+        } else if (gap) await store.fillGap(channel.id, gap.after)
+        else await store.loadMessages(channel.id, { older: true })
+      } catch (error) {
+        if (current()) {
+          const deniedReply = error instanceof ApiError && error.status === 403 && page.list.some(m => replyTarget(m) === id)
+          setToast(deniedReply ? 'You do not have access to that message.' : 'Could not load that message. Try again.')
+        }
+        return
+      }
     }
-    if (jumping.current !== mine) return
-    const el = document.getElementById(`m-${id}`)
-    if (!el) return setToast('That message is no longer here')
+    if (!current()) return
+    if (unreadAfter) return setToast('Could not reach the first new message. Try again.')
+    const el = scroller.current?.querySelector<HTMLElement>(`#m-${id}`)
+    if (!el) {
+      if (revealing) return setToast('That message is hidden in this view.')
+      if (pages >= 40 || attempts >= 400) return setToast('Could not reach that message. Try again.')
+      return setToast('That message is no longer here')
+    }
     const pane = scroller.current
     if (!pane?.contains(el)) return
+    // A same-turn link can be visible again before the cover observer runs.
+    history.supersede(el)
     // From the end, centring a row in the lower half of the view cannot move the list, and
     // no scroll event will come to say the reader is still there: they stay followed.
     const row = el.getBoundingClientRect(), view = pane.getBoundingClientRect()
@@ -2091,9 +2738,10 @@ export function Chat({
   }
   useEffect(() => {
     if (!jumpTo) return
+    const requested = jumping.current
     const t = window.setTimeout(() => {
       onJumpStarted?.(jumpTo)
-      void jump(jumpTo.messageId)
+      if (requested === jumping.current) void jump(jumpTo.messageId)
     }, 50)
     return () => window.clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2103,10 +2751,13 @@ export function Chat({
   // Grouped again only when the messages change (or the day, for "Today"): the chat is drawn
   // again for many events that change none of them, and grouping reads every message.
   const today = new Date().toDateString()
+  const threadStart = isThread && !entry?.hasMore && !split?.headless
+  // The starter may belong to the parent channel and have a different author.
+  const owner = threadStart && channel.owner_id ? userById(state.users, channel.owner_id) : undefined
   const rows: FeedItem[] = useMemo(
-    () => (output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, entry?.gaps)),
+    () => (output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, entry?.gaps, reveal?.id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [output, list, panel?.id, entry?.gaps, today],
+    [output, list, panel?.id, entry?.gaps, today, reveal],
   )
   // A gap's place is under the last row at or before the gap. The message the gap was recorded
   // after may have no row of its own: a board's carrier, a line folded into the row above, a
@@ -2146,7 +2797,7 @@ export function Chat({
   }
   const firstNewAt = firstNew ? byId.get(firstNew)?.timestamp : undefined
   const lastOwnerId = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19))?.id
-  const lastEditable = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19) && m.content && !((m.flags ?? 0) & IS_VOICE))?.id
+  const lastEditable = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19) && m.content && !isVoiceNote(m))?.id
   useEffect(() => {
     const onEditLast = (e: Event) => {
       if ((e as CustomEvent<string>).detail === channel.id && lastEditable) editors.get(lastEditable)?.()
@@ -2167,8 +2818,8 @@ export function Chat({
 
   // Row callbacks that never change identity, so a memoised row skips redrawing when
   // nothing it shows has changed. They call the latest versions of these functions.
-  const latest = useRef({ jump, onResult, start: selection.start, runCommand })
-  latest.current = { jump, onResult, start: selection.start, runCommand }
+  const latest = useRef({ jump, onPins, onResult, start: selection.start, runCommand })
+  latest.current = { jump, onPins, onResult, start: selection.start, runCommand }
   const commandNames = useStore(() => store.commandsFor(channel.id).map((c) => c.name).join(' ')).split(' ')
   const hasModel = commandNames.includes('model'), hasVariant = commandNames.includes('model-variant')
   const modelChange = useMemo<ModelChange>(() => ({
@@ -2176,12 +2827,13 @@ export function Chat({
     effort: hasVariant ? () => latest.current.runCommand('model-variant') : undefined,
   }), [hasModel, hasVariant])
   const facts = useRowFacts(channel.id)
-  const rowJump = useCallback((id: string) => void latest.current.jump(id), [])
+  const rowJump = useCallback((id: string, fromReply?: string) => void latest.current.jump(id, undefined, fromReply), [])
+  const rowPins = useCallback(() => latest.current.onPins(), [])
   const rowResult = useCallback((result: InteractionResult, messageId: string) => latest.current.onResult(result, messageId), [])
   const rowSelect = useCallback((id: string) => latest.current.start(id), [])
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} onJump={rowJump} onResult={rowResult} onError={setToast} switched={switched} />
+    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={setToast} switched={switched} />
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 
@@ -2203,7 +2855,7 @@ export function Chat({
     }}>
       {!split?.headless && <header className="chat-header" ref={header}>
         {!split && <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
-          <Icon name="back" size={22} className="phone-only" />
+          <Icon name="backArrow" size={24} className="phone-only" />
           <Icon name="sidebar" size={20} className="desk-only-icon" />
           <CountBadge count={elsewhere} className="back-badge" label={`${elsewhere} waiting for you elsewhere`} />
         </button>}
@@ -2237,7 +2889,11 @@ export function Chat({
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>
               )}
-              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => {
+              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onContextMenu={(e) => {
+                if (!isDesktop()) return
+                e.preventDefault()
+                threadSheet({ x: e.clientX, y: e.clientY })
+              }} onClick={(e) => {
                 if (isDesktop()) return
                 // A direct message: the person's profile, as Discord's (NAV0168); the rest is under its More.
                 if (dm && dmWith && !channel.machine) return setSheet(profileSheet({ user: dmWith }, below(e.currentTarget, 'start'), channel.id))
@@ -2259,22 +2915,21 @@ export function Chat({
               </button>
             </div>
           )}
-          <WorkingTitle channelId={channel.id}>
-            {/* A channel with no topic says who is online in it, on a phone, as Discord's ("● 3 Online"). */}
-            {!topic && !isThread && !dm && <OnlineHere channel={channel} />}
-            {((topic && !isThread) || (isThread && (parent || channel.role_line))) && (
-              <span className="chat-sub">
-                {isThread && parent && <span className="sub-parent">#{parent.name}</span>}
-                {topic && !isThread && <span className="sub-topic">{topic}</span>}
-                {/* A thread's role line stands where a channel's topic does. */}
-                {isThread && channel.role_line && <span className="sub-topic sub-role">{channel.role_line}</span>}
-              </span>
-            )}
-          </WorkingTitle>
+          {/* A channel with no topic says who is online in it, on a phone, as Discord's ("● 3 Online"). */}
+          {!topic && !isThread && !dm && <OnlineHere channel={channel} />}
+          {((topic && !isThread) || (isThread && (parent || channel.role_line))) && (
+            <span className="chat-sub">
+              {isThread && parent && <span className="sub-parent">{parent.name}</span>}
+              {topic && !isThread && <ChannelTopic topic={topic} />}
+              {/* A thread's role line stands where a channel's topic does. */}
+              {isThread && channel.role_line && <span className="sub-topic sub-role">{channel.role_line}</span>}
+            </span>
+          )}
         </div>
-        {split ? (
+          {!selection.picked && <CollapseHere pane={scroller} content={content} follow={follow} />}
+          {split ? (
           <span className="chat-actions">
-            <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast, setSheet))} aria-label="Notification settings" title="Notification settings">
+            <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast, setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
               <Icon name="bell" />
             </button>
             <button className="icon-button" onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
@@ -2298,10 +2953,10 @@ export function Chat({
                 <Icon name="threads" />
               </button>
             )}
-            <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast, setSheet))} aria-label="Notification settings" title="Notification settings">
+            <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast, setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
               <Icon name="bell" />
             </button>
-            <button className="icon-button desk-only" onClick={onPins} aria-pressed={open === 'pins'} aria-label="Pinned messages" title="Pinned messages">
+            <button className={`icon-button desk-only${newPins ? ' with-dot' : ''}`} onClick={onPins} aria-pressed={open === 'pins'} aria-label="Pinned messages" aria-description={newPins ? 'New pins' : undefined} title={newPins ? 'Pinned messages: new pins' : 'Pinned messages'}>
               <Icon name="pin" />
             </button>
             {!dm && (
@@ -2327,6 +2982,7 @@ export function Chat({
           </span>
         )}
       </header>}
+      {!split?.headless && <LockedBanner channel={channel} />}
       {output && panel && (
         <div className="output-panel">
           {message(panel, false, true)}
@@ -2334,9 +2990,12 @@ export function Chat({
         </div>
       )}
       <div className="jump-dock top">
-        {firstNew && newAbove && (
+        {/* As Discord's, from the chat's first frame while there are new messages, wherever their line is
+            (it was drawn only once the line was out of sight above, so it came seconds late or not at all). */}
+        {firstNew && (
           <div className="new-bar" role="status">
             <button className="new-bar-jump" onClick={() => {
+              if (moreNew) return void jump(firstNew, heldAt ? String(BigInt(heldAt) - 1n) : (!caughtUp && onEntry.after) || seen)
               if (scroller.current?.querySelector(`#m-${firstNew}`)) return void jump(firstNew)
               // A folded run has a visible divider but no individual message row.
               follow.release()
@@ -2353,6 +3012,7 @@ export function Chat({
             </button>
           </div>
         )}
+        <VoiceMini channelId={channel.id} title={title} jump={rowJump} />
       </div>
       <div
         className={`messages chat-history${output ? ' feed' : ''}`}
@@ -2360,15 +3020,16 @@ export function Chat({
         tabIndex={0}
         aria-label="Messages"
         onWheelCapture={handling('wheel', () => { follow.nudge(); stopGlide() })}
-        onTouchStartCapture={handling('touchstart', (e) => { hold('finger', e.currentTarget.contains(e.target as Node) ? e.touches[0] : undefined); stopGlide() })}
+        onTouchStartCapture={handling('touchstart', (e) => { hold('finger', e.currentTarget.contains(e.target as Node) ? e.touches[0] : undefined); stopGlide(e.target) })}
         onTouchMoveCapture={handling('touchmove', (e) => dragged(e.currentTarget, follow.moved(e.currentTarget, e.nativeEvent)))}
-        onPointerDownCapture={(e) => { if (e.pointerType === 'mouse') hold('mouse'); stopGlide() }}
+        onPointerDownCapture={(e) => { if (e.pointerType === 'mouse') hold('mouse'); stopGlide(e.target) }}
         onWheel={handling('wheel', history.onWheel)}
         onTouchStart={handling('touchstart', history.onTouchStart)}
         onTouchMove={handling('touchmove', history.onTouchMove)}
         onPointerDown={history.onPointerDown}
         onKeyDownCapture={(e) => {
           if (e.altKey || e.ctrlKey || e.metaKey || (e.target as Element).closest('textarea,input,[role=dialog]')) return
+          if ((entry?.initialFailed && e.key === 'Tab') || (e.target === retryFirst.current && (e.key === 'Enter' || e.key === ' '))) return
           follow.nudge()
           history.key(e.key, e.shiftKey)
           if (['PageUp', 'PageDown', 'Home', 'End'].includes(e.key) && !e.shiftKey) {
@@ -2405,13 +3066,16 @@ export function Chat({
         <div ref={content}>
           {/* A chat opened for the first time shows its messages' outlines until they come, as
               Discord's (MES0011). */}
-          {(!entry || (entry.loading && entry.list.length === 0)) && <HistorySkeleton />}
+          {placeholder && <HistorySkeleton label="Loading messages" />}
+          {entry?.initialFailed && <div className="history-edge error" role="status">
+            <button ref={retryFirst} onClick={() => void store.loadMessages(channel.id, { refresh: true, inPlace: true }).catch(() => {})}>Could not load messages. Try again</button>
+          </div>}
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still
               there for a keyboard, and its room kept); only a page that failed shows it (MES0004). */}
           {entry?.hasMore && entry.list.length > 0 && (history.filling || (history.state === 'loading' && entry.loading) ? <HistorySkeleton /> : <div className={`history-edge${history.state === 'error' ? '' : ' quiet'}`} aria-live="polite"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
             <Icon name="back" size={14} /><span>{history.state === 'error' ? 'Could not load history. Try again' : 'Load earlier messages'}</span>
           </button></div>)}
-          {entry && !entry.hasMore && dm && (
+          {entry && !entry.initialPending && !entry.initialFailed && !entry.hasMore && dm && (
             <div className="channel-start dm-start">
               <DmAvatar channel={channel} size="panel" />
               <h2>{title}</h2>
@@ -2429,7 +3093,11 @@ export function Chat({
               </p>
             </div>
           )}
-          {entry && !entry.hasMore && !dm && !split?.headless && <ChannelStart channel={channel} title={title} topic={topic} started={list[0] ? when(list[0].timestamp) : undefined} parentName={parent?.name} firstRun={firstRun} />}
+          {entry && !entry.initialPending && !entry.initialFailed && !entry.hasMore && !dm && !split?.headless && (
+            <ChannelStart channel={channel} title={title} topic={topic} parentName={parent?.name} firstRun={firstRun}
+              started={list[0] && !owner ? when(list[0].timestamp) : undefined}
+              startedBy={owner && <b style={{ color: facts.nameColor(owner.id, owner.bot ? botName : null) ?? undefined }}>{authorName(state.machine_bots, owner, botName)}</b>} />
+          )}
           {gapBars.get(-1)?.map(gapBar)}
           {rows.map((item, at) => {
             const render = () => {
@@ -2445,7 +3113,7 @@ export function Chat({
                     </span>
                   </div>
                 )
-              if (item.kind === 'run') return <Run key={item.id} messages={item.messages} render={message} picked={selection.picked} />
+              if (item.kind === 'run') return <Run key={item.id} messages={item.messages} render={message} picked={selection.picked} reveal={reveal && item.messages.some(m => m.id === reveal.id) ? reveal : undefined} />
               return message(item.message, item.compact && item.message.id !== firstNew, false, item.kind === 'message' ? item.switched : undefined)
             }
             const holds = firstNew && (item.kind === 'message' ? item.message.id === firstNew : item.kind !== 'day' && item.messages.some((m) => m.id === firstNew))
@@ -2460,10 +3128,12 @@ export function Chat({
             ]
           })}
         </div>
+        {entry && !entry.loading && <MissingEdits key={`${state.me.id}:${channel.id}`} channel={channel} messages={entry.list} />}
         {composing && <div className="status-room" aria-hidden="true" />}
       </div>
       {/* The chat's foot (.chat-foot): the jump button's dock, and under it the bar the chat ends in, whichever it
-          is: the message box, the bar of a chat he cannot write in, an archived thread's, an output's. The bar is
+          is: the message box, the bar of a chat he cannot write in, an archived thread's, an output's (a locked thread
+          he may not write in has none: its banner above says so, as Discord's notice does). The bar is
           the last thing in it; while he picks messages their dock stands above the bar, which is then hidden.
           What stands at the chat's foot is told by that name: a keyboard lying over the page lifts it, and the
           list ends at it (keyboard.ts, composer.css). It is one box, so what it holds is painted in one order
@@ -2483,7 +3153,20 @@ export function Chat({
             </div>
           )}
           {away && (
-            <button className="present-button" onClick={toPresent} aria-label="Jump to present">
+            <button className="present-button" onClick={toPresent} aria-label="Jump to present"
+              onTouchStart={handling('touchstart', e => { presentTouch.current = e.touches.length === 1 ? e.touches[0] : undefined })}
+              onTouchMove={handling('touchmove', e => {
+                const start = presentTouch.current, t = e.touches[0]
+                if (!start || !t || e.touches.length !== 1 || Math.hypot(t.clientX - start.clientX, t.clientY - start.clientY) > SLOP) presentTouch.current = undefined
+              })}
+              onTouchCancel={handling('touchcancel', () => { presentTouch.current = undefined })}
+              onTouchEnd={handling('touchend', e => {
+                const start = presentTouch.current
+                presentTouch.current = undefined
+                if (!start || e.touches.length || e.changedTouches[0]?.identifier !== start.identifier || e.defaultPrevented) return
+                e.preventDefault()
+                toPresent()
+              })}>
               <Icon name="arrowDown" />
             </button>
           )}
@@ -2515,7 +3198,7 @@ export function Chat({
               </button>
             )}
           </div>
-        ) : !sendOk ? (
+        ) : !sendOk && channel.thread_metadata?.locked ? null : !sendOk ? (
           <div className="archived-bar" role="status">
             <Icon name="info" size={18} />
             You don’t have permission to send messages here.
@@ -2560,7 +3243,7 @@ export function Chat({
                 </div>
               )
             )}
-            <div className="status-line" data-place={ROW_PLACE}><FooterStatus channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} /></div>
+            <FooterStatus key={channel.id} channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} />
             <span className="visually-hidden" role="status">{said}</span>
             {receipts.filter((r) => r.channelId === channel.id).map((r) => <CommandReceipt key={r.id} {...r} say={setSaid} dismiss={() => setReceipts((rows) => rows.filter((x) => x.id !== r.id))} />)}
             <Profiler id="composer" onRender={rendered}>

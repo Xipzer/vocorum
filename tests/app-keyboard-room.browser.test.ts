@@ -88,6 +88,27 @@ const customStatus = async (p: Page, size: Size) => {
   await dialog.locator('input').first().focus()
   return dialog
 }
+test.skipIf(!behaviour)('short landscape: the focused dialog field and both actions stay reachable above the keyboard', async () => {
+  const p = await app('phone')
+  try {
+    await p.setViewportSize({ width: 667, height: 320 })
+    const dialog = await customStatus(p, 'phone')
+    const field = dialog.locator('input').first()
+    await field.fill('Keep this status draft')
+    await say(p, 162)
+    await expect.poll(() => dialog.evaluate(el => {
+      const card = el.getBoundingClientRect()
+      return card.top >= 0 && card.bottom <= 158 && [...el.querySelectorAll('input, .modal-footer button')].every(control => {
+        const r = control.getBoundingClientRect()
+        return control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      })
+    })).toBe(true)
+    await say(p, 0)
+    await expect.poll(() => dialog.evaluate(el => el.getBoundingClientRect().bottom)).toBeGreaterThan(158)
+    expect(await field.inputValue()).toBe('Keep this status draft')
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const [name, size, keyboard] of SIZES)
   test.skipIf(!behaviour)(`as the app on ${name}: the custom status dialog's Save stands above the keyboard, the dialog centred in the room above it`, async () => {
     const p = await app(size)
@@ -161,3 +182,32 @@ test.skipIf(!behaviour || !shots)('stills: the three surfaces with the keyboard 
     await p.context().close()
   }
 }, 180_000)
+
+test.skipIf(!behaviour)('opening the server menu from search does not rise past its resting place while the keys close', async () => {
+  const p = await app('phone')
+  try {
+    const draft = p.locator('.composer textarea')
+    await draft.fill('Keep the draft')
+    await channels(p, 'phone')
+    const search = p.locator('.sidebar.open .thread-search-tools input')
+    await search.fill('work')
+    const dock = p.locator('.sidebar.open > .user-panel')
+    const bottom = () => dock.evaluate((el) => el.getBoundingClientRect().bottom)
+    const rest = await bottom()
+    await say(p, 336)
+    await expect.poll(bottom).toBeCloseTo(rest - 336, 0)
+    // Native keyboard dismissal is asynchronous. The menu is already opening when
+    // the shell finally reports zero height. Neither event should re-anchor it.
+    await p.locator('.side-title').tap()
+    const menu = p.locator('.sheet-layer.phone > .sheet')
+    const edge = () => menu.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom)
+    expect(await edge()).toBeCloseTo(0, 0)
+    await say(p, 0)
+    await expect.poll(bottom).toBeCloseTo(rest, 0)
+    expect(await edge()).toBeCloseTo(0, 0)
+    await p.keyboard.press('Escape')
+    await menu.waitFor({ state: 'detached' })
+    expect(await search.inputValue()).toBe('work')
+    expect(await draft.inputValue()).toBe('Keep the draft')
+  } finally { await p.context().close() }
+}, 30_000)

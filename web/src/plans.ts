@@ -190,6 +190,18 @@ const plain = (a: PlanAccount) => {
 export const called = (a: PlanAccount, all: PlanAccount[]) => (all.filter((b) => plain(b) === plain(a)).length > 1 && (a.account ?? a.hint) ? (a.account ?? a.hint)! : plain(a))
 /** The name on its row: the login it is signed in as, or the key's label. */
 export const title = (a: PlanAccount) => (a.kind === 'key' ? a.name : (a.account ?? a.hint ?? plain(a)))
+// A login saved twice under one name on one machine is numbered by the agent's credential store:
+// "sam@example.com (2)". The machine it is on is what tells such rows apart when the list spans machines.
+const COPY = / \(\d+\)$/
+/** The machines an account is saved on, when the list covers more than one: "Mac", "Mac, Studio". */
+export const device = (a: PlanAccount, all: PlanAccount[]) => (new Set(all.flatMap((b) => b.machines)).size > 1 ? a.machines.join(', ') : '')
+/** The name on its row in a list: without the store's "(2)" once its machine tells it from the same name. */
+export function named(a: PlanAccount, all: PlanAccount[]) {
+  const name = title(a), bare = name.replace(COPY, '')
+  if (bare === name) return name
+  const on = device(a, all)
+  return on && !all.some((b) => b !== a && title(b).replace(COPY, '') === bare && device(b, all) === on) ? bare : name
+}
 /** Under the name: what kind of account it is. */
 export const kindLine = (a: PlanAccount) => (a.kind === 'key' ? `${a.provider} API key${a.hint ? ` · ${a.hint}` : ''}` : (a.account ?? a.hint) ? `${plain(a)} login` : 'Login')
 

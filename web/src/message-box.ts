@@ -41,9 +41,27 @@ export function focusBox(box: HTMLTextAreaElement) {
   if (fresh) box.setSelectionRange(box.value.length, box.value.length)
 }
 
-/** Put text into the open chat's message box at its caret, as if typed; false when there is no box to take it. */
-export function typeIntoBox(text: string): boolean {
+// A page's first Tab belongs to its skip link. Only return directly to a
+// draft if this specific field already had a caret (including after a lift).
+export function resumeBox() {
   const box = messageBox()
+  return box && placed.has(box) && !box.disabled && box.getClientRects().length ? box : null
+}
+
+/** Recording temporarily replaces the field. Its replacement still has a
+ *  deliberate selection, even before Tab or a delegated paste focuses it. */
+export function keepSelection(box: HTMLTextAreaElement | null) {
+  if (!box || !placed.has(box)) return null
+  const { value, selectionStart, selectionEnd, selectionDirection } = box
+  return (next: HTMLTextAreaElement) => {
+    if (next.value !== value) return
+    next.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
+    placed.add(next)
+  }
+}
+
+/** Put text into the open chat's message box at its caret, as if typed; false when there is no box to take it. */
+export function typeIntoBox(text: string, box = messageBox()): boolean {
   if (!box || box.disabled || box.readOnly) return false
   focusBox(box)
   if (!document.execCommand('insertText', false, text)) {

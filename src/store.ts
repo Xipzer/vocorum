@@ -11,6 +11,8 @@ import { sqlSnowflakeNewer } from 'discord-digital-twin/src/snowflake'
 export const BOOKMARKS_MAX = 500
 // How long a modal a bot opened may still be submitted.
 export const MODAL_OPEN_MS = 24 * 60 * 60_000
+// How long a slash command's attempt id is known: after that the same attempt runs again.
+export const COMMAND_ATTEMPT_MS = 7 * 24 * 60 * 60_000
 // How many events of a service's history its page is given, and so how many are kept.
 export const SERVICE_HISTORY = 200
 
@@ -59,6 +61,11 @@ const SCHEMA = [
   )`,
   // Per user: read positions, favourites and output views (the older
   // single-owner tables below are copied in once, for the owner).
+  `CREATE TABLE IF NOT EXISTS user_inbox_alerts (
+    user_id TEXT PRIMARY KEY,
+    revision INTEGER NOT NULL,
+    receipts TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS user_read_state (
     user_id TEXT NOT NULL,
     channel_id TEXT NOT NULL,
@@ -85,6 +92,10 @@ const SCHEMA = [
     output INTEGER NOT NULL,
     PRIMARY KEY (user_id, channel_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS poll_ballots (
+    message_id TEXT NOT NULL, channel_id TEXT NOT NULL, user_id TEXT NOT NULL,
+    answers TEXT NOT NULL, PRIMARY KEY (message_id, user_id))`,
+  'CREATE INDEX IF NOT EXISTS poll_channel ON poll_ballots (channel_id)',
   // Saved messages (Discord's bookmarks), private to each person.
   `CREATE TABLE IF NOT EXISTS user_bookmarks (
     user_id TEXT NOT NULL,
@@ -137,12 +148,30 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (channel_id, author_id, nonce)
   )`,
+  // Slash commands sent with the app's attempt id, per person: what was asked (a hash) and the
+  // interaction it started, null while it is being sent. Kept for COMMAND_ATTEMPT_MS.
+  `CREATE TABLE IF NOT EXISTS command_attempts (
+    user_id TEXT NOT NULL,
+    attempt TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    interaction_id TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, attempt)
+  )`,
   // The app a device last connected with (version, build, platform), as the app said.
   `CREATE TABLE IF NOT EXISTS device_apps (
     device_id TEXT PRIMARY KEY,
     version TEXT NOT NULL,
     build TEXT,
     platform TEXT,
+    at INTEGER NOT NULL
+  )`,
+  // The UI bundle a page on the device last said it loaded (POST /client/ui/report), and when. Not
+  // device_apps.ui: that is what the shell would serve, named when it connects, page or no page.
+  `CREATE TABLE IF NOT EXISTS device_ui_loaded (
+    device_id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL,
+    commit_sha TEXT,
     at INTEGER NOT NULL
   )`,
   // One Web Push subscription per device (an installed PWA).
@@ -288,9 +317,11 @@ const SCHEMA = [
 
 export const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex')
 
-// The UI an app draws: the commit it was built from, and whether it came built into the app or as a
-// signed UI bundle (docs/ui-bundles.md).
+// The UI an app's shell would serve its page: the commit it was built from, and whether it came built
+// into the app or as a signed UI bundle (docs/ui-bundles.md). Not proof that a page drew it.
 export type DeviceUi = { commit: string; source: 'built-in' | 'bundle'; seq: number | null }
+// The bundle a page last said it loaded, and when.
+export type DeviceLoaded = { seq: number; commit: string | null; at: number }
 
 export type BotRow = { machine: string; clientId: string; secretHash: string; createdAt: number; revokedAt: number | null }
 
@@ -363,6 +394,7 @@ export class HubStore {
     }
     // Several people: devices and pairing codes belong to a user (NULL: the owner).
     await this.addColumn('devices', 'user_id', 'TEXT')
+    await this.addColumn('user_favourites', 'pin_order', 'INTEGER')
     await this.addColumn('pairings', 'user_id', 'TEXT')
     // The device a code made, so the screen that showed the code can say it was used.
     await this.addColumn('pairings', 'device_id', 'TEXT')
@@ -483,12 +515,68 @@ export class HubStore {
   }
 
   async favourites(userId: string): Promise<string[]> {
-    return (await this.rows('SELECT channel_id FROM user_favourites WHERE user_id = ? ORDER BY created_at', [userId])).map((row) => String(row['channel_id']))
+    return (await this.rows('SELECT channel_id FROM user_favourites WHERE user_id = ? ORDER BY COALESCE(pin_order, created_at), rowid', [userId])).map((row) => String(row['channel_id']))
   }
 
   async setFavourite(userId: string, channelId: string, on: boolean) {
-    if (on) await this.db.execute({ sql: 'INSERT OR IGNORE INTO user_favourites (user_id, channel_id, created_at) VALUES (?, ?, ?)', args: [userId, channelId, Date.now()] })
+    if (on) await this.db.execute({
+      sql: `INSERT OR IGNORE INTO user_favourites (user_id, channel_id, created_at, pin_order)
+            SELECT ?, ?, ?, COALESCE(MIN(COALESCE(pin_order, created_at)) - 1, 0) FROM user_favourites WHERE user_id = ?`,
+      args: [userId, channelId, Date.now(), userId],
+    })
     else await this.db.execute({ sql: 'DELETE FROM user_favourites WHERE user_id = ? AND channel_id = ?', args: [userId, channelId] })
+  }
+
+  // Replace only the visible slots. Keep a hidden favourite in its original
+  // position. One conditional write prevents an old drag overwriting a newer
+  // order or restoring a row removed by another window.
+  async reorderFavourites(userId: string, visible: Set<string>, previous: string[], order: string[]) {
+    const all = await this.favourites(userId)
+    const shown = all.filter(id => visible.has(id))
+    if (shown.length !== previous.length || previous.some((id, i) => id !== shown[i])) return false
+    const members = new Set(shown)
+    if (order.length !== shown.length || new Set(order).size !== shown.length || order.some(id => !members.has(id))) return false
+    let at = 0
+    const next = all.map(id => members.has(id) ? order[at++]! : id)
+    const result = await this.db.execute({
+      sql: `WITH saved AS MATERIALIZED (
+              SELECT json_group_array(channel_id) AS ids FROM
+                (SELECT channel_id FROM user_favourites WHERE user_id = ? ORDER BY COALESCE(pin_order, created_at), rowid)
+            )
+            UPDATE user_favourites SET pin_order = positions.key
+            FROM json_each(?) AS positions
+            WHERE user_id = ? AND channel_id = positions.value AND (SELECT ids FROM saved) = ?`,
+      args: [userId, JSON.stringify(next), userId, JSON.stringify(all)],
+    })
+    return result.rowsAffected === all.length
+  }
+
+  // Inbox acknowledgements are separate from read positions and the work
+  // itself. Only occurrence digests and the revision that hid them are kept.
+  private async alertReceipts(userId: string) {
+    const [row] = await this.rows('SELECT revision, receipts FROM user_inbox_alerts WHERE user_id = ?', [userId])
+    return { revision: Number(row?.['revision'] ?? 0), receipts: JSON.parse(String(row?.['receipts'] ?? '{}')) as Record<string, number> }
+  }
+
+  async inboxAlerts(userId: string) {
+    const { revision, receipts } = await this.alertReceipts(userId)
+    return { revision, keys: Object.keys(receipts) }
+  }
+
+  async acknowledgeAlerts(userId: string, keys: string[], expected: number, undo?: number) {
+    const { revision, receipts } = await this.alertReceipts(userId)
+    if (expected !== revision || keys.some(key => receipts[key] !== undo)) return null
+    for (const key of keys) {
+      if (undo !== undefined) delete receipts[key]
+      else receipts[key] = revision + 1
+    }
+    const result = await this.db.execute({
+      sql: `INSERT INTO user_inbox_alerts (user_id, revision, receipts) VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET revision = excluded.revision, receipts = excluded.receipts
+        WHERE user_inbox_alerts.revision = ?`,
+      args: [userId, revision + 1, JSON.stringify(receipts), revision],
+    })
+    return result.rowsAffected ? { revision: revision + 1, keys: Object.keys(receipts) } : null
   }
 
   async closedDms(userId: string): Promise<Record<string, number>> {
@@ -507,6 +595,26 @@ export class HubStore {
   async setOutputView(userId: string, channelId: string, output: boolean | null) {
     if (output === null) await this.db.execute({ sql: 'DELETE FROM user_output_views WHERE user_id = ? AND channel_id = ?', args: [userId, channelId] })
     else await this.db.execute({ sql: 'INSERT INTO user_output_views (user_id, channel_id, output) VALUES (?, ?, ?) ON CONFLICT(user_id, channel_id) DO UPDATE SET output = excluded.output', args: [userId, channelId, output ? 1 : 0] })
+  }
+
+  async ballot(message: string, channel: string, user: string, answers: number[]) {
+    if (!answers.length) await this.db.execute({ sql: 'DELETE FROM poll_ballots WHERE message_id = ? AND user_id = ?', args: [message, user] })
+    else await this.db.execute({ sql: 'INSERT INTO poll_ballots (message_id, channel_id, user_id, answers) VALUES (?, ?, ?, ?) ON CONFLICT(message_id, user_id) DO UPDATE SET answers = excluded.answers', args: [message, channel, user, JSON.stringify(answers)] })
+  }
+
+  async pollCounts(ids: string[], user: string) {
+    const counts = new Map<string, Map<number, { count: number; me_voted: boolean }>>()
+    if (!ids.length) return counts
+    for (const row of await this.rows(`SELECT message_id, user_id, answers FROM poll_ballots WHERE message_id IN (${ids.map(() => '?').join(',')})`, ids)) {
+      const id = String(row['message_id'])
+      const poll = counts.get(id) ?? new Map<number, { count: number; me_voted: boolean }>()
+      counts.set(id, poll)
+      for (const answer of JSON.parse(String(row['answers'])) as number[]) {
+        const old = poll.get(answer)
+        poll.set(answer, { count: (old?.count ?? 0) + 1, me_voted: row['user_id'] === user || !!old?.me_voted })
+      }
+    }
+    return counts
   }
 
   // --- bookmarks (newest first)
@@ -531,6 +639,7 @@ export class HubStore {
   async dropBookmarks(by: { messageIds: string[] } | { channelId: string }): Promise<Array<{ userId: string; messageId: string; channelId: string }>> {
     const [where, args] = 'channelId' in by ? ['channel_id = ?', [by.channelId]] : [`message_id IN (${by.messageIds.map(() => '?').join(', ')})`, by.messageIds]
     if (args.length === 0) return []
+    await this.db.execute({ sql: `DELETE FROM poll_ballots WHERE ${where}`, args })
     const rows = (await this.rows(`SELECT user_id, message_id, channel_id FROM user_bookmarks WHERE ${where}`, args)).map((row) => ({ userId: String(row['user_id']), messageId: String(row['message_id']), channelId: String(row['channel_id']) }))
     if (rows.length) await this.db.execute({ sql: `DELETE FROM user_bookmarks WHERE ${where}`, args })
     return rows
@@ -553,6 +662,25 @@ export class HubStore {
       out.set(channelId, [...(out.get(channelId) ?? []), { id: String(row['target_id']), type: Number(row['type']) as 0 | 1, allow: String(row['allow']), deny: String(row['deny']) }])
     }
     return out
+  }
+
+  // One explicit copy. Neither an empty category nor a failed insert may
+  // leave the channel in a partly replaced state.
+  async copyOverwrites(channel: string, category: string, before: Overwrite[], source: Overwrite[], device: string, current: () => boolean) {
+    const result = await this.db.batch([
+      { sql: 'DELETE FROM channel_overwrites WHERE channel_id = ?', args: [channel] },
+      { sql: `INSERT INTO channel_overwrites (channel_id, target_id, type, allow, deny)
+              SELECT ?, target_id, type, allow, deny FROM channel_overwrites WHERE channel_id = ?`, args: [channel, category] },
+    ], 'write', read => {
+      const matches = (id: string, expected: Overwrite[]) => {
+        const { rows } = read({ sql: 'SELECT target_id, type, allow, deny FROM channel_overwrites WHERE channel_id = ?', args: [id] })
+        return rows.length === expected.length && rows.every(r => expected.some(o =>
+          o.id === r['target_id'] && o.type === r['type'] && o.allow === r['allow'] && o.deny === r['deny']))
+      }
+      return current() && read({ sql: 'SELECT id FROM devices WHERE id = ? AND revoked_at IS NULL', args: [device] }).rows.length === 1 &&
+        matches(channel, before) && matches(category, source)
+    })
+    return result.length === 2
   }
 
   async setOverwrite(channelId: string, overwrite: Overwrite | { id: string; remove: true }) {
@@ -783,6 +911,27 @@ export class HubStore {
     await this.db.execute({ sql: 'INSERT OR IGNORE INTO message_nonces (channel_id, author_id, nonce, message_id, created_at) VALUES (?, ?, ?, ?, ?)', args: [channelId, authorId, nonce, messageId, Date.now()] })
   }
 
+  // Takes a person's attempt at a command: null when it is theirs now, else the earlier one under it.
+  async claimCommandAttempt(userId: string, attempt: string, fingerprint: string, now = Date.now()): Promise<{ fingerprint: string; interactionId: string | null } | null> {
+    const [, added, earlier] = await this.db.batch([
+      { sql: 'DELETE FROM command_attempts WHERE created_at < ?', args: [now - COMMAND_ATTEMPT_MS] },
+      { sql: 'INSERT OR IGNORE INTO command_attempts (user_id, attempt, fingerprint, interaction_id, created_at) VALUES (?, ?, ?, NULL, ?)', args: [userId, attempt, fingerprint, now] },
+      { sql: 'SELECT fingerprint, interaction_id FROM command_attempts WHERE user_id = ? AND attempt = ?', args: [userId, attempt] },
+    ], 'write')
+    if (added!.rowsAffected > 0) return null
+    const row = earlier!.rows[0]!
+    return { fingerprint: String(row['fingerprint']), interactionId: row['interaction_id'] == null ? null : String(row['interaction_id']) }
+  }
+
+  async commandAttemptStarted(userId: string, attempt: string, interactionId: string) {
+    await this.db.execute({ sql: 'UPDATE command_attempts SET interaction_id = ? WHERE user_id = ? AND attempt = ?', args: [interactionId, userId, attempt] })
+  }
+
+  // Nothing was sent to the bot: the attempt is free again.
+  async releaseCommandAttempt(userId: string, attempt: string) {
+    await this.db.execute({ sql: 'DELETE FROM command_attempts WHERE user_id = ? AND attempt = ? AND interaction_id IS NULL', args: [userId, attempt] })
+  }
+
   async leftThreads(userId: string): Promise<string[]> {
     return (await this.rows('SELECT thread_id FROM user_left_threads WHERE user_id = ?', [userId])).map((row) => String(row['thread_id']))
   }
@@ -894,6 +1043,15 @@ export class HubStore {
   async setDeviceApp(deviceId: string, app: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null }) {
     const ui = app.ui === undefined ? null : JSON.stringify(app.ui)
     await this.db.execute({ sql: `INSERT INTO device_apps (device_id, version, build, platform, ui, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET version = excluded.version, build = excluded.build, platform = excluded.platform, at = excluded.at${app.ui === undefined ? '' : ', ui = excluded.ui'}`, args: [deviceId, app.version, app.build, app.platform, ui, Date.now()] })
+  }
+
+  async deviceLoaded(): Promise<Map<string, DeviceLoaded>> {
+    return new Map((await this.rows('SELECT device_id, seq, commit_sha, at FROM device_ui_loaded')).map((r) => [String(r['device_id']), { seq: Number(r['seq']), commit: r['commit_sha'] === null ? null : String(r['commit_sha']), at: Number(r['at']) }]))
+  }
+
+  // A report that waited on the device does not replace a newer one.
+  async setDeviceLoaded(deviceId: string, loaded: DeviceLoaded) {
+    await this.db.execute({ sql: 'INSERT INTO device_ui_loaded (device_id, seq, commit_sha, at) VALUES (?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET seq = excluded.seq, commit_sha = excluded.commit_sha, at = excluded.at WHERE excluded.at >= device_ui_loaded.at', args: [deviceId, loaded.seq, loaded.commit, loaded.at] })
   }
 
   async renameDevice(id: string, name: string) {

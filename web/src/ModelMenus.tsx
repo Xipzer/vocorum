@@ -7,51 +7,70 @@ import { api, type ThreadModel } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { selection } from './bulk.ts'
-import { commonModels, levelsFor, modelsFor, switchesDirect, switchMany, switchModel, type Level, type ModelChoice } from './models.ts'
+import { catalogueGuard, choiceName, commonLevels, commonModels, inUse, levelsFor, menuModels, modelCategories, notePick, reasoningFor, switchesDirect, switchMany, switchModel, type Level, type ModelChoice } from './models.ts'
 import { ProviderMark, modelName } from './providers.tsx'
 import { sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
-import { store } from './store.ts'
+import { store, useStore } from './store.ts'
 import { plain } from './text.ts'
+import { accessName } from './model-order.ts'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
-
-// The list's entry for what the thread runs now: by its provider when known, else by the model id.
-const inUse = (list: ModelChoice[], model: ThreadModel | undefined) =>
-  model ? (list.find((m) => m.id === model.id && (!model.provider || m.provider === model.provider)) ?? null) : null
 
 const said = (text: string) => store.notice(text)
 const failed = (e: unknown) => store.notice(`Model not changed: ${e instanceof Error ? e.message : String(e)}`)
 
 // A new model keeps the thread's level when it has one of that name.
-async function pickModel(threadId: string, choice: ModelChoice, effort: string | undefined) {
-  const levels = await levelsFor(threadId, choice.value).catch(() => [] as Level[])
+async function pickModel(threadId: string, choice: ModelChoice, effort: string | undefined, valid: () => boolean) {
+  const viewer = store.viewerGuard()
+  if (!valid()) throw new Error('The thread changed. Open Model again.')
+  const levels = await levelsFor(threadId, choice.value)
+  if (!valid()) throw new Error('The thread changed. Open Model again.')
   const variant = effort && levels.some((l) => l.value === effort) ? effort : 'none'
+  if (!levels.some((l) => l.value === variant)) throw new Error('Reasoning levels unavailable. Open Model again.')
   await switchModel(threadId, { model: choice.value, variant })
+  if (!viewer()) return
+  notePick(choice.value)
   said(`${choice.name}${variant !== 'none' ? ` (${variant})` : ''} from the next step`)
 }
 
-async function modelSpec(threadId: string, model: ThreadModel | undefined): Promise<SheetSpec> {
-  const list = await modelsFor(threadId)
+async function modelSpec(threadId: string, model: ThreadModel | undefined, openSheet: (spec: SheetSpec) => void): Promise<SheetSpec> {
+  const viewer = catalogueGuard([threadId])
+  const list = await menuModels(threadId, model)
+  if (!viewer()) throw new Error('The account changed.')
+  model = store.data.sessions[threadId]?.model ?? model
+  const valid = () => {
+    const live = store.data.sessions[threadId]?.model
+    return viewer() && switchesDirect(threadId) && live?.id === model?.id && live?.provider === model?.provider && live?.effort === model?.effort
+  }
   const now = inUse(list, model)
-  return {
-    title: 'Model',
-    groups: [
-      list.map((m) => ({
-        label: m.name,
+  const categories = modelCategories(list, now?.provider)
+  const category = (label: string, entries: ModelChoice[], icon?: 'clock' | 'star'): SheetAction => {
+    const menu = (): SheetSpec => {
+      const rows = entries.map((m): SheetAction => ({
+        label: choiceName(m, entries),
+        sub: accessName(m),
         art: <ProviderMark model={m} size={18} />,
         radio: true,
         checked: m.value === now?.value,
-        run: () => void (m.value === now?.value ? undefined : pickModel(threadId, m, model?.effort).catch(failed)),
-      })),
+        run: () => void (m.value === now?.value ? undefined : pickModel(threadId, m, model?.effort, valid).catch(failed)),
+      }))
+      return { title: label, groups: icon ? [rows] : [rows.filter((_, i) => entries[i]!.access !== 'api'), rows.filter((_, i) => entries[i]!.access === 'api')] }
+    }
+    return { label, icon, art: icon ? undefined : <span aria-hidden><ProviderMark model={entries[0]!} size={18} /></span>,
+      more: menu, chevron: true, run: () => { if (viewer()) openSheet(menu()) } }
+  }
+  return {
+    title: 'Model',
+    groups: [
+      categories.filter(c => c.icon).map(c => category(c.label, c.rows, c.icon)),
+      categories.filter(c => !c.icon).map(c => category(c.label, c.rows)),
+      [{ label: 'Browse models', icon: 'search', run: () => { if (valid()) openBulkModel([threadId]) } }],
     ],
   }
 }
 
-async function levelSpec(threadId: string, model: ThreadModel | undefined): Promise<SheetSpec | null> {
-  const list = await modelsFor(threadId)
-  const now = inUse(list, model)
-  if (!now) return { title: 'Reasoning', groups: [[{ label: 'No model known yet', disabled: true, run: () => {} }]] }
-  const levels = await levelsFor(threadId, now.value)
+async function levelSpec(threadId: string, snapshot: ThreadModel | undefined): Promise<SheetSpec | null> {
+  const { model, choice, levels, matches } = await reasoningFor(threadId, snapshot)
   const current = model?.effort && model.effort !== 'default' ? model.effort : 'none'
   return {
     title: 'Reasoning',
@@ -61,9 +80,13 @@ async function levelSpec(threadId: string, model: ThreadModel | undefined): Prom
             label: levelName(l.value),
             radio: true,
             checked: l.value === current,
-            run: () => void (l.value === current ? undefined : switchModel(threadId, { model: now.value, variant: l.value }).then(() => said(`${levelName(l.value)} reasoning from the next step`), failed)),
+            run: () => {
+              const live = store.data.sessions[threadId]?.model
+              if (!matches(live)) return said('The model changed. Pick a level again.')
+              if (levelName(live?.effort) !== levelName(l.value)) void switchModel(threadId, { model: choice?.value, variant: l.value }).then(() => said(`${levelName(l.value)} reasoning from the next step`), failed)
+            },
           }))
-        : [{ label: `${now.name} has no levels`, disabled: true, run: () => {} }],
+        : [{ label: levels.length ? `${choice?.name ?? (model ? modelName(model) : 'This model')} has no levels` : 'Reasoning levels unavailable', disabled: true, run: () => {} }],
     ],
   }
 }
@@ -84,7 +107,7 @@ export function modelActions(threadId: string, model: ThreadModel | undefined, o
     ]
   }
   return [
-    { label: 'Model', icon: 'bolt', sub: model ? modelName(model) : undefined, more: () => modelSpec(threadId, model), run: () => void modelSpec(threadId, model).then(openSheet, failed) },
+    { label: 'Model', icon: 'bolt', sub: model ? modelName(model) : undefined, more: () => modelSpec(threadId, model, openSheet), run: () => void modelSpec(threadId, model, openSheet).then(openSheet, failed) },
     { label: 'Reasoning', icon: 'bulb', sub: model ? levelName(model.effort) : undefined, more: () => levelSpec(threadId, model), run: () => void levelSpec(threadId, model).then((s) => s && openSheet(s), failed) },
   ]
 }
@@ -104,17 +127,22 @@ export function BulkModelHost() {
 }
 
 function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void }) {
+  const [viewer] = useState(() => store.viewerGuard())
+  const [guards] = useState(() => new Map(ids.map(id => [id, catalogueGuard([id])])))
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
   const ready = ids.filter(switchesDirect)
   const behind = ids.length - ready.length
-  const sessions = store.data.sessions
+  const sessions = useStore(d => d.sessions)
   const [list, setList] = useState<ModelChoice[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [pick, setPick] = useState<string | null>(null)
-  const [levels, setLevels] = useState<Level[] | null>(null)
-  const [level, setLevel] = useState<string>('none')
+  const [pick, setPick] = useState<{ model: string; level: string; levels?: Level[]; error?: string } | null>(null)
   const [done, setDone] = useState<number | null>(null)
   const [total, setTotal] = useState(0)
   const [failures, setFailures] = useState<Array<{ id: string; error?: string }>>([])
+  const targets = failures.length ? failures.map(f => f.id) : ready
+  const current = () => targets.length > 0 && targets.every(id => guards.get(id)?.())
+  const available = useStore(current)
 
   // What the threads run now, most first: the starting pick, and the line over the list.
   const now = useMemo(() => {
@@ -122,38 +150,65 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
     for (const id of ready) {
       const m = sessions[id]?.model
       if (!m) continue
-      const key = `${m.id}#${m.effort ?? ''}`
+      const key = `${m.provider ?? ''}/${m.id}#${m.effort ?? ''}`
       counts.set(key, { model: m, n: (counts.get(key)?.n ?? 0) + 1 })
     }
     return [...counts.values()].sort((a, b) => b.n - a.n)
   }, [ready.join(), sessions])
 
   useEffect(() => {
-    if (!ready.length) return
-    commonModels(ready).then(setList, (e) => setError(e instanceof Error ? e.message : String(e)))
-  }, [ready.join()])
-  useEffect(() => {
-    if (!pick || !ready[0]) return
-    setLevels(null)
-    levelsFor(ready[0], pick).then((l) => {
-      setLevels(l)
-      // Keep the level most of them run at, when the new model has it.
-      const usual = now.find((x) => x.model.effort && x.model.effort !== 'default')?.model.effort
-      setLevel(usual && l.some((x) => x.value === usual) ? usual : 'none')
-    }, () => setLevels([]))
-  }, [pick])
+    if (!ready.length || !available || failures.length || done !== null) return
+    let active = true
+    setList(null)
+    setError(null)
+    setPick(null)
+    const load = () => current() && void commonModels(ready, query.trim()).then(models => {
+      if (active && current()) setList(models)
+    }, e => {
+      if (active && viewer()) setError(e instanceof Error ? e.message : String(e))
+    })
+    const timer = window.setTimeout(load, query ? 180 : 0)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [ready.join(), query, available])
+
+  // Each click (including Retry) owns its level choices. A late answer must
+  // never replace the next pick, even when switching from A to B and back.
+  const choose = async (model: string) => {
+    const request = { model, level: 'none' }
+    setPick(request)
+    try {
+      const levels = await commonLevels(ready, model)
+      if (!levels.length) throw new Error('No shared reasoning levels available.')
+      const usual = now.find(x => x.model.effort && x.model.effort !== 'default')?.model.effort
+      const level = levels.find(l => l.value === usual)?.value ?? levels.find(l => l.value === 'none')?.value ?? levels[0]!.value
+      setPick(current => current === request ? { model, levels, level } : current)
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e)
+      setPick(current => current === request ? { ...request, error } : current)
+    }
+  }
 
   const busy = done !== null
+  // A retry targets only failed threads. Keep the same choice as the ones
+  // that already succeeded until this batch is finished or cancelled.
+  const locked = busy || failures.length > 0
+  // A switch may itself change the active route. Keep an in-progress
+  // batch's own receipts, but retire a stale browser before confirmation.
+  useEffect(() => { if (!available && !busy) onClose() }, [available, busy, onClose])
   const title = `Change model for ${ready.length} ${ready.length === 1 ? 'thread' : 'threads'}`
-  const chosen = list?.find((m) => m.value === pick)
+  const chosen = list?.find(m => m.value === pick?.model)
+  const categories = list && !query.trim() ? modelCategories(list, now[0]?.model.provider) : []
+  const shown = categories.find(c => c.label === category)?.rows ?? list
+  const canApply = !busy && chosen && pick?.levels?.some(l => l.value === pick.level)
   const apply = async (close: () => void) => {
-    if (!chosen || busy) return
+    if (!current() || !canApply || !chosen || !pick) return
+    const { level } = pick
     // Try again: only the ones that did not change.
-    const targets = failures.length ? failures.map((f) => f.id) : ready
     setFailures([])
     setTotal(targets.length)
     setDone(0)
     const outcomes = await switchMany(targets, { model: chosen.value, variant: level }, setDone)
+    if (!viewer()) return close()
     const bad = outcomes.filter((o) => !o.ok)
     if (!bad.length) {
       selection.clear()
@@ -175,7 +230,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       footer={(close) => (
         <>
           <button type="button" className="button medium" onClick={close} disabled={busy}>Cancel</button>
-          <button type="submit" className="button medium success" disabled={!chosen || busy || !levels}>
+          <button type="submit" className="button medium success" disabled={!canApply}>
             {busy ? `Changing ${done} of ${total}…` : failures.length ? 'Try again' : ready.length === 1 ? 'Change' : `Change ${ready.length}`}
           </button>
         </>
@@ -185,14 +240,22 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       {error && <div className="error">Could not load the models: {error}</div>}
       <div className="field">
       <div className="field-label" id="bulk-model-list">Model</div>
+      <input type="search" className="input" placeholder="Search by model or provider" aria-label="Search models" value={query} disabled={locked}
+        onChange={e => { setPick(null); setCategory(''); setList(null); setQuery(e.target.value) }} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
+      {categories.length > 1 && <select className="input" aria-label="Model category" disabled={locked} value={category}
+        onChange={e => { setPick(null); setCategory(e.target.value) }}>
+        <option value="">All models</option>
+        {categories.map(c => <option key={c.label}>{c.label}</option>)}
+      </select>}
       <div className="bulk-model-list" role="radiogroup" aria-labelledby="bulk-model-list">
         {!list && !error && <div className="bulk-model-loading">Loading models…</div>}
-        {list?.map((m) => (
-          <button key={m.value} type="button" role="radio" aria-checked={pick === m.value} className={`bulk-model-row${pick === m.value ? ' on' : ''}`} onClick={() => setPick(m.value)} disabled={busy}>
+        {list?.length === 0 && <div className="bulk-model-loading">No matching models</div>}
+        {shown?.map((m) => (
+          <button key={m.value} type="button" role="radio" aria-checked={pick?.model === m.value} className={`bulk-model-row${pick?.model === m.value ? ' on' : ''}`} onClick={() => { if (pick?.model !== m.value) void choose(m.value) }} disabled={locked}>
             <ProviderMark model={m} size={18} />
-            <span className="bulk-model-name">{m.name}</span>
-            {m.maker && <span className="bulk-model-maker">{m.maker}</span>}
-            {pick === m.value ? <Icon name="check" size={16} className="bulk-model-tick" /> : <span className="bulk-model-tick" aria-hidden />}
+            <span className="bulk-model-name">{choiceName(m, shown)}</span>
+            <span className="bulk-model-maker">{accessName(m)}</span>
+            {pick?.model === m.value ? <Icon name="check" size={16} className="bulk-model-tick" /> : <span className="bulk-model-tick" aria-hidden />}
           </button>
         ))}
       </div>
@@ -201,10 +264,10 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       <div className="field-label" id="bulk-model-level">Reasoning</div>
       <div className="bulk-levels" role="radiogroup" aria-labelledby="bulk-model-level">
         {!pick && <span className="field-description">Pick a model first.</span>}
-        {pick && !levels && <span className="field-description">Loading…</span>}
-        {pick && levels?.length === 0 && <span className="field-description">Default only.</span>}
-        {levels?.map((l) => (
-          <button key={l.value} type="button" role="radio" aria-checked={level === l.value} className={`bulk-level${level === l.value ? ' on' : ''}`} onClick={() => setLevel(l.value)} disabled={busy}>
+        {pick && !pick.levels && !pick.error && <span className="field-description">Loading…</span>}
+        {pick?.error && <span role="alert" className="error">Could not load reasoning: {pick.error} <button type="button" className="link-button" onClick={() => void choose(pick.model)}>Retry</button></span>}
+        {pick?.levels?.map((l) => (
+          <button key={l.value} type="button" role="radio" aria-checked={pick.level === l.value} className={`bulk-level${pick.level === l.value ? ' on' : ''}`} onClick={() => setPick({ ...pick, level: l.value })} disabled={locked}>
             {levelName(l.value)}
           </button>
         ))}

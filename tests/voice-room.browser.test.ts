@@ -117,6 +117,8 @@ test.skipIf(!ready)('desktop: the chat opens beside the call from its button und
     await chat.locator('.message', { hasText: 'keep the call timer across reconnects' }).waitFor()
     await view.getByRole('button', { name: 'Join voice' }).waitFor()
     expect(await p.locator('.voice-strip').count()).toBe(0)
+    const connectedServer = p.getByRole('navigation', { name: 'Servers' }).getByRole('button', { name: /, in voice$/ })
+    expect(await connectedServer.count()).toBe(0)
     expect(hub.twin.voiceStates().map((s) => s.user_id)).toEqual([hub.options.config.botUserId])
     // The same messages as anywhere: spoken lines keep their label and transcript, the
     // agent's tool lines fold into steps, its card keeps its accent.
@@ -161,6 +163,8 @@ test.skipIf(!ready)('desktop: the chat opens beside the call from its button und
     await expect(view.locator('.voice-activity.tile').textContent()).resolves.toBe('Running the browser test')
     const time = p.locator('.voice-strip [role=timer]')
     await time.waitFor()
+    await connectedServer.waitFor()
+    expect(await connectedServer.getAttribute('aria-current')).toBe('true')
     const first = await time.textContent()
     expect(first).toMatch(/^0:0\d$/)
     await expect.poll(() => time.textContent(), { timeout: 5000 }).not.toBe(first)

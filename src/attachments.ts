@@ -197,6 +197,13 @@ export class AttachmentStore {
     return stat !== null && stat.size === row.size
   }
 
+  // SHA-256 of a file's bytes: the same file uploaded again has a new id and the same digest.
+  async digest(row: Pick<AttachmentRow, 'id' | 'filename'>): Promise<string> {
+    const hash = crypto.createHash('sha256')
+    for await (const chunk of fs.createReadStream(path.join(this.dir, row.id, row.filename))) hash.update(chunk as Buffer)
+    return hash.digest('hex')
+  }
+
   private async incoming(id: string): Promise<string> {
     const incoming = path.join(this.dir, '.incoming')
     await fs.promises.mkdir(incoming, { recursive: true, mode: 0o700 })
@@ -228,7 +235,7 @@ export class AttachmentStore {
 
   // An upload of any size: the request body goes straight to disk, never into memory. Nothing is
   // kept when the request ends early.
-  async saveStream(req: NodeJS.ReadableStream, input: { id: string; filename: string; contentType: string; uploadedBy: string; durationSecs?: number | null; waveform?: string | null }): Promise<AttachmentRow & { url: string }> {
+  async saveStream(req: NodeJS.ReadableStream, input: { id: string; filename: string; contentType: string; uploadedBy: string; durationSecs?: number | null; waveform?: string | null; expectedSize?: number }): Promise<AttachmentRow & { url: string }> {
     const filename = safeFilename(input.filename)
     const temp = await this.incoming(input.id)
     try {
@@ -243,6 +250,9 @@ export class AttachmentStore {
         },
         fs.createWriteStream(temp, { mode: 0o600 }),
       )
+      // A complete transfer can still be a fragment of the historical file.
+      // Check before installing it over any previous copy.
+      if (input.expectedSize != null && size !== input.expectedSize) throw new Error(`Expected ${input.expectedSize} bytes, received ${size}`)
       const file = await this.keep(temp, input.id, filename, size)
       const row: AttachmentRow = {
         id: input.id,

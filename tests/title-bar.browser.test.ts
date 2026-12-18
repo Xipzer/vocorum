@@ -31,6 +31,7 @@ const bridge = `(() => {
         ws.onmessage = (m) => callbacks.get(id)?.({ index: i++, message: JSON.parse(m.data) })
         return null
       }
+      if (cmd === 'window_control') (window.__windowActions ??= []).push(args.action)
       if (cmd === 'window_title' || cmd === 'set_focus') (window.__calls ??= []).push([cmd, performance.now()])
       if (cmd === 'set_focus') { if (window.__ws?.readyState === 1) window.__ws.send(JSON.stringify({ op: 'focus', d: args.focus })); return null }
       if (cmd === 'window_maximized' || cmd === 'take_update_check' || cmd === 'auto_update') return false
@@ -89,6 +90,34 @@ check('the Windows title strip reads as one surface with the columns under it, a
   for (const [, , color] of look.controls) expect(color).toBe(muted)
   await context.close()
 }, 60_000)
+
+check('full-screen server settings own the window controls and restore the chat title on Escape', async () => {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1600, height: 900 }, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36' })
+  try {
+    const k = owner.cookie!.indexOf('=')
+    await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    await context.addInitScript(bridge)
+    const p = await context.newPage()
+    p.setDefaultTimeout(5000)
+    await p.goto(`${owner.origin}/#/c/${channelId}`)
+    await p.locator('.side-title').click()
+    await p.locator('.sheet-item', { hasText: 'Server settings' }).first().click()
+    const layer = p.getByRole('dialog', { name: 'Server settings' })
+    await layer.locator('.settings-close').waitFor()
+    // The opening scale moves both edges until the modal reaches its resting bounds.
+    await layer.evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished)) })
+    expect(await p.locator('.titlebar-place').isVisible()).toBe(false)
+    expect(await p.locator('.window-tools').isVisible()).toBe(false)
+    for (const pane of ['.settings-side', '.settings-main']) expect((await layer.locator(pane).boundingBox())!.y).toBe(0)
+    await p.mouse.click(480, 16)
+    for (const action of ['Minimise', 'Maximise', 'Close']) await layer.getByRole('button', { name: action, exact: true }).click()
+    expect(await p.evaluate(() => (window as unknown as { __windowActions: string[] }).__windowActions)).toEqual(['drag', 'minimize', 'toggle_maximize', 'close'])
+    await p.keyboard.press('Escape')
+    await layer.waitFor({ state: 'detached' })
+    await p.locator('.titlebar-place').waitFor()
+    expect(await p.locator('#root').getAttribute('inert')).toBeNull()
+  } finally { await context.close() }
+}, 30_000)
 
 check('the app is told the window title and the chat in front once the page stands still, not in the middle of a move', async () => {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' })

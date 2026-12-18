@@ -1,5 +1,5 @@
-// The channel list as Discord's: favourites in a Favorites category on every device of the
-// person, and drag to reorder channels for people who can manage them.
+// Favourites move within their own sibling list on every device. Shared channel order
+// is a separate operation for people who can manage channels.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -66,22 +66,24 @@ afterAll(async () => {
   await t?.cleanup()
 })
 
-check('a favourite shows in Favorites on the person\'s other device at once and after a reload', async () => {
+check('a favourite moves the original channel on both devices and survives a reload', async () => {
   const desk = await view(LOGIN, await t.hub.store.createPairing('desk'))
   const laptop = await view(LOGIN, await t.hub.store.createPairing('laptop'))
   await group(desk, 'Projects').locator('.channel', { hasText: 'beta' }).click({ button: 'right' })
   await desk.getByRole('menuitem', { name: 'Add to Favorites' }).click()
-  await group(desk, 'Favorites').locator('.channel', { hasText: 'beta' }).waitFor()
-  await group(laptop, 'Favorites').locator('.channel', { hasText: 'beta' }).waitFor()
-  // Unread marks come along: a new message in beta bolds its favourite row too.
+  for (const page of [desk, laptop]) {
+    await expect.poll(() => order(page)).toEqual(['beta', 'alpha', 'gamma'])
+    expect(await group(page, 'Favorites').count()).toBe(0)
+    expect(await page.locator(`.sidebar [data-nav="${ids['beta']}"]`).count()).toBe(1)
+  }
   await owner.json(`/client/channels/${ids['beta']}/messages`, { method: 'POST', json: { content: 'ship it' } })
-  await group(laptop, 'Favorites').locator('.channel.unread', { hasText: 'beta' }).waitFor()
+  await group(laptop, 'Projects').locator('.channel.unread', { hasText: 'beta' }).waitFor()
   if (shots) await desk.screenshot({ path: path.join(shots, 'favorites-1584.png') })
   await laptop.reload()
-  await group(laptop, 'Favorites').locator('.channel', { hasText: 'beta' }).waitFor()
-  await group(laptop, 'Favorites').locator('.channel', { hasText: 'beta' }).click({ button: 'right' })
+  await expect.poll(() => order(laptop)).toEqual(['beta', 'alpha', 'gamma'])
+  await group(laptop, 'Projects').locator('.channel', { hasText: 'beta' }).click({ button: 'right' })
   await laptop.getByRole('menuitem', { name: 'Remove from Favorites' }).click()
-  await expect.poll(() => group(desk, 'Favorites').count()).toBe(0)
+  await expect.poll(() => order(desk)).toEqual(['alpha', 'beta', 'gamma'])
   expect((await owner.json('/client/state')).favourites).toEqual([])
 }, 60_000)
 
@@ -107,7 +109,7 @@ check('a drag puts a channel where the line shows, for good; a person without Ma
 check('Alt+Down passes a favourited channel once and reaches the channels below it', async () => {
   await owner.json(`/client/favourites/${ids['alpha']}`, { method: 'PUT' })
   const desk = await view(LOGIN, await t.hub.store.createPairing('keys'))
-  await group(desk, 'Favorites').locator('.channel', { hasText: 'alpha' }).waitFor()
+  await group(desk, 'Projects').locator('.channel', { hasText: 'alpha' }).locator('.channel-pin').waitFor()
   await visit(desk, `${owner.origin}/#/c/${ids['alpha']}`)
   const seen: string[] = []
   for (let i = 0; i < 4 && !seen.includes(ids['gamma']!); i++) {
@@ -119,7 +121,7 @@ check('Alt+Down passes a favourited channel once and reaches the channels below 
   await owner.json(`/client/favourites/${ids['alpha']}`, { method: 'DELETE' })
 })
 
-check('Favorites folds per server, and Collapse all categories leaves a folded Favorites folded', async () => {
+check('pins follow their own category folds and do not spill between servers', async () => {
   const friends = await t.hub.store.addGuild('Friends')
   await t.hub.reload()
   const lounge = (await owner.json(`/client/guilds/${friends.id}/channels`, { method: 'POST', json: { name: 'lounge' } })).id
@@ -127,22 +129,23 @@ check('Favorites folds per server, and Collapse all categories leaves a folded F
   await owner.json(`/client/favourites/${lounge}`, { method: 'PUT' })
   const p = await view(LOGIN, await t.hub.store.createPairing('fold'))
   const folded = (name: string) => group(p, name).locator('.category-name').evaluate((el) => el.classList.contains('collapsed'))
-  await group(p, 'Favorites').locator('.channel', { hasText: 'alpha' }).waitFor()
-  await group(p, 'Favorites').locator('.category-name').click()
-  await expect.poll(() => folded('Favorites')).toBe(true)
+  await group(p, 'Projects').locator('.channel', { hasText: 'alpha' }).locator('.channel-pin').waitFor()
+  await group(p, 'Projects').locator('.category-name').click()
+  await expect.poll(() => folded('Projects')).toBe(true)
 
   await p.locator('.rail').getByRole('button', { name: 'Friends' }).click()
   await p.locator('.sidebar .channel', { hasText: 'lounge' }).first().waitFor()
-  expect(await folded('Favorites')).toBe(false)
-  await group(p, 'Favorites').locator('.channel', { hasText: 'lounge' }).waitFor()
+  expect(await p.locator('.sidebar .channel-pin').count()).toBe(1)
+  expect(await p.locator(`.sidebar [data-nav="${ids['alpha']}"]`).count()).toBe(0)
 
   await p.locator('.rail').getByRole('button', { name: (await owner.json('/client/state')).guild.name, exact: true }).click()
-  await group(p, 'Projects').locator('.channel', { hasText: 'beta' }).waitFor()
-  expect(await folded('Favorites')).toBe(true)
+  await group(p, 'Projects').waitFor()
+  expect(await folded('Projects')).toBe(true)
+  expect(await p.locator(`.sidebar [data-nav="${lounge}"]`).count()).toBe(0)
   await p.locator('.side-title').click()
   await p.getByRole('menuitem', { name: 'Collapse all categories' }).click()
   await expect.poll(() => folded('Projects')).toBe(true)
-  expect(await folded('Favorites')).toBe(true)
+  expect(await group(p, 'Favorites').count()).toBe(0)
   await owner.json(`/client/favourites/${ids['alpha']}`, { method: 'DELETE' })
   await owner.json(`/client/favourites/${lounge}`, { method: 'DELETE' })
 }, 60_000)

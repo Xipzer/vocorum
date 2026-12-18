@@ -358,6 +358,11 @@ export class Updates {
     return this.hub.options.paths
   }
 
+  // An update is installing now: the hub stopping is its restart (events.ts close).
+  installing() {
+    return running(load(this.paths).run)
+  }
+
   get mode(): UpdateMode {
     return modeOf(this.hub.options.config)
   }
@@ -388,8 +393,9 @@ export class Updates {
     const run = saved.run?.status === 'running' && !running(saved.run) ? { ...saved.run, status: 'failed' as const, error: 'The update stopped without finishing.' } : (saved.run ?? null)
     // reach: where an update's new screens show. Browsers and phone pages load them from the hub
     // at once; the desktop app draws the UI built into it, unless this hub serves signed UI bundles.
-    const apps: 'bundles' | 'next-app-update' = this.hub.uiBundles.latest() ? 'bundles' : 'next-app-update'
-    return { mode: this.mode, whileBusy: this.hub.options.config.updatesWhileBusy === true, checked: saved.checked ?? null, run, reach: { pages: true, apps } }
+    const ui = this.hub.uiBundles.identity()
+    const apps: 'bundles' | 'next-app-update' = ui ? 'bundles' : 'next-app-update'
+    return { mode: this.mode, whileBusy: this.hub.options.config.updatesWhileBusy === true, checked: saved.checked ?? null, run, reach: { pages: true, apps, ...(ui && { ui }) } }
   }
 
   async check(): Promise<Checked> {

@@ -11,8 +11,43 @@
 //   the rows the way he is scrolling them anyway).
 // Mutation and resize callbacks both run before the next paint, so a correction never shows.
 
-import { useEffect, useRef, type RefObject } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { listen } from './perf.ts'
+
+// A scrollTop correction cancels a native smooth scroll, even if it only
+// adjusts for one inserted row. While travelling, remember instead of moving.
+const travelling = new WeakMap<Element, () => void>()
+export function scrollList(el: Element, run: () => void, target?: Element) {
+  travelling.get(el)?.()
+  const listeners = new AbortController()
+  let timer: number
+  const done = () => {
+    clearTimeout(timer)
+    listeners.abort()
+    travelling.delete(el)
+  }
+  const settle = () => {
+    done()
+    // A growing list can move the destination past the old scroll limit.
+    // Only finish a still-hidden target, never a jump the reader interrupted.
+    if (!target || !el.isConnected || !el.contains(target) || el.closest('[aria-hidden="true"]')) return
+    const view = el.getBoundingClientRect(), row = target.getBoundingClientRect()
+    if (row.top < view.top || row.bottom > view.bottom) target.scrollIntoView({ block: 'center', behavior: 'instant' })
+  }
+  const moving = () => {
+    clearTimeout(timer)
+    timer = window.setTimeout(settle, 160) // Also ends a no-op and engines without scrollend.
+  }
+  travelling.set(el, done)
+  const interrupt = { signal: listeners.signal, capture: true, passive: true }
+  document.addEventListener('pointerdown', done, interrupt)
+  listen(document, 'wheel', done, interrupt)
+  document.addEventListener('keydown', done, interrupt)
+  el.addEventListener('scrollend', settle, { signal: listeners.signal })
+  listen(el, 'scroll', moving, { signal: listeners.signal, passive: true })
+  moving()
+  run()
+}
 
 export function anchorScroll(el: HTMLElement): () => void {
   el.style.overflowAnchor = 'none'
@@ -21,6 +56,7 @@ export function anchorScroll(el: HTMLElement): () => void {
   let room = 0
   // Where the list stood when the room was last given: a scroll from anywhere else is the reader's.
   let heldAt = 0
+  let rememberedAt = el.scrollTop
   const keep = (next: number) => {
     if (next === room) return
     room = next
@@ -32,6 +68,7 @@ export function anchorScroll(el: HTMLElement): () => void {
   // pills, a sticky header) never moves with the list and is never one. Cheap: only the boxes along
   // the top edge are read.
   const remember = () => {
+    rememberedAt = el.scrollTop
     const view = el.getBoundingClientRect().top
     anchors = []
     let spanning: { row: Element; top: number } | null = null
@@ -61,6 +98,13 @@ export function anchorScroll(el: HTMLElement): () => void {
     for (const child of el.children) sizes.observe(child)
   }
   const changed = () => {
+    if (travelling.has(el)) return remember()
+    // A mutation may run before the scroll event for a wheel, flick or jump.
+    // Only a shorter list clamping the old position is ours to undo.
+    if (el.scrollTop !== rememberedAt && rememberedAt <= el.scrollHeight - el.clientHeight) {
+      remember()
+      return
+    }
     // A list that got shorter may already have pulled the view up to its new end: the anchors'
     // shift includes that, and the room is what lets the view go back.
     if (el.scrollTop > 0) {
@@ -83,6 +127,7 @@ export function anchorScroll(el: HTMLElement): () => void {
   remember()
   const offRemember = listen(el, 'scroll', remember, { passive: true })
   return () => {
+    travelling.get(el)?.()
     offRemember()
     sizes.disconnect()
     shape.disconnect()
@@ -93,13 +138,14 @@ export function anchorScroll(el: HTMLElement): () => void {
 
 // Held from when the list's element appears (it may be drawn after a first loading state) until
 // it goes or is replaced; not redone on every draw.
-export function useScrollAnchor(scroller: RefObject<HTMLElement | null>) {
-  const held = useRef<{ el: HTMLElement; stop: () => void } | null>(null)
-  useEffect(() => {
+export function useScrollAnchor(scroller: RefObject<HTMLElement | null>, query = '') {
+  const held = useRef<{ el: HTMLElement; query: string; stop: () => void } | null>(null)
+  // Drop anchors from a previous query before mutation observers can restore them.
+  useLayoutEffect(() => {
     const el = scroller.current
-    if (held.current?.el === el) return
+    if (held.current?.el === el && held.current.query === query) return
     held.current?.stop()
-    held.current = el ? { el, stop: anchorScroll(el) } : null
+    held.current = el ? { el, query, stop: anchorScroll(el) } : null
   })
-  useEffect(() => () => held.current?.stop(), [])
+  useLayoutEffect(() => () => { held.current?.stop(); held.current = null }, [])
 }

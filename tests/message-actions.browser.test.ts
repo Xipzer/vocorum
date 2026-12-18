@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { LOGIN, pairedDevice, rewriteState, startTestHub, visit } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -45,6 +45,11 @@ async function open(viewport: { width: number; height: number }, touch: boolean,
   const cookie = owner.cookie!, split = cookie.indexOf('=')
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
+  if (touch) {
+    // An ordinary member can post and create public threads, but cannot manage them.
+    const permissions = String((1n << 10n) | (1n << 11n) | (1n << 35n) | (1n << 38n))
+    await rewriteState(page, state => ({ ...state, channels: state.channels.map(c => c.id === channelId ? { ...c, permissions } : c) }))
+  }
   page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${channelId}`)
   await page.locator('.chat-history .message').first().waitFor()
@@ -204,6 +209,7 @@ test.skipIf(!ready)('a lost forward and a lost note resume independently across 
 test.skipIf(!ready)('phone: the long-press sheet offers Forward and Create Thread', async () => {
   const channel = await chat('phone-chat')
   const message = await post(channel, 'Long press me')
+  await post(channel, 'Later message\n'.repeat(50))
   const page = await open({ width: 390, height: 844 }, true, channel)
   const row = page.locator(`#m-${message}`)
   const client = await page.context().newCDPSession(page)

@@ -141,6 +141,23 @@ button img,
   background: var(--bg-4);
   color: var(--text);
 }
+/* A muted server is quieter, but the counts and the current call are not. */
+.rail-item[data-muted]:not(:hover, :focus-visible, .active) .rail-guild {
+  opacity: 0.55;
+}
+.rail-speaker {
+  position: absolute;
+  top: -4px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--text-strong);
+  background: var(--bg-3);
+  box-shadow: 0 0 0 3px var(--bg-1);
+}
 .rail-badge {
   position: absolute;
   right: 12px;
@@ -235,10 +252,8 @@ button img,
   overflow-x: clip;
   padding: 4px 8px 12px var(--list-inset);
   overscroll-behavior: contain;
-  scrollbar-width: none;
 }
-.rail::-webkit-scrollbar,
-.channel-list::-webkit-scrollbar {
+.rail::-webkit-scrollbar {
   display: none;
 }
 /* The heading round a category's name (VoiceOver's rotor): no box of its own. */
@@ -329,21 +344,22 @@ button img,
   background: var(--fill-selected);
   color: var(--text-strong);
 }
-.channel:active:not(.active) {
+.channel:not(:where(.held *, html[data-moving] *)):active:not(.active) {
   background: var(--fill-press);
 }
 .channel.unread {
   color: var(--text-strong);
   font-weight: 600;
 }
-.channel[data-thread-activity='busy'] { --edge-colour: var(--busy); }
-.channel[data-thread-activity='waiting'] { --edge-colour: var(--accent); }
-.channel[data-thread-activity='failed'] { --edge-colour: var(--danger); }
 .channel-list .channel[data-thread-row].unread .channel-name {
   color: var(--text-strong);
   font-weight: 600;
 }
 .channel[data-thread-row].active:not(.unread) .channel-name { color: var(--selected-thread-text, var(--text-muted)); }
+/* One gutter mark, independent of the title's unread emphasis. */
+.channel[data-thread-activity='busy'] { --edge-colour: var(--busy); }
+.channel[data-thread-activity='waiting'] { --edge-colour: var(--accent); }
+.channel[data-thread-activity='failed'] { --edge-colour: var(--danger); }
 .channel.unread::after,
 .channel[data-thread-activity]::after {
   content: '';
@@ -356,6 +372,23 @@ button img,
   border-radius: 0 4px 4px 0;
   background: var(--edge-colour, var(--text-strong));
   pointer-events: none;
+}
+/* A working row's pip wears a soft ring that breathes while the row is in view (BusyHalo); with
+   reduced motion it stays still, and it holds with the window (--ambient). Working only. */
+.mark-halo {
+  position: absolute;
+  left: calc(0px - var(--list-inset, 12px) - var(--row-indent, 0px));
+  top: 50%;
+  width: 7px;
+  height: 14px;
+  margin-top: -7px;
+  border-radius: 0 8px 8px 0;
+  pointer-events: none;
+  transform-origin: left center;
+  background: radial-gradient(circle at left center, transparent 4px, color-mix(in srgb, var(--edge-colour, var(--busy)) 31%, transparent) 4.6px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mark-halo[data-visible] { animation: breathe-ring 2.4s ease-in-out infinite; animation-play-state: var(--ambient, running); }
 }
 .channel .hash {
   width: 14px;
@@ -414,6 +447,9 @@ button img,
   border-bottom: 2px solid var(--spine);
   border-bottom-left-radius: 6px;
 }
+.channel-pin { display: inline-flex; flex: none; color: var(--text-muted); }
+.channel[data-pin-drop=before] { box-shadow: inset 0 2px var(--accent); }
+.channel[data-pin-drop=after] { box-shadow: inset 0 -2px var(--accent); }
 /* Thread names that last: the role line under the name, as the note under a name in Discord's DM
    list. The row grows by the line; the branch still meets the name. */
 .channel.has-role {
@@ -442,6 +478,7 @@ button img,
 .tree .channel.has-role::before {
   height: 15px;
 }
+.channel-draft,
 .channel-routine {
   flex: none;
   display: inline-flex;
@@ -451,6 +488,17 @@ button img,
   color: var(--text-quiet);
   font: 400 13px/18px var(--font);
 }
+/* If every thread is folded away, keep the separate older button beside
+   its channel. A visible thread tree still ends with its own older row. */
+.sidebar [data-older-only] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.sidebar [data-older-only] > .tree { --tree-inset: 0px; --branch-inset: 0px; }
+.sidebar [data-older-only] > .tree .trunk { display: none; }
+.sidebar [data-older-only] > .tree .channel.older::before { content: none; }
+.sidebar [data-older-only] > .tree .channel.older { width: max-content; min-width: 60px; padding-inline: 10px; }
 .tree .channel.dim {
   color: color-mix(in srgb, var(--text-quiet) 80%, transparent);
 }
@@ -514,3 +562,45 @@ button img,
     inset: -10px;
   }
 }
+
+/* Keep the channel and its fold control reachable until its last thread passes.
+   A sibling button, outside the row's drag, menu and thread preview targets. */
+.unfolded-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  background: var(--list-bg, var(--bg-1));
+  box-shadow: 0 -4px 0 var(--list-bg, var(--bg-1));
+}
+/* Sidebar and chat disclosures use the same quiet label and compact feedback. */
+.row-fold, .collapse-here {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  border-radius: var(--r-inline);
+  color: var(--text-faint);
+  font: var(--fw-medium) 12px/16px var(--font);
+  outline-offset: -2px;
+}
+.row-fold > svg { rotate: 180deg; }
+/* Only the highlight hugs the label. The whole row height stays tappable. */
+:is(.row-fold, .collapse-here)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-inline: 4px;
+  height: 20px;
+  border-radius: inherit;
+}
+@media (hover: hover) {
+  :is(.row-fold, .collapse-here):hover { color: var(--text); }
+  :is(.row-fold, .collapse-here):hover::before { background: var(--fill-hover); }
+}
+:is(.row-fold, .collapse-here):is(:focus-visible, :active) { color: var(--text); }
+:is(.row-fold, .collapse-here):active::before { background: var(--fill-press); }

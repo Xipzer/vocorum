@@ -5,6 +5,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type VideoHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
+import { playOnOpen } from './display.ts'
+import { api, ApiError } from './api.ts'
+import { store, useStore } from './store.ts'
+import { Dialog } from './Dialog.tsx'
 import { highlight } from './highlight.tsx'
 import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-route.ts'
 import { Icon } from './icons.tsx'
@@ -12,8 +16,9 @@ import { useModal } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
-import { useImageMenu } from './image-menu.tsx'
-import { isPhone } from './viewport.ts'
+import { copyPicture, useFileMenu, useImageMenu } from './image-menu.tsx'
+import { originalProblem } from './media-export.tsx'
+import { isPhone, useMediaQuery } from './viewport.ts'
 import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { listen } from './perf.ts'
@@ -57,14 +62,79 @@ export const isSpoiler = (a: Attachment) => a.filename.startsWith('SPOILER_') ||
 
 /** `alt`: the description the sender gave the picture (Discord's alt text). `file`: what Download
  *  saves when the picture is a view of a file (a PDF's page): the file itself, not the picture. */
-export type Viewable = { url: string; name: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; file?: { url: string; name: string } }
+export type Viewable = { url: string; name: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string } }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
 export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void }
 
-export function Lightbox({ items, start, onClose: closed, posted, onSize }: { items: Viewable[]; start: number; onClose: () => void; posted?: Posted; onSize?: (size: { index: number; pixels: number }) => void }) {
+// A separate button, never part of the picture's open or long-press target.
+// The description can be much longer than its tile, so give it a scrolling dialog.
+function ImageDescription({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="alt-badge" aria-label="Image description" aria-haspopup="dialog" title="Image description"
+        onContextMenu={e => { e.preventDefault(); e.stopPropagation() }}
+        onClick={e => { e.stopPropagation(); setOpen(true) }}>
+        <span>ALT</span>
+      </button>
+      {open && (
+        <Dialog title="Image description" layer="alt-description" onClose={() => setOpen(false)}>
+          <div className="alt-text" dir="auto">{text}</div>
+        </Dialog>
+      )}
+    </>
+  )
+}
+
+// Match the contained picture at both ends of the move, including the
+// empty space above a wide picture or beside a tall one.
+function tileFrame(img: HTMLImageElement, tile: HTMLImageElement) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+  // A tiny picture occupies only its own pixels inside the cell.
+  const cell = (tile.closest('.media-cell') ?? tile).getBoundingClientRect()
+  const photo = tile.getBoundingClientRect(), b = img.getBoundingClientRect()
+  const left = Math.max(cell.left, photo.left), top = Math.max(cell.top, photo.top)
+  const r = { left, top, width: Math.min(cell.right, photo.right) - left, height: Math.min(cell.bottom, photo.bottom) - top }
+  if (r.width <= 0 || r.height <= 0 || !b.width || !b.height || top + r.height <= 0 || top >= innerHeight) return false
+  const scale = Math.min(r.width / b.width, r.height / b.height)
+  const x = r.left + r.width / 2 - b.left - b.width / 2
+  const y = r.top + r.height / 2 - b.top - b.height / 2
+  img.style.setProperty('--tile-transform', `translate(${x}px, ${y}px) scale(${scale})`)
+  return true
+}
+
+export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles, onJump }: { items: Viewable[]; start: number; onClose: (index: number) => void; posted?: Posted; onSize?: (size: { index: number; pixels: number }) => void; tiles?: HTMLElement | null; onJump?: () => void }) {
   const [index, setIndex] = useState(start)
   const layer = useRef<HTMLDivElement>(null)
-  const onClose = () => leave(layer.current, closed, 130, true)
+  useLayoutEffect(() => {
+    const box = layer.current!
+    viewers.add(box)
+    refreshPlayers()
+    return () => {
+      viewers.delete(box)
+      // Let the outgoing player return its final frame before an inline player reacquires it.
+      queueMicrotask(refreshPlayers)
+    }
+  }, [])
+  const current = useRef(index)
+  current.current = index
+  // Use only pictures already shown by this message. Never reveal an unopened spoiler.
+  const previewAt = (i: number) => {
+    if (!tiles) return null
+    const cell = tiles.querySelectorAll('.media-cell:not(.spoiler)')[i]
+    if (cell?.getAttribute('data-picture') !== items[i]?.url) return null
+    const tile = cell?.querySelector<HTMLImageElement>('.media-open img')
+    return tile?.naturalWidth ? tile : null
+  }
+  const tileAt = (i: number) => isPhone() ? previewAt(i) : null
+  const onClose = () => {
+    const selected = current.current
+    const box = layer.current, img = picture.current, tile = tileAt(selected)
+    if (box && !box.hasAttribute('data-leaving') && img && tile && !zoomed.current && !box.hasAttribute('data-pinched') && tileFrame(img, tile)) {
+      box.dataset['returning'] = ''
+    }
+    leave(box, () => closed(selected), 130, true)
+  }
   const [zoom, setZoom] = useState<{ x: number; y: number; width: number; clientX: number; clientY: number } | null>(null)
   const picture = useRef<HTMLImageElement>(null)
   const touched = useRef(false)
@@ -85,9 +155,34 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
   }, [index, zoom, item.width, item.height, onSize])
   useLayoutEffect(() => {
     const img = picture.current
-    if (img) img.src = item.url
-    return () => img?.removeAttribute('src')
-  }, [item.url])
+    if (!img) return
+    const tile = previewAt(index)
+    let live = true
+    if (tile && layer.current) {
+      // Give the cached tile the final aspect and size. The browser keeps that
+      // decoded image painted while the original is on its way.
+      const w = item.width || tile.naturalWidth, h = item.height || tile.naturalHeight
+      img.style.setProperty('--picture-width', `${w}px`)
+      img.style.setProperty('--picture-ratio', String(w / h))
+      const preview = tile.currentSrc
+      img.src = preview
+      if (img.src !== new URL(item.url, document.baseURI).href) {
+        // If the original fails, keep this picture's decoded preview. The
+        // download and the image menu always refer to the actual file.
+        const full = () => {
+          if (!live) return
+          img.onerror = () => { img.onerror = null; img.src = preview }
+          img.src = item.url
+        }
+        void img.decode().then(full, full)
+      }
+      if (isPhone() && !layer.current.hasAttribute('data-mosaic')) {
+        layer.current.dataset['mosaic'] = ''
+        if (tileFrame(img, tile)) img.dataset['opening'] = ''
+      }
+    } else img.src = item.url
+    return () => { live = false; img.onerror = null; img.removeAttribute('src') }
+  }, [item.url, index])
   const step = (by: number) => setIndex((i) => (i + by + items.length) % items.length)
   const image = useImageMenu(item.video ? null : item)
   // The top layer while open: Esc closes, the arrows step, Tab stays inside, and focus goes
@@ -101,7 +196,9 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
     },
   })
   useEffect(() => close.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions), [])
-  useEffect(() => setZoom(null), [index])
+  // A PDF page may replace its preview with a sharper render of the same file.
+  const source = item.file?.url ?? item.url
+  useEffect(() => { tapped.current = null; setZoom(null) }, [index, source])
   // Zoom keeps the clicked point under the pointer.
   useLayoutEffect(() => {
     const el = stage.current
@@ -112,6 +209,9 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
     el.scrollTop += r.top + zoom.y * r.height - zoom.clientY
   }, [zoom])
   const magnify = (x?: number, y?: number) => {
+    // A pinch transforms the picture without changing its layout. Fit must
+    // remove that transform, not double the already enlarged bounding box.
+    if (layer.current?.hasAttribute('data-pinched')) return pinched.current?.reset()
     const r = picture.current?.getBoundingClientRect()
     if (!r) return
     const clientX = x ?? r.left + r.width / 2, clientY = y ?? r.top + r.height / 2
@@ -119,28 +219,47 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
   }
   // Two fingers zoom the picture, not the page (pinch.ts); one moves it about once zoomed.
   const pinched = useRef<ReturnType<typeof installPinch> | null>(null)
+  const [pinchZoomed, setPinchZoomed] = useState(false)
   useEffect(() => {
     const box = layer.current
     if (!box || !window.matchMedia('(pointer: coarse)').matches) return
     const p = installPinch(box, () => picture.current, () => zoomed.current, listen)
     pinched.current = p
-    return () => { p.stop(); pinched.current = null }
+    // Only update the toolbar on crossing the fit boundary, not on every move.
+    const fit = new MutationObserver(() => {
+      tapped.current = null
+      setPinchZoomed(box.hasAttribute('data-pinched'))
+    })
+    fit.observe(box, { attributeFilter: ['data-pinched'] })
+    return () => { fit.disconnect(); p.stop(); pinched.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  useEffect(() => pinched.current?.reset(), [index])
+  useEffect(() => pinched.current?.reset(), [index, item.url])
   // Phones: a vertical swipe throws the picture away; a short, slow one lets it spring back.
   const zoomed = useRef(false)
   zoomed.current = zoom !== null
   // A sideways swipe steps to the next or previous picture.
   const stepBy = useRef<((by: number) => void) | null>(null)
   stepBy.current = items.length > 1 ? step : null
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = layer.current
-    if (!box || !isPhone()) return
+    if (!box) return
     let start: { x: number; y: number } | null = null
     let dy = 0
     let dx = 0
     let sideways = false
+    let neighbour: HTMLImageElement | null = null
+    let page = 0
+    let stride = 0
+    let turn: Animation | undefined
+    const clearPage = () => {
+      turn?.cancel()
+      turn = undefined
+      if (stage.current) stage.current.style.transform = ''
+      neighbour?.remove()
+      neighbour = null
+      page = 0
+    }
     let still = false
     let fling = { y: 0, t: 0, v: 0 }
     const show = (y: number) => {
@@ -151,16 +270,19 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
       box.style.setProperty('--fade-bar', String(1 - Math.min(1, Math.abs(y) / (window.innerHeight * 0.15))))
     }
     const reset = () => {
+      clearPage()
       delete box.dataset['drag']
       box.style.removeProperty('--fade')
       box.style.removeProperty('--fade-bar')
       if (stage.current) stage.current.style.translate = ''
     }
     const down = (e: TouchEvent) => {
+      if (!isPhone()) return
+      if (turn) reset()
       // Zoomed by a pinch (data-pinched, pinch.ts) a finger moves the picture, not throws it.
       const pinched = box.hasAttribute('data-pinched') || (window.visualViewport?.scale ?? 1) > 1.01
       if (e.touches.length !== 1 || zoomed.current || pinched || (e.target as Element).closest('.lightbox-bar, .lightbox-nav')) {
-        if (start && dy) reset()
+        if (start && (dy || sideways)) reset()
         return void (start = null)
       }
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY }
@@ -175,22 +297,43 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
       const y = e.touches[0]!.clientY - start.y
       const now = Date.now()
       if (now > fling.t) fling = { y: e.touches[0]!.clientY, t: now, v: (e.touches[0]!.clientY - fling.y) / (now - fling.t) }
+      // A diagonal page turn can start with a few vertical pixels. Let the
+      // dominant direction win until a deliberate pull is established.
+      if (!sideways && Math.abs(dy) < 40 && Math.abs(x) > 12 && Math.abs(x) > Math.abs(y)) {
+        if (dy) { reset(); dy = 0 }
+        if (!stepBy.current) return void (start = null)
+        sideways = true
+        still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        if (!still) box.dataset['drag'] = ''
+      }
       if (sideways) {
         dx = x
         e.preventDefault()
-        if (!still && stage.current) stage.current.style.translate = `${x}px 0`
+        const el = stage.current
+        if (still || !el) return
+        const by = x < 0 ? 1 : -1
+        if (by !== page) {
+          clearPage()
+          page = by
+          const tile = tileAt((current.current + by + items.length) % items.length)
+          if (tile) {
+            neighbour = new Image()
+            neighbour.className = 'viewer-neighbour'
+            neighbour.alt = ''
+            neighbour.src = tile.currentSrc
+            // Two fitted portraits have side margins. Move by their actual
+            // widths, keeping just the gallery gutter between the pictures.
+            const w = Math.min(el.clientWidth, el.clientHeight * tile.naturalWidth / tile.naturalHeight)
+            stride = ((picture.current?.offsetWidth ?? el.clientWidth) + w) / 2 + 8
+            neighbour.style.left = `${stride * by}px`
+            el.append(neighbour)
+          }
+        }
+        if (neighbour) el.style.transform = `translateX(${x}px)`
         return
       }
       if (!dy) {
-        if (Math.abs(x) > 10 && Math.abs(x) > Math.abs(y)) {
-          if (!stepBy.current) return void (start = null)
-          sideways = true
-          dx = x
-          still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-          if (!still) box.dataset['drag'] = ''
-          return e.preventDefault()
-        }
-        if (Math.abs(y) < 10 || Math.abs(y) < Math.abs(x) * 1.5) return
+        if (Math.abs(y) < 16 || Math.abs(y) < Math.abs(x) * 1.5) return
         still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
         if (!still) box.dataset['drag'] = ''
       }
@@ -202,9 +345,20 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
       if (start && sideways) {
         start = null
         sideways = false
-        delete box.dataset['drag']
-        if (Math.abs(dx) > Math.min(80, window.innerWidth * 0.2)) stepBy.current?.(dx < 0 ? 1 : -1)
-        if (stage.current) stage.current.style.translate = ''
+        const advance = Math.abs(dx) > Math.min(80, window.innerWidth * 0.2)
+        const by = dx < 0 ? 1 : -1
+        const finish = () => {
+          reset()
+          if (advance) stepBy.current?.(by)
+        }
+        const el = stage.current
+        if (!el || !neighbour) return finish()
+        // Keep both pictures in the strip until the turn lands. Replacing the
+        // image at finger-up leaves an empty strip where the first picture was.
+        const end = advance ? -stride * by : 0
+        turn = el.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${end}px)` }], { duration: 160, easing: 'ease-out', fill: 'forwards' })
+        const active = turn
+        void active.finished.then(() => { if (turn === active) finish() }, () => {})
         return
       }
       if (!start || !dy) return void (start = null)
@@ -213,22 +367,46 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
       const done = Math.abs(dy) > window.innerHeight * 0.25 || (Math.abs(speed) > 0.5 && Math.sign(speed) === Math.sign(dy))
       delete box.dataset['drag']
       if (!done) return reset()
-      if (!still) show(Math.sign(dy) * window.innerHeight)
+      if (!still && !tileAt(current.current)) show(Math.sign(dy) * window.innerHeight)
       onClose()
     }
     const offDown = listen(box, 'touchstart', down, { passive: true })
     const offMove = listen(box, 'touchmove', move, { passive: false })
     const offUp = listen(box, 'touchend', up)
-    box.addEventListener('touchcancel', up)
+    // A late lift or page animation belongs to the original image and viewport.
+    // Cancel the stroke, not the reader's zoom, when the page is interrupted.
+    const cancel = () => {
+      start = null
+      tapped.current = null
+      pinched.current?.interrupt()
+      reset()
+    }
+    let width = window.innerWidth, height = window.innerHeight
+    const resized = () => {
+      if (width === window.innerWidth && height === window.innerHeight) return
+      width = window.innerWidth
+      height = window.innerHeight
+      cancel()
+    }
+    const hidden = () => { if (document.hidden) cancel() }
+    box.addEventListener('touchcancel', cancel)
+    window.addEventListener('resize', resized)
+    window.addEventListener('pagehide', cancel)
+    window.addEventListener('vocorum:resumed', cancel)
+    document.addEventListener('visibilitychange', hidden)
     return () => {
+      cancel()
       offDown()
       offMove()
       offUp()
-      box.removeEventListener('touchcancel', up)
+      box.removeEventListener('touchcancel', cancel)
+      window.removeEventListener('resize', resized)
+      window.removeEventListener('pagehide', cancel)
+      window.removeEventListener('vocorum:resumed', cancel)
+      document.removeEventListener('visibilitychange', hidden)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
+  }, [index, item.url, items.length, zoom])
   return <>{createPortal(
     <div ref={layer} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} onClick={onClose}>
       <div className="lightbox-bar" onClick={stop}>
@@ -245,14 +423,22 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
           {items.length > 1 && item.size != null && ' · '}
           {item.size != null && bytes(item.size)}
         </span>
-        {!item.video && <button className="viewer-action" onClick={() => magnify()}>{zoom ? 'Fit' : 'Zoom in'}</button>}
+        {!item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
+        {onJump && <button className="viewer-action viewer-jump" onClick={onJump} aria-label="Jump to message" title="Jump to message">Jump</button>}
+        {!item.video && <button className="viewer-action" onClick={() => magnify()}>{zoom || pinchZoomed ? 'Fit' : 'Zoom in'}</button>}
+        {posted && !item.video && !item.file && (
+          <button type="button" className="viewer-action desk-only" aria-label="Copy Image" title="Copy Image"
+            onClick={() => { if (picture.current) void copyPicture(item.url, item.name, picture.current) }}>
+            <Icon name="copy" size={20} />
+          </button>
+        )}
         {posted?.forward && (
-          <button className="viewer-action desk-only" onClick={() => { const forward = posted.forward!; closed(); forward() }} aria-label="Forward" title="Forward">
+          <button className="viewer-action desk-only" onClick={() => { const forward = posted.forward!; closed(current.current); forward() }} aria-label="Forward" title="Forward">
             <Icon name="forward" size={22} /> Forward
           </button>
         )}
         <a className="viewer-action" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
-          <Icon name="download" size={22} /> Download
+          <Icon name="download" size={22} /> <span className="viewer-download-label">Download</span>
         </a>
         {posted && (
           <a className="viewer-action desk-only" href={item.url} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
@@ -263,15 +449,15 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
           <Icon name="close" size={24} />
         </button>
       </div>
-      <div ref={stage} className={`lightbox-stage${zoom ? ' zoomed' : ''}`}>
+      <div ref={stage} className={`lightbox-stage${zoom ? ' zoomed' : ''}${items.length === 1 && !item.video && !onSize ? ' lone-picture' : ''}`}>
         {item.video ? (
-          <video key={item.url} src={item.url} controls autoPlay onClick={stop} />
+          <ViewerVideo key={item.url} item={item} />
         ) : (
           <img
             key={item.url}
             ref={picture}
             style={zoom ? { width: zoom.width, height: 'auto' } : undefined}
-            alt={item.alt || item.name}
+            alt={item.alt?.trim() || item.name}
             {...image.press}
             onPointerDown={(e) => ((touched.current = e.pointerType === 'touch'), (image.press['onPointerDown'] as (e: React.PointerEvent<HTMLElement>) => void | undefined)?.(e))}
             onClick={(e) => {
@@ -300,6 +486,34 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize }: { it
     </div>,
     document.body,
   )}{image.menu}</>
+}
+
+const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
+
+function ViewerVideo({ item }: { item: Viewable }) {
+  const [failed, setFailed] = useState(false)
+  const ref = useRef<HTMLVideoElement>(null)
+  useLayoutEffect(() => {
+    const viewer = ref.current!, inline = item.inline
+    const owner = inline && inlinePlayers.get(inline)
+    const position = owner && inline ? (inline.hasAttribute('src') ? snapshot(inline) : { ...owner }) : snapshot(viewer)
+    const stop = playback(viewer, item.url, position, playOnOpen())
+    return () => {
+      stop()
+      // The tile can be off screen with no src, or its element reused for another file.
+      if (owner && inline && inlinePlayers.get(inline) === owner) Object.assign(owner, position)
+    }
+  }, [item.inline, item.url])
+  return <>
+    <video ref={ref} controls onClick={stop} onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} />
+    {failed && <div className="video-fallback" role="status" onClick={stop}>Unable to play video.</div>}
+  </>
+}
+
+function VideoFallback({ url, name }: { url: string; name: string }) {
+  return <div className="video-fallback" role="status" onClick={stop}>
+    Unable to play video. <a href={url} download={name}>Download</a>
+  </div>
 }
 
 // --- images
@@ -339,6 +553,75 @@ function watch(el: Element, change: (visible: boolean) => void) {
   }
 }
 
+// A covered chat still intersects the viewport. Only observe foreground changes for videos
+// in view; a long history of unloaded players needs no listeners or DOM scans.
+const viewers = new Set<HTMLElement>()
+const players = new Set<() => void>()
+const refreshPlayers = () => { for (const refresh of players) refresh() }
+const snapshot = (video: HTMLVideoElement) => ({
+  time: video.ended ? 0 : video.currentTime, rate: video.playbackRate, muted: video.muted, volume: video.volume,
+})
+type Position = ReturnType<typeof snapshot>
+const inlinePlayers = new WeakMap<HTMLVideoElement, Position>()
+
+function playback(video: HTMLVideoElement, src: string, position: Position, autoPlay = false, poster?: string) {
+  const viewer = video.closest('.lightbox')
+  const pane = video.closest('.app > section, .app > .sidebar')
+  const root = video.closest('#root')
+  let start = autoPlay
+  const release = () => {
+    if (!video.hasAttribute('src')) return
+    if (video.readyState && !video.error) Object.assign(position, snapshot(video))
+    // Returning to a row must not restart a recording, a paused animation or a dismissed viewer.
+    start = autoPlay && video.loop && !video.paused
+    if (!viewer && video.videoWidth && !video.style.aspectRatio) {
+      video.width = video.videoWidth
+      video.height = video.videoHeight
+    }
+    video.pause()
+    video.removeAttribute('src')
+    video.removeAttribute('poster')
+    video.load()
+  }
+  const refresh = () => {
+    if (document.hidden || !video.isConnected || root?.hasAttribute('inert') || pane?.matches('[inert], [aria-hidden="true"]') ||
+        (viewers.size && Array.from(viewers).at(-1) !== viewer)) return release()
+    if (video.hasAttribute('src')) return
+    if (poster) video.poster = poster
+    video.autoplay = start
+    video.muted = position.muted
+    video.volume = position.volume
+    video.defaultPlaybackRate = video.playbackRate = position.rate
+    video.src = src
+    if (position.time) video.currentTime = position.time
+  }
+  let cover: MutationObserver | undefined
+  const enter = () => {
+    players.add(refresh)
+    if (!cover && (pane || root)) {
+      cover = new MutationObserver(refresh)
+      if (pane) cover.observe(pane, { attributeFilter: ['aria-hidden', 'inert'] })
+      if (root) cover.observe(root, { attributeFilter: ['inert'] })
+    }
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('pagehide', release)
+    window.addEventListener('pageshow', refresh)
+    refresh()
+  }
+  const leave = () => {
+    players.delete(refresh)
+    cover?.disconnect()
+    cover = undefined
+    document.removeEventListener('visibilitychange', refresh)
+    window.removeEventListener('pagehide', release)
+    window.removeEventListener('pageshow', refresh)
+    release()
+  }
+  if (viewer) { enter(); return leave }
+  const unwatch = watch(video, visible => visible ? enter() : leave())
+  return () => { unwatch(); leave() }
+}
+
 export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttributes<HTMLVideoElement>) {
   // Even metadata can allocate an entire hardware decoder. A visible, unplayed recording
   // needs only the hub's cached still; the native controls load the stream on play.
@@ -350,30 +633,10 @@ export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttrib
   const ref = useRef<HTMLVideoElement>(null)
   useLayoutEffect(() => {
     const video = ref.current!
-    let position = 0
-    let started = false
-    const release = () => {
-      if (!video.hasAttribute('src')) return
-      position = video.currentTime
-      // A recording with no dimensions from the hub acquired its shape from metadata.
-      if (video.videoWidth && !video.style.aspectRatio) {
-        video.width = video.videoWidth
-        video.height = video.videoHeight
-      }
-      video.pause()
-      video.removeAttribute('src')
-      video.removeAttribute('poster')
-      video.load()
-    }
-    const unwatch = watch(video, visible => {
-      if (!visible) return release()
-      if (!src || video.hasAttribute('src')) return
-      if (poster) video.poster = poster
-      video.autoplay = !!autoPlay && (!started || video.loop)
-      video.src = src
-      if (position && !video.loop) video.currentTime = position
-      started = true
-    })
+    if (!src) return
+    const position = snapshot(video)
+    inlinePlayers.set(video, position)
+    const stop = playback(video, src, position, autoPlay, poster)
     // A video that would not load while the hub was away loads again once it is back.
     const again = onReconnect(() => {
       if (!video.hasAttribute('src')) return
@@ -385,7 +648,7 @@ export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttrib
         video.poster = poster
       }
     })
-    return () => { again(); unwatch(); release() }
+    return () => { again(); inlinePlayers.delete(video); stop() }
   }, [src, poster, autoPlay])
   return <video ref={ref} {...props} />
 }
@@ -421,8 +684,8 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic }
   return <img ref={ref} src={intrinsic ? previewUrl(url, width, 550) : undefined} alt={alt} style={style} decoding="async" loading="lazy" onLoad={onLoad} onError={onError} />
 }
 
-function MediaCell({ item, spoiler, onOpen, fit, onWorkspace }: { item: Viewable; spoiler?: boolean; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
-  const [shown, setShown] = useState(!spoiler)
+function MediaCell({ item, onReveal, onOpen, fit, onWorkspace }: { item: Viewable; onReveal?: () => void; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
+  const shown = !onReveal
   const [failed, setFailed] = useFailed()
   // A lone image keeps its shape inside Discord's box; known sizes reserve the space.
   let style: CSSProperties | undefined
@@ -436,17 +699,24 @@ function MediaCell({ item, spoiler, onOpen, fit, onWorkspace }: { item: Viewable
   const own = item.width && item.height ? { width: item.width, height: item.height } : loaded
   const cap: CSSProperties | undefined = !fit && own ? { maxWidth: own.width, maxHeight: own.height } : undefined
   const image = useImageMenu(shown && !item.video ? item : null)
-  if (failed)
+  const description = shown && !item.video ? item.alt?.trim() || undefined : undefined
+  const actions = image.open && <button type="button" className="image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={18} /></button>
+  if (failed && shown)
     return (
-      <a className="media-cell failed" href={item.url} target="_blank" rel="noreferrer noopener" style={style} title={item.name}>
-        <Icon name="image" size={28} />
-        <span>{item.name}</span>
-      </a>
+      <div className="media-cell failed" style={style}>
+        <a href={item.url} target="_blank" rel="noreferrer noopener" title={item.name} aria-description={description} {...image.press}>
+          <Icon name="image" size={28} />
+          <span>{item.name}</span>
+        </a>
+        {description && <ImageDescription text={description} />}
+        {actions}
+        {image.menu}
+      </div>
     )
   return (
-    <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}`} style={style}>
-      <button className="media-open" onClick={() => (shown ? onOpen() : setShown(true))} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} {...image.press}>
-        {item.video ? <InlineVideo src={`${item.url}#t=0.1`} muted playsInline preload="metadata" /> : <Thumbnail url={item.url} width={item.width} intrinsic={!!fit && !style} alt={item.alt || item.name} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
+    <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}`} style={style} data-picture={shown && !item.video ? item.url : undefined}>
+      <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
+        {item.video ? <InlineVideo src={`${item.url}#t=0.1`} muted playsInline preload="metadata" /> : <Thumbnail url={item.url} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
         {item.video && shown && (
           <span className="media-play">
             <Icon name="play" size={20} />
@@ -454,7 +724,9 @@ function MediaCell({ item, spoiler, onOpen, fit, onWorkspace }: { item: Viewable
         )}
       </button>
       {!shown && <span className="spoiler-pill">Spoiler</span>}
+      {shown && !item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
       {shown && onWorkspace && <WorkspaceButton run={onWorkspace} />}
+      {actions}
       {image.menu}
     </div>
   )
@@ -470,9 +742,21 @@ function rowsFor(n: number): number[] {
   return out
 }
 
-export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 350 }, onWorkspace }: { items: Viewable[]; spoilers: boolean[]; onOpen: (index: number) => void; single?: { maxW: number; maxH: number }; /** "Open in Workspace" on the pictures that can. */ onWorkspace?: (index: number) => (() => void) | undefined }) {
-  if (items.length === 1) return <MediaCell item={items[0]!} spoiler={spoilers[0]} onOpen={() => onOpen(0)} fit={single} onWorkspace={onWorkspace?.(0)} />
-  const cell = (i: number) => <MediaCell key={`${i}-${items[i]!.url}`} item={items[i]!} spoiler={spoilers[i]} onOpen={() => onOpen(i)} onWorkspace={onWorkspace?.(i)} />
+export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 350 }, onWorkspace }: { items: Viewable[]; spoilers: boolean[]; onOpen: (index: number, visible: Viewable[]) => void; single?: { maxW: number; maxH: number }; /** "Open in Workspace" on the pictures that can. */ onWorkspace?: (index: number) => (() => void) | undefined }) {
+  // Paging from a neighbouring picture must not disclose a spoiler or its text.
+  const [revealed, setRevealed] = useState<Record<number, string>>({})
+  const visible = (item: Viewable, i: number) => !spoilers[i] || revealed[i] === item.url
+  const cell = (i: number) => {
+    const item = items[i]!
+    const open = () => {
+      const gallery = items.filter(visible)
+      onOpen(gallery.indexOf(item), gallery)
+    }
+    return <MediaCell key={`${i}-${item.url}`} item={item} fit={items.length === 1 ? single : undefined}
+      onReveal={visible(item, i) ? undefined : () => setRevealed(r => ({ ...r, [i]: item.url }))}
+      onOpen={open} onWorkspace={onWorkspace?.(i)} />
+  }
+  if (items.length === 1) return cell(0)
   if (items.length === 3)
     return (
       <div className="mosaic mosaic-3">
@@ -550,16 +834,17 @@ export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: st
 // this thread; any other file's name is its link. Download stays beside it either way.
 function FileRow({ a, kind = 'file', children }: { a: Attachment; kind?: string; children?: ReactNode }) {
   const shown = workspaceRun(a)
+  const { press, menu } = useFileMenu(a.url, a.filename, shown)
   return (
-    <div className="file-row">
+    <div className="file-row" {...press}>
       <FileGlyph kind={kind} />
       <div className="file-meta">
         {shown ? (
-          <button type="button" className="file-link" onClick={shown} title={a.filename}>
+          <button type="button" className="file-link" {...press} onClick={shown} title={a.filename}>
             {a.filename}
           </button>
         ) : (
-          <a className="file-link" href={a.url} target="_blank" rel="noreferrer noopener" title={a.filename}>
+          <a className="file-link" {...press} href={a.url} target="_blank" rel="noreferrer noopener" title={a.filename}>
             {a.filename}
           </a>
         )}
@@ -570,6 +855,7 @@ function FileRow({ a, kind = 'file', children }: { a: Attachment; kind?: string;
       <a className="file-download" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
         <Icon name="download" size={20} />
       </a>
+      {menu}
     </div>
   )
 }
@@ -589,21 +875,26 @@ const NO_CTX: MarkdownContext = { userName: () => null, channelName: () => null 
 // Markdown files show rendered (React elements, so HTML in the file stays text), with a switch to the source.
 function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownContext }) {
   const [text, setText] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState(false)
   const [clipped, setClipped] = useState(false)
   const rendered = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    let live = true
-    fetch(a.url, { credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((t) => live && setText(t.replace(/\r\n/g, '\n').replace(/\n$/, '')))
-      .catch(() => live && setFailed(true))
-    return () => {
-      live = false
-    }
-  }, [a.url])
+    const request = new AbortController()
+    fetch(a.url, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: request.signal })
+      .then(async response => {
+        const data = response.ok ? await response.arrayBuffer() : undefined
+        if (request.signal.aborted) return
+        const problem = originalProblem(response, data?.byteLength, a.size === 0)
+        if (problem) return setFailure(problem)
+        if (a.size != null && data?.byteLength !== a.size) return setFailure('This file is incomplete.')
+        setText(new TextDecoder().decode(data).replace(/\r\n/g, '\n').replace(/\n$/, ''))
+      })
+      .catch(() => { if (!request.signal.aborted) setFailure('Could not load this file.') })
+    return () => request.abort()
+  }, [a.url, a.size, attempt])
   const lang = TEXT_LANG[ext(a.filename)] ?? ''
   const md = lang === 'md' && !source && text !== null
   // Measured again whenever the box or what it holds changes size: a narrower window, a code block unfolded.
@@ -616,10 +907,20 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
     for (const box of [el, ...el.children]) watch.observe(box)
     return () => watch.disconnect()
   }, [md, open, text])
-  if (failed)
+  if (failure)
     return (
       <div className="file-box">
-        <FileRow a={a} />
+        <div className="file-row">
+          <FileGlyph kind="file" />
+          <div className="file-meta">
+            <span title={a.filename}>{a.filename}</span>
+            <span className="file-bytes num">{bytes(a.size)}</span>
+          </div>
+        </div>
+        <div className="file-bytes">
+          <span role="status">{failure}</span>{' '}
+          <button className="link-button" onClick={() => { setFailure(''); setAttempt(n => n + 1) }}>Retry preview</button>
+        </div>
       </div>
     )
   const lines = text === null ? [] : text.split('\n')
@@ -654,27 +955,42 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
             <Icon name={source ? 'eye' : 'code'} size={24} />
           </button>
         )}
-        {workspaceRun(a) && <WorkspaceButton run={workspaceRun(a)!} size={24} />}
-        <a className="icon-button" href={a.url} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
-          <Icon name="external" size={24} />
-        </a>
-        <a className="icon-button" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
-          <Icon name="download" size={24} />
-        </a>
+        {text !== null && <>
+          {workspaceRun(a) && <WorkspaceButton run={workspaceRun(a)!} size={24} />}
+          <a className="icon-button" href={a.url} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
+            <Icon name="external" size={24} />
+          </a>
+          <a className="icon-button" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
+            <Icon name="download" size={24} />
+          </a>
+        </>}
       </div>
     </div>
   )
 }
 
-function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: () => void }) {
+function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoElement | null) => void }) {
+  return <VideoPlayer key={`${a.id}:${a.url}:${isSpoiler(a)}`} a={a} onOpen={onOpen} />
+}
+
+function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoElement | null) => void }) {
   const [shown, setShown] = useState(!isSpoiler(a))
+  const [failed, setFailed] = useState(false)
+  const expand = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // Opening the viewer creates a second player. Never leave this one
+    // playing underneath it, even when autoplay in the viewer is disabled.
+    const inline = e.currentTarget.parentElement?.querySelector('video') ?? null
+    inline?.pause()
+    onOpen(inline)
+  }
   const style: CSSProperties | undefined = a.width && a.height ? { width: Math.round(a.width * Math.min(1, 550 / a.width, 350 / a.height)), aspectRatio: `${a.width} / ${a.height}` } : undefined
   return (
     <div className={`video-attachment${shown ? '' : ' spoiler'}`} style={style}>
       {/* #t=0.1 asks for the first frame as the poster. */}
-      <InlineVideo src={`${a.url}#t=0.1`} controls={shown} preload="metadata" playsInline />
+      <InlineVideo src={`${a.url}#t=0.1`} controls={shown} preload="metadata" playsInline onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} />
+      {shown && failed && <VideoFallback url={a.url} name={a.filename} />}
       {shown ? (
-        <button className="video-expand icon-button" onClick={onOpen} aria-label="Open full screen" title="Open in viewer">
+        <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open in viewer">
           <Icon name="external" size={16} />
         </button>
       ) : (
@@ -686,34 +1002,52 @@ function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: () => void }) {
   )
 }
 
-// A file Discord deleted before the hub could copy it: its name, kind and size, never a load.
-function MissingFile({ a }: { a: Attachment }) {
+// Uncopied history can still contain a signed upstream address. It is not
+// a hub original and opening the conversation must not contact the CDN.
+export const archiveLink = (url: string) => /^(?:https?:)?\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/attachments\/\d+\/(\d+)\/([^/?#]+)/i.exec(url)
+export const unavailableFile = (a: Attachment) => a.missing || !a.url || Boolean(archiveLink(a.url))
+
+function MissingFile({ a, caption = a.description, spoiler }: { a: Attachment; caption?: string; spoiler?: boolean }) {
   const kind = kindOf(a)
-  const what = kind === 'image' ? 'Image' : kind === 'video' ? 'Video' : kind === 'audio' ? (a.waveform ? 'Voice message' : 'Audio') : 'File'
+  const what = kind === 'image' ? 'Image' : kind === 'video' ? 'Video' : kind === 'audio' ? 'Audio' : 'File'
   return (
-    <div className="missing-file" title={`${a.filename} was deleted from Discord before the hub copied it`}>
+    <div className="missing-file" title={a.filename}>
       <Icon name="file" size={20} />
       <span className="missing-name">{a.filename}</span>
       <span className="missing-note">
         {what} no longer available{a.size ? ` · ${bytes(a.size)}` : ''}
+        {caption && !spoiler && !isSpoiler(a) && <><br />{caption}</>}
       </span>
     </div>
   )
 }
 
-export function Attachments({ attachments: all, flags, voice: Voice, ctx, single, posted }: { attachments: Attachment[]; flags?: number; voice?: (a: Attachment) => ReactNode; ctx?: MarkdownContext; /** The box a lone picture fits, where the chat's is too large (a popout). */ single?: { maxW: number; maxH: number }; /** In a chat row: who posted these and when, for the viewer. */ posted?: Posted }) {
+type AttachmentProps = { attachments: Attachment[]; flags?: number; voice?: (a: Attachment) => ReactNode; ctx?: MarkdownContext; /** The box a lone picture fits, where the chat's is too large (a popout). */ single?: { maxW: number; maxH: number }; /** In a chat row: who posted these and when, for the viewer. */ posted?: Posted }
+
+export function Attachments(props: AttachmentProps) {
+  if (!props.attachments.length) return null
+  const attachments: Attachment[] = [], gone: Attachment[] = []
+  for (const a of props.attachments) (unavailableFile(a) ? gone : attachments).push(a)
+  const missing = gone.map(a => <MissingFile key={a.id} a={a} />)
+  if (!attachments.length) return <div className="attachments">{missing}</div>
+  return <AttachmentScope {...props} attachments={attachments} missing={missing} />
+}
+
+// An open viewer holds a snapshot of the original gallery. Retire that
+// snapshot and its players on replacement or access change, not text edits.
+function AttachmentScope(props: AttachmentProps & { missing: ReactNode }) {
+  const viewer = useStore(d => d.viewerVersion)
+  // A permission refresh changes the viewer before the new channels arrive.
+  // Do not remount a fetching preview under the previous permissions.
+  const pending = useStore(d => Boolean(d.pendingAccess))
+  if (pending && !((props.flags ?? 0) & IS_VOICE)) return null
+  const key = JSON.stringify([viewer, props.attachments.map(a => [a.id, a.url, a.filename, isSpoiler(a)])])
+  return <AttachmentSet key={key} {...props} />
+}
+
+function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, missing }: AttachmentProps & { missing: ReactNode }) {
   const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
-  if (!all.length) return null
-  const gone = all.filter((a) => a.missing || !a.url)
-  const attachments = all.filter((a) => !(a.missing || !a.url))
-  if (!attachments.length)
-    return (
-      <div className="attachments">
-        {gone.map((a) => (
-          <MissingFile key={a.id} a={a} />
-        ))}
-      </div>
-    )
+  const tiles = useRef<HTMLDivElement>(null)
   const voice = ((flags ?? 0) & IS_VOICE) !== 0
   const kinds = attachments.map(kindOf)
   // Pictures and videos share Discord's mosaic in upload order; a lone video keeps its player.
@@ -721,12 +1055,12 @@ export function Attachments({ attachments: all, flags, voice: Voice, ctx, single
   const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video' }))
   const lone = media.length === 1 && gallery[0]!.video ? media[0]! : null
   return (
-    <div className="attachments">
-      {lone ? <VideoAttachment a={lone} onOpen={() => setView({ items: gallery, index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index) => setView({ items: gallery, index })} onWorkspace={(index) => workspaceRun(media[index]!)} {...(single && { single })} />}
+    <div className="attachments" ref={tiles}>
+      {lone ? <VideoAttachment a={lone} onOpen={inline => setView({ items: [{ ...gallery[0]!, inline }], index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index, items) => setView({ items, index })} onWorkspace={(index) => workspaceRun(media[index]!)} {...(single && { single })} />}
       {attachments.map((a, i) => {
         const kind = kinds[i]
         if (kind === 'audio') return voice && Voice ? <div key={a.id}>{Voice(a)}</div> : <AudioAttachment key={a.id} a={a} />
-        if (kind === 'text') return <TextAttachment key={a.id} a={a} ctx={ctx} />
+        if (kind === 'text') return <TextAttachment key={`${a.id}:${a.size}`} a={a} ctx={ctx} />
         if (kind === 'file')
           return (
             <div key={a.id} className="file-box">
@@ -735,32 +1069,41 @@ export function Attachments({ attachments: all, flags, voice: Voice, ctx, single
           )
         return null
       })}
-      {gone.map((a) => (
-        <MissingFile key={a.id} a={a} />
-      ))}
-      {view && <Lightbox items={view.items} start={view.index} onClose={() => setView(null)} posted={posted} />}
+      {missing}
+      {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current} onClose={() => setView(null)} posted={posted} />}
     </div>
   )
 }
 
 // A Components V2 media gallery where the message places it. One picture shows up to 600
 // wide, as Discord shows a one-item gallery; several share Discord's mosaic. `missing`: the
-// attachment Discord deleted before the hub copied it.
+// attachment for which no local original is available.
 export type GalleryItem = Viewable & { spoiler?: boolean; missing?: Attachment }
 
 export function Gallery({ items }: { items: GalleryItem[] }) {
-  const [view, setView] = useState<number | null>(null)
+  // The open lightbox owns a snapshot, including its holds and copy sources.
+  // Retire it on the same boundaries as ordinary message attachments.
+  const viewer = useStore(d => d.viewerVersion)
+  const pending = useStore(d => Boolean(d.pendingAccess))
+  if (pending) return null
+  const key = JSON.stringify([viewer, items.map(i => [i.url, i.name, i.video, i.spoiler, i.missing?.id])])
+  return <GallerySet key={key} items={items} />
+}
+
+function GallerySet({ items }: { items: GalleryItem[] }) {
+  const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
+  const tiles = useRef<HTMLDivElement>(null)
   const live = items.filter((i) => !i.missing)
   const lone = live.length === 1 && live[0]!.video ? live[0]! : null
   return (
-    <div className="gallery">
+    <div className="gallery" ref={tiles}>
       {lone ? (
-        <VideoAttachment a={{ id: lone.url, filename: lone.name, size: lone.size ?? 0, url: lone.url, proxy_url: lone.url, width: lone.width, height: lone.height, spoiler: lone.spoiler }} onOpen={() => setView(0)} />
+        <VideoAttachment a={{ id: lone.url, filename: lone.name, size: lone.size ?? 0, url: lone.url, proxy_url: lone.url, width: lone.width, height: lone.height, spoiler: lone.spoiler }} onOpen={inline => setView({ items: [{ ...lone, inline }], index: 0 })} />
       ) : (
-        live.length > 0 && <Mosaic items={live} spoilers={live.map((i) => Boolean(i.spoiler))} onOpen={setView} single={{ maxW: 600, maxH: 350 }} />
+        live.length > 0 && <Mosaic items={live} spoilers={live.map((i) => Boolean(i.spoiler))} onOpen={(index, gallery) => setView({ items: gallery, index })} single={{ maxW: 600, maxH: 350 }} />
       )}
-      {items.map((i, n) => i.missing && <MissingFile key={n} a={i.missing} />)}
-      {view !== null && <Lightbox items={live} start={view} onClose={() => setView(null)} />}
+      {items.map((i, n) => i.missing && <MissingFile key={n} a={i.missing} caption={i.alt} spoiler={i.spoiler} />)}
+      {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current} onClose={() => setView(null)} />}
     </div>
   )
 }
@@ -862,8 +1205,7 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
   const authorIcon = pic(e.author?.proxy_icon_url) ?? pic(e.author?.icon_url)
   const footerIcon = pic(e.footer?.proxy_icon_url) ?? pic(e.footer?.icon_url)
   const when = e.timestamp ? stamp(e.timestamp) : ''
-  // One picture of known size sets the card's width, as on Discord (a 400 wide picture in a
-  // 432 card): the text wraps to it.
+  // A single picture sets the content width. The card adds its own responsive inset.
   const one = !video && images.length === 1 ? images[0]! : null
   const hug = one?.width && one.height ? Math.round(one.width * Math.min(1, 400 / one.width, 300 / one.height)) : 0
   // A link's preview: made by the hub (its picture is the hub's own file) or by Discord.
@@ -871,7 +1213,7 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
   const shown = thumbUrl ?? images[0]?.url
   const maker = linkCard ? (shown ? (fromHub(shown) ? 'hub' : 'discord') : 'hub') : shown && !fromHub(shown) ? 'picture' : null
   return (
-    <article className={`embed-card${thumb ? ' has-thumb' : ''}${video ? ' has-video' : ''}${hug ? ' hugs-image' : ''}`} style={{ '--embed-color': hex(e.color), ...(hug && { width: `min(100%, ${hug + 32}px)` }) } as CSSProperties}>
+    <article className={`embed-card${thumb ? ' has-thumb' : ''}${video ? ' has-video' : ''}${hug ? ' hugs-image' : ''}`} style={{ '--embed-color': hex(e.color), ...(hug && { '--embed-width': `${hug}px` }) } as CSSProperties}>
       {maker && <PreviewInfo maker={maker} />}
       {e.provider?.name && <div className="embed-provider">{web(e.provider.url) ? <a href={web(e.provider.url)} target="_blank" rel="noreferrer noopener">{e.provider.name}</a> : e.provider.name}</div>}
       {author && (
@@ -936,12 +1278,29 @@ export function onlyEmbedLink(content: string, embeds: Embed[]) {
   return Boolean(text) && !/\s/.test(text) && embeds.some((e) => bare(e) && e.url === text)
 }
 
-export function Embeds({ embeds, ctx }: { embeds: Embed[]; ctx: MarkdownContext }) {
+type EmbedProps = { embeds: Embed[]; ctx: MarkdownContext; onRemove?: (button: HTMLButtonElement) => void }
+
+export function Embeds(props: EmbedProps) {
+  if (!props.embeds.length) return null
+  return <EmbedScope {...props} />
+}
+
+function EmbedScope(props: EmbedProps) {
+  const { embeds } = props
+  const viewer = useStore(d => d.viewerVersion)
+  const key = JSON.stringify([viewer, embeds.map(e => [e.type, e.url, media(e.image), media(e.video), media(e.thumbnail)])])
+  return <EmbedSet key={key} {...props} />
+}
+
+function EmbedSet({ embeds, ctx, onRemove }: EmbedProps) {
   const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
-  if (!embeds.length) return null
   const open = (items: Viewable[], index: number) => setView({ items, index })
   return (
-    <div className="embeds">
+    <div className={onRemove ? 'embeds removable' : 'embeds'}>
+      {onRemove && <button type="button" className="icon-button remove-previews" aria-label="Remove link previews" title="Remove link previews" aria-haspopup="menu" onClick={e => {
+        e.stopPropagation()
+        onRemove(e.currentTarget)
+      }}><Icon name="close" size={18} /></button>}
       {group(embeds).map((g, i) => {
         const e = g.embed
         if (bare(e)) {
@@ -1012,19 +1371,63 @@ export function Forwarded({ snapshot, source, onSource, ctx, components, attachm
   )
 }
 
-function Sticker({ item }: { item: StickerItem }) {
+// CSS animation preferences do not stop APNG or GIF frames. Draw the still
+// directly from the loaded image without reading or exporting its pixels.
+function StickerArt({ src, name, still, onError }: { src: string; name: string; still: boolean; onError: () => void }) {
+  const image = useRef<HTMLImageElement>(null)
+  const frame = useRef<HTMLCanvasElement>(null)
+  const freeze = () => {
+    const img = image.current, canvas = frame.current
+    if (!canvas || !img?.naturalWidth) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return onError()
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+  }
+  useLayoutEffect(freeze, [still])
+  const fit: CSSProperties = { display: 'block', width: '100%', height: '100%', objectFit: 'contain' }
+  return <>
+    <img ref={image} src={src} alt={name} loading="lazy" draggable={false} onLoad={freeze} onError={onError} style={{ ...fit, opacity: still ? 0 : 1 }} />
+    {still && <canvas ref={frame} width={320} height={320} aria-hidden="true" style={{ ...fit, position: 'absolute', inset: 0, pointerEvents: 'none' }} />}
+  </>
+}
+
+function Sticker({ item, reduced }: { item: StickerItem; reduced: boolean }) {
   const [failed, setFailed] = useState(false)
-  // Lottie stickers (format 3) need a player; they show by name, as when an image fails.
-  if (failed || item.format_type === 3) return <span className="sticker missing" title={item.name}>{item.name}</span>
+  const [open, setOpen] = useState(false)
+  const name = item.name?.trim() || 'Sticker'
+  // A missing sticker is still a sticker, not a double-tap on the message.
+  if (failed || item.format_type === 3) return <span className="sticker missing" role="img" aria-label={name} title={name} onClick={e => e.stopPropagation()}>{name}</span>
   const file = item.format_type === 4 ? 'gif' : 'png'
-  return <img className="sticker" src={`https://media.discordapp.net/stickers/${item.id}.${file}?size=320`} alt={item.name} title={item.name} loading="lazy" onError={() => setFailed(true)} />
+  const src = `https://media.discordapp.net/stickers/${item.id}.${file}?size=320`
+  const still = reduced && (item.format_type === 2 || item.format_type === 4)
+  const art = <StickerArt src={src} name={name} still={still} onError={() => setFailed(true)} />
+  // Leave the hold and context menu with the message. The cell's text is
+  // also the name used by the selection serializer, even for a still frame.
+  return <>
+    <span className="sticker" role="button" tabIndex={0} aria-haspopup="dialog" aria-label={`View sticker: ${name}`} title={name}
+      style={{ position: 'relative', cursor: 'pointer', WebkitTapHighlightColor: 'transparent' }}
+      onClick={e => { e.stopPropagation(); setOpen(true) }}
+      onKeyDown={e => {
+        if (e.altKey || e.metaKey || e.ctrlKey || (e.key !== 'Enter' && e.key !== ' ')) return
+        e.preventDefault(); e.stopPropagation()
+        if (!e.repeat) setOpen(true)
+      }}>
+      <span hidden>{name}</span>{art}
+    </span>
+    {open && <Dialog title="Sticker" onClose={() => setOpen(false)}
+      footer={isPhone() ? close => <button type="button" className="button medium" onClick={close}>Close</button> : undefined}>
+      <div style={{ position: 'relative', width: 320, maxWidth: '100%', aspectRatio: '1', margin: 'auto' }}>{art}</div>
+      <div className="alt-text" dir="auto">{name}</div>
+    </Dialog>}
+  </>
 }
 
 export function Stickers({ items }: { items: StickerItem[] }) {
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
   return (
     <div className="stickers">
       {items.map((s) => (
-        <Sticker key={s.id} item={s} />
+        <Sticker key={`${s.id}:${s.format_type}`} item={s} reduced={reduced} />
       ))}
     </div>
   )
@@ -1039,21 +1442,100 @@ function left(expiry: string | null): string {
   return `${Math.round(s / 86_400)}d left`
 }
 
-export function PollCard({ poll }: { poll: Poll }) {
-  const counts = new Map((poll.results?.answer_counts ?? []).map((c) => [c.id, c]))
+type PollProps = { initial: Poll; channel: string; message: string; readOnly: boolean }
+
+export function PollCard(props: PollProps) {
+  const viewer = useStore(d => d.viewerVersion)
+  const visible = useStore(d => !d.pendingAccess && !!store.channel(props.channel))
+  const first = useRef(viewer)
+  if (!visible) return null
+  return <ViewerPoll key={`${viewer}:${props.channel}:${props.message}:${props.readOnly}`} {...props} useInitial={viewer === first.current} />
+}
+
+const pollClosed = (poll: Poll) => !!poll.results?.is_finalized || (poll.expiry != null && !(Date.parse(poll.expiry) > Date.now()))
+const deniedPoll = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status)
+
+function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollProps & { useInitial: boolean }) {
+  const [result, setPoll] = useState<Poll | null>(useInitial ? initial : null)
+  const poll = readOnly ? initial : result
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const revision = useRef(0)
+  const voting = useRef(false)
+  const refreshAfter = useRef(false)
+  const [, tick] = useState(0)
+  const expiry = poll?.expiry
+  useEffect(() => {
+    if (!expiry) return
+    const until = Date.parse(expiry)
+    let timer: number
+    const check = () => {
+      const delay = until - Date.now()
+      if (delay > 0) timer = window.setTimeout(check, Math.min(delay, 2_147_483_647))
+      else tick(n => n + 1)
+    }
+    check()
+    return () => window.clearTimeout(timer)
+  }, [expiry])
+  function refresh() {
+    // A read started during a write can sample the old ballot and finish last.
+    if (voting.current) { refreshAfter.current = true; return }
+    const current = ++revision.current
+    void api.poll(channel, message).then(next => {
+      if (current === revision.current) setPoll(next)
+    }, e => {
+      if (current === revision.current && deniedPoll(e)) setPoll(null)
+    })
+  }
+  useLayoutEffect(() => () => { revision.current++ }, [])
+  useEffect(() => {
+    if (readOnly) return
+    refresh()
+    const unsubscribe = store.onEvent((type, data) => {
+      if (type === 'RESYNC' || (type === 'POLL_CHANGED' && data.message_id === message)) refresh()
+    })
+    return () => { unsubscribe() }
+  }, [initial, channel, message, readOnly])
+  async function vote(id: number) {
+    if (!poll || voting.current || pollClosed(poll) || readOnly || store.data.pendingAccess || !store.channel(channel)) return
+    const mine = [...counts.values()].filter(c => c.me_voted).map(c => c.id)
+    const answers = mine.includes(id) ? mine.filter(a => a !== id) : poll.allow_multiselect ? [...mine, id] : [id]
+    voting.current = true
+    setBusy(true)
+    setError('')
+    const current = ++revision.current
+    try {
+      const next = await api.poll(channel, message, answers)
+      if (current === revision.current) setPoll(next)
+    } catch (e) {
+      if (current !== revision.current) return
+      if (deniedPoll(e)) { refreshAfter.current = false; setPoll(null) }
+      else if (e instanceof ApiError && e.status === 409) { setPoll(null); refreshAfter.current = true }
+      else setError('Could not confirm your vote. Check the results and try again.')
+    } finally {
+      if (current === revision.current) {
+        voting.current = false
+        setBusy(false)
+        if (refreshAfter.current) { refreshAfter.current = false; refresh() }
+      }
+    }
+  }
+  if (!poll) return null
+  const counts = new Map((poll.results?.answer_counts ?? []).map((c) => [c.id, readOnly ? { ...c, me_voted: false } : c]))
   const total = [...counts.values()].reduce((sum, c) => sum + c.count, 0)
-  const closed = poll.results?.is_finalized || (poll.expiry != null && new Date(poll.expiry).getTime() <= Date.now())
+  const closed = pollClosed(poll)
   const top = Math.max(0, ...[...counts.values()].map((c) => c.count))
   return (
     <div className={`poll${closed ? ' closed' : ''}`}>
       <div className="poll-question">{poll.question.text}</div>
-      <div className="poll-hint">{closed ? 'Final results' : poll.allow_multiselect ? 'Select one or more answers' : 'Select one answer'}</div>
+      <div className="poll-hint">{closed ? 'Final results' : readOnly ? 'Read-only poll' : poll.allow_multiselect ? 'Select one or more answers' : 'Select one answer'}</div>
+      {error && <div role="alert">{error}</div>}
       <div className="poll-answers">
         {poll.answers.map((a) => {
           const c = counts.get(a.answer_id)
           const pct = total ? Math.round(((c?.count ?? 0) / total) * 100) : 0
           return (
-            <div key={a.answer_id} className={`poll-answer${c?.me_voted ? ' mine' : ''}${closed && top > 0 && c?.count === top ? ' winner' : ''}`} style={{ '--pct': `${pct}%` } as CSSProperties}>
+            <button type="button" key={a.answer_id} disabled={busy || closed || readOnly} aria-pressed={!!c?.me_voted} onClick={e => { e.stopPropagation(); void vote(a.answer_id) }} className={`poll-answer${c?.me_voted ? ' mine' : ''}${closed && top > 0 && c?.count === top ? ' winner' : ''}`} style={{ '--pct': `${pct}%` } as CSSProperties}>
               <span className="poll-fill" />
               {a.poll_media.emoji?.name && !a.poll_media.emoji.id && <span>{a.poll_media.emoji.name}</span>}
               <span className="poll-text">{a.poll_media.text}</span>
@@ -1061,7 +1543,7 @@ export function PollCard({ poll }: { poll: Poll }) {
               <span className="poll-count num">
                 {c?.count ?? 0} {c?.count === 1 ? 'vote' : 'votes'} <b>{pct}%</b>
               </span>
-            </div>
+            </button>
           )
         })}
       </div>

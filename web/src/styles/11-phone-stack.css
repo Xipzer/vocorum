@@ -1,5 +1,8 @@
 /* Phones: a stack. The session list is a full screen, a thread pushes over it. */
 @media (max-width: 767px) {
+  /* A horizontal swipe here belongs to the chat stack. Otherwise native
+     Back can pop history before the swipe finishes and lose the parent. */
+  html[data-chat-stacked] .chat-history { touch-action: pan-y pinch-zoom; }
   .sidebar.with-rail {
     width: 100%;
   }
@@ -102,7 +105,18 @@
   /* While a conversation is pushed or popped (App.tsx navSlide) it travels over the list. */
   html[data-stack] .app > .chat {
     z-index: 31;
+  }
+  /* The shadow a layer casts from its edge as it slides over another (a chat, a panel, the member
+     list) is its own, so it moves with it, and it is drawn only as strongly as the layer's place
+     allows: the slide or the finger sets its opacity (edge.ts). At rest, and once the layer has
+     gone, there is none. */
+  .app > :is(.chat, .side-panel)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
     box-shadow: -12px 0 32px rgb(0 0 0 / 0.6);
+    opacity: 0;
+    pointer-events: none;
   }
   .side-title {
     font-size: 20px;
@@ -204,6 +218,15 @@
     flex: 1;
     height: var(--control);
   }
+  /* In landscape the visible sheet can be only one field taller than its
+     controls. The keyboard already covers the home indicator. */
+  @media (orientation: landscape) {
+    .overlay[data-kb-room] > .modal {
+      padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    }
+    .overlay[data-kb-room] .modal-header { padding-block: 6px 2px; }
+    .overlay[data-kb-room] .modal-footer { padding-block: 4px; }
+  }
   .modal-sub {
     margin: 0 16px;
     font-size: 13px;
@@ -254,4 +277,3 @@
     transition: none;
   }
 }
-

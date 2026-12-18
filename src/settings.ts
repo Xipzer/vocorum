@@ -235,10 +235,12 @@ export class Settings {
     const devices = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === v.userId)
     const open = this.hub.options.config.localAccess === 'open'
     const apps = await this.hub.store.deviceApps()
+    const loaded = await this.hub.store.deviceLoaded()
     return {
       // open: the row open access signs this computer's browsers in as; no pairing to undo.
-      // app: the app the device last connected with ({version, build, platform, at}), when it said.
-      devices: devices.map((d) => ({ id: d.id, name: d.name, created_at: d.createdAt, last_seen_at: d.lastSeenAt, kind: d.kind, ...(apps.has(d.id) && { app: apps.get(d.id) }), current: d.id === v.device.id, online: online.has(d.id), push: pushed.has(d.id) || (d.kind === 'app' && online.has(d.id)), ...(open && isLocalDevice(d, this.hub.options.config.ownerUserId) && { open: true }) })),
+      // app: the app the device last connected with ({version, build, platform, ui, at}), when it said;
+      // its ui is what the shell would serve. loaded: the bundle a page last said it drew ({seq, commit, at}).
+      devices: devices.map((d) => ({ id: d.id, name: d.name, created_at: d.createdAt, last_seen_at: d.lastSeenAt, kind: d.kind, ...(apps.has(d.id) && { app: apps.get(d.id) }), ...(loaded.has(d.id) && { loaded: loaded.get(d.id) }), current: d.id === v.device.id, online: online.has(d.id), push: pushed.has(d.id) || (d.kind === 'app' && online.has(d.id)), ...(open && isLocalDevice(d, this.hub.options.config.ownerUserId) && { open: true }) })),
     }
   }
 

@@ -263,9 +263,11 @@ test.skipIf(!ready)('overlay: the move is dated from the app\'s announcement, an
   expect(await page.evaluate(() => { const s = getComputedStyle(document.querySelector('.chat-history')!); return [s.marginBottom, s.paddingBottom] })).toEqual([`${LIFT}px`, '16px'])
   expect(await page.evaluate(() => Math.round(document.querySelector('.app .chat > .chat-history')!.getBoundingClientRect().bottom - document.querySelector('.app .chat > .chat-foot > .footer')!.getBoundingClientRect().top))).toBeLessThanOrEqual(0)
   // A sheet opened with the keyboard still up lies above it, and comes down with it.
+  // The channel's page is a whole-height drawer on a phone (members-drawer.browser.test.ts): its
+  // layer rises with the keyboard, which this test holds up, so its More is pressed where it is.
   await page.locator('.chat-header .chat-title').tap()
-  await page.getByRole('button', { name: 'More options' }).tap()
-  const sheet = page.locator('.sheet-layer.phone > .sheet')
+  await page.getByRole('button', { name: 'More options' }).evaluate((el) => (el as HTMLElement).click())
+  const sheet = page.locator('.sheet-layer.phone > .sheet:not(.panel-sheet)')
   await sheet.waitFor()
   await settle(page)
   await expect.poll(() => sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD)

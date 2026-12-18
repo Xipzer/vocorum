@@ -216,8 +216,8 @@ test.skipIf(!behaviour)('opening ten threads in turn moves no row of the channel
   await visit(page, `${origin}/#/c/${ids[ROWS[0]!]}`)
   await row(page, ROWS[0]!).first().waitFor()
   await page.locator('.chat-title', { hasText: ROWS[0]! }).first().waitFor()
-  // The working thread's run clock comes with the sessions, which can land after the list.
-  await row(page, WORKING).first().locator('.meta').waitFor()
+  // Wait for the activity summary, which can land after the list.
+  await expect.poll(() => row(page, WORKING).first().getAttribute('data-thread-activity')).toBe('busy')
   await unfold(page)
   const before = await settled(page)
   expect(before.length).toBeGreaterThan(20)
@@ -279,15 +279,14 @@ test.skipIf(!behaviour)('the count sits on the row and unfolds the linked sessio
   expect(await linked(page).count()).toBe(0)
   expect(await moved(page, folded)).toEqual([])
 
-  // A working thread keeps its run clock where it was, at the end of the row: the count sits before it.
-  const clock = row(page, WORKING).locator('.meta')
-  const alone = await box(clock)
+  // Opening the working row keeps its linked count inside the row, without an inline age.
   await open(page, WORKING)
   await expect.poll(() => chip(page).textContent()).toBe('1')
-  const [beside, count] = [await box(clock), await box(chip(page))]
-  expect([beside.x, beside.width]).toEqual([alone.x, alone.width])
-  expect(Math.abs(count.x + count.width + 8 - beside.x)).toBeLessThanOrEqual(0.5)
-  expect(Math.abs(count.y + count.height / 2 - (beside.y + beside.height / 2))).toBeLessThanOrEqual(0.5)
+  const working = row(page, WORKING).first()
+  expect(await working.locator('.meta').count()).toBe(0)
+  const [bounds, count] = [await box(working), await box(chip(page))]
+  expect(count.x + count.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+  expect(Math.abs(count.y + count.height / 2 - (bounds.y + bounds.height / 2))).toBeLessThanOrEqual(0.5)
 }, 60_000)
 
 test.skipIf(!behaviour)('a resting pointer peeks at the linked sessions beside the list and moves nothing; a finger has no peek', async () => {
@@ -380,6 +379,47 @@ test.skipIf(!behaviour)('the count is marked only while it hides a session that 
   await chip(page).click()
   await expect.poll(() => linked(page).count()).toBe(0)
 }, 60_000)
+
+for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`opening handshake overlaps linked row read ${theme}`, async () => {
+  const context = await browser.newContext({ storageState: await desktop.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const p = await context.newPage()
+  const title = LINKED[6]!, id = ids[title]!
+  let unblock!: () => void, release!: () => void
+  const handshake = new Promise<void>(resolve => { unblock = resolve })
+  const reply = new Promise<void>(resolve => { release = resolve })
+  let reads = 0
+  try {
+    await p.addInitScript(value => { localStorage.setItem('linkedList', 'shown'); localStorage.setItem('theme', value) }, theme)
+    await p.routeWebSocket('**/client/events', client => {
+      const server = client.connectToServer()
+      server.onMessage(async frame => { await handshake; client.send(frame) })
+    })
+    await p.route(`**/channels/${id}/links`, async route => {
+      const response = await route.fetch()
+      if (++reads === 1) await reply
+      await route.fulfill({response})
+    })
+    await p.goto(`${origin}/#/c/${id}`)
+    await expect.poll(() => reads).toBe(1)
+    const box = p.locator('.composer textarea').first()
+    await box.fill('Keep during reconnect')
+    const refreshed = p.waitForResponse(r => new URL(r.url()).pathname === '/client/state')
+    unblock()
+    await refreshed
+    release()
+    await p.setViewportSize({width:1140,height:740})
+    try {
+      await expect.poll(() => linked(p).allTextContents(), { timeout: 4000 }).toEqual([`${ROWS[2]}liaison`])
+      expect(await box.inputValue()).toBe('Keep during reconnect')
+    } finally {
+      console.log('link reads',reads,'current',await p.locator('.chat-title').first().innerText())
+      await p.screenshot({path:path.join(shots, `linked-reconnect-${theme}.png`)})
+    }
+  } finally {
+    unblock(); release()
+    await context.close()
+  }
+})
 
 test.skipIf(!behaviour)('"Always shown" in Settings unfolds the linked sessions with the thread as before, on this device, across a reload', async () => {
   const setting = page.getByRole('dialog', { name: 'Settings' }).getByRole('radiogroup', { name: 'Linked sessions in the channel list' })
@@ -689,4 +729,3 @@ async function pair(out: string, before: string, after: string, zoom: number) {
     .png()
     .toFile(`${out}.png`)
 }
-

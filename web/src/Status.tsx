@@ -1,7 +1,7 @@
 // Your status, as Discord's: Online, Idle, Do Not Disturb and Invisible, picked from the
 // user panel, and a custom status that clears itself after a while.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChosenStatus, CustomStatus, HubState, Presence, PresenceStatus } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
@@ -62,18 +62,47 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
   )
 }
 
+const interruptedStatus = new Map<string, { text: string; after: number }>()
+
 export function CustomStatusModal({ state, onClose }: { state: HubState; onClose: () => void }) {
   const current = liveCustom(state.user_status?.custom_status)
   const me = state.users.find((u) => u.id === state.me.id)
-  const [text, setText] = useState(current?.text ?? '')
-  const [after, setAfter] = useState(() => (current && current.expires_at === null ? CLEAR_AFTER.length - 1 : 0))
+  const viewer = store.settingsViewer()
+  const [text, setText] = useState(() => interruptedStatus.get(viewer)?.text ?? current?.text ?? '')
+  const [after, setAfter] = useState(() => interruptedStatus.get(viewer)?.after ?? (current && current.expires_at === null ? CLEAR_AFTER.length - 1 : 0))
   const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const edits = useRef(interruptedStatus.has(viewer) ? 1 : 0)
+  const latest = useRef({ text, after })
+  if (latest.current.text !== text || latest.current.after !== after) latest.current = { text, after }
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    interruptedStatus.delete(viewer)
+    return () => {
+      mounted.current = false
+      // Back can dismiss the editor before a refused save comes back. Only
+      // explicit Cancel or an acknowledgement discards an edited status.
+      if (edits.current) interruptedStatus.set(viewer, latest.current)
+    }
+  }, [viewer])
   const save = async (close: () => void) => {
+    if (saving || store.settingsViewer() !== viewer) return
+    const submitted = edits.current
+    const draft = latest.current
+    setSaving(true)
+    setError(null)
     try {
       await store.setUserStatus({ custom_status: text.trim() ? { text: text.trim(), expires_at: CLEAR_AFTER[after]!.at() } : null })
-      close()
+      if (interruptedStatus.get(viewer) === draft) interruptedStatus.delete(viewer)
+      if (mounted.current && edits.current === submitted) {
+        edits.current = 0
+        close()
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(false)
     }
   }
   return (
@@ -83,10 +112,10 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
       onSubmit={(close) => void save(close)}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={close}>
+          <button type="button" className="button medium" onClick={() => { edits.current = 0; close() }}>
             Cancel
           </button>
-          <button type="submit" className="button medium success">
+          <button type="submit" className="button medium success" disabled={saving}>
             Save
           </button>
         </>
@@ -94,11 +123,11 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
     >
       <label className="field">
         <span className="field-label">What's cookin', {me?.global_name ?? me?.username ?? 'you'}?</span>
-        <input value={text} maxLength={128} autoFocus placeholder="Support has arrived!" onChange={(e) => setText(e.target.value)} />
+        <input value={text} maxLength={128} autoFocus placeholder="Support has arrived!" onChange={(e) => { edits.current++; setText(e.target.value) }} />
       </label>
       <label className="field">
         <span className="field-label">Clear after</span>
-        <select value={after} onChange={(e) => setAfter(Number(e.target.value))}>
+        <select value={after} onChange={(e) => { edits.current++; setAfter(Number(e.target.value)) }}>
           {CLEAR_AFTER.map((c, i) => (
             <option key={c.label} value={i}>
               {c.label}

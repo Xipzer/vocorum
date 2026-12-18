@@ -1,3 +1,7 @@
 .voice-note-label { display: flex; align-items: center; gap: 6px; color: var(--text-strong); font: 600 14px/20px var(--font); }
 .voice-note-label svg { color: var(--accent); flex: none; }
-.voice-transcript { margin-top: 2px; color: var(--text-muted); font: 400 13px/18px var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.voice-transcript, .voice-unavailable { margin-top: 2px; color: var(--text-muted); font: 400 13px/18px var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.voice-words summary { width: fit-content; cursor: pointer; color: var(--link); font: 500 14px/20px var(--font); padding-block: 6px; }
+@media (pointer: coarse) { .voice-words summary { padding-block: 12px; } }
+.voice-track { flex: 1; height: 2px; background: var(--text-faint); }
+.voice-track > i { display: block; height: 100%; background: var(--text-strong); }

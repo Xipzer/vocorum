@@ -4,7 +4,10 @@
 
 import { isMac } from './columns.ts'
 import { Running } from './Running.tsx'
-import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
+import { SwipeRow } from './SwipeRow.tsx'
+import { useDesktop } from './viewport.ts'
+import { runKey } from './run-actions.tsx'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type SessionSummary } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Empty } from './Panels.tsx'
@@ -27,12 +30,26 @@ function age(iso: string | number, now: number) {
 
 export const STYLE: Record<number, string> = { 1: ' primary', 3: ' success', 4: ' danger' }
 
-// Dismissed items stay hidden until the session changes again (its `since` moves on).
-const dismissed: Record<string, string> = JSON.parse(localStorage.getItem('dismissed') ?? '{}')
+// Old dismissals stored just `since`. Distinguish a new question even if it
+// arrives in the same millisecond, and keep the badge live with the panel closed.
+let dismissed: Record<string, string> = JSON.parse(localStorage.getItem('dismissed') ?? '{}')
+const listeners = new Set<() => void>()
+const subscribe = (notify: () => void) => { listeners.add(notify); return () => { listeners.delete(notify) } }
+const requestKey = (s: SessionSummary) => s.state === 'waiting' && s.ask ? `${s.since}:${s.ask.messageId}` : s.since
+const visible = (s: SessionSummary) => dismissed[s.id] !== s.since && dismissed[s.id] !== requestKey(s)
 function dismiss(session: SessionSummary) {
   if (session.state === 'done') store.markSeen(session.id)
-  dismissed[session.id] = session.since
-  localStorage.setItem('dismissed', JSON.stringify(dismissed))
+  dismissed = { ...dismissed, [session.id]: requestKey(session) }
+  for (const notify of listeners) notify()
+  try { localStorage.setItem('dismissed', JSON.stringify(dismissed)) } catch { /* Keep it dismissed in this window. */ }
+}
+
+export function useWaiting() {
+  const sessions = useStore(d => d.sessions)
+  const hidden = useSyncExternalStore(subscribe, () => dismissed)
+  return useMemo(() => Array.from(sessionCounts(sessions).needs, id => sessions[id]!)
+    .filter(s => s.state === 'waiting' && visible(s))
+    .sort((a, b) => a.since.localeCompare(b.since)), [sessions, hidden])
 }
 
 // Memoised: the Overview is drawn again for every message anywhere, and a row changes only with
@@ -41,13 +58,13 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
   drawn('overview-row')
   // Fixed when the row is made: it fades in once, and a later redraw does not cut that short.
   const [fading] = useState(arriving === true)
-  const [chose, setChose] = useState<string | null>(null)
   const machineName = useMachineName()
+  const desktop = useDesktop()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const raw = session.state === 'waiting' ? session.ask?.text : session.state === 'failed' ? failureLine(session, session.error) : undefined
   const line = raw && names(raw)
-  const choose = async (customId: string, label: string) => {
+  const choose = async (customId: string) => {
     if (busy || !session.ask) return
     setBusy(true)
     setFailed(null)
@@ -55,37 +72,35 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
       const result = await api.interaction({ type: 'button', customId, channelId: session.id, messageId: session.ask.messageId })
       if (result.type === 9) onOpen(session.id)
       else if (!result.acknowledged) setFailed("The bot didn't answer. Try again, or type your reply.")
-      else setChose(label)
+      else onDismiss(session)
     } catch (e) {
       setFailed(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(false)
     }
   }
-  return (
-    <div className={`ov-item${fading ? ' arriving' : ''}`}>
+  const title = names(session.title)
+  const dismiss = <button className={desktop ? 'icon-button ov-dismiss' : 'ov-rail-dismiss'} onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
+    {desktop ? <Icon name="close" size={16} /> : 'Dismiss'}
+  </button>
+  const body = (
+    <>
       <button className="ov-main" onClick={() => onOpen(session.id)}>
         <i className={`st ${session.state}`} />
         <span className="ov-title">
-          {names(session.title)}
+          {title}
           <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="ov-age num">{age(session.since, now)}</span>
       </button>
-      <button className="icon-button ov-dismiss" onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
-        <Icon name="close" size={16} />
-      </button>
+      {desktop && dismiss}
       {line && <div className="ov-line">{line}</div>}
       {extensions.map((e) => e.OverviewNote && <e.OverviewNote key={e.id} session={session} />)}
       {session.state === 'waiting' &&
-        (chose ? (
-          <div className="ov-line num">
-            Chose {chose} · {new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })}
-          </div>
-        ) : session.ask?.choices ? (
+        (session.ask?.choices ? (
           <div className="action-row ov-choices">
             {session.ask.choices.map((c, i) => (
-              <button key={c.customId} className={`button${STYLE[c.style] ?? ''}${busy ? ' busy' : ''}`} disabled={busy} onClick={() => void choose(c.customId, c.label)}>
+              <button key={c.customId} className={`button${STYLE[c.style] ?? ''}${busy ? ' busy' : ''}`} disabled={busy} onClick={() => void choose(c.customId)}>
                 {c.label}
               </button>
             ))}
@@ -96,8 +111,11 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
           </button>
         ))}
       {failed && <div className="ov-line error">{failed}</div>}
-    </div>
+    </>
   )
+  return <div className={`ov-item${fading ? ' arriving' : ''}`}>
+    {desktop ? body : <SwipeRow key={requestKey(session)} className="ov-swipe" label={title} actions={!busy && dismiss}>{body}</SwipeRow>}
+  </div>
 })
 
 const SECTIONS: Array<{ state: SessionSummary['state']; title: string; icon: IconName }> = [
@@ -110,7 +128,7 @@ const SECTIONS: Array<{ state: SessionSummary['state']; title: string; icon: Ico
 const DONE_SHOWN = 4
 
 // What needs you across the hub, as rows: the Dashboard's sessions (it draws the machines itself).
-export function OverviewBody({ onOpen: openLatest }: { onOpen: (id: string) => void }) {
+export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string) => void; only?: Exclude<SessionSummary['state'], 'idle'> }) {
   drawn('overview')
   const sessions = useStore((d) => d.sessions)
   const seen = useStore((d) => d.seen)
@@ -132,7 +150,8 @@ export function OverviewBody({ onOpen: openLatest }: { onOpen: (id: string) => v
     [users, named],
   )
   const [now, setNow] = useState(Date.now())
-  const { onOpen, onDismiss } = useStable({ onOpen: openLatest, onDismiss: (session: SessionSummary) => (dismiss(session), setNow(Date.now())) })
+  const { onOpen, onDismiss } = useStable({ onOpen: openLatest, onDismiss: dismiss })
+  const waiting = useWaiting()
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(id)
@@ -140,18 +159,29 @@ export function OverviewBody({ onOpen: openLatest }: { onOpen: (id: string) => v
   const list = Object.values(sessions)
   const sorted = SECTIONS.map((section) => ({
     ...section,
-    items: list
-      .filter((s) => s.state === section.state && dismissed[s.id] !== s.since && (section.state !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
-      .sort((a, b) => (section.state === 'waiting' ? a.since.localeCompare(b.since) : b.since.localeCompare(a.since))),
+    items: section.state === 'waiting' ? waiting : list
+      .filter((s) => s.state === section.state && visible(s) && (section.state !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
+      .sort((a, b) => b.since.localeCompare(a.since)),
   }))
   // While the pointer rests on the list it stays as it was: a session that changes state or
   // arrives does not move or grow the row he is about to click. What changed lands when the
   // pointer leaves; meanwhile the sidebar's "need you" count and the bell already say it.
   const [holding, setHolding] = useState(false)
   const kept = useRef<SessionSummary[][] | null>(null)
-  if (!holding) kept.current = null
+  // The dedicated Waiting tab always reflects its badge, even with a pointer over an answered row.
+  if (!holding || only === 'waiting') kept.current = null
   else kept.current ??= sorted.map((g) => g.items)
-  const groups = kept.current ? sorted.map((g, i) => ({ ...g, items: kept.current![i]!.filter((s) => dismissed[s.id] !== s.since) })) : sorted
+  // Hold positions, not the current run's model, reasoning or step. A different
+  // run must never inherit a selection under the pointer.
+  const groups = kept.current ? sorted.map((g, i) => {
+    const items = kept.current![i]!.filter(visible)
+    if (g.state !== 'busy') return { ...g, items }
+    return { ...g, items: items.map(s => {
+      const live = sessions[s.id]
+      if (live?.state !== 'busy' || runKey(live) !== runKey(s)) return s
+      return live === s ? s : { ...s, model: live.model, lastStep: live.lastStep }
+    }) }
+  }) : sorted
   const hold = {
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(true),
     onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(false),
@@ -171,8 +201,8 @@ export function OverviewBody({ onOpen: openLatest }: { onOpen: (id: string) => v
   })
   return (
     <div className="ov" {...hold}>
-      {groups.every((g) => g.items.length === 0) && more === 0 && <Empty icon="check" title="Nothing needs you">{running ? `${running} running.` : undefined}</Empty>}
-      {groups.map((group) => (
+      {only ? !groups.find(g => g.state === only)?.items.length && <Empty icon="check" title={{busy: 'No agents running', waiting: 'Nothing waiting for you', failed: 'No failed runs', done: 'No new completed runs'}[only]} /> : groups.every((g) => g.items.length === 0) && more === 0 && <Empty icon="check" title="Nothing needs you">{running ? `${running} running.` : undefined}</Empty>}
+      {groups.filter(g => !only || g.state === only).map((group) => (
         <Fragment key={group.state}>
           {group.items.length > 0 && (
             <div className={`ov-section ${group.state}`}>
@@ -184,7 +214,7 @@ export function OverviewBody({ onOpen: openLatest }: { onOpen: (id: string) => v
                   {group.title} · <span className="num">{group.items.length}</span>
                 </h3>
                 {(group.state === 'done' && !allDone ? group.items.slice(0, DONE_SHOWN) : group.items).map((session) => (
-                  <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${group.state}:${session.id}`)} />
+                  <Row key={session.state === 'waiting' ? `${session.id}:${requestKey(session)}` : session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${group.state}:${session.id}`)} />
                 ))}
               </>}
               {group.state === 'done' && group.items.length > DONE_SHOWN && (
@@ -194,10 +224,10 @@ export function OverviewBody({ onOpen: openLatest }: { onOpen: (id: string) => v
               )}
             </div>
           )}
-          {group.state === 'waiting' && extensions.map((e) => e.OverviewSection && <e.OverviewSection key={e.id} onOpen={onOpen} />)}
+          {!only && group.state === 'waiting' && extensions.map((e) => e.OverviewSection && <e.OverviewSection key={e.id} onOpen={onOpen} />)}
         </Fragment>
       ))}
-      {extensions.map((e) => e.OverviewFooter && <e.OverviewFooter key={e.id} onOpen={onOpen} />)}
+      {!only && extensions.map((e) => e.OverviewFooter && <e.OverviewFooter key={e.id} onOpen={onOpen} />)}
     </div>
   )
 }

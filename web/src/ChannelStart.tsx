@@ -3,7 +3,7 @@
 // may manage it, and for a private channel who can see it: its members' pictures and its roles.
 // A DM's start is its own (Chat.tsx). Sizes: 20-chat-start-thread-cards.css, channel-start.css.
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { FirstSteps } from './FirstSteps.tsx'
@@ -13,34 +13,28 @@ import { sessionActions } from './Sheet.tsx'
 import { THREAD_TYPES, useStore } from './store.ts'
 import { displayName } from './text.ts'
 
-// Settings opened at a section (Settings.tsx SettingsHost takes one); the action's own type names the channel alone.
-const openSettings = (id: string, section?: string) => {
-  const open: ((id: string, section?: string) => void) | undefined = sessionActions.channelSettings
-  open?.(id, section)
-}
-
-export function ChannelStart({ channel, title, topic, started, parentName, firstRun }: { channel: Channel; title: string; topic?: string | null; started?: string; parentName?: string; firstRun: boolean }) {
+export function ChannelStart({ channel, title, topic, startedBy, started, parentName, firstRun }: { channel: Channel; title: string; topic?: string | null; startedBy?: ReactNode; started?: string; parentName?: string; firstRun: boolean }) {
   const thread = THREAD_TYPES.has(channel.type)
   const locked = !thread && isPrivate(channel)
   const manage = !thread && can(P.MANAGE_CHANNELS, channel)
   return (
-    <div className={`channel-start${locked ? ' private' : ''}`}>
+    <div className={`channel-start${thread ? ' thread-start' : locked ? ' private' : ''}`}>
       <span className="start-icon">
-        <Icon name={thread ? 'thread' : channelIcon(channel)} size={28} />
+        <Icon name={thread ? 'threadCrumb' : channelIcon(channel)} size={thread ? 38 : 28} />
       </span>
       <h2>{thread ? title : `Welcome to #${title}!`}</h2>
       <p>
-        {thread ? `Started${started ? ` ${started}` : ''}${parentName ? ` in #${parentName}` : ''}.` : locked ? <>This is the start of the #{title} <b>private</b> channel.</> : `This is the start of the #${title} channel.`}
+        {startedBy ? <>Started by {startedBy}</> : thread ? `Started${started ? ` ${started}` : ''}${parentName ? ` in #${parentName}` : ''}.` : locked ? <>This is the start of the #{title} <b>private</b> channel.</> : `This is the start of the #${title} channel.`}
         {!thread && topic ? ` ${topic}` : ''}
       </p>
       {manage && (
         <div className="start-actions">
           {/* Discord's: who can see it is changed in its Permissions, where members and roles are added. */}
-          <button className="button small start-add" onClick={() => openSettings(channel.id, can(P.MANAGE_ROLES, channel) ? 'permissions' : undefined)}>
+          <button className="button small start-add" onClick={() => sessionActions.channelSettings?.(channel.id, can(P.MANAGE_ROLES, channel) ? 'permissions' : undefined)}>
             <Icon name="invite" size={16} /> <span>Add members or roles</span>
           </button>
           {/* Discord's "Edit Channel". */}
-          <button className="button small start-edit" onClick={() => openSettings(channel.id)}>
+          <button className="button small start-edit" onClick={() => sessionActions.channelSettings?.(channel.id)}>
             {/* A phone, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css). */}
             <Icon name="pencil" size={14} /> <span className="wide-words">Edit Channel</span><span className="phone-words">Edit channel</span>
           </button>
@@ -57,7 +51,7 @@ export function ChannelStart({ channel, title, topic, started, parentName, first
   )
 }
 
-type Seer = { kind: 'member'; id: string; name: string; avatar?: string | null } | { kind: 'role'; id: string; name: string; color: string | null }
+type Seer = { kind: 'member'; id: string; name: string; avatar?: string | null } | { kind: 'role'; id: string; name: string; color: string | null; implicit: boolean }
 
 // Who may see a private channel, as Discord's row under its start: the members let in (and the
 // server's owner) as overlapping pictures, then each role let in as a pill in its colour.
@@ -66,20 +60,31 @@ function WhoCanSee({ channel }: { channel: Channel }) {
     const state = d.state
     if (!state) return []
     const guildId = channel.guild_id ?? state.guild.id
-    const sees = (o: { allow: string }) => (bits(o.allow) & P.VIEW_CHANNEL) !== 0n
-    const overwrites = channel.permission_overwrites ?? []
+    const allowed = (channel.permission_overwrites ?? []).filter((o) => bits(o.allow) & P.VIEW_CHANNEL)
     const owner = state.guilds?.find((g) => g.id === guildId)?.owner_id
-    const ids = [...new Set([...(owner ? [owner] : []), ...overwrites.filter((o) => o.type === 1 && sees(o)).map((o) => o.id)])]
+    const invited = allowed.filter((o) => o.type === 1).map((o) => o.id)
+    const direct = allowed.filter((o) => o.type === 0 && o.id !== guildId).map((o) => o.id)
+    const roleIds = new Set(direct)
     const members = state.members?.[guildId] ?? []
     const roles = state.roles?.[guildId] ?? []
+    const pictures = [...new Set(owner ? [owner, ...invited] : invited)].map((id): Seer => {
+      const user = state.users.find((u) => u.id === id)
+      const member = members.find((m) => m.user_id === id)
+      // Discord pairs an invited bot with its own managed role. Imports keep membership but not
+      // tags.bot_id, so only use an unambiguous role held by this bot alone. Administrator gives
+      // that role sight of the channel without a role overwrite. This is just the welcome row.
+      if (user?.bot && member && invited.includes(id)) {
+        const held = roles.filter((r) => r.managed && member.roles.includes(r.id))
+        const role = held.length === 1 ? held[0] : undefined
+        if (role && (bits(role.permissions) & P.ADMINISTRATOR) && !members.some((m) => m !== member && m.roles.includes(role.id))) roleIds.add(role.id)
+      }
+      return { kind: 'member', id, name: member?.nick ?? displayName(user), avatar: user?.avatar }
+    })
     return [
-      ...ids.map((id): Seer => {
-        const user = state.users.find((u) => u.id === id)
-        return { kind: 'member', id, name: members.find((m) => m.user_id === id)?.nick ?? displayName(user), avatar: user?.avatar }
-      }),
-      ...overwrites.flatMap((o): Seer[] => {
-        const role = o.type === 0 && o.id !== guildId && sees(o) ? roles.find((r) => r.id === o.id) : undefined
-        return role ? [{ kind: 'role', id: role.id, name: role.name, color: role.color ? `#${role.color.toString(16).padStart(6, '0')}` : null }] : []
+      ...pictures,
+      ...[...roleIds].flatMap((id): Seer[] => {
+        const role = roles.find((r) => r.id === id)
+        return role ? [{ kind: 'role', id, name: role.name, color: role.color ? `#${role.color.toString(16).padStart(6, '0')}` : null, implicit: !direct.includes(id) }] : []
       }),
     ]
   }, sameSeers)
@@ -126,7 +131,7 @@ function WhoCanSee({ channel }: { channel: Channel }) {
         </span>
       )}
       {roles.map((r) => (
-        <span key={r.id} className="start-who-role" data-seer="" style={r.kind === 'role' && r.color ? ({ '--role': r.color } as CSSProperties) : undefined}>
+        <span key={r.id} className="start-who-role" data-seer="" title={r.implicit ? 'Can see this channel through Administrator on the server' : undefined} style={r.color ? ({ '--role': r.color } as CSSProperties) : undefined}>
           <i aria-hidden="true" />
           <span>{r.name}</span>
         </span>

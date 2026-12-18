@@ -111,6 +111,33 @@ const shoot = async (page: Page, view: string, state: string) => {
 const bars = (page: Page) => page.locator(`#m-${note} .voice-wave span`).evaluateAll((spans) => spans.map((s) => { const r = s.getBoundingClientRect(); return { x: r.x, w: r.width, h: r.height, played: s.classList.contains('played') } }))
 const state = (page: Page) => page.locator(`#m-${note}`).evaluate((m) => ({ at: m.querySelector('audio')!.currentTime, paused: m.querySelector('audio')!.paused, time: m.querySelector('.voice-time')!.textContent, played: m.querySelectorAll('.voice-wave span.played').length }))
 
+for (const theme of ['vocorum', 'dark']) test.skipIf(!ready) (`phone ${theme}: a refused first play and late end do not lose replay`, async () => {
+  const {ctx,page,row} = await open('phone')
+  try {
+    await page.evaluate(value => { document.documentElement.dataset['theme'] = value },theme)
+    const player = row.locator('audio'), button = row.locator('.voice-play')
+    await player.evaluate((el: HTMLAudioElement) => {
+      const play = el.play.bind(el)
+      el.play = () => { el.play = play; return Promise.reject(new DOMException('Gesture required','NotAllowedError')) }
+    })
+    const box = page.locator('.composer textarea').first()
+    await box.fill('Keep this while listening')
+    await button.tap()
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    await shoot(page, `phone-${theme}`, 'first-play')
+    expect(await button.count()).toBe(1)
+    await row.locator('.voice-volume').tap()
+    await button.tap()
+    await expect.poll(async () => (await state(page)).paused).toBe(false)
+    await player.evaluate((el: HTMLAudioElement) => { el.currentTime = 12 })
+    await expect.poll(async () => (await state(page)).at).toBeGreaterThanOrEqual(12)
+    await player.evaluate((el: HTMLAudioElement) => el.dispatchEvent(new Event('ended')))
+    expect((await state(page)).at).toBeGreaterThanOrEqual(12)
+    expect(await row.locator('.voice-volume').getAttribute('aria-pressed')).toBe('true')
+    expect(await box.inputValue()).toBe('Keep this while listening')
+  } finally { await ctx.close() }
+})
+
 for (const view of ['desktop', 'phone'] as const) {
   test.skipIf(!ready)(`${view}: the bars are Discord's, fill as the note plays, and a click, drag or tap seeks`, async () => {
     const { ctx, page, row } = await open(view)
@@ -217,7 +244,16 @@ for (const view of ['desktop', 'phone'] as const) {
         await row.getByRole('button', { name: 'Play voice note' }).click()
         await page.waitForFunction(([id, a]) => (document.querySelector(`#m-${id} audio`) as HTMLAudioElement).currentTime > (a as number) + 0.3, [note, from] as const)
         expect((await state(page)).at).toBeGreaterThan(from)
-        await row.getByRole('button', { name: 'Pause voice note' }).click()
+        // Both controls operate the same recording, including after a seek.
+        const dock = page.getByRole('group', { name: 'Voice note playback' })
+        await dock.getByRole('button', { name: 'Pause playback' }).click()
+        await expect.poll(async () => (await state(page)).paused).toBe(true)
+        const pausedAt = (await state(page)).at
+        await dock.getByRole('button', { name: 'Resume playback' }).click()
+        await expect.poll(async () => (await state(page)).at).toBeGreaterThan(pausedAt)
+        await dock.getByRole('button', { name: 'Close player' }).click()
+        await dock.waitFor({ state: 'detached' })
+        expect((await state(page)).paused).toBe(true)
       }
     } finally {
       await ctx.close()

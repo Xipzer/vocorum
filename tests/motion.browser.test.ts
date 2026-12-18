@@ -382,9 +382,12 @@ test.skipIf(!ready)('a reaction appears and goes on one frame, the row resizing 
 })
 
 test.skipIf(!ready)('the delete confirmation opens and leaves as Discord\'s; the message goes on one frame', async () => {
+  // Give this check its own row so it also runs without the send test.
+  const sent = await hub.twin.simulateUserMessage({ channelId: channel.id, userId: hub.options.config.ownerUserId, content: 'A note to delete' })
+  const id = `m-${sent.id}`
+  const message = list(page).locator(`#${id}`)
+  await message.waitFor()
   await toBottom()
-  const message = list(page).locator('.message', { hasText: 'Own at the bottom' })
-  const id = await message.getAttribute('id')
   await message.click({ button: 'right' })
   const opening = await record(page, { open: '.sheet.confirm' }, { open: 1 })
   await page.locator('.sheet-item', { hasText: 'Delete' }).click()

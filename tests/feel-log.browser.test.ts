@@ -69,6 +69,11 @@ test.skipIf(!behaviour)('in the app: each gesture reaches the hub as its kind wi
       return { x: r.x, y: r.y }
     })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: m.x + 60, y: m.y + 12 }] })
+    // Another input while the finger rests (a key here; on his phone another finger, or the lift
+    // of the tap that closed the last sheet): the press is still timed from its own touch (row X084:
+    // timed from the last input, a 545 ms press read 72 ms).
+    await p.waitForTimeout(380)
+    await p.keyboard.press('Shift')
     await p.locator('.sheet-layer.phone .sheet').waitFor()
     await p.waitForTimeout(100)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })

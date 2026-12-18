@@ -93,6 +93,62 @@ test.skipIf(!behaviour)('desktop: no Send button; Enter sends; a phone and an iP
   await wide.context().close()
 }, 90_000)
 
+test.skipIf(!behaviour)('replacing several short lines with more characters on one line gives the space back to chat', async () => {
+  const p = await open()
+  try {
+    const input = p.locator('.composer textarea')
+    const height = async () => (await parts(p)).box.height
+    await input.fill('Ready for review')
+    const single = await height()
+    await input.fill('a\nb\nc\nd\ne\nf')
+    expect(await height()).toBeGreaterThan(single)
+    await input.selectText()
+    await p.keyboard.insertText('Ready for review')
+    expect(await input.inputValue()).toBe('Ready for review')
+    await expect.poll(height).toBe(single)
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!behaviour)('a draft wraps and unwraps as the chat changes width, without another keystroke', async () => {
+  const p = await open()
+  try {
+    const input = p.locator('.composer textarea')
+    const original = p.viewportSize()!
+    const draft = 'The new timetable is ready for review. '.repeat(8)
+    await input.fill(draft)
+    const initial = (await parts(p)).box.height
+    await p.setViewportSize({ width: 940, height: original.height })
+    await expect.poll(async () => (await parts(p)).box.height).toBeGreaterThan(initial)
+    expect(await input.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+    await p.setViewportSize(original)
+    await expect.poll(async () => (await parts(p)).box.height).toBe(initial)
+    expect(await input.inputValue()).toBe(draft)
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!behaviour)('on a narrow screen, arrowing through suggestions reveals each choice and Escape keeps the draft', async () => {
+  const p = await open('phone')
+  try {
+    const input = p.locator('.composer textarea')
+    await input.fill('Keep this :face')
+    const list = p.getByRole('listbox', { name: 'Emoji' })
+    const choices = list.getByRole('option')
+    await choices.first().waitFor()
+    expect(await list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+    for (const key of ['ArrowUp', 'ArrowDown']) {
+      await input.press(key)
+      const picked = key === 'ArrowUp' ? choices.last() : choices.first()
+      await expect.poll(() => picked.evaluate(el => {
+        const row = el.getBoundingClientRect(), view = el.parentElement!.getBoundingClientRect()
+        return el.getAttribute('aria-selected') === 'true' && row.top >= view.top && row.bottom <= view.bottom
+      })).toBe(true)
+    }
+    await input.press('Escape')
+    await list.waitFor({ state: 'detached' })
+    expect(await input.inputValue()).toBe('Keep this :face')
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!behaviour)('desktop: a long draft grows the box to half the window; + and the icons stay on its first line; the scrollbar is at the box\'s edge', async () => {
   const p = await open()
   const one = await parts(p)

@@ -35,6 +35,9 @@ test('the inbox of one chat holds only its mentions; a server and the full inbox
   const elsewhere = await demo.website.send(`<@${t.config.ownerUserId}> <@${memberId}> Check the website.`)
   await t.hub.search.flush()
   const scoped = `/client/inbox?channel_id=${demo.thread.id}`
+  // The starter card in the parent must not identify someone from unreadable history.
+  const threadCard = async () => (await member.json('/client/state')).threads.find((c: { id: string }) => c.id === demo.thread.id)
+  expect(await threadCard()).toMatchObject({ last_message_id: inThread.id, last_author_id: inThread.author.id })
   expect(ids(await owner.json(scoped))).toEqual([inThread.id])
   expect(ids(await member.json(scoped))).toEqual([inThread.id])
   expect(ids(await owner.json(`/client/inbox?guild_id=${t.config.guildId}`))).toEqual(expect.arrayContaining([inThread.id, elsewhere.id]))
@@ -47,6 +50,7 @@ test('the inbox of one chat holds only its mentions; a server and the full inbox
 
   await owner.json(`/client/channels/${demo.kimaki.id}/permissions/${memberId}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.READ_MESSAGE_HISTORY) } })
   expect((await member.fetch(scoped)).status).toBe(403)
+  expect((await threadCard())?.last_author_id).toBeUndefined()
   const all = ids(await member.json('/client/inbox'))
   expect(all).not.toContain(inThread.id)
   expect(all).toContain(elsewhere.id)

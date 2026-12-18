@@ -269,23 +269,34 @@
   font: 600 15px/20px var(--font);
 }
 
-/* The chips: a layer under the box's text, the same text at the same place in the same font,
-   transparent; each option ("name: value") on Discord's grey ground, its corners 4 and 2 beyond
-   its letters, drawn by a shadow so the letters do not move. The box's text lies over it. */
+/* The same text in the same font. Only the ink moves to this layer; the
+   native textarea owns input, selection, scrolling and its caret. */
 .slash-backdrop {
   position: absolute;
   z-index: 0;
   box-sizing: border-box;
   overflow: hidden;
-  color: transparent;
+  color: var(--text);
   pointer-events: none;
 }
+.slash-backdrop.native-ink { visibility: hidden; }
+/* Mirror the editor's normal advances even inside code. Changing the font
+   on either layer rewraps unrelated prose or displaces the native caret. */
+.draft-fence { color: var(--text-faint); }
+.draft-url { color: var(--link); }
+@media (forced-colors: none) {
+  .composer > .slash-backdrop:not(.native-ink) ~ textarea {
+    color: transparent;
+    caret-color: var(--text-strong);
+  }
+}
+@media (forced-colors: active) { .slash-backdrop { visibility: hidden; } }
 .slash-backdrop ~ textarea {
   position: relative;
   z-index: 1;
 }
 .slash-ink {
-  color: transparent;
+  color: inherit;
   background: var(--fill-control-hover);
   border-radius: var(--r-inline);
   box-shadow: 0 0 0 2px var(--fill-control-hover);
@@ -296,7 +307,7 @@
   box-shadow: 0 0 0 2px var(--fill-control-hover), 0 0 0 3px var(--danger);
 }
 /* With a command in the box its own Send runs it: the box's Send, voice note and ways stand aside. */
-.composer:has(> .slash-backdrop) > :is(.send:not(.slash-send), .mic, .inline-ways) {
+.composer:has(> .slash-send) > :is(.send:not(.slash-send), .mic, .inline-ways) {
   display: none;
 }
 

@@ -80,6 +80,44 @@ test.skipIf(!ready)('in the app with haptics: a long press on a message taps thr
   } finally { await page.context().close() }
 }, 60_000)
 
+const feedback = (page: Page) => page.evaluate(() => (window as unknown as { __taps: string[] }).__taps.filter((cmd) => cmd.startsWith('haptic:')))
+
+test.skipIf(!ready)('an upload, a local send, then one delivery tap even when the socket beats the response', async () => {
+  const page = await open(['haptics'])
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  try {
+    const input = page.locator('.composer textarea')
+    await input.fill('A sample attachment')
+    await page.locator('.composer input[type=file]').first().setInputFiles({ name: 'example.txt', mimeType: 'text/plain', buffer: Buffer.from('Sample') })
+    await expect.poll(() => feedback(page)).toEqual(['haptic:soft'])
+    await page.route('**/client/channels/*/messages', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const response = await route.fetch()
+      await held
+      await route.fulfill({ response })
+    })
+    const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/messages'))
+    await page.getByRole('button', { name: 'Send', exact: true }).tap()
+    const expected = ['haptic:soft', 'haptic:light', 'haptic:success']
+    await expect.poll(() => feedback(page)).toEqual(expected)
+    release()
+    await posted
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    expect(await feedback(page)).toEqual(expected)
+  } finally { release(); await page.context().close() }
+}, 30_000)
+
+test.skipIf(!ready)('a refused send never feels delivered', async () => {
+  const page = await open(['haptics'])
+  try {
+    await page.route('**/client/channels/*/messages', (route) => route.request().method() === 'POST' ? route.fulfill({ status: 400, json: { message: 'Message refused' } }) : route.fallback())
+    await page.locator('.composer textarea').fill('Keep this text for retry')
+    await page.getByRole('button', { name: 'Send', exact: true }).tap()
+    await expect.poll(() => feedback(page)).toEqual(['haptic:light', 'haptic:error'])
+  } finally { await page.context().close() }
+}, 30_000)
+
 test.skipIf(!ready)('without the app haptics: the same long press uses navigator.vibrate', async () => {
   const page = await open([])
   try {

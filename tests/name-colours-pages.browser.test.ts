@@ -62,7 +62,7 @@ test.skipIf(!behaviour)('a machine’s name is in its bot’s colour in the inbo
     // Pinned messages.
     const id = (await sent.getAttribute('id'))!.slice(2)
     expect(await p.evaluate(([c, m]) => fetch(`/client/channels/${c}/pins/${m}`, { method: 'PUT' }).then((r) => r.status), [f.demo.kimaki.id, id] as const)).toBeLessThan(300)
-    await p.getByRole('button', { name: 'Pinned messages' }).click()
+    await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
     const pin = p.locator('.pin', { hasText: 'lighthouse' })
     await pin.waitFor()
     expect(await colour(pin.locator('.result-head b'))).toBe(RED)
@@ -92,7 +92,7 @@ test.skipIf(!stills)('stills: names in colour in pins and search', async () => {
       const id = (await sent.getAttribute('id'))!.slice(2)
       await p.evaluate(([c, m]) => fetch(`/client/channels/${c}/pins/${m}`, { method: 'PUT' }), [f.demo.kimaki.id, id] as const)
       if (size === 'desktop') {
-        await p.getByRole('button', { name: 'Pinned messages' }).click()
+        await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
         await p.locator('.pin', { hasText: 'lighthouse' }).waitFor()
         await still(p, `names-pins-${size}-${theme}`)
         await p.keyboard.press('Escape')

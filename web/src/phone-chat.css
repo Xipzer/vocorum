@@ -11,6 +11,27 @@
   :root:not([data-messages='compact']) .message .markdown {
     line-height: calc(var(--chat-font, 16px) * 1.3125);
   }
+  /* A component's 14px text follows its own size, not the chat's 16px line.
+     The outline is part of the inset from the card's outer edge. */
+  .message :is(.container, .embed-card, .job-card) { --card-inset: calc(var(--page-inset) - 1px); }
+  :root:not([data-messages='compact']) .message .container .markdown { line-height: 1.375; }
+  /* Inline code has a 0.6em pitch and shares the paragraph's baseline.
+     The mono font's deeper descent mustn't add a pixel to every line. */
+  .message-body .markdown .paragraph code {
+    line-height: 1;
+    letter-spacing: calc(0.6em - 1ch);
+  }
+  /* A phone's bullets run in the text column. Wrapped lines return to the
+     message edge and each item follows on the next line, without a gap. */
+  .message-body .markdown > ul,
+  .message-body .markdown > ul:first-child {
+    margin-top: 0;
+    padding-left: 0;
+    list-style-position: inside;
+  }
+  .message-body .markdown > ul > li { margin-bottom: 0; }
+  .message-body .markdown > ul > li::marker { content: '•\2002'; }
+  :where(.message-body .markdown) strong { font-weight: var(--fw-bold); }
   .subtext,
   .relay,
   .meta-line,
@@ -42,6 +63,12 @@
   .message:not(.compact):not(.system):not(.needs) {
     min-height: calc(var(--row-pad) * 2 + 40px);
   }
+  /* Highlighting an ordinary mention must not move its avatar or text.
+     A mention that also needs a reply uses the same inset as its neighbours. */
+  :root:not([data-messages='compact']) .message.mentioned.needs:not(.compact):not(.system) {
+    padding-block: var(--row-pad);
+  }
+  .message.mentioned .markdown .mention { font-weight: var(--fw-semibold); }
 }
 
 /* Replies. The line above a reply runs on to a second line and ends in an ellipsis, on a 19pt
@@ -101,7 +128,7 @@
 /* The header. 56pt under the status bar, an 18pt bold title with the 12pt sub-line 3pt under it,
    and the search glass centred 32pt in from the right edge. Discord draws the back button as a
    40pt box and the search as a 32pt one: ours are those boxes, each centred where its 44pt
-   target was, and the target stays 44 around it. The back arrow and its badge stay ours. */
+   target was, and the target stays 44 around it. */
 @media (max-width: 767px) {
   .chat {
     --header: 56px;
@@ -114,6 +141,18 @@
   }
   .chat-header .chat-title {
     font: var(--chat-title-font);
+  }
+  /* Keep the type and the two-line layout. Extend the title in its own column,
+     except over an independently tappable topic or other control. */
+  .chat-header .chat-titles:has(.crumbs > .chat-title):not(:has(:is(button, a, [role='button']):not(.chat-title, .desk-only))) {
+    position: relative;
+    min-height: var(--hit);
+    justify-content: center;
+    & .chat-title::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+    }
   }
   .chat-header .icon-button.menu,
   .chat-header .chat-actions .icon-button {
@@ -132,8 +171,13 @@
     position: absolute;
     inset: calc((var(--box) - var(--hit)) / 2);
   }
-  /* The badge keeps its place by the arrow. */
+  .chat-header .icon-button.menu > .phone-only, .side-panel .panel-back > svg { stroke-width: 2.4; }
+  .chat-header .icon-button.menu:has(.back-badge) > .phone-only { transform: translate(-3px, -5px); }
   .chat:not(.voice-view) > .chat-header .icon-button.menu > .back-badge {
-    left: calc(18px - (var(--hit) - var(--box)) / 2);
+    left: 16px;
+    bottom: -3px;
   }
+  .chat-header .chat-title:has(.title-icon) { font-weight: var(--fw-semibold); }
+  .chat-header .sub-parent { font: var(--fw-medium) 13px/16px var(--font); color: var(--text-muted); }
+  .channel-page-acts .icon-button:is([aria-label="Notifications"], [aria-label^="Edit "]) svg { fill: currentColor; fill-rule: evenodd; stroke-width: 1; width: 24px; height: 24px; }
 }

@@ -1,12 +1,28 @@
 // Paging is armed by input, not by scroll events: the browser also fires those
 // when we open a channel, append messages, restore an anchor or resize a pane.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { snowflakeGt, store, type ChannelMessages } from './store.ts'
+import { store, type ChannelMessages } from './store.ts'
 import { onBack } from './hub-away.ts'
-import type { Following } from './follow.ts'
+import { isEnd, type Following } from './follow.ts'
 
 // `gap`: held for a page loading into a gap, which can land above or below what is on screen.
-type Anchor = { first: string; node: HTMLElement | null; y: number; height: number; gap?: true }
+type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: true }
+
+// The first row after a page boundary can gain a date or lose its header.
+// Prefer a whole row beyond it. Keep neighbours at their own content offsets
+// in case that message disappears while the request is in flight.
+function capture(el: HTMLElement, boundary?: string, target?: HTMLElement): Anchor {
+  const top = el.getBoundingClientRect().top
+  const nodes = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')]
+  const whole = boundary ? nodes.find(n => n.id !== `m-${boundary}` && n.getBoundingClientRect().top >= top) : undefined
+  const row = target ?? whole ?? nodes.find(n => n.getBoundingClientRect().bottom > top)
+  if (!row) return { rows: [] }
+  const index = nodes.indexOf(row)
+  const nearby = index < 0 ? [row] : nodes.slice(index, index + 3)
+  if (nearby.length === 1 && index > 0) nearby.push(nodes[index - 1]!)
+  const offset = el.scrollTop - top
+  return { rows: nearby.map(node => ({ node, y: node.getBoundingClientRect().top + offset })) }
+}
 
 // Older history is asked for while the reader is still this far from the top (as Discord
 // does), so a page is usually in before they reach the edge: no stop and bounce at the top,
@@ -35,16 +51,21 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // Opening a chat fills its pane at the window's real height: older pages load, without the
   // reader asking, until the list overflows the pane by a margin or history ends.
   const [filling, setFilling] = useState(true)
+  const fillPosition = useRef<{ node: HTMLElement; top: number } | null>(null)
   const filled = useRef(0)
   // The gap (by the message it follows) whose page could not be loaded: it waits for a retry.
   const [failed, setFailed] = useState<string>()
+  // The store ends a failed load (its render can run the effects below) before the failure
+  // reaches this hook: until it does, the gap is not asked for again, or a gap that keeps
+  // failing is asked for without end and never offers its line.
+  const pending = useRef<string | undefined>(undefined)
   // It is asked for again by itself when the hub or he is back, and when he taps its line.
   useEffect(() => (failed ? onBack(() => setFailed(undefined)) : undefined), [failed])
 
   useLayoutEffect(() => {
     const el = scroller.current
     anchor.current = null; armed.current = 0; dragging.current = false; wanted.current = false; setState('ready')
-    filled.current = 0; setFilling(true); setFailed(undefined)
+    filled.current = 0; fillPosition.current = null; pending.current = undefined; setFilling(true); setFailed(undefined)
     return () => { clearTimeout(fade.current); if (el) { delete el.dataset.scrolling; delete el.dataset.prepending } }
   }, [channel, scroller])
 
@@ -65,17 +86,11 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     if (!el || !first || !entry?.hasMore || entry.loading || anchor.current) return
     wanted.current = false
     armed.current = 0
-    if (button) follow.release()
-    // Use a message's position *in the content*. Someone can keep scrolling
-    // during the request without being put back at their old screen position.
-    // Not the oldest loaded message: once older ones land above it, it can lose its
-    // author header or gain a date divider, which would move everything below it.
-    const top = el.getBoundingClientRect().top
-    const nodes = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')]
-    const node = nodes.find((n) => n.id !== `m-${first}` && n.getBoundingClientRect().top >= top) ?? nodes.find((n) => n.getBoundingClientRect().bottom > top) ?? null
-    const capture = { first, node, y: node ? node.getBoundingClientRect().top - top + el.scrollTop : 0, height: el.scrollHeight }
+    // A native upward scroll can precede its scroll event. Give the reader
+    // that move before the skeleton correction records a new scrollTop.
+    if (button || (!fill && !isEnd(el))) follow.release()
     const mine = ++asked.current
-    anchor.current = capture; el.dataset.prepending = 'true'; setState('loading')
+    anchor.current = capture(el, first); el.dataset.prepending = 'true'; setState('loading')
     try { await store.loadMessages(channel, { older: true }) }
     catch {
       // The store ends its load before this runs, and the effect below has let go of the
@@ -83,37 +98,70 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       if (asked.current === mine) { anchor.current = null; delete el.dataset.prepending; setState('error') }
     }
   }
-  // The skeleton shown while the page loads is taller than the line it replaces: the view stays put.
+  // Offset changes above the reader even at the end, both when the taller
+  // skeleton appears and when the page lands. Under a finger keep() yields
+  // instead of following new content. A prepend must not look like a move
+  // away from the end, or swallow the reader's own scroll during the load.
   useLayoutEffect(() => {
     const a = anchor.current, el = scroller.current
-    if (state !== 'loading' || !entry?.loading || !a?.node?.isConnected || !el) return
-    const y = a.node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
-    if (follow.state !== 'end') follow.scroll(el, el.scrollTop + y - a.y)
-    a.y = y
-  }, [state, entry?.loading, scroller, follow])
-  useLayoutEffect(() => {
-    const a = anchor.current, el = scroller.current
-    if (!a || !el || !entry || entry.loading) return
-    if (a.gap || snowflakeGt(a.first, entry.list[0]?.id)) {
-      const delta = a.node?.isConnected ? a.node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - a.y : a.gap ? 0 : el.scrollHeight - a.height
-      if (delta && follow.state !== 'end') follow.scroll(el, el.scrollTop + delta)
+    if (!a || !el || !entry) return
+    // A deletion can land before the page. Correct that render too, using
+    // the first surviving row, never total height (a reply may grow below).
+    const offset = el.scrollTop - el.getBoundingClientRect().top
+    let delta: number | undefined
+    for (const held of a.rows) {
+      if (!el.contains(held.node)) {
+        const replacement = held.node.id && el.querySelector<HTMLElement>(`#${CSS.escape(held.node.id)}`)
+        if (!replacement) continue
+        held.node = replacement
+      }
+      const y = held.node.getBoundingClientRect().top + offset
+      delta ??= y - held.y
+      held.y = y
     }
+    if (delta) {
+      // Removing a placeholder can clamp scrollTop before layout effects run.
+      // Use the last position in the taller content, including any user scroll.
+      const clamped = delta < 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+      const top = clamped ? Math.max(el.scrollTop, a.scroll ?? 0) : el.scrollTop
+      follow.scroll(el, top + delta)
+    }
+    if (entry.loading) { a.scroll = el.scrollTop; return }
     anchor.current = null; delete el.dataset.prepending
     if (!a.gap) setState('ready')
-  }, [entry, scroller, follow])
+  }, [entry, state, scroller, follow])
 
   useLayoutEffect(() => {
     if (wanted.current && entry && !entry.loading) void older()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry])
 
+  // The opening placeholder goes away one render after the last prepend. A
+  // stream can have grown below a held reader in the meantime. The browser
+  // clamps scrollTop when the placeholder disappears, erasing that distance.
+  useLayoutEffect(() => {
+    if (filling) return
+    const saved = fillPosition.current, el = scroller.current
+    fillPosition.current = null
+    if (!saved || !el?.contains(saved.node)) return
+    const delta = saved.node.getBoundingClientRect().top - saved.top
+    if (delta) follow.scroll(el, el.scrollTop + delta)
+  }, [filling, scroller, follow])
   const topUp = useRef(() => {})
   topUp.current = () => {
     const el = scroller.current
-    if (!filling || !el?.clientHeight || !entry || entry.loading || anchor.current) return
+    if (!filling || !el?.clientHeight || !entry || anchor.current || (entry.loading && !entry.kept)) return
     // What the messages take, without the skeleton that stands in for the page on its way.
     const tall = el.scrollHeight - (el.querySelector<HTMLElement>('.history-skeleton:not(.history-gap > *)')?.offsetHeight ?? 0)
-    if (tall >= el.clientHeight * (1 + FILL_MARGIN) || state === 'error' || !entry.hasMore || !entry.list.length || filled.current >= FILL_PAGES) return setFilling(false)
+    // A saved page can already fill the view while its refresh is in flight.
+    // Drop the top placeholder now, while still following the saved tail. If
+    // we wait for a gap to open below it, removing it moves the reader too.
+    if (tall >= el.clientHeight * (1 + FILL_MARGIN) || state === 'error' || !entry.hasMore || !entry.list.length || filled.current >= FILL_PAGES) {
+      const node = follow.state === 'free' && entry.hasMore && el.querySelector<HTMLElement>('[id^="m-"]')
+      if (node) fillPosition.current = { node, top: node.getBoundingClientRect().top }
+      return setFilling(false)
+    }
+    if (entry.loading) return
     filled.current++
     void older(true)
   }
@@ -134,30 +182,33 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // the page lands, whichever side that is; held as for older history.
   const fill = async (after: string, fromNewer: boolean) => {
     const el = scroller.current, first = entry?.list[0]?.id
-    if (!el || !first || entry?.loading || anchor.current) return
-    const top = el.getBoundingClientRect().top
-    // Not the first message after the gap: once the page lands above it, it can lose its author
-    // header or gain a date divider.
+    if (!el || !first || entry?.loading || anchor.current || pending.current) return
     const next = entry.gaps?.find((g) => g.after === after)?.before
-    const nodes = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')]
-    const node = nodes.find((n) => n.id !== `m-${next}` && n.getBoundingClientRect().top >= top) ?? nodes.find((n) => n.getBoundingClientRect().bottom > top) ?? null
-    const capture: Anchor = { first, node, y: node ? node.getBoundingClientRect().top - top + el.scrollTop : 0, height: el.scrollHeight, gap: true }
+    const held: Anchor = { ...capture(el, next), gap: true }
     const was = store.data.messages[channel]
-    anchor.current = capture; el.dataset.prepending = 'true'
-    const release = () => { if (anchor.current === capture) { anchor.current = null; delete el.dataset.prepending } }
+    const mine = ++asked.current
+    anchor.current = held; el.dataset.prepending = 'true'; pending.current = after
+    const release = () => { if (anchor.current === held) { anchor.current = null; delete el.dataset.prepending } }
     try {
       await store.fillGap(channel, after, fromNewer)
+      pending.current = undefined
       // The store had another load on its way and did nothing: nothing will land to let go of the hold.
       if (store.data.messages[channel] === was) release()
+      // The next page of the same gap, held back while this one landed.
+      else nearGap.current()
     } catch {
+      pending.current = undefined
       release()
-      setFailed(after)
+      if (mine === asked.current) setFailed(after)
     }
   }
   const nearGap = useRef(() => {})
+  // Installing a distant window can move a gap through the viewport twice
+  // before the destination lands. Resume prefetch on the next reader input.
+  const landing = useRef(false)
   nearGap.current = () => {
     const el = scroller.current
-    if (!el?.clientHeight || !entry?.gaps?.length || entry.loading || anchor.current || dragging.current) return
+    if (landing.current || !el?.clientHeight || !entry?.gaps?.length || entry.loading || anchor.current || dragging.current) return
     const view = el.getBoundingClientRect()
     let nearest: { after: string; distance: number; fromNewer: boolean } | undefined
     for (const mark of el.querySelectorAll<HTMLElement>('[data-gap]')) {
@@ -174,14 +225,35 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   useEffect(() => nearGap.current(), [entry, failed])
 
   const input = (up: boolean) => {
+    if (landing.current) {
+      landing.current = false
+      nearGap.current()
+    }
     reveal()
     armed.current = up ? performance.now() + 650 : 0
     if (up && !dragging.current && scroller.current && nearTop(scroller.current)) void older()
   }
   return {
     state,
+    // A new destination or Back retires the previous reader's pending retry.
+    // Keep compensating for rows and placeholders that land above the new
+    // target, including an unread jump's page started outside this hook.
+    supersede: (target?: HTMLElement) => {
+      asked.current++
+      armed.current = 0
+      wanted.current = false
+      const el = scroller.current, page = store.data.messages[channel]
+      if (!el || !page?.loading || !page.list.length || page.initialPending) return
+      landing.current = true
+      if (!target && anchor.current) return
+      const held = capture(el, undefined, target)
+      if (!held.rows.length) return
+      anchor.current = held
+      el.dataset.prepending = 'true'
+    },
+    landing: () => { landing.current = true; armed.current = 0; wanted.current = false },
     // A gap whose page failed: its line offers to try again, which clears it, and it loads.
-    failed, retry: () => setFailed(undefined),
+    failed, retry: () => { landing.current = false; setFailed(undefined) },
     older: () => older(false, true),
     // The pane is still being filled: no "Load earlier messages" yet.
     filling: filling && Boolean(entry?.hasMore),
@@ -209,6 +281,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       if (['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', ' '].includes(key)) input(['Home', 'PageUp', 'ArrowUp'].includes(key) || key === ' ' && shift)
     },
     scrolled: (el: HTMLElement) => {
+      if (anchor.current) anchor.current.scroll = el.scrollTop
       if (dragging.current) reveal()
       else if (performance.now() < armed.current && nearTop(el)) void older()
       nearGap.current()

@@ -1,0 +1,233 @@
+// Jump to present from far back in a long chat, and the new-messages bar on opening one (Xipz's
+// film of 12 Dec, items X112, X113 and X114). He opened a long agent thread that had run on for
+// hours since he last read it, scrolled up to its start and tapped the down arrow: each tap moved
+// one page of the missing hours, the button went after the first though he was hours from the
+// newest, and every tap flashed blank and the old place before the list moved. Discord: one tap goes
+// straight to the newest messages, drawn at once (no blank frame, no frame of the old place once the
+// new one is drawn), and the button stays until he is there. Opening a chat with new messages, its
+// "N new messages since" bar is there from the first frame, not seconds later.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import type { ThreadChannel } from 'discord.js'
+import { behaviour, engine, ready, shots, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+let n = 0
+let elsewhere: ThreadChannel
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  elsewhere = await f.demo.kimaki.threads.create({ name: 'Somewhere else' })
+  await elsewhere.send('Elsewhere.')
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+type Mode = 'phone-app' | 'desktop'
+const MODES: Mode[] = ['phone-app', 'desktop']
+const open = (mode: Mode) => (mode === 'phone-app' ? f.page('phone', {}, { touch: true, ios: true }) : f.page('desktop'))
+const line = (label: string) => `${label}\nThe second line of ${label}.`
+const history = (p: Page) => p.locator('.chat .chat-history')
+const fromBottom = (p: Page) => history(p).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+const keptDb = (p: Page) => p.evaluate(() => new Promise<number>((resolve) => {
+  const r = indexedDB.open('vocorum-messages')
+  r.onsuccess = () => {
+    const db = r.result
+    if (!db.objectStoreNames.contains('pages')) { db.close(); return resolve(0) }
+    const c = db.transaction('pages').objectStore('pages').count()
+    c.onsuccess = () => { db.close(); resolve(c.result) }
+    c.onerror = () => { db.close(); resolve(-1) }
+  }
+  r.onerror = () => resolve(-1)
+}))
+
+// A thread he read to its end on this device (which keeps its last page), then `away` messages
+// while he was elsewhere, then the app starts again and he opens it: what he had and the newest
+// page are loaded, with the hours between them missing until they load by themselves.
+async function longThread(mode: Mode, before: number, away: number) {
+  const th = await f.demo.kimaki.threads.create({ name: `Hours of work ${++n}` })
+  const sent = []
+  for (let i = 0; i < before; i++) sent.push(await th.send(line(`Before ${i}`)))
+  const p = await open(mode)
+  await f.go(p, `#/c/${th.id}`)
+  await p.locator(`#m-${sent.at(-1)!.id}`).waitFor()
+  await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
+  await expect.poll(async () => (await f.hub.store.readState(f.owner))[th.id], { timeout: 15_000 }).toBe(sent.at(-1)!.id)
+  await p.evaluate((id) => { location.hash = `#/c/${id}` }, elsewhere.id)
+  await p.locator('.chat').getByText('Elsewhere.').waitFor()
+  const missed = []
+  for (let i = 0; i < away; i++) missed.push(await th.send(line(`Away ${i}`)))
+  // His hub is across the internet from his phone: a page of messages takes a moment to come.
+  await p.route((u) => u.pathname === `/client/channels/${th.id}/messages`, async (r) => { await new Promise((ok) => setTimeout(ok, 400)); await r.continue() })
+  await p.reload()
+  await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
+  await p.evaluate((id) => { location.hash = `#/c/${id}` }, th.id)
+  await p.locator(`#m-${missed.at(-1)!.id}`).waitFor({ state: 'attached' })
+  return { p, th, sent, missed }
+}
+
+// Up to the thread's start by hand, as he flung it there.
+async function toStart(p: Page) {
+  const box = (await history(p).boundingBox())!
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  for (let i = 0; i < 100; i++) {
+    if (await p.locator('.chat-history .channel-start').count() && await history(p).evaluate((el) => el.scrollTop < 2)) return
+    await p.mouse.wheel(0, -4000)
+    await p.waitForTimeout(150)
+  }
+  throw new Error('the start of the thread was not reached')
+}
+
+type Frame = { t: number; rows: string[]; skeleton: number; button: number; newest: boolean }
+// Every animation frame from before the tap until `ms` after: which messages are in view (by id),
+// how much of the view the loading outlines cover, whether the jump control is up, and whether the
+// newest message is wholly in view.
+async function film(p: Page, newest: string, ms: number) {
+  await history(p).evaluate((el, [newest, ms]) => new Promise<void>((armed) => {
+    const w = window as unknown as { filmed: Promise<unknown> }
+    w.filmed = new Promise((resolve) => {
+      const frames: unknown[] = []
+      let start = 0
+      const tick = (t: number) => {
+        start ||= t
+        const view = el.getBoundingClientRect()
+        const rows = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].filter((r) => { const b = r.getBoundingClientRect(); return b.bottom > view.top && b.top < view.bottom }).map((r) => r.id.slice(2))
+        let skeleton = 0
+        for (const s of el.querySelectorAll<HTMLElement>('.history-skeleton')) { const b = s.getBoundingClientRect(); skeleton += Math.max(0, Math.min(b.bottom, view.bottom) - Math.max(b.top, view.top)) }
+        const last = document.getElementById(`m-${newest}`)?.getBoundingClientRect()
+        frames.push({ t: Math.round(t - start), rows, skeleton: Math.round(skeleton / view.height * 100), button: document.querySelectorAll('.present-button, .present-bar').length, newest: Boolean(last && last.bottom <= view.bottom + 1 && last.top >= view.top) })
+        if (frames.length === 1) armed()
+        if (t - start > (ms as number)) return resolve(frames)
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+  }), [newest, ms] as const)
+}
+const filmed = (p: Page) => p.evaluate(() => (window as unknown as { filmed: Promise<Frame[]> }).filmed)
+
+// The phone's own frames as the screen showed them (Chromium's screencast), for the after strip.
+async function screencast(p: Page, name: string) {
+  const cdp = await p.context().newCDPSession(p)
+  const frames: Buffer[] = []
+  cdp.on('Page.screencastFrame', (e: { data: string; sessionId: number }) => {
+    frames.push(Buffer.from(e.data, 'base64'))
+    void cdp.send('Page.screencastFrameAck', { sessionId: e.sessionId }).catch(() => {})
+  })
+  await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 })
+  return async () => {
+    await cdp.send('Page.stopScreencast')
+    const dir = path.join(shots, name)
+    fs.mkdirSync(dir, { recursive: true })
+    frames.forEach((b, i) => fs.writeFileSync(path.join(dir, `${String(i).padStart(3, '0')}.png`), b))
+  }
+}
+
+for (const mode of MODES) {
+  test.skipIf(!behaviour)(`${mode}: from the start of a long thread with hours missing, one tap of Jump to present shows the newest message in the frame the control goes, followed, with no blank frame and no frame between`, async () => {
+    const { p, th, sent, missed } = await longThread(mode, 60, 420)
+    try {
+      // Motion on, as most people have it: a glide would show every frame it passes.
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await toStart(p)
+      const button = mode === 'phone-app' ? p.locator('.present-button') : p.locator('.present-bar button')
+      await button.waitFor()
+      const before = await history(p).evaluate((el) => {
+        const view = el.getBoundingClientRect()
+        return [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].filter((r) => { const b = r.getBoundingClientRect(); return b.bottom > view.top && b.top < view.bottom }).map((r) => r.id.slice(2))
+      })
+      expect(before.length).toBeGreaterThan(0)
+      expect(sent.some((m) => before.includes(m.id))).toBe(true)
+      const cast = mode === 'phone-app' ? await screencast(p, '21-jump-after') : undefined
+      await film(p, missed.at(-1)!.id, 1500)
+      await (mode === 'phone-app' ? button.tap() : button.click())
+      const frames = await filmed(p)
+      await cast?.()
+      fs.writeFileSync(path.join(shots, `21-jump-${mode}.json`), JSON.stringify(frames))
+      const shown = frames.findIndex((fr) => fr.newest)
+      expect(shown, 'the newest message never came into view').toBeGreaterThan(0)
+      // One tap is enough, and it is answered at once: nothing it needs is far away.
+      expect(frames[shown]!.t - frames[0]!.t).toBeLessThan(500)
+      const sameAsBefore = (fr: Frame) => fr.rows.length === before.length && fr.rows.every((r, i) => r === before[i])
+      // Every frame is the old place, untouched, until the frame with the newest message: no frame
+      // between them (a glide through the hours, a page landing), none blank or of outlines.
+      expect(frames.slice(0, shown).filter((fr) => !sameAsBefore(fr)).map((fr) => fr.t)).toEqual([])
+      // From that frame on: the newest in view, never a message of the old place, never blank.
+      const after = frames.slice(shown)
+      expect(after.filter((fr) => !fr.newest || fr.rows.some((r) => before.includes(r)) || !fr.rows.length || fr.skeleton > 0).map((fr) => fr.t)).toEqual([])
+      // The control stays up until he is at the newest, and goes in that frame.
+      expect(frames.slice(0, shown).filter((fr) => fr.button === 0).map((fr) => fr.t)).toEqual([])
+      expect(after.filter((fr) => fr.button !== 0).map((fr) => fr.t)).toEqual([])
+      expect(await fromBottom(p)).toBeLessThanOrEqual(2)
+      // Followed there: a new message keeps him at the newest.
+      const next = await th.send(line('After the jump'))
+      await p.locator(`#m-${next.id}`).waitFor({ state: 'attached' })
+      await p.waitForFunction(() => { const el = document.querySelector('.chat .chat-history')!; return el.scrollHeight - el.clientHeight - el.scrollTop <= 2 }, null, { polling: 'raf' })
+      await p.waitForTimeout(300)
+      expect(await fromBottom(p)).toBeLessThanOrEqual(2)
+      expect(await button.count()).toBe(0)
+      // And the history above runs on from the newest back with nothing missing as he scrolls up.
+      const ids = await history(p).locator('[id^="m-"]').evaluateAll((rows) => rows.map((r) => r.id.slice(2)))
+      const all = [...sent, ...missed, next].map((m) => m.id)
+      const from = all.indexOf(ids[0]!)
+      expect(from).toBeGreaterThan(0)
+      expect(ids).toEqual(all.slice(from))
+    } finally { await p.context().close() }
+  }, 240_000)
+}
+
+// A thread read up to a point, with a few new messages since: opened, the list lands at the newest
+// with the New messages line in view.
+async function unreadThread(mode: Mode) {
+  const th = await f.demo.kimaki.threads.create({ name: `A few new ${++n}` })
+  const sent = []
+  // Establish the read state before new messages exist. A second device
+  // cannot rewind a read already acknowledged by an open window.
+  for (let i = 0; i < 27; i++) sent.push(await th.send(line(`Message ${i}`)))
+  const p = await open(mode)
+  await f.go(p, `#/c/${elsewhere.id}`)
+  await p.locator('.chat').getByText('Elsewhere.').waitFor()
+  await p.evaluate(async ([id, at]) => {
+    await fetch('/client/read', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ read: { [id!]: at } }) })
+  }, [th.id, sent[26]!.id])
+  await expect.poll(async () => (await f.hub.store.readState(f.owner))[th.id], { timeout: 15_000 }).toBe(sent[26]!.id)
+  for (let i = 27; i < 30; i++) sent.push(await th.send(line(`Message ${i}`)))
+  await p.reload()
+  await p.locator('.chat').getByText('Elsewhere.').waitFor()
+  return { p, th, sent }
+}
+
+for (const mode of MODES) {
+  test.skipIf(!behaviour)(`${mode}: opening a thread with new messages, the "new messages since" bar is there from the first frame its messages are drawn`, async () => {
+    const { p, th, sent } = await unreadThread(mode)
+    try {
+      // Each frame: how many of this thread's messages are drawn (the chat it was opened from is
+      // drawn until it slides away), its New messages line and the bar.
+      await p.evaluate((ids) => {
+        const w = window as unknown as { opened: Array<{ rows: number; line: number; bar: number }> }
+        w.opened = []
+        const tick = () => {
+          w.opened.push({ rows: ids.filter((id) => document.getElementById(`m-${id}`)).length, line: document.querySelectorAll('.chat .new-divider').length, bar: document.querySelectorAll('.chat .new-bar').length })
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }, sent.map((m) => m.id))
+      const cast = mode === 'phone-app' && engine === 'chromium' ? await screencast(p, '21-jump-after-newbar') : undefined
+      await p.evaluate((id) => { location.hash = `#/c/${id}` }, th.id)
+      await p.locator(`#m-${sent.at(-1)!.id}`).waitFor()
+      await p.waitForTimeout(1500)
+      await cast?.()
+      // The line is in view, under the last message he read.
+      const divider = p.locator('.chat .new-divider')
+      expect(await divider.isVisible()).toBe(true)
+      const opened = await p.evaluate(() => (window as unknown as { opened: Array<{ rows: number; line: number; bar: number }> }).opened)
+      const drawn = opened.findIndex((fr) => fr.rows > 0)
+      expect(drawn).toBeGreaterThanOrEqual(0)
+      expect(opened.slice(drawn).map((fr, i) => ({ ...fr, frame: drawn + i })).filter((fr) => fr.bar !== 1)).toEqual([])
+      expect(await p.locator('.new-bar-jump').innerText()).toMatch(/^3 new messages since/)
+    } finally { await p.context().close() }
+  }, 120_000)
+}

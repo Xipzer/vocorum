@@ -11,12 +11,13 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Attachment, Message } from './api.ts'
 import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
+import { drawerPull } from './gesture.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { useLayer } from './layers.ts'
+import { focusBack, focusNow, useLayer } from './layers.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { bytes } from './Media.tsx'
 import { drawn, listen } from './perf.ts'
-import { below, Sheet, type SheetSpec } from './Sheet.tsx'
+import { below, Sheet, swallowRelease, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, useStore } from './store.ts'
 import { displayName } from './text.ts'
@@ -50,12 +51,15 @@ const savedWidth = (kind: Shown) => Number(localStorage.getItem(widthKey(kind)))
 
 // An agent's document as the viewers take a thread's file: each version its own download.
 function hubOutput(item: WorkspaceItem): Output {
-  const versions = item.versions.map((x) => ({ attachment: { id: `${item.id}@${x.v}`, filename: x.filename, url: x.url, size: x.size, content_type: x.content_type } as Attachment, at: Date.parse(x.at) }))
+  const versions = item.versions.map((x) => ({ v: x.v, attachment: { id: /\/attachments\/(\d+)\//.exec(x.url)?.[1] ?? x.url, filename: x.filename, url: x.url, size: x.size, content_type: x.content_type } as Attachment, at: Date.parse(x.at) }))
   return { key: `hub:${item.id}`, name: item.title, kind: kindOf(versions.at(-1)!.attachment), versions }
 }
 const kindOfItem = (i: Item): Shown => i.output?.kind ?? (i.hub?.kind === 'site' ? 'site' : 'page')
 // A site is one thing however often it was pointed again: it has no versions to step through.
 const versionsOf = (i: Item) => i.output?.versions.length ?? (i.hub!.site ? 1 : i.hub!.versions.length)
+// Published versions keep their numbers even when an earlier file is gone.
+const versionAt = (i: Item, index: number) => i.hub?.versions[index]?.v ?? index + 1
+const newest = (i: Item) => versionAt(i, versionsOf(i) - 1)
 
 function parse(value: string | null) {
   if (!value) return null
@@ -80,43 +84,49 @@ function useAddress() {
 }
 
 // Where the chat and the message box are, followed as the window and they change.
-type Room = { chat: DOMRect; top: number; box: number; cover: { left: number; right: number; top: number; bottom: number } }
+type Room = { left: number; right: number; top: number; bottom: number; box: number }
 function useRoom(on: boolean) {
   const [room, setRoom] = useState<Room | null>(null)
   useLayoutEffect(() => {
-    if (!on) return
-    const read = () => {
-      const chat = document.querySelector<HTMLElement>('.app > .chat')
-      if (!chat) return setRoom(null)
-      const r = chat.getBoundingClientRect()
-      // Under the chat's header, whose buttons (Workspace among them) stay in reach.
-      const top = chat.querySelector('.chat-header')?.getBoundingClientRect().bottom ?? r.top
-      // The message box and the line above it: the Panel stops above both.
-      const parts = [...chat.querySelectorAll<HTMLElement>(':scope .footer, :scope .footer > .status-line')].map((el) => el.getBoundingClientRect()).filter((b) => b.height > 0)
-      const box = parts.length ? Math.min(...parts.map((b) => b.top)) : r.bottom
-      const next = { chat: r, top, box, cover: { left: r.left, top, bottom: r.bottom, right: r.right } }
-      // Drawn again only when something moved.
-      setRoom((was) => (was && JSON.stringify(was) === JSON.stringify(next) ? was : next))
-    }
-    read()
-    const watch = new ResizeObserver(read)
-    const chat = document.querySelector('.app > .chat')
-    if (chat) {
-      watch.observe(chat)
-      const footer = chat.querySelector('.footer')
-      if (footer) watch.observe(footer)
-    }
-    // A new chat, or a footer that comes or goes: read again.
-    const shape = new MutationObserver(read)
     const app = document.querySelector('.app')
-    if (app) shape.observe(app, { childList: true })
-    window.addEventListener('resize', read)
-    const frame = window.setInterval(read, 1000)
-    return () => {
-      watch.disconnect()
+    if (!on || !app) return
+    let chat: Element | null, head: Element | null, foot: Element | null
+    let lines: Element[] = []
+    const read = () => {
+      if (!chat) return setRoom(null)
+      const { left, right, bottom, top: start } = chat.getBoundingClientRect()
+      const top = head?.getBoundingClientRect().bottom ?? start
+      let box = bottom
+      for (const part of [foot, ...lines]) {
+        const r = part?.getBoundingClientRect()
+        if (r?.height) box = Math.min(box, r.top)
+      }
+      setRoom(was => was && was.left === left && was.right === right && was.top === top && was.bottom === bottom && was.box === box
+        ? was : { left, right, top, bottom, box })
+    }
+    // Follow replacements at the boundaries only. Scrolling a document or
+    // streaming rows into the history does not move these edges.
+    const sizes = new ResizeObserver(read)
+    const bind = () => {
+      chat = app.querySelector(':scope > .chat')
+      head = chat?.querySelector('.chat-header') ?? null
+      foot = chat?.querySelector('.footer') ?? null
+      lines = foot ? [...foot.querySelectorAll(':scope > .status-line')] : []
+      sizes.disconnect()
       shape.disconnect()
+      for (const el of [chat, head, foot, ...lines]) if (el) sizes.observe(el)
+      for (const el of [app, chat, foot]) if (el) shape.observe(el, { childList: true })
+      read()
+    }
+    const shape = new MutationObserver(bind)
+    bind()
+    const off = listen(window, 'scroll', read, { passive: true })
+    window.addEventListener('resize', read)
+    return () => {
+      sizes.disconnect()
+      shape.disconnect()
+      off()
       window.removeEventListener('resize', read)
-      window.clearInterval(frame)
     }
   }, [on])
   return room
@@ -136,7 +146,10 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const channel = useStore((d) => (d.state ? (byId(d.state.threads, channelId) ?? byId(d.state.channels, channelId)) : undefined))
   const machine = useStore((d) => machineOf(d.state, channel))
   const bots = useStore((d) => d.state?.machine_bots)
-  const published = useWorkspaceItems(channelId)
+  const published = useWorkspaceItems(channelId, true)
+  // Keep page numbers, not documents, for trips between files in this Workspace.
+  const viewer = useStore(d => d.state?.me.id)
+  const positions = useMemo(() => new Map<string, number>(), [channelId, viewer])
   const items = useMemo<Item[]>(
     () => [
       ...published.filter((i) => i.versions.length || i.site).map((i) => ({ id: i.id, title: i.title, hub: i, ...(i.kind === 'doc' && { output: hubOutput(i) }) })),
@@ -148,9 +161,18 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const want = parse(address)
   // The asked-for item, else the newest. An attachment ("Open in Workspace") names its file.
   const byAttachment = want?.id.startsWith('a:') ? items.find((i) => !i.hub && i.output!.versions.some((x) => x.attachment.id === want.id.slice(2))) : undefined
-  const item = byAttachment ?? (want ? items.find((i) => i.id === want.id) ?? items.find((i) => i.id.replace(/\.[a-z0-9]+$/, '') === want.id.replace(/\.[a-z0-9]+$/, '')) : items[0])
-  const v = item ? (byAttachment ? item.output!.versions.findIndex((x) => x.attachment.id === want!.id.slice(2)) : want?.v && want.v <= versionsOf(item) ? want.v - 1 : versionsOf(item) - 1) : 0
-  const missing = Boolean(want && !item)
+  // An older, extensionless file link can name a chat attachment. Never
+  // turn an absent file or an explicit version into a different page.
+  const target = byAttachment ?? (want ? items.find(i => i.id === want.id) ??
+    (!want.v && !want.id.includes('.') ? items.find(i => !i.hub && i.id.replace(/\.[a-z0-9]+$/, '') === want.id) : undefined) : items[0])
+  const v = !target ? 0 : byAttachment ? byAttachment.output!.versions.findIndex((x) => x.attachment.id === want!.id.slice(2))
+    : want?.v && target.hub && !target.hub.site ? target.hub.versions.findIndex((x) => x.v === want.v)
+    : want?.v && want.v <= versionsOf(target) ? want.v - 1 : versionsOf(target) - 1
+  // The menu describes the newest file. Older versions of a document can
+  // have a different format and need their own tools and renderer.
+  const item = v < 0 ? undefined : target?.hub && target.output
+    ? { ...target, output: { ...target.output, kind: kindOf(target.output.versions[v]!.attachment) } } : target
+  const missing = Boolean(want && !target)
   // An item not among the loaded messages: read older ones for it.
   useEffect(() => {
     if (missing && more && !loading) loadEarlier()
@@ -158,19 +180,19 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   // The address names what is shown, so a reload or a shared link comes back to it.
   useEffect(() => {
     if (!item) return
-    const value = `${item.id}@${v + 1}`
+    const value = `${item.id}@${versionAt(item, v)}`
     if (address !== value) setWorkspaceItem(channelId, value, false)
   }, [item, v, address, channelId])
-  const show = (next: Item, nv = versionsOf(next) - 1, push = true) => setWorkspaceItem(channelId, `${next.id}@${nv + 1}`, push && next.id !== item?.id)
+  const show = (next: Item, nv = versionsOf(next) - 1, push = true) => setWorkspaceItem(channelId, `${next.id}@${versionAt(next, nv)}`, push && next.id !== item?.id)
   // On the newest version when a newer one arrives: that one is shown. On an older one he chose, he stays.
-  const count = item ? versionsOf(item) : 0
-  const was = useRef<{ id: string; count: number } | null>(null)
+  const latest = item ? newest(item) : 0
+  const was = useRef<{ id: string; latest: number } | null>(null)
   useEffect(() => {
     const before = was.current
-    was.current = item ? { id: item.id, count } : null
-    if (item && before?.id === item.id && count > before.count && v === before.count - 1) setWorkspaceItem(channelId, `${item.id}@${count}`, false)
+    was.current = item ? { id: item.id, latest } : null
+    if (item && before?.id === item.id && latest > before.latest && versionAt(item, v) === before.latest) setWorkspaceItem(channelId, `${item.id}@${latest}`, false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?.id, count])
+  }, [item?.id, latest])
   // The hub keeps the newest version of an agent's item he has looked at, and an agent asking
   // him to look at the one on screen marks nothing.
   const hubItem = item?.hub
@@ -183,19 +205,48 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   }, [channelId, hubItem, hubV])
 
   const [mode, setMode] = useState<Mode>('panel')
+  const box = useRef<HTMLElement>(null)
+  const [opener] = useState(focusNow)
+  const focused = useRef<HTMLElement | null>(null)
+  // Enter on the opener should reach the popover even when that button
+  // goes away. A Workspace restored by navigation must not take the draft.
+  useLayoutEffect(() => {
+    if (opener?.matches('button:focus-visible') && (opener.matches('.chat-header .fold') || opener.getAttribute('aria-label') === 'Open in Workspace')) {
+      box.current?.focus({ preventScroll: true })
+    }
+  }, [opener])
+  // A breakpoint or a new version can remove the focused toolbar. Keep
+  // focus in the region, not on a different file's action or the page body.
+  useLayoutEffect(() => {
+    const previous = focused.current
+    if (previous && (document.activeElement === document.body || document.activeElement === previous) && !previous.getClientRects().length) {
+      box.current?.focus({ preventScroll: true })
+    }
+  }, [phone, mode, item?.id, item?.output?.kind])
+  const close = () => {
+    const back = opener?.isConnected && opener.getClientRects().length && !opener.matches(':disabled')
+      ? opener : document.querySelector<HTMLElement>('.app > .chat .chat-history')
+    focusBack(back, box.current)
+    onClose()
+  }
   const lastDown = useRef<Mode>('panel')
   const grow = (next: Mode) => {
     if (next === 'full') lastDown.current = mode === 'full' ? lastDown.current : mode
     setMode(next)
   }
   // Escape steps down: Full screen to the size before it, Cover to Panel, Panel closes.
-  useLayer(true, () => (mode === 'full' ? setMode(lastDown.current) : mode === 'cover' ? setMode('panel') : onClose()), { late: true })
+  useLayer(true, () => {
+    if (phone || mode === 'panel') close()
+    else setMode(mode === 'full' ? lastDown.current : 'panel')
+  }, { late: true })
 
   const [menu, setMenu] = useState<SheetSpec | null>(null)
+  // The sheet holds labels and callbacks for one snapshot of the list.
+  useLayoutEffect(() => setMenu(null), [published])
   const openMenu = (el: Element) => {
     const depth = workspaceDepth()
     const meta = (i: Item) => {
-      const n = versionsOf(i)
+      const n = newest(i)
       const last = i.output?.versions.at(-1)
       const m = last?.message
       const who = i.hub ? (bots?.[i.hub.machine]?.name ?? i.hub.machine) : m && (m.author.bot && machine ? (bots?.[machine]?.name ?? machine) : displayName(m.author))
@@ -217,102 +268,119 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     })
   }
 
-  const room = useRoom(!phone)
+  const room = useRoom(!phone && mode !== 'full')
   const kind: Shown = item ? kindOfItem(item) : 'markdown'
   const [width, setWidth] = useState<number | null>(() => savedWidth(kind))
   useEffect(() => setWidth(savedWidth(kind)), [kind])
-  const box = useRef<HTMLElement>(null)
-  const resizing = useRef<{ right: number; max: number } | null>(null)
+  const resizing = useRef<number | null>(null)
   const [held, setHeld] = useState(false)
-  const maxWidth = room ? room.chat.width - 2 * INSET : 960
-  const panelWidth = room ? Math.max(Math.min(MIN, maxWidth), Math.min(maxWidth, width ?? Math.min(960, Math.max(MIN, room.chat.width * 0.45)))) : MIN
+  const available = room ? room.right - room.left : MIN + 2 * INSET
+  const maxWidth = Math.max(0, available - 2 * INSET)
+  const clamp = (px: number) => Math.min(maxWidth, Math.max(MIN, px))
+  const panelWidth = clamp(width ?? Math.min(960, available * 0.45))
+  const release = () => { resizing.current = null; setHeld(false) }
   const resize = {
-    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 || !room) return
+    tabIndex: maxWidth > MIN ? 0 : -1,
+    'aria-valuemin': Math.min(MIN, maxWidth),
+    'aria-valuemax': maxWidth,
+    'aria-valuenow': panelWidth,
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.altKey || e.metaKey || e.ctrlKey) return
+      const next = e.key === 'ArrowLeft' ? panelWidth + 16 : e.key === 'ArrowRight' ? panelWidth - 16
+        : e.key === 'Home' ? MIN : e.key === 'End' ? maxWidth : null
+      if (next === null) return
       e.preventDefault()
-      resizing.current = { right: room.chat.right - INSET, max: maxWidth }
+      e.stopPropagation()
+      const px = clamp(next)
+      setWidth(px)
+      localStorage.setItem(widthKey(kind), String(px))
+    },
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || !room || resizing.current !== null) return
+      e.preventDefault()
+      resizing.current = e.pointerId
       setHeld(true)
       e.currentTarget.setPointerCapture(e.pointerId)
     },
     onPointerMove: (e: React.PointerEvent) => {
-      const r = resizing.current
-      if (r) setWidth(Math.round(Math.max(MIN, Math.min(r.max, r.right - e.clientX))))
+      if (room && resizing.current === e.pointerId) setWidth(clamp(Math.round(room.right - INSET - e.clientX)))
     },
-    onPointerUp: () => {
-      resizing.current = null
-      setHeld(false)
+    onPointerUp: (e: React.PointerEvent) => {
+      if (resizing.current !== e.pointerId) return
+      release()
       if (width) localStorage.setItem(widthKey(kind), String(width))
     },
+    onPointerCancel: release,
+    onLostPointerCapture: release,
   }
 
   // Phone: a bottom sheet at 40%, 90% or the full height, following the finger.
   const heights = () => [0.4, 0.9, 1].map((f) => Math.round(window.innerHeight * f))
-  const [sheetH, setSheetH] = useState(() => heights()[0]!)
-  const drag = useRef<{ y: number; h: number; on: boolean; last: { y: number; t: number }; v: number } | null>(null)
+  // Only a live pull is measured in pixels. A settled stop scales with
+  // the viewport, including when the open sheet rotates or changes layout.
+  const [stop, setStop] = useState(0)
+  const [pull, setPull] = useState<number | null>(null)
+  const from = useRef<number | null>(null)
+  const returning = useRef<Animation | undefined>(undefined)
+  useLayoutEffect(() => {
+    release()
+    setPull(null)
+    from.current = null
+    returning.current = undefined
+  }, [phone, mode, kind, item?.id, v])
+  const pulling = pull !== null
+  useLayoutEffect(() => {
+    // Only a pull settling back to its own stop can be caught. Tapping Full
+    // screen, moving to another stop and resizing the window also change height.
+    returning.current = !pulling && from.current === stop
+      ? box.current?.getAnimations().find(a => 'transitionProperty' in a && a.transitionProperty === 'height')
+      : undefined
+    from.current = pulling ? stop : null
+  }, [pulling, stop])
   useEffect(() => {
     if (!phone) return
     const el = box.current
     if (!el) return
-    const start = (e: TouchEvent) => {
-      const f = e.touches[0]
-      if (e.touches.length !== 1 || !f || !(e.target as Element).closest('.wsp-grab-area')) return void (drag.current = null)
-      drag.current = { y: f.clientY, h: box.current!.getBoundingClientRect().height, on: false, last: { y: f.clientY, t: e.timeStamp }, v: 0 }
-    }
-    const move = (e: TouchEvent) => {
-      const d = drag.current, f = e.touches[0]
-      if (!d || !f) return
-      if (!d.on) {
-        if (Math.abs(f.clientY - d.y) <= 6) return
-        d.on = true
-        d.y = f.clientY
-        setHeld(true)
+    return drawerPull(el, target => {
+      if (target.closest('video, audio, [contenteditable]')) return null
+      const header = target.closest('.wsp-grab-area')
+      const visible = el.getBoundingClientRect().height
+      const spring = el.getAnimations().find(a => a === returning.current)
+      const h = spring ? heights()[stop]! : visible
+      return {
+        returning: spring,
+        returnOffset: h - visible,
+        resizeHandle: !!header,
+        rise: header ? window.innerHeight - h : 0,
+        move(dy, _event, first) {
+          if (first) { swallowRelease(); setHeld(true) }
+          setPull(Math.max(0, h - dy))
+        },
+        end(dy, speed, cancelled) {
+          setHeld(false)
+          setPull(null)
+          if (cancelled || (!header && dy <= 0)) return
+          const now = h - dy, hs = heights()
+          let to: number | 'close'
+          if (speed > 0.5) to = hs.filter(height => height < now - 2).at(-1) ?? 'close'
+          else if (speed < -0.5) to = hs.find(height => height > now + 2) ?? hs.at(-1)!
+          else to = now < hs[0]! - 70 ? 'close' : hs.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
+          if (to === 'close') close()
+          else setStop(header ? hs.indexOf(to) : Math.min(stop, hs.indexOf(to)))
+        },
       }
-      e.preventDefault()
-      // Speed from the events' own times, so a busy page still reads a flick as one.
-      if (e.timeStamp > d.last.t) d.v = (f.clientY - d.last.y) / (e.timeStamp - d.last.t)
-      d.last = { y: f.clientY, t: e.timeStamp }
-      setSheetH(Math.max(0, Math.min(window.innerHeight, d.h - (f.clientY - d.y))))
-    }
-    const end = (e: TouchEvent) => {
-      const d = drag.current
-      drag.current = null
-      setHeld(false)
-      if (!d?.on) return
-      const now = Math.max(0, Math.min(window.innerHeight, d.h - (d.last.y - d.y)))
-      const hs = heights()
-      const fresh = e.timeStamp - d.last.t < 100 ? d.v : 0
-      let to: number | 'close'
-      if (fresh > 0.5) to = hs.filter((h) => h < now - 2).at(-1) ?? 'close'
-      else if (fresh < -0.5) to = hs.find((h) => h > now + 2) ?? hs.at(-1)!
-      else to = now < hs[0]! - 70 ? 'close' : hs.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
-      if (to === 'close') onClose()
-      else setSheetH(to)
-    }
-    const offStart = listen(el, 'touchstart', start, { passive: true })
-    const offMove = listen(el, 'touchmove', move, { passive: false })
-    const offEnd = listen(el, 'touchend', end)
-    el.addEventListener('touchcancel', end)
-    return () => {
-      offStart()
-      offMove()
-      offEnd()
-      el.removeEventListener('touchcancel', end)
-    }
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phone])
-  const sheetAt = (() => {
-    const hs = heights()
-    const near = hs.reduce((a, b) => (Math.abs(b - sheetH) < Math.abs(a - sheetH) ? b : a))
-    return held ? 'moving' : (['peek', 'tall', 'full'] as const)[hs.indexOf(near)]
-  })()
+  }, [phone, kind, item?.id, v, stop])
+  const sheetAt = held ? 'moving' : ['peek', 'tall', 'full'][stop]
 
   const geometry: CSSProperties = phone
-    ? { height: sheetH }
+    ? { height: pull ?? ['40%', '90%', '100%'][stop] }
     : mode === 'full' || !room
       ? {}
       : mode === 'cover'
-        ? { left: room.cover.left + INSET, top: room.cover.top + INSET, width: room.cover.right - room.cover.left - 2 * INSET, height: room.cover.bottom - room.cover.top - 2 * INSET }
-        : { left: room.chat.right - INSET - panelWidth, top: room.top + INSET, width: panelWidth, height: Math.max(160, room.box - INSET - (room.top + INSET)) }
+        ? { left: room.left + INSET, top: room.top + INSET, width: maxWidth, height: Math.max(0, room.bottom - room.top - 2 * INSET) }
+        : { left: room.right - INSET - panelWidth, top: room.top + INSET, width: panelWidth, height: Math.max(0, room.box - room.top - 2 * INSET) }
 
   const head = (tools: ReactNode) => (
     <div className="wsp-grab-area">
@@ -325,7 +393,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         </button>
         <span className="wsp-tools">{tools}</span>
         {phone ? (
-          <button className="icon-button" onClick={() => setSheetH(sheetAt === 'full' ? heights()[0]! : window.innerHeight)} aria-label={sheetAt === 'full' ? 'Smaller' : 'Full screen'} title={sheetAt === 'full' ? 'Smaller' : 'Full screen'}>
+          <button className="icon-button" onClick={() => setStop(sheetAt === 'full' ? 0 : 2)} aria-label={sheetAt === 'full' ? 'Smaller' : 'Full screen'} title={sheetAt === 'full' ? 'Smaller' : 'Full screen'}>
             <Icon name={sheetAt === 'full' ? 'shrink' : 'expand'} size={20} />
           </button>
         ) : (
@@ -338,7 +406,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
             </button>
           </>
         )}
-        <button className="icon-button panel-close" onClick={onClose} aria-label="Close" title="Close">
+        <button className="icon-button panel-close" onClick={close} aria-label="Close" title="Close">
           <Icon name="close" size={18} />
         </button>
       </header>
@@ -346,22 +414,23 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   )
 
   return (
-    <aside ref={box} className={`workspace-pop ${phone ? `wsp-sheet at-${sheetAt}` : mode}${held ? ' held' : ''}${!phone && mode === 'panel' && panelWidth < NARROW ? ' narrow' : ''}`} style={geometry} role="complementary" aria-label="Workspace" data-mode={phone ? sheetAt : mode}>
+    <aside ref={box} tabIndex={-1} onFocusCapture={e => { focused.current = e.target }} onBlurCapture={e => { if (e.relatedTarget) focused.current = null }}
+      className={`workspace-pop ${phone ? `wsp-sheet at-${sheetAt}` : mode}${held || pulling ? ' held' : ''}${!phone && mode === 'panel' && panelWidth < NARROW ? ' narrow' : ''}`} style={geometry} role="complementary" aria-label="Workspace" data-mode={phone ? sheetAt : mode}>
       {!phone && mode === 'panel' && <div className="wsp-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Workspace" {...resize} />}
       {item ? (
         item.output ? (
-          <Frame key={item.id} output={item.output} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} />
+          <Frame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} />
         ) : item.hub!.site ? (
-          <SiteFrame key={item.id} item={item.hub!} onCompose={() => (phone ? setSheetH(heights()[0]!) : setMode('panel'))} head={head} />
+          <SiteFrame key={item.id} item={item.hub!} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
         ) : (
-          <PageFrame key={item.id} thread={channelId} item={item.hub!} v={v} display={phone ? (sheetAt === 'full' ? 'fullscreen' : 'inline') : mode === 'panel' ? 'inline' : 'fullscreen'} onV={(nv) => show(item, nv, false)} onCompose={() => (phone ? setSheetH(heights()[0]!) : setMode('panel'))} head={head} />
+          <PageFrame key={item.id} thread={channelId} item={item.hub!} v={v} display={phone ? (sheetAt === 'full' ? 'fullscreen' : 'inline') : mode === 'panel' ? 'inline' : 'fullscreen'} onV={(nv) => show(item, nv, false)} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
         )
       ) : (
         <>
           {head(null)}
           <div className="wsp-empty">
             <Icon name="file" size={28} />
-            <p>{missing ? (more || loading ? 'Looking for that file in older messages…' : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
+            <p>{v < 0 ? 'That version is no longer available.' : missing ? (more || loading ? 'Looking for that file in older messages…' : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
             <p className="ws-meta">Pages, documents and live sites the agent publishes open here, and so do Markdown, PDF, pictures and tables posted in this thread: use “Open in Workspace” on a file.</p>
           </div>
         </>
@@ -373,8 +442,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
 
 // One item: its viewer's tools in the header, its body below. Keyed by item, so its source and
 // compare switches start afresh with each.
-function Frame({ output, v, ctx, onV, onJump, head }: { output: Output; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; head: (tools: ReactNode) => ReactNode }) {
-  const look = useLook({ output, v, ctx, onV, onJump })
+function Frame({ output, positions, v, ctx, onV, onJump, head }: { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; head: (tools: ReactNode) => ReactNode }) {
+  const look = useLook({ output, positions, v, ctx, onV, onJump })
   return (
     <>
       {head(look.tools)}

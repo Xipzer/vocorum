@@ -1,15 +1,16 @@
 // The Dashboard's running threads. A selection belongs to this list, never the sidebar.
 import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import type { SessionSummary } from './api.ts'
-import { Dialog } from './Dialog.tsx'
 import { extensions } from './extensions.tsx'
 import { Icon } from './icons.tsx'
 import { modelName, ProviderMark } from './providers.tsx'
-import { choices, endRun, levelName, runKey, supports, type Apply, type RunAction } from './run-actions.tsx'
+import { choices, stopRun, levelName, runKey, supportsStop, type Apply, type RunAction } from './run-actions.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { below, Sheet, usePress, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { store, useMachineName, useStore } from './store.ts'
+import { SwipeRow } from './SwipeRow.tsx'
+import { useDesktop } from './viewport.ts'
 
 type Props = {
   items: SessionSummary[]; names: (s: string) => string; onOpen: (id: string) => void; onDismiss: (s: SessionSummary) => void
@@ -19,15 +20,9 @@ type Act = (kind: RunAction, runs: SessionSummary[], anchor: Element) => void
 const message = (e: unknown) => e instanceof Error ? e.message : String(e)
 const info = (label: string): SheetAction => ({ label, disabled: true, run() {} })
 
-function EndButtons({ runs, act, busy, icons = false }: { runs: SessionSummary[]; act: Act; busy: boolean; icons?: boolean }) {
-  const canStop = useStore(() => runs.every(s => supports(s, 'abort')))
-  const canKill = useStore(() => runs.every(s => supports(s, 'kill')))
-  const why = 'Kill needs a bot update on this machine.'
-  return <>
-    <button className={icons ? 'icon-button' : undefined} aria-label="Stop" title={canStop ? 'Stop the current run' : 'Stop is unavailable on this bot'} disabled={busy || !canStop} onClick={e => act('Stop', runs, e.currentTarget)}>{icons ? <Icon name="stop" size={18} /> : 'Stop'}</button>
-    <button className={icons ? 'icon-button run-kill' : 'run-kill'} aria-label="Kill" title={canKill ? 'Kill this session' : why} disabled={busy || !canKill} onClick={e => act('Kill', runs, e.currentTarget)}>{icons ? <Icon name="signout" size={18} /> : 'Kill'}</button>
-    {!icons && !canKill && <small>{why}</small>}
-  </>
+function StopButton({ runs, act, busy, icon = false }: { runs: SessionSummary[]; act: Act; busy: boolean; icon?: boolean }) {
+  const canStop = useStore(() => runs.every(supportsStop))
+  return <button className={icon ? 'icon-button' : undefined} aria-label="Stop" title={canStop ? 'Stop the current run' : 'Stop is unavailable on this bot'} disabled={busy || !canStop} onClick={e => act('Stop', runs, e.currentTarget)}>{icon ? <Icon name="stop" size={18} /> : 'Stop'}</button>
 }
 
 const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected, selecting, busy, arriving, toggle, act }: Omit<Props, 'known' | 'items'> & {
@@ -38,8 +33,12 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
   const elapsed = elapsedRun(s)
   const title = names(s.title)
   const model = s.model
-  return (
-    <div className={`ov-item run-row${fade ? ' arriving' : ''}`} data-selected={selected}>
+  const desktop = useDesktop()
+  const dismiss = <button className={desktop ? 'icon-button' : 'ov-rail-dismiss'} aria-label="Dismiss" title="Hide this row without stopping the run" onClick={() => onDismiss(s)}>
+    {desktop ? <Icon name="close" size={16} /> : 'Dismiss'}
+  </button>
+  const body = (
+    <>
       <button className="run-pick" role="checkbox" aria-label={`Select ${title}`} aria-checked={selected} onClick={() => toggle([s])}>
         <i className="st busy" /><span className="run-box">{selected && <Icon name="tick" size={14} />}</span>
       </button>
@@ -55,12 +54,17 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
       </div>
       <span className="ov-age num">{elapsed !== null ? age(0, elapsed) : ''}</span>
       {!selecting && <div className="run-tools">
-        <EndButtons runs={[s]} act={act} busy={busy} icons />
-        <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss(s)}><Icon name="close" size={16} /></button>
+        <StopButton runs={[s]} act={act} busy={busy} icon={desktop} />
+        {desktop && dismiss}
       </div>}
       {extensions.map(e => e.OverviewNote && <e.OverviewNote key={e.id} session={s} />)}
-    </div>
+    </>
   )
+  const row = `ov-item run-row${fade ? ' arriving' : ''}`
+  if (desktop) return <div className={row} data-selected={selected}>{body}</div>
+  return <div className={`${row} run-touch`} data-selected={selected}>
+    <SwipeRow className="ov-swipe" label={title} actions={!selecting && dismiss} disabled={selecting}>{body}</SwipeRow>
+  </div>
 })
 
 export function Running({ items, known, ...row }: Props) {
@@ -69,7 +73,6 @@ export function Running({ items, known, ...row }: Props) {
   const [mode, setMode] = useState(false)
   const [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState<SheetSpec | null>(null)
-  const [kill, setKill] = useState<SessionSummary[] | null>(null)
   const lock = useRef(false)
   const selected = items.filter(s => picked.has(runKey(s)))
   const selecting = mode || selected.length > 0
@@ -81,11 +84,11 @@ export function Running({ items, known, ...row }: Props) {
   }
   const clear = () => { setMode(false); setPicked(new Set()) }
   useEffect(() => {
-    if (!selecting || menu || kill) return
+    if (!selecting || menu) return
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) clear() }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [selecting, menu, kill])
+  }, [selecting, menu])
 
   const apply = async (runs: SessionSummary[], kind: RunAction, execute: Apply) => {
     if (lock.current) return
@@ -100,7 +103,7 @@ export function Running({ items, known, ...row }: Props) {
         }))
       }
       if (failures.size) store.notice(`${kind} failed for ${failures.size} of ${runs.length}. ${failures.values().next().value}`)
-      else store.notice(kind === 'Stop' || kind === 'Kill' ? `${kind} requested.` : `${kind} set for the next step.`)
+      else store.notice(kind === 'Stop' ? 'Stop requested.' : `${kind} set for the next step.`)
       if (selecting) {
         setMode(false)
         setPicked(prev => {
@@ -120,8 +123,7 @@ export function Running({ items, known, ...row }: Props) {
     }),
     act: (kind: RunAction, runs: SessionSummary[], anchor: Element) => {
       if (!runs.length || lock.current) return
-      if (kind === 'Stop') return void apply(runs, kind, endRun('abort'))
-      if (kind === 'Kill') return setKill(runs)
+      if (kind === 'Stop') return void apply(runs, kind, stopRun)
       const spec: SheetSpec = { title: kind, at: below(anchor), tablet: true, groups: [[info('Loading…')]] }
       setMenu(spec)
       const show = (list: SheetAction[]) => setMenu(open => open === spec ? { ...spec, groups: [list] } : open)
@@ -134,7 +136,7 @@ export function Running({ items, known, ...row }: Props) {
       {selecting && <div className="run-bar">
         <button disabled={busy || !selected.length} aria-label="Change model" onClick={e => act('Model', selected, e.currentTarget)}>Model</button>
         <button disabled={busy || !selected.length} aria-label="Change reasoning" onClick={e => act('Reasoning', selected, e.currentTarget)}>Reasoning</button>
-        <EndButtons runs={selected} act={act} busy={busy || !selected.length} />
+        <StopButton runs={selected} act={act} busy={busy || !selected.length} />
       </div>}
       <button className="link-button run-select" onClick={() => selecting ? clear() : setMode(true)}>{selecting ? 'Cancel' : 'Select'}</button>
     </div>
@@ -151,12 +153,5 @@ export function Running({ items, known, ...row }: Props) {
       </Fragment>
     })}
     {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
-    {kill && <Dialog title={kill.length === 1 ? 'Kill this session?' : `Kill ${kill.length} sessions?`} onClose={() => setKill(null)} footer={close => <>
-      <button className="button medium" onClick={close}>Cancel</button>
-      <button className="button medium danger" disabled={busy} onClick={() => { close(); void apply(kill, 'Kill', endRun('kill')) }}>Kill</button>
-    </>}>
-      <p>This stops running commands and cancels queued messages in the selected threads. Your conversation history stays. Your next message resumes the session.</p>
-      <ul>{kill.map(s => <li key={s.id}>{row.names(s.title)}</li>)}</ul>
-    </Dialog>}
   </>
 }

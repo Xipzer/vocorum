@@ -3,6 +3,7 @@
   padding: 24px 24px 8px;
   font: inherit;
   color: inherit;
+  overflow-wrap: anywhere;
 }
 .channel-start .start-icon {
   display: grid;
@@ -18,7 +19,6 @@
   margin: 0 0 4px;
   font: 700 24px/30px var(--font);
   color: var(--text-strong);
-  overflow-wrap: anywhere;
 }
 .channel-start p {
   margin: 0;
@@ -113,10 +113,20 @@ a.crumb-parent:hover {
 }
 .thread-card-meta {
   display: flex;
+  align-items: center;
   gap: 8px;
   min-width: 0;
   color: var(--text-muted);
 }
+.thread-card-author {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--r-inline);
+  max-width: 65%;
+  min-width: 0;
+}
+.thread-card-author .avatar.inline { width: 16px; height: 16px; flex: none; }
+.thread-card-author > :last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thread-card-last {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -127,4 +137,3 @@ a.crumb-parent:hover {
   flex: none;
   color: var(--text-faint);
 }
-

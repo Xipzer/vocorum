@@ -3,12 +3,14 @@
 // two show them the same way. The hub finds them (search.ts, has:media, has:link, has:file); each
 // row opens its message in the chat.
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useBackEntry, useModal } from './layers.ts'
 import { fromHub } from './preview-info.tsx'
 import { linksOf, type FoundLink } from './text.ts'
-import { api, type Attachment, type Channel, type SearchResult } from './api.ts'
+import { api, ApiError, type Attachment, type Channel, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
 import { Icon } from './icons.tsx'
-import { bytes, FileGlyph, InlineVideo, kindOf, Thumbnail } from './Media.tsx'
+import { bytes, FileGlyph, InlineVideo, isSpoiler, kindOf, Lightbox, Thumbnail } from './Media.tsx'
 import { Empty, when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 
@@ -40,58 +42,166 @@ export function useResultAuthor() {
   return (r: SearchResult) => authorName(state?.machine_bots, r.message.author, machineOf(state, store.channel(r.channel.id) ?? ({ ...r.channel, name: r.channel.name ?? undefined } as Channel)))
 }
 
-// One kind's results from the hub, newest first, a page at a time.
-export function useFinds(query: string, order: 'newest' | 'oldest' = 'newest') {
-  const [results, setResults] = useState<SearchResult[]>([])
-  const [total, setTotal] = useState<number | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [retries, setRetries] = useState(0)
+type Page = Awaited<ReturnType<typeof api.search>>
+const PAGE_SIZE = 25
+
+// Search and a channel's Media, Links and Files share one paging rule. Even
+// during the typing delay only rows for the current query and order are usable.
+export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false) {
+  const access = useStore(d => d.accessVersion)
+  const [view, setView] = useState<{ access?: number; query: string; order: SearchOrder; within?: SearchWithin; page?: Page; offset: number; busy: boolean; error?: string }>()
   const seq = useRef(0)
-  useEffect(() => {
+  const load = useCallback(async (previous?: Page, offset = 0) => {
     const id = ++seq.current
-    setResults([])
-    setTotal(null)
+    setView({ access, query, order, within, offset, page: previous, busy: true })
+    try {
+      const next = await api.search(query, offset + (previous?.results.length ?? 0), order, within, context)
+      if (id !== seq.current) return
+      const page = previous ? { ...next, results: [...previous.results, ...next.results] } : next
+      setView({ access, query, order, within, offset, page, busy: false })
+    } catch (e) {
+      const denied = e instanceof ApiError && [401, 403, 404].includes(e.status)
+      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous, busy: false, error: e instanceof Error ? e.message : String(e) })
+    }
+  }, [query, order, within, context, access])
+  useEffect(() => {
+    setView(undefined)
     if (!query) return
-    setBusy(true)
-    api.search(query, 0, order).then(
-      (page) => {
-        if (id !== seq.current) return
-        setResults(page.results)
-        setTotal(page.total)
-        setError(null)
-        setBusy(false)
-      },
-      (e: unknown) => {
-        if (id !== seq.current) return
-        setError(e instanceof Error ? e.message : String(e))
-        setBusy(false)
-      },
-    )
-  }, [query, order, retries])
-  const more = async () => {
-    const id = seq.current
-    setBusy(true)
-    const page = await api.search(query, results.length, order).catch(() => null)
-    if (id !== seq.current) return
-    setBusy(false)
-    if (page) setResults((had) => [...had, ...page.results])
+    const timer = window.setTimeout(() => void load(), delay)
+    return () => {
+      window.clearTimeout(timer)
+      seq.current++
+    }
+  }, [query, delay, load])
+  const current = view?.query === query && view.access === access && view.order === order && view.within === within ? view : undefined
+  return {
+    results: current?.page?.results ?? [],
+    total: current?.page?.total ?? null,
+    capped: Boolean(current?.page?.total_capped),
+    offset: current?.offset ?? 0,
+    numbered: Boolean(current?.page && current.page.total > PAGE_SIZE && (current.offset || current.page.results.length === PAGE_SIZE)),
+    page: Math.floor((current?.offset ?? 0) / PAGE_SIZE),
+    pages: Math.ceil((current?.page?.total ?? 0) / PAGE_SIZE),
+    go: (page: number) => load(undefined, page * PAGE_SIZE),
+    busy: Boolean(query) && (!current || current.busy),
+    error: current?.error,
+    more: () => load(current?.page, current?.offset),
   }
-  return { results, total, busy, error, more, retry: () => setRetries((n) => n + 1) }
+}
+
+// A numbered search jumps straight to the requested page. Lists and touch
+// layouts keep their existing append behaviour, including retry in place.
+export function ResultPages({ found }: { found: ReturnType<typeof useFinds> }) {
+  const { page, pages, go } = found
+  const start = Math.max(0, Math.min(page - 2, pages - 5))
+  return <nav className="search-pages" aria-label="Result pages">
+    <button disabled={!page} onClick={() => void go(page - 1)}>Previous</button>
+    {Array.from({ length: Math.min(pages, 5) }, (_, i) => start + i).map(n => (
+      <button key={n} aria-current={page === n ? 'page' : undefined} onClick={() => { if (page !== n) void go(n) }}>{n + 1}</button>
+    ))}
+    <button disabled={page + 1 >= pages} onClick={() => void go(page + 1)}>Next</button>
+  </nav>
+}
+
+export function SearchPaging({ found }: { found: ReturnType<typeof useFinds> }) {
+  const { results, total, busy, error, more, offset } = found
+  if (error) return (
+    <div className="error panel-pad search-error" role="alert">
+      <span>{error}</span>
+      <button className="button" onClick={more}>Retry</button>
+    </div>
+  )
+  if (total === null || offset + results.length >= total) return null
+  return <button className="button more" disabled={busy} onClick={more}>{busy ? 'Loading…' : 'Load more'}</button>
 }
 
 type Open = (r: SearchResult) => void
 
-export function MediaGrid({ items, onOpen, author }: { items: ReturnType<typeof tilesOf>; onOpen: Open; author: (r: SearchResult) => string }) {
-  return (
-    <div className="search-media">
-      {items.map(({ a, r }) => (
-        <button key={a.id} className="search-media-tile" onClick={() => onOpen(r)} aria-label={`${a.filename}, from ${author(r)}`}>
-          {kindOf(a) === 'video' ? <InlineVideo src={a.url} muted preload="metadata" /> : <Thumbnail url={a.proxy_url ?? a.url} width={a.width} alt={a.description ?? a.filename} />}
-        </button>
-      ))}
+type Tile = ReturnType<typeof tilesOf>[number]
+const tileKey = ({ r, a }: Tile) => `${r.channel.id}:${r.message.id}:${a.id}`
+
+// Search scrolls its results; the channel page scrolls the surrounding page.
+function gridScroller(grid: HTMLElement) {
+  for (let el = grid.parentElement; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el
+  }
+  return grid.closest<HTMLElement>('.panel-body')!
+}
+
+// Keep Back on the viewer even if the selected message disappeared. Unmount
+// the media itself, including its title, download and any running player.
+function MissingMedia({ close, opener }: { close: () => void; opener?: HTMLElement | null }) {
+  const layer = useRef<HTMLDivElement>(null)
+  // Both the original tile and the previous viewer's Close button are gone.
+  // Return to the active tab rather than the next tile in the vacated slot.
+  useModal(layer, close, { opener })
+  useLayoutEffect(() => layer.current?.querySelector('button')?.focus(), [])
+  return createPortal(<div className="lightbox" role="dialog" aria-modal="true" aria-label="Media unavailable" ref={layer}>
+    <div className="lightbox-bar">
+      <span className="lightbox-name">Media unavailable</span>
+      <button className="icon-button" aria-label="Close" onClick={close}><Icon name="close" size={20} /></button>
     </div>
-  )
+  </div>, document.body)
+}
+
+export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; onOpen: Open; author: (r: SearchResult) => string; complete?: boolean }) {
+  const grid = useRef<HTMLDivElement>(null)
+  const access = useStore(d => d.accessVersion)
+  const [view, setView] = useState<{ key: string; access?: number } | null>(null)
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set())
+  const anchors = useRef<{ key: string; top: number }[]>([])
+  const close = () => setView(null)
+  useBackEntry(!!view, close)
+  useLayoutEffect(() => {
+    const off = store.onEvent((type, data) => {
+      const ids: string[] = type === 'MESSAGE_DELETE_BULK' ? data.ids : type === 'MESSAGE_DELETE' ? [data.id] : []
+      if (ids.length) setRemoved(prev => new Set([...prev, ...ids]))
+    })
+    return () => void off()
+  }, [])
+  const live = items.filter(t => !removed.has(t.r.message.id))
+  const selected = view && access === view.access ? live.find(t => tileKey(t) === view.key && !isSpoiler(t.a)) : undefined
+  const read = (tile: Tile) => {
+    if (store.data.accessVersion !== access) return
+    if (isSpoiler(tile.a)) return onOpen(tile.r)
+    // Keep only identities and geometry. A refreshed grant can remove whole
+    // rows above the reader, or remove the first visible tile itself.
+    const root = grid.current!
+    const box = gridScroller(root).getBoundingClientRect()
+    anchors.current = Array.from(root.querySelectorAll<HTMLElement>('[data-media-key]')).flatMap(el => {
+      const b = el.getBoundingClientRect()
+      return b.bottom > Math.max(0, box.top) && b.top < Math.min(innerHeight, box.bottom) ? [{ key: el.dataset.mediaKey!, top: b.top }] : []
+    })
+    setView({ key: tileKey(tile), access })
+  }
+  useLayoutEffect(() => {
+    const root = grid.current
+    if (!root || !live.length || !anchors.current.length) return
+    for (const anchor of anchors.current) {
+      const el = root.querySelector<HTMLElement>(`[data-media-key="${CSS.escape(anchor.key)}"]`)
+      if (!el) continue
+      const scroller = gridScroller(root)
+      scroller.scrollTop += el.getBoundingClientRect().top - anchor.top
+      break
+    }
+    if (!view) anchors.current = []
+  }, [live, view])
+  return <>
+    <div className="search-media" ref={grid}>
+      {live.map(tile => {
+        const { a, r } = tile, hidden = isSpoiler(a)
+        return <button key={tileKey(tile)} data-media-key={tileKey(tile)} className="search-media-tile" onClick={() => read(tile)} aria-label={hidden ? 'Spoiler: jump to message' : `${a.filename}, from ${author(r)}`}>
+          {hidden ? 'Spoiler' : kindOf(a) === 'video' ? <InlineVideo src={a.url} muted preload="metadata" /> : <Thumbnail url={a.proxy_url ?? a.url} width={a.width} alt={a.description ?? a.filename} />}
+        </button>
+      })}
+    </div>
+    {complete && items.length > 0 && !live.length && <Empty icon={EMPTY.media.icon} title={EMPTY.media.title}>{EMPTY.media.line}</Empty>}
+    {view && (selected ? <Lightbox start={0} onClose={close} onJump={() => {
+      if (store.data.accessVersion !== access) return
+      close()
+      onOpen(selected.r)
+    }} items={[{ url: selected.a.url, name: selected.a.filename, alt: selected.a.description, width: selected.a.width, height: selected.a.height, size: selected.a.size, video: kindOf(selected.a) === 'video' }]} /> : <MissingMedia close={close} opener={grid.current?.closest('.side-panel')?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')} />)}
+  </>
 }
 
 // A link's mark: its preview's picture when the hub holds it, else the link glyph. A picture kept
@@ -162,20 +272,9 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
   const none = total !== null && results.length >= total && shown === 0
   return (
     <div className="panel-body finds">
-      {error && (
-        <div className="error panel-pad search-error">
-          <span>{error}</span>
-          <button className="button" onClick={found.retry}>
-            Retry
-          </button>
-        </div>
-      )}
-      {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={onOpen} author={author} /> : kind === 'links' ? <LinkRows results={results} onOpen={onOpen} /> : <FileRows results={results} onOpen={onOpen} />}
-      {total !== null && results.length < total && (
-        <button className="button more" disabled={busy} onClick={() => void found.more()}>
-          Load more
-        </button>
-      )}
+      {busy && total === null && <div className="panel-meta" role="status">Searching…</div>}
+      {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={onOpen} author={author} complete={total !== null && results.length >= total && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={onOpen} /> : <FileRows results={results} onOpen={onOpen} />}
+      <SearchPaging found={found} />
       {none && !busy && !error && (
         <Empty icon={empty.icon} title={empty.title}>
           {empty.line}

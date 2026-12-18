@@ -40,6 +40,13 @@
 .status-room {
   height: 24px;
 }
+.status-line > .activity-out {
+  position: absolute;
+  inset: auto 0 0;
+  pointer-events: none;
+}
+/* A scheduled link, queue or job takes the slot immediately. */
+.status-line > .activity-out:not(:only-child) { display: none; }
 /* A desktop, as Discord's (measured on his 1:1 capture): the line has no fill of its own and
    floats on the chat, which runs on under it and fades out in a straight ramp, 68px from untouched
    to the chat's own colour 10px above the box; the text under the line is all but gone. The ramp
@@ -231,8 +238,8 @@
   }
   /* A long draft, as Discord's (measured on his 1:1 capture): the box grows upward to half the
      window and then scrolls as one. + and the icons stay on the first line; the scrollbar is
-     Discord's thin one, a 4px thumb in a shade darker than the box, no arrows, at the box's right
-     edge. No room is kept for it at rest: where scroll bars lie over the content (a Mac, an iPad)
+     Discord's thin one, a 4px thumb with no arrows at the box's right edge. No room is kept for
+     it at rest: where scroll bars lie over the content (a Mac, an iPad)
      a kept room was never there, and the last button sat 4px from the edge. Where a bar takes
      room (Windows, Linux), the row gives it that room only while a long draft scrolls. */
   .footer {
@@ -250,26 +257,6 @@
        whatever measures it (the box, or the row). */
     margin-inline: -4px;
     padding-inline: 8px;
-    scrollbar-width: auto;
-    scrollbar-color: auto;
-  }
-  .composer::-webkit-scrollbar {
-    width: 7px;
-  }
-  .composer::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  .composer::-webkit-scrollbar-thumb {
-    background: var(--bg-1);
-    background-clip: padding-box;
-    border-right: 3px solid transparent;
-    border-radius: var(--r-inline);
-    min-height: 40px;
-  }
-  @supports not selector(::-webkit-scrollbar) {
-    .composer {
-      scrollbar-width: thin;
-    }
   }
   /* What sits above the text (files, the reply bar) keeps its size; only the text scrolls. */
   .footer > .composer-box > :not(.composer) {
@@ -291,8 +278,7 @@
   }
   /* Only the rail showing: the panel shrinks to your avatar. */
   html[data-side-collapsed='true'] .user-panel-name,
-  html[data-side-collapsed='true'] .user-panel > .scheduled-button,
-  html[data-side-collapsed='true'] .user-panel > .services-button {
+  html[data-side-collapsed='true'] .user-audio {
     display: none;
   }
   html[data-side-collapsed='true'] .user-panel-me {
@@ -431,4 +417,3 @@
   flex: 1;
   min-width: 0;
 }
-

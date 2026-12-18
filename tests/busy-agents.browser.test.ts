@@ -24,7 +24,7 @@ import sharp from 'sharp'
 import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, type TestDevice } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 import { BLOCK_BYTES, CAPS, parseBlock } from '../src/board-blocks.ts'
-import type { Route, WebSocketRoute } from 'playwright-core'
+import type { Route } from 'playwright-core'
 
 // The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
 const OLD_BOARD_HIDDEN = true
@@ -74,7 +74,7 @@ class HubFields {
   readonly scripted = new Map<string, 'started' | 'unanswered' | 'gone' | 'not-current'>()
   readonly onMessages = new Map<string, Record<string, unknown>>()
   readonly sending = new Map<string, string>()
-  readonly sockets = new Set<WebSocketRoute>()
+  readonly sockets = new Set<(t: string, d: unknown) => void>()
   readonly sent: Array<Record<string, unknown>> = []
   // Threads whose session summaries are held back on the way to the page, as a hub slow to send them.
   readonly held = new Set<string>()
@@ -157,14 +157,22 @@ class HubFields {
     })
     await context.routeWebSocket('**/client/events', (ws) => {
       const server = ws.connectToServer()
-      this.sockets.add(ws)
-      ws.onClose(() => void this.sockets.delete(ws))
+      // This fixture acts as the hub: held summaries were never published,
+      // and scripted events are part of the same per-window sequence. A hole
+      // would make the app resync against the fixture's frozen typing clock.
+      let sequence = 0
+      const send = (t: string, d: unknown) => {
+        const s = t === 'HELLO' ? 0 : t === 'HUB_RESTARTING' || t === 'NOTIFY' ? undefined : ++sequence
+        ws.send(JSON.stringify({ t, d, s }))
+      }
+      this.sockets.add(send)
+      ws.onClose(() => void this.sockets.delete(send))
       server.onMessage((raw) => {
         const frame = JSON.parse(String(raw)) as { t: string; d: Record<string, unknown> }
         if (frame.t === 'SESSION_STATE' && this.held.has(String(frame.d['id']))) return
         if (frame.t === 'SESSION_STATE' && !frame.d['removed']) frame.d = this.summary(frame.d)
         if (frame.t === 'MESSAGE_CREATE' || frame.t === 'MESSAGE_UPDATE') frame.d = this.message(frame.d)
-        ws.send(JSON.stringify(frame))
+        send(frame.t, frame.d)
       })
     })
   }
@@ -174,7 +182,7 @@ class HubFields {
     return { channel_id: threadId, machine: 'studio', items: q.items.slice(0, 50), total: q.total, sleep: this.sleeps.get(threadId) ?? null, reportedAt: q.reportedAt, vouched: q.vouched, ...(q.why && { why: q.why }), merge_auto: this.mergeAuto.get(threadId) ?? null }
   }
   push(t: string, d: unknown) {
-    for (const ws of this.sockets) ws.send(JSON.stringify({ t, d }))
+    for (const send of this.sockets) send(t, d)
   }
   async session(threadId: string) {
     const s = (await device.json<{ sessions: Array<Record<string, unknown>> }>('/client/overview')).sessions.find((x) => x['id'] === threadId)
@@ -587,11 +595,12 @@ async function expectAccent(page: Page, l: Locator, prop: 'color' | 'backgroundC
 }
 const box = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height } })
 // Nothing in the strip is cut off or pushed past its edges, and the page does not scroll sideways.
+// On a desktop the count's end padding reaches over the line's inset to the box's edge (send-way.css).
 const fits = (page: Page) => page.evaluate(() => {
   const line = document.querySelector('.send-strip')
   if (!line) return 'no strip'
-  const edge = line.getBoundingClientRect()
-  const out = [...line.querySelectorAll<HTMLElement>(':scope > .num, .strip-status, .strip-count, .strip-hint')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > edge.right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || (!el.matches('.strip-hint') && el.scrollWidth > el.clientWidth + 1)))
+  const edge = line.getBoundingClientRect(), box = line.closest('.footer')?.getBoundingClientRect() ?? edge
+  const out = [...line.querySelectorAll<HTMLElement>(':scope > .num, .strip-status, .strip-count')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > (el.matches('.strip-count') ? box : edge).right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || el.scrollWidth > el.clientWidth + 1))
   return document.documentElement.scrollWidth <= innerWidth && out.length === 0 ? true : out.map((el) => el.className).join(', ') || 'page scrolls sideways'
 })
 // What inside a block reaches past its right edge.
@@ -650,7 +659,7 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
         if (after) {
           const at = await page.evaluate(() => {
             const r = (sel: string) => document.querySelector(sel)?.getBoundingClientRect()
-            const [panel, footer, chat, line, tally, first] = [r('.user-panel')!, r('.app > .chat .footer')!, r('.app > .chat .messages')!, r('.footer > .status-line > .footer-line'), r('.send-strip .strip-count'), r('.footer > .status-line > .footer-line > :first-child')]
+            const [panel, footer, chat, line, tally, first] = [r('.user-panel')!, r('.app > .chat .footer')!, r('.app > .chat .messages')!, r('.footer > .status-line > .footer-line'), r('.send-strip .strip-count > span'), r('.footer > .status-line > .footer-line > :first-child')]
             return {
               panel: [panel.y, panel.height], footer: [footer.y, footer.height], chat: chat.height, room: r('.app > .chat .status-room')!.height,
               line: line ? { top: footer.y - line.top, bottom: line.bottom - footer.y } : null,
@@ -670,10 +679,10 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           // without the choice. With nothing to say there is no line.
           if (says || count) expect(at.line, name).toEqual({ top: 24, bottom: 0 })
           else expect(at.line, name).toBeNull()
-          // The count ends as far in from the box's right edge as the text starts from its left, on
-          // the line's foot; what the line says starts where the working line always has, on the
-          // box's + glyph.
-          if (count) expect(at.tally, name).toEqual({ right: 17, below: 0, height: 22 })
+          // The count's words end as far in from the box's right edge as the text starts from its
+          // left, on the line's foot (the button's padding fills the rest, to the box's edge); what
+          // the line says starts where the working line always has, on the box's + glyph.
+          if (count) expect(at.tally, name).toEqual({ right: 17, below: 3, height: 16 })
           else expect(at.tally, name).toBeNull()
           if (says) expect([at.left, at.text], name).toEqual([17, expect.stringMatching(says)])
           // The strip (a count or a sleep) fits its line.
@@ -995,7 +1004,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await still(page, `v2-asleep-${view}`)
       if (!after) continue
       expect((await strip(page).innerText()).replace(/\s+/g, ' ')).toContain(phone ? 'Asleep until 09:00' : 'Asleep until 09:00 · Waiting for the nightly build')
-      expect(await strip(page).locator('.strip-hint').innerText()).toBe('Your next message wakes it')
+      expect(await strip(page).innerText()).not.toContain('Your next message wakes it')
       // A long reason is not cut by a count of characters: it runs to the end of the room the line has, and
       // the whole of it is one hover away, or one tap where there is no hover.
       const LONG_REASON = 'Phone overnight runs; the two layouts of the summary page to pick from; then the owners work their lists top to bottom and report at six'
@@ -1006,9 +1015,13 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
         await strip(page).locator('.strip-status').tap()
       } else {
         await expect.poll(() => strip(page).locator('.strip-step').evaluate((el) => el.textContent)).toBe(`· ${LONG_REASON}`)
-        const room = await strip(page).evaluate((line) => { const step = line.querySelector('.strip-step')!.getBoundingClientRect(), hint = line.querySelector('.strip-hint')!.getBoundingClientRect(), s = line.querySelector<HTMLElement>('.strip-step')!; return { toHint: Math.round(hint.left - step.right), cut: s.scrollWidth > s.clientWidth, lineRoom: Math.round(line.getBoundingClientRect().width) } })
-        // Either all of it shows, or it is cut only where the line's own end (the hint) begins.
-        expect(room.cut ? room.toHint : 0, JSON.stringify(room)).toBeLessThanOrEqual(12)
+        const room = await strip(page).evaluate((line) => {
+          const step = line.querySelector<HTMLElement>('.strip-step')!
+          const end = line.querySelector('.strip-count')?.getBoundingClientRect().left ?? line.getBoundingClientRect().right
+          return { remaining: Math.round(end - step.getBoundingClientRect().right), cut: step.scrollWidth > step.clientWidth }
+        })
+        expect(room.remaining).toBeGreaterThanOrEqual(0)
+        if (room.cut) expect(room.remaining).toBeLessThanOrEqual(12)
         await strip(page).locator('.strip-step').hover()
       }
       await expect.poll(() => page.locator('.tip.wide').innerText().catch(() => '')).toBe(whole)
@@ -1042,8 +1055,11 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (phone) {
         // The box's own edges, as every layer docked above it (it stood 4pt right of them).
         expect([listBox.x, listBox.right]).toEqual([footer.x, footer.right])
-        // Always there, at a finger's size.
-        for (const b of await row('When the migration').locator('.queue-actions button').all()) expect(await box(b)).toMatchObject({ width: 44, height: 44 })
+        // Behind the row's reveal (Actions, or a swipe), each a finger's size or more: the tiles are 60 wide.
+        for (const b of await row('When the migration').locator('.queue-actions button').all()) {
+          const { width, height } = await box(b)
+          expect(width >= 44 && height >= 44, `${width} x ${height}`).toBe(true)
+        }
       } else {
         expect(listBox.width).toBe(Math.min(560, footer.width))
         expect(await row('Rebase onto').locator('.queue-actions').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
@@ -1150,7 +1166,8 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await page.waitForTimeout(350)
       expect(await list.locator('.queue-stale').innerText()).toBe('Last reported 14:02. The machine is offline.')
       if (!phone) await row('Rebase onto').hover()
-      const remove = row('Rebase onto').getByRole('button', { name: 'Remove' })
+      else if (!older) await row('Rebase onto').getByRole('button', { name: /^Actions for queued message/ }).click()
+      const remove = row('Rebase onto').getByRole('button', { name: phone && !older ? 'Delete' : 'Remove', exact: true })
       expect(await remove.getAttribute('aria-disabled')).toBe('true')
       expect((await remove.getAttribute('title')) ?? (await remove.getAttribute('data-tip'))).toBe('Last reported 14:02. The machine is offline.')
       // Not vouched for, with no reason given: one neutral sentence.
@@ -1221,8 +1238,8 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       }
       const head = list.locator('.queue-head')
       const [m, h] = [await box(merge), await box(head)]
-      // A row button at the head's right edge: 32px on a desktop, 36px drawn on a phone with a 44pt touch area.
-      expect(m.height).toBe(phone ? 36 : 32)
+      // A compact row button on both, still a 44pt touch area on phones.
+      expect(m.height).toBe(32)
       expect(Math.abs(h.right - m.right - (phone ? 16 : 8))).toBeLessThanOrEqual(1)
       if (phone) expect(await merge.evaluate((el) => getComputedStyle(el, '::after').height)).toBe('44px')
       const toggle = list.getByRole('switch', { name: 'Merge by themselves' })
@@ -1267,7 +1284,9 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       }
       expect(await merged.locator('.queue-main[role="button"]').count()).toBe(0)
       if (!phone) await merged.hover()
-      expect(await merged.getByRole('button', { name: 'Remove' }).count()).toBe(1)
+      else if (!older) await merged.getByRole('button', { name: /^Actions for queued message/ }).click()
+      // Touch reveals Delete, which asks first (jobs-queue-phone); a desktop row keeps its Remove icon.
+      expect(await merged.getByRole('button', { name: phone && !older ? 'Delete' : 'Remove', exact: true }).count()).toBe(1)
       await page.mouse.move(0, 0)
       await still(page, `merge-merged-${view}`)
       if (shots) {
@@ -1303,7 +1322,7 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
   }
 }, 120_000)
 // "N waiting": text only (hover brightens the words, no fill, never over the box), a chevron that
-// points right and turns up, and one container that grows out of the count upward and wraps it.
+// points left before the count and turns up, and one container that grows upward and wraps it.
 // With motion on: the open and close run on the container's own clock, and pressing it ten times
 // fast ends where it should with no jump on the way. WAIT_VIDEO keeps a webm of the presses.
 test.skipIf(!full)('waiting: the count is text, its chevron turns, the list grows out of it and back, ten fast presses flow', async () => {
@@ -1328,7 +1347,8 @@ test.skipIf(!full)('waiting: the count is text, its chevron turns, the list grow
       if (after) {
         const look = await label().evaluate((el) => { const s = getComputedStyle(el), svg = getComputedStyle(el.querySelector('svg')!); return { fill: s.backgroundColor, color: s.color, turn: svg.rotate } })
         expect(look.fill).toBe('rgba(0, 0, 0, 0)')
-        expect(look.turn).toBe('-90deg')
+        expect(look.turn).toBe('90deg')
+        expect((await box(label().locator('svg'))).right).toBeLessThanOrEqual((await box(label().locator('span').first())).x)
         // The count never reaches over the box.
         expect((await box(label())).bottom).toBeLessThanOrEqual((await box(page.locator(phone ? '.composer-box' : '.footer'))).y)
       }
@@ -1351,7 +1371,7 @@ test.skipIf(!full)('waiting: the count is text, its chevron turns, the list grow
       expect([inner.x - rim.x, inner.y - rim.y, rim.right - inner.right, rim.bottom - inner.bottom].map(Math.round)).toEqual([1, 1, 1, 1])
       const cuts = await panel.evaluate((el) => [el.style.getPropertyValue('--from'), el.style.getPropertyValue('--from-in')].map((c) => c.replace(/ round .*/, '')))
       expect(cuts[0]).toBe(cuts[1])
-      expect(await label().evaluate((el) => getComputedStyle(el.querySelector('svg')!).rotate)).toBe('-180deg')
+      expect(await label().evaluate((el) => getComputedStyle(el.querySelector('svg')!).rotate)).toBe('180deg')
       expect(await label().getAttribute('aria-expanded')).toBe('true')
       // The container wraps the count.
       const [card, count] = [await box(panel), await box(label())]
@@ -1765,9 +1785,9 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     // A sleep goes by this device's clock: shown until its time, gone once that has passed.
     await fields.sleep(ids.asleep, { until: NOW + 2 * SEC, reason: 'Waiting for the nightly build' })
     await go(page, 'asleep')
-    await strip(page).getByText('Your next message wakes it').waitFor()
+    await strip(page).getByText('Asleep', { exact: true }).waitFor()
     await page.clock.setFixedTime(NOW + 3 * SEC)
-    await strip(page).getByText('Your next message wakes it').waitFor({ state: 'detached' })
+    await strip(page).getByText('Asleep', { exact: true }).waitFor({ state: 'detached' })
     expect(await strip(page).locator('.strip-moon').count()).toBe(0)
     await page.clock.setFixedTime(NOW)
     await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
@@ -1859,6 +1879,138 @@ test.skipIf(!after)('an empty fork recording cannot change the next interrupted 
     expect((await post).postDataJSON()).not.toHaveProperty('delivery')
   } finally { await context.close() }
 }, 60_000)
+
+for (const theme of ['vocorum', 'dark']) for (const way of ['Queue', 'Interrupt', 'Fork']) test.skipIf(!after)(`staged way ${way} preserves subsequent edits ${theme}`, async () => {
+  const { context, page } = await open('desktop')
+  let release!: () => void
+  const hold = new Promise<void>(resolve => { release = resolve })
+  try {
+    await page.addInitScript(v => localStorage.setItem('theme',v), theme)
+    const agent = await bot.channels.fetch(ids.scratch) as ThreadChannel
+    const sent = await agent.send(`Question ${way} ${theme}`)
+    await go(page, 'scratch')
+    const box = page.locator('.composer textarea'), pick = page.locator('.composer input[type=file]')
+    const posts: Record<string, unknown>[] = [], uploads = new Map<string,string>()
+    await page.route('**/client/uploads', async route => {
+      const res = await route.fetch()
+      uploads.set((await res.json()).id,route.request().postDataBuffer()!.toString())
+      if (route.request().postDataBuffer()!.toString() === 'initial bytes') await hold
+      await route.fulfill({response:res})
+    })
+    await page.route('**/client/channels/*/messages', route => {
+      if (route.request().method() === 'POST') posts.push(route.request().postDataJSON())
+      return route.fallback()
+    })
+    await types(page,ids.scratch)
+    const message = page.locator(`#m-${sent.id}`)
+    const ref = (await message.getAttribute('id'))!.slice(2)
+    await message.locator('.markdown').first().click({ button: 'right' })
+    await page.getByRole('menuitem',{name:'Reply',exact:true}).click()
+    const text = `Follow up ${way}`
+    await box.fill(text)
+    await pick.setInputFiles({name:'report.txt', mimeType:'text/plain',buffer:Buffer.from('initial bytes')})
+    await expect.poll(() => uploads.size).toBe(1)
+    await inline(page).getByRole('button',{name:way,exact:true}).click()
+    await box.fill('new draft')
+    await box.fill(text)
+    await page.locator('.reply-ping').click()
+    await pick.setInputFiles({name:'next.txt',mimeType:'text/plain',buffer:Buffer.from('next bytes')})
+    await expect.poll(() => uploads.size).toBe(2)
+    const peer = await context.newPage()
+    await visit(peer, page.url())
+    await peer.locator('.composer textarea').waitFor()
+    await peer.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.clock.setFixedTime(NOW + MIN)
+    await (await bot.channels.fetch(ids.scratch) as ThreadChannel).send('Run complete.')
+    await page.getByText('Run complete.',{exact:true}).last().waitFor()
+    await inline(page).getByRole('button',{name:'Send',exact:true}).waitFor()
+    release()
+    await expect.poll(() => posts.length).toBe(1)
+    await expect.poll(() => page.locator('.upload-tile').count()).toBe(1)
+    if (shots && way === 'Queue') await page.locator('.footer').screenshot({ path: path.join(shots,`reply-${theme}.png`) })
+    expect(posts[0]).toMatchObject({content:text, message_reference:{message_id:ref},allowed_mentions:{replied_user:true}})
+    expect(posts[0]!['delivery']).toBe(way === 'Interrupt' ? undefined : way.toLowerCase())
+    expect((posts[0]!['attachmentIds'] as string[]).map(id => uploads.get(id))).toEqual(['initial bytes'])
+    expect(await page.locator('.upload-tile').getAttribute('aria-label')).toBe('next.txt')
+    expect([await box.inputValue(),await page.locator('.reply-ping.on').count(), await page.locator('.reply-ping').count()]).toEqual([text,0,1])
+    // Replace the appended attachment under the same filename. A new reply
+    // and fresh bytes must only go with the next explicit choice.
+    await page.getByRole('button',{name:'Remove Attachment'}).click()
+    await pick.setInputFiles({name:'next.txt',mimeType:'text/plain',buffer:Buffer.from('replacement bytes')})
+    const next = await agent.send('Replacement question')
+    await page.locator(`#m-${next.id} .markdown`).first().click({button:'right'})
+    await page.getByRole('menuitem',{name:'Reply',exact:true}).click()
+    await types(page,ids.scratch)
+    expect(posts.length).toBe(1)
+    await inline(page).getByRole('button',{name:way,exact:true}).click()
+    await expect.poll(() => posts.length).toBe(2)
+    expect(posts[1]).toMatchObject({content:text,message_reference:{message_id:next.id}})
+    expect(posts[1]!['delivery']).toBe(way === 'Interrupt' ? undefined : way.toLowerCase())
+    expect((posts[1]!['attachmentIds'] as string[]).map(id => uploads.get(id))).toEqual(['replacement bytes'])
+    await expect.poll(() => box.inputValue()).toBe('')
+  } finally { release(); await context.unrouteAll({behavior:'wait'}); await context.close() }
+})
+
+for (const way of ['Queue','Interrupt','Fork']) test.skipIf(!after)(`recover waiting voice with its original ${way} reply`, async () => {
+  const {context,page} = await open('desktop')
+  try {
+    await rewriteState(context, state => ({ ...state, features: ['delivery', 'message-nonce'] }))
+    await go(page,'spoken')
+    const agent = await bot.channels.fetch(ids.spoken) as ThreadChannel
+    const question = await agent.send(`Voice question ${way}`)
+    await types(page,ids.spoken)
+    await page.locator(`#m-${question.id} .markdown`).first().click({button:'right'})
+    await page.getByRole('menuitem',{name:'Reply',exact:true}).click()
+    const posts: Record<string,unknown>[] = []
+    let blocked = true
+    await context.route(`**/client/channels/${ids.spoken}/messages`, route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      posts.push(route.request().postDataJSON())
+      return blocked ? route.abort('connectionreset') : route.fallback()
+    })
+    await page.getByRole('button',{name:'Record a voice message'}).click()
+    await page.locator('.recording-label').waitFor()
+    await page.waitForTimeout(2000)
+    await inline(page).getByRole('button',{name:way,exact:true}).click()
+    await page.locator('.message.waiting').first().waitFor()
+    await page.locator('.reply-ping').click()
+    await page.locator('.composer textarea').fill('next voice draft')
+    // A second hub has the very same user and thread ids. Its startup and
+    // reconnect must never recover or upload the first hub's waiting note.
+    const foreign = await context.newPage()
+    await rewriteState(foreign, state => ({ ...state, bot: { ...state.bot, id: '1234567' }, features: ['delivery', 'message-nonce'] }))
+    const foreignPosts: string[] = []
+    await foreign.route('**/client/**', route => {
+      if (route.request().method() === 'POST' && /\/(uploads|messages)$/.test(route.request().url())) {
+        foreignPosts.push(route.request().url())
+        return route.abort()
+      }
+      return route.fallback()
+    })
+    await visit(foreign,page.url())
+    await foreign.locator('.composer textarea').waitFor()
+    await foreign.evaluate(() => window.dispatchEvent(new Event('online')))
+    await foreign.locator('.messages .message').first().waitFor()
+    expect(await foreign.locator('.composer textarea').inputValue()).toBe('')
+    expect(await foreign.locator('.message.waiting').count()).toBe(0)
+    expect(foreignPosts).toEqual([])
+    await foreign.close()
+    const peer = await context.newPage()
+    await visit(peer,page.url())
+    await peer.locator('.composer textarea').waitFor()
+    blocked = false
+    await Promise.all([peer,page].map(p => p.evaluate(() => window.dispatchEvent(new Event('online')))))
+    await page.locator('.message.waiting').waitFor({ state:'detached' })
+    expect(posts.length).toBeGreaterThan(1)
+    expect(new Set(posts.map(p => p['nonce'])).size).toBe(1)
+    for (const post of posts) {
+      expect(post).toMatchObject({voice:true,message_reference:{message_id:question.id},allowed_mentions:{replied_user:true},attachmentIds:posts[0]!['attachmentIds']})
+      expect(post['delivery']).toBe(way === 'Interrupt' ? undefined : way.toLowerCase())
+    }
+    expect(await page.locator('.composer textarea').inputValue()).toBe('next voice draft')
+    expect(await page.locator('.reply-ping').count()).toBe(1)
+  } finally { await context.unrouteAll({behavior:'wait'}); await context.close() }
+})
 
 test.skipIf(!after)('voice notes: queued and forked by the keys and the ways in the box, a retried note keeps its way, none where it is not offered', async () => {
   const { context, page } = await open('desktop')
@@ -2146,7 +2298,6 @@ test.skipIf(!after)('the working line: steady through typing gaps, timed from th
     expect(await line().isVisible()).toBe(true)
     await page.clock.setFixedTime(NOW + 60 * SEC + 20 * SEC)
     await line().waitFor({ state: 'detached', timeout: 15_000 })
-    fields.held.delete(ids.calm2)
     // The run ends: the line goes, and the ways are Send and Fork again.
     await page.clock.setFixedTime(NOW)
     await go(page, 'working')
@@ -2161,6 +2312,7 @@ test.skipIf(!after)('the working line: steady through typing gaps, timed from th
     await expect.poll(() => ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', null]])
   } finally {
     fields.held.delete(ids.working)
+    fields.held.delete(ids.calm2)
     await context.close()
   }
 }, 120_000)
@@ -2200,6 +2352,17 @@ test.skipIf(!after)('hold: the ways never stay up after the hold is over', async
     await touch('touchMove', [{ x: at.x, y: at.y - 60 }])
     await touch('touchCancel')
     await gone('a cancelled touch')
+    // A foreground notification can be the only end of a touch. The old
+    // highlighted way must not stay armed for a late lift from the shell.
+    await held()
+    const queue = await box(menu.locator('[data-way="queue"]'))
+    await touch('touchMove', [{ x: queue.x + queue.width / 2, y: queue.y + queue.height / 2 }])
+    await menu.locator('[data-way="queue"][data-over]').waitFor()
+    await page.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
+    await page.waitForTimeout(80)
+    expect.soft(await menu.count()).toBe(0)
+    await touch('touchEnd')
+    await gone('resuming with Queue highlighted')
     // The chat scrolls during the hold.
     await held()
     await page.locator('.app .chat .messages').first().evaluate((el) => { el.scrollTop -= 200 })

@@ -1,33 +1,42 @@
-import { ALL_MARKS, markBit, MarkHalo, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
+import { BotTag } from './BotTag.tsx'
+import { CopyNotice, copyText } from './clipboard.tsx'
+import { developerMode } from './developer.ts'
+import { MediaExport } from './media-export.tsx'
+import { useHasDraft } from './draft.ts'
+import { ALL_MARKS, BusyHalo, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
+import { navigationViewer } from './navigation-viewer.ts'
+import { favouriteActions, PinMark, usePinnedRows, type Pin } from './favourite-rows.tsx'
 // App shell: passkey gate, channel list with sessions hung under projects,
 // message pane. On phones the list is a full screen and a thread pushes over it.
 
-import { memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ago } from './SettingsKit.tsx'
-import { elapsedRun } from './run-clock.ts'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { api, connectEvents, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
-import { STOP_WAIT_MS, whenHubAnswers } from './hub-away.ts'
+import { STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
-import { Overview } from './Overview.tsx'
-import { useScrollAnchor } from './scroll-anchor.ts'
+import { Overview, useWaiting } from './Overview.tsx'
+import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, type DashboardView } from './Dashboard.tsx'
+import { keptTab } from './tab-memory.ts'
+import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
+import { useInboxAlerts } from './inbox-alerts.ts'
 import { SettingsHost } from './Settings.tsx'
 import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { FirstSteps } from './FirstSteps.tsx'
-import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
+import { ChatMentions, Empty, InboxPanel, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
-import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { addShortcut, below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
-import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, sessionCounts, userById } from './store.ts'
-import { alertActions, bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
+import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
+import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
 import { HubUnreachable } from './HubUnreachable.tsx'
@@ -36,7 +45,7 @@ import { NativeLogin } from './NativeLogin.tsx'
 import { HubUpdateBadge } from './HubUpdate.tsx'
 import { deviceName, loginError } from './login.ts'
 import { explain, Tooltips } from './Tooltip.tsx'
-import { ThreadCard, useThreadCard } from './ThreadCard.tsx'
+import { ThreadCard, useSidebarPreview, useThreadCard } from './ThreadCard.tsx'
 import { BulkModelHost, modelActions } from './ModelMenus.tsx'
 import { BulkBar, bulkSheet } from './BulkBar.tsx'
 import { pickClick, selection, useSelection } from './bulk.ts'
@@ -46,15 +55,19 @@ import { RenameHost, renameThread } from './RenameThread.tsx'
 import { WorkspacePopover } from './WorkspacePopover.tsx'
 import { BOARD_AUTO_OPEN, WORKSPACE_OPEN, boardForLocation, holdBoardShut, setBoardLocation } from './board-route.ts'
 import { clearAsked, markAsked } from './board-asks.ts'
-import { profileSheet, selfSheet } from './Profile.tsx'
+import { copyUserId, profileSheet, selfSheet } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { CreateChannelDialog } from './CreateChannel.tsx'
-import { wasTitle } from './thread-names.ts'
+import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
-import { PHONE, dropKeyboard, isPhone, useDesktop, useMediaQuery } from './viewport.ts'
+import { inputOwner } from './input-owner.ts'
+import { PHONE, dropKeyboard, isDesktop, isPhone, useDesktop, useMediaQuery } from './viewport.ts'
 import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { fingerSpeed, navFrame, navTiming } from './nav-motion.ts'
+import { castEdge, holdEdge } from './edge.ts'
+import { followTouch } from './gesture.ts'
+import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
 import { LoadingMark } from './components.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 
@@ -62,22 +75,23 @@ initColumns()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { layerOpen, useLayer } from './layers.ts'
-import { editable, focusBox, messageBox } from './message-box.ts'
+import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
 import { Notice } from './Notice.tsx'
-import { CallPill, VoicePeople, VoiceStrip, VoiceView } from './Voice.tsx'
-import { plain, displayName, motion, topicText } from './text.ts'
+import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
+import { useCallChannel } from './voice.ts'
+import { plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
 import { useLinkedList } from './linked-list.ts'
-import { drawn, listen, rendered } from './perf.ts'
+import { drawn, handling, listen, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
 import { useRowState } from './working.ts'
 import { askLogOut, LogOutHost } from './LogOut.tsx'
 import { PairLinkHost } from './PairLinkNotice.tsx'
 import { SearchPanel } from './SearchPage.tsx'
 import { haptic, prepareHaptic } from './haptics.ts'
-import { accentChoices, chosenAccent, saveAccent, savedAccent } from './accent.ts'
+import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { SelfCard } from './SelfCard.tsx'
 
 
@@ -205,13 +219,42 @@ function navigate(next: string) {
 // Runs as the route changes, before anything renders for the new one (the chat stack's copy).
 const beforeRoute: { current: ((next: string | null) => void) | null } = { current: null }
 
+// Routes this window has shown, and the entries it created. A route seen here
+// and later withdrawn is not a destination for Back or Forward: the traversal
+// steps over its entry in the direction of travel, as layers.ts does for a
+// closed layer. A link to it still opens and says it is unavailable.
+const visitedRoutes = new Set<string>()
+const entries = { first: 0, last: 0, at: 0 }
+const withdrawn = (id: string) => visitedRoutes.has(id) && !store.channel(id) && Boolean(store.data.state) && !store.data.pendingAccess
+function stampEntry() {
+  entries.at = entries.last = entries.last + 1
+  history.replaceState({ ...history.state, vocorumRoute: entries.at }, '')
+}
+
 function useRoute(): [string | null, (id: string) => void] {
-  const read = () => (location.hash === '#/overview' ? 'overview' : location.hash === '#/inbox' ? 'inbox' : /^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
+  const read = () => (location.hash === '#/overview' ? 'overview' : /^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
   const [id, setId] = useState(read)
   useEffect(() => {
     let taken = read()
+    if (typeof history.state?.vocorumRoute !== 'number') {
+      stampEntry()
+      entries.first = entries.at
+    } else entries.first = entries.at = entries.last = history.state.vocorumRoute
     const onHash = () => {
+      // Inbox links open a panel over the current route. Keep the chat and its draft mounted.
+      if (location.hash === '#/inbox' || location.hash.startsWith('#/requests/')) return
       const next = read()
+      const at = history.state?.vocorumRoute
+      if (typeof at !== 'number') stampEntry()
+      else {
+        const back = at < entries.at
+        entries.at = at
+        if (next && next !== taken && withdrawn(next) && (back ? at > entries.first : at < entries.last)) {
+          if (back) history.back()
+          else history.forward()
+          return
+        }
+      }
       if (next === taken) return
       taken = next
       beforeRoute.current?.(next)
@@ -253,15 +296,32 @@ function Tree({ children }: { children: React.ReactNode }) {
   )
 }
 
+const OpenDashboard = createContext<(view: DashboardView) => void>(() => {})
+function DashboardButtons() {
+  const show = useContext(OpenDashboard)
+  const waiting = useWaiting().length
+  const services = useServiceCounts()
+  return <>
+    <PanelMark kind="agents" icon="robot" label={waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents'} onOpen={() => { const tab = keptTab('agents', AGENT_TABS); show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false }) }}>
+      <CountBadge count={waiting} />
+    </PanelMark>
+    <PanelMark kind="machines" icon="bolt" label={services.label ? `Machines: ${services.label}` : 'Machines'} onOpen={() => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) })}>
+      <CountBadge count={services.failed} />
+    </PanelMark>
+  </>
+}
+
 function UserPanel({ state }: { state: HubState }) {
   const [open, setOpen] = useState(false)
   const [customOpen, setCustomOpen] = useState(false)
   // Phones: his own profile as a sheet, as Discord's iPhone app opens it, in place of the menu.
   const [self, setSelf] = useState<SheetSpec | null>(null)
   const [accent, setAccent] = useState(savedAccent)
+  const chosen = useChosenAccent(accent)
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
   const status = ownStatus(state, usePresence(state.me.id))
+  const pending = useStore(d => !d.online || d.presencePending)
   const custom = liveCustom(state.user_status?.custom_status)
   // A phone's bar has the form of Discord's You Bar (phone-list.css): there his name has its chevron.
   const phone = useMediaQuery(PHONE)
@@ -301,22 +361,24 @@ function UserPanel({ state }: { state: HubState }) {
   const statusPress = usePress((at) => {
     const face = trigger.current?.querySelector('.member-avatar')?.getBoundingClientRect()
     if (face && at.x >= face.left && at.x <= face.right && at.y >= face.top && at.y <= face.bottom) return void sessionActions.settings?.()
-    setStatusSheet({
+    setStatusOpen(true)
+  })
+  const [statusOpen, setStatusOpen] = useState(false)
+  const statusSheet: SheetSpec | null = statusOpen ? {
     title: 'Set Status',
     groups: [[
       ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.say) })),
     ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set Custom Status', icon: 'smile' as const, run: () => setCustomOpen(true) }]],
-    })
-  })
-  const [statusSheet, setStatusSheet] = useState<SheetSpec | null>(null)
+  } : null
   const alertsTarget = useAlertsTarget()
   const alerts = !phone && alertsTarget
+  const desktop = useDesktop()
   const pick = (value: string) => {
     setAccent(value)
     saveAccent(value)
   }
   return (
-    <div className="user-panel" ref={panel}>
+    <div className={`user-panel${desktop && !alerts ? ' with-global-controls' : ''}`} ref={panel}>
       <button ref={trigger} className="user-panel-me" {...statusPress} onClick={() => {
         if (isPhone() && me) return setSelf(selfSheet(me, {
           onCustom: () => setCustomOpen(true),
@@ -327,9 +389,9 @@ function UserPanel({ state }: { state: HubState }) {
         }))
         setOpen(!open)
         setAccent(savedAccent())
-      }} aria-expanded={open} aria-label="Settings" title="Settings">
+      }} aria-expanded={open || Boolean(self)} aria-label="Settings" title="Settings">
         <span className="member-avatar">
-          <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} />
+          <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate />
           <SystemLight status={status} />
         </span>
         <span className="user-panel-name">
@@ -339,20 +401,19 @@ function UserPanel({ state }: { state: HubState }) {
             {/* Shown only while this page records how he uses the app (telemetry.ts marks the page's root). */}
             <i className="recording-mark" role="img" aria-label="Recording how you use the app" title="Recording how you use the app. Kept on your hub only; turn it off in Settings, Privacy." />
           </span>
-          <small>{custom?.text ?? (status === 'online' ? state.device.name : STATUS_TEXT[status])}</small>
+          <small>{custom?.text ?? (pending || status === 'online' ? state.device.name : STATUS_TEXT[status])}</small>
         </span>
       </button>
-      {statusSheet && createPortal(<Sheet spec={statusSheet} onClose={() => setStatusSheet(null)} />, document.body)}
-      {alerts ? createPortal(<><HubUpdateBadge /><InboxButton desktop /></>, alerts) : <InboxButton />}
-      <ScheduledButton />
-      <ServicesButton />
+      {statusSheet && createPortal(<Sheet spec={statusSheet} onClose={() => setStatusOpen(false)} />, document.body)}
+      {alerts ? createPortal(<><HubUpdateBadge /><DashboardButtons /><InboxButton desktop /></>, alerts) : <><DashboardButtons /><InboxButton /></>}
       {!alerts && <HubUpdateBadge />}
+      {desktop && <UserAudioControls />}
       {open && (
-        <SelfCard name={name} device={state.device.name} handle={me?.username} status={STATUS_TEXT[status]} mark={status} custom={custom?.text}
-          face={<><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} /><SystemLight status={status} /></>}
+        <SelfCard name={name} device={state.device.name} handle={me?.username} status={pending ? 'Status unavailable' : STATUS_TEXT[status]} mark={pending ? 'unknown' : status} custom={custom?.text}
+          face={<><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate /><SystemLight status={status} /></>}
           presence={<StatusItems state={state} onDone={close} onCustom={() => setCustomOpen(true)} />}
           colours={accentChoices(accent).map((c) => (
-            <button key={c.id} className={`menu-item${chosenAccent(accent) === c.id ? ' on' : ''}`} onClick={() => pick(c.value)}>
+            <button key={c.id} className={`menu-item${chosen === c.id ? ' on' : ''}`} onClick={() => pick(c.value)}>
               <i className="swatch" style={{ background: c.hex }} /> {c.name}
             </button>
           ))}>
@@ -362,6 +423,9 @@ function UserPanel({ state }: { state: HubState }) {
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.('devices'))}>
             <Icon name="phone" size={20} /> Add a device
           </button>
+          <button className="menu-item" onClick={() => (close(), void copyUserId(state.me.id))}>
+            <Icon name="copy" size={20} /> Copy User ID
+          </button>
           {!signedIn.local && (
             <button className="menu-item red" onClick={() => (close(), askLogOut())}>
               <Icon name="signout" size={20} /> Log Out
@@ -369,7 +433,8 @@ function UserPanel({ state }: { state: HubState }) {
           )}
         </SelfCard>
       )}
-      {self && <Sheet spec={self} onClose={() => setSelf(null)} />}
+      {/* Like the status sheet, anchor to the screen. The bar's keyboard translate contains fixed children even at zero. */}
+      {self && createPortal(<Sheet spec={self} onClose={() => setSelf(null)} />, document.body)}
       {customOpen && <CustomStatusModal state={state} onClose={() => setCustomOpen(false)} />}
       <SettingsHost />
     </div>
@@ -381,26 +446,31 @@ const NO_STATES: Record<string, SessionSummary['state']> = {}
 
 // The system light is connectivity: green when this device reaches the hub and every
 // machine is up, amber when a machine is offline, red when the hub can't be reached.
-// Services show on their own button. Hover or focus shows the detail.
+// Service alerts show on Machines. Hover or focus shows the detail.
 function SystemLight({ status }: { status: PresenceStatus }) {
   const online = useStore((d) => d.online)
+  const connecting = useStore(d => !d.eventsClosed)
+  const pending = useStore(d => d.presencePending)
+  const restarting = useHubRestarting()
   // Machine and service health are the hub owner's; others see the hub and this device.
-  const machines = useStore((d) => (d.state?.hub_owner === false ? NO_MACHINES : d.machines))
+  const machines = useStore((d) => (!d.online || d.presencePending || d.state?.hub_owner === false ? NO_MACHINES : d.machines))
   const push = useStore((d) => d.state?.notifications?.push_subscribed)
   const icons = useStore((d) => d.state?.machine_icons)
   const named = useMachineName()
-  // Connectivity only: the hub and the machines. Services have their own button.
+  // Connectivity only: the hub and the machines. Service alerts are on Machines.
   const down = machines.filter((m) => m.online === false)
-  const level = !online ? 'red' : down.length ? 'amber' : 'green'
-  const headline = !online ? 'Can’t reach the hub, retrying' : down.length ? `${down.map((m) => named(m.name)).join(', ')} offline` : 'Connected'
+  const waiting = !online && (restarting || connecting)
+  const level = !online ? (waiting ? 'amber' : 'red') : pending || down.length ? 'amber' : 'green'
+  const headline = !online ? (waiting ? connectionText(restarting) : 'Can’t reach the hub, retrying')
+    : pending ? 'Connected, refreshing status…' : down.length ? `${down.map((m) => named(m.name)).join(', ')} offline` : 'Connected'
   return (
     <span className={`system-light ${level} ${status}`} tabIndex={0} role="status" aria-label={level === 'green' ? `${headline}, ${STATUS_TEXT[status]}` : headline}>
       <i />
       <span className="system-pop" role="tooltip">
         <b>{headline}</b>
         <span className="sys-row">
-          <i className={online ? 'ok' : 'bad'} />
-          Hub {online ? 'connected' : 'disconnected'}
+          <i className={online ? 'ok' : waiting ? 'idle' : 'bad'} />
+          Hub {online ? 'connected' : waiting ? (restarting ? 'restarting' : 'connecting') : 'disconnected'}
         </span>
         {machines.map((m) => (
           <span key={m.name} className="sys-row">
@@ -422,16 +492,14 @@ function SystemLight({ status }: { status: PresenceStatus }) {
 // Everything waiting on you across every server, as one count.
 function useInboxCount() {
   const mentions = useStore((d) => mentionTotal(d.mentions))
-  const waiting = useStore((d) => { const c = sessionCounts(d.sessions); return c.waiting + c.failed })
+  const alerts = useInboxAlerts()
   const requests = useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length)
   const due = useStore((d) => (d.reminders ?? []).filter((r) => r.due).length)
-  const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
-  return mentions + waiting + requests + due + more
+  return mentions + alerts.count + requests + due
 }
 
 // The same count on the installed app's icon, where the platform has app badges.
-function useAppBadge() {
-  const count = useInboxCount()
+function useAppBadge(count: number) {
   useEffect(() => {
     if (!('setAppBadge' in navigator)) return
     void (count ? navigator.setAppBadge(count) : navigator.clearAppBadge()).catch(() => {})
@@ -463,34 +531,6 @@ function InboxButton({ desktop = false }: { desktop?: boolean }) {
   return (
     <PanelMark kind="inbox" icon="bell" label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onOpen={() => sessionActions.inbox?.()}>
       <CountBadge count={count} />
-    </PanelMark>
-  )
-}
-
-// Everything planned on every server and machine (messages, reminders, routines): the bell's
-// control, with the quiet count, opening the Scheduled drawer.
-function ScheduledButton() {
-  const planned = useStore((d) => d.scheduled.filter((s) => s.status === 'pending').length + (d.reminders ?? []).filter((r) => !r.due).length + d.routines.reduce((n, m) => n + m.routines.length, 0))
-  return (
-    <PanelMark kind="scheduled" icon="clock" label={planned ? `Scheduled: ${planned} planned` : 'Scheduled'} onOpen={() => sessionActions.scheduled?.()}>
-      <CountBadge count={planned} quiet />
-    </PanelMark>
-  )
-}
-
-// Services on the hub machine: the bell's control. A red count on its top-right corner for what
-// needs attention (failed or restarting), a grey (quiet) one on its bottom-right for what is
-// healthy (running, or a timer waiting for its time); each hidden at 0.
-function ServicesButton() {
-  const services = useStore((d) => d.services)
-  if (!services?.length) return null
-  const failed = services.filter((s) => s.status === 'failed' || s.status === 'restarting').length
-  const healthy = services.filter((s) => s.status === 'running' || s.status === 'waiting').length
-  const label = ['Services', [failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ')].filter(Boolean).join(': ')
-  return (
-    <PanelMark kind="services" icon="server" label={label} onOpen={() => sessionActions.services?.()}>
-      <CountBadge count={failed} />
-      <CountBadge count={healthy} quiet />
     </PanelMark>
   )
 }
@@ -546,7 +586,7 @@ function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTML
   }
   const timing = { duration: ms, easing, fill: 'both' as const }
   const [a, b] = [navFrame(from), navFrame(to)]
-  const run: NonNullable<typeof navRun> = { from, to, end, then, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing)] }
+  const run: NonNullable<typeof navRun> = { from, to, end, then, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing), castEdge(page, from, to, timing)] }
   // Taken over from a finger: it runs from the let-go, not from its first frame drawn, which would
   // hold the chat still for a frame where the finger left it before it set off (item 40b).
   if (velocity) for (const x of run.anims) x.startTime = document.timeline.currentTime
@@ -600,6 +640,8 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
       past = false
       on = false
       fling.start(start?.x ?? 0, e.timeStamp)
+      // The rest of this touch, to its end whatever ends it (gesture.ts).
+      if (start) letGo = followTouch(e, { move, end: up })
     }
     const move = (e: TouchEvent) => {
       if (!start) return
@@ -631,8 +673,9 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
       list.style.transform = navFrame(p).list.transform
       list.style.filter = navFrame(p).list.filter
       chat.style.transform = navFrame(p).page.transform
+      holdEdge(chat, p)
     }
-    const up = (e: TouchEvent) => {
+    const up = (e: { timeStamp: number }) => {
       if (!start || !on) return void (start = null)
       start = null
       const speed = fling.at(e.timeStamp)
@@ -641,20 +684,19 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
       const clear = () => {
         for (const el of [list, chat]) if (el) el.style.transform = el.style.filter = ''
         lower(list, chat)
+        holdEdge(chat, null)
         delete root.dataset['stack']
       }
       if (motion() === 'auto') return void (done && onClose())
       navSlide(Math.max(0, 1 + dx / window.innerWidth), done ? 0 : 1, clear, undefined, done ? onClose : undefined, speed / window.innerWidth)
     }
+    let letGo: (() => void) | null = null
     const offDown = listen(document, 'touchstart', down, { passive: true })
-    const offMove = listen(document, 'touchmove', move, { passive: false })
-    const offUp = listen(document, 'touchend', up)
-    document.addEventListener('touchcancel', up)
     return () => {
       offDown()
-      offMove()
-      offUp()
-      document.removeEventListener('touchcancel', up)
+      // Taken away in the middle of a swipe: it settles from where it is, never left there.
+      letGo?.()
+      up({ timeStamp: performance.now() })
     }
   }, [enabled, onClose])
 }
@@ -694,12 +736,15 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
     // variable on the root is inherited, so every element of the page was styled again on each
     // move of the finger. The list is not there yet on the first move (17-links-new-divider.css
     // keeps it off screen until it is placed).
+    let pulled = 0
     const setPull = (open: number | null) => {
       const list = document.querySelector<HTMLElement>('.app > .members-panel')
       const chat = document.querySelector<HTMLElement>('.app > .chat')
+      pulled = open === null ? 0 : list ? open : pulled
       if (open === null) lower(list, chat)
       else lift(list, chat)
       if (list) list.style.transform = open === null ? '' : `translateX(${Math.round((1 - open) * window.innerWidth)}px)`
+      holdEdge(list, open === null ? null : 1 - open)
       if (chat) {
         chat.style.transform = open === null ? '' : `translateX(${open * -30}%)`
         chat.style.filter = open === null ? '' : `brightness(${1 - 0.45 * open})`
@@ -709,7 +754,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
     const under = () => document.querySelector<HTMLElement>('.sidebar.open') ?? page()
     const down = (e: TouchEvent) => {
       const at = panel(e.target)
-      const pushed = at?.matches('.side-panel:not(.members-panel, .with-action, .popout)') && panelShut.has(at)
+      const pushed = at?.matches('.side-panel:not(.members-panel, .with-action, .dashboard-panel, .popout)') && panelShut.has(at)
       if (e.touches.length !== 1 || skip(e.target) || (at && !at.matches('.members-panel') && !pushed) || (listed && !pushed)) return void (start = null)
       past = false
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, t: Date.now() }
@@ -717,6 +762,8 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       side = at instanceof HTMLElement ? at : null
       mode = pushed ? 'panel' : side ? 'close' : null
       dx = 0
+      // The rest of this touch, to its end whatever ends it (gesture.ts).
+      letGo = followTouch(e, { move, end: up })
     }
     const move = (e: TouchEvent) => {
       if (!start) return
@@ -755,7 +802,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         lift(side, below)
         side!.style.transition = 'none'
         side!.style.transform = `translateX(${dx}px)`
-        side!.style.boxShadow = '-12px 0 32px rgb(0 0 0 / 0.6)'
+        holdEdge(side, dx / window.innerWidth)
         if (below) {
           below.style.transition = 'none'
           below.style.transform = navFrame(Math.min(1, dx / window.innerWidth)).list.transform
@@ -774,10 +821,11 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         el.style.transform = navFrame(dx / window.innerWidth).list.transform
         el.style.filter = navFrame(Math.min(1, dx / window.innerWidth)).list.filter
         top.style.transform = `translateX(${dx}px)`
+        holdEdge(top, dx / window.innerWidth)
         top.classList.add('swiping')
       }
     }
-    const up = (e: TouchEvent) => {
+    const up = (e: { timeStamp: number }) => {
       const was = mode
       const speed = fling.at(e.timeStamp)
       mode = null
@@ -793,12 +841,12 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         const to = done ? 1 : 0
         const timing = { ...navTiming(navMs(), getComputedStyle(root).getPropertyValue('--nav-ease').trim() || 'ease-out', p, to, speed / window.innerWidth), fill: 'forwards' as const }
         const below = under()
-        const moves = [el.animate([{ transform: `translateX(${p * 100}%)` }, { transform: `translateX(${to * 100}%)` }], timing)]
+        const moves = [el.animate([{ transform: `translateX(${p * 100}%)` }, { transform: `translateX(${to * 100}%)` }], timing), castEdge(el, p, to, timing)]
         if (below) moves.push(below.animate([navFrame(p).list, navFrame(to).list], timing))
         void Promise.all(moves.map((m) => m.finished)).then(() => {
           // A shut panel stays off screen until it is gone; one let back keeps its place.
-          if (done) shut?.()
-          for (const x of done ? [below] : [el, below]) if (x) x.style.transition = x.style.transform = x.style.filter = x.style.boxShadow = x.style.willChange = ''
+          if (done && el.isConnected) shut?.()
+          for (const x of done ? [below] : [el, below]) if (x) x.style.transition = x.style.transform = x.style.filter = x.style.willChange = ''
           for (const m of done ? moves.slice(1) : moves) m.cancel()
         }, () => {})
         return
@@ -809,7 +857,11 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         if (still) return void (open !== (was === 'close') && pull.current?.(open))
         root.dataset['pull'] = 'settle'
         const settle = () => {
+          const from = pulled
           setPull(open ? 1 : 0)
+          // Its shadow goes with it, on the same curve (the list's transition, 17-links-new-divider.css).
+          const list = document.querySelector('.app > .members-panel')
+          if (list) castEdge(list, 1 - from, open ? 0 : 1, { duration: navMs(), easing: getComputedStyle(root).getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' })
           window.setTimeout(() => {
             delete root.dataset['pull']
             setPull(null)
@@ -832,6 +884,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         const clear = () => {
           el.style.zIndex = el.style.transform = el.style.filter = top.style.transform = top.style.transition = el.style.transition = ''
           lower(el, top)
+          holdEdge(top, null)
           top.classList.remove('swiping')
         }
         // From where the finger let go, on the same curve as a tap on Back. The chat before
@@ -850,48 +903,31 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         navSlide(Math.min(1, dx / window.innerWidth), done ? 1 : 0, clear, undefined, done ? onOpen : undefined, speed / window.innerWidth)
       }
     }
+    let letGo: (() => void) | null = null
     const offDown = listen(document, 'touchstart', down, { passive: true })
-    const offMove = listen(document, 'touchmove', move, { passive: false })
-    const offUp = listen(document, 'touchend', up)
-    document.addEventListener('touchcancel', up)
     return () => {
       offDown()
-      offMove()
-      offUp()
-      document.removeEventListener('touchcancel', up)
+      // Taken away in the middle of a swipe: it settles from where it is, never left there.
+      letGo?.()
+      up({ timeStamp: performance.now() })
     }
   }, [enabled, listed, onOpen, pull])
 }
 
-function WorkingAge({ session }: { session: SessionSummary }) {
-  const [, tick] = useState(0)
-  // Wake just this label at its next displayed minute or hour, even in a quiet thread.
-  useEffect(() => {
-    let timer = 0
-    const schedule = () => {
-      const age = elapsedRun(session)
-      if (age === null) return
-      const unit = age < 3_600_000 ? 60_000 : 3_600_000
-      timer = window.setTimeout(() => { tick((n) => n + 1); schedule() }, Math.ceil(unit - age % unit))
-    }
-    schedule()
-    return () => window.clearTimeout(timer)
-  }, [session])
-  const age = elapsedRun(session)
-  if (age === null || age < 60_000) return null
-  return <span className="meta">{age < 3_600_000 ? `${Math.floor(age / 60_000)}m` : `${Math.floor(age / 3_600_000)}h`}</span>
-}
-
-// One mark at the edge. Activity picks its colour; unread picks the title weight.
+// Activity colours the gutter. Unread still brightens the title and both are announced.
 function threadMark(state: SessionSummary['state'] | undefined, unread: boolean, retrying = false) {
   const activity = state === 'busy' || state === 'waiting' || state === 'failed' ? state : undefined
   const description = [activity && (retrying ? 'waiting to retry' : STATE_LABEL[activity]), unread && 'Unread messages'].filter(Boolean).join(', ')
   return { 'data-thread-row': '', 'data-thread-activity': activity, 'aria-description': description || undefined }
 }
 
+const DraftMark = memo(function DraftMark({ channelId }: { channelId: string }) {
+  return useHasDraft(channelId) ? <span className="channel-draft" role="img" aria-label="Draft" title="Unsent draft"><Icon name="pencil" size={14} /></span> : null
+})
+
 // Memoised: a message anywhere replaces the workspace state and redraws the sidebar, and
 // each row should redraw only when its own thread, session, unread or mention count does.
-const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, muted, favourite, mentions, onOpen, onSheet }: { thread: Channel; title: string; current: boolean; unread: boolean; muted: boolean; favourite: boolean; mentions: number; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
+const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, muted, pin, mentions, onOpen, onSheet }: { thread: Channel; title: string; current: boolean; unread: boolean; muted: boolean; pin?: Pin; mentions: number; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
   // Its own session: one changes with every message of its agent, and only this row shows it.
   const session = useSession(thread.id)
   // Working as the chat says it (working.ts): the run, its live steps or the agent typing. The
@@ -920,15 +956,15 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
         // A finger has no Ctrl or Shift: Select starts picking, then taps add and remove.
         window.matchMedia('(pointer: coarse)').matches ? [{ label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }] : [],
         [{ label: 'Mark as read', icon: 'eye', run: () => store.markSeen(thread.id) }],
-        [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(thread.id).catch(store.say) }],
+        favouriteActions(thread.id, pin),
         models,
         [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }],
         alerts ?? [],
         [
           ...(manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []),
-          { label: 'Copy link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${thread.id}`) },
+          { label: 'Copy link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) },
           { label: 'Edit thread', icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
-          { label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(thread.id) },
+          { label: 'Copy ID', icon: 'hash', run: () => void copyText(thread.id) },
           ...(manage ? [{ label: thread.thread_metadata?.archived ? 'Unarchive' : 'Archive', icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.say) }] : []),
         ],
         membership ?? [],
@@ -944,11 +980,12 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       if (pickClick('threads', thread.id, e, order, list?.querySelector<HTMLElement>('[data-thread-row][aria-current=page]')?.dataset['nav'])) return e.preventDefault()
       selection.clear()
       onOpen(thread.id)
-    }} {...press} {...card.hover}>
-      {state === 'busy' && <MarkHalo/>}
+    }} {...press} {...card.hover} {...pin?.props}>
+      {state === 'busy' && <BusyHalo />}
       <span className="channel-name"><E>{title}</E></span>
+      {pin && <PinMark />}
+      <DraftMark channelId={thread.id} />
       {thread.lifecycle === 'routine' && <span className="channel-routine" role="img" aria-label="Routine" title="Routine: started on a schedule"><Icon name="repeat" size={14} /></span>}
-      {state === 'busy' && session?.runStartedAt != null && <WorkingAge session={session} />}
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
       {role && <span className="channel-role">{role}</span>}
       {card.at && <ThreadCard at={card.at} out={card.out} title={title} role={role} was={was} session={session} state={state} />}
@@ -967,7 +1004,7 @@ const needsYou = (states: SessionState[]) => (states.includes('waiting') ? 'wait
 // A mouse pointer resting on a trigger opens a popout beside it, and leaving both closes it.
 // A finger has no peek: its tap is the click.
 function usePeek(enabled: boolean, anchor: () => Element | null | undefined) {
-  const [at, setAt] = useState<DOMRect | null>(null)
+  const [at, setAt] = useState<Element | null>(null)
   const timer = useRef(0)
   const close = useCallback(() => {
     clearTimeout(timer.current)
@@ -976,7 +1013,7 @@ function usePeek(enabled: boolean, anchor: () => Element | null | undefined) {
   const enter = (e: React.PointerEvent) => {
     if (!enabled || e.pointerType !== 'mouse') return
     clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setAt(anchor()?.getBoundingClientRect() ?? null), at ? 0 : 350)
+    timer.current = window.setTimeout(() => setAt(anchor() ?? null), at ? 0 : 350)
   }
   const leave = () => {
     clearTimeout(timer.current)
@@ -1023,6 +1060,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
   const count = links ? eligible.length : mask === ALL_MARKS ? known : 0
   const counted = count > 0 && !always
   const peek = usePeek(counted && !unfolded, () => box.current?.previousElementSibling)
+  const pop = useSidebarPreview(peek.at, 'linked')
   // A button cannot sit inside the row, itself a button. The count is laid over a slot the row
   // keeps for it: after the name, before the run clock and the mention badge.
   useLayoutEffect(() => {
@@ -1093,7 +1131,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
       </div>
       {peek.at &&
         createPortal(
-          <div className="threads-popout linked-peek" role="dialog" aria-label="Linked sessions" style={{ left: (box.current?.closest('.sidebar')?.getBoundingClientRect().right ?? peek.at.right) + 8, top: Math.max(8, Math.min(peek.at.top - 8, window.innerHeight - 104 - shown.length * 34)) }} {...peek.hover}>
+          <div ref={pop} className="threads-popout linked-peek" role="dialog" aria-label="Linked sessions" {...peek.hover}>
             <div className="threads-popout-title">Linked sessions</div>
             {shown.map((link) => {
               const thread = threads?.find((t) => t.id === link.id)
@@ -1126,9 +1164,10 @@ function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string
   const mark = threadMark(state, unread)
   return (
     <button {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
-      {state === 'busy' && <MarkHalo/>}
+      {state === 'busy' && <BusyHalo />}
       <Icon name="link" size={14} />
       <span className="channel-name"><E>{name}</E></span>
+      <DraftMark channelId={link.id} />
       {(!state || state === 'idle' || state === 'done') && <span className="meta">{SHORT_KIND[link.kind]}</span>}
     </button>
   )
@@ -1150,9 +1189,9 @@ function GuildBadge({ channel }: { channel: Channel }) {
 }
 
 // A channel row's glyph sizes, so each draws as tall as the # beside it.
-const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 16, megaphone: 18, 'megaphone-lock': 18 }
+const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 16, 'threads-lock': 16, megaphone: 18, 'megaphone-lock': 18 }
 
-function ProjectRow({ channel, current, unread, muted, threads, mentions, favourite, drag, onOpen, onSheet }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; favourite: boolean; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
+function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, drag, onOpen, onSheet }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; pin?: Pin; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
   const press = usePress((at) =>
     onSheet({
       at,
@@ -1161,15 +1200,15 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, favour
       badge: <GuildBadge channel={channel} />,
       groups: [
         [{ label: 'Mark all as read', icon: 'eye', run: () => store.markAllSeen([channel.id, ...threads.map((t) => t.id)]) }],
-        [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) }],
+        favouriteActions(channel.id, pin),
         store.data.state ? alertActions(store.data.state, channel, at, onSheet, (text) => store.notice(text)) : [],
         [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
         // Its threads, as Discord's sheet ends (not for a voice channel, which has none).
         channel.type === 2 ? [] : [{ label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } }],
         [{ label: 'Edit channel', icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) }],
         [
-          { label: 'Copy link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channel.id}`) },
-          { label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(channel.id) },
+          { label: 'Copy link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
+          { label: 'Copy ID', icon: 'hash', run: () => void copyText(channel.id) },
         ],
       ],
     }),
@@ -1177,11 +1216,26 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, favour
   const locked = isPrivate(channel)
   const glyph = channelIcon(channel)
   return (
-    <button data-nav={channel.id} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...drag}>
+    <button data-nav={channel.id} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
       {/* The plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
-      <span className="hash">{glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
+        <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
+      {pin && <PinMark />}
+      <DraftMark channelId={channel.id} />
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
+      {canInvite(channel.guild_id) && <span
+        className="row-invite"
+        role="button"
+        tabIndex={-1}
+        aria-label="Invite people"
+        title="Invite people"
+        onClick={(e) => {
+          e.stopPropagation()
+          sessionActions.settings?.('members')
+        }}
+      >
+        <Icon name="invite" size={16} />
+      </span>}
       {can(P.MANAGE_CHANNELS, channel) && <span
         className="row-gear"
         role="button"
@@ -1216,6 +1270,79 @@ function ColumnHandle({ id, label }: { id: ColumnId; label: string }) {
   )
 }
 
+// The thread is on the right. Change only its preferred width: the shared wide-panel
+// rule still decides how much room is available as the window or the sidebar changes.
+function ThreadDivider() {
+  const edge = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ id: number; x: number; width: number; before: string } | null>(null)
+  const key = 'column:thread'
+  const write = (panel: HTMLElement, size: number | null) => {
+    if (size === null) panel.style.removeProperty('--thread-width')
+    else panel.style.setProperty('--thread-width', `${Math.max(380, Math.round(size))}px`)
+  }
+  const save = (panel: HTMLElement, reset = false) => {
+    const width = reset ? null : panel.offsetWidth
+    write(panel, width)
+    try {
+      if (width === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, String(width))
+    } catch { /* the size still holds in this view */ }
+  }
+  useLayoutEffect(() => {
+    const grip = edge.current!, panel = grip.parentElement!
+    try {
+      const saved = Number(localStorage.getItem(key))
+      if (Number.isFinite(saved) && saved >= 380) write(panel, saved)
+    } catch { /* keep automatic sizing */ }
+    const measure = () => {
+      grip.setAttribute('aria-valuenow', String(panel.offsetWidth))
+      grip.setAttribute('aria-valuetext', `${panel.offsetWidth} pixels`)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [])
+  const cancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    if (d?.id !== e.pointerId) return
+    drag.current = null
+    e.currentTarget.parentElement!.style.setProperty('--thread-width', d.before)
+  }
+  return <div ref={edge} className="thread-divider" role="separator" aria-orientation="vertical" aria-label="Resize thread" aria-valuemin={380} tabIndex={0}
+    title="Drag to resize the thread, double click to reset"
+    onPointerDown={(e) => {
+      if (e.button !== 0 || !e.isPrimary || drag.current) return
+      e.preventDefault()
+      const panel = e.currentTarget.parentElement!
+      e.currentTarget.setPointerCapture(e.pointerId)
+      drag.current = { id: e.pointerId, x: e.clientX, width: panel.offsetWidth, before: panel.style.getPropertyValue('--thread-width') }
+    }}
+    onPointerMove={handling('pointermove', (e) => {
+      const d = drag.current
+      if (d?.id === e.pointerId) write(e.currentTarget.parentElement!, d.width + d.x - e.clientX)
+    })}
+    onPointerUp={(e) => {
+      const d = drag.current
+      if (d?.id !== e.pointerId) return
+      if (Math.abs(e.clientX - d.x) < 3) return cancel(e)
+      drag.current = null
+      const panel = e.currentTarget.parentElement!
+      write(panel, d.width + d.x - e.clientX)
+      save(panel)
+    }}
+    onLostPointerCapture={cancel} onPointerCancel={cancel}
+    onDoubleClick={(e) => save(e.currentTarget.parentElement!, true)}
+    onKeyDown={(e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return
+      e.preventDefault()
+      e.stopPropagation()
+      const panel = e.currentTarget.parentElement!
+      if (e.key === 'Enter') return save(panel, true)
+      write(panel, panel.offsetWidth + (e.key === 'ArrowLeft' ? 16 : -16))
+      save(panel)
+    }} />
+}
+
 function initials(name: string) {
   const words = name.replace(/[^\p{L}\p{N}&\s]/gu, ' ').split(/\s+/).filter(Boolean)
   // Discord's rule: the first letter of each word, so one word gives one letter.
@@ -1227,34 +1354,42 @@ function initials(name: string) {
 function RailServer({ onPress, ...rest }: React.ComponentProps<'button'> & { onPress: (el: HTMLElement, at: { x: number; y: number }) => void }) {
   const self = useRef<HTMLButtonElement>(null)
   const press = usePress((at) => self.current && onPress(self.current, at))
-  return <button ref={self} {...rest} {...press} />
+  return <button ref={self} data-rail-server="" {...rest} {...press} />
 }
 
-function GuildRail({ guilds, current, route, scheduled, railPick, onGuild, onOpen, onPress }: { guilds: Guild[]; current: string; route: string | null; scheduled: boolean; railPick: string | null; onGuild: (id: string) => void; onOpen: (id: string) => void; onPress: (id: string, el: HTMLElement, at: { x: number; y: number }) => void }) {
+function GuildRail({ guilds, current, route, railPick, onGuild, onOpen, onPress }: { guilds: Guild[]; current: string; route: string | null; railPick: string | null; onGuild: (id: string) => void; onOpen: (id: string) => void; onPress: (id: string, el: HTMLElement, at: { x: number; y: number }) => void }) {
+  const columns = useColumns()
+  const narrow = useMediaQuery(PHONE)
   const state = useStore((d) => d.state)!
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const mentions = useStore((d) => d.mentions)
+  const callId = useCallChannel()
+  const call = callId && state.channels.find(c => c.id === callId)
+  const callGuild = call && (call.guild_id ?? state.guild.id)
   const all = [...state.channels, ...state.threads]
   // A rail entry above the line is open: no server shows as the open one.
-  const away = route === 'overview' || route === 'inbox' || scheduled || Boolean(railPick)
+  const away = route === 'overview' || route === 'inbox' || Boolean(railPick)
   const open = away ? null : current
   return (
-    <div className="rail" role="navigation" aria-label="Servers">
+    <div className="rail" role="navigation" aria-label="Servers" inert={!narrow && columns.rail.collapsed}>
       {state.private_channels && <DmRail current={open} onGuild={onGuild} />}
-      <GlobalRail route={route} scheduled={scheduled} railPick={railPick} onOpen={onOpen} />
-      <i className="rail-line" aria-hidden />
+      <GlobalRail railPick={railPick} onOpen={onOpen} />
       {[...guilds.filter((g) => g.id !== state.admin_guild_id), ...guilds.filter((g) => g.id === state.admin_guild_id)].map((g) => {
         const admin = g.id === state.admin_guild_id
         const mine = all.filter((c) => (c.guild_id ?? state.guild.id) === g.id)
         const unread = g.id !== current && mine.some((c) => snowflakeGt(lasts[c.id], seen[c.id]) && !effective(state, c).mutedUntil)
         const count = mine.reduce((sum, c) => sum + (mentions[c.id] ?? 0), 0)
+        const muted = (state.notifications?.settings[g.id]?.muted_until ?? 0) > Date.now()
+        const inVoice = g.id === callGuild
+        const label = `${g.name}${count ? `, ${count} mentions` : ''}${muted ? ', muted' : ''}${inVoice ? ', in voice' : ''}`
         return (
           <Fragment key={g.id}>
           {admin && <i className="rail-line" aria-hidden />}
-          <RailServer onPress={(el, at) => onPress(g.id, el, at)} className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={`${g.name}${count ? `, ${count} mentions` : ''}`} aria-current={g.id === open}>
+          <RailServer onPress={(el, at) => onPress(g.id, el, at)} className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={label} data-muted={muted || undefined} aria-current={g.id === open}>
             <i className="rail-pip"><i /></i>
             <span className={`rail-guild${g.icon ? ' has-icon' : ''}`} data-long={(!g.icon && [...initials(g.name)].length > 2) || undefined}>{g.icon ? <img src={`/client/guild-icons/${g.id}?v=${g.icon}`} alt="" /> : initials(g.name)}</span>
+            {inVoice && <span className="rail-speaker" aria-hidden><Icon name="speaker" size={14} /></span>}
             <CountBadge count={count} className="rail-badge" />
           </RailServer>
           </Fragment>
@@ -1300,22 +1435,12 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
   )
 }
 
-// Overview and Mentions cover every server, so they sit on the rail under the direct messages,
-// as icons like a server's, and not in one server's channel list, between two lines. Scheduled,
-// which asks nothing of him, is a button in the user panel beside Services. An edition's own entry (the hub owner's only) comes last, above the second.
-function GlobalRail({ route, scheduled, railPick, onOpen }: { route: string | null; scheduled: boolean; railPick: string | null; onOpen: (id: string) => void }) {
-  const waiting = useStore((d) => sessionCounts(d.sessions).waiting)
-  const mentions = useStore((d) => mentionTotal(d.mentions))
+// An edition's own page still lives on the rail, between Direct messages and the servers.
+function GlobalRail({ railPick, onOpen }: { railPick: string | null; onOpen: (id: string) => void }) {
   const owner = useStore((d) => d.state?.hub_owner === true)
   return (
     <>
-      <RailEntryButton label="Dashboard" tell={waiting ? `${waiting} need you` : ''} active={route === 'overview' && !scheduled} count={waiting} onClick={() => onOpen('overview')}>
-        <Icon name="eye" size={22} />
-      </RailEntryButton>
-      <RailEntryButton label="Mentions" tell={mentions ? `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}` : ''} active={route === 'inbox' && !scheduled} count={mentions} onClick={() => onOpen('inbox')}>
-        <Icon name="at" size={22} />
-      </RailEntryButton>
-      {owner && extensions.map((e) => e.rail && <ExtensionRail key={e.id} useEntry={e.rail.useEntry} active={railPick === e.id && !scheduled} onClick={() => onOpen(`x:${e.id}`)} />)}
+      {owner && extensions.map((e) => e.rail && <ExtensionRail key={e.id} useEntry={e.rail.useEntry} active={railPick === e.id} onClick={() => onOpen(`x:${e.id}`)} />)}
     </>
   )
 }
@@ -1326,9 +1451,12 @@ function ExtensionRail({ useEntry, active, onClick }: { useEntry: () => RailEntr
   const count = entry.working ? 0 : (entry.count ?? 0)
   const tell = [entry.status ?? (entry.presence === 'down' ? 'down' : entry.presence === 'call' ? 'in a call' : ''), entry.working ? 'working' : '', count ? `${count} need you` : ''].filter(Boolean).join(', ')
   return (
-    <RailEntryButton label={entry.label} tell={tell} active={active} count={count} presence={entry.presence} face onClick={onClick}>
-      <img src={entry.image} alt="" />
-    </RailEntryButton>
+    <>
+      <RailEntryButton label={entry.label} tell={tell} active={active} count={count} presence={entry.presence} face onClick={onClick}>
+        <img src={entry.image} alt="" />
+      </RailEntryButton>
+      <i className="rail-line" aria-hidden />
+    </>
   )
 }
 
@@ -1362,7 +1490,7 @@ function ThreadStarter({ thread }: { thread: Channel }) {
 // Discord's "More Active Threads" popout does, with See All opening the channel's threads.
 // Pointer devices only; Escape, a scroll or a press closes it. `limit`: Discord's popout lists three.
 function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpen, onSeeAll, children }: { threads: Channel[]; lasts: Record<string, string>; title?: string; limit?: number; onOpen: (id: string) => void; onSeeAll?: () => void; children: ReactNode }) {
-  const [at, setAt] = useState<DOMRect | null>(null)
+  const [at, setAt] = useState<HTMLElement | null>(null)
   const timer = useRef(0)
   const wrap = useRef<HTMLDivElement>(null)
   const close = useCallback(() => {
@@ -1376,7 +1504,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
     const offScrolled = listen(window, 'scroll', scrolled, true)
     return () => offScrolled()
   }, [at, close])
-  const pop = useRef<HTMLDivElement>(null)
+  const pop = useSidebarPreview(at, 'threads')
   // Only the pointer on the row or on the popout itself: React also reports an enter when the
   // popout goes from under the pointer, which would bring it straight back.
   const enter = (e: React.MouseEvent) => {
@@ -1384,7 +1512,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
     if (!wrap.current?.contains(on) && !pop.current?.contains(on)) return
     if (!threads.length || !window.matchMedia('(hover: hover)').matches) return
     clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setAt(wrap.current!.getBoundingClientRect()), at ? 0 : 300)
+    timer.current = window.setTimeout(() => setAt(wrap.current), at ? 0 : 300)
   }
   const leave = () => {
     clearTimeout(timer.current)
@@ -1392,17 +1520,12 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
   }
   useEffect(() => () => clearTimeout(timer.current), [])
   const list = threads.slice(0, limit)
-  // Level with the row, beside the list; never past the window's foot, whatever its rows come to.
-  useLayoutEffect(() => {
-    if (!at || !pop.current) return
-    pop.current.style.top = `${Math.max(8, Math.min(at.top, window.innerHeight - 8 - pop.current.offsetHeight))}px`
-  }, [at, list.length])
   return (
     <div ref={wrap} onMouseEnter={enter} onMouseLeave={leave} onPointerDown={(e) => wrap.current?.contains(e.target as Node) && close()}>
       {children}
       {at &&
         createPortal(
-          <div ref={pop} className="threads-popout" role="dialog" aria-label={title} style={{ left: (wrap.current?.closest('.sidebar')?.getBoundingClientRect().right ?? at.right) + 8, top: at.top }} onMouseEnter={enter} onMouseLeave={leave}>
+          <div ref={pop} className="threads-popout" role="dialog" aria-label={title} onMouseEnter={enter} onMouseLeave={leave}>
             <div className="threads-popout-title">{title}</div>
             {list.map((t) => (
               <button key={t.id} className="threads-popout-row" onClick={() => { close(); onOpen(t.id) }}>
@@ -1446,19 +1569,26 @@ function OlderRow({ threads, unread, mentions, onClick, where }: { threads: Chan
   )
 }
 
-// Discord's "NEW MENTIONS" (top, red) and "NEW UNREADS" (bottom) pills: shown while a
-// mentioned or unread row is scrolled out of the channel list; a click brings it into view.
+// Discord's "NEW MENTIONS" (top, red) and "NEW UNREADS" (bottom) pills: a pill floats over the rows
+// (it takes no room, so no row moves) when mentioned or unread rows lie out of view past its edge,
+// decided only once the list has rested after a scroll (as Discord's); it springs in, holds a moment
+// and springs away by itself (list-pill.ts). It comes back for a row that turns unread out of view, not for rows he has already been told of; on a computer also when one
+// he scrolled near scrolls away again. A click on it brings the nearest one into view.
 // Memoised: its layout effect measures the list, and running that on every sidebar redraw
 // forced a layout of every row for each message anywhere.
 const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObject<HTMLDivElement | null>; edge: 'top' | 'bottom' }) {
   const [kind, setKind] = useState<'mentions' | 'unreads' | null>(null)
+  const [phase, setPhase] = useState<'hidden' | 'in' | 'out'>('hidden')
+  const desktop = useDesktop()
+  const desktopRef = useRef(desktop)
+  desktopRef.current = desktop
   const dockRef = useRef<HTMLDivElement>(null)
   const pillRef = useRef<HTMLButtonElement>(null)
   const floorRef = useRef(0)
   const rightRef = useRef(0)
-  // The pill hangs from a zero-height dock that sits sticky inside the list's padding. Where it
-  // stands over the user panel is the stylesheet's (its gap, its sides); this only tells it, after
-  // every layout, how far above the dock the panel's top lies and where the panel ends.
+  // The pill hangs from a zero-height dock. Where it stands over the user panel is the stylesheet's
+  // (its gap, its sides); this only tells it, after every layout, how far above the dock the panel's
+  // top lies and where the panel ends.
   const place = () => {
     if (edge !== 'bottom' || !pillRef.current || !dockRef.current) return
     dockRef.current.style.setProperty('--pill-lift', `${dockRef.current.getBoundingClientRect().top - floorRef.current}px`)
@@ -1466,28 +1596,50 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
   }
   const placeRef = useRef(place)
   placeRef.current = place
-  // The top pill stands in a band of its own over the list (the list starts under it, so it covers
-  // no row). The band takes its height from the list's top: the list scrolls by as much, before the
-  // paint, so no row moves when the pill comes or goes; those it hides lie above the list's new top.
-  const bandRef = useRef(0)
+  useLayoutEffect(() => place())
+  // The spring: in when it is called, away when its hold ends or nothing is left past its edge.
   useLayoutEffect(() => {
-    place()
-    if (edge !== 'top' || !dockRef.current || !list.current) return
-    const band = dockRef.current.offsetHeight
-    if (band !== bandRef.current) list.current.scrollTop += band - bandRef.current
-    bandRef.current = band
-  })
+    const pill = pillRef.current
+    if (!pill || phase === 'hidden') return
+    const run = springPill(pill, edge, phase, desktopRef.current)
+    if (phase === 'out') run.onfinish = () => setPhase((now) => (now === 'out' ? 'hidden' : now))
+  }, [phase, edge])
   const target = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const el = list.current
     if (!el) return
     let frame = 0
     let dirty = true
+    let hold = 0
+    let showing = false
+    // The dock can move out as soon as its row scrolls into view. Entry
+    // waits until movement settles. The header always waits for rest.
+    const dock = () => edge === 'bottom' && desktopRef.current
+    let settle = 0
+    let scrolling = false
+    let heldOut = false
     let mentionedRows: HTMLElement[] = [], unreadRows: HTMLElement[] = []
+    // The unread rows he has been told of or has seen: a pill is called only for one that is not.
+    const known = new Set<string | Element>()
+    const key = (row: Element) => (row as HTMLElement).dataset['nav'] ?? row
+    const away = (visible = false) => {
+      if (scrolling && !visible) return void (heldOut = true)
+      heldOut = false
+      window.clearTimeout(hold)
+      if (showing) setPhase('out')
+      showing = false
+    }
+    const call = () => {
+      window.clearTimeout(hold)
+      hold = window.setTimeout(away, PILL_HOLD_MS)
+      showing = true
+      setPhase('in')
+    }
     const check = () => {
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
+        if (scrolling && !(dock() && showing)) return
         if (dirty) {
           dirty = false
           mentionedRows = Array.from(el.querySelectorAll<HTMLElement>('.channel:not(.overview-row) .badge'), b => b.closest<HTMLElement>('.channel')!)
@@ -1502,26 +1654,60 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         const floor = panel && panel.top < box.bottom ? panel.top : box.bottom
         floorRef.current = panel ? panel.top : box.bottom
         rightRef.current = panel && dockRef.current ? dockRef.current.getBoundingClientRect().right - panel.right : 0
-        // Rows occur in vertical order. Look up the nearest one past the edge without
-        // measuring every channel on every scroll frame. Re-read membership on DOM changes.
-        const nearest = (rows: HTMLElement[]) => {
-          let lo = 0, hi = rows.length
-          while (lo < hi) {
-            const mid = (lo + hi) >>> 1, r = rows[mid]!.getBoundingClientRect()
-            if (edge === 'top' ? r.bottom < box.top + 8 : r.top <= floor - 8) lo = mid + 1
-            else hi = mid
+        // Rows occur in vertical order. Find where those past the edge end without measuring every
+        // channel on every scroll frame (a row come within PILL_NEAR_PX of the edge counts as in view).
+        // Re-read membership on DOM changes.
+        const split = (rows: HTMLElement[]) => {
+          const boundary = (top: boolean) => {
+            let lo = 0, hi = rows.length
+            while (lo < hi) {
+              const mid = (lo + hi) >>> 1, r = rows[mid]!.getBoundingClientRect()
+              if (top ? r.bottom < box.top - PILL_NEAR_PX : r.top <= floor + PILL_NEAR_PX) lo = mid + 1
+              else hi = mid
+            }
+            return lo
           }
-          return rows[edge === 'top' ? lo - 1 : lo]
+          // A linked destination may also have its own row on screen.
+          const first = boundary(true), end = boundary(false)
+          const visible = new Set(rows.slice(first, end).map(key))
+          return (edge === 'top' ? rows.slice(0, first) : rows.slice(end)).filter(row => !visible.has(key(row)))
         }
-        const mention = nearest(mentionedRows)
-        const unread = mention ? null : nearest(unreadRows)
-        target.current = mention ?? unread ?? null
-        setKind(mention ? 'mentions' : unread ? 'unreads' : null)
+        const mentioned = split(mentionedRows), unread = split(unreadRows)
+        const mention = edge === 'top' ? mentioned.at(-1) : mentioned[0]
+        const nearest = mention ?? (edge === 'top' ? unread.at(-1) : unread[0])
+        target.current = nearest ?? null
+        // What the pill says stays while it springs away from the last of them.
+        if (nearest) setKind(mention ? 'mentions' : 'unreads')
+        const past = [...mentioned, ...unread]
+        if (!past.length) {
+          if (scrolling) known.clear()
+          away(true)
+        }
+        if (scrolling) return
+        if (past.some((row) => !known.has(key(row)))) call()
+        // A phone and an iPad know every unread row he has been told of or seen; a computer forgets
+        // the ones that came near, so a pill comes back when they scroll away again.
+        const now = new Set([...mentionedRows, ...unreadRows].map(key))
+        for (const k of known) if (!now.has(k)) known.delete(k)
+        if (desktopRef.current) {
+          const out = new Set(past.map(key))
+          for (const k of known) if (!out.has(k)) known.delete(k)
+          for (const k of out) known.add(k)
+        } else for (const k of now) known.add(k)
         placeRef.current()
       })
     }
     check()
-    const offCheck = listen(el, 'scroll', check, { passive: true })
+    const offCheck = listen(el, 'scroll', () => {
+      scrolling = true
+      if (dock() && showing) check()
+      window.clearTimeout(settle)
+      settle = window.setTimeout(() => {
+        scrolling = false
+        if (heldOut) away()
+        check()
+      }, dock() ? DOCK_SETTLE_MS : PILL_SETTLE_MS)
+    }, { passive: true })
     const watch = new MutationObserver(() => { dirty = true; check() })
     watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
     window.addEventListener('resize', check)
@@ -1530,19 +1716,25 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
     sized.observe(el)
     return () => {
       cancelAnimationFrame(frame)
+      window.clearTimeout(hold)
+      window.clearTimeout(settle)
       offCheck()
       watch.disconnect()
       sized.disconnect()
       window.removeEventListener('resize', check)
     }
   }, [list, edge])
+  const shown = phase !== 'hidden' && kind
   return (
-    <div ref={dockRef} className={`list-pill-dock ${edge}${kind ? ' shown' : ''}`}>
-      {kind && (
-        <button ref={pillRef} className={`list-pill ${kind}`} onClick={() => target.current?.scrollIntoView({ block: 'center', behavior: motion() })}>
+    <div ref={dockRef} className={`list-pill-dock ${edge}${shown ? ' shown' : ''}`}>
+      {shown && (
+        <button ref={pillRef} className={`list-pill ${kind}`} data-phase={phase} onClick={() => {
+          const el = list.current, row = target.current
+          if (el && row && el.contains(row)) scrollList(el, () => row.scrollIntoView({ block: 'center', behavior: motion() }), row)
+        }}>
           <span className="pill-words">{kind === 'mentions' ? 'New mentions' : 'New unreads'}</span>
           {/* A phone, as Discord's iPhone list: "NEW" and an arrow the way they lie (NAV0252). */}
-          <span className="pill-short" aria-hidden="true">NEW <Icon name="down" size={12} className={edge === 'top' ? 'up' : undefined} /></span>
+          <span className="pill-short" aria-hidden="true"><Icon name="arrowDown" size={14} className={edge === 'top' ? 'up' : undefined} />NEW</span>
         </button>
       )}
     </div>
@@ -1556,7 +1748,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
 // message). Every other prop and part of the hub state must be the same object.
 type SidebarProps = Parameters<typeof SidebarView>[0]
 function sameSidebar(a: SidebarProps, b: SidebarProps) {
-  if (a.current !== b.current || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild || a.scheduled !== b.scheduled || a.railPick !== b.railPick) return false
+  if (a.current !== b.current || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild || a.railPick !== b.railPick) return false
   if (b.guild === DM_GUILD) return a.state === b.state && a.seen === b.seen && a.lasts === b.lasts // the direct messages are ordered by their last message
   if ((a.seen !== b.seen || a.lasts !== b.lasts) && !sameMarks(a, b)) return false
   if (a.state === b.state) return true
@@ -1595,13 +1787,86 @@ function sameRows(before: Channel[], after: Channel[]) {
   return true
 }
 const SidebarMemo = memo(SidebarView, sameSidebar)
+// A filter replaces the list, unlike an incoming row. Start each result set at
+// its first match and return to the original place when the search is cleared.
+function useListSearch(scope: string) {
+  const listRef = useRef<HTMLDivElement>(null)
+  const [queries, change] = useState<Record<string, string>>({})
+  const query = queries[scope] ?? ''
+  const q = query.trim().toLowerCase()
+  // The list node is reused across servers. Remember the search results and
+  // the unfiltered list separately, only for this mounted sidebar.
+  const places = useRef(new Map<string, number>())
+  // A reconnect can remove or insert rows above the reader while the full
+  // list is hidden. Remember visible destinations, not just a pixel offset.
+  const anchors = useRef(new Map<string, Map<string, number>>())
+  const key = q ? `results:${scope}` : `list:${scope}`
+  const rememberPlace = () => {
+    const list = listRef.current
+    if (!list || q) return
+    places.current.set(key, list.scrollTop)
+    const rows = new Map<string, number>()
+    if (list.scrollTop > 0) {
+      const view = list.getBoundingClientRect()
+      for (const row of list.querySelectorAll<HTMLElement>('[data-nav]')) {
+        const box = row.getBoundingClientRect()
+        if (box.bottom <= view.top || !box.height) continue
+        if (box.top >= view.bottom) break
+        rows.set(row.dataset['nav']!, box.top - view.top)
+      }
+    }
+    anchors.current.set(key, rows)
+  }
+  const setQuery = (value: string) => {
+    const next = value.trim().toLowerCase()
+    if (next !== q) {
+      rememberPlace()
+      places.current.delete(`results:${scope}`)
+    }
+    change(old => ({ ...old, [scope]: value }))
+  }
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    el.scrollTop = places.current.get(key) ?? 0
+    const saved = anchors.current.get(key)
+    if (saved?.size) {
+      const top = el.getBoundingClientRect().top
+      // Whole sections can disappear. Use all surviving visible destinations,
+      // counting the nearest row for each destination only once.
+      const offsets = new Map<string, number>()
+      for (const row of el.querySelectorAll<HTMLElement>('[data-nav]')) {
+        const id = row.dataset['nav']!, was = saved.get(id)
+        if (was === undefined) continue
+        const box = row.getBoundingClientRect()
+        if (!box.height) continue
+        const shift = box.top - top - was
+        if (Math.abs(shift) < Math.abs(offsets.get(id) ?? Infinity)) offsets.set(id, shift)
+      }
+      const shifts = [...offsets.values()].sort((a, b) => a - b)
+      if (shifts.length) el.scrollTop += shifts[Math.floor(shifts.length / 2)]!
+    }
+    anchors.current.delete(key)
+    const remember = () => places.current.set(key, el.scrollTop)
+    return listen(el, 'scroll', remember, { passive: true })
+  }, [key, q])
+  const [composing, setComposing] = useState(false)
+  useLayoutEffect(() => { setComposing(false) }, [scope])
+  const composition = {
+    onCompositionStart: () => setComposing(true),
+    onCompositionEnd: () => setComposing(false),
+    onBlur: () => setComposing(false),
+  }
+  return { listRef, query, setQuery, q, composing, composition, rememberPlace }
+}
+
 function Sidebar(props: Omit<SidebarProps, 'seen' | 'lasts'>) {
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   return <SidebarMemo {...props} seen={seen} lasts={lasts} />
 }
 
-function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, scheduled = false, railPick = null }: { state: HubState; seen: Record<string, string>; lasts: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; scheduled?: boolean; railPick?: string | null }) {
+function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, railPick = null }: { state: HubState; seen: Record<string, string>; lasts: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; railPick?: string | null }) {
   // A phone and an iPad follow Discord's iOS list where it differs from its desktop one: the name's
   // chevron leads on, Invite stands beside Search, and a category has no "+" and no picture.
   const desktop = useDesktop()
@@ -1609,9 +1874,28 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const latestOpen = useRef(openLatest)
   latestOpen.current = openLatest
   const onOpen = useCallback((id: string) => latestOpen.current(id), [])
-  const listRef = useRef<HTMLDivElement>(null)
+  const scope = railPick ? `extension:${railPick}` : guild
+  const menuAccess = useStore(d => d.accessVersion)
+  const columns = useColumns()
+  const narrow = useMediaQuery(PHONE)
+  const railFolded = !narrow && columns.rail.collapsed
+  const sideFolded = !narrow && columns.side.collapsed
+  const sidebar = useRef<HTMLElement>(null)
+  const menuOwner = useRef<{ column: ColumnId; guild: string; category?: string; controller: AbortController } | null>(null)
+  useLayoutEffect(() => {
+    setSheet(null)
+    return () => {
+      menuOwner.current?.controller.abort()
+      menuOwner.current = null
+    }
+  }, [scope, menuAccess, state.me.id])
+  const searchState = useListSearch(scope)
+  const { listRef, query, setQuery, q, composing, composition } = searchState
+  useLayoutEffect(() => {
+    if (selection.get().kind === 'threads') selection.clear()
+  }, [scope])
   // Threads rise and arrive by themselves: what he is looking at stays where it is.
-  useScrollAnchor(listRef)
+  useScrollAnchor(listRef, `${scope}:${q}`)
   drawn('sidebar')
   const online = useStore((d) => d.online)
   // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
@@ -1619,25 +1903,61 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const favourites = useStore((d) => d.favourites)
   const mentionCounts = useStore((d) => d.mentions)
   const held = useStore((d) => d.held)
-  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const [sheet, setSheet] = useState<(SheetSpec & { signal?: AbortSignal }) | null>(null)
   // Discord's Create Channel dialog, from the server menu.
   const [creating, setCreating] = useState<{ guildId: string; category: boolean; parent?: Channel } | null>(null)
-  const [query, setQuery] = useState('')
   const [mask, changeMask] = useThreadFilter(state.me.id,guild)
+  const collapseKey = `collapsed:${navigationViewer(state)}`
   const filtering = mask !== ALL_MARKS
+  const pins = usePinnedRows(favourites, scope, !q && !filtering)
   // A session changes with every message of its agent, and each row reads its own. The list is
   // drawn again for a change of state only while a filter sorts by it.
   const states = useStore((d) => (filtering ? Object.fromEntries(Object.entries(d.sessions).map(([id, s]) => [id, s.state])) : NO_STATES), sameValues)
   const search = useRef<HTMLInputElement>(null)
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem('collapsed') ?? '{}'))
+  // If a filtered row disappears, typing on the body would continue the
+  // open chat's draft. Only recover this list's focus, never a new owner's.
+  const focusedMatch = useRef<Element | null>(null)
+  const watchMatch = (target: EventTarget) => {
+    focusedMatch.current = (q || filtering) && target instanceof Element ? target.closest('[data-nav]') : null
+  }
+  useLayoutEffect(() => { focusedMatch.current = null }, [scope, state.me.id])
+  useLayoutEffect(() => {
+    if (!focusedMatch.current || focusedMatch.current.isConnected) return
+    focusedMatch.current = null
+    if ((q || filtering) && document.activeElement === document.body) search.current?.focus({ preventScroll: true })
+  })
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem(collapseKey) ?? '{}'))
   const [showOlder, setShowOlder] = useState<Record<string, boolean>>({})
-  // Merged into the record: it also holds Favorites and the other servers' categories.
+  // The sticky heading folds from above; Hide older folds from below. Keep
+  // the control the reader used in place, even when both rows become one.
+  const folding = useRef<{ block: HTMLElement; centre?: number } | null>(null)
+  useLayoutEffect(() => {
+    const saved = folding.current, list = listRef.current
+    folding.current = null
+    if (!saved || !list?.contains(saved.block)) return
+    const older = saved.block.querySelector<HTMLElement>('.channel.older')
+    if (!older) return
+    const view = list.getBoundingClientRect()
+    const box = older.getBoundingClientRect()
+    const delta = saved.centre !== undefined
+      ? box.top + box.height / 2 - view.top - saved.centre
+      : Math.min(0, saved.block.getBoundingClientRect().top - view.top - (parseFloat(getComputedStyle(list).paddingTop) || 0))
+    if (Math.abs(delta) >= 1) scrollList(list, () => { list.scrollTop += delta })
+    older.focus({ preventScroll: true })
+  }, [showOlder])
+  // Search and status filters reveal matches even under a folded heading.
+  // Folding those results must not change the saved, unfiltered layout.
+  const filterKey = q || filtering ? JSON.stringify([guild, q, mask]) : ''
+  const [temporary, setTemporary] = useState<{ key: string; folds: Record<string, boolean> }>()
+  const folds = filterKey ? (temporary?.key === filterKey ? temporary.folds : {}) : collapsed
+  useEffect(() => setTemporary(undefined), [filterKey])
   const fold = (patch: Record<string, boolean>) => {
+    if (filterKey) return setTemporary({ key: filterKey, folds: { ...folds, ...patch } })
     const next = { ...collapsed, ...patch }
     setCollapsed(next)
-    localStorage.setItem('collapsed', JSON.stringify(next))
+    localStorage.setItem(collapseKey, JSON.stringify(next))
   }
-  const toggle = (id: string) => fold({ [id]: !collapsed[id] })
+  const toggle = (id: string) => fold({ [id]: !folds[id] })
   // A title is worked out once per thread object: a message anywhere redraws the sidebar,
   // and most of its rows have not changed.
   const titles = useMemo(() => new WeakMap<Channel, string>(), [ctx])
@@ -1656,20 +1976,56 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const left = useMemo(() => new Set(state.left_threads), [state.left_threads])
   const kept = (c: Channel) => c.id === current || (mentionCounts[c.id] ?? 0) > 0 || (!left.has(c.id) && (!hideMuted || !muted(c)))
   const passes = (t:Channel) => !filtering || Boolean(mask & markBit(states[t.id],unread(t)))
-  const q = query.trim().toLowerCase()
-  const hit = (c: Channel) => !q || title(c).toLowerCase().includes(q)
+  const checking = useStore(d => d.pendingAccess?.has('*') || d.pendingAccess?.has(guild))
+  const hit = (c: Channel) => !q || (!checking && matchesTitle(c, q, title(c)))
   const guilds = store.guilds()
+  // A replacement menu can occupy the same point and have the same title.
+  // The original server and column own even an action still waiting for Back.
+  useLayoutEffect(() => {
+    const owner = menuOwner.current
+    if (!owner) return
+    const folded = owner.column === 'rail' ? railFolded : sideFolded
+    const replaced = sheet && sheet.signal !== owner.controller.signal
+    const present = owner.category ? state.channels.some(c => c.id === owner.category && c.type === 4) : guilds.some(g => g.id === owner.guild)
+    if (!folded && !replaced && present) return
+    menuOwner.current = null
+    owner.controller.abort()
+    if (folded && sheet && !replaced) {
+      const next = !sideFolded ? '.side-title' : !railFolded ? '.rail-item.active' : '.user-panel-me'
+      sidebar.current?.querySelector<HTMLElement>(next)?.focus({ preventScroll: true })
+    }
+  }, [railFolded, sideFolded, guilds, state.channels, sheet])
+  const openMenu = (gid: string, column: ColumnId, build: (show: (spec: SheetSpec) => void) => SheetSpec, category?: string) => {
+    const pending = store.data.pendingAccess
+    if (pending?.has('*') || pending?.has(gid) || menuAccess !== store.data.accessVersion) return
+    if (column === 'rail' ? railFolded : sideFolded) return
+    // A quick reopen on the very same target keeps the chosen write, but an
+    // old child menu must never reopen over the new one.
+    const previous = menuOwner.current
+    const same = previous?.guild === gid && previous.column === column && previous.category === category
+    if (!same) previous?.controller.abort()
+    const controller = same ? previous.controller : new AbortController()
+    const owner = menuOwner.current = { column, guild: gid, category, controller }
+    const show = (spec: SheetSpec) => {
+      if (menuOwner.current === owner && !controller.signal.aborted) setSheet({ ...spec, signal: controller.signal })
+    }
+    show(build(show))
+    return controller.signal
+  }
+  // The server name's own menu, while it is open: its pill held and its chevron turned, as Discord's.
+  const [titleMenu, setTitleMenu] = useState<AbortSignal | null>(null)
+  const titleOpen = titleMenu !== null && sheet?.signal === titleMenu
   // A rail entry's own column in the channel list's place, while it is picked.
   const column = railPick ? extensions.find((e) => e.id === railPick) : undefined
   const inGuild = (c: Channel) => (c.guild_id ?? state.guild.id) === guild
   const guildName = guilds.find((g) => g.id === guild)?.name ?? state.guild.name
-  const categories = state.channels.filter((c) => c.type === 4 && inGuild(c)).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+  const categories = state.channels.filter((c) => c.type === 4 && inGuild(c)).sort(byChannelOrder)
   // Kimaki can make its own voice channel before an import brings Discord's of the same
   // name: one row for the two, unless the later one is open or has people in it.
   const inCall = new Set((state.voice_states ?? []).map((v) => v.channel_id))
   const text = state.channels
     .filter((c) => (c.type === 0 || c.type === 2 || c.type === 5 || c.type === 15) && inGuild(c))
-    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    .sort(byChannelOrder)
     .filter((c, i, all) => c.type !== 2 || c.id === current || inCall.has(c.id) || !all.slice(0, i).some((o) => o.type === 2 && o.name === c.name && o.parent_id === c.parent_id))
   const groups: Array<{ category: Channel | null; channels: Channel[] }> = [
     { category: null, channels: text.filter((c) => !c.parent_id || !categories.some((cat) => cat.id === c.parent_id)) },
@@ -1709,6 +2065,13 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     return { byParent, visible: kept.visible, opened: kept.opened, nextExpiry: listedNow.nextExpiry }
   }, [listedNow, holding, sessionsRead, current])
   const holdHandlers = {
+    onFocusCapture: (e: React.FocusEvent) => watchMatch(e.target),
+    onBlurCapture: (e: React.FocusEvent) => { if (e.relatedTarget) focusedMatch.current = null },
+    // WebKit can blur the input on press without focusing the button.
+    onMouseDownCapture: (e: React.MouseEvent) => {
+      if (e.button === 0 && document.activeElement === search.current) watchMatch(e.target)
+    },
+    onMouseUpCapture: () => { if (document.activeElement !== focusedMatch.current) focusedMatch.current = null },
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(true),
     onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && !e.currentTarget.querySelector(':focus-visible') && setHolding(false),
     // Keyboard focus walking the rows holds them too; a row focused by its click does not.
@@ -1740,26 +2103,15 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       </OlderThreads>
     )
   }
-  const row = (thread: Channel) => (
+  const row = (thread: Channel, pin?: Pin) => (
     <Fragment key={thread.id}>
-      <ThreadRow thread={thread} title={title(thread)} current={thread.id === current} unread={unread(thread)} muted={muted(thread)} favourite={favourites.includes(thread.id)} mentions={thread.id === current && !(thread.id in held) ? 0 : (mentionCounts[thread.id] ?? 0)} onOpen={onOpen} onSheet={setSheet} />
+      <ThreadRow thread={thread} title={title(thread)} current={thread.id === current} unread={unread(thread)} muted={muted(thread)} pin={pin} mentions={thread.id === current && !(thread.id in held) ? 0 : (mentionCounts[thread.id] ?? 0)} onOpen={onOpen} onSheet={setSheet} />
       {thread.id === current && !q && <LinkedRows mask={mask} unread={unread} threadId={thread.id} title={title} onOpen={onOpen} />}
     </Fragment>
   )
-  // Discord's Favorites category: this server's favourite channels and threads, in the order added.
-  const favouriteRows = favourites.flatMap((id) => {
-    const thread = state.threads.find((t) => t.id === id)
-    if (thread) return inGuild(thread) && hit(thread) && passes(thread) ? [row(thread)] : []
-    const channel = text.find((c) => c.id === id)
-    if (!channel || (q && !hit(channel)) || filtering) return []
-    return [<Fragment key={channel.id}>{active(channel, threadList.byParent.get(channel.id) ?? [], <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threadList.byParent.get(channel.id) ?? []} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} favourite onOpen={onOpen} onSheet={setSheet} />)}</Fragment>]
-  })
-  // Favorites folds per server.
-  const favouritesKey = `favourites:${guild}`
-  const favouritesHidden = Boolean(collapsed[favouritesKey] && !q && !filtering)
   // Count the rows we actually offer. A thread in the snapshot may have been
   // left, muted or held out of the list while the pointer rests on it.
-  let hasResults = favouriteRows.length > 0
+  let hasResults = false
 
   // Drag to reorder, as Discord, for people who can manage channels, with a mouse; not on phones.
   const mouse = useMediaQuery('(min-width: 768px) and (pointer: fine)')
@@ -1767,6 +2119,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const [drag, setDrag] = useState<{ id: string; category: boolean } | null>(null)
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
   const ended = () => (setDrag(null), setDrop(null))
+  useLayoutEffect(() => { ended() }, [scope, arrange])
   const source = (c: Channel): React.HTMLAttributes<HTMLElement> => arrange ? {
     draggable: true,
     onDragStart: (e) => {
@@ -1792,17 +2145,26 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const moving = drag, target = drop && state.channels.find((c) => c.id === drop.id)
     const dragged = moving && state.channels.find((c) => c.id === moving.id)
     ended()
-    if (!moving || !drop || !target || !dragged || target.id === dragged.id) return
+    if (!arrange || !moving || !drop || !target || !dragged || target.id === dragged.id || !inGuild(target) || !inGuild(dragged)) return
     const parent = moving.category ? undefined : target.type === 4 ? target.id : parentOf(target)
     const list = moving.category
       ? categories.filter((c) => c.id !== dragged.id)
-      : state.channels.filter((c) => c.id !== dragged.id && c.type !== 4 && !THREAD_TYPES.has(c.type) && !isDm(c) && inGuild(c) && parentOf(c) === parent).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+      : state.channels.filter((c) => c.id !== dragged.id && c.type !== 4 && !THREAD_TYPES.has(c.type) && !isDm(c) && inGuild(c) && parentOf(c) === parent).sort(byChannelOrder)
     list.splice(target.type === 4 && !moving.category ? 0 : list.findIndex((c) => c.id === target.id) + (drop.after ? 1 : 0), 0, dragged)
     const moves = list.flatMap((c, position) => {
       const reparent = c.id === dragged.id && parent !== undefined && parentOf(c) !== parent
       return c.position !== position || reparent ? [{ id: c.id, position, ...(reparent ? { parent_id: parent } : {}) }] : []
     })
-    if (moves.length) void api.reorderChannels(guild, moves).then(({ channels }) => channels.forEach((c) => store.apply('CHANNEL_UPDATE', c)), (err: Error) => store.notice(err.message))
+    if (moves.length) void api.reorderChannels(guild, moves).then(({ channels }) => {
+      // The response predates edits and removals received while dragging.
+      // Only accept order fields, and only if the position is still ours.
+      for (const c of channels) {
+        const original = byId(state.channels, c.id), live = store.channel(c.id)
+        if (!live || !original || !inGuild(live) || !moves.some(m => m.id === c.id)) continue
+        if (live.position !== original.position || live.parent_id !== original.parent_id) continue
+        store.apply('CHANNEL_UPDATE', { ...live, position: c.position, parent_id: c.parent_id })
+      }
+    }, (err: Error) => store.notice(err.message))
   }
   const line = (id: string) => (drop?.id === id ? (drop.after ? ' drop-after' : ' drop-before') : '')
   // Picked threads that left the hub leave the selection.
@@ -1811,11 +2173,13 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   // A server's menu: from the list's title, and from its icon in the rail (a right click; on a
   // phone "More Options" of what a long press on the icon shows). Settings are the open server's,
   // so for another server it is opened first.
-  const serverMenu = (gid: string, at: SheetAt, r: DOMRect): SheetSpec => {
+  const serverMenu = (gid: string, at: SheetAt, r: DOMRect, show: (spec: SheetSpec) => void, fromIcon = false): SheetSpec => {
     const within = (c: Channel) => (c.guild_id ?? state.guild.id) === gid
     const ids = [...state.channels, ...state.threads].filter(within).map((c) => c.id)
     const cats = state.channels.filter((c) => c.type === 4 && within(c))
     const muted = Boolean(state.notifications?.hide_muted?.includes(gid))
+    const server = { id: gid, type: -1 } as Channel
+    const notifications = () => bellSheet(state, server, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), show)
     const there = (run: () => void) => { if (gid !== guild) onGuild(gid); run() }
     return {
       at,
@@ -1829,54 +2193,69 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           ...(can(P.MANAGE_CHANNELS, null, gid) ? [{ label: 'Create channel', icon: 'plus' as const, run: () => setCreating({ guildId: gid, category: false }) }, { label: 'Create category', icon: 'menu' as const, run: () => setCreating({ guildId: gid, category: true }) }] : []),
         ],
         [
-          { label: 'Notification settings', icon: 'bell', run: () => setSheet(bellSheet(state, { id: gid, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet)), more: () => bellSheet(state, { id: gid, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet) },
+          ...(fromIcon ? [serverMuteAction(state, gid, at, show)] : []),
+          { label: 'Notification settings', icon: 'bell', run: () => show(notifications()), more: notifications },
           { label: 'Privacy settings', icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) },
           { label: 'Mark server as read', icon: 'check', run: () => store.markAllSeen(ids) },
         ],
         [
           { label: 'Collapse all categories', icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) },
-          { label: 'Copy server ID', icon: 'copy', run: () => void navigator.clipboard?.writeText(gid) },
+          { label: 'Copy server ID', icon: 'copy', run: () => void copyText(gid) },
         ],
         [{ label: 'Hide muted channels', icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.say) }],
       ],
     }
   }
-  // A long press on a server's icon (a phone), as Discord's: its name over Mark As Read,
+  // A long press on a server's icon (phone or tablet): its name over Mark As Read,
   // Notifications and More Options, beside the icon. A right click: the server's menu.
   const serverPress = (gid: string, el: HTMLElement, at: { x: number; y: number }) => {
     const r = el.getBoundingClientRect()
-    if (!isPhone()) return setSheet(serverMenu(gid, at, r))
+    // Leave the rail exposed so a second right click can pick another server.
+    if (desktop) return openMenu(gid, 'rail', show => serverMenu(gid, { x: r.right + 4, y: at.y }, r, show, true))
     const icon = beside(el.querySelector('.rail-guild') ?? el, 'right')
     const ids = [...state.channels, ...state.threads].filter((c) => (c.guild_id ?? state.guild.id) === gid).map((c) => c.id)
-    setSheet({
+    openMenu(gid, 'rail', show => ({
       at: icon,
       popover: true,
       title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
       groups: [[
         { label: 'Mark As Read', icon: 'check', run: () => store.markAllSeen(ids) },
-        { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, { id: gid, type: -1 } as Channel, icon, (text) => store.notice(text), setSheet)) },
-        { label: 'More Options', icon: 'gear', run: () => setSheet(serverMenu(gid, icon, r)) },
+        { label: 'Notifications', icon: 'bell', run: () => show(bellSheet(state, { id: gid, type: -1 } as Channel, icon, (text) => store.notice(text), show)) },
+        { label: 'More Options', icon: 'gear', run: () => show(serverMenu(gid, at, r, show)) },
       ]],
-    })
+    }))
   }
 
 
   return (
-    <nav className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
-      {guilds.length > 0 && <GuildRail guilds={guilds} current={guild} route={current} scheduled={scheduled} railPick={railPick} onGuild={onGuild} onOpen={onOpen} onPress={serverPress} />}
+    <nav ref={sidebar} className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
+      {guilds.length > 0 && <GuildRail guilds={guilds} current={guild} route={current} railPick={railPick} onGuild={onGuild} onOpen={onOpen} onPress={serverPress} />}
       {guilds.length > 0 && <ColumnHandle id="rail" label="Server list" />}
-      <div className="side-main">
+      <div className="side-main" inert={sideFolded}>
       {column?.rail?.Column ? (
         <column.rail.Column current={current} onOpen={onOpen} />
       ) : guild === DM_GUILD ? (
-        <DmList state={state} current={current} onOpen={onOpen} />
+        <DmList state={state} current={current} onOpen={onOpen} searchState={searchState} />
       ) : (
       <>
-      <div className="side-head">
-        <button
-          className="side-title"
+          <div className="side-head" onClick={(e) => {
+            // Empty space beside the server name is also a way back to the top on touch.
+            const el = listRef.current
+            if (!desktop && e.target === e.currentTarget && el) scrollList(el, () => el.scrollTo({ top: 0, behavior: motion() }))
+          }}>
+            <button
+              className="side-title"
           aria-haspopup="menu"
-          onClick={(e) => setSheet(serverMenu(guild, below(e.currentTarget.querySelector('.side-title-pill') ?? e.currentTarget, 'start'), e.currentTarget.getBoundingClientRect()))}
+          aria-expanded={titleOpen}
+          disabled={checking}
+          aria-busy={checking}
+          title={checking ? 'Checking server access…' : undefined}
+          onContextMenu={(e) => {
+            if (!desktop) return
+            e.preventDefault()
+            setTitleMenu(openMenu(guild, 'side', show => serverMenu(guild, { x: e.clientX, y: e.clientY }, e.currentTarget.getBoundingClientRect(), show)) ?? null)
+          }}
+          onClick={(e) => setTitleMenu(openMenu(guild, 'side', show => serverMenu(guild, below(e.currentTarget.querySelector('.side-title-pill') ?? e.currentTarget, 'start'), e.currentTarget.getBoundingClientRect(), show)) ?? null)}
         >
           <span className="side-title-pill">
             {guild === state.admin_guild_id && <Icon name="shield" size={16} className="admin-mark" />}
@@ -1893,9 +2272,13 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
         )}
         <div className="thread-search-tools"><label className="search">
           <Icon name="search" size={18} />
-          <input ref={search} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQuery('')} placeholder="Search" aria-label="Search sessions" />
+          <input ref={search} {...composition} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Search" aria-label="Search sessions" />
           {query && (
-            <button className="icon-button" style={{ width: 24, height: 24 }} onClick={() => setQuery('')} aria-label="Clear search">
+            <button className="icon-button" style={{ width: 24, height: 24 }} onClick={(e) => {
+              // The clear button disappears. Keep keyboard navigation in the field.
+              if (e.detail === 0) search.current?.focus({ preventScroll: true })
+              setQuery('')
+            }} aria-label="Clear search">
               <Icon name="close" size={16} />
             </button>
           )}
@@ -1913,43 +2296,56 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       <div className="channel-list" ref={listRef} {...holdHandlers}>
         {!q && extensions.map((e) => e.SidebarRow && <e.SidebarRow key={e.id} active={current === `x:${e.id}`} onOpen={() => onOpen(`x:${e.id}`)} />)}
         {!q && extensions.map(e => e.BeforeChannels && <e.BeforeChannels key={e.id} current={current} onOpen={onOpen} />)}
-        {favouriteRows.length > 0 && (
-          <div className="category">
-            <h3 className="category-head">
-              <button className={`category-name${favouritesHidden ? ' collapsed' : ''}`} onClick={() => toggle(favouritesKey)} aria-expanded={!favouritesHidden}>
-                <Icon name="down" size={14} />
-                Favorites
-              </button>
-            </h3>
-            {!favouritesHidden && favouriteRows}
-          </div>
-        )}
         {groups.map(({ category, channels }) => {
           if (channels.length === 0 && !category) return null
-          const hidden = Boolean(category && collapsed[category.id] && !q && !filtering)
+          const hidden = Boolean(category && folds[category.id])
           let anyKept = false
-          const rows = channels.flatMap((channel) => {
+          let foldedMatch = false
+          const ordered = pins.first(channels)
+          const channelPin = pins.forList(hidden ? [] : ordered.filter(kept))
+          const rows = ordered.flatMap((channel) => {
             const threads = threadList.byParent.get(channel.id) ?? []
             const matching = threads.filter(t=>hit(t)&&passes(t)&&kept(t))
             anyKept ||= kept(channel) || matching.length > 0
             if (filtering && !matching.length) return []
             if (q && !hit(channel) && matching.length === 0) return []
-            const shown = (t: Channel) => threadList.visible.has(t.id) || (filtering && markBit(states[t.id],unread(t)) !== 16)
+            if (hidden && (kept(channel) || matching.length)) foldedMatch = true
+            const shown = (t: Channel) => pins.rank.has(t.id) || threadList.visible.has(t.id) || (filtering && markBit(states[t.id],unread(t)) !== 16)
             const listed = (t: Channel) => t.id === current || threadList.opened.has(t.id) || shown(t)
             const live = q ? matching : matching.filter(listed)
             const older = q ? [] : matching.filter((t) => !listed(t))
             // Unfolded, "Hide older" stays while any thread would hide without the open one counted.
             const foldable = q ? [] : matching.filter((t) => !shown(t))
-            const visible = hidden ? live.filter((t) => t.id === current || unread(t)) : showOlder[channel.id] ? matching : live
-            if (hidden && channel.id !== current && !unread(channel) && visible.length === 0) return []
+            const needsRow = (c: Channel) => c.id === current || unread(c) || (mentionCounts[c.id] ?? 0) > 0
+            const visible = pins.first(hidden ? matching.filter(needsRow) : showOlder[channel.id] ? matching : live)
+            const threadPin = pins.forList(visible)
+            if (hidden && !needsRow(channel) && visible.length === 0) return []
             if (!kept(channel) && visible.length === 0) return []
+            const unfolded = !hidden && foldable.length > 0 && showOlder[channel.id]
+            const heading = active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} />)
+            const fold = (e: React.MouseEvent) => {
+              const button = e.currentTarget, list = listRef.current
+              const block = button.closest<HTMLElement>('[data-unfolded]')
+              if (block && list) {
+                const view = list.getBoundingClientRect(), box = button.getBoundingClientRect()
+                const below = button.classList.contains('older') && block.getBoundingClientRect().top < view.top
+                folding.current = { block, centre: below ? box.top + box.height / 2 - view.top : undefined }
+              }
+              setShowOlder(s => ({ ...s, [channel.id]: false }))
+            }
             return [
-              <div key={channel.id} className={drag && !drag.category ? `drop-target${line(channel.id)}` : undefined} onDragOver={drag && !drag.category ? (e) => over(e, channel.id, e.currentTarget.firstElementChild!) : undefined} onDrop={drag ? place : undefined}>
-                {active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} favourite={favourites.includes(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} />)}
+              <div key={channel.id} data-unfolded={unfolded || undefined} data-older-only={!hidden && !visible.length && older.length > 0 && !unfolded || undefined}
+                className={drag && !drag.category ? `drop-target${line(channel.id)}` : undefined} onDragOver={drag && !drag.category ? (e) => over(e, channel.id, e.currentTarget.firstElementChild!) : undefined} onDrop={drag ? place : undefined}>
+                {unfolded ? <div className="unfolded-head">
+                  {heading}
+                  <button className="row-fold" aria-label={`Show less in #${channel.name}`} onClick={fold}>
+                    Show less <Icon name="down" size={14} />
+                  </button>
+                </div> : heading}
                 {channel.type === 2 && <VoicePeople state={state} channel={channel} />}
                 {(visible.length > 0 || (!hidden && older.length > 0)) && (
                   <Tree>
-                    {visible.map(row)}
+                    {visible.map(t => row(t, threadPin(t.id)))}
                     {/* Folded: "N older" with its hover preview. Unfolded: the threads, then
                         "Hide older" under them (no preview: they are all in view). */}
                     {!hidden && older.length > 0 && !showOlder[channel.id] && (
@@ -1957,8 +2353,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                         <OlderRow threads={older} where={channel.name ?? undefined} unread={unread} mentions={older.reduce((n, t) => n + (mentionCounts[t.id] ?? 0), 0)} onClick={() => setShowOlder({ ...showOlder, [channel.id]: true })} />
                       </OlderThreads>
                     )}
-                    {!hidden && foldable.length > 0 && showOlder[channel.id] && (
-                      <button className="channel older" onClick={() => setShowOlder({ ...showOlder, [channel.id]: false })}>
+                    {unfolded && (
+                      <button className="channel older" onClick={fold}>
                         <span className="channel-name">Hide older</span>
                       </button>
                     )}
@@ -1967,8 +2363,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
               </div>,
             ]
           })
-          if (q || filtering ? rows.length === 0 : channels.length > 0 && !anyKept) return null
-          if (rows.length) hasResults = true
+          if (q || filtering ? !rows.length && !foldedMatch : channels.length > 0 && !anyKept) return null
+          if (rows.length || foldedMatch) hasResults = true
           return (
             <div
               key={category?.id ?? 'root'}
@@ -1981,21 +2377,23 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                 <h3 className="category-head">
                 <PressButton
                   onPress={(at) =>
-                    setSheet({
+                    openMenu(guild, 'side', show => ({
                       at,
                       title: category.name ?? '',
                       groups: [
                         [{ label: 'Mark as read', icon: 'eye', run: () => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])) }],
-                        // As Discord's menu of a category: a new channel in it, for who may manage its channels.
-                        ...(can(P.MANAGE_CHANNELS, category) ? [[{ label: 'Create Channel', icon: 'plus' as const, run: () => setCreating({ guildId: guild, category: false, parent: category }) }]] : []),
+                        ...(can(P.MANAGE_CHANNELS, category) ? [[
+                          { label: 'Create Channel', icon: 'plus' as const, run: () => setCreating({ guildId: guild, category: false, parent: category }) },
+                          { label: 'Edit category', icon: 'gear' as const, run: () => sessionActions.channelSettings?.(category.id) },
+                        ]] : []),
                         [
                           { label: hidden ? 'Expand category' : 'Collapse category', icon: 'down', run: () => toggle(category.id) },
                           { label: 'Collapse all categories', icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
                         ],
-                        alertActions(state, category, at, setSheet, (text) => store.notice(text)),
-                        [{ label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(category.id) }],
+                        alertActions(state, category, at, show, (text) => store.notice(text)),
+                        [{ label: 'Copy ID', icon: 'hash', run: () => void copyText(category.id) }],
                       ],
-                    })
+                    }), category.id)
                   }
                   className={`category-name${hidden ? ' collapsed' : ''}${machineOf(category)?.online === false ? ' down' : ''}${drag && !drag.category ? line(category.id) : ''}`}
                   onClick={() => toggle(category.id)}
@@ -2022,7 +2420,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             </div>
           )
         })}
-        {!hasResults && (filtering ? (
+        {!hasResults && !composing && (filtering ? (
           <div className="mark-empty" role="status">
             No matching threads. <button onClick={() => changeMask(ALL_MARKS)}>Show all statuses</button>
           </div>
@@ -2036,7 +2434,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       )}
       </div>
       <VoiceStrip state={state} onOpen={onOpen} />
-      <UserPanel state={state} />
+      <UserPanel key={store.settingsViewer()} state={state} />
       <ColumnHandle id="side" label="Channel list" />
       {/* On the body: the sidebar is a containing block (contain: layout), so a backdrop left
           inside it would cover the list only and a click in the chat would not close the menu. */}
@@ -2051,10 +2449,12 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
 // A direct message in the list: a tap opens it; a long press (a phone) or a right click shows its
 // menu, as Discord's: Profile, Favorite, Mark As Read, Mute Conversation and Close DM. Through the
 // one press (usePress) and sheet every row in the app uses.
-function DmRow({ channel, user, name, favourite, onSheet, ...rest }: React.ComponentProps<'button'> & { channel: Channel; user: User | undefined; name: string; favourite: boolean; onSheet: (spec: SheetSpec) => void }) {
+function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentProps<'button'> & { channel: Channel; user: User | undefined; name: string; pin?: Pin; onSheet: (spec: SheetSpec) => void }) {
   const press = usePress((at) => {
     const state = store.data.state
     if (!state) return
+    const viewer = store.viewerGuard(), access = store.data.accessVersion
+    const current = () => viewer() && access === store.data.accessVersion && !!store.channel(channel.id)
     const [mute] = alertActions(state, channel, at, onSheet, (text) => store.notice(text))
     onSheet({
       at,
@@ -2062,18 +2462,25 @@ function DmRow({ channel, user, name, favourite, onSheet, ...rest }: React.Compo
       groups: [
         user && !channel.machine ? [{ label: 'Profile', icon: 'user', run: () => onSheet(profileSheet({ user }, at, channel.id)) }] : [],
         [
-          { label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) },
+          ...favouriteActions(channel.id, pin),
           { label: 'Mark As Read', icon: 'eye', run: () => store.markSeen(channel.id) },
           ...(mute ? [mute] : []),
         ],
-        [{ label: 'Close DM', icon: 'close', red: true, run: () => void store.setDmClosed(channel.id, true).catch(store.say) }],
+        [{ label: 'Close DM', icon: 'close', red: true, run: () => {
+          if (!current()) return
+          void store.setDmClosed(channel.id, true).then(() => {
+            // A new message can reopen the row before the close reply arrives.
+            if (current() && location.hash === `#/c/${channel.id}` && dmClosed(channel.id, store.data.closedDms, store.lasts)) location.hash = '#/dms'
+          }, store.say)
+        } }],
+        developerMode() ? [{ label: 'Copy ID', icon: 'hash', run: () => { if (current() && developerMode()) void copyText(channel.id) } }] : [],
       ].filter((g) => g.length > 0) as SheetAction[][],
     })
   })
-  return <button {...rest} {...press} />
+  return <button {...rest} {...press} {...pin?.props} />
 }
 
-function DmList({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (id: string) => void }) {
+function DmList({ state, current, onOpen, searchState }: { state: HubState; current: string | null; onOpen: (id: string) => void; searchState: ReturnType<typeof useListSearch> }) {
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const presences = usePresences()
@@ -2082,25 +2489,34 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
   const machines = useStore((d) => d.machines)
   const favourites = useStore((d) => d.favourites)
   const closed = useStore((d) => d.closedDms)
-  const [query, setQuery] = useState('')
+  const { listRef, query, setQuery, q, composing, composition } = searchState
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
-  const q = query.trim().toLowerCase()
   const me = state.me.id
+  // A server visit unmounts this list. Conversations can cross the reader's
+  // position while away, just as they do behind a search.
+  const leaving = useRef(searchState.rememberPlace)
+  leaving.current = searchState.rememberPlace
+  useLayoutEffect(() => () => leaving.current(), [])
   // A closed DM stays out of the list until a message newer than its closing, or until it is
   // opened again (then it is open: the closing is undone).
-  const shut = (c: Channel) => closed[c.id] !== undefined && c.id !== current && snowflakeTime(lasts[c.id]) <= closed[c.id]!
-  useEffect(() => { if (current && closed[current] !== undefined) void store.setDmClosed(current, false).catch(() => {}) }, [current, closed])
+  const access = useStore(d => d.accessVersion)
+  useLayoutEffect(() => setSheet(null), [access, me, current])
+  const shut = (c: Channel) => c.id !== current && dmClosed(c.id, closed, lasts)
+  const pins = usePinnedRows(favourites, DM_GUILD, !q)
+  // Only an actual visit reopens a DM. A close notification is not a visit.
+  useEffect(() => { if (current && store.data.closedDms[current] !== undefined) void store.setDmClosed(current, false).catch(store.say) }, [current])
   const dms = state.channels
     .filter(isDm)
     .filter((c) => !shut(c))
     .map((c) => ({ c, user: dmUser(c, me), name: dmName(c, me) }))
     .filter(({ user, name }) => !q || `${name} ${user?.username ?? ''}`.toLowerCase().includes(q))
-    // Favourites first, in the order they were added, as Discord's (NAV0285); then by the newest message.
+    // Manual order for pinned conversations, newest message for the rest.
     .sort((a, b) => {
       const fa = favourites.indexOf(a.c.id), fb = favourites.indexOf(b.c.id)
       if (fa >= 0 || fb >= 0) return fa < 0 ? 1 : fb < 0 ? -1 : fa - fb
       return snowflakeGt(lasts[a.c.id] ?? a.c.id, lasts[b.c.id] ?? b.c.id) ? -1 : 1
     })
+  const dmPin = pins.forList(dms.map(({ c }) => c))
   const start = (at: SheetAt) => setSheet(newDmSheet(state, at, onOpen))
   // A phone's page is "Messages", as Discord's; a desktop's list keeps its name.
   const phone = useMediaQuery(PHONE)
@@ -2114,10 +2530,10 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
         </div>
         <label className="search">
           <Icon name="search" size={18} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
+          <input {...composition} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
         </label>
       </div>
-      <div className="channel-list dm-list">
+      <div className="channel-list dm-list" ref={listRef}>
         <div className="category">
           <div className="category-name static dm-head">
             Direct messages
@@ -2131,13 +2547,15 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
             const count = open ? 0 : (mentions[c.id] ?? 0)
             const status = c.machine ? (machines.find((m) => m.name.toLowerCase() === c.machine!.toLowerCase())?.online === false ? 'offline' : 'online') : user ? (presences[user.id]?.status ?? 'offline') : 'offline'
             return (
-              <DmRow key={c.id} channel={c} user={user} name={name} favourite={favourites.includes(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
+              <DmRow key={c.id} channel={c} user={user} name={name} pin={dmPin(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
                 <span className="dm-avatar">
                   <DmAvatar channel={c} size="panel" />
                   <i className={`presence ${status}`} />
                 </span>
                 <span className="channel-name"><E>{name}</E></span>
-                {(c.machine || user?.bot) && <span className="bot-tag">BOT</span>}
+                {pins.rank.has(c.id) && <PinMark />}
+                {(c.machine || user?.bot) && <BotTag />}
+                <DraftMark channelId={c.id} />
                 {count > 0 && <span className="badge num">{count > 99 ? '99+' : count}</span>}
               </DmRow>
             )
@@ -2145,7 +2563,7 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
         </div>
         {dms.length === 0 &&
           (q ? (
-            <Empty icon="search" title="No conversations match" />
+            !composing && <Empty icon="search" title="No conversations match" />
           ) : (
             <div className="dm-empty">
               <Empty icon="chat" title="No direct messages yet">
@@ -2163,6 +2581,10 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
 }
 
 // Who to write to: the people you share a server with (agents work in project channels).
+function dmClosed(id: string, closed: Record<string, number>, lasts: Record<string, string>) {
+  return closed[id] !== undefined && snowflakeTime(lasts[id]) <= closed[id]!
+}
+
 function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void): SheetSpec {
   const people = state.users.filter((u) => u.id !== state.me.id && !u.bot).sort((a, b) => displayName(a).localeCompare(displayName(b)))
   const open = (to: { recipient_id: string } | { machine: string }) => void store.openDm(to).then((c) => onOpen(c.id)).catch(() => {})
@@ -2194,20 +2616,33 @@ function Welcome({ name }: { name: string }) {
 
 // Lost the hub for more than a few seconds (not a quick reconnect): one pill at the top,
 // gone when the socket is back. The system light in the user panel says the same, quietly.
+// A hub that said it is restarting is not out of reach: the pill says so plainly, without the alarm.
+const connectionText = (restart: { update: boolean } | null) => restart ? (restart.update ? 'Updating the hub…' : 'Restarting the hub…') : 'Connecting to the hub…'
 function OfflineNotice() {
   const online = useStore((d) => d.online)
   const connecting = useStore((d) => !d.eventsClosed)
+  const restarting = useHubRestarting()
   const [shown, setShown] = useState(false)
   useEffect(() => {
     if (online) return setShown(false)
     const timer = window.setTimeout(() => setShown(true), 3000)
     return () => window.clearTimeout(timer)
   }, [online])
+  // Back is hidden at once, not after the effect: the hello is told before the restart is over,
+  // and in between the pill would flash the alarm.
   if (!shown || online) return null
+  if (restarting || connecting) {
+    return (
+      <div className="offline-notice restarting" role="status">
+        <Icon name="retry" size={16} />
+        {connectionText(restarting)}
+      </div>
+    )
+  }
   return (
     <div className="offline-notice" role="status">
-      <Icon name={connecting ? 'retry' : 'warn'} size={16} />
-      {connecting ? 'Connecting to the hub…' : "Can't reach the hub. Retrying."}
+      <Icon name="warn" size={16} />
+      Can't reach the hub. Retrying.
     </div>
   )
 }
@@ -2225,12 +2660,27 @@ function ServicesForView({ page, channel, ...props }: { page?: ClientExtension; 
   return <ServicesPanel {...props} scope={scope} />
 }
 
+// Reset the active navigation before mounting another viewer's controls. A
+// permission refresh alone is not a different viewer. Never inherit the old
+// URL merely because the new server happens to have the same channel ID.
+function Navigation() {
+  const viewer = useStore(d => navigationViewer(d.state))
+  const [active, setActive] = useState(viewer)
+  useLayoutEffect(() => {
+    if (active === viewer) return
+    selection.clear()
+    history.replaceState(null, '', '#/channels')
+    setActive(viewer)
+  }, [active, viewer])
+  return active === viewer ? <Main key={viewer} /> : null
+}
+
 function Main() {
   drawn('app')
   const state = useStore((d) => d.state)
   const opened = useStore((d) => d.opened)
   const [current, setCurrent] = useRoute()
-  const [drawer, setDrawer] = useState(() => !location.hash && isPhone())
+  const [drawer, setDrawer] = useState(() => (!location.hash || location.hash === '#/channels') && isPhone())
   // Phones: the pane that is covered (the chat under the list, or the list under a chat) is hidden
   // from VoiceOver, which read and tapped it through the one in front. aria-hidden, not inert: inert
   // has the whole pane styled and laid out again as it changes (the list of 880 threads: 40 to 50
@@ -2238,12 +2688,25 @@ function Main() {
   // Written on the elements after every render (a chat is new on each channel), only where it changes.
   const phone = useMediaQuery(PHONE)
   useLayoutEffect(() => {
+    let keyboard = false
     for (const el of document.querySelectorAll<HTMLElement>('.app > .sidebar, .app > section')) {
       const covered = phone && (el.classList.contains('sidebar') ? !drawer : drawer)
       if ((el.getAttribute('aria-hidden') === 'true') !== covered) {
-        if (covered) el.setAttribute('aria-hidden', 'true')
-        else el.removeAttribute('aria-hidden')
+        if (covered) {
+          // A focused descendant can keep the outgoing pane exposed to
+          // assistive technology. Transfer keyboard navigation, not a tap.
+          const active = document.activeElement
+          if (active instanceof HTMLElement && el.contains(active)) {
+            keyboard = active.matches('button:focus-visible')
+            active.blur()
+          }
+          el.setAttribute('aria-hidden', 'true')
+        } else el.removeAttribute('aria-hidden')
       }
+    }
+    if (keyboard && document.activeElement === document.body) {
+      const target = drawer ? '.app > .sidebar .channel.active' : '.app > .chat .chat-header .menu'
+      document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true })
     }
   })
   // On phones, arriving at a channel from outside the list (a notification, a link, Back)
@@ -2251,6 +2714,8 @@ function Main() {
   useEffect(() => {
     const onHash = () => {
       if (isPhone() && /^#\/(c\/|overview$|inbox$)/.test(location.hash)) {
+        // A link to a message in the current chat skips beforeRoute.
+        opening.current++
         navTurn(0)
         setDrawer(false)
       }
@@ -2260,19 +2725,32 @@ function Main() {
   }, [])
   const [modal, setModal] = useState<OpenModal | null>(null)
   const [linkSheet, setLinkSheet] = useState<SheetSpec | null>(null)
+  const [roleSheet, setRoleSheet] = useState<{ id: string; channelId: string; at: SheetAt } | null>(null)
+  const settingsViewer = store.settingsViewer()
+  useEffect(() => {
+    setLinkSheet(null)
+    setRoleSheet(null)
+  }, [settingsViewer])
   useColumnKeys()
   // The header's back/list button: the drawer on phones, unfolds the channel list on desktop.
   const showChannels = () => (isPhone() ? backRef.current() : toggleColumn('side', false))
-  const [guildPick, setGuildPick] = useState(() => localStorage.getItem('guild') ?? '')
+  const viewer = navigationViewer(state)
+  const guildKey = `guild:${viewer}`, lastKey = `lastByGuild:${viewer}`
+  const [guildPick, setGuildPick] = useState(() => localStorage.getItem(guildKey) ?? '')
   // Opening a channel moves the sidebar to its server and remembers it as that server's last.
   // A page (#/x/<id>) is in no server: the sidebar stays where it is.
-  const openGuild = current && !current.startsWith('x:') && store.guildOf(current)
+  // An unlisted destination has no known server until its lookup succeeds.
+  const destination = current ? store.channel(current) : undefined
+  const openGuild = destination && (destination.guild_id ?? state?.guild.id)
+  const linkOnly = Boolean(current && destination && opened[current] === destination)
   useEffect(() => {
     if (!openGuild || !current || current === 'overview' || current === 'inbox') return
     setGuildPick(openGuild)
-    localStorage.setItem('guild', openGuild)
-    localStorage.setItem('lastByGuild', JSON.stringify({ ...JSON.parse(localStorage.getItem('lastByGuild') ?? '{}'), [openGuild]: current }))
-  }, [current, openGuild])
+    localStorage.setItem(guildKey, openGuild)
+    // Link-only chats do not replace the last selectable row on the rail.
+    if (linkOnly) return
+    localStorage.setItem(lastKey, JSON.stringify({ ...JSON.parse(localStorage.getItem(lastKey) ?? '{}'), [openGuild]: current }))
+  }, [current, openGuild, linkOnly])
   // The hub owner's rail entry that is picked: from opening its page until a channel it does not own.
   const owner = state?.hub_owner === true
   const railFor = (id: string | null) => (owner && id ? extensions.find((e) => e.rail && (id === `x:${e.id}` || (railPick === e.id && e.rail.owns?.(id))))?.id ?? null : null)
@@ -2302,12 +2780,30 @@ function Main() {
   const route = useRef(current)
   const listed = useRef(drawer)
   const opening = useRef(0)
+  useLayoutEffect(() => () => { opening.current++ }, [])
   const popping = useRef<{ to: string; over?: HTMLElement; under?: HTMLElement } | null>(null)
   const coming = useRef<HTMLElement | null>(null)
+  const stackAccess = useStore(d => d.accessVersion)
+  useLayoutEffect(() => {
+    chatStack.bind(viewer)
+    snapshots.clear()
+  }, [viewer, stackAccess])
+  useLayoutEffect(() => { visitedRoutes.clear() }, [viewer])
+  useLayoutEffect(() => {
+    if (current && store.channel(current)) visitedRoutes.add(current)
+  }, [current, state])
+  useLayoutEffect(() => {
+    if (!state) return
+    chatStack.retain(id => id === 'overview' || (id.startsWith('x:')
+      ? extensions.some(e => id === `x:${e.id}` && e.Page && (!e.ownerOnly || state.hub_owner))
+      : Boolean(store.channel(id))))
+  }, [state, opened, current])
   useEffect(() => {
     if (!location.hash) chatStack.clear()
     // The chat being left, copied before it goes, to lie beneath the one coming in.
     beforeRoute.current = (next) => {
+      // A link, notification or Back supersedes a pending cold row tap too.
+      opening.current++
       coming.current?.remove()
       coming.current = null
       const chat = document.querySelector<HTMLElement>('.app > .chat')
@@ -2366,8 +2862,10 @@ function Main() {
   // before (usePhoneSwipes, over a copy of it), as without the scroller, not to the list.
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute('data-nav-held', navScrolls() && !drawer && chatStack.size() > 0)
-  }, [current, drawer])
+    document.documentElement.toggleAttribute('data-chat-stacked', !drawer && chatStack.size() > 0)
+  }, [current, drawer, state, opened])
   const back = () => {
+    opening.current++
     let to = chatStack.pop()
     while (to && to === current) to = chatStack.pop()
     // Back to the list: the slide sets off at once with the page as it is, and the list is said
@@ -2408,6 +2906,7 @@ function Main() {
   const membersSwipe = useRef<((open: boolean) => void) | null>(null)
   usePhoneSwipes(!linkSheet && !modal, drawer, openDrawer, membersSwipe, stacked)
   const closeDrawer = useCallback(() => {
+    opening.current++
     listed.current = false
     setDrawer(false)
   }, [])
@@ -2427,27 +2926,41 @@ function Main() {
       else closeDrawer()
     })
   }, [loaded, openDrawer, closeDrawer])
-  // Scheduled for every server stays as he left it on this device (desktops: on a phone it would
-  // cover the screen at start).
-  const [panel, setPanel] = useState<{ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'services' } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(() => (!isPhone() && localStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'scheduled' } : null))
-  const scheduledOpen = panel?.kind === 'scheduled' && !panel.channelId
+  // Scheduled is a popover now, not a docked column. Restore it on a desktop reload in
+  // this tab only: a new window must never open covered by another window’s popover.
+  const [panel, setPanel] = useState<{ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; mentions?: boolean } | DashboardView | null>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
+  const showDashboard = useCallback((view: DashboardView) => setPanel(p => p?.kind === view.kind ? null : view), [])
+  const scheduledOpen = panel?.kind === 'agents' && panel.tab === 'scheduled' && !panel.channelId
   useEffect(() => {
     if (isPhone()) return
-    if (scheduledOpen) localStorage.setItem(SCHEDULED_KEY, 'on')
-    else localStorage.removeItem(SCHEDULED_KEY)
+    if (scheduledOpen) sessionStorage.setItem(SCHEDULED_KEY, 'on')
+    else sessionStorage.removeItem(SCHEDULED_KEY)
   }, [scheduledOpen])
   // A channel's own page is about the chat that is open: it goes when another one opens.
   useEffect(() => setPanel((p) => (p?.kind === 'channel' && p.channelId !== current ? null : p)), [current])
+  // The phone sheet restores its trigger itself. The full tablet page has
+  // no sheet, so give an explicit Back its original title, without scrolling.
+  const returnTitle = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const title = returnTitle.current
+    returnTitle.current = null
+    if (!panel && title?.isConnected && document.activeElement === document.body) title.focus({ preventScroll: true })
+  }, [panel])
   // Threads, Pinned and Inbox float over the layout as popouts on a desktop (Panels.tsx): the
   // columns of a wide screen stay where they are under them.
   // The Workspace floats too, over the chat (WorkspacePopover.tsx).
-  const docked = panel && panel.kind !== 'threads' && panel.kind !== 'pins' && panel.kind !== 'inbox' && panel.kind !== 'workspace' ? panel : null
+  const docked = panel && panel.kind !== 'threads' && panel.kind !== 'pins' && panel.kind !== 'inbox' && panel.kind !== 'agents' && panel.kind !== 'machines' && panel.kind !== 'workspace' ? panel : null
   // Phones: the keyboard goes down with the view it was for (Back to the list, another chat, a
   // swipe, a panel or a sheet); once the move is over, any field it left off screen too (one in a
   // view still sliding in is let be until then).
   useLayoutEffect(() => {
     dropKeyboard()
-    const id = window.setTimeout(() => dropKeyboard('settled'), 450)
+    // A new field may already have focus in a sheet still sliding in when
+    // this older view settles. Only check the field the view left behind.
+    const field = document.activeElement
+    const id = window.setTimeout(() => {
+      if (document.activeElement === field) dropKeyboard('settled')
+    }, 450)
     return () => window.clearTimeout(id)
   }, [current, drawer, panel, modal, linkSheet])
   const account = state?.me.id
@@ -2498,7 +3011,7 @@ function Main() {
   // Channel panels follow the open channel, and close on pages that aren't channels.
   useEffect(() => {
     setPanel((p) => {
-      if (!p || !('channelId' in p) || p.kind === 'threads' || p.kind === 'workspace') return p
+      if (!p || !('channelId' in p) || p.kind === 'threads' || p.kind === 'workspace' || p.kind === 'search') return p
       if (!current || current === 'overview' || current === 'inbox') return null
       return p.kind === 'split' ? (p.channelId === current ? null : p) : { ...p, channelId: current }
     })
@@ -2520,29 +3033,34 @@ function Main() {
   const togglePanel = (next: { kind: 'pins' | 'links' | 'threads' | 'members' | 'workspace'; channelId: string }) => setPanel((p) => (p && p.kind === next.kind && 'channelId' in p && p.channelId === next.channelId ? null : next))
   sessionActions.links = (channelId) => setPanel({ kind: 'links', channelId })
   sessionActions.threads = (channelId) => setPanel({ kind: 'threads', channelId })
-  sessionActions.members = (channelId) => setPanel({ kind: 'members', channelId })
+  // A phone's member list is a drawer over the chat (PanelDrawer), as Discord's; the swipe from
+  // the chat's edge (usePhoneSwipes) still pulls it in from the side.
+  const members = (channelId: string) => (isPhone() ? setPanel({ kind: 'members', channelId, modal: true }) : togglePanel({ kind: 'members', channelId }))
+  sessionActions.members = (channelId) => (isPhone() ? members(channelId) : setPanel({ kind: 'members', channelId }))
   sessionActions.channelPage = (channelId) => setPanel({ kind: 'channel', channelId })
   // A thread opened from its channel sits beside it on desktop (Discord's split view).
   sessionActions.openThread = (id) => {
     if (isPhone() || current === id) setCurrent(id)
     else setPanel({ kind: 'split', channelId: id })
   }
-  sessionActions.services = () => setPanel((p) => (p?.kind === 'services' ? null : { kind: 'services' }))
+  sessionActions.services = () => setPanel({ kind: 'machines', tab: 'services' })
   sessionActions.inbox = () => setPanel((p) => (p?.kind === 'inbox' ? null : { kind: 'inbox' }))
   sessionActions.search = (channelId) => setPanel({ kind: 'search', ...(channelId && { channelId }) })
   sessionActions.mentions = channelId => setPanel({ kind: 'mentions', channelId })
   // A request link (#/requests/<id>, from an agent or the CLI) opens the Inbox, where it waits.
   useEffect(() => {
     const onHash = () => {
-      if (!/^#\/requests\/[0-9a-f]{12}$/.test(location.hash)) return
-      history.replaceState(null, '', current ? (current === 'overview' || current === 'inbox' ? `#/${current}` : `#/c/${current}`) : '#')
-      setPanel({ kind: 'inbox' })
+      const mentions = location.hash === '#/inbox'
+      if (!mentions && !/^#\/requests\/[0-9a-f]{12}$/.test(location.hash)) return
+      const back = current?.startsWith('x:') ? `#/x/${current.slice(2)}` : current === 'overview' ? '#/overview' : current ? `#/c/${current}` : '#'
+      history.replaceState(history.state, '', back)
+      setPanel({ kind: 'inbox', mentions })
     }
     onHash()
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [current])
-  sessionActions.scheduled = (channelId) => setPanel((p) => (p?.kind === 'scheduled' && p.channelId === channelId ? null : { kind: 'scheduled', ...(channelId && { channelId }) }))
+  sessionActions.scheduled = channelId => setPanel({ kind: 'agents', tab: 'scheduled', channelId })
   const [jumpTo, setJumpTo] = useState<{ channelId: string; messageId: string; nonce: number } | null>(null)
   // A message link (#/c/<channel>/<message>) opens the channel and jumps to the message.
   useEffect(() => {
@@ -2550,7 +3068,7 @@ function Main() {
       const m = /^#\/c\/(\d+)\/(\d+)/.exec(location.hash)
       if (!m) return
       setJumpTo({ channelId: m[1]!, messageId: m[2]!, nonce: Date.now() })
-      history.replaceState(null, '', `#/c/${m[1]}`)
+      history.replaceState(history.state, '', `#/c/${m[1]}`)
     }
     onHash()
     window.addEventListener('hashchange', onHash)
@@ -2593,15 +3111,27 @@ function Main() {
     if (current && current !== 'overview' && current !== 'inbox' && routeListed) rememberVisit(current)
   }, [current, routeListed])
   // A link to a chat no list shows opens it by id rather than another channel.
+  const lookupAccess = useStore(d => d.accessVersion)
+  useLayoutEffect(() => {
+    if (!panel || !('channelId' in panel) || !panel.channelId || panel.kind === 'workspace') return
+    if (!store.channel(panel.channelId)) setPanel(null)
+  }, [panel, state, opened])
   useEffect(() => {
     if (current && /^\d+$/.test(current) && state && !routeListed) void store.openById(current)
-  }, [current, Boolean(state), routeListed])
+  }, [current, Boolean(state), routeListed, lookupAccess])
   // Discord's navigation keys. Alt+arrows walk the sidebar rows in the order shown.
   useEffect(() => {
     // From the URL, not React state: the route updates a task after the hash changes.
-    const routeNow = () => /^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null
+    const routeNow = () => {
+      const id = /^#\/c\/(\d+)/.exec(location.hash)?.[1]
+      return id && store.channel(id) ? id : null
+    }
     const typing = (e: KeyboardEvent) => editable(e.target)
+    // Numbers and arrows use the same rail order. Home, when present, is first.
+    // Unread conversation links and global page buttons are not server stops.
+    const railStops = () => [...document.querySelectorAll<HTMLButtonElement>('.rail button.rail-item:not(.rail-global)')]
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
       const mod = e.metaKey || e.ctrlKey
       if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -2609,9 +3139,22 @@ function Main() {
       } else if (mod && e.key === '/') {
         e.preventDefault()
         setSwitcher((s) => (s === 'shortcuts' ? null : 'shortcuts'))
+      } else if (addShortcut(e) || (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e')) {
+        const button = messageBox()?.closest('.composer')?.querySelector<HTMLElement>(e.shiftKey ? '.attach' : '.emoji-button')
+        if (!button) return
+        e.preventDefault()
+        // A second press can close its own picker, but cannot operate a composer under a dialog.
+        if (!layerOpen() || (button.getAttribute('aria-expanded') === 'true' && !button.closest('[inert]'))) button.click()
+      } else if (layerOpen()) {
+        return
+      } else if (mod && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key) && isDesktop() && !typing(e) && !e.isComposing && e.keyCode !== 229) {
+        const target = railStops()[Number(e.key) - 1]
+        if (target) {
+          e.preventDefault()
+          target.click()
+        }
       } else if (mod && e.altKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        // Ctrl+Alt+arrows: the previous or next server on the rail.
-        const items = [...document.querySelectorAll<HTMLElement>('.rail .rail-item:not(.rail-global)')]
+        const items = railStops()
         const at = items.findIndex((r) => r.classList.contains('active'))
         const next = items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]
         if (next) {
@@ -2632,26 +3175,36 @@ function Main() {
         e.preventDefault()
         const kind = e.key.toLowerCase() === 'p' ? 'pins' : 'members'
         setPanel((p) => (p?.kind === kind && 'channelId' in p && p.channelId === id ? null : { kind, channelId: id }))
-      } else if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u') {
-        const attach = document.querySelector<HTMLElement>('.chat .composer .attach')
-        if (attach) {
-          e.preventDefault()
-          attach.click()
-        }
-      } else if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e') {
-        const emoji = document.querySelector<HTMLElement>('.chat .composer .emoji-button')
-        if (emoji) {
-          e.preventDefault()
-          emoji.click()
-        }
-      } else if (!mod && !e.altKey && e.key.length === 1 && e.key !== ' ' && !typing(e) && !(e.target as HTMLElement).closest?.('.message') && !layerOpen()) {
+      } else if (!mod && !e.altKey && e.key.length === 1 && e.key !== ' ' && !typing(e) && !(e.target as HTMLElement).closest?.('.message')) {
         // Typing anywhere goes to the message box, as in Discord (a paste too: message-box.ts).
         const box = messageBox()
         if (box) focusBox(box)
-      } else if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      } else if (e.key === 'Tab' && !mod && !e.shiftKey && !e.altKey && e.target === document.body) {
+        const box = resumeBox()
+        if (box) {
+          e.preventDefault()
+          focusBox(box)
+        }
+      } else if (e.key === 'PageUp' && e.shiftKey && !mod && !e.altKey && e.target instanceof Element) {
+        const target = e.target === document.body ? messageBox() : e.target
+        if (typing(e) && !target?.matches('.composer textarea')) return
+        const jump = target?.closest('.chat')?.querySelector<HTMLButtonElement>('.new-bar-jump')
+        if (jump) {
+          e.preventDefault()
+          if (!e.repeat) jump.click()
+        }
+      } else if (e.altKey && (!mod || e.shiftKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const stops = new Set<string>()
-        const rows = [...document.querySelectorAll<HTMLElement>('.sidebar [data-nav]')].filter((r) => (!e.shiftKey || r.classList.contains('unread') || r.dataset['nav'] === routeNow()) && !stops.has(r.dataset['nav']!) && stops.add(r.dataset['nav']!))
-        const at = rows.findIndex((r) => r.dataset['nav'] === routeNow())
+        const current = routeNow()
+        const rows = [...document.querySelectorAll<HTMLElement>('.sidebar [data-nav]')].filter((r) => {
+          const id = r.dataset['nav']!
+          if (stops.has(id)) return false
+          // A mention can still have a badge in a muted channel without an unread pip.
+          if (e.shiftKey && id !== current && (mod ? !store.data.mentions[id] : !r.classList.contains('unread'))) return false
+          stops.add(id)
+          return true
+        })
+        const at = rows.findIndex((r) => r.dataset['nav'] === current)
         const next = rows[at < 0 ? (e.key === 'ArrowDown' ? 0 : rows.length - 1) : at + (e.key === 'ArrowDown' ? 1 : -1)]
         if (next?.dataset['nav']) {
           e.preventDefault()
@@ -2678,7 +3231,13 @@ function Main() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return
       if (e.key.toLowerCase() === 'f') {
         e.preventDefault()
-        setPanel(e.shiftKey ? { kind: 'search', everywhere: true } : { kind: 'search', ...(searchHere.current && { channelId: searchHere.current }) })
+        const field = document.querySelector<HTMLInputElement>('.search-panel .search-page-field input')
+        if (field) {
+          field.focus({ preventScroll: true })
+          field.select()
+          if (!e.shiftKey) return
+        }
+        setPanel(e.shiftKey ? { kind: 'search', everywhere: true, q: field?.value } : { kind: 'search', ...(searchHere.current && { channelId: searchHere.current }) })
       } else if (e.key === ',' && !e.shiftKey) {
         e.preventDefault()
         sessionActions.settings?.()
@@ -2688,9 +3247,17 @@ function Main() {
     return () => window.removeEventListener('keydown', onKey, { capture: true })
   }, [])
 
-  useEffect(() => connectEvents((t, d) => store.apply(t, d), () => void store.resync(), (online) => store.setOnline(online)), [])
+  useEffect(() => connectEvents((t, d) => store.apply(t, d), (focus) => void store.resync(focus), (online) => store.setOnline(online)), [])
   useFocusReporting(current && current !== 'overview' && current !== 'inbox' ? current : null)
-  useNotificationClicks((channelId, messageId) => (messageId ? jump(channelId, messageId) : setCurrent(channelId)))
+  // A chat opened from outside the list. The chat a phone keeps under its list is already the
+  // route, so no hashchange comes to close the list over it.
+  const reveal = (channelId: string) => {
+    setCurrent(channelId)
+    setDrawer(false)
+    // On a phone the panel covers the thread: close it so the chat is visible.
+    if (isPhone()) setPanel(null)
+  }
+  useNotificationClicks((channelId, messageId) => (messageId ? jump(channelId, messageId) : reveal(channelId)))
 
   // Every Markdown block reads its text again when this context changes, so it must change
   // only when a name it resolves can. `state` itself is replaced by every presence update;
@@ -2700,6 +3267,8 @@ function Main() {
   const aliases = useStore((d) => d.state?.user_aliases)
   const roles = useStore((d) => d.state?.roles)
   const sessionThreads = useStore((d) => d.state?.sessionThreads)
+  // The time format chosen in Appearance: every row's time and stamps are written again with it.
+  const timeFormat = useTimeFormat()
   const ctx: MarkdownContext = useMemo(
     () => {
       const live = () => store.data.state
@@ -2723,6 +3292,10 @@ function Main() {
           return true
         },
         openChannel: (id) => setCurrent(id),
+        openRole: (id, at) => {
+          const channelId = currentRef.current
+          if (channelId) setRoleSheet({ id, channelId, at: beside(at, 'right') })
+        },
         isThread: (id) => { const s = live(); return Boolean(s && byId(s.threads, id)) },
         role: (id) => {
           for (const list of Object.values(live()?.roles ?? {})) {
@@ -2747,24 +3320,24 @@ function Main() {
             .filter((c) => wanted.has(c.type) && !c.thread_metadata?.archived && sameGuild(state, here, c))
             .map((c) => ({ label: `${c.type >= 10 && c.type <= 12 ? '' : '#'}${plain(c.name ?? '')}`, value: c.id, description: state.channels.find((p) => p.id === c.parent_id)?.name ?? undefined }))
         },
-        linkMenu: ({ url, channelId }, at) =>
+        linkMenu: ({ url, channelId, label }, at) =>
           setLinkSheet({
             at,
             title: channelId ? plain(live()?.threads.find((c) => c.id === channelId)?.name ?? live()?.channels.find((c) => c.id === channelId)?.name ?? 'Link') : 'Link',
-            subtitle: url,
+            subtitle: label ?? url,
             groups: [
               [
                 ...(channelId ? [{ label: 'Go to channel', icon: 'thread' as const, run: () => setCurrent(channelId) }] : []),
                 { label: 'Open link', icon: 'external' as const, run: () => void window.open(url, '_blank', 'noopener') },
-                { label: 'Copy link', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(url) },
+                { label: 'Copy link', icon: 'copy' as const, run: () => void copyText(url) },
                 ...('share' in navigator ? [{ label: 'Share link', icon: 'share' as const, run: () => void navigator.share({ url }).catch(() => {}) }] : []),
               ],
             ],
           }),
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the values are read live; these say when a name changed
-    [names, users, aliases, roles, sessionThreads, setCurrent],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the values are read live; these say when a name or the time format changed
+    [names, users, aliases, roles, sessionThreads, setCurrent, timeFormat],
   )
 
   if (!state)
@@ -2774,38 +3347,45 @@ function Main() {
       </div>
     )
   const overview = current === 'overview'
-  const inbox = current === 'inbox'
   const page = current?.startsWith('x:') ? extensions.find((e) => e.id === current.slice(2) && e.Page && (!e.ownerOnly || state.hub_owner === true)) : undefined
   const jump = (channelId: string, messageId: string) => {
     setJumpTo({ channelId, messageId, nonce: Date.now() })
-    setCurrent(channelId)
-    setDrawer(false)
-    // On a phone the panel covers the thread: close it so the jump is visible.
-    if (isPhone()) setPanel(null)
+    reveal(channelId)
   }
   const routed = current && (state.channels.find((c) => c.id === current) ?? state.threads.find((c) => c.id === current) ?? opened[current])
   // Direct messages picked with none open: their own empty page, not some server's channel.
-  const dmHome = !overview && !inbox && !page && guildPick === DM_GUILD && !routed
+  const unresolved = Boolean(current && /^\d+$/.test(current) && !routed)
+  const dmHome = !overview && !page && guildPick === DM_GUILD && !routed && !unresolved
   // A link to a chat no list has: nothing in its place until the hub says what it is.
-  const asking = Boolean(current && /^\d+$/.test(current) && !routed && opened[current] === undefined)
-  const channel = overview || inbox || page || dmHome || asking ? undefined : routed || state.channels.find((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === guildPick) || state.channels.find((c) => c.type === 0)
+  const asking = unresolved && current && current.length <= 20 && opened[current] === undefined
+  const guildIds = [...store.guilds().map((g) => g.id), ...(state.private_channels ? [DM_GUILD] : [])]
+  // An empty server must not inherit another server's chat or search target.
+  const chooseChannel = !current && location.hash === '#/channels'
+  const channel = overview || page || dmHome || unresolved || chooseChannel ? undefined : routed || state.channels.find((c) => c.type === 0 && (!guildIds.includes(guildPick) || (c.guild_id ?? state.guild.id) === guildPick))
   searchHere.current = channel?.id ?? null
   // The server shown in the sidebar: the open channel's, else the one picked last.
-  const guildIds = [...store.guilds().map((g) => g.id), ...(state.private_channels ? [DM_GUILD] : [])]
   const activeGuild = guildIds.includes(guildPick) ? guildPick : channel?.guild_id && guildIds.includes(channel.guild_id) ? channel.guild_id : state.guild.id
   // Reads the hub's live lists: the sidebar can keep an earlier copy of this callback.
   const pickGuild = (id: string) => {
+    // A slow channel request from the previous server no longer owns navigation.
+    ++opening.current
     const state = store.data.state!
     setGuildPick(id)
-    localStorage.setItem('guild', id)
+    localStorage.setItem(guildKey, id)
     setRailLeft(current)
     if (isPhone()) return
-    const last = JSON.parse(localStorage.getItem('lastByGuild') ?? '{}')[id] as string | undefined
+    const last = JSON.parse(localStorage.getItem(lastKey) ?? '{}')[id] as string | undefined
     const newest = (list: Channel[]) => [...list].sort((a, b) => (snowflakeGt(store.lasts[a.id] ?? a.id, store.lasts[b.id] ?? b.id) ? -1 : 1))[0]
-    const target = [...state.channels, ...state.threads].find((c) => c.id === last) ?? (id === DM_GUILD ? newest(state.channels.filter(isDm)) : state.channels.find((c) => c.type === 0 && c.guild_id === id))
+    const belongs = (c: Channel) => (c.guild_id ?? state.guild.id) === id
+    const available = (c: Channel) => !isDm(c) || !dmClosed(c.id, store.data.closedDms, store.lasts)
+    const target = [...state.channels, ...state.threads].find((c) => c.id === last && belongs(c) && available(c)) ?? (id === DM_GUILD ? newest(state.channels.filter(c => isDm(c) && available(c))) : state.channels.find((c) => c.type === 0 && belongs(c)))
     if (target) setCurrent(target.id)
     // No conversations yet: leave the open channel for the direct messages' own page.
     else if (id === DM_GUILD) location.hash = '#/dms'
+    else {
+      location.hash = '#/'
+      takeRoute.current?.()
+    }
   }
   const open = (id: string) => {
     // Phones, from the list: a chat with no messages here yet slides in once they are (or after
@@ -2814,7 +3394,12 @@ function Main() {
     // asked for them already. A later tap wins.
     const turn = ++opening.current
     if (isPhone() && drawer && id !== current && /^\d+$/.test(id) && !store.data.messages[id]?.list.length) {
-      void store.messagesReady(id, OPEN_WAIT_MS).then(() => turn === opening.current && openNow(id))
+      // The selected row can disappear before its page is ready. An
+      // unrelated deletion elsewhere should not cancel this tap.
+      const viewer = store.data.viewerVersion, known = store.channel(id)
+      void store.messagesReady(id, OPEN_WAIT_MS).then(() => {
+        if (turn === opening.current && viewer === store.data.viewerVersion && (!known || store.channel(id))) openNow(id)
+      })
       return
     }
     openNow(id)
@@ -2832,22 +3417,29 @@ function Main() {
   const chatId = channel && ![2, 4, 15].includes(channel.type) ? channel.id : null
   membersSwipe.current = chatId && (!panel || (panel.kind === 'members' && panel.channelId === chatId)) ? (on) => setPanel(on ? { kind: 'members', channelId: chatId } : null) : null
 
-  useAppBadge()
+  const inboxCount = useInboxCount()
+  useAppBadge(inboxCount)
 
   // Where you are, for the desktop app's title bar and the browser tab (Discord's "#general | Server").
-  const placeName = overview ? 'Dashboard' : inbox ? 'Mentions' : page ? (page.title ?? page.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
-  const here = overview || inbox || page || !channel ? null : isDm(channel) ? `@${dmName(channel, state.me.id)}` : THREAD_TYPES.has(channel.type) ? plain(channel.name ?? '') : `#${channel.name ?? ''}`
-  const placeGuild = overview || inbox || page || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
-  const placeMark: PlaceMark | null = overview ? { glyph: 'eye' } : inbox ? { glyph: 'at' } : page ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : placeGuild?.icon ? { image: `/client/guild-icons/${placeGuild.id}?v=${placeGuild.icon}` } : { initials: initials(placeName) }
+  const placeName = overview ? 'Dashboard' : page ? (page.title ?? page.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
+  const here = overview || page || !channel ? null : isDm(channel) ? `@${dmName(channel, state.me.id)}` : THREAD_TYPES.has(channel.type) ? plain(channel.name ?? '') : `#${channel.name ?? ''}`
+  const selectedRole = roleSheet && channel?.id === roleSheet.channelId && here ? rolesIn(state, channel).find(r => r.id === roleSheet.id) : null
+  if (roleSheet && !selectedRole) setRoleSheet(null)
+  const holders = selectedRole && channel ? new Set(state.members?.[channel.guild_id ?? state.guild.id]?.filter(m => m.roles.includes(selectedRole.id)).map(m => m.user_id)) : null
+  const placeGuild = overview || page || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
+  const placeMark: PlaceMark | null = overview ? { glyph: 'eye' } : page ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : placeGuild?.icon ? { image: `/client/guild-icons/${placeGuild.id}?v=${placeGuild.icon}` } : { initials: initials(placeName) }
   const placeKey = JSON.stringify(placeMark)
   useEffect(() => {
     setPlace(placeName, placeMark)
-    document.title = here && activeGuild !== DM_GUILD ? `${here} | ${placeName}` : here ?? placeName
-  }, [placeName, placeKey, here, activeGuild])
+    const title = here && activeGuild !== DM_GUILD ? `${here} | ${placeName}` : here ?? placeName
+    document.title = inboxCount ? `(${inboxCount}) ${title}` : title
+  }, [placeName, placeKey, here, activeGuild, inboxCount])
 
   return (
     <div className="app">
       <OfflineNotice />
+      <CopyNotice />
+      <MediaExport />
       {shareAgain && (
         <div className="offline-notice share-again" role="status">
           <Icon name="share" size={16} />
@@ -2855,22 +3447,22 @@ function Main() {
         </div>
       )}
       {/* Discord's first Tab stop: straight to the conversation. */}
-      <button className="skip-link" onClick={() => (document.querySelector<HTMLElement>('.composer textarea') ?? document.querySelector<HTMLElement>('.messages'))?.focus()}>
+      <button className="skip-link" onClick={() => (messageBox() ?? document.querySelector<HTMLElement>('.messages'))?.focus()}>
         Skip to the conversation
       </button>
       <Tooltips />
       <WhenHost />
       <RenameHost />
       <BulkModelHost />
-      <Profiler id="sidebar" onRender={rendered}>
-        <Sidebar state={state} current={overview ? 'overview' : inbox ? 'inbox' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} scheduled={panel?.kind === 'scheduled' && !panel.channelId} railPick={railPick} />
-      </Profiler>
+      <OpenDashboard.Provider value={showDashboard}>
+        <Profiler id="sidebar" onRender={rendered}>
+          <Sidebar state={state} current={overview ? 'overview' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
+        </Profiler>
+      </OpenDashboard.Provider>
       {overview ? (
         <Overview onMenu={showChannels} onOpen={open} onSearch={() => setPanel({ kind: 'search' })} />
       ) : page?.Page ? (
         <page.Page key={`x${page.id}`} onMenu={showChannels} onOpen={open} />
-      ) : inbox ? (
-        <Inbox onMenu={showChannels} onJump={jump} onSearch={() => setPanel({ kind: 'search' })} />
       ) : channel && channel.type === 2 ? (
         <VoiceView
           key={`v${channel.id}`}
@@ -2916,15 +3508,20 @@ function Main() {
           onPins={() => togglePanel({ kind: 'pins', channelId: channel.id })}
           onLinks={() => togglePanel({ kind: 'links', channelId: channel.id })}
           onThreads={() => togglePanel({ kind: 'threads', channelId: channel.parent_id && state.threads.some((t) => t.id === channel.id) ? channel.parent_id : channel.id })}
-          onMembers={() => togglePanel({ kind: 'members', channelId: channel.id })}
+          onMembers={() => members(channel.id)}
           onWorkspace={() => { const open = panel?.kind === 'workspace' && panel.channelId === channel.id; if (open) holdBoardShut(channel.id); setBoardLocation(state.me.id, channel.id, !open) }}
         />
       ) : (
         <section className="chat no-channel">
-          <button className="icon-button menu" onClick={() => setDrawer(true)} aria-label="Channels">
+          <button className="icon-button menu" onClick={showChannels} aria-label="Channels">
             <Icon name="back" />
           </button>
-          {dmHome ? (
+          {chooseChannel ? <Empty icon="hash" title="Choose a channel" /> : unresolved && current ? (
+            asking ? <LoadingMark /> : <Empty icon="hash" title="Channel unavailable">
+              Check the link or your access.{' '}
+              {current.length <= 20 && <button className="link-button" onClick={() => void store.openById(current, true)}>Try again</button>}
+            </Empty>
+          ) : dmHome ? (
             <Empty icon="chat" title="No conversation open">
               Pick someone on the left, or{' '}
               <button className="link-button" onClick={(e) => setLinkSheet(newDmSheet(state, below(e.currentTarget), open))}>
@@ -2939,31 +3536,26 @@ function Main() {
           )}
         </section>
       )}
-      {panel?.kind === 'search' && <SearchPanel key="search" initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={() => setPanel(null)} onJump={jump} onOpen={(id) => (setPanel(null), open(id))} />}
+      {panel?.kind === 'search' && <SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={() => setPanel(null)} onJump={jump} onOpen={(id) => (setPanel(null), open(id))} />}
       {linkSheet && <Sheet spec={linkSheet} onClose={() => setLinkSheet(null)} />}
+      {selectedRole && roleSheet && holders && channel && <Sheet onClose={() => setRoleSheet(null)} spec={{
+        title: `@${selectedRole.name}`, at: roleSheet.at,
+        groups: [holders.size ? peopleIn(state, channel).filter(u => holders.has(u.id)).map(user => ({
+          label: user.global_name ?? user.username,
+          run: () => setLinkSheet(profileSheet({ user }, roleSheet.at, roleSheet.channelId)),
+        })) : [{ label: 'No members', disabled: true, run: () => {} }]],
+      }} />}
       <CallPill state={state} current={channel?.id ?? null} listed={drawer} onOpen={open} />
       <LogOutHost />
       <PairLinkHost />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
-      {panel?.kind === 'services' && (
-        <ServicesForView
-          key={page ? `x${page.id}` : 'chat'}
-          page={page}
-          channel={channel}
-          onClose={() => setPanel(null)}
-          onOpen={(id) => {
-            setCurrent(id)
-            setDrawer(false)
-            if (isPhone()) setPanel(null)
-          }}
-        />
-      )}
       {panel?.kind === 'links' && <LinksPanel key={`l${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onJump={jump} />}
       {panel?.kind === 'split' && channel && (() => {
         const thread = state.threads.find((t) => t.id === panel.channelId)
         if (!thread || thread.id === channel.id) return null
         return (
           <aside className="side-panel split-panel" role="complementary" aria-label="Thread">
+            <ThreadDivider />
             <Chat
               key={`split-${thread.id}`}
               channel={thread}
@@ -2982,17 +3574,25 @@ function Main() {
           </aside>
         )
       })()}
-      {panel?.kind === 'scheduled' && <ScheduledPanel key={`sch${panel.channelId ?? ''}`} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false); if (isPhone()) setPanel(null) }} />}
-      {panel?.kind === 'inbox' && <InboxPanel onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
+      {panel?.kind === 'inbox' && <InboxPanel key={panel.mentions ? 'mentions' : 'inbox'} startMentions={panel.mentions} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
+      {(panel?.kind === 'agents' || panel?.kind === 'machines') && (
+        <DashboardPanel key={panel.kind} view={panel} show={setPanel} onClose={() => setPanel(null)}
+          onOpen={id => { setPanel(null); open(id) }} onJump={(c, m) => { setPanel(null); jump(c, m) }}
+          services={<ServicesForView key={page ? `x${page.id}` : 'chat'} page={page} channel={channel} onClose={() => setPanel(null)} onOpen={id => { setPanel(null); open(id) }} />} />
+      )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
-      {panel?.kind === 'channel' && (
+      {panel?.kind === 'channel' && (() => {
+        const page = (
         <ChannelPage
           key={`cp${panel.channelId}`}
           channelId={panel.channelId}
           ctx={ctx}
-          onClose={() => setPanel(null)}
+          onClose={() => {
+            if (!isPhone() && current === panel.channelId) returnTitle.current = document.querySelector('.app > .chat .chat-header .chat-title')
+            setPanel(null)
+          }}
           onJump={(c, m) => { jump(c, m); setPanel(null) }}
           onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }}
           onCreate={() => startThread(panel.channelId)}
@@ -3000,13 +3600,18 @@ function Main() {
           // The page goes first: the options open over the chat they are about.
           onMore={() => { setPanel(null); requestAnimationFrame(() => sessionActions.options?.()) }}
         />
-      )}
-      {panel?.kind === 'members' && <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />}
+        )
+        // A phone: the page is a drawer over the chat, as Discord's; an iPad keeps the whole screen.
+        return isPhone() ? <PanelDrawer key={`cpd${panel.channelId}`} title={plain(store.channel(panel.channelId)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
+      })()}
+      {panel?.kind === 'members' && (panel.modal && isPhone()
+        ? <PanelDrawer key={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} /></PanelDrawer>
+        : <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />)}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
       {switcher === 'switcher' && <QuickSwitcher current={channel?.id ?? null} onOpen={open} onGuild={pickGuild} onClose={() => setSwitcher(null)} />}
       {/* Its close lands after its exit: by then Ctrl+K may have put the switcher in its place. */}
       {switcher === 'shortcuts' && <ShortcutSheet onClose={() => setSwitcher((s) => (s === 'shortcuts' ? null : s))} />}
-      {shared && shared.owner === `${state.guild.id}:${state.me.id}` && <ShareDialog key={shared.id} shared={shared} onClose={endShare} onSent={(id) => { endShare(); open(id) }} />}
+      {shared && shared.owner === inputOwner(state) && <ShareDialog key={shared.id} shared={shared} onClose={endShare} onSent={(id) => { endShare(); open(id) }} />}
       {modal && modal.channelId === channel?.id && (
         <ModalDialog
           modal={modal}
@@ -3144,7 +3749,7 @@ export function App() {
     )
   return (
     <>
-      {phase === 'login' ? <Login onDone={() => void check()} /> : <Main />}
+      {phase === 'login' ? <Login onDone={() => void check()} /> : <Navigation />}
       {card}
     </>
   )

@@ -52,6 +52,19 @@ test.skipIf(!behaviour)('Move to vault: the name guessed from the text, this thr
   await p.context().close()
 }, 60_000)
 
+for (const theme of ['vocorum', 'dark'] as const) for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`received text masks values before formatting ${theme} ${size}`, async () => {
+  const p = await chat(size, theme)
+  try {
+    const value = key()
+    const m = await f.demo.kimaki.send(`**Visible label**\n\`${value}\`\nAfter`)
+    const row = p.locator(`#m-${m.id}`)
+    await row.getByText('Visible label').waitFor()
+    expect((await row.innerText()).includes(value)).toBe(false)
+    expect(await row.locator('code').innerText()).toBe('••••••')
+    expect((await row.innerText()).includes('After')).toBe(true)
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!behaviour)('Send anyway sends it as it is; Cancel leaves the words in the box and sends nothing', async () => {
   const p = await chat()
   const value = key()

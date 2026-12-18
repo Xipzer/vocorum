@@ -1,4 +1,10 @@
 /* Tooltip (replaces native titles on chrome controls). */
+.tip-layer {
+  position: fixed;
+  inset: max(var(--window-top, 0px), env(safe-area-inset-top)) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  z-index: calc(var(--z-titlebar) - 1);
+  pointer-events: none;
+}
 .tip {
   position: fixed;
   z-index: 100;
@@ -14,15 +20,19 @@
   /* Discord's: a long label wraps at 190px, the box and its edge included (.tooltip_3_v8qp). */
   box-sizing: border-box;
   width: max-content;
-  max-width: 190px;
+  max-width: min(190px, var(--tip-room, 100vw) - 16px);
   white-space: normal;
   overflow-wrap: break-word;
-  transform: translate(-50%, calc(-100% - 8px));
   animation: tip-in var(--tip-in) var(--pop-ease);
 }
+.tip.reaction-tip {
+  transform: translate(-50%, calc(-100% - 8px));
+}
+/* A rail label keeps its own lines even if there is no room beside the control. */
+.tip.beside { white-space: pre-line; }
 /* A sentence (a sleep's reason), not a label: as wide as reads well, inside the screen. */
 .tip.wide {
-  max-width: min(360px, calc(100vw - 2 * var(--page-inset)));
+  max-width: min(360px, var(--tip-room, 100vw) - 2 * var(--page-inset));
 }
 .tip.out {
   animation: tip-out var(--tip-out) var(--pop-ease) forwards;
@@ -52,13 +62,23 @@
   border-bottom: 1px solid var(--line-raised);
   transform: rotate(45deg);
 }
-.tip.below {
-  transform: translate(-50%, 8px);
-}
-.tip.below::after {
+.tip[data-side=below]::after {
   top: -5px;
   bottom: auto;
   transform: rotate(225deg);
+}
+.tip[data-side=right]::after,
+.tip[data-side=left]::after {
+  left: -5px;
+  top: 50%;
+  bottom: auto;
+  margin: calc(var(--arrow) - 4px) 0 0;
+  transform: rotate(135deg);
+}
+.tip[data-side=left]::after {
+  left: auto;
+  right: -5px;
+  transform: rotate(-45deg);
 }
 /* A shortcut: on its own line under the label, one raised cap per key (the cap is the shortcut
    sheet's, 45-switcher-shortcuts.css), as Discord's "Go back" over ALT and the arrow. */
@@ -77,4 +97,3 @@
     animation-iteration-count: 1 !important;
   }
 }
-

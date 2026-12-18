@@ -15,6 +15,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { Client, GatewayIntentBits, type Message, type TextChannel } from 'discord.js'
 import { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { iosApp } from './fold-kit.ts'
 
 const other = process.env['IMAGE_DIST']
 const webDir = other || path.resolve(import.meta.dirname, '../web/dist')
@@ -66,7 +67,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { await browser?.close(); await bot?.destroy(); await t?.cleanup() })
 
-async function open(width: number, height: number): Promise<Page> {
+async function open(width: number, height: number, ios: boolean | 'export' = false): Promise<Page> {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', viewport: { width, height }, reducedMotion: 'reduce', locale: 'en-GB' })
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin })
   const p = await context.newPage()
@@ -83,6 +84,11 @@ async function open(width: number, height: number): Promise<Page> {
   await p.getByLabel('Pairing code').fill(await t.hub.store.createPairing(`image ${width}`))
   await p.getByText('Pair this device', { exact: true }).click()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
+  if (ios) {
+    await iosApp(context, new URL(url).origin, 'phone', ios === 'export' ? ['media-export'] : [])
+    await p.reload()
+    await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
+  }
   await visit(p, url)
   await p.locator(`#m-${posted.id} .media-cell img`).waitFor()
   await p.evaluate(() => document.fonts.ready)
@@ -96,6 +102,118 @@ const shoot = async (p: Page, scene: string, width: number) => {
 }
 
 const menu = (p: Page) => p.locator('.sheet-layer .sheet-item')
+
+check('native export receives only the original attachment; dismissal is silent and errors are visible', async () => {
+  const p = await open(390, 844, 'export')
+  try {
+    await p.evaluate(() => {
+      const calls: string[] = []
+      const bridge = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: { action: string; path: string }) => Promise<unknown> } }).__TAURI_INTERNALS__
+      const original = bridge.invoke
+      Object.assign(window, { nativeExports: calls })
+      bridge.invoke = async (cmd, args) => {
+        if (cmd !== 'export_attachment') return original(cmd, args)
+        calls.push(`${args.action}:${args.path}`)
+        if (calls.length === 2) throw 'cancelled'
+        if (calls.length === 3) throw 'The attachment is no longer available.'
+      }
+    })
+    const seen = () => p.evaluate(() => (window as unknown as { nativeExports: string[] }).nativeExports)
+    await p.locator(`#m-${posted.id} .media-cell img`).click()
+    const big = p.locator('.lightbox-stage img')
+    const src = new URL((await big.getAttribute('src'))!, url)
+    const path = src.pathname + src.search
+    expect(path).toMatch(/^\/attachments\/\d+\/sign-in\.png(?:\?ex=[a-f0-9]+&hm=[a-f0-9]+)?$/)
+    await big.click({ button: 'right' })
+    await menu(p).filter({ hasText: 'Copy Image' }).click()
+    await expect.poll(seen).toEqual([`copy:${path}`])
+    await p.getByText('Image copied', { exact: true }).waitFor()
+    const download = p.locator('.lightbox-bar [aria-label="Download"]')
+    await download.click()
+    await expect.poll(seen).toHaveLength(2)
+    expect(await p.locator('.copy-notice[role=alert]').count()).toBe(0)
+    await download.click()
+    await expect.poll(seen).toEqual([`copy:${path}`, `share:${path}`, `share:${path}`])
+    await p.getByText('The attachment is no longer available.', { exact: true }).waitFor()
+  } finally { await p.context().close() }
+}, 30000)
+
+check('iOS image actions use the tap and hand off the original file from both save controls', async () => {
+  const p = await open(390, 844, true)
+  try {
+    await p.evaluate(() => {
+      let tapping = false
+      const events: string[] = []
+      Object.assign(window, { exportsSeen: events })
+      document.addEventListener('click', () => { tapping = true; window.setTimeout(() => { tapping = false }, 0) }, true)
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        write: async ([item]: ClipboardItem[]) => {
+          const tap = tapping
+          const image = await item!.getType('image/png')
+          events.push(`copy:${tap}:${image.size}`)
+        },
+      } })
+      Object.defineProperty(navigator, 'canShare', { value: () => true })
+      Object.defineProperty(navigator, 'share', { value: async ({ files }: ShareData) => {
+        const file = files![0]!
+        events.push(`${file.name}:${file.type}:${file.size}`)
+        throw new DOMException('Cancelled', 'AbortError')
+      } })
+    })
+    const seen = () => p.evaluate(() => (window as unknown as { exportsSeen: string[] }).exportsSeen)
+    await p.locator(`#m-${posted.id} .media-cell img`).click()
+    const big = p.locator('.lightbox-stage img')
+    await big.click({ button: 'right' })
+    await menu(p).filter({ hasText: 'Copy Image' }).click()
+    const original = picture().length
+    await expect.poll(seen).toEqual([`copy:true:${original}`])
+    await big.click({ button: 'right' })
+    await menu(p).filter({ hasText: 'Save Image' }).click()
+    await expect.poll(seen).toHaveLength(2)
+    await p.locator('.lightbox-bar [aria-label="Download"]').click()
+    const expected = `sign-in.png:image/png:${original}`
+    await expect.poll(seen).toEqual([`copy:true:${original}`, expected, expected])
+    expect(await big.isVisible()).toBe(true)
+    await p.evaluate(() => {
+      navigator.clipboard.write = async () => { throw new DOMException('Refused', 'NotAllowedError') }
+    })
+    await big.click({ button: 'right' })
+    await menu(p).filter({ hasText: 'Copy Image' }).click()
+    const retry = p.getByRole('button', { name: 'Open Share Sheet' })
+    await retry.waitFor()
+    expect(await p.locator('.copy-notice[role=status]').count()).toBe(0)
+    expect(await seen()).toHaveLength(3)
+    await retry.click()
+    await expect.poll(seen).toEqual([`copy:true:${original}`, expected, expected, expected])
+    await expect.poll(() => big.isVisible()).toBe(true)
+  } finally { await p.context().close() }
+}, 30000)
+
+check('an older image copy finishing late cannot replace the latest clipboard result', async () => {
+  const p = await open(390, 844, true)
+  try {
+    await p.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        write: () => new Promise<void>(resolve => { Object.assign(window, { finishImage: resolve }) }),
+        writeText: async () => { throw new DOMException('Denied', 'NotAllowedError') },
+      } })
+    })
+    const picture = p.locator(`#m-${posted.id} .media-cell img`)
+    await picture.click({ button: 'right' })
+    await menu(p).filter({ hasText: 'Copy Image' }).click()
+    await p.waitForFunction(() => 'finishImage' in window)
+    await picture.click({ button: 'right' })
+    await menu(p).filter({ hasText: 'Copy Media Link' }).click()
+    const refusal = p.getByRole('alert').filter({ hasText: 'Could not copy' })
+    await refusal.waitFor()
+    await p.evaluate(async () => {
+      ;(window as unknown as { finishImage: () => void }).finishImage()
+      await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+    })
+    expect(await refusal.isVisible()).toBe(true)
+    expect(await p.locator('.copy-notice[role=status]').count()).toBe(0)
+  } finally { await p.context().close() }
+})
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) {
   check(`a right click on an image opens its own menu, in a message and in the viewer, at ${width}px`, async () => {

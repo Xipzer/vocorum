@@ -89,6 +89,30 @@ test('only a real mention counts: not inside code, not a role of nowhere, each r
   expect((await send(member, quiet, `<@&${builders}> and again <@&${builders}>`)).mention_roles).toEqual([builders])
 })
 
+test('escaped broadcasts and roles stay literal on send and edit, including the Inbox', async () => {
+  const content = `Literal \\@here and \\<@&${staff}>`
+  const sent = await send(owner, quiet, content)
+  expect.soft(sent.mention_everyone).toBe(false)
+  expect.soft(sent.mention_roles).toEqual([])
+  expect(sent.content).toBe(content)
+  expect.soft((await pushFor(sent.id, memberId)).kind).toBe('message')
+  await t.hub.search.flush()
+  expect.soft(await inbox(member)).not.toContain(sent.id)
+  const change = (text: string) => owner.json(`/client/channels/${quiet}/messages/${sent.id}`, { method: 'PATCH', json: { content: text } })
+  const broadcast = await change(`Paired \\\\@here \\\\<@&${staff}>`)
+  expect(broadcast.mention_everyone).toBe(true)
+  expect(broadcast.mention_roles).toEqual([staff])
+  const literal = `Literal \\@everyone and \\<@&${staff}> with @every\`code\`one`
+  const edited = await change(literal)
+  expect(edited.content).toBe(literal)
+  expect.soft(edited.mention_everyone).toBe(false)
+  expect.soft(edited.mention_roles).toEqual([])
+  await t.hub.search.flush()
+  expect.soft(await inbox(member)).not.toContain(sent.id)
+  const mixed = await change('Literal \\@here but live @everyone')
+  expect(mixed.mention_everyone).toBe(true)
+})
+
 test('an edit sets the roles again, and the badge follows', async () => {
   const before = await counts(owner, quiet)
   const m = await send(member, quiet, 'the build is green')

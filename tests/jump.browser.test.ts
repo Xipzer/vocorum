@@ -53,6 +53,8 @@ async function open(viewport: { width: number; height: number }, touch: boolean,
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, colorScheme: 'dark', reducedMotion: glide ? 'no-preference' : 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  // The bar's time is checked in 24-hour, whatever the test machine's language.
+  await ctx.addInitScript(() => localStorage.setItem('timeFormat', '24'))
   const page = await ctx.newPage()
   page.setDefaultTimeout(10_000)
   if (unfocused) {
@@ -324,8 +326,9 @@ test.skipIf(!ready)('from the bottom, a jump to a message near the end keeps the
   } finally { await page.context().close() }
 }, 60_000)
 
-// A jump to a message far back loads older pages until it is there. It is one reader's errand:
-// it ends when they leave the chat or jump somewhere else.
+// A jump to a message far back reads the stretch around it (one page after it, one before its
+// successor: store.loadJumpWindow), without walking the history between. It is one reader's errand:
+// when they leave the chat or jump somewhere else, it lands nowhere and nothing reads on from it.
 test.skipIf(!ready)('a jump far back stops loading pages when its chat is left, and when another jump starts', async () => {
   const far = await demo.kimaki.threads.create({ name: 'A long way back' })
   const other = await demo.kimaki.threads.create({ name: 'Somewhere else' })
@@ -338,7 +341,7 @@ test.skipIf(!ready)('a jump far back stops loading pages when its chat is left, 
   for (let i = 0; i < 3; i++) tail.push(await far.send(`Recent ${i}`))
   const page = await open({ width: 1584, height: 991 }, false, other.id)
   try {
-    // Older pages of the thread are counted, and one of them can be held on its way.
+    // Pages read before a message are counted (each jump's window reads one), and one can be held on its way.
     let asked = 0, pending = 0, holdOn = 0
     let reached = () => {}, release = () => {}
     await page.route(u => u.pathname === `/client/channels/${far.id}/messages` && u.searchParams.has('before'), async route => {
@@ -356,25 +359,89 @@ test.skipIf(!ready)('a jump far back stops loading pages when its chat is left, 
       return asked
     }
 
-    // The third page is on its way when the reader leaves.
-    let held = holdPage(3)
+    // The window's page is on its way when the reader leaves.
+    let held = holdPage(1)
     await page.evaluate(([id, m]) => { location.hash = `#/c/${id}/${m}` }, [far.id, old[0]!.id])
     await held
     await page.evaluate(id => { location.hash = `#/c/${id}` }, other.id)
     await page.locator(`#m-${elsewhere.id}`).waitFor()
-    expect(await settled()).toBe(3)
+    expect(await settled()).toBe(1)
 
-    // Back in the thread and far back again: a page is on its way when they jump to a message on screen.
-    held = holdPage(6)
+    // Back in the thread and far back again: its page is on its way when they jump to a message on screen.
+    held = holdPage(2)
     await page.evaluate(([id, m]) => { location.hash = `#/c/${id}/${m}` }, [far.id, old[0]!.id])
     await held
     await page.evaluate(([id, m]) => { location.hash = `#/c/${id}/${m}` }, [far.id, tail[1]!.id])
     await page.locator(`#m-${tail[1]!.id}.highlight`).waitFor()
-    expect(await settled()).toBe(6)
+    expect(await settled()).toBe(2)
     await inView(page, tail[1]!.id)
+    // The latest button also supersedes an unfinished jump. The older page
+    // arriving afterwards must neither pull us back nor start another read.
+    // A jump's window holds one page: the reader scrolls up (older pages load) until the bar offers the present.
+    const latest = page.locator('.present-bar button')
+    const box = (await page.locator('.chat-history').boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    for (let i = 0; i < 20 && !(await latest.isVisible()); i++) {
+      await page.mouse.wheel(0, -box.height)
+      await pageWait(page, 150)
+    }
+    await latest.waitFor()
+    await waitFor(() => pending === 0)
+    const read = asked
+    held = holdPage(read + 1)
+    await page.evaluate(([id, m]) => { location.hash = `#/c/${id}/${m}` }, [far.id, old[0]!.id])
+    await held
+    await latest.click()
+    await atBottom(page)
+    expect(await settled()).toBe(read + 1)
+    await inView(page, tail[2]!.id)
     expect(await page.locator('.snackbar[role=alert]').count()).toBe(0)
   } finally { await page.context().close() }
 }, 120_000)
+
+test.skipIf(!ready)('retry after a live arrival keeps the original link and leaves the hidden tail unread', async () => {
+  const far = await demo.kimaki.threads.create({ name: 'Retry a message link' })
+  const start = Date.now() - 3_600_000
+  const old = Array.from({ length: 70 }, (_, i) => ({ id: ((BigInt(start + i) - 1420070400000n) << 22n).toString(), channelId: far.id, authorId: t.config.ownerUserId, timestamp: new Date(start + i), content: `Archived ${i}\nMore text\nAnother line` }))
+  await hub.twin.prisma.message.createMany({ data: old })
+  await far.send('Newest saved row')
+  const seen = old[0]!.id, target = old[10]!.id
+  await owner.json('/client/read', { method: 'PUT', json: { read: { [far.id]: seen } } })
+  // The retry returns a snapshot from before either live message. The target
+  // is on the next page, which must load without a second navigation.
+  const path = `/client/channels/${far.id}/messages`
+  const snapshot = await owner.json(`${path}?limit=50`)
+  const page = await open({ width: 1600, height: 1000 }, false, thread)
+  let attempts = 0, fail = () => {}, recover = () => {}
+  const first = new Promise<void>(r => { fail = r }), retry = new Promise<void>(r => { recover = r })
+  try {
+    await page.route(u => u.pathname === path && !u.searchParams.has('before'), async route => {
+      if (++attempts === 1) { await first; return route.fulfill({ status: 503, body: 'Unavailable' }) }
+      await retry
+      await route.fulfill({ json: snapshot })
+    })
+    await page.evaluate(h => { location.hash = h }, `#/c/${far.id}/${target}`)
+    await waitFor(() => attempts === 1)
+    const a = await far.send('During first request')
+    await page.locator(`#m-${a.id}`).waitFor()
+    fail()
+    const button = page.getByRole('button', { name: 'Could not load messages. Try again' })
+    await button.waitFor()
+    await button.click()
+    await waitFor(() => attempts === 2)
+    const b = await far.send('During retry')
+    await page.locator(`#m-${b.id}`).waitFor()
+    recover()
+    await page.locator(`#m-${target}.highlight`).waitFor()
+    await inView(page, target)
+    await pageWait(page, 600) // Beyond the batched read receipt.
+    expect(await page.locator(`#m-${a.id}`).count()).toBe(1)
+    expect(await page.locator(`#m-${b.id}`).count()).toBe(1)
+    expect(await readTo(far.id)).toBe(seen)
+    await page.getByRole('button', { name: 'Jump to present' }).click()
+    await expect.poll(() => readTo(far.id), hubPoll).toBe(b.id)
+  } finally { fail(); recover(); await page.context().close() }
+}, 60_000)
 
 // Discord's glide, as the app eases it (the same curve as the paging keys).
 const GLIDE_MS = 580

@@ -3,7 +3,8 @@
 // field) on the reply, the deferred reply and follow-ups.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { Client, GatewayIntentBits, MessageFlags, type TextChannel } from 'discord.js'
+import { Client, GatewayIntentBits, MessageFlags, type Interaction, type TextChannel } from 'discord.js'
+import { P } from '../src/access.ts'
 import { pairedDevice, startTestHub, waitFor, TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -170,6 +171,50 @@ test('a channel option names only channels the caller can see, in commands and a
     bot.off('raw', listen)
     bot.off('interactionCreate', answer)
   }
+})
+
+test('delayed autocomplete withholds suggestions when the reader loses permission', async () => {
+  const guild = `/client/guilds/${t.config.guildId}`
+  const channel = await phone.json(`${guild}/channels`, { method: 'POST', json: { name: 'suggestions' } })
+  const invite = await phone.json(`${guild}/invites`, { method: 'POST', json: { username: 'suggestions_reader' } })
+  const login = 'suggestions_reader@example.test'
+  await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: login })
+  await t.hub.refreshLogins()
+  const member = new TestDevice(t.hub, { 'tailscale-user-login': login })
+  await member.pair(invite.code)
+  await bot.application!.commands.create({ name: 'suggest', description: 'choose', options: [{ type: 3, name: 'word', description: 'word', autocomplete: true }] }, t.config.guildId)
+  const request = (value: string) => member.fetch('/client/autocomplete', { method: 'POST', json: {
+    channelId: channel.id, name: 'suggest', focused: 'word', options: [{ name: 'word', type: 3, value }],
+  } })
+  const deny = (bit: bigint) => phone.json(`/client/channels/${channel.id}/permissions/${invite.user.id}`, {
+    method: 'PUT', json: { type: 1, allow: '0', deny: String(bit) },
+  })
+  const choice = { name: 'Orchard', value: 'orchard' }
+  const release = Promise.withResolvers<void>()
+  const seen: string[] = []
+  const answer = async (i: Interaction) => {
+    if (!i.isAutocomplete() || i.commandName !== 'suggest') return
+    const query = i.options.getFocused()
+    seen.push(query)
+    if (query === 'held') await release.promise
+    await i.respond(query === 'empty' ? [] : [choice])
+  }
+  bot.on('interactionCreate', answer)
+  try {
+    expect(await (await request('empty')).json()).toEqual({ choices: [] })
+    expect(await (await request('allowed')).json()).toEqual({ choices: [choice] })
+    const pending = request('held')
+    await waitFor(() => seen.includes('held'))
+    await deny(P.USE_APPLICATION_COMMANDS)
+    release.resolve()
+    const response = await pending
+    expect.soft(response.status).toBe(403)
+    expect.soft(await response.text()).not.toContain(choice.value)
+    expect((await request('blocked')).status).toBe(403)
+    await deny(0n)
+    expect(await (await request('restored')).json()).toEqual({ choices: [choice] })
+    expect(seen).toEqual(['empty', 'allowed', 'held', 'restored'])
+  } finally { release.resolve(); bot.off('interactionCreate', answer) }
 })
 
 test('command options keep Discord\'s limits, and a user or role option names a member or role of this server', async () => {

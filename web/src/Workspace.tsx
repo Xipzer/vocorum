@@ -9,7 +9,7 @@ import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
 import { useLayer } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { bytes, Lightbox } from './Media.tsx'
+import { bytes, Lightbox, unavailableFile } from './Media.tsx'
 import { PdfPages } from './PdfPages.tsx'
 import { drawn } from './perf.ts'
 import { useStable } from './stable.ts'
@@ -23,7 +23,7 @@ export type Jump = (channelId: string, messageId: string) => void
 
 export type Kind = 'image' | 'video' | 'audio' | 'markdown' | 'table' | 'code' | 'pdf' | 'file'
 // A file in the thread has the message it came in; an item an agent published (workspace-items.ts) has only its time.
-type Version = { attachment: Attachment; message?: Message; at: number }
+type Version = { attachment: Attachment; message?: Message; at: number; v?: number }
 export type Output = { key: string; name: string; kind: Kind; versions: Version[] }
 
 const MAX_PAGES = 12
@@ -92,7 +92,7 @@ export function useOutputs(channelId: string, boardMessage: string | null = null
     for (const message of list) {
       for (const attachment of message.attachments) {
         if (message.id === boardMessage && attachment.filename === 'board.panel.md') continue
-        if (attachment.waveform || attachment.missing || !attachment.url) continue
+        if (attachment.waveform || unavailableFile(attachment)) continue
         const kind = kindOf(attachment)
         const key = `${kind}:${stem(attachment.filename)}`
         const group = groups.get(key) ?? { key, name: attachment.filename.replace(/^SPOILER_/, ''), kind, versions: [] }
@@ -173,7 +173,7 @@ const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJ
         {waiting.length > 0 && (
           <Section title="Waiting on you" count={waiting.length}>
             {waiting.slice(0, 6).map((m) => (
-              <button key={m.id} className="ws-row ws-waiting" onClick={() => onJump(channelId, m.id)}>
+              <button key={m.id} className="ws-row ws-waiting" data-edge="info" onClick={() => onJump(channelId, m.id)}>
                 <span className="ws-row-text">{plain(gist(m)) || 'A choice to make'}</span>
                 <span className="ws-meta num">{ago(m.id)}</span>
               </button>
@@ -380,18 +380,30 @@ function Table({ rows }: { rows: string[][] }) {
 
 // One output at full size: the tools for its header and its body. The Workspace popover
 // (WorkspacePopover.tsx) and the old side panel's Look both draw it.
-export function useLook({ output, v, ctx, onV, onJump }: { output: Output; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void }) {
+export function useLook({ output, positions, v, ctx, onV, onJump }: { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void }) {
   const version = output.versions[Math.min(v, output.versions.length - 1)]!
   const { attachment, message } = version
   const url = attachment.url
   const [compare, setCompare] = useState(false)
   const [source, setSource] = useState(false)
-  const [viewer, setViewer] = useState<number | null>(null)
+  const [viewer, setViewer] = useState<{ ids: string[]; start: number } | null>(null)
+  // A PDF between two pictures is not a gallery entry. Keep the original
+  // order while enlarged, updating links without retargeting an index.
+  const enlarge = (file: Attachment) => {
+    const ids = output.versions.filter(x => kindOf(x.attachment) === 'image').map(x => x.attachment.id)
+    setViewer({ ids, start: ids.indexOf(file.id) })
+  }
+  const pictures = useMemo(() => {
+    if (!viewer) return null
+    const files = new Map(output.versions.map(x => [x.attachment.id, x.attachment]))
+    const items = viewer.ids.map(id => files.get(id)).filter((a): a is Attachment => !!a)
+    return items.length === viewer.ids.length ? items.map(a => ({ url: a.url, name: a.filename, size: a.size, width: a.width, height: a.height })) : null
+  }, [viewer, output.versions])
   const textKinds: Kind[] = ['markdown', 'table', 'code']
   const text = useText(textKinds.includes(output.kind) ? url : null)
   const ext = attachment.filename.split('.').pop()?.toLowerCase() ?? ''
   const rows = useMemo(() => text == null ? null : output.kind === 'table' ? parseCsv(text, ext === 'tsv' ? '\t' : ',') : ext === 'json' ? jsonRows(text) : null, [text, ext, output.kind])
-  const prev = v > 0 ? output.versions[v - 1]! : null
+  const prev = v > 0 && kindOf(output.versions[v - 1]!.attachment) === 'image' ? output.versions[v - 1]! : null
   const n = output.versions.length
   const tools = (
     <>
@@ -401,7 +413,7 @@ export function useLook({ output, v, ctx, onV, onJump }: { output: Output; v: nu
             <Icon name="chevron" size={16} className="flip" />
           </button>
           <span className="num">
-            v{v + 1}/{n}
+            v{version.v ?? v + 1}/{output.versions.at(-1)?.v ?? n}
           </span>
           <button className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
             <Icon name="chevron" size={16} />
@@ -436,18 +448,18 @@ export function useLook({ output, v, ctx, onV, onJump }: { output: Output; v: nu
             <div className="look-compare">
               {[prev, version].map((x, i) => (
                 <figure key={x.attachment.id}>
-                  <img src={x.attachment.url} alt="" onClick={() => setViewer(v - 1 + i)} />
-                  <figcaption className="num">v{v + i}</figcaption>
+                  <img src={x.attachment.url} alt="" onClick={() => enlarge(x.attachment)} />
+                  <figcaption className="num">v{x.v ?? v + i}</figcaption>
                 </figure>
               ))}
             </div>
           ) : (
-            <img className="look-image" src={url} alt={output.name} onClick={() => setViewer(v)} />
+            <img key={url} className="look-image" src={url} alt={output.name} onClick={() => enlarge(attachment)} />
           ))}
         {output.kind === 'video' && <video className="look-media" src={url} controls preload="metadata" />}
         {output.kind === 'audio' && <audio className="look-audio" src={url} controls preload="metadata" />}
         {/* Drawn by the app itself (PdfPages, pdf.js), in the browser and the apps alike. */}
-        {output.kind === 'pdf' && <PdfPages key={url} url={url} name={output.name} download={attachment.filename} />}
+        {output.kind === 'pdf' && <PdfPages key={attachment.id} file={attachment.id} url={url} name={output.name} download={attachment.filename} positions={positions} />}
         {output.kind === 'file' && (
           <a className="look-file" href={url} download={attachment.filename}>
             <Icon name="file" size={28} />
@@ -473,14 +485,15 @@ export function useLook({ output, v, ctx, onV, onJump }: { output: Output; v: nu
           </pre>
         )}
       </div>
-      {viewer !== null && <Lightbox items={output.versions.map((x) => ({ url: x.attachment.url, name: x.attachment.filename, size: x.attachment.size, width: x.attachment.width, height: x.attachment.height }))} start={viewer} onClose={() => setViewer(null)} />}
+      {viewer && pictures && <Lightbox items={pictures} start={viewer.start} onClose={() => setViewer(null)} />}
     </>
   )
   return { version, tools, body }
 }
 
 function Look({ output, v, ctx, onV, onBack, onClose, onJump }: { output: Output; v: number; ctx: MarkdownContext; onV: (v: number) => void; onBack: () => void; onClose: () => void; onJump: (m: Message) => void }) {
-  const { version, tools, body } = useLook({ output, v, ctx, onV, onJump })
+  const [positions] = useState(() => new Map<string, number>())
+  const { version, tools, body } = useLook({ output, positions, v, ctx, onV, onJump })
   return (
     <aside className={`side-panel workspace look look-${output.kind}`} role="complementary" aria-label={output.name}>
       <header className="panel-head">

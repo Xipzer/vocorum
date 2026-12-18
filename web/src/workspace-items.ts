@@ -3,7 +3,7 @@
 // first needed, and again when the hub says an item changed. A hub without them answers nothing.
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { call, type Message } from './api.ts'
+import { ApiError, call, type Message } from './api.ts'
 import type { Answer, Picks } from '../../src/briefing.ts'
 import { markAsked } from './board-asks.ts'
 import { appReady, setWorkspaceOrigin, shareOrigin, workspaceUrl } from './native.ts'
@@ -40,26 +40,79 @@ const subscribe = (fn: () => void) => {
 
 const has = () => store.data.state?.features?.includes(FEATURE) === true
 
+// A publish, close or access change supersedes a read already on the wire.
+// Each thread and the Services list have independent snapshots.
+const pending = new Map<string, AbortController>()
+async function readList<T>(path: string, accept: (items: T[]) => void) {
+  pending.get(path)?.abort()
+  const request = new AbortController()
+  pending.set(path, request)
+  try {
+    const { items } = await call<{ items: T[] }>(path, { signal: request.signal })
+    if (!request.signal.aborted) accept(items)
+  } catch (e) {
+    // A disconnect keeps the last view. A refusal must take it away.
+    if (!request.signal.aborted && e instanceof ApiError && [401, 403, 404].includes(e.status)) accept([])
+  } finally {
+    if (pending.get(path) === request) pending.delete(path)
+  }
+}
+
+const listPath = (thread: string) => `/client/threads/${thread}/workspace`
+
+// Reopening can display the cached page while its replacement is on the
+// wire. Only the current list and the confirmed viewer can authorise a send.
+export function answerTargetReady(thread: string, item: WorkspaceItem) {
+  const { pendingAccess, state } = store.data
+  const guild = store.channel(thread)?.guild_id ?? state?.guild.id
+  if (pendingAccess && (!guild || pendingAccess.has('*') || pendingAccess.has(guild))) return false
+  return !pending.has(listPath(thread)) && lists.get(thread)?.some(i => i.id === item.id && i.versions === item.versions)
+}
+
 function read(thread: string) {
   if (!has()) return
   asked.add(thread)
-  void call<{ items: WorkspaceItem[] }>(`/client/threads/${thread}/workspace`).then(
-    ({ items }) => {
-      lists.set(thread, items)
-      tell()
-    },
-    // Out of reach: what was read stays, and the reconnect reads again.
-    () => {},
-  )
+  void readList<WorkspaceItem>(listPath(thread), (items) => {
+    lists.set(thread, items)
+    tell()
+  })
 }
+
+if (typeof window !== 'undefined') store.onViewerChange(() => {
+  for (const request of pending.values()) request.abort()
+  pending.clear()
+  lists.clear()
+  asked.clear()
+  launched = null
+  showing = null
+  tell()
+  for (const fn of sitesHeard) fn()
+})
 
 if (typeof window !== 'undefined')
   store.onEvent((type, data) => {
-    if (type === 'RESYNC') for (const thread of asked) read(thread)
+    if (type === 'RESYNC' || type === 'ACCESS_CHANGED') {
+      for (const thread of asked) {
+        const guild = store.channel(thread)?.guild_id
+        if (type === 'RESYNC' || !guild || guild === data.guild_id) read(thread)
+      }
+    }
+    if (type === 'THREAD_DELETE' || type === 'CHANNEL_DELETE') {
+      pending.get(listPath(data.id))?.abort()
+      asked.delete(data.id)
+      if (lists.delete(data.id)) tell()
+    }
     if (type !== 'WORKSPACE_ITEM' && type !== 'WORKSPACE_ITEM_CLOSED') return
     const d = data as { thread_id: string; id: string; show?: boolean }
     // The agent asks him to look: the thread's Workspace button is marked, and nothing opens.
     if (type === 'WORKSPACE_ITEM' && d.show && !shownNow(d.thread_id, d.id)) markAsked(d.thread_id)
+    if (type === 'WORKSPACE_ITEM_CLOSED') {
+      const list = lists.get(d.thread_id)
+      if (list?.some((i) => i.id === d.id)) {
+        lists.set(d.thread_id, list.filter((i) => i.id !== d.id))
+        tell()
+      }
+    }
     if (asked.has(d.thread_id)) read(d.thread_id)
   })
 
@@ -71,21 +124,23 @@ export function setShowing(next: { thread: string; item: string } | null) {
 }
 
 /** A thread's items, newest change first; empty until read and on a hub without them. */
-export function useWorkspaceItems(thread: string): WorkspaceItem[] {
-  const feature = useSyncExternalStore(store.subscribe, has)
+export function useWorkspaceItems(thread: string, opening = false): WorkspaceItem[] {
+  // An explicit reopen retries a failed refresh or a refusal even if the
+  // thread's cards are already subscribed and no new event arrived.
   useEffect(() => {
-    if (feature && !asked.has(thread)) read(thread)
-  }, [thread, feature])
-  return useSyncExternalStore(subscribe, () => lists.get(thread) ?? NONE)
+    if (opening && asked.has(thread) && !pending.has(listPath(thread))) read(thread)
+  }, [opening, thread])
+  return useItemsWhen(thread, true)
 }
 
 /** A thread's items, read only when `wanted` (a chat with none of the agent's cards never asks). */
 function useItemsWhen(thread: string, wanted: boolean): WorkspaceItem[] {
   const feature = useSyncExternalStore(store.subscribe, has)
+  const viewer = useSyncExternalStore(store.subscribe, () => store.data.viewerVersion)
   useEffect(() => {
     if (wanted && feature && !asked.has(thread)) read(thread)
-  }, [thread, feature, wanted])
-  return useSyncExternalStore(subscribe, () => lists.get(thread) ?? NONE)
+  }, [thread, feature, wanted, viewer])
+  return useSyncExternalStore(subscribe, () => feature ? lists.get(thread) ?? NONE : NONE)
 }
 
 /** Whether the agent asked him to look at a version he has not looked at since: one of its cards
@@ -143,27 +198,35 @@ const SITES = 'workspace-sites'
 let launched: LaunchedSite[] | null = null
 const sitesHeard = new Set<() => void>()
 const hasSites = () => store.data.state?.features?.includes(SITES) === true
+const sitesPath = '/client/workspace'
+function setSites(sites: LaunchedSite[]) {
+  launched = sites
+  for (const fn of sitesHeard) fn()
+}
 function readSites() {
   if (!hasSites()) return
-  void call<{ items: Array<Omit<LaunchedSite, 'site'> & { site?: LaunchedSite['site'] }> }>('/client/workspace').then(
-    ({ items }) => {
-      launched = items.flatMap((i) => (i.site ? [{ ...i, site: i.site }] : []))
-      for (const fn of sitesHeard) fn()
-    },
-    () => {},
-  )
+  void readList<Omit<LaunchedSite, 'site'> & { site?: LaunchedSite['site'] }>(sitesPath, (items) => {
+    setSites(items.flatMap((i) => (i.site ? [{ ...i, site: i.site }] : [])))
+  })
 }
 if (typeof window !== 'undefined')
   store.onEvent((type, data) => {
-    if (!launched) return
-    if (type === 'RESYNC' || type === 'WORKSPACE_ITEM_CLOSED' || (type === 'WORKSPACE_ITEM' && (data as { site?: unknown }).site)) readSites()
+    if (!launched && !pending.has(sitesPath)) return
+    const removed = type === 'THREAD_DELETE' || type === 'CHANNEL_DELETE'
+    const closed = type === 'WORKSPACE_ITEM_CLOSED'
+    if ((removed || closed) && launched) {
+      const kept = launched.filter((i) => removed ? i.thread !== data.id : i.thread !== data.thread_id || i.id !== data.id)
+      if (kept.length !== launched.length) setSites(kept)
+    }
+    if (type === 'RESYNC' || type === 'ACCESS_CHANGED' || removed || closed || (type === 'WORKSPACE_ITEM' && data.site)) readSites()
   })
 
 /** Every site an agent launched that he can read, newest first; read when first wanted, kept fresh by the hub's events. Null until read or on a hub without sites. */
 export function useLaunchedSites(): LaunchedSite[] | null {
   const feature = useSyncExternalStore(store.subscribe, hasSites)
+  const viewer = useSyncExternalStore(store.subscribe, () => store.data.viewerVersion)
   useEffect(() => {
     if (feature) readSites()
-  }, [feature])
-  return useSyncExternalStore((fn) => (sitesHeard.add(fn), () => void sitesHeard.delete(fn)), () => launched)
+  }, [feature, viewer])
+  return useSyncExternalStore((fn) => (sitesHeard.add(fn), () => void sitesHeard.delete(fn)), () => feature ? launched : null)
 }

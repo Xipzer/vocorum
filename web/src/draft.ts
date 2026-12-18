@@ -13,11 +13,70 @@
 // original to the hub when the message is sent, as Discord does. Until then removing it costs
 // nothing; on its way up, removing it stops the upload. It is kept by its id, and comes back
 // after a relaunch if the library still has it.
-import { useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import type { Attachment } from './api.ts'
+import { fileDraftKeys, onFileDraftChange } from './voiceDraft.ts'
+import { draftOf, writer } from './input-owner.ts'
+
+// The list observes presence, not the draft itself. Only the affected rows
+// hear about a change, and only when the first thing arrives or the last goes.
+const watchers = new Map<string, Set<() => void>>()
+const textPresent = new Map<string, boolean>()
+const filesPresent = new Map<string, boolean>()
+// A local edit owns the mark until the latest write has kept every file.
+// In particular, another window can clear the disk copy while this one is full.
+const localFileChanges = new Set<string>()
+let checkedFiles = false
+
+function notePresence(key: string, source: Map<string, boolean>, present: boolean) {
+  if (source.get(key) === present) return
+  const before = Boolean(textPresent.get(key) || filesPresent.get(key))
+  source.set(key, present)
+  if (before !== Boolean(textPresent.get(key) || filesPresent.get(key))) watchers.get(key)?.forEach(notify => notify())
+}
+
+function hasDraft(key: string) {
+  if (!textPresent.has(key)) {
+    // Looking at the list must not migrate an old session draft or write it.
+    try { textPresent.set(key, Boolean((localStorage.getItem(key) ?? sessionStorage.getItem(key))?.trim())) } catch { /* unavailable */ }
+  }
+  return Boolean(textPresent.get(key) || filesPresent.get(key))
+}
+
+onFileDraftChange((key, present) => {
+  if (!localFileChanges.has(key)) notePresence(key, filesPresent, present)
+})
+if (typeof window !== 'undefined') window.addEventListener('storage', e => {
+  if (e.key === null) {
+    textPresent.clear()
+    for (const group of watchers.values()) group.forEach(notify => notify())
+  } else if (e.key.startsWith('draft:')) notePresence(e.key, textPresent, Boolean(e.newValue?.trim()))
+})
+
+export function useHasDraft(channelId: string) {
+  const key = draftOf(channelId)
+  const subscribe = useCallback((notify: () => void) => {
+    const group = watchers.get(key) ?? new Set<() => void>()
+    watchers.set(key, group.add(notify))
+    if (!checkedFiles) {
+      checkedFiles = true
+      void fileDraftKeys().then(keys => {
+        // A live change, including a removal, wins over the initial read.
+        for (const k of keys) if (!filesPresent.has(k)) notePresence(k, filesPresent, true)
+      }, () => {})
+    }
+    return () => {
+      group.delete(notify)
+      if (!group.size) watchers.delete(key)
+    }
+  }, [key])
+  return useSyncExternalStore(subscribe, () => hasDraft(key))
+}
 
 // A typed draft from before this change (kept only for the session) is carried over once.
+const volatileText = new Map<string, string>()
 export function readDraft(key: string): string {
+  if (volatileText.has(key)) return volatileText.get(key)!
   try {
     const kept = localStorage.getItem(key)
     if (kept !== null) return kept
@@ -30,7 +89,9 @@ export function writeDraft(key: string, text: string) {
   try {
     if (text) localStorage.setItem(key, text)
     else localStorage.removeItem(key)
-  } catch { /* storage full or unavailable: the draft stays in the field */ }
+    volatileText.delete(key)
+  } catch { volatileText.set(key, text) }
+  notePresence(key, textPresent, Boolean(text.trim()))
 }
 
 /** A photo or video in the phone's library, by the library's own id. */
@@ -71,6 +132,8 @@ export function createDraftFiles(deps: {
   fetchBack: (a: Attachment, bytes: boolean) => Promise<Fetched>
   keep: FileKeep
   hold?: () => () => void
+  /** The last outstanding upload in a batch completed. */
+  uploaded?: () => void
   /** A kept file the hub no longer has, and that cannot be uploaded again. */
   onLost?: (draft: string, name: string) => void
   /** The phone's photo library; null where there is none. */
@@ -125,6 +188,7 @@ export function createDraftFiles(deps: {
       }
       if (writes.get(draft) !== next) return
       const current = list(draft)
+      if (current.every(u => saved.has(u.key))) localFileChanges.delete(draft)
       if (current.some((u) => !!u.unsaved === saved.has(u.key))) {
         set(draft, current.map((u) => ({ ...u, unsaved: !saved.has(u.key) })), false)
       }
@@ -134,6 +198,9 @@ export function createDraftFiles(deps: {
   const set = (draft: string, files: DraftFile[], save = true) => {
     if (files.length) drafts.set(draft, files)
     else drafts.delete(draft)
+    if (save) localFileChanges.add(draft)
+    // A restore or progress update must not overwrite a newer list change.
+    if (save || !filesPresent.has(draft)) notePresence(draft, filesPresent, files.length > 0)
     for (const l of listeners) l()
     if (save) persist(draft)
   }
@@ -158,16 +225,19 @@ export function createDraftFiles(deps: {
   const reporter = (draft: string, key: string, still: () => boolean) => (part: number) => {
     const files = list(draft)
     const u = files.find((x) => x.key === key)
-    if (still() && u && Math.floor(part * 100) !== Math.floor((u.progress ?? 0) * 100)) set(draft, files.map((x) => (x.key === key ? { ...x, progress: part } : x)), false)
+    if (still() && u && !u.attachment && !u.error && !u.waiting && part <= 1 && Math.floor(part * 100) > Math.floor((u.progress ?? 0) * 100)) set(draft, files.map((x) => (x.key === key ? { ...x, progress: part } : x)), false)
   }
   // A library item goes from the app straight to the hub: its progress shows, and is not kept.
   const fromLibrary = (draft: string, key: string, item: LibraryItem, filename: string): Promise<Attachment> => {
     let stopped = false
     let stop: (() => void) | undefined
-    stops.set(key, () => { stopped = true; stop?.() })
-    const sent = reporter(draft, key, () => !stopped)
+    const cancel = () => { stopped = true; stop?.() }
+    stops.set(key, cancel)
+    // Native reports can arrive after the result or during a later retry.
+    const sent = reporter(draft, key, () => stops.get(key) === cancel)
     return (async () => {
       const library = await deps.library?.()
+      if (writer() && !draft.startsWith(`draft:${writer()}:`)) throw new Error('The active account changed.')
       if (!library) throw new Error('The photo library is not available.')
       if (stopped) throw new Error('cancelled')
       const up = library.upload(item.id, filename, sent)
@@ -175,7 +245,8 @@ export function createDraftFiles(deps: {
       return up.done
     })()
   }
-  const start = (draft: string, key: string) => {
+  const start = (draft: string, key: string, quiet = false) => {
+    if (draft.startsWith('draft:') && writer() && !draft.startsWith(`draft:${writer()}:`)) return
     const u = list(draft).find((x) => x.key === key)
     if (!u) return
     halt(key)
@@ -189,6 +260,7 @@ export function createDraftFiles(deps: {
         if (jobs.get(key) !== job) return null
         timers.delete(key)
         patch(draft, key, { attachment, progress: undefined })
+        if (!quiet && list(draft).every((f) => f.attachment || awaitsSend(f))) deps.uploaded?.()
         return attachment
       },
       (e: unknown): Attachment | null | Promise<Attachment | null> => {
@@ -271,7 +343,7 @@ export function createDraftFiles(deps: {
         set(draft, [...fresh, ...list(draft)], fresh.length !== saved.length)
         for (const u of fresh) {
           if (u.attachment) jobs.set(u.key, Promise.resolve(u.attachment))
-          else if (u.file) start(draft, u.key)
+          else if (u.file) start(draft, u.key, true)
         }
       })().catch(() => {})
       restored.set(draft, done)
@@ -322,14 +394,24 @@ export function createDraftFiles(deps: {
       const renamed = uploadName({ ...u, ...change }) !== uploadName(u)
       if (u.library) {
         // It goes up at Send under the name it has by then; one that went up under the old name goes again.
-        if (renamed || u.error) halt(key)
-        patch(draft, key, { ...change, ...((renamed || u.error) && { attachment: undefined, error: undefined, progress: undefined }) })
+        if (renamed || u.error) {
+          // No upload replaces this one until Send. Release the old send and
+          // its reconnect timer now, just as when removing an attachment.
+          settle(key)
+          halt(key)
+        }
+        patch(draft, key, { ...change, ...((renamed || u.error) && { attachment: undefined, error: undefined, progress: undefined, waiting: undefined, retryAt: undefined }) })
         return
       }
       patch(draft, key, change)
       if (renamed || u.error) start(draft, key)
     },
-    retry: (draft: string, key: string) => start(draft, key),
+    retry(draft: string, key: string) {
+      // A retry action can outlive its failed tile. Do not replace a live
+      // attempt or discard its receipt when the same action arrives again.
+      const u = list(draft).find((x) => x.key === key)
+      if (u && !u.attachment && !uploading(u)) start(draft, key)
+    },
     /** The hub can be reached again: every file waiting for it goes now. */
     resume() {
       for (const [draft, files] of drafts) for (const u of files) if (u.waiting) start(draft, u.key)

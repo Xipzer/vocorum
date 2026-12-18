@@ -150,6 +150,294 @@ test.skipIf(!ready)('a failed local commit leaves the draft intact and does not 
   } finally { await ctx.close() }
 })
 
+for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`an unreadable send cannot strand another message (${theme})`, async () => {
+  const { ctx, page, owner } = await open('outbox-isolation')
+  try {
+    await page.evaluate(value => {
+      localStorage.setItem('theme', value)
+      localStorage.setItem('outbox:send:broken', '{')
+      localStorage.setItem('outbox:send:empty', 'null')
+      localStorage.setItem('outbox', '[')
+    }, theme)
+    await page.reload()
+    const text = `zz-isolated-${theme}`
+    await write(page, text)
+    await expect.poll(() => onHub(owner, text), { timeout: 4000 }).toEqual([text])
+    await expect.poll(() => sending(page)).toEqual([])
+    expect(await page.evaluate(() => ['outbox:send:broken', 'outbox:send:empty', 'outbox'].map(k => localStorage.getItem(k)))).toEqual(['{', 'null', '['])
+  } finally { await ctx.close() }
+})
+
+for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`only complete intents leave mixed storage (${theme})`, async () => {
+  const { ctx, page, owner } = await open('mixed-storage')
+  try {
+    const mark = `zz-mixed-${theme}`
+    const posts: string[] = []
+    let blocked = true
+    await sends(page, async route => {
+      if (blocked) return route.abort('internetdisconnected')
+      posts.push(route.request().postDataJSON().content)
+      return route.fallback()
+    })
+    await write(page, mark + '-first')
+    await write(page, mark + '-second')
+    await expect.poll(() => pending(page)).toHaveLength(2)
+    const kept = await page.evaluate(theme => {
+      localStorage.setItem('theme', theme)
+      const key = Object.keys(localStorage).filter(k => k.startsWith('outbox:send:')).sort()[0]!
+      const first = localStorage.getItem(key)!
+      const row = JSON.parse(first)
+      localStorage.removeItem(key)
+      const damaged = [null, [row], { ...row, content: {}, nonce: '101' }, { ...row, nonce: '102', reply: {} }]
+      const prefix = damaged.map(x => JSON.stringify(x, null, 2)).join(',')
+      localStorage.setItem('outbox', `[${prefix},${first}]`)
+      const expected: Record<string, string> = { outbox: `[${prefix}]` }
+      for (const [i, bad] of [{ delivery: 'invalid' }, { final: true }, { secretOk: 'false' }, { attachments: {} }, { fileKey: 'draft:other' }, { failed: false }, { channelId: [] }].entries()) {
+        const nonce = String(200 + i)
+        const raw = JSON.stringify({ ...row, content: row.content + '-bad', nonce, ...bad }, null, 2)
+        const name = 'outbox:send:' + nonce
+        localStorage.setItem(name, raw)
+        expected[name] = raw
+      }
+      return expected
+    }, theme)
+    // Close the offline document before restoring transport. An outstanding
+    // request from that page may otherwise race navigation to the new one.
+    const resume = page.url()
+    await page.goto('about:blank')
+    blocked = false
+    await page.goto(resume)
+    const expected = [mark + '-first', mark + '-second']
+    await expect.poll(() => onHub(owner, mark), { timeout: 5000 }).toEqual(expected)
+    await expect.poll(async () => (await pending(page)).sort()).toEqual(Object.keys(kept).sort())
+    await page.reload()
+    await write(page, mark + '-third')
+    await expect.poll(() => onHub(owner, mark)).toEqual([...expected, mark + '-third'])
+    expect(posts).toEqual([...expected, mark + '-third'])
+    expect(await page.evaluate(keys => Object.fromEntries(keys.map(k => [k, localStorage.getItem(k)])), Object.keys(kept))).toEqual(kept)
+  } finally { await ctx.close() }
+})
+
+for (const change of ['viewer', 'hub']) test.skipIf(!ready)(`input handoff: same thread, different ${change}`, async () => {
+  const {ctx,page} = await open('handoff')
+  try {
+    const box = page.locator('.composer textarea')
+    await box.fill('original words')
+    await page.locator('.composer input[type=file]').setInputFiles({name:'original.txt',mimeType:'text/plain',buffer:Buffer.from('original bytes')})
+    await page.locator('.upload-tile:not(.busy)').waitFor()
+    let other = true
+    await rewriteState(page, s => !other ? s : change === 'viewer' ? {...s,me:{...s.me,id:'1234567'}} : {...s,bot:{...s.bot,id:'1234567'}})
+    await page.reload()
+    await box.waitFor()
+    expect.soft(await box.inputValue()).toBe('')
+    await box.fill('second words')
+    expect.soft(await page.locator('.upload-tile').count()).toBe(0)
+    other = false
+    await page.reload()
+    await page.locator('.upload-tile:not(.busy)').waitFor()
+    expect(await box.inputValue()).toBe('original words')
+    other = true
+    await page.reload()
+    await expect.poll(() => box.inputValue()).toBe('second words')
+  } finally { await ctx.close() }
+})
+
+test.skipIf(!ready)('input handoff: the hub refuses a superseded origin before accepting bytes or text', async () => {
+  const {ctx,owner} = await open('stale-writer')
+  try {
+    const state = await owner.json('/client/state')
+    const {bot, input_guild_id:guild, me} = state
+    expect(guild).toBe(t.config.guildId)
+    for (const wrong of [`123.${guild}:${me.id}`, `${bot.id}.456:${me.id}`, `${bot.id}.${guild}:789`]) {
+    const headers = { 'x-vocorum-input': wrong }
+    const sent = await owner.fetch(`/client/channels/${demo.thread.id}/messages`, {method:'POST',headers,json:{content:'zz-wrong-viewer'}})
+    const upload = await owner.fetch('/client/uploads',{method:'POST',headers:{...headers,'x-filename':'stale.txt'},body:'fixture bytes'})
+    expect([sent.status,upload.status]).toEqual([409,409])
+    }
+    expect(await onHub(owner,'zz-wrong-viewer')).toEqual([])
+  } finally { await ctx.close() }
+})
+
+test.skipIf(!ready)('input handoff: an unfinished edit waits for its own viewer', async () => {
+  const {ctx,page,owner} = await open('unfinished-edit')
+  try {
+    const {id} = await owner.json(`/client/channels/${demo.thread.id}/messages`, {method:'POST', json:{content:'original post'}})
+    const row = page.locator(`#m-${id}`), box = row.locator('.edit-box textarea')
+    await row.waitFor()
+    await page.locator('.composer textarea').press('ArrowUp')
+    await box.fill('unfinished private edit')
+    let other = true
+    await rewriteState(page, s => other ? {...s,bot:{...s.bot,id:'1234567'}} : s)
+    await page.reload()
+    await row.waitFor()
+    expect(await row.getByText('Review edit').count()).toBe(0)
+    other = false
+    await page.reload()
+    await row.waitFor()
+    await row.getByText('Review edit').click({timeout:3000})
+    expect(await box.inputValue()).toBe('unfinished private edit')
+    await box.press('Escape')
+    expect(await onHub(owner,'original post')).toEqual(['original post'])
+  } finally { await ctx.close() }
+})
+
+test.skipIf(!ready)('input handoff: a superseded tab cannot drain while a matching thread is open elsewhere', async () => {
+  const {ctx,page,owner} = await open('input-owner')
+  try {
+    let down = true
+    const sent: string[] = []
+    await ctx.route('**/client/channels/*/messages', route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      if (down) return route.abort('internetdisconnected')
+      sent.push(route.request().postDataJSON().content)
+      return route.fallback()
+    })
+    await write(page,'zz-handoff original')
+    await expect.poll(() => pending(page)).toHaveLength(1)
+    const other = await ctx.newPage()
+    await rewriteState(other,s => ({...s,bot:{...s.bot,id:'1234567'}}))
+    await visit(other,page.url())
+    await other.locator('.composer textarea').fill('keep the second draft')
+    down = false
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await other.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.evaluate(() => navigator.locks.request('vocorum-outbox', () => undefined))
+    expect(await sending(other)).toEqual([])
+    expect(sent).toEqual([])
+    await page.reload()
+    await expect.poll(() => onHub(owner,'zz-handoff')).toEqual(['zz-handoff original'])
+    await expect.poll(() => pending(page)).toEqual([])
+    expect(sent).toEqual(['zz-handoff original'])
+    expect(await other.locator('.composer textarea').inputValue()).toBe('keep the second draft')
+  } finally { await ctx.close() }
+})
+
+test.skipIf(!ready)('visible guild changes do not move the input owner', async () => {
+  const {ctx,page,owner} = await open('guild-change')
+  try {
+    const box = page.locator('.composer textarea')
+    await box.fill('zz-guild-stable')
+    const key = await page.evaluate(() => localStorage.getItem('input:active'))
+    await rewriteState(page, s => ({...s,guild:{...s.guild,id:'12345'}}))
+    await page.reload()
+    await box.waitFor()
+    expect(await page.evaluate(() => localStorage.getItem('input:active'))).toBe(key)
+    expect(await box.inputValue()).toBe('zz-guild-stable')
+    await box.press('Enter')
+    await expect.poll(() => onHub(owner,'zz-guild-stable')).toEqual(['zz-guild-stable'])
+  } finally { await ctx.close() }
+})
+
+test.skipIf(!ready)('installed staging: only an attributable file and recording are offered for retry', async () => {
+  const {ctx,page,owner} = await open('old-input')
+  try {
+    const state = await owner.json('/client/state')
+    const scope = `${state.input_guild_id}:${state.me.id}`
+    const attempts: string[] = []
+    await sends(page,route => { attempts.push(route.request().postDataJSON().content); return route.fallback() })
+    const form = new FormData()
+    form.append('file',new Blob(['original install']),'install.txt')
+    const file = await (await owner.fetch('/client/uploads',{method:'POST',body:form})).json()
+    await page.evaluate(({scope,channel,author,file}) => new Promise<void>((resolve,reject) => {
+      const key = `send:${scope}:78121`
+      localStorage.setItem('outbox:send:78121', JSON.stringify({author,channelId:channel,nonce:'78121',content:'zz-installed',attachments:[file],fileKey:key}))
+      localStorage.setItem('outbox:send:78122', JSON.stringify({author,channelId:channel,nonce:'78122',content:'zz-ambiguous'}))
+      const open = indexedDB.open('vocorum-voice-drafts')
+      open.onsuccess = () => {
+        const tx = open.result.transaction(['files','drafts'],'readwrite')
+        tx.objectStore('files').put({key,files:[{key:'one',name:'install.txt',description:'',spoiler:false,blob:new Blob(['original install'])}]})
+        for (const origin of [scope, '321:987']) tx.objectStore('drafts').put({key:`${origin}:${channel}:78123`,nonce:'78123',wanted:true,blob:new Blob(['audio bytes'],{type:'audio/webm'}),name:'test.webm'})
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject(tx.error)
+      }
+    }),{scope,channel:demo.thread.id,author:state.me.id,file})
+    await page.reload()
+    await expect.poll(() => page.locator('.message.unsent').count(),{timeout:5000}).toBe(2)
+    expect(attempts).toEqual([])
+    await page.locator('.message.unsent',{hasText:'zz-installed'}).getByRole('button',{name:'Retry',exact:true}).click()
+    await expect.poll(() => onHub(owner,'zz-installed')).toEqual(['zz-installed'])
+    await page.reload()
+    await page.locator('.message.unsent').first().waitFor()
+    expect(attempts).toEqual(['zz-installed'])
+    expect(await page.evaluate(() => localStorage.getItem('outbox:send:78122') !== null)).toBe(true)
+  } finally { await ctx.close() }
+})
+
+test.skipIf(!ready)('live handoff keeps volatile inputs and never carries the route', async () => {
+  const {ctx,page,owner} = await open('live-handoff')
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  try {
+    let alternate = false
+    await rewriteState(page, s => alternate ? {...s,me:{...s.me,id:'1234567'}} : s)
+    await page.addInitScript(() => {
+      const Socket = window.WebSocket
+      window.WebSocket = class extends Socket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols)
+          if (String(url).includes('/client/events')) Object.assign(window,{disconnect:()=>this.close()})
+        }
+      }
+    })
+    await page.reload()
+    const thread = page.url(), box = page.locator('.composer textarea')
+    await box.waitFor()
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put, set = Storage.prototype.setItem
+      IDBObjectStore.prototype.put = function(value,key) {
+        const request = put.call(this,value,key)
+        if (this.name === 'files') this.transaction.abort()
+        return request
+      }
+      Storage.prototype.setItem = function(key,value) {
+        if (key.startsWith('draft:') || key.startsWith('outbox:edit:')) throw new DOMException('full','QuotaExceededError')
+        set.call(this,key,value)
+      }
+      Object.assign(window,{originalDocument:true})
+    })
+    const {id} = await owner.json(`/client/channels/${demo.thread.id}/messages`, {method:'POST',json:{content:'before handoff'}})
+    const row = page.locator(`#m-${id}`)
+    await row.waitFor()
+    await box.press('ArrowUp')
+    await row.locator('.edit-box textarea').fill('memory edit')
+    await box.fill('memory only')
+    let posts = 0
+    await sends(page, route => { posts++; return route.abort() })
+    await page.route('**/client/uploads', async route => {
+      const response = await route.fetch()
+      await held
+      await route.fulfill({response})
+    })
+    await page.locator('.composer input[type=file]').setInputFiles({name:'keep.txt',mimeType:'text/plain',buffer:Buffer.from('keep bytes')})
+    await page.getByText(/Not yet saved/).first().waitFor()
+    await box.press('Enter')
+    const change = async () => {
+      alternate = !alternate
+      const response = page.waitForResponse('**/client/state')
+      await page.evaluate(() => (window as unknown as {disconnect():void}).disconnect())
+      await response
+      await expect.poll(() => page.evaluate(() => location.hash),{timeout:3000}).toBe('#/channels')
+      expect(await page.evaluate(() => 'originalDocument' in window)).toBe(true)
+      await page.evaluate(url => { location.hash = new URL(url).hash },thread)
+      await box.waitFor()
+    }
+    await change()
+    const uploaded = page.waitForResponse('**/client/uploads')
+    release()
+    await uploaded
+    expect(await box.inputValue()).toBe('')
+    expect(await row.getByText('Review edit').count()).toBe(0)
+    expect(await page.locator('.upload-tile').count()).toBe(0)
+    await box.fill('other memory')
+    await change()
+    expect(await box.inputValue()).toBe('memory only')
+    expect(await page.locator('.upload-tile').getAttribute('aria-label')).toBe('keep.txt')
+    await row.getByText('Review edit').click({timeout:3000})
+    expect(await row.locator('.edit-box textarea').inputValue()).toBe('memory edit')
+    expect(posts).toBe(0)
+  } finally { release(); await ctx.close() }
+})
+
 test.skipIf(!ready)('two offline windows cannot overwrite each other when they send', async () => {
   const { ctx, page, owner } = await open('outbox-tabs')
   try {
@@ -200,16 +488,26 @@ test.skipIf(!ready)('sent with no connection: shown at once, kept through a relo
 }, 60_000)
 
 // The send arrives but its answer and its live copy are lost, as when the connection drops
-// right after it. `older`: the hub is played as one that keeps no nonces (no message-nonce).
-async function lose(page: Page, mark: string, older = false) {
+// right after it. A history read can still confirm the message before the first retry.
+async function lose(page: Page, mark: string, via: 'retry' | 'history' | 'older' = 'retry') {
+  const posts: Array<{ nonce?: string; enforce_nonce?: boolean }> = []
   await page.routeWebSocket('**/client/events', (client) => {
     const server = client.connectToServer()
     server.onMessage((raw) => { if (!String(raw).includes(mark)) client.send(raw) })
   })
-  if (older) await rewriteState(page, state => ({ ...state, features: state.features.filter(f => f !== 'message-nonce') }))
+  if (via === 'older') await rewriteState(page, state => ({ ...state, features: state.features.filter(f => f !== 'message-nonce') }))
+  // For the transport retry and 410 cases the history replica must also lag.
+  // Keep the real hub and all other messages visible, including to the second reader.
+  if (via === 'retry') await page.route('**/client/channels/*/messages*', async route => {
+    if (route.request().method() !== 'GET' || posts.length >= 2) return route.fallback()
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    const data = await response.json()
+    data.messages = data.messages.filter((m: { content: string }) => !m.content.includes(mark))
+    await route.fulfill({ response, json: data })
+  })
   await page.reload()
   await page.locator('.messages .message').first().waitFor()
-  const posts: Array<{ nonce?: string; enforce_nonce?: boolean }> = []
   let hold = Promise.resolve()
   await sends(page, async (route) => {
     posts.push(route.request().postDataJSON())
@@ -219,6 +517,91 @@ async function lose(page: Page, mark: string, older = false) {
   })
   return { posts, holdNext: (until: Promise<void>) => { hold = until } }
 }
+
+test.skipIf(!ready)('installed edits and command attempts require an exact origin and explicit review', async () => {
+  const {ctx,page,owner} = await open('installed-review')
+  try {
+    const state = await owner.json('/client/state')
+    const scope = `${state.input_guild_id}:${state.me.id}`
+    const {id} = await owner.json(`/client/channels/${demo.thread.id}/messages`,{method:'POST',json:{content:'Before review'}})
+    const row = page.locator(`#m-${id}`)
+    const keys = await page.evaluate(({scope,id,channel}) => {
+      const legacy = `outbox:edit:${scope}:${channel}:${id}`
+      const pending = `outbox:command:${scope}:${channel}:9281`
+      localStorage.setItem(legacy,'Recovered words')
+      localStorage.setItem(pending,JSON.stringify({id:'9',name:'original',text:'/original',picked:{},files:{}}))
+      localStorage.setItem(`outbox:command:1:2:${channel}:9281`,JSON.stringify({id:'9',name:'foreign',text:'/foreign',picked:{},files:{}}))
+      localStorage.setItem(`outbox:command:${channel}:9281`,JSON.stringify({id:'9',name:'uncertain',text:'/uncertain',picked:{},files:{}}))
+      return [legacy,pending]
+    },{scope,id,channel:demo.thread.id})
+    let writes = 0
+    page.on('request',r => { if (r.method() === 'PATCH' || r.url().endsWith('/client/commands') && r.method() === 'POST') writes++ })
+    await page.reload()
+    await row.waitFor()
+    await expect.poll(() => row.getByText('Review edit').count(),{timeout:3000}).toBe(1)
+    expect(await page.getByRole('button',{name:/Review \//}).allTextContents()).toEqual(['Review /original'])
+    await row.getByText('Review edit').click()
+    const edit = row.locator('.edit-box textarea')
+    expect(await edit.inputValue()).toBe('Recovered words')
+    expect(writes).toBe(0)
+    await edit.press('Enter')
+    await row.getByText('Recovered words',{exact:true}).waitFor()
+    await page.getByRole('button',{name:'Dismiss',exact:true}).click()
+    await expect.poll(() => page.evaluate(keys => keys.map(k=>localStorage.getItem(k)),keys)).toEqual([null,null])
+    expect(writes).toBe(1)
+  } finally { await ctx.close() }
+})
+
+test.skipIf(!ready)('late receipt during permission check cannot restore sent words or clear another recording', async () => {
+  const {ctx,page,owner} = await open('receipt-overlap')
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  try {
+    const mark = 'zz-receipt-overlap'
+    const state = await owner.json('/client/state')
+    const nonce = '719102'
+    const voice = `${state.bot.id}.${state.input_guild_id}:${state.me.id}:${demo.website.id}:${nonce}`
+    await page.evaluate(({voice,nonce}) => new Promise<void>((resolve,reject) => {
+      const open = indexedDB.open('vocorum-voice-drafts')
+      open.onsuccess = () => {
+        const tx = open.result.transaction('drafts','readwrite')
+        tx.objectStore('drafts').put({key:voice,nonce,name:'keep.webm',blob:new Blob(['original audio']),failed:'Retry',wanted:false})
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject(tx.error)
+      }
+    }),{voice,nonce})
+    await page.reload()
+    const box = page.locator('.composer textarea')
+    await box.waitFor()
+    let attempts = 0, checking = false
+    await sends(page,route => route.fulfill({status:++attempts === 1 ? 503 : 403,json:{error:'temporarily refused'}}))
+    await page.route('**/client/state', async route => {
+      if (attempts < 2) return route.fallback()
+      checking = true
+      await gate
+      await route.fulfill({json:{...state,threads:state.threads.map((t:{id:string})=>t.id === demo.thread.id ? {...t,permissions:'0'} : t)}})
+    })
+    await page.evaluate(({nonce,mark,id,author}) => {
+      localStorage.setItem('outbox:send:'+nonce,JSON.stringify({nonce,owner:localStorage.getItem('input:active'),author,channelId:id,content:mark}))
+    },{nonce,mark,id:demo.thread.id,author:state.me.id})
+    await page.reload()
+    await box.fill('next draft')
+    await expect.poll(()=>checking,{timeout:6000}).toBe(true)
+    await owner.json(`/client/channels/${demo.thread.id}/messages`,{method:'POST',json:{content:mark,nonce,enforce_nonce:true}})
+    await expect.poll(()=>pending(page)).toEqual([])
+    release()
+    await page.evaluate(()=>navigator.locks.request('vocorum-outbox',()=>undefined))
+    expect.soft(await box.inputValue()).toBe('next draft')
+    expect(await onHub(owner,mark)).toEqual([mark])
+    expect(await page.evaluate(key => new Promise<string | undefined>(resolve => {
+      const open = indexedDB.open('vocorum-voice-drafts')
+      open.onsuccess = () => {
+        const row = open.result.transaction('drafts').objectStore('drafts').get(key)
+        row.onsuccess = () => resolve(row.result?.blob.text())
+      }
+    }),voice)).toBe('original audio')
+  } finally { release(); await ctx.close() }
+})
 
 for (const allowed of [true, false]) test.skipIf(!ready)(`a reconnect refusal checks fresh permissions before ${allowed ? 'retrying once' : 'returning the words and file'}`, async () => {
   const { ctx, page, owner } = await open('reconnect-permission')
@@ -300,12 +683,29 @@ test.skipIf(!ready)('a file lost at the hub after upload is rebuilt from the pen
     const id = initial.attachmentIds[0]!
     expect(initial.descriptions[id]).toBe('the original description')
     fs.writeFileSync(path.join(t.paths.attachments, id, 'memo.txt'), '')
+    // Interrupt the message after repair has already persisted the replacement upload.
+    let held = true
+    await sends(page, async route => {
+      const body = route.request().postDataJSON()
+      if (held && body.attachmentIds[0] !== id) {
+        posts.push(body)
+        return route.abort('internetdisconnected')
+      }
+      return route.fallback()
+    })
     offline = false
+    await page.reload()
+    await expect.poll(() => posts.at(-1)?.attachmentIds[0]).not.toBe(id)
+    expect(await onHub(owner, 'zz-file-recovered')).toEqual([])
+    const repaired = posts.at(-1)!.attachmentIds[0]!
+    await page.evaluate(() => localStorage.setItem('theme', 'dark'))
+    held = false
     await page.reload()
     await expect.poll(() => onHub(owner, 'zz-file-recovered'), { timeout: 8000 }).toEqual(['zz-file-recovered'])
     const last = posts.at(-1)!, replaced = last.attachmentIds[0]!
     expect(new Set(posts.map((p) => p.nonce))).toEqual(new Set([initial.nonce]))
     expect(replaced).not.toBe(id)
+    expect(replaced).toBe(repaired)
     expect(last.descriptions).toEqual({ [replaced]: 'the original description' })
     expect(fs.readFileSync(path.join(t.paths.attachments, replaced, 'memo.txt'), 'utf8')).toBe(original)
     await expect.poll(() => pending(page)).toEqual([])
@@ -329,10 +729,28 @@ test.skipIf(!ready)('an answer lost on its way back: sent again with its nonce, 
   } finally { await ctx.close() }
 }, 60_000)
 
+test.skipIf(!ready)('a lost answer confirmed by history ends the retry even if the message is then deleted', async () => {
+  const { ctx, page, owner } = await open('outbox-first-history')
+  try {
+    const { posts } = await lose(page, 'zz-seen', 'history')
+    await write(page, 'zz-seen once')
+    await expect.poll(() => onHub(owner, 'zz-seen')).toEqual(['zz-seen once'])
+    await page.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
+    await expect.poll(() => pending(page)).toEqual([])
+    expect(await shown(page, 'zz-seen')).toEqual(['zz-seen once'])
+    const rows = await owner.json<{ messages: Array<{ id: string; content: string }> }>(`/client/channels/${demo.thread.id}/messages?limit=50`)
+    const id = rows.messages.find(m => m.content === 'zz-seen once')!.id
+    await owner.json(`/client/channels/${demo.thread.id}/messages/${id}`, { method: 'DELETE' })
+    await expect.poll(() => shown(page, 'zz-seen')).toEqual([])
+    await page.waitForTimeout(1_500)
+    expect([posts.length, await pending(page), await onHub(owner, 'zz-seen')]).toEqual([1, [], []])
+  } finally { await ctx.close() }
+}, 30_000)
+
 test.skipIf(!ready)('a hub that keeps no nonces: after a lost answer the message is found on the hub, not sent again', async () => {
   const { ctx, page, owner } = await open('outbox-lost-older')
   try {
-    const { posts } = await lose(page, 'zz-older', true)
+    const { posts } = await lose(page, 'zz-older', 'older')
     await write(page, 'zz-older once')
     await expect.poll(() => onHub(owner, 'zz-older')).toEqual(['zz-older once'])
     await expect.poll(() => sending(page), { timeout: 15_000 }).toEqual([])
@@ -362,6 +780,26 @@ test.skipIf(!ready)('sent, its answer lost, and deleted before the retry: the hu
     expect([posts.length, await onHub(owner, 'zz-gone')]).toEqual([2, []])
   } finally { await ctx.close() }
 }, 60_000)
+
+test.skipIf(!ready)('retry sends only the selected unsent item after the rows reload', async () => {
+  const { ctx, page, owner } = await open('retry-selection')
+  try {
+    let refuse = true
+    await sends(page, async r => { if (refuse) await r.fulfill({ status: 500, json: { error: 'Try again' } }); else await r.fallback() })
+    const failed = page.locator('.messages .message.unsent')
+    for (const text of ['zz-pick-first','zz-pick-second']) {
+      await write(page, text)
+      await failed.filter({ hasText: text }).getByRole('button', { name: 'Retry' }).waitFor()
+    }
+    await page.reload()
+    await expect.poll(() => failed.count()).toBe(2)
+    refuse = false
+    await failed.filter({ hasText: 'zz-pick-second' }).getByRole('button', { name: 'Retry' }).click()
+    await expect.poll(() => onHub(owner, 'zz-pick')).toEqual(['zz-pick-second'])
+    await expect.poll(() => failed.count()).toBe(1)
+    expect(await failed.innerText()).toContain('zz-pick-first')
+  } finally { await ctx.close() }
+}, 30000)
 
 test.skipIf(!ready)('a send the hub refuses stays, failed, with its reason: not tried again by itself, kept through a reload; Retry sends it once, Delete takes it away', async () => {
   const { ctx, page, owner } = await open('outbox-refused')

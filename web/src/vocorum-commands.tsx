@@ -3,13 +3,19 @@
 // of a page, except those whose action is a page (Search, a Settings page). The catalogue, with
 // what is still to come, is in the coordination notes (slash-catalogue.md).
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { applyTheme, savedTheme, themeId, themes, type Theme } from './themes.ts'
-import { accentChoices, chosenAccent, saveAccent, savedAccent } from './accent.ts'
+import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { api, type Command, type Message } from './api.ts'
+import { usePins } from './pin-news.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
-import { AddDevice } from './SettingsPeople.tsx'
+import { Settings } from './Settings.tsx'
+import { currentGuild } from './SettingsKit.tsx'
+import { AddDevice, InvitePending } from './SettingsPeople.tsx'
+import { currentInput, inputGeneration } from './input-owner.ts'
+import { useBackEntry, useLayer } from './layers.ts'
+import { can, canInvite, P } from './perms.ts'
 import { STATUS_TEXT } from './Status.tsx'
 import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
 import { remindOptions, remindTime } from './remind.ts'
@@ -57,6 +63,7 @@ function ThemeCard({ args }: Ctx) {
   const [theme, setTheme] = useState<Theme>(savedTheme)
   // His choice, or null: then the ring is on the theme's own, which changes with the theme.
   const [accent, setAccent] = useState(savedAccent)
+  const selectedAccent = useChosenAccent(accent)
   const offered = themes()
   const pickTheme = (t: Theme) => {
     setTheme(t)
@@ -73,7 +80,7 @@ function ThemeCard({ args }: Ctx) {
       {/* The accent holds in every theme; the same swatches as Appearance (accent.ts). */}
       <Choices
         label="Accent"
-        value={chosenAccent(accent)}
+        value={selectedAccent}
         options={accentChoices(accent).map((c) => ({ id: c.id, label: c.name, swatch: c.hex }))}
         onPick={(id) => {
           const value = accentChoices(accent).find((c) => c.id === id)!.value
@@ -125,15 +132,11 @@ function ServicesCard({ close }: Ctx) {
 }
 
 function PinsCard({ channelId, close }: Ctx) {
-  const [pins, setPins] = useState<Message[] | null>(null)
+  const { pins, error } = usePins(channelId)
   const state = useStore((d) => d.state)
   // A bot is named as the chat names it: by its machine.
   const name = (m: Message) => authorName(state?.machine_bots, m.author, machineOf(state, store.channel(channelId)))
-  useEffect(() => {
-    let live = true
-    api.pins(channelId).then((r) => live && setPins(r.messages), () => live && setPins([]))
-    return () => void (live = false)
-  }, [channelId])
+  if (error) return <p className="vcard-line">Could not load pinned messages.</p>
   if (!pins) return <p className="vcard-line">Loading…</p>
   if (!pins.length) return <p className="vcard-line">Nothing is pinned here.</p>
   return (
@@ -203,6 +206,66 @@ function SettingsCard({ close }: Ctx) {
 // The chat a command acts on, as the hub knows it.
 const chatOf = (channelId: string) => store.channel(channelId)
 
+// Only the chat's own server, never the primary-server fallback. Older hubs
+// without permission data cannot confirm that this person may invite anyone.
+function inviteGuild(channelId: string, confirming = false) {
+  const { state, pendingAccess, online } = store.data
+  const chat = chatOf(channelId)
+  if (!state || !online || (pendingAccess && !confirming) || !chat?.guild_id || chat.guild_id === state.admin_guild_id) return
+  if (![0, 2, 5, 15].includes(chat.type) && !THREAD_TYPES.has(chat.type)) return
+  const guild = state.guilds?.find(g => g.id === chat.guild_id)
+  if (guild?.permissions && canInvite(guild.id) && can(P.VIEW_CHANNEL, chat)) return guild
+}
+
+function InviteCard({ channelId, close }: Ctx) {
+  const [members, setMembers] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  // Back or Escape belongs to the invitation, never to the reply beneath it.
+  useBackEntry(true, close)
+  useLayer(!members, close)
+  const [origin] = useState(() => ({
+    channelId, guild: inviteGuild(channelId)?.id, viewer: store.viewerGuard(),
+    access: store.data.viewerVersion, input: inputGeneration(),
+  }))
+  // Settings reads the server picked across windows. Keep its existing Members
+  // layer inside this guard until it closes: a later refresh must never move an
+  // unfinished form or its private result to another viewer or server.
+  const current = useCallback(() => {
+    if (channelId !== origin.channelId || !origin.viewer() || origin.input !== inputGeneration()) return
+    if (origin.access !== store.data.viewerVersion && !(confirming && (store.data.viewerVersion ?? 0) === (origin.access ?? 0) + 1)) return
+    const { state } = store.data
+    const guild = inviteGuild(channelId, confirming)
+    if (state && guild && guild.id === origin.guild && currentInput() && currentGuild(state).id === guild.id) return guild
+  }, [channelId, origin, confirming])
+  const guild = useStore(current)
+  useEffect(() => {
+    if (!guild) return close()
+    const changed = () => { if (!current()) close() }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [guild, current, close])
+  if (!guild) return null
+  // React capture includes the Settings portal. Recheck at the gesture too,
+  // before a pending storage event or store notification can arrive.
+  const guard = (e: SyntheticEvent) => {
+    if (current()) return
+    e.preventDefault()
+    e.stopPropagation()
+    close()
+  }
+  return (
+    <>
+      <p className="vcard-line">To invite someone to <strong><bdi>{guild.name}</bdi></strong> with their own account, choose “Invite a person” in Members.</p>
+      <div className="vcard-actions" onClickCapture={guard} onChangeCapture={guard} onSubmitCapture={guard}>
+        <button type="button" className="button" onClick={() => setMembers(true)}>Open Members</button>
+        {members && <InvitePending.Provider value={setConfirming}><Settings initial="members" onClose={close} /></InvitePending.Provider>}
+      </div>
+    </>
+  )
+}
+
+export const inviteCommand = define({ name: 'invite', description: 'Invite a person through Members', icon: 'invite', offered: id => !!inviteGuild(id), Card: InviteCard })
+
 const MUTES: Array<{ id: string; label: string; ms: number }> = [...Object.entries(MUTE_FOR).map(([d, ms]) => ({ id: d, label: `For ${d}`, ms })), { id: 'forever', label: 'Until I turn it back on', ms: FOREVER }]
 const untilText = (t: number) => (forever(t) ? 'until you turn it back on' : `until ${clock(new Date(t).toISOString())}`)
 function MuteCard({ channelId, close }: Ctx) {
@@ -246,11 +309,13 @@ function NotificationsCard({ channelId }: Ctx) {
 }
 
 function RemindCard({ channelId, close }: Ctx) {
+  const [current] = useState(() => store.viewerGuard())
   // The times as the card opened: a later render does not move them.
   const [options] = useState(() => remindOptions())
   const set = (at: number) =>
-    void api.remind({ channel_id: channelId, at }).then(
+    current() && void api.remind({ channel_id: channelId, at }).then(
       (s) => {
+        if (!current()) return
         const r = toReminder(s)
         store.upsertReminder(r)
         close()
@@ -374,6 +439,7 @@ export const VOCORUM_COMMANDS: VocorumCommand[] = [
   define({ name: 'search', description: 'Search the messages in this chat', icon: 'search', run: ({ channelId }) => sessionActions.search?.(channelId) }),
   // "/add-device Kitchen iPad" names it; with nothing typed the new device names itself.
   define({ name: 'add-device', anywhere: true, description: 'Add your phone, tablet or another computer with a QR code or a code', icon: 'phone', Card: ({ args, close }) => <AddDevice inline={{ name: args.trim().slice(0, 64), onClose: close }} /> }),
+  inviteCommand,
   define({
     name: 'mark-read',
     description: 'Mark everything in this chat as read',

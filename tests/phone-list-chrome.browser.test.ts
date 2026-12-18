@@ -2,14 +2,14 @@
 // 440pt phone, sizes in the parity ledger's size-phone-discord.md), with his rulings of 12 Dec:
 // - the You bar has Discord's form: a card tucked inside the screen (24pt each side, 56pt tall,
 //   16pt corners), his 60pt picture on its left end standing 2pt over it, his name with a chevron
-//   and a line under it. What it holds stays ours: this device's name on that line, and the bell,
-//   Scheduled and Services with their counts, three quiet marks of one size;
+//   and a line under it. The bar carries Agents, Machines, Inbox, Scheduled and Services;
 // - the head of the list is the server's name in 20pt bold with a chevron that leads on, and one
 //   row under it from 16pt in to 16pt in: Search, then two 32pt squares 12pt apart (Invite, as
 //   Discord's, and our thread filter);
 // - a category has no "+" and no picture before its name on a phone and an iPad; Create Channel
 //   is in its own menu. A computer keeps the "+";
-// - the NEW pill is a small pill inside the list, clear of the You bar.
+// - the NEW pill is a small pill inside the list, clear of the You bar, floating over the rows with
+//   nothing behind it (items 104 and 106).
 // FOLD_SHOTS takes the list in both themes.
 
 import fs from 'node:fs'
@@ -47,13 +47,19 @@ async function list(app: AppMode = {}, theme: 'vocorum' | 'dark' = 'vocorum') {
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.sidebar.open .user-panel').waitFor()
-  // The Services mark is drawn once the page has the hub's services: every measure of the bar waits for it.
-  await p.locator('.user-panel > .services-button').waitFor()
+  // Service health is ready once Machines has its label: every measure of the bar waits for it.
+  await p.locator('.user-panel > .machines-button[aria-label*=failed]').waitFor()
   await p.waitForTimeout(500)
   return p
 }
 
-inBoth('the You bar: a card tucked inside the screen, his picture on its end, his name and this device, three quiet marks', async (app) => {
+const barButtons = ['agents', 'machines', 'inbox']
+const marksOf = (p: Page) => p.locator('.user-panel > .icon-button:visible').evaluateAll((all, kinds) => all.map(b => {
+  const r = b.getBoundingClientRect(), g = b.querySelector('svg')!.getBoundingClientRect()
+  return { kind: kinds.find(kind => b.classList.contains(`${kind}-button`)), says: b.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height), glyph: Math.round(g.width), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }
+}), barButtons)
+
+inBoth('the You bar: a card tucked inside the screen, his picture on its end, his name and this device, three global controls', async (app) => {
   const p = await list(app)
   const bar = await box(p, '.user-panel')
   expect([bar.left, PHONE.width - bar.right, bar.height]).toEqual([24, 24, 56])
@@ -73,22 +79,21 @@ inBoth('the You bar: a card tucked inside the screen, his picture on its end, hi
   expect(await p.locator('.user-panel-line svg').count()).toBe(1)
   expect(await p.locator('.user-panel-name small').innerText()).toBe('desktop')
   expect(await style(p, '.user-panel-name small', 'font-size')).toEqual(['12px'])
-  // The bell, Scheduled and Services: one size each (a 44pt touch around a 20pt mark), inside the card.
-  const marks = await p.locator('.user-panel > .icon-button').locator('visible=true').evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(), g = b.querySelector('svg')!.getBoundingClientRect(); return { kind: /(inbox|scheduled|services)-button/.exec(b.className)?.[1], says: b.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height), glyph: Math.round(g.width), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) } }))
-  expect(marks.map((m) => m.kind)).toEqual(['inbox', 'scheduled', 'services'])
-  expect(marks.map((m) => [m.w, m.h, m.glyph])).toEqual([[44, 44, 20], [44, 44, 20], [44, 44, 20]])
+  // Each has a 44pt touch around a 20pt mark, inside the card.
+  const marks = await marksOf(p)
+  expect(marks.map(m => m.kind)).toEqual(barButtons)
+  for (const m of marks) expect([m.w, m.h, m.glyph]).toEqual([44, 44, 20])
   expect(marks.every((m) => m.right <= bar.right && m.top >= bar.top && m.bottom <= bar.bottom)).toBe(true)
-  // Their counts stay: the one failed service in red, the healthy ones in grey.
-  expect(await p.locator('.user-panel .services-button .count-badge').allInnerTexts()).toEqual(['1', '4'])
+  expect(await p.locator('.machines-button .count-badge').innerText()).toBe('1')
   // What a count counts is said with its unit, and a hold says it on a touch screen as a hover does on a computer;
   // the hold does not open the drawer.
-  expect(marks[2]!.says).toBe('Services: 1 failed, 4 healthy')
-  const mark = (await p.locator('.user-panel > .services-button').boundingBox())!
+  expect(marks.find(m => m.kind === 'machines')?.says).toBe('Machines: 1 failed, 4 healthy')
+  const mark = (await p.locator('.user-panel > .machines-button').boundingBox())!
   const cdp = await p.context().newCDPSession(p)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 }] })
   await p.waitForTimeout(700)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  expect(await p.locator('.tip').innerText()).toBe('Services: 1 failed, 4 healthy')
+  expect(await p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy')
   await p.waitForTimeout(300)
   expect(await p.locator('.side-panel').count()).toBe(0)
   // The name is never pushed out by them.
@@ -161,7 +166,7 @@ for (const [name, size] of [['a phone', PHONE], ['an iPad', { width: 1376, heigh
 
 // Enough channels that the last one lies below the fold (made once, for both modes).
 let last = ''
-inBoth('the NEW pill: a small pill in the middle of the list, clear of the You bar', async (app) => {
+inBoth('the NEW pill: a small pill in the middle of the list, clear of the You bar, floating over the rows', async (app) => {
   // Something unread in the last channel.
   const guildId = f.hub.options.config.guildId
   if (!last) for (let i = 0; i < 30; i++) last = (await f.hub.twin.simulateChannelCreate({ guildId, type: 0, name: `room-${String(i).padStart(2, '0')}` })).id
@@ -172,20 +177,30 @@ inBoth('the NEW pill: a small pill in the middle of the list, clear of the You b
   await p.locator('.list-pill').waitFor()
   await p.waitForTimeout(400)
   const pill = await box(p, '.list-pill'), bar = await box(p, '.user-panel'), main = await box(p, '.side-main'), face = await box(p, '.user-panel .avatar')
-  expect(await p.locator('.list-pill .pill-short').innerText()).toBe('NEW')
+  const short = p.locator('.list-pill .pill-short')
+  expect(await short.innerText()).toBe('NEW')
+  expect(await short.evaluate(el => {
+    const word = document.createRange()
+    word.selectNodeContents(el.lastChild!)
+    return el.querySelector('svg')!.getBoundingClientRect().right < word.getBoundingClientRect().left
+  })).toBe(true)
   // Clear of the bar by the gap between two controls, and of his picture, which stands over the bar.
   expect(bar.top - pill.bottom).toBe(12)
   expect(pill.bottom).toBeLessThan(face.top)
-  // Under it the foot of the list fades into the panel, across the whole list, to a few points over the pill,
-  // so no row's name is cut mid-word by the pill; the fade takes no touch.
-  const fade = await p.locator('.list-pill-dock.bottom').evaluate((dock) => { const s = getComputedStyle(dock, '::before'), d = dock.getBoundingClientRect(); return { image: s.backgroundImage, events: s.pointerEvents, left: Math.round(d.left + parseFloat(s.left)), right: Math.round(d.right - parseFloat(s.right)), bottom: Math.round(d.bottom - parseFloat(s.bottom)), height: Math.round(parseFloat(s.height)) } })
-  expect(fade.image).toContain('linear-gradient')
-  expect(fade.events).toBe('none')
-  // (From inside the panel's hairline at the left.)
-  expect([fade.left - main.left <= 1, fade.right, fade.bottom]).toEqual([true, main.right, bar.top])
-  // It covers the pill and a few points over it, never more than about a row of the list.
-  expect(fade.height).toBe(12 + 26 + 8)
-  expect(bar.top - fade.height).toBeLessThan(pill.top)
+  // It floats over the rows with nothing behind it (items 104 and 106): no backdrop on its dock, and
+  // the rows under it are drawn there, across the list.
+  const back = await p.locator('.list-pill-dock.bottom').evaluate((dock) => [getComputedStyle(dock, '::before').content, getComputedStyle(dock, '::after').content, getComputedStyle(dock).backgroundColor])
+  expect(back).toEqual(['none', 'none', 'rgba(0, 0, 0, 0)'])
+  // The row can be read up to the card, but never through the NEW button.
+  const edge = await box(p, '.channel-list')
+  expect(edge.bottom).toBe(bar.top)
+  expect((await style(p, '.list-pill', 'background-color'))[0]).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+  const under = await p.locator('.channel-list .channel').evaluateAll((rows, at) => rows.filter((r) => { const b = r.getBoundingClientRect(); return b.top < at.bottom && b.bottom > at.top }).length, pill)
+  expect(under).toBeGreaterThan(0)
+  // Inside the list's panel.
+  expect(pill.left).toBeGreaterThanOrEqual(main.left)
+  expect(pill.right).toBeLessThanOrEqual(main.right)
+  expect(pill.bottom).toBeLessThanOrEqual(bar.top)
   // Small, and in the middle of the list, well inside it.
   expect(pill.width).toBeLessThan(120)
   expect(Math.abs(pill.left + pill.width / 2 - (main.left + main.width / 2))).toBeLessThanOrEqual(1)
@@ -193,14 +208,64 @@ inBoth('the NEW pill: a small pill in the middle of the list, clear of the You b
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('a computer keeps the "+" on a category and a menu under the name; the user panel says this device and holds its three buttons', async () => {
+inBoth('tapping outside Machines or Agents dismisses only the drawer, even above a live control', async (app) => {
+  for (const tablet of [false, true]) {
+    const p = tablet ? await f.page({ width: 1376, height: 1032 }, {}, { touch: true, ...app }) : await list(app)
+    try {
+      if (tablet) await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      const hash = new URL(p.url()).hash
+      const target = await box(p, '.sidebar .side-title-pill')
+      const taps = () => p.evaluate(() => document.querySelector('.sidebar')?.getAttribute('data-hit'))
+      await p.locator('.sidebar').first().evaluate(el => {
+        for (const type of ['pointerdown', 'touchstart', 'click']) el.addEventListener(type, () => el.setAttribute('data-hit', type), true)
+      })
+      for (const kind of ['machines', 'agents']) {
+        await p.locator(`.user-panel > .${kind}-button`).tap()
+        const panel = p.locator(`.${kind}-panel`)
+        await panel.locator('.panel-title').tap()
+        await p.locator('.sidebar').first().evaluate(el => el.removeAttribute('data-hit'))
+        const x = target.left + target.width / 2, y = target.top + target.height / 2
+        const rect = await box(p, `.${kind}-panel`)
+        expect(x < rect.left || y < rect.top).toBe(true)
+        await p.touchscreen.tap(x, y)
+        expect(await taps()).toBeNull()
+        await panel.waitFor({ state: 'detached', timeout: 2000 })
+        expect(await taps()).toBeNull()
+        expect(new URL(p.url()).hash).toBe(hash)
+        expect(await p.locator('.sheet-layer').count()).toBe(0)
+        if (!tablet) expect(await p.locator('.sidebar.open').count()).toBe(1)
+      }
+    } finally { await p.context().close() }
+  }
+})
+
+inBoth('an iPad opens Agents and Machines from the bottom bar as centred sheets', async (app) => {
+  const size = { width: 1376, height: 1032 }
+  const p = await f.page(size, {}, { touch: true, ...app })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.user-panel > .machines-button[aria-label*=failed]').waitFor()
+    expect((await marksOf(p)).map(m => m.kind)).toEqual(barButtons)
+    for (const kind of ['agents', 'machines']) {
+      await p.locator(`.user-panel > .${kind}-button`).tap()
+      const sheet = await box(p, `.${kind}-panel`)
+      expect(sheet.left).toBe(size.width - sheet.right)
+      expect(sheet.bottom).toBe(size.height)
+      await p.locator(`.${kind}-panel .panel-close`).tap()
+    }
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!behaviour)('a desktop browser keeps the "+" on a category and a menu under the name; the user panel holds the global buttons without a title bar', async () => {
   const p = await f.page('desktop')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.user-panel').waitFor()
-  expect(await p.locator('.user-panel > .icon-button').evaluateAll((all) => all.map((b) => /(inbox|scheduled|services)-button/.exec(b.className)?.[1]).filter(Boolean))).toEqual(['inbox', 'scheduled', 'services'])
+  await p.locator('.user-panel > .machines-button[aria-label*=failed]').waitFor()
+  expect((await marksOf(p)).map(m => m.kind)).toEqual(barButtons)
+  expect(await p.locator('.user-panel-line').evaluate(el => el.clientWidth)).toBeGreaterThan(40)
   // A hover says what the counts count, with their units.
-  await p.locator('.user-panel > .services-button').hover()
-  await expect.poll(() => p.locator('.tip').innerText()).toBe('Services: 1 failed, 4 healthy')
+  await p.locator('.user-panel > .machines-button').hover()
+  await expect.poll(() => p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy')
   expect(await p.locator('.side-tool').count()).toBe(0)
   expect(await p.locator('.category-add').count()).toBeGreaterThan(0)
   expect(await p.locator('.side-title-pill > svg path').getAttribute('d')).toBe('m6 9 6 6 6-6')

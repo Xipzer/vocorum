@@ -161,9 +161,9 @@ test.skipIf(!behaviour)('a phone, as the app: a page that fails to load leaves a
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, elsewhere.id)
     await p.locator('.chat').getByText('Elsewhere.').waitFor()
     const missed = await post(th, 120)
-    let failing = true
+    let failing = true, refused = 0
     await p.route((u) => u.pathname === `/client/channels/${th.id}/messages` && u.searchParams.has('after'), (r) => failing
-      ? r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'The hub is busy' }) })
+      ? (refused++, r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'The hub is busy' }) }))
       : r.continue())
     await p.reload()
     await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
@@ -171,6 +171,10 @@ test.skipIf(!behaviour)('a phone, as the app: a page that fails to load leaves a
     const retry = p.getByRole('button', { name: 'Could not load messages. Try again' })
     await retry.waitFor({ state: 'attached' })
     expect(await button(p).count()).toBe(0)
+    // The failed page waits for its line: it is not asked for again and again meanwhile.
+    const asked = refused
+    await p.waitForTimeout(1000)
+    expect(refused).toBe(asked)
     failing = false
     await retry.evaluate((b) => (b as HTMLButtonElement).click())
     await expect.poll(() => p.locator(`#m-${missed[0]!.id}`).count()).toBe(1)

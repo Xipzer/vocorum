@@ -3,6 +3,8 @@
 // suggestions, a formatting bar over a selection, Ctrl/Cmd+B/I/U, an emoji button,
 // dropped files and a character count near the limit.
 
+import { draftOf, inputGeneration, inputHub } from './input-owner.ts'
+import { beforeInvite, hasInvite, inviteOption, invitePrefix, inviteReplacement, reservedInvite, type DraftRange } from './invite-input.ts'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
@@ -14,14 +16,15 @@ import { peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
-import { heldKey, loadFiles, recordVoice, saveFiles, voiceFile, voiceKey as voiceKeyOf, type VoiceDraft } from './voiceDraft.ts'
+import { heldKey, loadFiles, recordVoice, saveFiles, targetDraft, voiceFile, voiceKey as voiceKeyOf, voiceOwner, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
+import { confirmedSend, type SendTarget } from './target-send.ts'
 import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { createDraftFiles, fileKind, readDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
 import { popSheetMotion, sheetMotion } from './motion.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
-import { below, Sheet, useBackCloses, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
 import { api, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
@@ -37,11 +40,12 @@ import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contr
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
-import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, settleKeyboard, softKeyboardUp } from './keyboard.ts'
+import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
+import { keepSelection } from './message-box.ts'
 import { levelByte } from './waveform.ts'
-import { CommandCard, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
-import { CommandPicker, noteUsed, pickerRows, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
+import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
+import { CommandPicker, noteUsed, pickerRows, revealChoice, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { haptic } from './haptics.ts'
 import { handling, listen, mark } from './perf.ts'
@@ -87,9 +91,24 @@ function ReviewImage({ url, name, alt }: { url: string; name: string; alt?: stri
   </>
 }
 
+// A mouse wheel over either draft strip travels along it. Leave horizontal
+// gestures, zoom and both ends to the browser. React's wheel listener is passive.
+function attachmentWheel(row: HTMLUListElement | null) {
+  if (!row) return
+  return listen(row, 'wheel', e => {
+    if (!e.cancelable || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.deltaX || e.deltaZ || !e.deltaY) return
+    if (row.scrollWidth <= row.clientWidth) return
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? row.clientWidth
+      : e.deltaMode === WheelEvent.DOM_DELTA_LINE ? parseFloat(getComputedStyle(row).lineHeight) || 16 : 1
+    const before = row.scrollLeft
+    row.scrollLeft += e.deltaY * unit
+    if (row.scrollLeft !== before) e.preventDefault()
+  }, { passive: false })
+}
+
 function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: Upload; onSpoiler: () => void; onEdit: () => void; onRemove: () => void; onRetry: () => void }) {
   const busy = uploading(upload)
-  const up = useJustUp(busy, Boolean(upload.error || upload.waiting))
+  const up = useJustUp(busy, Boolean(upload.attachment))
   // A library item's picture is the library's thumbnail, a still for a video too.
   const kind = upload.library ? 'image' : fileKind(upload)
   return (
@@ -160,27 +179,28 @@ function UploadProgress({ upload, up }: { upload: Upload; up: boolean }) {
     </span>
   )
 }
-// A file just up, for the moment its bar takes to finish (composer.css, upload-up). Not one that failed.
+// Only a hub attachment completes an upload. A cancelled library transfer
+// also stops being busy, but is still a draft waiting for its next Send.
 const UP_MS = 550
-function useJustUp(busy: boolean, failed: boolean) {
+function useJustUp(busy: boolean, complete: boolean) {
   const [was, setWas] = useState(busy)
   const [up, setUp] = useState(false)
   if (was !== busy) {
     setWas(busy)
-    setUp(!busy && !failed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    setUp(!busy && complete && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   }
   useEffect(() => {
     if (!up) return
     const id = window.setTimeout(() => setUp(false), UP_MS)
     return () => window.clearTimeout(id)
   }, [up])
-  return up
+  return up && complete
 }
 
 // The thumbnails in the row, and for a moment those just removed, so they can shrink away.
 const THUMB_OUT = 180
 const NO_UPLOADS: Upload[] = []
-function useLeaving(uploads: Upload[]) {
+function useLeaving(uploads: Upload[], revoked: ReadonlySet<string>) {
   const [gone, setGone] = useState<Array<{ u: Upload; at: number }>>([])
   // Worked out while rendering, so a thumbnail on its way out is never taken off the page and
   // put back: its picture stays the one already drawn (a removed file's preview is let go).
@@ -188,7 +208,7 @@ function useLeaving(uploads: Upload[]) {
   if (last !== uploads) {
     setLast(uploads)
     const now = new Set(uploads.map((u) => u.key))
-    const left = last.flatMap((u, at) => (now.has(u.key) ? [] : [{ u, at }]))
+    const left = last.flatMap((u, at) => (now.has(u.key) || revoked.has(u.key) ? [] : [{ u, at }]))
     if (left.length && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setGone((g) => [...g.filter((x) => !now.has(x.u.key)), ...left])
   }
   useEffect(() => {
@@ -205,7 +225,7 @@ function useLeaving(uploads: Upload[]) {
 // One that failed to upload is marked, and a tap tries again; why it failed is written under the row.
 function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: Upload; leaving?: boolean; onOpen: (from: DOMRect) => void; onRetry: () => void; onRemove: () => void }) {
   const busy = uploading(upload)
-  const up = useJustUp(busy, Boolean(upload.error || upload.waiting))
+  const up = useJustUp(busy, Boolean(upload.attachment))
   const kind = fileKind(upload)
   const seen = upload.preview && (kind === 'image' || kind === 'video')
   // A library item's picture is the library's thumbnail, a still for a video too.
@@ -496,18 +516,20 @@ function Wave({ analyser }: { analyser: AnalyserNode | null }) {
     return () => watch.disconnect()
   }, [])
   useEffect(() => {
-    const data = analyser ? new Float32Array(analyser.fftSize) : null
-    const id = window.setInterval(() => {
+    if (!analyser) return
+    const data = new Float32Array(analyser.fftSize)
+    const sample = () => {
       // The same loudness as the note's waveform, so the bars look alike before and after sending.
       let sum = 0
-      if (analyser && data) {
-        analyser.getFloatTimeDomainData(data)
-        for (const v of data) sum += v * v
-      }
-      const level = data ? levelByte(Math.sqrt(sum / data.length)) / 255 : 0
+      analyser.getFloatTimeDomainData(data)
+      for (const v of data) sum += v * v
+      const level = levelByte(Math.sqrt(sum / data.length)) / 255
       setSamples((s) => (still ? [level] : [...s.slice(-255), level]))
-    }, 100)
-    return () => window.clearInterval(id)
+    }
+    // Show the first real level without waiting a full meter interval.
+    const first = requestAnimationFrame(sample)
+    const id = window.setInterval(sample, 100)
+    return () => { cancelAnimationFrame(first); window.clearInterval(id) }
   }, [analyser, still])
   const shown = still ? Array.from({ length: slots }, (_, i) => (i >= slots - STILL_SHAPE.length ? (samples[0] ?? 0) * STILL_SHAPE[i - slots + STILL_SHAPE.length]! : 0)) : samples.slice(-slots)
   return (
@@ -547,7 +569,17 @@ function Padlock({ open }: { open: boolean }) {
 
 // Every chat's files, for the page's life and across reloads: shared by every message box
 // (two panes on one chat show the same files); an upload carries on whichever chat is on screen.
+// File uploads outlive a mounted composer. A return to the draft must share
+// the same send and can only consume the caption that went with it.
+const fileSends = new Map<string, { generation: number; caption: string; edited: boolean; clear: () => void; stop: AbortController }>()
+store.onViewerChange(() => {
+  // A viewer change can reuse the same account and draft key. Retire its
+  // send intent, even if the native upload never reports a result.
+  for (const send of fileSends.values()) send.stop.abort()
+  fileSends.clear()
+})
 const draftFiles = createDraftFiles({
+  uploaded: () => haptic('soft'),
   upload: (file, filename, progress) => api.upload(file, filename, undefined, progress),
   fetchBack: async (a, bytes): Promise<Fetched> => {
     try {
@@ -574,14 +606,51 @@ const draftFiles = createDraftFiles({
 // The hub can be reached again: files that waited for it go up now.
 if (typeof window !== 'undefined') outbox.onBack(() => draftFiles.resume())
 
+// Both a fresh send and a restored one must still own each tile and its
+// uploaded bytes at commit. Later picks belong to the next message.
+function attachmentsChanged(draft: string, files: DraftFile[], receipts: Attachment[] | undefined, reviewing: string | null) {
+  const live = draftFiles.list(draft)
+  return files.some((file, i) => {
+    const now = live.find(f => f.key === file.key)
+    return reviewing === file.key || !now?.attachment || now.attachment.id !== receipts?.[i]?.id ||
+      now.name !== file.name || now.description !== file.description || now.spoiler !== file.spoiler ||
+      now.file !== file.file || now.library !== file.library
+  })
+}
+
+// Watch the whole selection. Waiting in order could leave a failed or removed
+// second item behind a stalled first one, then take a later retry as its own.
+function uploadedBatch(draft: string, files: DraftFile[], signal?: AbortSignal) {
+  const keys = new Set(files.map(f => f.key))
+  return new Promise<Attachment[] | null>(resolve => {
+    const finish = (result: Attachment[] | null) => {
+      unsubscribe()
+      signal?.removeEventListener('abort', cancel)
+      resolve(result)
+    }
+    const cancel = () => finish(null)
+    const check = () => {
+      const selected = draftFiles.list(draft).filter(f => keys.has(f.key))
+      if (selected.length !== files.length || selected.some(f => f.error || (!f.attachment && !f.waiting && !uploading(f)))) return cancel()
+      if (selected.every(f => f.attachment)) {
+        const byKey = new Map(selected.map(f => [f.key, f.attachment!]))
+        finish(files.map(f => byKey.get(f.key)!))
+      }
+    }
+    const unsubscribe = draftFiles.subscribe(check)
+    if (signal?.aborted) return cancel()
+    signal?.addEventListener('abort', cancel)
+    check()
+  })
+}
+
 // A destination of an edition's own in place of a channel (Vocorum Max: its assistant). The box is
 // the same box, with its files, emoji and commands; its words and files go to `send` (attachment
 // ids, already on the hub), and `commands` follow Vocorum's in the slash list under their own `app` name. What
 // only a channel has is not offered: replies, mentions, the ways to an agent and scheduling; voice
 // notes only with `voice` (the note then goes to `send` as its one file). `channelId` names the
 // draft ("x:<id>").
-export type ComposerTarget = {
-  send: (content: string, attachmentIds: string[]) => Promise<void>
+export type ComposerTarget = SendTarget & {
   commands?: VocorumCommand[]
   voice?: boolean
 }
@@ -611,8 +680,39 @@ export function Composer({
   onResult: (result: InteractionResult, name: string) => void
   onError: (message: string) => void
 }) {
-  const draftKey = `draft:${channelId}`
-  const [text, setText] = useState(() => readDraft(draftKey))
+  const draftKey = draftOf(channelId)
+  const generation = inputGeneration()
+  const viewer = store.viewerGuard()
+  const sameViewer = () => generation === inputGeneration() && viewer()
+  // Keep local input out of the chat draft. Returned sends, replies, files and
+  // interrupted recordings still belong to the chat, not to the invitation.
+  const [draft, setText] = useState(() => beforeInvite(readDraft(draftKey)))
+  useLayoutEffect(() => {
+    const pending = fileSends.get(draftKey)
+    if (!pending || pending.generation !== generation) return
+    if (draft !== pending.caption) pending.edited = true
+    pending.clear = () => setText(t => t === pending.caption ? '' : t)
+  }, [draftKey, generation, draft])
+  const [inviteInput, setInviteInput] = useState<string | null>(null)
+  const text = inviteInput ?? draft
+  const underInvite = useRef<string | null>(null)
+  const beforeEdit = useRef<DraftRange | null>(null)
+  const replaced = useRef<DraftRange | null>(null)
+  // Preedit belongs only to this field. The committed value is still the
+  // source for draft storage and command arguments until compositionend.
+  const composition = useRef<{ key: string; range: DraftRange; before: string; after: string } | null>(null)
+  const [preedit, setPreedit] = useState<string | null>(null)
+  // Recovery updates the kept draft immediately, but the IME is still
+  // editing its original field. Remember which side each addition belongs
+  // on, even when the same words occur more than once.
+  const recoverText = (words: string, side: 'before' | 'after') => {
+    const pending = composition.current
+    if (pending?.key === draftKey && underInvite.current === null) {
+      if (side === 'before') pending.before = `${words}\n${pending.before}`
+      else pending.after += `\n${words}`
+    }
+    setText(t => side === 'before' ? (t ? `${words}\n${t}` : words) : (t.trim() ? `${t}\n${words}` : words))
+  }
   const uploads = useDraftFiles(draftFiles, draftKey)
   useEffect(() => void draftFiles.restore(draftKey), [draftKey])
   const [command, setCommand] = useState<Listed | null>(null)
@@ -620,8 +720,46 @@ export function Composer({
   const [card, setCard] = useState<VocorumCommand | null>(null)
   const [cardArgs, setCardArgs] = useState('')
   const closeCard = useCallback(() => setCard(null), [])
+  const inviting = card === inviteCommand
+  underInvite.current = inviteInput !== null || inviting ? draft : null
+  const selectedInput = inviteInput !== null && replaced.current ? inviteReplacement(text, replaced.current) : null
+  const typedInvite = hasInvite(text) || Boolean(selectedInput && hasInvite(selectedInput))
+  const editText = (next: string, commit: (value: string) => void = setText) => {
+    const edit = beforeEdit.current, range = replaced.current ?? edit
+    beforeEdit.current = null
+    if (inviting) closeCard()
+    if (inviteInput !== null && !next) return setInviteInput(null)
+    const part = range && inviteReplacement(next, range)
+    if (command && !part) next = inviteOption(next) ?? next
+    const local = hasInvite(next)
+    if (local || part || (!command && invitePrefix(next))) {
+      // Select-all retires a generated prefix (even /inv) on the first '/'.
+      // A populated form keeps its selection, picked values and uploads.
+      const wholeForm = range?.start === 0 && range.end === range.value.length
+      if (command && (!part || (wholeForm && !slash.populated))) { setCommand(null); setText('') }
+      else if (part) replaced.current = range
+      // Backspacing an ordinary query down to '/' (or '/i', '/in', ...)
+      // must not park the just-deleted suffix as a draft to restore.
+      else if (!local && inviteInput === null && text.length > next.length && text.startsWith(next)) commit('')
+      else if (local && !command && inviteInput === null) {
+        const earlier = beforeInvite(next)
+        if (earlier) setText(earlier)
+      }
+      setInviteInput(next)
+    } else {
+      // Deleting the command name must not publish the arguments left behind
+      // as a normal draft. Replacing the entire field is a fresh edit.
+      const whole = edit && edit.start === 0 && edit.end === text.length
+      if (inviteInput !== null && typedInvite && !whole && /\/invite\s+\S/i.test(selectedInput ?? text)) return setInviteInput(null)
+      replaced.current = null
+      setInviteInput(null)
+      commit(next)
+    }
+  }
+  useLayer(typedInvite && !inviting, () => setInviteInput(null))
   // A send the hub held back as a secret (SecretGuard.tsx): its words and how to send them again.
-  const [guard, setGuard] = useState<{ text: string; spans: SecretSpan[]; resend: (content: string, secretOk: boolean) => Promise<void> } | null>(null)
+  const [guard, setGuard] = useState<{ nonce: string; text: string; spans: SecretSpan[]; resend: (content: string, secretOk: boolean) => Promise<void> } | null>(null)
+  const guardOwner = useRef<{ nonce: string; revision: number } | undefined>(undefined)
   const [pick, setPick] = useState(0)
   // The text Escape closed the command list on: it opens again once the text changes.
   const [slashClosed, setSlashClosed] = useState<string | null>(null)
@@ -635,7 +773,61 @@ export function Composer({
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
-  const voiceKey = voiceKeyOf(hub?.guild.id, hub?.me.id, channelId)
+  const voiceKey = voiceKeyOf(hub && inputHub(hub) || undefined, hub?.me.id, channelId)
+  const targetCurrent = voiceOwner(voiceKey)
+  const [heldTarget, setHeldTarget] = useState<(TargetDraft & { revision: number })>()
+  const hasTarget = !!target
+  useEffect(() => {
+    let current = true
+    setHeldTarget(undefined)
+    const revision = textRevision.current
+    if (hasTarget) void targetDraft(voiceKey).then(d => {
+      if (current && targetCurrent() && d) setHeldTarget({ ...d, revision })
+    }).catch(() => {})
+    return () => { current = false }
+  }, [voiceKey, hasTarget])
+  const releaseTarget = async (id: string) => {
+    if (!targetCurrent()) return false
+    const kept = await targetDraft(voiceKey, { release: id })
+    if (!targetCurrent()) return false
+    setHeldTarget(kept && kept.id !== id ? { ...kept, revision: -1 } : undefined)
+    return kept?.id === id
+  }
+  const deliverTarget = async (d: TargetDraft, revision: number) => {
+    if (!target || !targetCurrent()) return
+    const ids: string[] = []
+    for (const f of d.files) {
+      const response = await fetch(`/attachments/${f.upload}/${encodeURIComponent(f.name)}`, { method: 'HEAD', credentials: 'same-origin' })
+      if (!targetCurrent()) return
+      if (!response.ok && response.status !== 404) throw new Error('Could not check the attachment. Your draft is saved.')
+      ids.push(response.status === 404 ? (await api.upload(f.bytes, f.name)).id : f.upload)
+      if (!targetCurrent()) return
+    }
+    const kept = await targetDraft(voiceKey)
+    if (!targetCurrent()) return
+    if (kept?.id !== d.id) {
+      setHeldTarget(kept && { ...kept, revision: -1 })
+      return
+    }
+    await confirmedSend(target, d.body, ids, d.id)
+    if (!await releaseTarget(d.id)) return
+    if (textRevision.current === revision && readDraft(draftKey) === d.text) {
+      writeDraft(draftKey, '')
+      setText(t => t === d.text ? '' : t)
+    }
+    // Editing an image in place keeps its tile key. Only remove the exact
+    // uploads sent, never a replacement or an attachment being edited.
+    const sent = draftFiles.list(draftKey).filter(u => u.key !== reviewing.current && d.files.some(f =>
+      f.key === u.key && f.upload === u.attachment?.id && f.name === uploadName(u) && f.description === u.description))
+    if (sent.length) draftFiles.remove(draftKey, sent.map(u => u.key))
+  }
+  const retryTarget = async (d: TargetDraft & { revision: number }) => {
+    if (sending.current) return
+    sending.current = true
+    try { await deliverTarget(d, d.revision) }
+    catch (e) { if (targetCurrent()) onError(e instanceof Error ? e.message : String(e)) }
+    finally { sending.current = false }
+  }
   // The chat's kept voice note and its sending live in voice-outbox.ts: the box shows them.
   // A note he sent is a row in the chat from then on; the box keeps only a recording that was never
   // sent (the microphone cut it short) or one for an agent's page.
@@ -644,11 +836,25 @@ export function Composer({
   useEffect(() => { if (!retained) { setSaveUrl(''); return }; const url = URL.createObjectURL(retained.blob); setSaveUrl(url); return () => URL.revokeObjectURL(url) }, [retained])
   // What the recorder is doing, for screen readers, once the recording bar has gone.
   const [said, setSaid] = useState('')
-  const replyNow = useRef(replyTo)
-  replyNow.current = replyTo
+  // Identical words or a reply to the same message can be a new draft by
+  // the time an upload settles. Only the revision sent may clear the box.
+  const textRevision = useRef(0)
+  const replyRevision = useRef(0)
+  const voiceReply = useRef<{ nonce: string; revision: number } | null>(null)
+  useLayoutEffect(() => { textRevision.current++ }, [draftKey, text])
+  useLayoutEffect(() => { replyRevision.current++ }, [draftKey, replyTo?.id, replyPing])
+  // Bind approval after the refused words have been put back. An edit,
+  // even back to the same words, retires both the bar and any pending send.
+  useLayoutEffect(() => {
+    guardOwner.current = guard && !composition.current ? { nonce: guard.nonce, revision: textRevision.current } : undefined
+    return () => { guardOwner.current = undefined }
+  }, [guard])
+  useLayoutEffect(() => {
+    if (guard && guardOwner.current?.revision !== textRevision.current) setGuard(null)
+  }, [guard, draftKey, text])
   const deliverVoice = (d: VoiceDraft) => {
     setSaid('Sending the voice message.')
-    return sendVoice(d, { via: target?.send })
+    return sendVoice(d, { via: target ? (body, ids, id) => confirmedSend(target, body, ids, id) : undefined })
   }
   // How a send ended, pressed for or by itself. A note in the chat says how it stands on its own row:
   // no notice, unless this device could not keep the recording.
@@ -656,7 +862,8 @@ export function Composer({
     if (o.kind === 'sent') {
       setSaid('Voice message sent.')
       // The reply it answered is done; one chosen since belongs to the next message.
-      if (o.draft.reply && replyNow.current?.id === o.draft.reply) onCancelReply()
+      const sent = voiceReply.current
+      if (o.draft.reply && sent && sent.nonce === o.draft.nonce && sent.revision === replyRevision.current) onCancelReply()
       return
     }
     setSaid(o.waiting ? 'Voice message waiting to send.' : 'Voice message not sent.')
@@ -689,6 +896,7 @@ export function Composer({
     // Through the hub's own send the note is a row in the chat from the moment it is sent, as
     // Discord's "Sending" one; an agent's page posts its own way, and shows none.
     onSending: (nonce, delivery, seconds) => {
+      voiceReply.current = { nonce, revision: replyRevision.current }
       if (!target?.send) showSending({ key: heldKey(voiceKey, nonce), nonce, reply: replyTo?.id, ping: replyPing, delivery, durationSecs: seconds })
     },
     onEmpty: (nonce) => {
@@ -711,19 +919,71 @@ export function Composer({
   // The box's parts fade back in once a recording has ended (composer.css .rec-back), and only then.
   const [recorded, setRecorded] = useState(false)
   if (recording && !recorded) setRecorded(true)
+  // End the return with the controls that were present at release. Otherwise
+  // every later switch from the mic to Send starts hidden again.
+  useLayoutEffect(() => {
+    if (!recorded || recording) return
+    const fade = textarea.current?.getAnimations().find(a => (a as CSSAnimation).animationName === 'rec-back')
+    if (!fade || text) { setRecorded(false); return }
+    let live = true
+    const finish = () => { if (live) setRecorded(false) }
+    void fade.finished.then(finish, finish)
+    return () => { live = false }
+  }, [recorded, recording, text])
   // Not while a note waits to be sent or is on its way.
   const takesVoice = !target || Boolean(target.voice)
+  const voiceSelection = useRef<ReturnType<typeof keepSelection>>(null)
+  useLayoutEffect(() => {
+    if (recording) return
+    if (textarea.current) voiceSelection.current?.(textarea.current)
+    voiceSelection.current = null
+  }, [recording])
   const mayRecord = () => {
     if (!takesVoice) return false
     if (retained && !voiceBusy) onError('Retry or discard the unsent voice note first.')
     if (retained || voiceBusy) return false
+    voiceSelection.current = keepSelection(textarea.current)
     setTip('')
     return true
   }
   const startRecording = () => {
     if (mayRecord()) recorder.start()
   }
-  const [caret, setCaret] = useState<{ start: number; end: number }>({ start: 0, end: 0 })
+  // Until the field has a selection, a pick goes after the restored draft,
+  // just like typing or pasting with no field focused.
+  const [caret, setCaret] = useState(() => ({ start: text.length, end: text.length }))
+  const editingInvite = inviteInput !== null
+  // beforeinput runs before a paste or the first typed character collapses
+  // the selection. Keep its direction through temporary local input.
+  useLayoutEffect(() => {
+    const el = textarea.current
+    if (!el) return
+    const remember = (e: InputEvent) => {
+      const { value, selectionStart: start, selectionEnd: end, selectionDirection: direction } = el
+      // Clearing temporary input is cancellation, not a deletion from the
+      // underlying draft. Native Undo must not splice the two values together.
+      if (editingInvite && !composition.current && e.cancelable && e.inputType.startsWith('delete') && start === 0 && end === value.length) {
+        e.preventDefault()
+        beforeEdit.current = null
+        setInviteInput(null)
+        return
+      }
+      beforeEdit.current = start !== end ? { value, start, end, direction } : null
+    }
+    el.addEventListener('beforeinput', remember)
+    return () => el.removeEventListener('beforeinput', remember)
+  }, [recording, draftKey, editingInvite])
+  useLayoutEffect(() => {
+    const prior = replaced.current, el = textarea.current
+    if (!prior || inviteInput !== null || inviting || preedit !== null) return
+    replaced.current = null
+    if (!el || el.value !== draft) return
+    // A refused send can prepend words; a recovered draft can append them.
+    const offset = draft.indexOf(prior.value)
+    if (offset < 0) return
+    el.setSelectionRange(offset + prior.start, offset + prior.end, prior.direction)
+    setCaret({ start: el.selectionStart, end: el.selectionEnd })
+  }, [draft, inviting, inviteInput, preedit])
   const [suggestPick, setSuggestPick] = useState(0)
   const [dismissed, setDismissed] = useState<number | null>(null)
   const [emojiReady, setEmojiReady] = useState(Boolean(emojiIndex))
@@ -735,12 +995,20 @@ export function Composer({
   const [editing, setEditing] = useState<string | null>(null)
   // The file whose picture is open in Edit Image.
   const [editingImage, setEditingImage] = useState<string | null>(null)
+  const reviewing = useRef<string | null>(null)
+  reviewing.current = editing ?? editingImage
   const sending = useRef(false)
   // Sending, with photos from the phone's library still on their way to the hub.
-  const [posting, setPosting] = useState(false)
+  const [posting, setPosting] = useState<ReadonlySet<string> | null>(null)
   const phone = useMediaQuery(PHONE)
   const desktop = useDesktop()
-  const thumbs = useLeaving(!desktop ? uploads : NO_UPLOADS)
+  const revokedPhotos = useRef(new Set<string>())
+  const rowUploads = desktop ? NO_UPLOADS : uploads
+  const thumbs = useLeaving(rowUploads, revokedPhotos.current)
+  // A neighbour can move a different button under the finger even if the
+  // original file survives. Track the row's keys and actions, not progress.
+  const thumbLayout = useMemo(() => JSON.stringify(rowUploads.map(u => [u.key, !!u.preview, !!u.error, !!u.waiting])), [rowUploads])
+  const thumbPress = useLayerPress(thumbLayout)
   // Phones: the line above the box (who works or sleeps, the send choice) goes between the files'
   // row and the box, as his order has it: the footer says where the row (and any failed files'
   // reasons) ends, for the line to lie there (composer.css).
@@ -773,9 +1041,10 @@ export function Composer({
     const watch = new ResizeObserver(mark)
     watch.observe(row)
     const offMark = listen(row, 'scroll', mark, { passive: true })
+    const offWheel = attachmentWheel(row)
     // A thumbnail going away shrinks for a moment: the ends are looked at again when it is gone.
     row.addEventListener('animationend', mark)
-    return () => { watch.disconnect(); offMark(); row.removeEventListener('animationend', mark); markEnds.current = () => {} }
+    return () => { watch.disconnect(); offMark(); offWheel?.(); row.removeEventListener('animationend', mark); markEnds.current = () => {} }
   }, [thumbs.length > 0])
   useLayoutEffect(() => markEnds.current(), [thumbs])
   // A thumbnail removed shrinks away where it was, out of the row's flow, and the ones after it
@@ -835,11 +1104,15 @@ export function Composer({
   }, [uploads])
 
   useEffect(() => {
-    setText(readDraft(draftKey))
+    setText(beforeInvite(readDraft(draftKey)))
+    replaced.current = beforeEdit.current = null
+    composition.current = null
+    setPreedit(null)
+    setInviteInput(null)
     setEditing(null)
     setCommand(null)
   }, [draftKey])
-  useEffect(() => writeDraft(draftKey, command ? '' : text), [draftKey, text, command])
+  useEffect(() => writeDraft(draftKey, command ? '' : draft), [draftKey, draft, command])
   // A send held back as a likely secret (outbox.ts; any other refusal stays in the chat, failed):
   // its words come back into the box, ahead of what is typed since.
   useEffect(() => outbox.onRefused(channelId, (content, error, cause, sent, files) => {
@@ -848,21 +1121,41 @@ export function Composer({
       draftFiles.putBack(draftKey, files)
       void draftFiles.flushed().then(() => outbox.returnedFiles(key, draftKey, files)).catch(() => onError('Could not save the restored draft. Keep this window open.'))
     }
-    setText((t) => (t ? `${content}\n${t}` : content))
+    const returned = beforeInvite(content)
+    if (returned) recoverText(returned, 'before')
+    if (returned !== content) return onError(error)
     // Held back as a secret: the words stay in the box and the bar asks what to do with them.
     const spans = heldSpans(cause)
     if (!spans) return onError(error)
+    const restoredReply = replyRevision.current
+    const current = () => sameViewer() && guardOwner.current?.nonce === sent.nonce && guardOwner.current.revision === textRevision.current
+    const changed = () => !current() || replyRevision.current !== restoredReply ||
+      attachmentsChanged(draftKey, files, sent.attachments, reviewing.current)
     setGuard({
+      nonce: sent.nonce,
       text: content,
       spans,
       resend: async (body, secretOk) => {
+        if (!current() || sending.current || fileSends.has(draftKey)) return
+        if (files.length && changed()) {
+          setGuard(null)
+          return onError(outbox.attachmentChanged)
+        }
+        const revision = textRevision.current
         const intent = { channelId, content: body, ...(sent.flags && { flags: sent.flags }), ...(sent.reply && { reply: sent.reply }), ...(sent.delivery && { delivery: sent.delivery }), ...(sent.attachments && { attachments: sent.attachments, descriptions: sent.descriptions }), ...(secretOk && { secretOk }) }
-        const result = files.length ? await outbox.sendWithFiles(intent, files) : outbox.send(intent)
-        if (!result.saved) return onError(result.error)
-        if (files.length) draftFiles.remove(draftKey, files.map((u) => u.key))
-        setText((t) => (t.startsWith(content) ? t.slice(content.length).replace(/^\n/, '') : t))
-        setGuard(null)
-        void result.answer.catch(() => {})
+        sending.current = true
+        try {
+          const result = files.length ? await outbox.sendWithFiles(intent, files, undefined, changed) : outbox.send(intent)
+          if (!current()) return
+          if (!result.saved) {
+            if (result.error === outbox.attachmentChanged) setGuard(null)
+            return onError(result.error)
+          }
+          if (files.length) draftFiles.remove(draftKey, files.map((u) => u.key))
+          if (textRevision.current === revision) setText(t => t === content ? '' : t.startsWith(`${content}\n`) ? t.slice(content.length + 1) : t)
+          setGuard(null)
+          void result.answer.catch(() => {})
+        } finally { sending.current = false }
       },
     })
   }), [channelId])
@@ -870,7 +1163,7 @@ export function Composer({
     const receive = (event: Event) => {
       const e = event as CustomEvent<BoardCorrection>, el = textarea.current
       if (e.defaultPrevented || e.detail?.thread !== channelId || !el || el.disabled || command || recording || editing || sending.current) return
-      const next = correctedDraft(el.value, e.detail)
+      const next = correctedDraft(underInvite.current ?? el.value, e.detail)
       e.preventDefault(); setText(next); setCaret({ start: next.length, end: next.length })
       requestAnimationFrame(() => { if (textarea.current === el && el.value === next) { el.focus(); el.setSelectionRange(next.length, next.length) } })
     }
@@ -882,7 +1175,10 @@ export function Composer({
     const again = (event: Event) => {
       const { thread, text: back } = (event as CustomEvent<SendAgain>).detail
       if (thread !== channelId || command || recording) return
-      setText((t) => (t.trim() ? `${t}\n${back}` : back))
+      const returned = beforeInvite(back)
+      if (!returned) return
+      recoverText(returned, 'after')
+      if (underInvite.current !== null || composition.current) return
       requestAnimationFrame(() => { const el = textarea.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) } })
     }
     window.addEventListener(SEND_AGAIN, again)
@@ -893,17 +1189,15 @@ export function Composer({
   // never reaches the header. Past that the text scrolls inside the box, kept on the caret.
   const touchPhone = phone && window.matchMedia('(pointer: coarse)').matches
   const fit = useRef((_typed?: boolean) => {})
-  const typedLength = useRef(0)
+  const previousText = useRef('')
   fit.current = (typed) => {
     const el = textarea.current
     if (!el) return
-    // A key that added to text the box already holds: nothing to fit. Fitting measures a copy of the
-    // box and reads where things are, which lays out the page again, on
-    // every keystroke (on a phone at 4x, 13 ms of a 39 ms keystroke). A new line, a deleted
-    // character, a file, the keyboard or the line above still fit it.
-    const grew = el.value.length >= typedLength.current
-    typedLength.current = el.value.length
-    if (typed && grew && el.scrollHeight <= el.clientHeight) return
+    // Skip the measuring copy only for an append that still fits. Replacing a
+    // selection can remove whole lines even when there are more characters.
+    const previous = previousText.current
+    previousText.current = text
+    if (typed && text.length > previous.length && el.scrollHeight <= el.clientHeight && text.startsWith(previous)) return
     if (!phone) {
       // A desktop, as Discord's: the text is as tall as it is, and the box grows with it to half the
       // window, then scrolls as one (08-composer.css), keeping where it was and the caret in view.
@@ -951,10 +1245,24 @@ export function Composer({
   }
   useLayoutEffect(() => fit.current(true), [text])
   useLayoutEffect(() => fit.current(), [uploads.length, touchPhone, phone])
-  // The room changes with the keyboard and the + sheet, and with the working line.
+  // The chat can narrow without a keystroke (a panel opens or a tablet turns).
+  // Ignore our own height writes. Touch phones already watch the whole footer.
   useEffect(() => {
-    const app = textarea.current?.closest('.app'), footer = textarea.current?.closest('.footer')
-    if (!touchPhone || !app || !footer) return
+    const el = textarea.current
+    if (!el) return
+    if (!touchPhone) {
+      let width = el.clientWidth
+      const observer = new ResizeObserver(() => {
+        if (width === el.clientWidth) return
+        width = el.clientWidth
+        fit.current()
+      })
+      observer.observe(el)
+      return () => observer.disconnect()
+    }
+    // The room changes with the keyboard and the + sheet, and with the working line.
+    const app = el.closest('.app'), footer = el.closest('.footer')
+    if (!app || !footer) return
     const observer = new ResizeObserver(() => fit.current())
     observer.observe(app)
     observer.observe(footer)
@@ -969,14 +1277,11 @@ export function Composer({
     if (replyTo) textarea.current?.focus()
   }, [replyTo])
 
-  const slashQuery = !command && !recording && /^\/(\S*)$/.exec(text)?.[1]
-  // Vocorum's own commands first, then the bot's, each group best match first, as Discord lists
-  // each app's commands together.
-  // What decides which are offered can load after the box: the hub's schedules and services.
+  const slashQuery = !inviting && (!command || editingInvite) && !recording && /^\/(\S*)$/.exec(text)?.[1]
   const schedulesOn = useStore((d) => d.reminders !== null)
   const servicesOn = useStore((d) => Boolean(d.services?.length))
-  const own = useMemo(() => [...vocorumCommandsFor(channelId, !target), ...(target?.commands ?? [])], [channelId, hub?.me.id, schedulesOn, servicesOn, target])
-  const matches = pickerRows(typeof slashQuery === 'string' && slashClosed !== text ? [...matchCommands(own, slashQuery), ...matchCommands(withSubcommands(commands), slashQuery)] : [], slashQuery)
+  const checkingAccess = useStore(d => !d.online || !!d.pendingAccess)
+  const own = useMemo(() => [...vocorumCommandsFor(channelId, !target), ...(target?.commands ?? [])], [channelId, hub, checkingAccess, schedulesOn, servicesOn, target])
   // The app a command is listed under: Vocorum, an edition's own, or the bot.
   const appOf = (c: Command) => (isVocorum(c) ? (c.app ?? 'Vocorum') : (app?.name ?? 'Bot'))
   useEffect(() => setPick(0), [slashQuery])
@@ -988,6 +1293,12 @@ export function Composer({
     return { id: hub.bot.id, name: authorName(hub.machine_bots, user ?? { bot: true, username: 'Bot' }, machine), avatar: user?.avatar, machine }
   })()
 
+  // Reserve the name even on an empty or partial query. A hidden local
+  // command must not expose a same-named bot command instead.
+  const matches = pickerRows(typeof slashQuery === 'string' && slashClosed !== text
+    ? matchCommands(typedInvite ? own.filter(c => c === inviteCommand)
+      : [...own, ...withSubcommands(commands.filter(c => !reservedInvite(c.name)))], slashQuery, appOf)
+    : [], slashQuery)
   const token = tokenAt(text, caret.start)
   useEffect(() => {
     if (token?.trigger === ':' && !emojiReady) void loadEmoji().then(() => setEmojiReady(true))
@@ -998,7 +1309,7 @@ export function Composer({
     if (token?.trigger === ':') void serverEmoji(guildId).then(setServerList)
   }, [token?.trigger, guildId])
   const suggestions: Suggestion[] = (() => {
-    if (command || !token || caret.start !== caret.end || dismissed === token.start || !hub) return []
+    if (inviting || typedInvite || command || !token || caret.start !== caret.end || dismissed === token.start || !hub) return []
     // A target is no channel: nobody and nothing to mention, emoji only.
     if (target && token.trigger !== ':') return []
     const q = token.query
@@ -1034,22 +1345,27 @@ export function Composer({
     return [...own, ...[...starts, ...rest].map(([emoji, name]) => ({ key: emoji, label: `:${name.toLowerCase().replace(/[\s:]+/g, '_')}:`, insert: `${emoji} `, glyph: emoji }))].slice(0, 10)
   })()
   useEffect(() => setSuggestPick(0), [token?.trigger, token?.query])
+  const suggestList = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    revealChoice(suggestList.current?.querySelector<HTMLElement>('[aria-selected=true]'))
+  }, [suggestPick, suggestions.length])
 
   const replaceRange = (start: number, end: number, insert: string, select?: [number, number]) => {
     const next = text.slice(0, start) + insert + text.slice(end)
     const [a, b] = select ?? [start + insert.length, start + insert.length]
+    const direction = a === b ? undefined : textarea.current?.selectionDirection
     if (textarea.current) {
       textarea.current.value = next
-      textarea.current.setSelectionRange(a, b)
+      textarea.current.setSelectionRange(a, b, direction)
     }
-    setText(next)
+    editText(next)
     setCaret({ start: a, end: b })
     requestAnimationFrame(() => {
       const el = textarea.current
       // Only if nothing changed since: never move a caret the user has moved on from.
       if (!el || el.value !== next || el.selectionStart !== el.selectionEnd || el.selectionStart === a) return
       el.focus()
-      el.setSelectionRange(a, b)
+      el.setSelectionRange(a, b, direction)
       setCaret({ start: a, end: b })
     })
   }
@@ -1059,7 +1375,17 @@ export function Composer({
     replaceRange(token.start, caret.start, s.insert)
   }
   // A picked bot command in the box: its header, its chips and its Send (SlashCommand.tsx).
-  const slash = useSlashCommand({ command, setCommand, text, caret: caret.end, replaceRange, textarea, channelId, channels, desktop, app, onResult, onError })
+  // While the IME owns the field a pending command cannot treat its unchanged
+  // value as consent to clear it. Check at acknowledgement, even before the
+  // first input event. An unavailable field takes the normal revised-form path.
+  const commandField = useMemo(() => ({
+    get current() {
+      const el = textarea.current
+      return el?.dataset.composing === undefined && underInvite.current === null ? el : null
+    },
+  }), [])
+  const pausedForm = command && (editingInvite || inviting)
+  const slash = useSlashCommand({ command, setCommand, text: pausedForm ? draft : text, caret: pausedForm || preedit !== null ? 0 : caret.end, replaceRange, textarea: commandField, channelId, channels, desktop, app, onResult, onError })
 
   // Wrap (or unwrap) the selection in a Discord marker; quote prefixes each line.
   const format = (f: (typeof FORMATS)[number]) => {
@@ -1097,20 +1423,22 @@ export function Composer({
     if (!el) return
     setCaret({ start: el.selectionStart, end: el.selectionEnd })
   }
-  // The formatting bar floats over the start of a selection (pointer devices only).
+  // Recheck on focus and composition end even when the offsets did not change:
+  // a modal may have taken the bar away while leaving the selection in place.
   useLayoutEffect(() => {
     const el = textarea.current
-    if (!el || caret.start === caret.end || document.activeElement !== el || window.matchMedia('(pointer: coarse)').matches) return setBar(null)
+    if (!el || el.dataset.composing !== undefined || caret.start === caret.end || document.activeElement !== el || window.matchMedia('(pointer: coarse)').matches) return setBar(null)
     const at = caretPoint(el, caret.start)
     const end = caretPoint(el, caret.end)
     setBar({ x: at.y === end.y ? (at.x + end.x) / 2 : at.x + 60, y: at.y })
-  }, [caret.start, caret.end])
+  }, [caret])
 
   const chooseCommand = (c: Command, args = '') => {
-    setText('')
+    setInviteInput(null)
+    if (c !== inviteCommand || inviteInput === null) setText('')
     setPick(0)
     if (!isVocorum(c)) return slash.pick(c)
-    setCommand(null)
+    if (c !== inviteCommand || !pausedForm) setCommand(null)
     noteUsed(c)
     setCardArgs(args)
     if (c.Card) setCard(c)
@@ -1139,12 +1467,16 @@ export function Composer({
 
   // Right-click or hold Send: post it later instead (text only; the hub posts it as you).
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
-  const canSchedule = useStore((d) => d.reminders !== null) && !target
+  const localInput = inviting || inviteInput !== null || typedInvite
+  const canSchedule = schedulesOn && !target && !localInput
+  const canAttachText = !command && !localInput && text.trim()
   const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
   const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
     const content = text
     const { body, flags } = quiet(content)
-    const s = await api.schedule({ channel_id: channelId, content: await expandEmoji(body, guildId), ...(flags && { flags }), ...('cron' in when ? { cron: when.cron } : { at: when.at }), ...deliveryFields(when.delivery) })
+    const expanded = await expandEmoji(body, guildId)
+    if (generation !== inputGeneration()) return
+    const s = await api.schedule({ channel_id: channelId, content: expanded, ...(flags && { flags }), ...('cron' in when ? { cron: when.cron } : { at: when.at }), ...deliveryFields(when.delivery) })
     store.upsertScheduled(s)
     setText((t) => (t === content ? '' : t))
     store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindTime(when.at)}.`)
@@ -1179,7 +1511,14 @@ export function Composer({
   const desk = useMediaQuery(DESK)
   // A voice note being recorded is just another body for the ways: the one Send, the one hold.
   const sendAs = (way: Way) => (recording ? sendNote(way) : void send(way))
-  const sendHold = useHoldWays(choice && !desk, busy, sendAs)
+  // A live upload's progress or the recording clock can change under a hold.
+  // Replacing the actual message, its files, or its reply ends that press.
+  const heldFiles = uploads.map(u => u.key).join(',')
+  const holdBody = useMemo(() => ({}), [draftKey, text, preedit, command, heldFiles, posting, replyTo?.id, replyPing])
+  const sendHold = useHoldWays(choice && !desk && !localInput, busy, sendAs, rec.phase === 'locked', holdBody)
+  // A touch can generate a compatibility click on the replacement button.
+  // It belongs to the input visible when the finger first went down.
+  const pressedLocal = useRef(false)
   const ready = Boolean(text.trim() || uploads.length) && !posting
   // A way clicked with nothing to send is picked for this thread, on this device: every Enter goes
   // that way, across leaving and coming back, until a click on it unpicks it.
@@ -1204,6 +1543,13 @@ export function Composer({
   }
   const openPlusMenu = () => {
     const at = below(attach.current!, 'start')
+    const revision = textRevision.current
+    const attachText = () => {
+      if (generation !== inputGeneration() || !textarea.current) return
+      if (revision !== textRevision.current || textarea.current.value !== text) return store.notice('The message changed. Open Add again to attach it.')
+      addFiles([new File([text], 'message.txt', { type: 'text/plain' })])
+      setText('')
+    }
     setPlusMenu({
       at,
       title: 'Add to message',
@@ -1211,7 +1557,7 @@ export function Composer({
       groups: [[
         { label: 'Upload a file', icon: 'file', run: () => fileInput.current?.click() },
         // Discord's, offered once there are words: the draft leaves the box and stands in it as message.txt.
-        ...(!command && text.trim() ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
+        ...(canAttachText ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: attachText }] : []),
         ...(canSchedule ? [{ label: 'Schedule message', icon: 'clock' as const, run: () => scheduleTyped(at), more: () => (text.trim() && !uploads.length ? scheduleSheet(at) : null) }] : []),
         ...(!recording && !retained && takesVoice ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
       ]],
@@ -1220,7 +1566,45 @@ export function Composer({
   // Phones: + opens Discord's sheet under the box, where the keyboard was, and turns to an X.
   // The X or a tap in the box puts the keyboard back; the files stay above the box either way.
   const attachId = useId()
+  const [sendSlot, setSendSlot] = useState<HTMLDivElement | null>(null)
   const [library, setLibrary] = useState<PhotoLibrary | null>(null)
+  // The drawer refreshes its page on return, but the draft can contain older
+  // photos or outlive the drawer. Validate those IDs, never infer revocation
+  // from a missing thumbnail or a failed bridge call. A system picker copy
+  // (pick-…) has its own permission, independent of library access.
+  const checkingPhotos = useRef(false)
+  useEffect(() => {
+    if (!library) return
+    let generation = 0
+    const check = async () => {
+      const mine = ++generation
+      const items = draftFiles.list(draftKey).flatMap(u => u.library && !u.library.id.startsWith('pick-') ? [{ key: u.key, item: u.library }] : [])
+      checkingPhotos.current = items.length > 0
+      if (!items.length) return
+      try {
+        const access = await library.status()
+        if (mine !== generation || access === 'undetermined') return
+        const allowed = access === 'denied' ? [] : await library.get(items.map(u => u.item.id))
+        if (mine !== generation) return
+        const ids = new Set(allowed.map(p => p.id))
+        const current = draftFiles.list(draftKey)
+        const removed = items.filter(u => !ids.has(u.item.id) && current.some(v => v.key === u.key && v.library === u.item))
+        if (!removed.length) return
+        revokedPhotos.current = new Set(removed.map(u => u.key))
+        draftFiles.remove(draftKey, [...revokedPhotos.current])
+      } catch { /* A temporary failure is not a change of permission. */ }
+      finally { if (mine === generation) checkingPhotos.current = false }
+    }
+    const front = () => { if (document.visibilityState === 'visible') void check() }
+    document.addEventListener('visibilitychange', front)
+    window.addEventListener('vocorum:resumed', front)
+    return () => {
+      generation++
+      checkingPhotos.current = false
+      document.removeEventListener('visibilitychange', front)
+      window.removeEventListener('vocorum:resumed', front)
+    }
+  }, [library, draftKey])
   useEffect(() => {
     let live = true
     void photoLibrary().then((found) => { if (live) setLibrary(found) })
@@ -1252,7 +1636,10 @@ export function Composer({
     const chat = textarea.current?.closest('.chat')
     const list = chat?.querySelector<HTMLElement>('.messages')
     const room = chat && list ? list.clientHeight + keyboardTakes(chat) - 10 - (uploads.length ? 0 : 77 + 24) - 24 : Infinity
-    const height = Math.round(Math.max(116, Math.min(keyboardHeight() || 336, window.innerHeight * 0.55, room)))
+    // Reopening before the keyboard arrives cancels the handover. The list is
+    // still shortened by this drawer, so measuring it again would shrink the drawer.
+    const height = addingNow?.phase === 'yielding' && !keyboard ? addingNow.height
+      : Math.round(Math.max(116, Math.min(keyboardHeight() || 336, window.innerHeight * 0.55, room)))
     textarea.current?.blur()
     settleKeyboard()
     setAdding({ height, phase: keyboard && !shell ? 'swap' : 'lift', kind })
@@ -1292,6 +1679,17 @@ export function Composer({
   const opened = Boolean(addingNow && addingNow.phase !== 'leaving' && addingNow.phase !== 'yielding')
   // One drawer, two contents: the other's button swaps them in place, as Discord's does.
   const openedAs = opened ? addingNow!.kind : null
+  // One button and one press owner, even when a file is still uploading.
+  // Keep commands and text-only drafts with the visible message box.
+  const inPhotos = openedAs === 'attach' && uploads.length > 0 && !localInput
+  const placeSend = (button: React.ReactElement) => inPhotos && sendSlot ? createPortal(button, sendSlot) : button
+  // Let only the glyph fade out. An empty selection loses its action immediately.
+  const photoSend = (
+    <div className="attach-quick" inert={!inPhotos}>
+      <div ref={setSendSlot} />
+      {!inPhotos && <span aria-hidden="true"><SendGlyph /></span>}
+    </div>
+  )
   const toggleDrawer = (kind: 'attach' | 'emoji') => {
     if (openedAs === kind) return closeAdding(true)
     if (openedAs) return setAdding((a) => (a ? { ...a, kind } : a))
@@ -1313,23 +1711,34 @@ export function Composer({
   // A photo ticked in the sheet's grid is in the draft by its id (draft.ts): the grid shows the
   // tick for as long as it is there, however it is removed, and it goes up when the message is sent.
   const picked = useMemo(() => new Set(uploads.flatMap((u) => (u.library ? [u.library.id] : []))), [uploads])
-  // The system picker may return after a command was picked and even cancelled.
+  // A system picker may return after a command was picked and even cancelled.
   // The same channel then has a new box, not the one that asked for the photos.
-  const photoTarget = useMemo(() => ({ draftKey, command }), [draftKey, command])
-  const currentTarget = useRef<typeof photoTarget | null>(null)
+  const pickerTarget = useMemo(() => ({ draftKey, command }), [draftKey, command])
+  const currentTarget = useRef<typeof pickerTarget | null>(null)
+  const photoRequest = useRef<Promise<Photo[]> | null>(null)
+  useLayoutEffect(() => () => { photoRequest.current = null }, [pickerTarget, openedAs])
+  const fileTarget = useRef<typeof pickerTarget | null>(null)
   useLayoutEffect(() => {
-    currentTarget.current = photoTarget
+    currentTarget.current = pickerTarget
     return () => { currentTarget.current = null }
-  }, [photoTarget])
+  }, [pickerTarget])
   const addPhotos = (chosen: Photo[]) => {
     if (!library || !chosen.length) return false
-    if (command || currentTarget.current !== photoTarget) {
+    if (command || currentTarget.current !== pickerTarget) {
       store.notice('Photos not added. The message box changed. Choose them again.')
       return false
     }
     glideRow.current = true
     draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) })))
     return true
+  }
+  const receivePhotos = (request: Promise<Photo[]>) => {
+    photoRequest.current = request
+    void request.then(chosen => {
+      if (!chosen.length || !sameViewer()) return
+      if (photoRequest.current !== request) return store.notice('Photos not added. The message box changed. Choose them again.')
+      addPhotos(chosen)
+    }, () => {}).finally(() => { if (photoRequest.current === request) photoRequest.current = null })
   }
   const togglePhoto = (photo: Photo) => {
     const have = uploads.find((u) => u.library?.id === photo.id)
@@ -1371,12 +1780,19 @@ export function Composer({
   const addActions: AttachAction[] = [
     { key: 'files', label: 'Files', icon: 'file', run: () => fileInput.current?.click() },
     // Words in the box: they go as a file instead (Discord's Upload message as file, a computer's too).
-    ...(!command && text.trim() ? [{ key: 'as-file', label: 'As file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
+    ...(canAttachText ? [{ key: 'as-file', label: 'As file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
     ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'clock' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
     ...(!retained && takesVoice ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
   ]
   // `way`: how this message reaches the thread's agent (Alt+Enter queues, Ctrl+Shift+Enter forks).
   const send = async (way?: Way) => {
+    // A held Enter or another delivery gesture still belongs to the card,
+    // not the underlying message (which may consist solely of attachments).
+    if (inviting || composition.current) return
+    if (typedInvite) {
+      if (!own.includes(inviteCommand)) return store.notice('You can’t invite people from this chat.')
+      return chooseCommand(inviteCommand)
+    }
     const delivery = deliveryNow(way)
     // A Vocorum command typed with words after it ("/add-device iPad") runs here, never sent.
     const typed = /^\/([\w-]+)\s+([\s\S]+)$/.exec(text.trim())
@@ -1386,44 +1802,80 @@ export function Composer({
       chooseCommand(matches[pick] ?? matches[0]!)
       return
     }
+    if (localInput) return
     const files = uploads
     const { body, flags } = quiet(text)
     if (!body.trim() && files.length === 0) return
-    if (sending.current) return
+    if (sending.current || fileSends.get(draftKey)?.generation === generation) return
+    if (checkingPhotos.current && files.some(u => u.library)) return onError('Checking photo access. Try sending again.')
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
     sending.current = true
+    photoRequest.current = null
     const content = text
+    const sentText = textRevision.current, sentReply = replyRevision.current
+    const batch = files.length && !target ? { generation, caption: content, edited: false, clear: () => setText(t => t === content ? '' : t), stop: new AbortController() } : null
+    if (batch) fileSends.set(draftKey, batch)
+    const current = () => sameViewer() && (!batch || fileSends.get(draftKey) === batch)
     try {
       // Photos ticked in the library go up now, and the message goes when they are all there; so
       // does a file waiting for the connection to come back.
-      if (files.some((u) => (u.library && !u.attachment) || u.waiting)) setPosting(true)
+      if (files.some((u) => (u.library && !u.attachment) || u.waiting)) {
+        setPosting(new Set(files.filter(u => !u.attachment).map(u => u.key)))
+      }
       draftFiles.begin(draftKey)
       // Wait for uploads still in flight (a rename or spoiler toggle just before sending).
       const attachments: Attachment[] = []
       const descriptions: Record<string, string> = {}
-      for (const u of files) {
-        const attachment = await draftFiles.settled(u.key)
-        if (!attachment) return
+      const uploaded = files.length ? await uploadedBatch(draftKey, files, batch?.stop.signal) : []
+      if (!uploaded || !current()) return
+      for (const [i, u] of files.entries()) {
+        const attachment = uploaded[i]!
         attachments.push({ ...attachment, ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }) })
         if (u.description.trim()) descriptions[attachment.id] = u.description.trim()
       }
       const expanded = await expandEmoji(body, guildId)
+      // An upload can finish while its editor is open, or after another file
+      // was changed. Never commit an older snapshot and clear the newer edit.
+      if (!current()) return
+      const changed = () => !current() || attachmentsChanged(draftKey, files, attachments, reviewing.current)
+      if (changed()) return onError(outbox.attachmentChanged)
       // Once: what is typed or replied to while the hub answers belongs to the next message.
       const clear = () => {
-        setText((t) => (t === content ? '' : t))
-        onCancelReply()
+        if (batch) {
+          if (!batch.edited && generation === inputGeneration() && readDraft(draftKey) === content) {
+            writeDraft(draftKey, '')
+            batch.clear()
+          }
+        } else if (textRevision.current === sentText) setText((t) => (t === content ? '' : t))
+        if (replyTo && replyRevision.current === sentReply) onCancelReply()
       }
-      // A target takes the words and the files itself. The box clears at once, as a channel's does
-      // for words alone; refused, they come back to an empty box, and the files stay in it.
+      // A target must confirm a durable delivery before the device lets go of its copy. A reload
+      // offers the original explicitly; it never dispatches the saved input on its own.
       if (target) {
-        if (!files.length) clear()
         try {
-          await target.send(body, attachments.map((a) => a.id))
-          if (files.length) clear()
-          draftFiles.remove(draftKey, files.map((u) => u.key))
+          if (!targetCurrent()) return
+          if (heldTarget) throw new Error('Retry or discard the earlier message first.')
+          const saved = await Promise.all(files.map(async (file, i) => {
+            const a = attachments[i]!
+            let bytes: Blob | undefined = file.file
+            if (!bytes) {
+              const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { credentials: 'same-origin' })
+              if (!r.ok) throw new Error('Could not save this file on your device. Try again.')
+              bytes = await r.blob()
+            }
+            return { key: file.key, name: a.filename, bytes, upload: a.id, description: file.description }
+          }))
+          if (!targetCurrent()) return
+          if (changed()) return onError(outbox.attachmentChanged)
+          const id = crypto.randomUUID()
+          const d = await targetDraft(voiceKey, { keep: { id, body, text: content, files: saved } })
+          if (!targetCurrent()) return
+          if (!d) throw new Error('Could not save your message on this device.')
+          setHeldTarget({ ...d, revision: d.id === id ? sentText : -1 })
+          if (d.id !== id) throw new Error('Retry or discard the earlier message first.')
+          await deliverTarget(d, sentText)
         } catch (e) {
-          if (!files.length) setText((t) => t || content)
-          onError(e instanceof Error ? e.message : String(e))
+          if (targetCurrent()) onError(e instanceof Error ? e.message : String(e))
         }
         return
       }
@@ -1436,56 +1888,52 @@ export function Composer({
         ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }),
         ...(delivery && { delivery }),
       }
-      const result = files.length ? await outbox.sendWithFiles(intent, files, replyTo ?? undefined) : outbox.send(intent, replyTo ?? undefined)
+      const result = files.length ? await outbox.sendWithFiles(intent, files, replyTo ?? undefined, changed) : outbox.send(intent, replyTo ?? undefined)
+      if (!current()) return
       if (!result.saved) return onError(result.error)
       clear()
       if (files.length) draftFiles.remove(draftKey, files.map((u) => u.key))
       void result.answer.then((posted) => { if (delivery === 'fork') followFork(channelId, posted.id) }, () => {})
     } finally {
+      if (batch && fileSends.get(draftKey) === batch) fileSends.delete(draftKey)
       sending.current = false
-      setPosting(false)
+      setPosting(null)
     }
   }
-  // While they go up, Send shows how far along they are, all together.
-  const going = uploads.filter((u) => u.library)
-  const posted = posting && going.length ? going.reduce((sum, u) => sum + (u.attachment ? 1 : (u.progress ?? 0)), 0) / going.length : 0
+  // A later pick belongs to the next draft and cannot move this send's ring.
+  const going = posting ? uploads.filter(u => posting.has(u.key)) : []
+  const posted = going.length ? going.reduce((sum, u) => sum + (u.attachment ? 1 : (u.progress ?? 0)), 0) / going.length : 0
 
-  // While a finger holds a recording, what it moves follows it, as on Discord's iPhone app: Send
-  // under the finger goes up with it to the lock, the lock rises to meet it and its arrow fades.
-  // Towards the bin Send stays in its place, the timer and waveform stay, the bin grows and the
-  // lock gives way, so only one way is offered (film of 12 Dec, X007: Send travelled onto the bin
-  // and covered it, the timer went and the lock stayed, as if he were sending). Over the
-  // last 24px before the lock, the shut lock comes in and Send's square gives way to it
-  // (--rec-shut), by where the finger is and not on a clock of their own: a flick up and down
-  // shows each frame where the finger is, and nothing is ever left half faded. Written on those
-  // parts directly at each move (a translate, a scale, an opacity or that share), never through
-  // a render, and with nothing measured per move: the bin's place is read once a hold (binAt).
-  // Let go, they spring back on their own transitions (composer.css).
-  const pressAt = useRef<{ x: number; y: number } | null>(null)
-  const binBox = useRef<DOMRect | undefined>(undefined)
-  const binAt = () => (binBox.current ??= trash.current?.getBoundingClientRect())
+  // The lock follows the holding finger. Send stays in its slot, ready for a
+  // fresh press as soon as the finger lifts. Keyboard travel can move the bin
+  // mid-gesture: use its current centre without counting its emphasis scale.
+  const pressAt = useRef<{ x: number; y: number; id: number } | null>(null)
+  const binAt = () => {
+    const el = trash.current
+    if (!el) return
+    const box = el.getBoundingClientRect(), width = el.offsetWidth, height = el.offsetHeight
+    return new DOMRect(box.x + (box.width - width) / 2, box.y + (box.height - height) / 2, width, height)
+  }
   const lockPart = useRef<HTMLSpanElement>(null)
   const follow = (e: React.PointerEvent<HTMLButtonElement>) => {
     const from = pressAt.current
-    if (!from || !recorder.read().held) return
+    if (!from || from.id !== e.pointerId || !recorder.read().held) return
     const dx = Math.min(0, e.clientX - from.x), dy = Math.min(0, e.clientY - from.y)
     const bin = binAt()
     const reach = bin ? Math.max(1, from.x - (bin.left + bin.width / 2)) : 200
-    const near = Math.min(1, -dx / reach), up = Math.min(1, -dy / 72), shut = String(Math.min(1, Math.max(0, (-dy - 48) / 24)))
-    e.currentTarget.style.translate = `0 ${Math.max(dy, -72)}px`
-    e.currentTarget.style.setProperty('--rec-shut', shut)
+    const near = Math.min(1, -dx / reach), up = Math.min(1, -dy / 72)
     if (lockPart.current) {
       lockPart.current.style.translate = `0 ${Math.round(-24 * up)}px`
       lockPart.current.style.opacity = String(Math.max(0, 1 - 1.4 * near))
       lockPart.current.style.setProperty('--rec-up', String(1 - up))
-      lockPart.current.style.setProperty('--rec-shut', shut)
     }
     if (trash.current) trash.current.style.scale = String(1 + 0.35 * near)
   }
   const pressMic = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!e.isPrimary || e.button !== 0) return
     e.preventDefault()
     if (!mayRecord() || recorder.read().phase !== 'idle') return
-    pressAt.current = { x: e.clientX, y: e.clientY }
+    pressAt.current = { x: e.clientX, y: e.clientY, id: e.pointerId }
     recorder.press(e)
     if (e.pointerType !== 'mouse') haptic('medium')
   }
@@ -1501,19 +1949,13 @@ export function Composer({
     if (holding) mark('mic-hold', { shown: true })
     if (holding) return
     pressAt.current = null
-    binBox.current = undefined
-    for (const el of document.querySelectorAll<HTMLElement>('.composer .mic, .composer .rec-trash, .composer .recording-label, .composer .rec-lock')) {
-      el.style.translate = ''
-      el.style.scale = ''
-      el.style.opacity = ''
-      el.style.removeProperty('--rec-shut')
-    }
+    if (trash.current) trash.current.style.scale = ''
   }, [holding])
   // The holding pointer's handlers, on the mic and on Send: the same element under the finger.
   const held = {
     onPointerMove: handling('pointermove', (e: React.PointerEvent<HTMLButtonElement>) => { recorder.move(e); follow(e) }),
-    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => { e.currentTarget.style.translate = ''; recorder.lift(e) },
-    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => { e.currentTarget.style.translate = ''; recorder.drop(e) },
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => recorder.lift(e),
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => recorder.drop(e),
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
     // A held key presses the button again and again: once is enough.
     onKeyDown: (e: React.KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault() },
@@ -1525,19 +1967,30 @@ export function Composer({
       confirm: true,
       groups: [[{ label: 'Discard', icon: 'trash', red: true, run: () => retained && void dropVoice(retained.key).catch(() => onError('Could not discard the draft.')) }]],
     })
-  const heard = !recording ? said : !rec.held ? 'Recording a voice message. Enter sends it, Escape discards it.' : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : 'Recording a voice message. Release to send it.'
+  const heard = !recording ? said : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : rec.phase === 'starting' ? 'Preparing a voice message.' : !rec.held ? 'Recording a voice message. Enter sends it, Escape discards it.' : 'Recording a voice message. Release to send it.'
 
   return (
     <>
       {/* A phone, and a touch tablet as Discord's iPad: thumbnails above the box, a tap opens the file's sheet. */}
       {!desktop && thumbs.length > 0 && (
         // A sideways drag here is the row's own, never the way back to the list.
-        <ul ref={rowEnd} className="upload-row" aria-label="Attachments" data-swipe="off">
+        <ul ref={rowEnd} className="upload-row" aria-label="Attachments" data-swipe="off" onPointerDownCapture={thumbPress}>
           {thumbs.map(({ u, leaving }) => (
             <UploadThumb key={u.key} upload={u} leaving={leaving} onOpen={(from) => previewFile(u, from)} onRetry={() => draftFiles.retry(draftKey, u.key)} onRemove={() => removeUpload(u)} />
           ))}
         </ul>
       )}
+      {target && heldTarget && <div className="upload-reasons" role="status">
+        <span>Saved on this device: {[heldTarget.text, ...heldTarget.files.map(f => f.name)].filter(Boolean).join(' · ').slice(0, 100)}</span>
+        <button type="button" className="button small" onClick={() => void retryTarget(heldTarget)}>Retry</button>
+        <button type="button" className="button small" onClick={e => setSheet({
+          at: below(e.currentTarget), title: 'Discard the saved copy? This does not cancel a message already sent.', confirm: true,
+          groups: [[{ label: 'Discard', icon: 'trash', red: true, run: async () => {
+            if (sending.current) return
+              await releaseTarget(heldTarget.id)
+          } }]],
+        })}>Discard</button>
+      </div>}
       {uploads.some((u) => u.unsaved) && (
         <ul className="upload-reasons" role="status" aria-label="Unsaved attachments">
           {uploads.filter((u) => u.unsaved).map((u) => <li key={u.key}><Icon name="warn" size={14} /><span><strong>{u.name}</strong>: Not yet saved. Keep this window open.</span></li>)}
@@ -1558,11 +2011,13 @@ export function Composer({
       )}
       <div className="composer-box">
         {retained && (
-          <div className="footer-line" role="group" aria-label="Voice recording">
-            <span>{voiceBusy ? 'Sending voice note…' : 'Unsent voice note'}</span>
+          <div className="footer-line voice-recovery" role="group" aria-label="Voice recording">
+            <div className="voice-recovery-copy">
+              <span>{voiceBusy ? 'Sending voice note…' : 'Unsent voice note'}</span>
+              {!voiceBusy && retained.reason && <span>{retained.reason}</span>}
+            </div>
             {!voiceBusy && (
               <>
-                {retained.reason && <span>{retained.reason}</span>}
                 {/* A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way. */}
                 <button className="button" onClick={() => deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, nonce: retained.nonce, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}>Retry</button>
                 {saveUrl && <a className="button" href={saveUrl} download={retained.name}>Save audio</a>}
@@ -1586,12 +2041,12 @@ export function Composer({
             </button>
           </div>
         )}
-        {guard && <SecretGuard key={guard.text} text={guard.text} spans={guard.spans} channelId={channelId} onSend={guard.resend} onCancel={() => setGuard(null)} />}
-        {slash.header}
+        {guard && <SecretGuard key={guard.nonce} text={guard.text} spans={guard.spans} channelId={channelId} onSend={guard.resend} onCancel={() => setGuard(null)} />}
+        {!pausedForm && slash.header}
         {card && <CommandCard command={card} channelId={channelId} args={cardArgs} onClose={closeCard} />}
         {matches.length > 0 && <CommandPicker rows={matches} pick={pick} onPick={setPick} onChoose={chooseCommand} appOf={appOf} app={app} />}
         {suggestions.length > 0 && (
-          <div className="palette suggest" role="listbox" aria-label={token?.trigger === '@' ? 'Members' : token?.trigger === '#' ? 'Channels' : 'Emoji'}>
+          <div className="palette suggest" role="listbox" ref={suggestList} aria-label={token?.trigger === '@' ? 'Members' : token?.trigger === '#' ? 'Channels' : 'Emoji'}>
             {suggestions.map((s, index) => (
               <button key={s.key} role="option" aria-selected={index === suggestPick} className={`slash-item${index === suggestPick ? ' on' : ''}`} onMouseEnter={() => setSuggestPick(index)} onMouseDown={(e) => e.preventDefault()} onClick={() => chooseSuggestion(s)}>
                 {s.glyph && <span className={`suggest-glyph${token?.trigger === ':' ? ' emoji' : ''}`}>{token?.trigger === ':' ? emojify(String(s.glyph)) : s.glyph}</span>}
@@ -1615,18 +2070,17 @@ export function Composer({
         {emojiAt && (
           <EmojiPicker
             anchor={emojiAt}
+            multiple
             guildId={guildId}
             onPick={(emoji) => {
-              rememberEmoji(emoji)
               // A server emoji reads as :name: while typing; sending turns it back into the emoji.
               replaceRange(caret.start, caret.end, customName(emoji) ? `:${customName(emoji)}:` : emoji)
-              setEmojiAt(null)
             }}
             onClose={() => setEmojiAt(null)}
           />
         )}
         {desktop && uploads.length > 0 && (
-          <ul className="upload-tiles" aria-label="Attachments">
+          <ul ref={attachmentWheel} className="upload-tiles" aria-label="Attachments">
             {uploads.map((u) => (
               <UploadTile
                 key={u.key}
@@ -1705,28 +2159,65 @@ export function Composer({
                 </button>
               )
             )}
-            <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
-                if (e.target.files) addFiles(e.target.files)
+            <input ref={fileInput} type="file" multiple hidden onClick={() => { fileTarget.current = pickerTarget }} onChange={(e) => {
+                const owner = fileTarget.current
+                fileTarget.current = null
+                if (owner && owner !== currentTarget.current && e.target.files?.length) store.notice('Files not added. The message box changed. Choose them again.')
+                else if (e.target.files) addFiles(e.target.files)
                 e.target.value = ''
               }} />
-            {slash.backdrop}
+            {!recording && !pausedForm && slash.backdrop}
             {recording ? (
               <div className="recording-label" aria-busy={rec.phase === 'starting'}>
-                {/* Recording from the press, as on Discord: the microphone opening is the recorder's
-                    business, never the controls'. The timer counts only what is recorded. */}
+                {/* Hold controls are immediate. The clock and meter wait for live input. */}
                 <span className="rec-dot" />
                 <span className="num">{clockSecs(rec.seconds)}</span>
-                <Wave analyser={rec.analyser} />
+                {rec.phase === 'starting' ? <span className="subtext">Preparing…</span> : <Wave analyser={rec.analyser} />}
               </div>
             ) : (
               <textarea
                 ref={textarea}
+                onCompositionStart={e => {
+                  const { value, selectionStart: start, selectionEnd: end, selectionDirection: direction } = e.currentTarget
+                  composition.current = { key: draftKey, range: { value, start, end, direction }, before: '', after: '' }
+                  e.currentTarget.dataset.composing = ''
+                  textRevision.current++
+                  setGuard(null)
+                  setBar(null)
+                }}
+                onCompositionEnd={e => {
+                  const pending = composition.current
+                  composition.current = null
+                  delete e.currentTarget.dataset.composing
+                  setPreedit(null)
+                  beforeEdit.current = null
+                  if (!pending || pending.key !== draftKey || textarea.current !== e.currentTarget) return
+                  if (!e.data) {
+                    replaced.current ??= pending.range
+                    return
+                  }
+                  beforeEdit.current = pending.range
+                  const el = e.currentTarget
+                  editText(el.value, value => {
+                    const { before, after } = pending
+                    if (!before && !after) return setText(value)
+                    // Only an ordinary commit replaces the draft. A local
+                    // command or cancellation leaves the recovered copy alone.
+                    const { selectionStart, selectionEnd, selectionDirection } = el
+                    const merged = before + value + after
+                    setText(merged)
+                    el.value = merged
+                    el.setSelectionRange(selectionStart + before.length, selectionEnd + before.length, selectionDirection)
+                  })
+                  trackCaret()
+                }}
                 rows={1}
-                value={text}
+                value={preedit ?? text}
                 placeholder={modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder}
                 aria-label={modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder}
                 onChange={(e) => {
-                  setText(e.target.value)
+                  if (composition.current) return setPreedit(e.target.value)
+                  editText(e.target.value)
                   if (e.target.value) forkTyped(channelId)
                   setCaret({ start: e.target.selectionStart, end: e.target.selectionEnd })
                   setDismissed(null)
@@ -1745,7 +2236,20 @@ export function Composer({
                   }
                 }}
                 onKeyDown={(e) => {
-                  if (slash.keyDown(e)) return
+                  // Focus can return from a modal before compositionend. The
+                  // confirming key may have lost its individual IME flag.
+                  if (e.nativeEvent.isComposing || e.currentTarget.dataset.composing !== undefined) {
+                    if (e.key === 'Enter' || e.key === 'Escape' || e.code === 'KeyB') e.stopPropagation()
+                    return
+                  }
+                  // One press dismisses one thing. A repeat after the list
+                  // disappears must not cancel the reply or mark the chat read.
+                  if (e.key === 'Escape' && e.repeat) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    return
+                  }
+                  if (!pausedForm && slash.keyDown(e)) return
                   if (suggestions.length) {
                     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                       e.preventDefault()
@@ -1767,6 +2271,7 @@ export function Composer({
                     const f = FORMATS.find((x) => x.key === e.key.toLowerCase() && 'biu'.includes(x.key))
                     if (f) {
                       e.preventDefault()
+                      e.stopPropagation()
                       format(f)
                       return
                     }
@@ -1792,18 +2297,19 @@ export function Composer({
                     window.dispatchEvent(new CustomEvent('vocorum:edit-last', { detail: channelId }))
                     return
                   }
-                  // A touch screen's on-screen Return is a new line; a hardware keyboard's Enter (an
-                  // iPad's Smart Keyboard) sends, as on Discord and a desktop.
-                  const touch = window.matchMedia('(pointer: coarse)').matches && softKeyboardUp()
                   // Ctrl+Shift+Enter (Cmd on a Mac) in a thread that takes it: this one goes to a fork.
                   // Shift+Enter alone stays a new line.
                   const fork = choice && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey
-                  if (e.key === 'Enter' && (!e.shiftKey || fork) && !touch && !e.nativeEvent.isComposing) {
+                  if (e.key === 'Enter' && (!e.shiftKey || fork)) {
+                    if (softwareReturn()) return
                     e.preventDefault()
                     // Alt+Enter while the agent works: this one waits for the run to end.
-                    void send(fork ? 'fork' : e.altKey && busy ? 'queue' : (modeNow ?? undefined))
+                    if (!e.repeat) void send(fork ? 'fork' : e.altKey && busy ? 'queue' : (modeNow ?? undefined))
                   }
-                  if (e.key === 'Escape' && replyTo) onCancelReply()
+                  if (e.key === 'Escape' && replyTo) {
+                    e.preventDefault()
+                    onCancelReply()
+                  }
                 }}
               />
             )}
@@ -1815,7 +2321,7 @@ export function Composer({
                 <Icon name={openedAs === 'emoji' ? 'keyboard' : 'smile'} />
               </button>
               ) :
-              <button ref={emojiButton} className="icon-button emoji-button" aria-label="Emoji" title="Emoji" onMouseDown={(e) => e.preventDefault()} onClick={() => {
+              <button ref={emojiButton} className="icon-button emoji-button" aria-label="Emoji" title="Emoji" aria-haspopup="dialog" aria-expanded={Boolean(emojiAt)} onMouseDown={(e) => e.preventDefault()} onClick={() => {
                   if (emojiAt) return setEmojiAt(null)
                   // Above the whole box, 8px clear of it, right edge on the button (Discord's spot).
                   const b = emojiButton.current!.getBoundingClientRect()
@@ -1823,24 +2329,26 @@ export function Composer({
                   setEmojiAt(new DOMRect(b.x, box.top, b.width, b.bottom - box.top))
                 }}>
                 <Icon name="smile" />
+                <span className="emoji-hover" aria-hidden="true" />
               </button>
             )}
-            {slash.send}
-            {desk && choice && <InlineWays busy={busy} ready={ready || (recording && !rec.held)} mode={modeNow} choose={chooseWay} send={sendAs} />}
+            {!pausedForm && slash.send}
+            {desk && choice && <InlineWays key={localInput ? 'local' : 'draft'} busy={busy} ready={ready || (recording && !rec.held)} mode={modeNow} choose={chooseWay} send={sendAs} />}
             {recording && desk && choice ? null : recording ? (
               // The same element as the mic under the finger, so the press carries on.
               // Locked, where the thread takes them: a hold offers the ways, as for text. A hold let go
               // anywhere but a way sends nothing, and the recording goes on.
               <button className="icon-button mic send" {...held} onPointerDown={(e) => {
-                recorder.press(e)
-                if (rec.phase === 'locked') sendHold.props?.onPointerDown(e)
+              if (!e.isPrimary || e.button !== 0) return
+              recorder.pressSend(rec.phase)
+              if (rec.phase === 'locked') sendHold.props?.onPointerDown(e)
               }} onContextMenu={sendHold.props?.onContextMenu} onClick={(e) => (sendHold.swallow() ? recorder.heldSend() : recorder.click(e.detail))} data-holding={sendHold.open || undefined} aria-label="Send voice message" title={rec.phase === 'locked' && sendHold.props ? 'Send (hold for more ways)' : 'Send (Enter)'}>
                 <SendGlyph />
               </button>
             ) : desk && choice && (text.trim() || uploads.length) ? null : !desktop && (text.trim() || uploads.length) ? (
               // A phone's and an iPad's Send square, as Discord's apps. A desktop (viewport.ts) has none,
               // as Discord's: Enter sends, and what to send later is in the + menu.
-              posting ? (
+              placeSend(posting ? (
                 <button className="icon-button send posting" aria-busy aria-label={`Sending, ${Math.round(posted * 100)}%`} aria-disabled>
                   <svg className="send-ring" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(posted * 100)}>
                     <circle cx="12" cy="12" r="9" opacity="0.3" />
@@ -1848,15 +2356,18 @@ export function Composer({
                   </svg>
                 </button>
               ) : (
-              <button className="icon-button send" {...(sendHold.props ?? { ...sendPress, onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+              <button key={localInput ? 'local' : 'draft'} className="icon-button send" onPointerDownCapture={() => { pressedLocal.current = localInput }} {...(sendHold.props ?? { ...sendPress, onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
                 // Send keeps the box's caret and its keyboard up, as on Discord: a touch does not take the focus.
                 if (e.pointerType !== 'mouse' && document.activeElement === textarea.current) e.preventDefault()
                 sendPress.onPointerDown(e)
-              } })} onClick={() => sendHold.swallow() || void send()} data-holding={sendHold.open || undefined} aria-label="Send" title={sendHold.props ? 'Send (hold for more ways)' : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
+              } })} onClick={e => {
+                if (sendHold.swallow() || (e.detail && pressedLocal.current !== localInput)) return
+                void send()
+              }} data-holding={sendHold.open || undefined} aria-label="Send" title={sendHold.props ? 'Send (hold for more ways)' : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
                 <SendGlyph />
-                {sendHold.props && <HoldHint on />}
+                {sendHold.props && !(sendSlot && inPhotos) && <HoldHint on />}
               </button>
-              )
+              ))
             ) : !takesVoice ? (
               // No voice notes here: a phone keeps its Send square, waiting for words.
               desktop ? null : <button className="icon-button send" disabled aria-label="Send"><SendGlyph /></button>
@@ -1869,7 +2380,7 @@ export function Composer({
               <>
                 <span className="rec-tip">{rec.zone === 'lock' ? 'Release to Lock' : rec.zone === 'trash' ? 'Release to Cancel' : 'Release to Send'}</span>
                 <span ref={lockPart} className={`rec-lock${rec.zone === 'lock' ? ' on' : ''}`} aria-hidden>
-                  {/* The open pill and the shut square are both there; the zone crossfades them. */}
+              {/* The same zone controls the visible padlock, announcement and release. */}
                   <span className="rec-pill">
                     <Padlock open />
                     <svg className="rec-up" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1893,7 +2404,7 @@ export function Composer({
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
-      {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={addPhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} onDelete={() => {
+      {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} sendSlot={photoSend} picked={picked} onToggle={togglePhoto} onPicked={receivePhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} onDelete={() => {
         // The key before the caret (a selection: the selection), a whole emoji at a time.
         const { start, end } = caret
         if (start !== end) return replaceRange(start, end, '')

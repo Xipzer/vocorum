@@ -42,9 +42,14 @@
   .sheet .sheet-head {
     display: none;
   }
-  /* A touch tablet's bottom sheet (a file's options) keeps its title, as a phone's. */
+  /* Touch keeps the title on both the bottom sheet and the server popover.
+     The latter needs the held server's name even when another server is open. */
+  .sheet-layer.pop .sheet .sheet-head:not([hidden]),
   .sheet-layer.phone.tablet .sheet .sheet-head:not([hidden]) {
     display: flex;
+  }
+  .sheet-layer.pop .sheet {
+    --hit: 44px;
   }
   /* Output-only bar floats where the composer would. */
   .output-bar {
@@ -205,6 +210,13 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
     background: var(--hover);
   }
 }
+/* Its menu open: the pill stays, and on a computer the chevron turns up. */
+.side-title[aria-expanded="true"] .side-title-pill {
+  background: var(--hover);
+}
+html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
+  transform: rotate(180deg);
+}
 /* Radio choices in menus (bell levels), right-aligned like Discord's. */
 .sheet-item .sheet-radio {
   margin-left: auto;
@@ -226,26 +238,29 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   overflow-wrap: anywhere;
 }
 
-/* The gear on a channel row: shown on hover or when selected, like Discord's. */
-.row-gear {
+/* Keep both actions together at the end of the row, after any mention count. */
+.row-gear, .row-invite {
   display: none;
   margin-left: auto;
+  flex: none;
   width: 20px;
   height: 20px;
   place-items: center;
   border-radius: var(--r-inline);
   color: var(--text-muted);
 }
-.row-gear:hover,
+.row-gear:hover, .row-invite:hover,
 .channel.active .row-gear {
   color: var(--text-strong);
 }
 @media (min-width: 768px) {
   .channel.active .row-gear,
-  .channel:hover .row-gear {
+  .channel:hover :is(.row-gear, .row-invite) {
     display: inline-grid;
   }
-  .channel .badge + .row-gear {
+  .channel .badge + :is(.row-gear, .row-invite),
+  .channel .badge + .row-invite + .row-gear,
+  .channel:hover .row-invite + .row-gear {
     margin-left: 6px;
   }
 }
@@ -280,22 +295,6 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
 .actions-rule {
   background: var(--line-raised);
 }
-@media (min-width: 768px) {
-  /* The frame's left rule stops where the floating user panel begins: a 1px patch
-     over the rule below the panel (side-main clips its own children, so it lives on the nav). */
-  .sidebar.with-rail::after {
-    content: '';
-    position: absolute;
-    left: var(--rail-w, 72px);
-    bottom: 0;
-    width: 1px;
-    height: calc(8px + env(safe-area-inset-bottom));
-    background: var(--bg-1);
-    pointer-events: none;
-    z-index: 6;
-  }
-}
-
 /* Split view: a thread beside its channel, a full chat in the side panel's slot. */
 .side-panel.split-panel {
   width: clamp(380px, 38vw, 560px);
@@ -384,4 +383,3 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   object-fit: cover;
   flex: none;
 }
-

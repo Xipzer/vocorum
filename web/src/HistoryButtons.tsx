@@ -11,8 +11,10 @@ export function HistoryButtons({ mac }: { mac: boolean }) {
     stamp()
     const sync = () => {
       const mark = history.state?.vocorumHistory
-      if (mark?.session === session) cursor = mark.cursor
-      else {
+      if (mark?.session === session) {
+        if (cursor === mark.cursor) return
+        cursor = mark.cursor
+      } else {
         last = ++cursor
         stamp()
       }
@@ -34,11 +36,16 @@ export function HistoryButtons({ mac }: { mac: boolean }) {
       e.preventDefault()
       if (e.type === 'mouseup') move(e.button === 3)
     }
+    // A switcher selection changes the entry before the queued hashchange.
+    // Stamp it at popstate so a menu opened immediately inherits its cursor
+    // and Back works as soon as that menu's own traversal has landed.
+    window.addEventListener('popstate', sync)
     window.addEventListener('hashchange', sync)
     window.addEventListener('keydown', key, true)
     window.addEventListener('mousedown', side, true)
     window.addEventListener('mouseup', side, true)
     return () => {
+      window.removeEventListener('popstate', sync)
       window.removeEventListener('hashchange', sync)
       window.removeEventListener('keydown', key, true)
       window.removeEventListener('mousedown', side, true)

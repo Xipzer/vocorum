@@ -59,6 +59,75 @@ beforeAll(async () => {
 afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close())) })
 afterAll(async () => { await browser?.close(); await t?.cleanup() })
 
+check('a failed removal survives reload and retries only the intended direction', async () => {
+  const p = await view()
+  const methods: string[] = []
+  await p.route(`**/messages/${message}/reactions/*`, route => {
+    methods.push(route.request().method())
+    return route.fulfill({ status: methods.length === 1 ? 503 : 204 })
+  })
+  const row = p.locator(`#m-${message}`)
+  await row.locator('.reaction', { has: p.locator('img[alt="👍"]') }).click()
+  await expect.poll(() => methods).toEqual(['DELETE'])
+  await p.reload()
+  await row.waitFor()
+  const retry = row.getByRole('button', { name: 'Retry removing 👍' })
+  await expect.poll(() => retry.isVisible()).toBe(true)
+  expect(methods).toEqual(['DELETE'])
+  await retry.click()
+  await expect.poll(() => retry.isVisible()).toBe(false)
+  expect(methods).toEqual(['DELETE', 'DELETE'])
+})
+
+for (const theme of ['vocorum', 'dark']) check(`installed reaction retries stay with their viewer and latest direction ${theme}`, async () => {
+  const p = await view()
+  const methods: string[] = []
+  await p.route(`**/messages/${message}/reactions/*`, route => {
+    methods.push(`${route.request().method()} ${decodeURIComponent(route.request().url().split('/').at(-1)!)}`)
+    return route.fulfill({ status: methods.length === 1 ? 503 : 204 })
+  })
+  const { old, current, foreign, other } = await p.evaluate(({ guild, channel, message, theme }) => {
+    localStorage.setItem('theme', theme)
+    const owner = localStorage.getItem('input:active')!, me = owner.split(':')[1]!
+    const key = (who: string) => `outbox:react:${who}:${channel}:${message}`
+    const old = key(`${guild}:${me}`), current = key(owner)
+    const foreign = [key(`0:${me}`), key(`${guild}:0`), key(`0.${guild}:${me}`), `${old}0`, `outbox:react:${guild}:${me}:0:${message}`]
+    const other = JSON.stringify([{ emoji: '🔥', on: true, nonce: '100' }])
+    for (const k of foreign) localStorage.setItem(k, other)
+    localStorage.setItem(old, JSON.stringify([{ emoji: '👍', on: false, nonce: '101' }, { emoji: '🎉', on: false, nonce: '102' }]))
+    return { old, current, foreign, other }
+  }, { guild: t.config.guildId, channel, message, theme })
+  await p.reload()
+  const row = p.locator(`#m-${message}`)
+  const thumb = row.getByRole('button', { name: 'Retry removing 👍' })
+  const party = row.getByRole('button', { name: 'Retry removing 🎉' })
+  await row.locator('.reaction').first().waitFor()
+  expect(await row.locator('.send-waiting').count()).toBe(2)
+  // Another window replaced just the thumb. A previously drawn Retry must not overwrite it.
+  await p.evaluate(key => localStorage.setItem(key, JSON.stringify([{ emoji: '👍', on: true, nonce: '103' }])), current)
+  await thumb.click()
+  const newer = row.locator('.send-waiting').filter({ hasText: 'Reaction 👍 already added' })
+  await newer.waitFor()
+  expect(await thumb.count()).toBe(0)
+  await newer.getByRole('button', { name: 'Dismiss' }).click()
+  await newer.waitFor({ state: 'detached' })
+  await p.reload()
+  await party.waitFor()
+  expect(await row.locator('.send-waiting').count()).toBe(1)
+  expect(methods).toEqual([])
+  await party.click()
+  await expect.poll(() => methods).toEqual(['DELETE 🎉'])
+  await p.reload()
+  await party.waitFor()
+  expect(await thumb.count()).toBe(0)
+  await party.click()
+  await party.waitFor({ state: 'detached' })
+  expect(methods).toEqual(['DELETE 🎉', 'DELETE 🎉'])
+  const read = (keys: string[]) => p.evaluate(keys => keys.map(k => localStorage.getItem(k)), keys)
+  expect(await read([old, current])).toEqual([null, null])
+  expect(await read(foreign)).toEqual(foreign.map(() => other))
+})
+
 check('hovering a reaction names who reacted; the message menu lists them under each emoji', async () => {
   const p = await view()
   const pill = p.locator(`#m-${message} .reaction`, { has: p.locator('img[alt="👍"]') })
@@ -85,16 +154,23 @@ check('hovering a reaction names who reacted; the message menu lists them under 
 check('a long press on a reaction opens the list as a sheet on a phone', async () => {
   const p = await view(true)
   const pill = p.locator(`#m-${message} .reaction`, { has: p.locator('img[alt="👍"]') })
+  // The first greeting retires pending presses. A visible pill can also still
+  // be below the viewport while history settles at the end of the chat.
+  await p.locator('.system-light.green').first().waitFor({ state: 'attached' })
+  const cdp = await p.context().newCDPSession(p)
+  await pill.tap({ trial: true })
   const box = (await pill.boundingBox())!
-  const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, pointerType: 'touch', isPrimary: true, bubbles: true }
-  await pill.dispatchEvent('pointerdown', at)
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
   const sheet = p.getByRole('dialog', { name: 'Reactions' })
   await sheet.waitFor()
-  await pill.dispatchEvent('pointerup', at)
-  await expect.poll(async () => (await sheet.locator('.reactions-name').allInnerTexts()).sort()).toEqual(['Kimaki', 'owner', 'reader'])
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  const names = async () => (await sheet.locator('.reactions-name').allInnerTexts()).sort()
+  await expect.poll(names).toEqual(['Kimaki', 'owner', 'reader'])
   expect(await sheet.getByRole('tab', { selected: true }).innerText()).toContain('3')
-  await p.waitForTimeout(400)
   await p.screenshot({ path: path.join(shots, 'reactions-sheet-phone.png') })
+  await sheet.getByRole('tab', { name: /🎉/ }).tap()
+  await expect.poll(names).toEqual(['owner'])
 })
 
 const reactPath = (id: string, emoji: string) => `/client/channels/${channel}/messages/${id}/reactions/${encodeURIComponent(emoji)}`
@@ -132,6 +208,34 @@ check('the tooltip names who reacts now when one person leaves and another joins
   await pill.locator('.num', { hasText: /^2$/ }).waitFor()
   await pill.hover()
   await expect.poll(() => tip.innerText().catch(() => '')).toMatch(/^(?=.*owner)(?=.*Kimaki).+ and .+ reacted with :party_popper:$/)
+})
+
+for (const theme of ['vocorum','dark']) check(`a returning reaction cannot reclaim selection after removal ${theme}`, async () => {
+  const id = await post(`Selection ${theme}`)
+  await reader.json(reactPath(id, '👍'), {method:'PUT'})
+  await owner.json(reactPath(id, '🎉'), {method:'PUT'})
+  const p = await view()
+  await p.evaluate(theme => { document.documentElement.dataset['theme'] = theme }, theme)
+  const box = p.locator('.composer textarea')
+  await box.fill('keep this draft')
+  await p.locator(`#m-${id} .markdown`).first().click({button:'right'})
+  await p.getByRole('menuitem',{name:'Reactions',exact:true}).click()
+  const panel = p.getByRole('dialog',{name:'Reactions'})
+  const tab = panel.getByRole('tab',{name:/🎉/})
+  await tab.click()
+  await expect.poll(() => panel.locator('.reactions-name').allInnerTexts()).toEqual(['owner'])
+  await owner.json(reactPath(id,'🎉'),{method:'DELETE'})
+  await expect.poll(() => panel.locator('.reactions-name').allInnerTexts()).toEqual(['reader'])
+  await owner.json(reactPath(id,'🎉'),{method:'PUT'})
+  await tab.waitFor()
+  await p.screenshot({path:path.join(shots, `selection-${theme}.png`)})
+  expect(await tab.getAttribute('aria-selected')).toBe('false')
+  expect(await panel.locator('.reactions-name').allInnerTexts()).toEqual(['reader'])
+  await owner.json(reactPath(id,'🎉'),{method:'DELETE'})
+  await reader.json(reactPath(id,'👍'),{method:'DELETE'})
+  await panel.getByText('No reactions left').waitFor()
+  await p.keyboard.press('Escape')
+  expect(await box.inputValue()).toBe('keep this draft')
 })
 
 check('the Reactions list follows live reactions, says it is loading, and offers a retry when it fails', async () => {

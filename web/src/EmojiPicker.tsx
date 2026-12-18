@@ -5,13 +5,14 @@
 // scrolls and the rail jumps as if every emoji were there. A drawn cell gets its image a
 // little later than itself, a few rows at a time: every emoji is an SVG document of its own.
 
-import { memo, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { createContext, memo, type KeyboardEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createPortal, flushSync } from 'react-dom'
+import { copyText } from './clipboard.tsx'
 import { LoadingMark } from './components.tsx'
 import { Icon } from './icons.tsx'
-import { customName, customTag, emojify, serverEmoji } from './emoji.tsx'
-import { Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { useStore } from './store.ts'
+import { CustomEmoji, customName, customParts, customTag, emojify, serverEmoji } from './emoji.tsx'
+import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { store, useStore } from './store.ts'
 import { isPhone } from './viewport.ts'
 import { handling } from './perf.ts'
 
@@ -34,13 +35,42 @@ const BATCH = 2
 type Rows = [from: number, to: number]
 
 const RECENT_KEY = 'emoji:recent'
-export const recentEmoji = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
-export function rememberEmoji(emoji: string) {
-  const next = [emoji, ...recentEmoji().filter((e) => e !== emoji)].slice(0, 24)
-  localStorage.setItem(RECENT_KEY, JSON.stringify(next))
+const FAVORITES_KEY = 'emoji:favorites'
+const TONE_KEY = 'emoji:tone'
+const TONES = [['', 'Default'], ['🏻', 'Light'], ['🏼', 'Medium-light'], ['🏽', 'Medium'], ['🏾', 'Medium-dark'], ['🏿', 'Dark']] as const
+const savedTone = () => {
+  try {
+    const tone = localStorage.getItem(TONE_KEY)
+    return TONES.find(([value]) => value === tone)?.[0] ?? ''
+  } catch { return '' }
 }
 
-export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMRect; guildId?: string; onPick: (emoji: string) => void; onClose: () => void }) {
+// A single modifier goes on the person, before any joined profession or
+// gender. Families and multi-person sequences don't take a single tone.
+function withTone([emoji, name]: Item, tone: string): Item {
+  if (emoji === '👪' || /\u200d\p{EBase}/u.test(emoji)) return [emoji, name]
+  return [emoji.replace(/^(\p{EBase})\uFE0F?/u, `$1${tone}`), name]
+}
+function savedEmoji(key: string): string[] {
+  try {
+    const items: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    if (Array.isArray(items)) return [...new Set(items.filter((e): e is string => typeof e === 'string' && e.length > 0))]
+  } catch {
+    // Invalid or inaccessible history must not prevent opening the picker.
+  }
+  return []
+}
+export const recentEmoji = () => savedEmoji(RECENT_KEY).slice(0, 24)
+export function rememberEmoji(emoji: string) {
+  const next = [emoji, ...recentEmoji().filter((e) => e !== emoji)].slice(0, 24)
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next))
+  } catch {
+    // Saving recents is optional. The pick itself still goes into the draft.
+  }
+}
+
+export function EmojiPicker({ anchor, guildId, onPick, onClose, multiple = false }: { anchor: DOMRect; guildId?: string; onPick: (emoji: string) => void; onClose: () => void; multiple?: boolean }) {
   // Below the button, right edges aligned; above it when there's no room. Inside the pane
   // that holds the button: opened from a reaction at the left of a row, it must not lie over
   // the channel list (unless the window is too narrow for anything else).
@@ -58,7 +88,12 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMR
   // One spec for as long as it is open: a new one while it slides away would be a new sheet.
   const picked = useRef(onPick)
   picked.current = onPick
-  const spec = useMemo<SheetSpec>(() => ({ title: 'Pick an emoji', groups: [], popover: !phone, half: phone ? { shown: 0.62, from: '.emoji-head' } : undefined, cardClass: 'emoji-picker', at, card: (finish) => <Emoji guildId={guildId} onPick={(e) => finish(() => picked.current(e))} /> }), [phone, at, guildId])
+  const spec = useMemo<SheetSpec>(() => ({ title: 'Pick an emoji', groups: [], popover: !phone, half: phone ? { shown: 0.62, from: '.emoji-head' } : undefined, cardClass: 'emoji-picker', at,
+    card: (finish) => <Emoji guildId={guildId} onPick={(e, shift) => {
+      if (multiple && shift && !phone) picked.current(e)
+      else finish(() => picked.current(e))
+    }} />,
+  }), [phone, at, guildId, multiple])
   // In the pane, where the pane's own menus go: it takes the pane's surface colours.
   return createPortal(<Sheet spec={spec} onClose={onClose} />, phone ? document.body : (pane ?? document.body))
 }
@@ -73,16 +108,31 @@ export function EmojiDrawer({ guildId, onPick, onDelete }: { guildId?: string; o
   )
 }
 
-const Cell = memo(function Cell({ item, lit, pick, hover }: { item: Item; lit: boolean; pick: (emoji: string) => void; hover: (item: Item) => void }) {
+type CellAction = { item: Item; at: SheetAt }
+const CellActions = createContext<(action: CellAction) => void>(() => {})
+
+type PickCell = (emoji: string, shift: boolean) => void
+// Keep the image directly in the cell so the row loader can count it.
+// Only a failed image needs initials; its button still has the full name.
+function pickerGlyph(tag: string) {
+  const custom = customParts(tag)
+  if (!custom) return emojify(tag)
+  const initials = <span className="picker-initials" title={`:${custom.name}:`} aria-hidden="true">{custom.name.slice(0, 2).toUpperCase()}</span>
+  return <CustomEmoji {...custom} fallback={initials} />
+}
+
+const Cell = memo(function Cell({ item, lit, pick, hover }: { item: Item; lit: boolean; pick: PickCell; hover: (item: Item) => void }) {
+  const show = useContext(CellActions)
+  const press = usePress(at => show({ item, at }))
   return (
-    <button className="emoji-cell" onClick={() => pick(item[0])} onMouseEnter={() => hover(item)} aria-label={item[1] || item[0]}>
-      {lit && emojify(item[0])}
+    <button className="emoji-cell" {...press} onClick={e => pick(item[0], e.shiftKey)} onMouseEnter={() => hover(item)} aria-label={item[1] || item[0]}>
+      {lit && pickerGlyph(item[0])}
     </button>
   )
 })
 
 // One group's grid, as tall as all of its rows, with the cells of the rows drawn; those of the rows lit have their image.
-const Grid = memo(function Grid({ emoji, cols, from, to, lit, unlit, pick, hover }: { emoji: Item[]; cols: number; from: number; to: number; lit: number; unlit: number; pick: (emoji: string) => void; hover: (item: Item) => void }) {
+const Grid = memo(function Grid({ emoji, cols, from, to, lit, unlit, pick, hover }: { emoji: Item[]; cols: number; from: number; to: number; lit: number; unlit: number; pick: PickCell; hover: (item: Item) => void }) {
   const rows = cols ? Math.ceil(emoji.length / cols) : 0
   return (
     <div className="emoji-grid" style={cols ? { height: rows * ROW, paddingTop: Math.min(from, rows) * ROW } : undefined}>
@@ -94,14 +144,28 @@ const Grid = memo(function Grid({ emoji, cols, from, to, lit, unlit, pick, hover
   )
 })
 
-function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji: string) => void; onDelete?: () => void }) {
-  const [groups, setGroups] = useState<Groups | null>(cache)
-  const [server, setServer] = useState<Item[]>([])
+// The rail has room for a symbol, not a custom emoji's full :name: fallback.
+// The button itself always carries the server name.
+function ServerMark({ icon, first }: { icon: string | null; first?: string }) {
+  const src = icon ?? (first && `/client/emojis/${first}`)
+  const [failed, setFailed] = useState<string>()
+  if (!src || failed === src) return <Icon name="server" size={22} />
+  return <img key={src} className={icon ? 'emoji-rail-server' : 'emoji'} src={src} alt="" onError={() => setFailed(src)} />
+}
+
+function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCell; onDelete?: () => void }) {
+  const [catalogue, setGroups] = useState<Groups | null>(cache)
+  const [tone, setTone] = useState(savedTone)
+  const [toneMenu, setToneMenu] = useState<SheetSpec | null>(null)
+  const groups = useMemo(() => !tone || !catalogue ? catalogue : catalogue.map(group =>
+    group.name === 'People & Body' ? { ...group, emoji: group.emoji.map(item => withTone(item, tone)) } : group), [catalogue, tone])
+  const [available, setAvailable] = useState<Awaited<ReturnType<typeof serverEmoji>>>([])
+  const server = useMemo(() => available.map((e): Item => [customTag(e), e.name]), [available])
   const guild = useStore((d) => d.state?.guilds?.find((g) => g.id === guildId) ?? d.state?.guild)
   const serverName = guild?.name ?? 'This server'
   const guildIcon = guild && 'icon' in guild && guild.icon ? `/client/guild-icons/${guild.id}?v=${guild.icon}` : null
   useEffect(() => {
-    void serverEmoji(guildId).then((list) => setServer(list.map((e) => [customTag(e), e.name])))
+    void serverEmoji(guildId).then(setAvailable)
   }, [guildId])
   // The field shows each letter at once; the list follows it in a transition.
   const [q, setQ] = useState('')
@@ -109,21 +173,43 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji
   const asked = useRef('')
   const [hover, setHover] = useState<Item | null>(null)
   useEffect(() => {
-    if (!groups) void load().then(setGroups)
+    if (!catalogue) void load().then(setGroups)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const names = useMemo(() => new Map([...(groups ?? []).flatMap((g) => g.emoji), ...server]), [groups, server])
+  const names = useMemo(() => new Map([...(catalogue ?? []).flatMap((g) => g.emoji), ...server]), [catalogue, server])
   const [used] = useState(recentEmoji)
+  const [favorites, setFavorites] = useState(() => savedEmoji(FAVORITES_KEY))
+  const [action, setAction] = useState<CellAction | null>(null)
+  // Keep the target independent of recycled grid rows and the draft selection.
+  const menu = useMemo<SheetSpec | null>(() => {
+    if (!action) return null
+    const { item: [emoji, name], at } = action
+    const remove = favorites.includes(emoji)
+    const change = () => {
+      const others = savedEmoji(FAVORITES_KEY).filter(e => e !== emoji)
+      const next = remove ? others : [emoji, ...others]
+      try {
+        localStorage.setItem(FAVORITES_KEY, JSON.stringify(next))
+        setFavorites(next)
+      } catch { store.notice('Could not save emoji favorites on this device.') }
+    }
+    return { title: name || emoji, at, badge: emojify(emoji), groups: [[
+      { label: remove ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: change },
+      { label: 'Copy Emoji', icon: 'copy', run: () => void copyText(emoji) },
+    ]] }
+  }, [action, favorites])
   const all = useMemo<Array<Group & { mark: ReactNode }>>(() => {
     if (!groups) return []
     // Another server's emoji in the recent list can't be sent here: leave them out.
+    const label = (e: string) => names.get(e) ?? names.get(e.replace(/\p{EMod}/gu, '')) ?? names.get(e.replace(/\p{EMod}/gu, '\uFE0F'))
     const recent = used.filter((e) => !customName(e) || names.has(e))
     return [
-      { name: 'Frequently Used', emoji: recent.map((e): Item => [e, names.get(e) ?? '']), mark: <Icon name="clock" /> },
-      { name: serverName, emoji: server, mark: guildIcon ? <img className="emoji-rail-server" src={guildIcon} alt="" /> : server[0] && emojify(server[0][0]) },
+      { name: 'Frequently Used', emoji: recent.map((e): Item => [e, label(e) ?? '']), mark: <Icon name="clock" /> },
+      { name: 'Favorites', emoji: favorites.filter(e => label(e)).map((e): Item => [e, label(e)!]), mark: <Icon name="star" /> },
+      { name: serverName, emoji: server, mark: <ServerMark icon={guildIcon} first={available[0]?.id} /> },
       ...groups.map((g) => ({ ...g, mark: emojify(GROUP_MARK[g.name] ?? g.emoji[0]?.[0] ?? '') })),
     ].filter((g) => g.emoji.length)
-  }, [groups, server, names, used, serverName, guildIcon])
+  }, [groups, server, names, used, favorites, serverName, guildIcon, available])
   // Every name, lowered once, for the search.
   const index = useMemo(() => [...server, ...(groups ?? []).flatMap((g) => g.emoji)].map((item) => [item, item[1].toLowerCase()] as const), [groups, server])
   const shown = useMemo<Groups>(() => (term && groups ? [{ name: 'Results', emoji: index.filter(([, name]) => name.includes(term)).map(([item]) => item) }] : all), [term, groups, index, all])
@@ -395,9 +481,9 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji
   }
   const picked = useRef(onPick)
   picked.current = onPick
-  const pick = useRef((e: string) => {
+  const pick = useRef<PickCell>((e, shift) => {
     rememberEmoji(e)
-    picked.current(e)
+    picked.current(e, shift)
   }).current
   return (
     <>
@@ -406,6 +492,13 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji
           <Icon name="search" size={18} />
           <input data-autofocus value={q} onChange={(e) => search(e.target.value)} placeholder="Find the perfect emoji" aria-label="Search emoji" />
         </label>
+        {!isPhone() && <button className="icon-button emoji-tone" aria-label="Skin tone" title="Skin tone" aria-haspopup="menu" aria-expanded={!!toneMenu}
+          onClick={e => setToneMenu({ title: 'Skin tone', at: below(e.currentTarget), groups: [TONES.map(([value, label]) => ({
+            label, radio: true, checked: tone === value, art: emojify(`👍${value}`), run: () => {
+              setTone(value)
+              try { localStorage.setItem(TONE_KEY, value) } catch { /* The current picker still works. */ }
+            },
+          }))] })}>{emojify(`👍${tone}`)}</button>}
       </div>
       <div className="emoji-body">
         <nav ref={rail} className="emoji-rail" aria-label="Emoji categories">
@@ -456,15 +549,20 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji
               <LoadingMark size={28} />
             </div>
           )}
-          {shown.map((g, i) => (
-            <section key={g.name}>
-              <h4>{g.name}</h4>
-              <Grid emoji={g.emoji} cols={size.cols} from={span(i, rows)[0]} to={span(i, rows)[1]} lit={span(i, lit)[0]} unlit={span(i, lit)[1]} pick={pick} hover={setHover} />
-            </section>
-          ))}
+          <CellActions.Provider value={setAction}>
+            {shown.map((g, i) => (
+              <section key={g.name}>
+                <h4>{g.name}</h4>
+                <Grid emoji={g.emoji} cols={size.cols} from={span(i, rows)[0]} to={span(i, rows)[1]} lit={span(i, lit)[0]} unlit={span(i, lit)[1]} pick={pick} hover={setHover} />
+              </section>
+            ))}
+          </CellActions.Provider>
+          {term && shown[0]?.emoji.length === 0 && <div className="loading-inline" role="status">No emoji found</div>}
         </div>
       </div>
-      <div className="emoji-foot">{hover ? <><span className="emoji-big">{emojify(hover[0])}</span>:{hover[1].replace(/\s+/g, '_')}:</> : 'Pick an emoji'}</div>
+      <div className="emoji-foot">{hover ? <><span className="emoji-big">{pickerGlyph(hover[0])}</span>:{hover[1].replace(/\s+/g, '_')}:</> : 'Pick an emoji'}</div>
+      {menu && createPortal(<Sheet spec={menu} onClose={() => setAction(null)} />, document.body)}
+      {toneMenu && createPortal(<Sheet spec={toneMenu} onClose={() => setToneMenu(null)} />, document.body)}
     </>
   )
 }

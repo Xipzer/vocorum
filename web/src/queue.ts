@@ -3,19 +3,19 @@
 // items are read here when a thread is open, and kept apart from the app's store so the sidebar
 // and the Overview are never drawn again for a change in a list. Names: busy-contract.ts.
 
-import { useEffect, useSyncExternalStore } from 'react'
-import type { Message } from './api.ts'
+import { useCallback, useSyncExternalStore } from 'react'
+import { ApiError, type Message } from './api.ts'
+import { store } from './store.ts'
 import { deliveryOf, fetchQueue, forkThreadOf, mergedOf, outcomeOf, readQueueEvent, sendQueueAction, type QueueAction, type QueueItem, type QueueMerge, type QueueResult, type ThreadQueue } from './busy-contract.ts'
 
 const queues = new Map<string, ThreadQueue>()
-const listeners = new Set<() => void>()
-const subscribe = (listener: () => void) => {
-  listeners.add(listener)
-  return () => void listeners.delete(listener)
-}
-const set = (threadId: string, queue: ThreadQueue) => {
-  queues.set(threadId, queue)
-  for (const listener of listeners) listener()
+const listeners = new Map<string, Set<() => void>>()
+const reading = new Map<string, symbol>()
+const denied = new Set<string>()
+const set = (threadId: string, queue: ThreadQueue | null) => {
+  if (queue) queues.set(threadId, queue)
+  else queues.delete(threadId)
+  for (const listener of listeners.get(threadId) ?? []) listener()
 }
 
 const keep = (threadId: string, queue: ThreadQueue | null) => {
@@ -24,21 +24,113 @@ const keep = (threadId: string, queue: ThreadQueue | null) => {
 /** The hub's change event: the whole list again. An older report never replaces a newer one. */
 export function receiveQueue(event: unknown) {
   const read = readQueueEvent(event)
-  if (read) keep(read.threadId, read.queue)
+  if (!read || awaitingState === 'access' || denied.has(read.threadId) || !store.channel(read.threadId)) return
+  connect()
+  keep(read.threadId, read.queue)
 }
 
 /** Read the thread's queue again (after the hub said the list had changed under an action). */
-export const rereadQueue = async (threadId: string) => keep(threadId, await fetchQueue(threadId).catch(() => null))
+export async function rereadQueue(threadId: string) {
+  if (!listeners.has(threadId) || awaitingState || !store.channel(threadId)) return
+  const key = Symbol()
+  const previous = queues.get(threadId)
+  reading.set(threadId, key)
+  const queue = await fetchQueue(threadId).catch(error =>
+    error instanceof ApiError && [401, 403, 404].includes(error.status) ? 'denied' as const : undefined)
+  if (reading.get(threadId) !== key) return
+  reading.delete(threadId)
+  if (queue === undefined) return
+  // A denial, unlike an interruption, withdraws the last good list. Only a
+  // successful read can authorise it again, not a queued socket frame.
+  if (queue === 'denied') {
+    denied.add(threadId)
+    return set(threadId, null)
+  }
+  denied.delete(threadId)
+  const now = queues.get(threadId)
+  // A successful read with no report falls back to the session summary.
+  // Never erase a report that arrived during the read, even in the same ms.
+  if (!queue) {
+    if (now && now === previous) set(threadId, null)
+    return
+  }
+  if (now !== previous && now && now.reportedAt >= queue.reportedAt) return
+  keep(threadId, queue)
+}
+
+function forget(threadId: string) {
+  reading.delete(threadId)
+  denied.delete(threadId)
+  if (queues.has(threadId)) set(threadId, null)
+}
+
+function clearQueues() {
+  reading.clear()
+  denied.clear()
+  queues.clear()
+  for (const list of listeners.values()) for (const tell of list) tell()
+}
+
+// The queue is used by the store's dispatch path. Bind its lifecycle only
+// on first use, after both modules have initialised.
+let connected = false
+let awaitingState: 'access' | 'resync' | undefined
+function connect() {
+  if (connected) return
+  connected = true
+  store.onViewerChange(clearQueues)
+  store.onEvent((type, data) => {
+    if (type === 'THREAD_DELETE' || type === 'CHANNEL_DELETE') return forget(data.id)
+    if (type === 'ACCESS_CHANGED' || type === 'CHANNEL_PERMISSIONS_UPDATE') {
+      awaitingState = 'access'
+      clearQueues()
+    } else if (type === 'RESYNC') {
+      awaitingState ??= 'resync'
+      reading.clear()
+    }
+  })
+  // A fresh device record marks an authorised snapshot. A revocation can
+  // have been missed offline, including for a previously visited thread.
+  let device = store.data.state?.device
+  store.subscribe(() => {
+    if (store.data.state?.device === device) return
+    device = store.data.state?.device
+    for (const id of queues.keys()) if (!store.channel(id)) forget(id)
+    for (const id of reading.keys()) if (!store.channel(id)) forget(id)
+    if (!awaitingState || !device) return
+    awaitingState = undefined
+    for (const id of listeners.keys()) void rereadQueue(id)
+  })
+}
 
 /** The open thread's queue: fetched when `on` (the hub offers queued sends), then kept by events. */
 export function useThreadQueue(threadId: string, on: boolean): ThreadQueue | undefined {
-  useEffect(() => {
-    if (!on) return
-    let live = true
-    void fetchQueue(threadId).then((queue) => live && keep(threadId, queue), () => {})
-    return () => { live = false }
+  const subscribe = useCallback((tell: () => void) => {
+    if (!on) return () => {}
+    connect()
+    const list = listeners.get(threadId) ?? new Set<() => void>()
+    listeners.set(threadId, list.add(tell))
+    // The strip, its panel and every queued message share one reader.
+    if (list.size === 1) void rereadQueue(threadId)
+    return () => {
+      list.delete(tell)
+      if (list.size) return
+      listeners.delete(threadId)
+      reading.delete(threadId)
+    }
   }, [threadId, on])
   return useSyncExternalStore(subscribe, () => (on ? queues.get(threadId) : undefined))
+}
+
+// A queue revision can change just because a neighbour moved. An edit belongs
+// to the original top-level item, never its replacement or a merged part.
+export function queueEditKey(threadId: string, messageId: string, queue = queues.get(threadId)) {
+  const item = queue?.items.find(i => i.messageId === messageId && !i.parts?.length)
+  return item && JSON.stringify([item.id, item.queuedAt])
+}
+
+export function queueEditLive(threadId: string, messageId: string, key: string, queue = queues.get(threadId)) {
+  return !!queue?.vouched && queueEditKey(threadId, messageId, queue) === key
 }
 
 // How long the app waits for the bot's answer before it says there was none.
@@ -46,13 +138,13 @@ const ANSWER_MS = 3000
 /** The one way an action on a queued item leaves the app: the item's id and what to do with it.
  *  Answers what happened; no answer in time is an answer too. A refusal throws with its reason. */
 /** Merge what waits into one message now, or have the thread do it by itself from now on (or not). */
-export const queueMerge = (threadId: string, what: QueueMerge) => queueAct(threadId, what, 'merge')
+export const queueMerge = (threadId: string, what: QueueMerge, revision?: string) => queueAct(threadId, what, 'merge', revision)
 
-export async function queueAct(threadId: string, itemId: string, action: QueueAction | 'merge'): Promise<QueueResult> {
+export async function queueAct(threadId: string, itemId: string, action: QueueAction | 'merge', revision?: string): Promise<QueueResult> {
   let timer = 0
   const late = new Promise<QueueResult>((resolve) => (timer = window.setTimeout(() => resolve('unanswered'), ANSWER_MS + 500)))
   try {
-    return await Promise.race([sendQueueAction(threadId, itemId, action), late])
+    return await Promise.race([sendQueueAction(threadId, itemId, action, revision), late])
   } finally {
     window.clearTimeout(timer)
   }

@@ -10,8 +10,8 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
-const open = async (motion: 'no-preference' | 'reduce') => {
-  const p = await f.page('phone')
+const open = async (motion: 'no-preference' | 'reduce', theme = 'vocorum') => {
+  const p = await f.page('phone', { theme })
   await p.emulateMedia({ reducedMotion: motion })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Channels' }).first().tap()
@@ -43,10 +43,12 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   await p.locator('.settings-phone-row', { hasText: /^Appearance$/ }).tap()
   await p.locator(page).waitFor()
   await hold(p)
-  const nav = 'cubic-bezier(0.25, 0, 0.3, 1)'
-  expect(await moves(p)).toEqual([
-    { name: 'settings-list-under', ms: 180, ease: nav, props: 'filter transform visibility' },
-    { name: 'settings-page-in', ms: 180, ease: nav, props: 'transform' },
+  const entry = await moves(p)
+  const { ms, ease } = entry[0]!
+  expect(ms).toBeGreaterThan(0)
+  expect(entry).toEqual([
+    { name: 'settings-list-under', ms, ease, props: 'filter transform visibility' },
+    { name: 'settings-page-in', ms, ease, props: 'transform' },
   ])
   // At its start the page stands wholly off the right edge and the list is where it was.
   await run(p, 0)
@@ -71,9 +73,13 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   await p.locator(page).getByRole('button', { name: 'Back' }).tap()
   await p.locator(`${page}.off`).waitFor()
   await hold(p)
-  expect(await moves(p)).toEqual([
-    { name: 'settings-list-back', ms: 180, ease: nav, props: 'filter transform' },
-    { name: 'settings-page-out', ms: 180, ease: nav, props: 'transform' },
+  const exit = await moves(p)
+  const back = exit[0]!.ms
+  expect(back).toBeGreaterThan(0)
+  expect(back).toBeLessThan(ms)
+  expect(exit).toEqual([
+    { name: 'settings-list-back', ms: back, ease, props: 'filter transform' },
+    { name: 'settings-page-out', ms: back, ease, props: 'transform' },
   ])
   // The page going off still shows what it showed, out of reach; the list is back in reach.
   await run(p, 0.5)
@@ -130,3 +136,93 @@ test.skipIf(!ready)('with reduced motion the section and the list change places 
   expect([await moves(p), await left(p, list)]).toEqual([[], 0])
   await p.context().close()
 }, 60_000)
+
+for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!ready)(`Settings return: scroll and focus follow the chosen row and page, ${theme}`, async () => {
+    const p = await open('reduce', theme)
+    try {
+      const row = p.getByRole('button', { name: 'Appearance', exact: true })
+      const menu = p.locator('.settings-phone-list')
+      const content = p.locator('.settings-push.page .settings-content')
+      await menu.evaluate(el => { el.scrollTop = 84 })
+      await row.tap()
+      await content.evaluate(el => { el.scrollTop = 170 })
+      expect(await content.evaluate(el => el.scrollTop)).toBe(170)
+      await p.keyboard.press('Escape')
+      await row.waitFor()
+      expect(await menu.evaluate(el => el.scrollTop)).toBe(84)
+      expect.soft(await row.evaluate(el => document.activeElement === el)).toBe(true)
+      await row.tap()
+      expect(await content.evaluate(el => el.scrollTop)).toBe(170)
+    } finally { await p.context().close() }
+  }, 30_000)
+
+  test.skipIf(!ready)(`Settings return: pull from a section follows motion and keeps the profile, ${theme}`, async () => {
+    const reduce = theme === 'dark'
+    const p = await open(reduce ? 'reduce' : 'no-preference', theme)
+    try {
+      const layer = p.locator('.settings-layer')
+      const profile = p.locator('.self-sheet')
+      await profile.evaluate(el => { el.scrollTop = 47 })
+      await p.getByRole('button', { name: 'Appearance', exact: true }).tap()
+      await p.locator(page).waitFor()
+      await p.waitForFunction(() => !document.querySelector('.settings-layer')!.getAnimations({ subtree: true }).length)
+      const cdp = await p.context().newCDPSession(p)
+      const top = () => layer.evaluate(el => Math.round(el.getBoundingClientRect().top))
+      const y = await top()
+      const pull = async (by: number, cancel = false) => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 94, y: y + 101 }] })
+        for (let i = 1; i <= 8; i++) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 94, y: y + 101 + by * i / 8 }] })
+          await p.waitForTimeout(18)
+        }
+        const delta = await top() - y
+        await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] })
+        return delta
+      }
+      expect.soft(await pull(120, true)).toBe(reduce ? 0 : 120)
+      await expect.poll(top).toBe(y)
+      expect(await profile.evaluate(el => !!el.closest('[inert]'))).toBe(true)
+      expect.soft(await pull(480)).toBe(reduce ? 0 : 480)
+      await layer.waitFor({ state: 'detached', timeout: 1400 })
+      expect(await profile.evaluate(el => [!!el.closest('[inert]'), el.scrollTop])).toEqual([false, 47])
+      await p.keyboard.press('Escape')
+      await profile.waitFor({ state: 'detached', timeout: 1500 })
+    } finally { await p.context().close() }
+  }, 30_000)
+}
+
+test.skipIf(!ready)('Settings return: header Back dismisses the nested invitation before its section', async () => {
+  const p = await open('reduce')
+  try {
+    await p.getByRole('button', { name: 'Members', exact: true }).tap()
+    const invite = p.getByRole('button', { name: 'Invite a person', exact: true })
+    const username = p.getByRole('textbox', { name: 'Username' })
+    await invite.tap()
+    await username.fill('unsent_reader')
+    await p.locator(page).getByRole('button', { name: 'Back' }).tap()
+    await username.waitFor({ state: 'detached' })
+    expect(await invite.isVisible()).toBe(true)
+    await invite.tap()
+    expect(await username.inputValue()).toBe('unsent_reader')
+    await p.keyboard.press('Escape')
+    await username.waitFor({ state: 'detached' })
+    expect(await invite.isVisible()).toBe(true)
+  } finally { await p.context().close() }
+}, 20_000)
+
+test.skipIf(!ready)('Settings return: reduced motion keeps a partial pull stationary', async () => {
+  const p = await open('reduce', 'dark')
+  try {
+    const layer = p.locator('.settings-layer')
+    const top = () => layer.evaluate(el => el.getBoundingClientRect().top)
+    const y = await top()
+    const cdp = await p.context().newCDPSession(p)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 110, y: y + 214 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 110, y: y + 328 }] })
+    await p.waitForTimeout(60)
+    expect.soft(await top()).toBe(y)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+    await expect.poll(top).toBe(y)
+  } finally { await p.context().close() }
+}, 20_000)

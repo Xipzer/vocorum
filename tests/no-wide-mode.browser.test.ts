@@ -55,16 +55,15 @@ function growsInOneLine(widths: number[], { small, at2574 }: { small: number; at
   for (let i = 2; i < widths.length; i++) expect(widths[i]!, `at ${SIZES[i]![0]}: ${widths.join(', ')}`).toBeGreaterThan(widths[i - 1]!)
 }
 
-test.skipIf(!ready)('the Mentions column: 760px up to 1920px, 1080px at 2574px, and it grows on at 3200px and 3840px', async () => {
-  const widths = await atEverySize(async (p) => {
+test.skipIf(!ready)('the Mentions list stays inside the Inbox popout even on wide monitors', async () => {
+  await atEverySize(async (p) => {
     await f.go(p, '#/inbox')
     await p.locator('.mentions-page :is(.cm-row, .mention-row)').first().waitFor()
-    const [lane, column] = [await box(p, '.app > .chat .messages'), await box(p, '.mentions-page')]
-    // Centred in its lane at every size.
-    expect(Math.abs((column.x - lane.x) - (lane.x + lane.width - column.x - column.width))).toBeLessThanOrEqual(16)
-    return column.width
+    const [lane, column] = [await box(p, '.inbox-panel'), await box(p, '.mentions-page')]
+    expect(lane.width).toBe(562)
+    expect(column.x).toBeGreaterThan(lane.x)
+    expect(column.x + column.width).toBeLessThan(lane.x + lane.width)
   })
-  growsInOneLine(widths, { small: 760, at2574: 1080 })
 }, 120_000)
 
 test.skipIf(!ready)('the quick switcher: 680px up to 1920px, 960px at 2574px, and it grows on at 3200px and 3840px', async () => {

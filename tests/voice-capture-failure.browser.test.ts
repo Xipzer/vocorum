@@ -163,7 +163,7 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
       }
       expect(await a.locator('.voice-strip-status').innerText()).toContain('Listen-only')
       expect(await controls(a).getByRole('button', { name: 'Unmute', exact: true }).isDisabled()).toBe(true)
-      expect(await a.locator('.voice-strip').getByRole('button', { name: 'Unmute', exact: true }).isDisabled()).toBe(true)
+      expect(await a.locator('.user-audio').getByRole('button', { name: 'Unmute', exact: true }).isDisabled()).toBe(true)
       expect((await inspect(a)).tracks.every(state => state === 'ended')).toBe(true)
       await peerSees(true); await b.locator('.voice-tile-name .voice-flag').waitFor()
       expect(await b.locator('.voice-error').count()).toBe(0)

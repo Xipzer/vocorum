@@ -2,7 +2,10 @@
 // Save Image, then Copy Media Link and Open Media Link. A right click on a picture stops here
 // and never opens its message's menu (Chat.tsx skips targets inside [data-media-menu]).
 
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { beginCopy, showCopyResult } from './clipboard.tsx'
+import { attachmentPath, exportFile } from './media-export.tsx'
+import { store } from './store.ts'
 import { createPortal } from 'react-dom'
 import { appCan, invoke, native, shareOrigin } from './native.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
@@ -16,7 +19,9 @@ export function mediaLink(url: string): string {
 
 // The clipboard takes PNG: other formats are drawn onto a canvas first.
 async function png(url: string): Promise<Blob> {
-  const blob = await (await fetch(url)).blob()
+  const response = await fetch(url)
+  if (!response.ok) throw new Error('Could not load this image')
+  const blob = await response.blob()
   if (blob.type === 'image/png') return blob
   const bitmap = await createImageBitmap(blob)
   const canvas = document.createElement('canvas')
@@ -27,19 +32,28 @@ async function png(url: string): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not copy the image'))), 'image/png'))
 }
 
-export async function copyImage(url: string) {
+async function copyImage(url: string, current: () => boolean) {
+  const path = attachmentPath(url)
+  if (path && appCan('media-export')) return invoke('export_attachment', { path, action: 'copy' })
   try {
     // The promise keeps the click's permission while the picture loads (Safari asks for that).
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png(url) })])
+    const image = png(url).then(blob => {
+      if (!current()) throw new Error('Access changed')
+      return blob
+    })
+    void image.catch(() => {}) // The clipboard may reject before reading the data.
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })])
   } catch (error) {
     // A webview that refuses images on the clipboard: the app copies it, where it can.
-    if (native && appCan('copy-image')) return invoke('copy_image', { url: new URL(url, location.href).pathname + new URL(url, location.href).search })
+    if (current() && path && native && appCan('copy-image')) return invoke('copy_image', { path })
     throw error
   }
 }
 
 // The same path as the viewer's Download: a browser saves under the file's name; the app saves it to Downloads.
-export function saveImage(url: string, name: string) {
+export function saveImage(url: string, name: string, source?: HTMLElement) {
+  if (source && !source.isConnected) return
+  if (exportFile(url, name, undefined, source)) return
   const a = document.createElement('a')
   a.href = url
   a.download = name
@@ -49,9 +63,37 @@ export function saveImage(url: string, name: string) {
   a.remove()
 }
 
-export function imageMenu(url: string, name: string, at: { x: number; y: number }): SheetSpec {
-  // The store is fetched when needed: this file is also read where no browser is (message tests).
-  const fail = (e: unknown) => void import('./store.ts').then(({ store }) => store.notice(e instanceof Error && e.message ? e.message : 'Could not copy the image'))
+function mediaCopyAttempt(source?: HTMLElement) {
+  const latest = beginCopy(), viewer = store.viewerGuard(), access = store.data.accessVersion
+  return () => latest() && viewer() && access === store.data.accessVersion && (!source || source.isConnected)
+}
+
+async function copyMediaLink(url: string, source?: HTMLElement) {
+  if (source && !source.isConnected) return
+  const current = mediaCopyAttempt(source)
+  try {
+    await navigator.clipboard.writeText(mediaLink(url))
+    if (current()) showCopyResult(true, 'Copied')
+  } catch {
+    if (current()) showCopyResult(false, 'Could not copy. Try again.')
+  }
+}
+
+export async function copyPicture(url: string, name: string, source?: HTMLElement) {
+  if (source && !source.isConnected) return
+  const current = mediaCopyAttempt(source)
+  try {
+    await copyImage(url, current)
+    if (current()) showCopyResult(true, 'Image copied')
+  } catch (e) {
+    if (!current() || e === 'cancelled') return
+    if (appCan('media-export') && typeof e === 'string' && e) showCopyResult(false, e)
+    else if (!exportFile(url, name, current)) showCopyResult(false, 'Could not copy the image')
+  }
+}
+
+export function imageMenu(url: string, name: string, at: { x: number; y: number }, source?: HTMLElement): SheetSpec {
+  const copy = () => copyPicture(url, name, source)
   // Discord marks only Open, with an arrow at its end; a phone's sheet lines its rows up on icons, so each has one there.
   const phone = isPhone()
   return {
@@ -59,12 +101,12 @@ export function imageMenu(url: string, name: string, at: { x: number; y: number 
     title: name,
     groups: [
       [
-        { label: 'Copy Image', ...(phone ? { icon: 'image' as const } : {}), run: () => void copyImage(url).catch(fail) },
-        { label: 'Save Image', ...(phone ? { icon: 'download' as const } : {}), run: () => saveImage(url, name) },
+        { label: 'Copy Image', duringTap: true, ...(phone ? { icon: 'image' as const } : {}), run: () => void copy() },
+        { label: 'Save Image', duringTap: true, ...(phone ? { icon: 'download' as const } : {}), run: () => saveImage(url, name, source) },
       ],
       [
-        { label: 'Copy Media Link', ...(phone ? { icon: 'link' as const } : {}), run: () => void navigator.clipboard?.writeText(mediaLink(url)).catch(fail) },
-        { label: 'Open Media Link', ...(phone ? { icon: 'external' as const } : { end: 'external' as const }), run: () => void window.open(mediaLink(url), '_blank', 'noopener') },
+      { label: 'Copy Media Link', duringTap: true, ...(phone ? { icon: 'link' as const } : {}), run: () => void copyMediaLink(url, source) },
+        { label: 'Open Media Link', duringTap: true, ...(phone ? { icon: 'external' as const } : { end: 'external' as const }), run: () => void window.open(mediaLink(url), '_blank', 'noopener') },
       ],
     ],
   }
@@ -72,16 +114,43 @@ export function imageMenu(url: string, name: string, at: { x: number; y: number 
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
-/** Handlers for a picture, and its menu while open. */
-export function useImageMenu(image: { url: string; name: string } | null): { press: Record<string, unknown>; menu: ReactNode } {
+/** Pictures and file rows own their presses instead of opening the message menu. */
+export function useImageMenu(image: { url: string; name: string } | null) {
+  return useMediaMenu(image && ((at, source) => imageMenu(image.url, image.name, at, source)))
+}
+
+export function useFileMenu(url: string, name: string, show: (() => void) | null | undefined) {
+  return useMediaMenu((at, source) => ({
+    at, title: name,
+    groups: [[
+      ...(show ? [{ label: 'Open in Workspace', icon: 'file' as const, run: show }] : []),
+      { label: 'Download', duringTap: true, icon: 'download', run: () => saveImage(url, name, source) },
+      { label: 'Copy File Link', duringTap: true, icon: 'link', run: () => void copyMediaLink(url, source) },
+    ]],
+  }))
+}
+
+function useMediaMenu(make: ((at: { x: number; y: number }, source?: HTMLElement) => SheetSpec) | null) {
   const [spec, setSpec] = useState<SheetSpec | null>(null)
-  const press = usePress((at) => image && setSpec(imageMenu(image.url, image.name, at)))
-  if (!image) return { press: {}, menu: null }
+  const source = useRef<HTMLElement | undefined>(undefined)
+  const press = usePress(at => make && setSpec(make(at, source.current)))
+  if (!make) return { press: {} as Record<string, unknown>, menu: null, open: undefined }
   return {
+    open: (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation()
+      const target = e.currentTarget, r = target.getBoundingClientRect()
+      setSpec(make({ x: r.left, y: r.bottom }, target))
+    },
     press: {
       ...press,
       'data-media-menu': '',
+      onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+        source.current = e.currentTarget
+        e.stopPropagation()
+        press.onPointerDown(e)
+      },
       onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+        source.current = e.currentTarget
         e.stopPropagation()
         press.onContextMenu(e)
       },

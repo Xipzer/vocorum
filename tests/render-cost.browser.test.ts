@@ -141,12 +141,17 @@ test.skipIf(!ready)('an agent typing in the open chat shows who is working witho
     await demo.kimaki.sendTyping()
     await page.waitForTimeout(700)
   }
-  await page.locator('.footer-line', { hasText: 'is working' }).waitFor()
-  await page.locator('.chat-header .chat-sub', { hasText: 'is working' }).waitFor()
-  await page.waitForTimeout(1500)
+  const working = page.locator('.status-line .footer-line', { hasText: 'is working' })
+  const timer = working.locator('.working-for')
+  await timer.waitFor()
+  expect(await page.locator('.chat-header').textContent()).not.toContain('is working')
+  expect(await page.locator('.chat-header .sub-topic').isVisible()).toBe(true)
+  const elapsed = await timer.innerText()
+  await expect.poll(() => timer.innerText()).not.toBe(elapsed)
   expect((await rowDraws()) - before).toBe(0)
   // It goes away by itself once the last typing notice has expired and its grace (working.ts) is over.
-  await page.locator('.footer-line', { hasText: 'is working' }).waitFor({ state: 'detached', timeout: 25_000 })
+  await working.waitFor({ state: 'detached', timeout: 25_000 })
+  expect(await page.locator('.status-line .working-for').count()).toBe(0)
   expect((await rowDraws()) - before).toBe(0)
 }, 60_000)
 

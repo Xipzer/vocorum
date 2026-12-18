@@ -60,6 +60,13 @@ async function expectLocks(p: Page) {
   // The announcement and voice channels draw their locked glyphs, not the plain ones.
   expect(await row(p, 'dispatches').getAttribute('data-private')).toBe('true')
   expect(await row(p, 'huddle').getAttribute('data-private')).toBe('true')
+  // The visual lock is also part of the row's accessible name. Keep the
+  // channel name and don't announce the lock on ordinary siblings.
+  const locked = p.getByRole('button', { name: /Private channel \(locked\)/i })
+  for (const name of ['war-room', 'dispatches', 'huddle']) {
+    expect(await locked.and(row(p, name)).filter({ hasText: name }).count()).toBe(1)
+  }
+  expect(await locked.and(row(p, 'open-plaza')).count()).toBe(0)
   // The locked # is the size of a plain # beside it: its ink as tall, within a pixel.
   const ink = async (name: string) => row(p, name).locator('.hash').evaluate((el) => {
     const svg = el.querySelector('svg')

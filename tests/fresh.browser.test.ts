@@ -108,7 +108,7 @@ test.skipIf(!ready)('after the hub is updated, a page in use keeps its build unt
 
 // The app's side, played in the page: its commands, its event channel (HELLO and CLOSED, so a
 // test can drop and restore the connection) and /app/info with the features it names.
-async function inApp(name: string, features: string[]) {
+async function inApp(name: string, features: string[], refuseFirst = false) {
   const owner = await pairedDevice(hub, name)
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
@@ -122,7 +122,11 @@ async function inApp(name: string, features: string[]) {
       invoke: async (cmd, args) => {
         if (cmd === 'events_subscribe') { channel = args.channel.id; setTimeout(() => window.emitApp('HELLO'), 0) }
         if (cmd === 'ui_pending') return 7
-        if (cmd === 'ui_apply') sessionStorage.setItem('applied', String(Number(sessionStorage.getItem('applied') ?? 0) + 1))
+        if (cmd === 'ui_apply') {
+          const attempt = Number(sessionStorage.getItem('applied') ?? 0) + 1
+          sessionStorage.setItem('applied', String(attempt))
+          if (${refuseFirst} && attempt === 1) throw new Error('could not read the ready bundle')
+        }
         return null
       },
     }
@@ -151,8 +155,66 @@ async function inApp(name: string, features: string[]) {
     await page.evaluate((hiddenMs) => window.dispatchEvent(new CustomEvent('vocorum:resumed', { detail: { hiddenMs } })), hiddenMs)
     await page.waitForTimeout(500)
   }
-  return { ctx, page, loads: () => loads, applied, reconnect, hidden, resumed }
+  return { ctx, page, owner, loads: () => loads, applied, reconnect, hidden, resumed }
 }
+
+test.skipIf(!ready)('a safe interface switch preserves a draft and two undelivered rows in order', async () => {
+  const app = await inApp('fresh-pending', ['resumed'])
+  const { page, owner } = app
+  const pattern = '**/client/channels/*/messages'
+  const box = page.locator('.composer textarea')
+  const queued = () => page.locator('.messages .message.sending .markdown').allInnerTexts()
+  const onHub = async () => (await owner.json<{ messages: Array<{ content: string }> }>(`/client/channels/${demo.thread.id}/messages?limit=50`))
+    .messages.map((m) => m.content).filter((t) => t.startsWith('switch-test '))
+  const rows = ['switch-test first', 'switch-test second']
+  let refused = 0
+  try {
+    await page.route(pattern, (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      refused++
+      return route.abort('internetdisconnected')
+    })
+    for (const text of rows) {
+      await box.fill(text)
+      await box.press('Enter')
+      await expect.poll(() => box.inputValue()).toBe('')
+    }
+    await expect.poll(queued).toEqual(rows)
+    await expect.poll(() => refused).toBeGreaterThan(0)
+    await box.fill('a separate unsent draft')
+    await app.resumed(2000)
+    expect(await app.applied()).toBe(0)
+    await box.blur()
+    await app.resumed(2000)
+    await expect.poll(app.loads).toBe(1)
+    await expect.poll(queued).toEqual(rows)
+    expect(await app.applied()).toBe(1)
+    expect(await box.inputValue()).toBe('a separate unsent draft')
+    expect(await onHub()).toEqual([])
+    await page.unroute(pattern)
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect.poll(onHub).toEqual(rows)
+    await expect.poll(queued).toEqual([])
+    await app.reconnect()
+    expect(await onHub()).toEqual(rows)
+    expect(await box.inputValue()).toBe('a separate unsent draft')
+  } finally { await app.ctx.close() }
+}, 60_000)
+
+test.skipIf(!ready)('tapping a notice for a gone destination cannot substitute a different chat', async () => {
+  const app = await inApp('gone-destination', ['resumed'])
+  const { page } = app
+  try {
+    await page.locator('.composer textarea').fill('keep this thought')
+    await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'notification-click', channel_id: '999999999999999999', message_id: '888888888888888888' },
+    })))
+    await page.getByText('Channel unavailable', { exact: true }).first().waitFor({ timeout: 7500 })
+    expect(await page.locator('.messages .message').count()).toBe(0)
+    await page.evaluate((id) => { location.hash = `#/c/${id}` }, demo.thread.id)
+    await expect.poll(() => page.locator('.composer textarea').inputValue()).toBe('keep this thought')
+  } finally { await app.ctx.close() }
+}, 30_000)
 
 test.skipIf(!ready)('in an app that says when it comes to the front, a new interface waits for that: not when hidden or while typing, then at once, the draft kept', async () => {
   const app = await inApp('fresh-resumed', ['resumed'])
@@ -184,6 +246,22 @@ test.skipIf(!ready)('in an app that says when it comes to the front, a new inter
     // The same interface again on the next return: no second reload.
     await app.resumed()
     expect([await app.applied(), app.loads()]).toEqual([1, 1])
+  } finally { await app.ctx.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a refused interface switch can be retried on the next safe return without a reload loop', async () => {
+  const app = await inApp('fresh-refused', ['resumed'], true)
+  try {
+    await app.resumed()
+    expect([await app.applied(), app.loads()]).toEqual([1, 0])
+    await app.reconnect()
+    await app.resumed(400)
+    expect([await app.applied(), app.loads()]).toEqual([1, 0])
+    await app.resumed(2_000)
+    await expect.poll(() => app.loads()).toBe(1)
+    await app.page.locator('.messages .message').first().waitFor()
+    await app.resumed()
+    expect([await app.applied(), app.loads()]).toEqual([2, 1])
   } finally { await app.ctx.close() }
 }, 60_000)
 

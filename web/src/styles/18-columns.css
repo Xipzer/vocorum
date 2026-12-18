@@ -55,12 +55,14 @@
     cursor: col-resize;
     touch-action: none;
   }
-  /* Centred on the edge; folded, it sits just right of it so it can still be grabbed. */
+  /* Keep the whole resize target on the chat side of the native scrollbar.
+     Only the painted hairline straddles the edge. */
   .col-handle.col-side {
-    right: -4px;
-  }
-  html[data-side-collapsed='true'] .col-handle.col-side {
     right: -8px;
+  }
+  .col-handle.col-side::after {
+    left: -1px;
+    pointer-events: none;
   }
   .col-handle.col-rail {
     left: calc(var(--rail-w, 72px) - 4px);

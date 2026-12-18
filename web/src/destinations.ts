@@ -3,7 +3,7 @@
 
 import { useMemo } from 'react'
 import type { Channel } from './api.ts'
-import { can, P } from './perms.ts'
+import { canSend } from './perms.ts'
 import { dmName, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
 import { recentVisits, score } from './Switcher.tsx'
 import { plain } from './text.ts'
@@ -11,8 +11,8 @@ import { plain } from './text.ts'
 export type Destination = { channel: Channel; label: string; parent: string; server: string; dm: boolean; thread: boolean; unread: boolean }
 
 const writable = (c: Channel) => {
-  if (THREAD_TYPES.has(c.type)) return !c.thread_metadata?.archived && !c.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, c)
-  return (c.type === 0 || c.type === 5 || isDm(c)) && can(P.SEND_MESSAGES, c)
+  if (THREAD_TYPES.has(c.type)) return !c.thread_metadata?.archived && canSend(c)
+  return (c.type === 0 || c.type === 5 || isDm(c)) && canSend(c)
 }
 
 export function useDestinations(query: string): Destination[] {

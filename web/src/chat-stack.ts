@@ -4,26 +4,41 @@
 // drops what was above it (A, B, A is just A); the stack keeps the last few; it lives for the
 // tab, so a reload keeps it. When it is empty, Back shows the list.
 
-const KEY = 'chat-stack'
+let key = ''
 const CAP = 8
 
-let stack: string[] = (() => {
+let stack: string[] = []
+function restore(): string[] {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(KEY) ?? '[]') as unknown
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? '[]') as unknown
     return Array.isArray(saved) ? saved.filter((r): r is string => typeof r === 'string').slice(-CAP) : []
   } catch {
     return []
   }
-})()
+}
 const save = () => {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(stack))
+    if (key) sessionStorage.setItem(key, JSON.stringify(stack))
   } catch {
     // Private mode: the stack lives in memory only.
   }
 }
 
 export const chatStack = {
+  bind(viewer: string) {
+    const next = `chat-stack:${viewer}`
+    if (key === next) return
+    key = next
+    snapshots.clear()
+    stack = restore()
+  },
+  retain(allowed: (route: string) => boolean) {
+    const kept = stack.filter(allowed)
+    if (kept.length === stack.length) return
+    stack = kept
+    for (const id of snapshots.keys()) if (!stack.includes(id)) snapshots.delete(id)
+    save()
+  },
   size: () => stack.length,
   top: () => stack.at(-1) ?? null,
   // `from` was left for `to` without the list in between.
@@ -122,6 +137,12 @@ export function ghost(chat: HTMLElement | null): HTMLElement {
   app.style.height = '100%'
   // With no chat to copy (after a reload), a plain chat backdrop.
   const copy = chat ? stillCopy(chat) : Object.assign(document.createElement('section'), { className: 'chat' })
+  // A transition snapshot is inert, but a cloned autoplay video can still run in its
+  // shadow tree. Keep its dimensions and poster, never a second stream or decoder.
+  for (const video of copy.querySelectorAll('video')) {
+    video.removeAttribute('autoplay')
+    video.removeAttribute('src')
+  }
   for (const el of [copy, ...copy.querySelectorAll('[id]')]) el.removeAttribute('id')
   app.append(copy)
   root.append(app)

@@ -9,17 +9,31 @@
 // option with choices lists them over the header. The box's own round Send runs it.
 
 import { handling, listen } from './perf.ts'
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { api, type Command, type CommandOption, type InteractionResult } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { useBoxRoom } from './box-room.ts'
 import { Icon } from './icons.tsx'
-import { softKeyboardUp } from './keyboard.ts'
-import { useStore } from './store.ts'
+import { highlight } from './highlight.tsx'
+import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
+import { store, useStore } from './store.ts'
+import { catalogueKey, modelSuggestions, notePick } from './models.ts'
+import { writer } from './input-owner.ts'
+import { commandDrafts, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
 import { motion } from './text.ts'
+import { hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
 import { isVocorum } from './vocorum-commands.tsx'
 
 const VALUE_TYPES = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11])
+function watchKeyboard(change: () => void) {
+  window.addEventListener(KEYBOARD_EVENT, change)
+  window.addEventListener('vocorum:viewport', change)
+  return () => {
+    window.removeEventListener(KEYBOARD_EVENT, change)
+    window.removeEventListener('vocorum:viewport', change)
+  }
+}
+
 // Users, channels, roles and mentionables are picked from the list; typing only filters it.
 const PICKED_TYPES = new Set([6, 7, 8, 9])
 type Choice = { name: string; value: string | number; hint?: string; glyph?: ReactNode }
@@ -79,7 +93,19 @@ export function VocorumMark({ size = 32 }: { size?: number }) {
 export type CommandApp = { id: string; name: string; avatar?: string | null; machine?: string | null } | null
 function AppMark({ command, app, size }: { command: Command; app: CommandApp; size: 'panel' | 'inline' }) {
   if (isVocorum(command) || !app) return <VocorumMark size={size === 'panel' ? 32 : 24} />
-  return <Avatar id={app.id} name={app.name} size={size} version={app.avatar} machine={app.machine} />
+  return <Avatar immediate id={app.id} name={app.name} size={size} version={app.avatar} machine={app.machine} />
+}
+
+// Arrows move the highlight without moving focus out of the message box.
+// Scroll only the option's own list, never the chat or the page behind it.
+export function revealChoice(row: HTMLElement | null | undefined) {
+  const list = row?.parentElement
+  if (!row || !list) return
+  const prev = row.previousElementSibling
+  const top = prev instanceof HTMLElement && prev.classList.contains('commands-head') ? prev.offsetTop : row.offsetTop
+  const bottom = row.offsetTop + row.offsetHeight
+  if (top < list.scrollTop) list.scrollTop = top
+  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight
 }
 
 // The picker: Discord's card over the box. A heading a section (Frequently Used with its clock, then
@@ -103,14 +129,8 @@ export function CommandPicker({ rows, pick, onPick, onChoose, appOf, app }: { ro
     pointer.current = { x: e.clientX, y: e.clientY }
     if (was && (was.x !== e.clientX || was.y !== e.clientY)) onPick(index)
   }
-  // The marked row stays in view as the arrows move it; only the list scrolls for it.
   useLayoutEffect(() => {
-    const el = list.current, row = el?.querySelector<HTMLElement>('[aria-selected=true]')
-    if (!el || !row) return
-    // The first row of a section brings its heading with it.
-    const prev = row.previousElementSibling as HTMLElement | null, top = prev?.classList.contains('commands-head') ? prev.offsetTop : row.offsetTop
-    if (top < el.scrollTop) el.scrollTop = top
-    else if (row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight
+    revealChoice(list.current?.querySelector<HTMLElement>('[aria-selected=true]'))
   }, [pick, rows.length])
   const heads = () => [...(list.current?.querySelectorAll<HTMLElement>('.commands-head') ?? [])]
   const spy = () => {
@@ -183,7 +203,7 @@ function segmentsOf(text: string, head: string, options: CommandOption[]): Segme
   })
 }
 
-type Upload = { name: string; id?: string; uploading: boolean }
+type Upload = CommandForm['files'][string] & { consumed?: boolean }
 
 /** A picked command in the box: its header, its chips, its Send and its keys (Composer.tsx). */
 export function useSlashCommand({
@@ -224,6 +244,8 @@ export function useSlashCommand({
 
   const [picked, setPicked] = useState<Record<string, { label: string; value: string }>>({})
   const [files, setFiles] = useState<Record<string, Upload>>({})
+  // Generated option names alone are empty. Keep even unfinished values and uploads.
+  const populated = segments.some(s => s.value) || Object.keys(files).length > 0
   const [found, setFound] = useState<Choice[]>([])
   const [choicePick, setChoicePick] = useState<number | null>(null)
   const [closed, setClosed] = useState<string | null>(null)
@@ -234,17 +256,38 @@ export function useSlashCommand({
   const timer = useRef<number | undefined>(undefined)
   const listId = useId()
   const hub = useStore((d) => d.state)
+  const [pending, setPending] = useState<RecoveredCommand[]>([])
+  const scope = `${hub?.bot.id}:${hub?.guild.id}:${hub?.me.id}:${channelId}`
+  const currentScope = useRef(scope)
+  currentScope.current = scope
+  const restoring = useRef<CommandForm | null>(null)
+  const retry = useRef<CommandRevision | undefined>(undefined)
+  const reading = useRef(0)
+  const refresh = useCallback(async () => {
+    if (currentScope.current !== scope) return
+    const mine = ++reading.current
+    const forms = await commandDrafts(channelId).read()
+    if (mine === reading.current && currentScope.current === scope) setPending(forms)
+  }, [channelId, scope])
+  useEffect(() => {
+    restoring.current = null
+    setPending([])
+    void refresh()
+    return () => { reading.current++ }
+  }, [refresh])
   const guildId = hub?.channels.find((c) => c.id === channelId)?.guild_id ?? hub?.threads.find((c) => c.id === channelId)?.guild_id ?? hub?.guild.id ?? ''
 
   // A new command starts clean.
   useEffect(() => {
-    setPicked({})
-    setFiles({})
+    const restored = restoring.current
+    restoring.current = null
+    setPicked(restored?.picked ?? {})
+    setFiles(restored?.files ?? {})
     setFound([])
     setMiss(null)
-    setError(null)
+    setError(restored ? `Check the thread before sending again. This command may have run.${restored.ref ? ` Ref ${restored.ref}.` : ''}` : null)
     setClosed(null)
-  }, [command?.id])
+  }, [command])
   // The command's name gone from the box (Backspace, a cut, a select-all and type): the command goes, the text stays.
   useEffect(() => {
     if (command && !text.startsWith(head)) setCommand(null)
@@ -273,23 +316,26 @@ export function useSlashCommand({
 
   // The bot's choices for an option with autocomplete, for what is typed in it.
   const focusedValue = at?.value ?? ''
+  const catalogue = useStore(() => base?.name === 'model' && focused?.autocomplete ? catalogueKey(channelId) : null)
   useEffect(() => {
     window.clearTimeout(timer.current)
+    if (catalogue) setFound([])
     if (!focused?.autocomplete || !base) return
+    if (catalogue && store.data.pendingAccess) return
     const option = focused, value = focusedValue
     // Only the answer for what is typed now is shown: one that comes back after a newer keystroke, or after
     // the caret left the option, is dropped (on a slow phone the answers can come back out of order).
     let current = true
     timer.current = window.setTimeout(async () => {
       const result = await api.autocomplete(channelId, base.name, built(option, value), option.name).catch(() => ({ choices: [] }))
-      if (current) setFound(result.choices)
+      if (current && (!catalogue || catalogueKey(channelId) === catalogue)) setFound(base.name === 'model' && option.name === 'model' ? modelSuggestions(result.choices, value) : result.choices)
     }, 200)
     return () => {
       current = false
       window.clearTimeout(timer.current)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focused?.name, focusedValue, base?.name])
+  }, [channelId, focused?.name, focusedValue, base?.name, catalogue])
 
   // Choices for the focused option: static choices, true/false, channels, people, roles or the bot's autocomplete.
   const typedText = focusedValue.toLowerCase()
@@ -331,10 +377,7 @@ export function useSlashCommand({
   useEffect(() => setClosed(null), [focused?.name])
   // The marked choice in view, as the arrows move it and when the list opens on the one in the box.
   useEffect(() => {
-    const row = marked >= 0 ? document.getElementById(`${listId}-${marked}`) : null, list = row?.parentElement
-    if (!row || !list) return
-    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
-    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
+    if (marked >= 0) revealChoice(document.getElementById(`${listId}-${marked}`))
   }, [listId, marked, focused?.name])
 
   // The box names the open list and its marked choice, as a field with a list does.
@@ -381,8 +424,9 @@ export function useSlashCommand({
     if (!s) return
     if (PICKED_TYPES.has(option.type)) setPicked((p) => ({ ...p, [option.name]: { label: choice.name, value: String(choice.value) } }))
     if (miss?.name === option.name) setMiss(null)
-    let next = `${text.slice(0, s.valueStart)}${choice.name}${text.slice(s.valueEnd)}`
-    let caretAt = s.valueStart + choice.name.length
+    const inserted = base?.name === 'model' && option.name === 'model' && option.autocomplete ? String(choice.value) : choice.name
+    let next = `${text.slice(0, s.valueStart)}${inserted}${text.slice(s.valueEnd)}`
+    let caretAt = s.valueStart + inserted.length
     // Move on to the next required option still empty, as Discord does; else the caret after the choice.
     const others = segmentsOf(next, head, options)
     const empty = options.find((o) => o.required && o !== option && !others.find((x) => x.option === o)?.value)
@@ -407,18 +451,21 @@ export function useSlashCommand({
   const latestFile = useRef<Record<string, File>>({})
   // Each command in the box, a turn: a pick, even of the same command again, is a new one.
   const turn = useRef(0)
+  useLayoutEffect(() => () => { turn.current++ }, [scope])
+  // Typing, picking a different value or replacing a file doesn't necessarily
+  // change the command. An answer only clears the revision actually submitted.
+  const revision = useRef(0)
+  useLayoutEffect(() => { revision.current++ }, [scope, command, text, picked, files])
   const turnOf = useRef<Listed | null>(null)
   if (turnOf.current !== command) {
     turnOf.current = command
     turn.current++
   }
-  const commandNow = useRef(command?.id)
-  commandNow.current = command?.id
-  useEffect(() => { latestFile.current = {} }, [command?.id])
+  useEffect(() => { latestFile.current = {} }, [command])
   const attach = async (option: CommandOption, file: File) => {
-    const owner = command?.id
+    const owner = turn.current
     latestFile.current[option.name] = file
-    const latest = () => commandNow.current === owner && latestFile.current[option.name] === file
+    const latest = () => turn.current === owner && latestFile.current[option.name] === file
     setFiles((f) => ({ ...f, [option.name]: { name: file.name, uploading: true } }))
     setError(null)
     const el = textarea.current, now = el?.value ?? text
@@ -427,7 +474,7 @@ export function useSlashCommand({
     replaceRange(0, now.length, next, [next.length, next.length])
     try {
       const attachment = await api.upload(file, file.name)
-      if (latest()) setFiles((f) => ({ ...f, [option.name]: { name: file.name, id: attachment.id, uploading: false } }))
+      if (latest()) setFiles((f) => ({ ...f, [option.name]: { name: file.name, id: attachment.id, uploading: false, blob: file } }))
     } catch (e) {
       if (!latest()) return
       setFiles((f) => { const { [option.name]: _, ...rest } = f; return rest })
@@ -454,9 +501,41 @@ export function useSlashCommand({
     noteUsed(c)
     onResult(result, (c.base ?? c).name)
   }
+  const submit = async (c: Listed, form: CommandForm, options: ReturnType<typeof built>, previous?: CommandRevision) => {
+    const drafts = commandDrafts(channelId)
+    const mine = turn.current
+    // Cancelling or picking even the same command ends this turn. A normal
+    // edit keeps the turn and may outlive the answer to the earlier revision.
+    const live = () => currentScope.current === scope && (!previous || (mine === turn.current &&
+      withSubcommands(store.commandsFor(channelId)).some(row => row.id === c.id && row.name === c.name)))
+    try {
+      return await drafts.send(form, previous, async ({ saved, sources, verify, attempt }) => {
+        if (c === command && mine === turn.current) retry.current = saved
+        // An earlier upload may have expired or been consumed. Only an explicit
+        // retry or revised run gets fresh IDs, and only for options still in it.
+        for (const option of options.flatMap(o => 'options' in o ? o.options : [o])) {
+          if (option.type !== 11 || (!previous && !files[option.name]?.consumed)) continue
+          const source = sources.find(s => s.key === option.name)
+          if (source) {
+            option.value = (await api.upload(source.blob, source.name)).id
+            await verify()
+          }
+        }
+        const name = (c.base ?? c).name
+        const valid = store.viewerGuard()
+        const result = await api.command(channelId, name, options, attempt)
+        const model = name === 'model' && options.find(o => o.name === 'model')
+        if (valid() && result.acknowledged && model && 'value' in model && typeof model.value === 'string') notePick(model.value)
+        return { ...result, sources }
+      }, live)
+    } finally {
+      if (currentScope.current === scope) void refresh()
+    }
+  }
   const run = async () => {
     if (!command || !base || submitting.current || uploading) return
     const mine = turn.current
+    const submitted = revision.current
     // What is required and empty, or typed and never picked: Discord's word under the header, the caret in it.
     const wanting = options.find((o) => (o.required && valueOf(o) === undefined) || valueOf(o) === null)
     if (wanting) {
@@ -467,8 +546,13 @@ export function useSlashCommand({
     submitting.current = true
     setBusy(true)
     setError(null)
+    // An answer that comes after a handoff belongs to the earlier owner. Its
+    // saved attempt is settled in outbox.ts; nothing of it is shown here.
+    const owner = currentScope.current, input = writer()
+    const moved = () => currentScope.current !== owner || writer() !== input
     try {
-      const result = await api.command(channelId, base.name, built())
+      const { sources, ...result } = await submit(command, { id: command.id, name: command.name, text, picked, files }, built(), retry.current)
+      if (moved()) return
       // The box moved on while the bot answered (the command taken away, another typed or picked, the
       // same one picked again): the run is still said, and what is in the box now is left alone.
       const still = turn.current === mine
@@ -479,9 +563,26 @@ export function useSlashCommand({
       }
       finish(command, result)
       if (!still) return
+      // The acknowledged attempt has been retired from the outbox. Further
+      // edits are a fresh form, never a retry of its deleted key.
+      retry.current = undefined
+      if (submitted !== revision.current || textarea.current?.value !== text) {
+        // Keep the bytes even for a reviewed attempt whose saved copy has just
+        // been cleared. Never overwrite a replacement picked during the run.
+        if (sources.length) setFiles(current => {
+          const next = { ...current }
+          for (const { key, blob } of sources) {
+            const file = current[key]
+            if (file && file === files[key]) next[key] = { ...file, blob, consumed: true }
+          }
+          return next
+        })
+        return
+      }
       setCommand(null)
       replaceRange(0, (textarea.current?.value ?? text).length, '')
     } catch (e) {
+      if (moved()) return
       if (turn.current === mine) setError(e instanceof Error ? e.message : String(e))
       else onError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -489,24 +590,30 @@ export function useSlashCommand({
       setBusy(false)
     }
   }
-  // Picked from the list: a command with no options goes at once, as on Discord; any other stays in the box.
+  // On touch a pick only fills the box. Even /abort waits for the round Send.
   const pick = (c: Listed) => {
+    retry.current = undefined
     const values = c.options.filter((o) => VALUE_TYPES.has(o.type))
-    if (!values.length) {
+    if (desktop && !values.length && !softwareReturn()) {
       replaceRange(0, text.length, '')
       setCommand(null)
-      void api.command(channelId, (c.base ?? c).name, c.sub ? [{ name: c.sub, type: 1, options: [] }] : []).then(
-        (result) => (result.acknowledged ? finish(c, result) : onError(`The bot did not acknowledge /${(c.base ?? c).name} within 3 seconds. Check the thread before trying again. Ref ${result.interactionId}.`)),
-        (e: unknown) => onError(e instanceof Error ? e.message : String(e)),
+      const owner = currentScope.current, input = writer()
+      const moved = () => currentScope.current !== owner || writer() !== input
+      void submit(c, { id: c.id, name: c.name, text: `/${c.name} `, picked: {}, files: {} }, c.sub ? [{ name: c.sub, type: 1, options: [] }] : []).then(
+        (result) => moved() ? undefined : result.acknowledged ? finish(c, result) : onError(`The bot did not acknowledge /${(c.base ?? c).name} within 3 seconds. Check the thread before trying again. Ref ${result.interactionId}.`),
+        (e: unknown) => { if (!moved()) onError(e instanceof Error ? e.message : String(e)) },
       )
       return
     }
-    setCommand(c)
+    // The picker can replace a paused form directly, even with the same bot.
+    setCommand({ ...c })
     const first = values.find((o) => o.required)
     const next = `/${c.name} ${first ? chipText(first) : ''}`
     replaceRange(0, text.length, next, [next.length, next.length])
   }
   const cancel = () => {
+    turn.current++
+    retry.current = undefined
     setCommand(null)
     replaceRange(0, text.length, '')
   }
@@ -523,17 +630,17 @@ export function useSlashCommand({
     // Enter or Tab takes the highlighted choice; Enter also takes the only one left.
     if (open && focused && !e.shiftKey && !e.nativeEvent.isComposing && (e.key === 'Enter' || e.key === 'Tab')) {
       const choice = listed[marked] ?? (e.key === 'Enter' && listed.length === 1 ? listed[0] : undefined)
-      if (choice && at?.value !== choice.name) {
+      const alreadyPicked = base?.name === 'model' && focused.name === 'model' && at?.value === choice?.value
+      if (choice && !alreadyPicked && at?.value !== choice.name) {
         e.preventDefault()
         if (!e.repeat) choose(focused, choice)
         return true
       }
     }
     if (e.key === 'Enter') {
-      // A command is one line. A touch screen's own Return runs nothing (Send does); a keyboard's Enter runs it.
+      // A command is one line. Software Return can take a choice above but never runs it.
       e.preventDefault()
-      const touch = window.matchMedia('(pointer: coarse)').matches && softKeyboardUp()
-      if (!touch && !e.shiftKey && !e.repeat && !e.nativeEvent.isComposing) void run()
+      if (!e.shiftKey && !e.repeat && !e.nativeEvent.isComposing && !softwareReturn()) void run()
       return true
     }
     // Backspace at the command's name takes the command away, and the box is empty: with no x over
@@ -598,22 +705,52 @@ export function useSlashCommand({
       }
     />
   )
-  const backdrop = command && <Chips textarea={textarea} text={text} segments={segments} miss={wanting?.name ?? null} />
-  // The box's round Send runs the command (a computer has none: Enter runs it, as Discord's).
-  const send = command && !desktop && (
+  const backdrop = command || /^\/[\w-]+(?:\s|$)/.test(text)
+    ? <Chips key={command?.id ?? 'typed'} textarea={textarea} text={text} segments={segments} miss={wanting?.name ?? null} />
+    : /```|https?:\/\//i.test(text) && <DraftInk textarea={textarea}>{draftText(text)}</DraftInk>
+  const send = command && <RunCommand desktop={desktop} disabled={busy || Boolean(uploading)} textarea={textarea} run={run} />
+  const recovery = !command && pending.map(form => (
+    <div className="send-waiting" role="status" key={form.saved.key}>
+      <span>Check the thread. This command may have run.{form.ref && ` Ref ${form.ref}.`}</span>
+      <button className="link-button" onClick={async () => {
+        if (text && text !== form.text) return onError('Keep or clear your current draft before reviewing this command.')
+        const before = revision.current, mine = turn.current
+        try { await commandDrafts(channelId).check(form.saved) } catch {
+          void refresh()
+          return onError('This saved command changed. Check the thread before trying again.')
+        }
+        if (mine !== turn.current || revision.current !== before || currentScope.current !== scope) return
+        const c = withSubcommands(store.commandsFor(channelId)).find(row => row.id === form.id && row.name === form.name)
+        if (!c || reservedInvite(c.name) || hasInvite(form.text) || inviteOption(form.text)) return onError('This command is unavailable here.')
+        retry.current = form.saved
+        restoring.current = form
+        setCommand(c)
+        replaceRange(0, text.length, form.text, [form.text.length, form.text.length])
+      }}>Review /{form.name}</button>
+      <button className="link-button" onClick={() => {
+        void commandDrafts(channelId).dismiss(form.saved).catch(() => onError('Could not dismiss the saved command.')).finally(refresh)
+      }}>Dismiss</button>
+    </div>
+  ))
+  return { header: recovery || header, backdrop, send, keyDown, pick, run, takeFile, populated }
+}
+
+function RunCommand({ desktop, disabled, textarea, run }: { desktop: boolean; disabled: boolean; textarea: RefObject<HTMLTextAreaElement | null>; run: () => void }) {
+  const soft = useSyncExternalStore(watchKeyboard, softwareReturn)
+  if (desktop && !soft) return null
+  return (
     <button
       type="button"
       className="icon-button send slash-send"
-      disabled={busy || Boolean(uploading)}
+      disabled={disabled}
       aria-label="Run command"
-      title="Run (Enter)"
+      title={soft ? 'Run' : 'Run (Enter)'}
       onPointerDown={(e) => { if (e.pointerType !== 'mouse' && document.activeElement === textarea.current) e.preventDefault() }}
       onClick={() => void run()}
     >
       <SendGlyph />
     </button>
   )
-  return { header, backdrop, send, keyDown, pick, run, takeFile }
 }
 
 // Discord's filled arrow, as on the box's own Send.
@@ -691,41 +828,75 @@ function SlashHeader({ command, app, options, focused, inBox, miss, uploading, e
   )
 }
 
-// The chips: a layer under the box's text, the same text in the same box, each option drawn on its
-// grey ground. It only paints; the text, its caret and its height are the box's.
+// Only colour the literal text. Never insert markup into the draft or make a
+// link clickable while editing. An unfinished fence runs to the end of the draft.
+function draftText(text: string) {
+  const parts: ReactNode[] = []
+  let code = false, from = 0
+  for (const match of text.matchAll(/```|https?:\/\/[^\s`<>]+/gi)) {
+    const word = match[0], fence = word === '```'
+    if (code && !fence) continue
+    parts.push(text.slice(from, match.index), <span key={match.index} className={fence ? 'draft-fence' : 'draft-url'}>{word}</span>)
+    if (fence) code = !code
+    from = match.index + word.length
+  }
+  parts.push(text.slice(from))
+  return parts
+}
+
+// One paint layer for command chips and ordinary drafts. The textarea still
+// owns wrapping, the caret, selection, scrolling and all editing.
 const MIRRORED = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textTransform', 'textIndent', 'whiteSpace', 'wordBreak', 'overflowWrap'] as const
-function Chips({ textarea, text, segments, miss }: { textarea: RefObject<HTMLTextAreaElement | null>; text: string; segments: Segment[]; miss: string | null }) {
+function DraftInk({ textarea, children }: { textarea: RefObject<HTMLTextAreaElement | null>; children: ReactNode }) {
   const layer = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    const el = textarea.current, box = layer.current
+    const box = layer.current, el = textarea.current ?? box?.parentElement?.querySelector('textarea')
     if (!el || !box) return
     const place = () => {
       const style = getComputedStyle(el)
       for (const prop of MIRRORED) box.style[prop] = style[prop]
       Object.assign(box.style, { left: `${el.offsetLeft + el.clientLeft}px`, top: `${el.offsetTop + el.clientTop}px`, width: `${el.clientWidth}px`, height: `${el.clientHeight}px` })
-      ;(box.firstElementChild as HTMLElement | null)?.style.setProperty('translate', `0 ${-el.scrollTop}px`)
+      ;(box.firstElementChild as HTMLElement | null)?.style.setProperty('translate', `${-el.scrollLeft}px ${-el.scrollTop}px`)
     }
     place()
     const watch = new ResizeObserver(place)
     watch.observe(el)
     const unlisten = listen(el, 'scroll', place, { passive: true })
+    // Let the native editor draw selection and marked text during IME input.
+    let composing = el.dataset.composing !== undefined
+    const update = () => box.classList.toggle('native-ink', composing || el.selectionStart !== el.selectionEnd)
+    const start = () => { composing = true; update() }
+    const end = () => { composing = false; update() }
+    update()
+    el.addEventListener('compositionstart', start)
+    el.addEventListener('compositionend', end)
+    el.addEventListener('select', update)
+    document.addEventListener('selectionchange', update)
     return () => {
+      el.removeEventListener('compositionstart', start)
+      el.removeEventListener('compositionend', end)
+      el.removeEventListener('select', update)
+      document.removeEventListener('selectionchange', update)
       watch.disconnect()
       unlisten()
     }
     // The box itself: a resize or a scroll of it re-places the layer; its text is drawn by React.
   }, [textarea])
+  return (
+    <div className="slash-backdrop" ref={layer} aria-hidden="true">
+      <div>{children}{'\u200b'}</div>
+    </div>
+  )
+}
+
+function Chips({ textarea, text, segments, miss }: { textarea: RefObject<HTMLTextAreaElement | null>; text: string; segments: Segment[]; miss: string | null }) {
   const parts: ReactNode[] = []
   let from = 0
   for (const s of segments) {
     const end = Math.max(s.valueEnd, s.after + (text[s.after] === ' ' ? 1 : 0))
-    parts.push(text.slice(from, s.start), <mark key={s.option.name} className={`slash-ink${miss === s.option.name ? ' missing' : ''}`}>{text.slice(s.start, end)}</mark>)
+    parts.push(<Fragment key={`prefix-${s.start}`}>{highlight('sh', text.slice(from, s.start))}</Fragment>, <mark key={s.option.name} className={`slash-ink${miss === s.option.name ? ' missing' : ''}`}><span className="tk-attr">{text.slice(s.start, s.after)}</span>{highlight('sh', text.slice(s.after, end))}</mark>)
     from = end
   }
-  parts.push(text.slice(from), '\u200b')
-  return (
-    <div className="slash-backdrop" ref={layer} aria-hidden="true">
-      <div>{parts}</div>
-    </div>
-  )
+  parts.push(<Fragment key="tail">{highlight('sh', text.slice(from))}</Fragment>)
+  return <DraftInk textarea={textarea}>{parts}</DraftInk>
 }

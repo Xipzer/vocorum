@@ -32,6 +32,9 @@
     --list-inset: 8px;
     padding: 4px var(--list-inset) 12px;
   }
+  @media (hover: hover) and (pointer: fine) {
+    .channel-list { scrollbar-gutter: stable; }
+  }
   .channel {
     height: 32px;
     margin-bottom: 2px;
@@ -379,4 +382,3 @@
   font: 700 10px/16px var(--font);
   vertical-align: 2px;
 }
-

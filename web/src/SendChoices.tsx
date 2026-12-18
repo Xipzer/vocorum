@@ -5,18 +5,19 @@
 // three icons at the box's right end, after the emoji, one click each.
 // Keys: Enter the usual way, Alt+Enter queue, Ctrl+Shift+Enter (Cmd on a Mac) fork.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isMac } from './columns.ts'
 import { Icon } from './icons.tsx'
 import { waysFor, type Way } from './SendWay.tsx'
-import { haptic } from './haptics.ts'
-import { longPress } from './gesture.ts'
+import { haptic, prepareHaptic } from './haptics.ts'
+import { longPress, SLOP } from './gesture.ts'
 
 /** A computer with a mouse: no send button, the ways in the box (as the composer's own rule). */
 export { DESKTOP as DESK } from './viewport.ts'
-// iOS's long press is 500 ms; a send is a quick thing, so a touch sooner.
-export const HOLD_MS = 420
+// Leave room for a normal tap. A locked recording already has the thumb on Send.
+export const HOLD_MS = 240
+const LOCKED_HOLD_MS = 180
 // A hold with no word from its finger this long is over, however its end was lost.
 const HOLD_IDLE_MS = 8000
 export const KEYS: Record<Way, string> = isMac
@@ -31,50 +32,73 @@ const HINT_MS = 4000
  *  system gesture or a scroll taking over), on a scroll, when the page is hidden or loses focus,
  *  on a change of view, and after a while with no word from the finger at all. A second finger
  *  is not a new hold. Only a release over a way sends. */
-export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void) {
+export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void, locked = false, body?: object) {
   const [open, setOpen] = useState<DOMRect | null>(null)
   const [over, setOver] = useState<Way | null>(null)
-  const fired = useRef(false)
+  const consumed = useRef(false)
   const menu = useRef<HTMLDivElement>(null)
-  const press = useRef<{ id: number; x: number; y: number; heard: number; end: () => void } | null>(null)
+  const press = useRef<{ end: () => void; highlight: () => void } | null>(null)
   const picked = useRef(pick)
   picked.current = pick
-  // The row under the finger: its height, and some way left of it, so a thumb that drifts
-  // sideways still has it.
+  // Stable rows, with real gaps. In particular Fork cannot grow down over Queue.
   const under = (x: number, y: number): Way | null => {
     for (const el of menu.current?.querySelectorAll<HTMLElement>('.hold-way') ?? []) {
       const r = el.getBoundingClientRect()
-      if (y >= r.top - 3 && y <= r.bottom + 3 && x >= r.left - 48 && el.getAttribute('aria-disabled') !== 'true') return el.dataset['way'] as Way
+      if (y >= r.top && y < r.bottom && x >= r.left && x < r.right && el.getAttribute('aria-disabled') !== 'true') return el.dataset['way'] as Way
     }
     return null
   }
   // The press is over: everything it listened to goes, and the menu with it.
   const stop = () => {
+    consumed.current = true
     press.current?.end()
     press.current = null
     setOpen(null)
     setOver(null)
   }
   useEffect(() => () => press.current?.end(), [])
+  // A changed offer or a different body must never turn the old choice into a plain send.
+  useLayoutEffect(() => { if (press.current) stop() }, [on, busy, locked, body])
+  // A thumb can arrive before the portal does. Resolve its latest position
+  // against the mounted rows, without requiring a second movement.
+  useLayoutEffect(() => { if (open) press.current?.highlight() }, [open])
   const begin = (e: React.PointerEvent<HTMLButtonElement>) => {
     const id = e.pointerId
-    const rect = e.currentTarget.getBoundingClientRect()
+    const button = e.currentTarget
+    const x0 = e.clientX, y0 = e.clientY
+    let x = x0, y = y0
+    let opened = false, moved = false, heard = performance.now()
+    let selected: Way | null = null
+    prepareHaptic('medium')
     const mine = (ev: Event) => !('pointerId' in ev) || (ev as PointerEvent).pointerId === id
     const release = (x: number, y: number) => {
-      const way = fired.current ? under(x, y) : null
+      if (!button.isConnected) return stop()
+      // A lift can report a different position from the last move. Only commit the way
+      // actually highlighted under the thumb. A final jump is a cancel, never a new choice.
+      const way = selected && selected === menu.current?.querySelector<HTMLElement>('[data-over]')?.dataset['way'] && under(x, y) === selected ? selected : null
+      const tap = !opened && !moved && Math.hypot(x - x0, y - y0) <= SLOP
       stop()
+      consumed.current = !tap
       if (way) picked.current(way)
+    }
+    const highlight = () => {
+      const now = under(x, y)
+      if (now === selected) return
+      selected = now
+      setOver(now)
+      if (now) haptic('selection')
     }
     const onMove = (ev: PointerEvent) => {
       if (!mine(ev) || !press.current) return
-      press.current.heard = performance.now()
-      if (fired.current) {
-        // A selection tap each time the finger comes onto another way, as iOS's menus.
-        const now = under(ev.clientX, ev.clientY)
-        setOver((was) => { if (now && now !== was) haptic('selection'); return now })
-        return
-      }
-      if (Math.hypot(ev.clientX - press.current.x, ev.clientY - press.current.y) > 10) stop()
+      heard = performance.now()
+      x = ev.clientX
+      y = ev.clientY
+      if (opened) return highlight()
+      const dx = x - x0, dy = y - y0
+      if (Math.hypot(dx, dy) > SLOP) moved = true
+      // The thumb can already be on its way up as the hold takes. Down and sideways
+      // still cancel. An early slide without a visible choice never counts as a tap.
+      if (dy > 24 || Math.abs(dx) > Math.max(36, -dy)) stop()
     }
     const onUp = (ev: PointerEvent) => { if (mine(ev)) release(ev.clientX, ev.clientY) }
     // A touch that ends without a pointer event of its own (an old WebKit, a lost capture).
@@ -84,34 +108,45 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
       release(t?.clientX ?? -1, t?.clientY ?? -1)
     }
     const cancel = (ev: Event) => { if (mine(ev)) stop() }
+    const second = (ev: Event) => { if (!mine(ev)) stop() }
+    const scroll = (ev: Event) => {
+      // Incoming output pins the list to the bottom behind a stationary Send.
+      // A scroll away from the tail or one that moves the control still cancels.
+      const at = ev.target
+      if (at instanceof Node && at.contains(button)) return stop()
+      if (!locked && at instanceof Element && at.matches('.messages') && at.scrollHeight - at.clientHeight - at.scrollTop > 1) stop()
+    }
     const hidden = () => { if (document.visibilityState === 'hidden') stop() }
     const listen: Array<[EventTarget, string, EventListener]> = [
+      [document, 'pointerdown', second],
       [document, 'pointermove', onMove as EventListener],
       [document, 'pointerup', onUp as EventListener],
       [document, 'pointercancel', cancel],
       [document, 'touchend', onTouchEnd as EventListener],
       [document, 'touchcancel', stop],
-      [document, 'scroll', stop],
+      [document, 'scroll', scroll],
       [document, 'visibilitychange', hidden],
       [window, 'blur', stop],
+      [window, 'pagehide', stop],
+      [window, 'vocorum:resumed', stop],
       [window, 'hashchange', stop],
       [window, 'popstate', stop],
     ]
     for (const [target, type, fn] of listen) target.addEventListener(type, fn, { capture: true, passive: true })
     // No word from the finger for this long: whatever ended the touch was not heard.
-    const watchdog = window.setInterval(() => { if (press.current && performance.now() - press.current.heard > HOLD_IDLE_MS) stop() }, 1000)
+    const watchdog = window.setInterval(() => { if (performance.now() - heard > HOLD_IDLE_MS) stop() }, 1000)
     // The app's one wait for a hold (gesture.ts): the touch is the hold's from when it fires, and
     // the wait ends when another gesture has it first (a second finger, a move).
     const waited = longPress(() => {
-      if (!press.current) return
-      fired.current = true
-      press.current.heard = performance.now()
+      if (!button.isConnected) return stop()
+      opened = consumed.current = true
+      heard = performance.now()
       haptic('medium')
-      learnt()
-      setOpen(rect)
-    }, { ms: HOLD_MS, lost: () => stop() })
+      if (!seen()) learnt()
+      setOpen(button.getBoundingClientRect())
+    }, { ms: locked ? LOCKED_HOLD_MS : HOLD_MS, slideFrom: button, lost: stop })
     press.current = {
-      id, x: e.clientX, y: e.clientY, heard: performance.now(),
+      highlight,
       end: () => {
         waited()
         window.clearInterval(watchdog)
@@ -122,12 +157,12 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
   const props = on || open
     ? {
         onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-          if (e.pointerType === 'mouse') return
+          if (e.pointerType === 'mouse') { consumed.current = false; return }
           // The box keeps the caret, and the keyboard stays up.
           e.preventDefault()
           // A second finger is not a new hold.
-          if (press.current) return
-          fired.current = false
+          if (press.current || !e.isPrimary) return
+          consumed.current = false
           begin(e)
         },
         onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
@@ -135,8 +170,8 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
     : null
   // The click after a hold is the hold's, not a send.
   const swallow = () => {
-    const was = fired.current
-    fired.current = false
+    const was = consumed.current
+    consumed.current = false
     return was
   }
   const ways = waysFor(busy)
@@ -145,13 +180,15 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
       <div className="hold-scrim" aria-hidden="true" />
       <div ref={menu} className="hold-ways" role="menu" aria-label="Send as" style={{ right: window.innerWidth - open.right, bottom: window.innerHeight - open.top + 10 }}>
         <span className="hold-hint">{over ? 'Let go to send' : 'Slide to a way'}</span>
-        {[...ways].reverse().map((w, i) => (
-          <div key={w.way} role="menuitem" className="hold-way" data-way={w.way} data-over={over === w.way || undefined} aria-disabled={w.off || undefined} style={{ '--i': ways.length - 1 - i } as React.CSSProperties}>
-            <span className="hold-way-text">
-              <span className="hold-way-label">{w.label}</span>
-              <span className="hold-way-sub">{w.says}</span>
+        {[...ways].reverse().map((w) => (
+          <div key={w.way} role="menuitem" className="hold-way" data-way={w.way} data-over={over === w.way || undefined} aria-disabled={w.off || undefined}>
+            <span className="hold-way-face">
+              <span className="hold-way-text">
+                <span className="hold-way-label">{w.label}</span>
+                <span className="hold-way-sub">{w.says}</span>
+              </span>
+              <span className="hold-way-icon"><Icon name={w.icon} size={20} /></span>
             </span>
-            <span className="hold-way-icon"><Icon name={w.icon} size={20} /></span>
           </div>
         ))}
       </div>

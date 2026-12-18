@@ -2,8 +2,9 @@
 // it (Back; Search, Notifications, Edit and More; what the channel is; its topic; tabs). The tabs
 // are Discord's: Members, Media, Pins, Threads, Links, Files; Members, Pins and Threads are the
 // panels themselves, shown under the page's head, and Members opens with Invite Members and crowns
-// the server's owner. One page for both: full screen on a phone and on a touch tablet. A
-// computer's header keeps its own buttons.
+// the server's owner. One page for both: on a phone a drawer at the whole height over the chat, as
+// Discord's iPhone app (his film, 12 Dec; members-drawer.browser.test.ts), full screen on a touch
+// tablet. A computer's header keeps its own buttons.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -11,6 +12,7 @@ import { AttachmentBuilder } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 let thread = ''
@@ -19,6 +21,7 @@ beforeAll(async () => {
   if (!ready) return
   f = await startFold()
   const t = await f.demo.kimaki.threads.create({ name: 'Live deal board' })
+  await f.hub.twin.simulateThreadMember({ channelId: t.id, userId: f.owner, joined: true })
   await t.send('First note.')
   thread = t.id
   const png = fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png'))
@@ -34,22 +37,53 @@ const box = (p: Page, selector: string) => p.locator(selector).first().evaluate(
 // keyboard lies over the page and the message box carries a transform (what his devices run).
 const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<void>, timeout = 90_000) => { for (const [mode, app] of MODES) test.skipIf(!behaviour)(`${title} (as ${mode})`, () => body(app, mode), timeout) }
 
-for (const [name, size] of [['a phone', { width: 440, height: 956 }], ['an iPad', { width: 1376, height: 1032 }]] as const) {
+// Where the page is: a phone's drawer, an iPad's whole screen.
+const PAGE = { phone: '.sheet-layer.phone > .sheet.panel-sheet > .channel-panel', ipad: '.app > .channel-panel' }
+
+test.skipIf(!behaviour)('a clipped channel topic opens in full from the header, then gives focus back with the draft intact', async () => {
+  const p = await f.page('desktop')
+  const topic = `Harbour checks\n${'w'.repeat(320)}\nLast note.`
+  try {
+    await rewriteState(p, state => ({ ...state, channels: state.channels.map(c => c.id === f.demo.kimaki.id ? { ...c, topic } : c) }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const draft = p.locator('.composer textarea').first()
+    await draft.fill('Keep my place')
+    const preview = p.getByRole('button', { name: 'Show channel topic' })
+    await preview.press('Enter')
+    const details = p.getByRole('dialog', { name: 'Channel topic' })
+    expect(await details.locator('.modal-body').textContent()).toBe(topic)
+    expect(await details.locator('.modal-body').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await p.keyboard.press('Escape')
+    await details.waitFor({ state: 'detached' })
+    expect(await preview.evaluate(el => el === document.activeElement)).toBe(true)
+    expect(await draft.inputValue()).toBe('Keep my place')
+  } finally { await p.context().close() }
+}, 90_000)
+
+for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.phone], ['an iPad', { width: 1376, height: 1032 }, PAGE.ipad]] as const) {
   inBoth(`${name}: a tap on the channel's name opens its page, with Members, Pins and Threads as tabs`, async (app) => {
     const p = await f.page(size, {}, { touch: true, ...app })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.chat-header .chat-title').tap()
-    const page = p.locator('.app > .channel-panel')
+    const page = p.locator(at)
     await page.waitFor()
     await p.waitForTimeout(600)
-    // The whole screen, on both.
-    expect(await box(p, '.app > .channel-panel')).toEqual({ left: 0, top: 0, width: size.width, height: size.height })
+    // An iPad's is the whole screen; a phone's drawer is its width, from 16pt under the top (no
+    // status bar here) to the foot.
+    if (at === PAGE.ipad) expect(await box(p, at)).toEqual({ left: 0, top: 0, width: size.width, height: size.height })
+    else expect(await box(p, '.sheet.panel-sheet')).toEqual({ left: 0, top: 16, width: size.width, height: size.height - 16 })
     // Its head: Back first, then Search, Notifications, Edit and More; no close at its end.
     expect(await page.locator('.panel-head button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))).toEqual(['Close panel', 'Search', 'Notifications', 'Edit channel', 'More options'])
     // What it is.
     expect(await page.locator('.channel-page-name').innerText()).toBe('kimaki')
     expect(await page.locator('.channel-page-kind').innerText()).toBe('Text Channel')
     expect(await page.locator('.channel-page-topic').innerText()).toContain('~/code/kimaki')
+    await page.getByRole('button', { name: 'Show channel topic' }).tap()
+    const topic = p.getByRole('dialog', { name: 'Channel topic' })
+    await topic.getByText('~/code/kimaki').waitFor()
+    await topic.getByRole('button', { name: 'Close' }).tap()
+    await topic.waitFor({ state: 'detached' })
+    expect(await page.isVisible()).toBe(true)
     // Its tabs, Discord's six, Members first: the member list itself, opening with Invite Members
     // (it goes to Settings, Members), then Discord's "Online — N", the server's owner crowned.
     expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
@@ -100,6 +134,7 @@ for (const [name, size] of [['a phone', { width: 440, height: 956 }], ['an iPad'
     expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Members', 'Media', 'Pins', 'Links', 'Files'])
     // A thread's members: no Invite Members row and no crown, as Discord's.
     await page.locator('.member').first().waitFor()
+    expect(await page.locator('.member').count()).toBe((await f.hub.twin.prisma.threadMember.count({ where: { channelId: thread } })))
     expect(await page.locator('.invite-row').count()).toBe(0)
     expect(await page.locator('.owner-crown').count()).toBe(0)
     // More: the page goes and the chat's options open (Workspace, Linked sessions and the rest).
@@ -143,7 +178,7 @@ for (const theme of ['vocorum', 'dark'] as const)
       const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true })
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       await p.locator('.chat-header .chat-title').tap()
-      const page = p.locator('.app > .channel-panel')
+      const page = p.locator(device === 'phone' ? PAGE.phone : PAGE.ipad)
       await page.locator('.member').first().waitFor()
       await still(p, `channel-members-${device}-${theme}`)
       for (const tab of ['Media', 'Links', 'Files']) {

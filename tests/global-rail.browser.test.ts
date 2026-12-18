@@ -1,9 +1,10 @@
 // The Dashboard and Mentions cover every server, so they sit on the rail between the line under
 // Direct messages and a second line above the servers, not at the top of one server's channel
-// list. Scheduled, which asks nothing of him, is a button in the user panel beside Services. Mentions lists every server's, each marked with its server, with a
+// list. Scheduled lives in Agents, Services in Machines. Mentions lists every server's, each marked with its server, with a
 // chooser to narrow it to one.
 // FOLD_SHOTS=before|after takes the stills for the pair (fold-kit.ts).
 
+import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
@@ -47,25 +48,21 @@ async function open(size: 'desktop' | 'phone' = 'desktop') {
   return p
 }
 const rail = (p: Page) => p.getByRole('navigation', { name: 'Servers' })
-const entry = (p: Page, name: string) => rail(p).locator(`.rail-global[aria-label^="${name}"]`)
 // What the rail shows, top to bottom: each icon's name, and the line as "|".
 const order = (p: Page) => rail(p).evaluate((el) => [...el.children].map((c) => (c.classList.contains('rail-line') ? '|' : (c.getAttribute('aria-label') ?? '').split(',')[0])))
 
-test.skipIf(!behaviour)('the rail: Direct messages, a line, Dashboard, Mentions, a line, then the servers; Scheduled in the user panel', async () => {
+test.skipIf(!behaviour)('the rail keeps the servers; Agents, Machines and Inbox sit with the other global controls', async () => {
   const p = await open()
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
-  await p.locator('.user-panel > .scheduled-button').locator('.count-badge').waitFor()
-  // Two lines: main's under Direct messages, and the new one between the global entries and the servers.
+  await p.locator('.agents-button').waitFor()
   const names = await order(p)
-  expect(names.slice(0, 5)).toEqual(['Direct messages', '|', 'Dashboard', 'Mentions', '|'])
-  expect(names.slice(5)).toEqual([f.hub.options.config.guildName, 'Friends'])
+  expect(names).toEqual(['Direct messages', '|', f.hub.options.config.guildName, 'Friends'])
   // The counts stay on the icons: three need him (the demo's own question and two more), a
-  // mention in each server, two routines (grey).
-  await expect.poll(() => entry(p, 'Dashboard').locator('.rail-badge').textContent()).toBe('3')
-  await expect.poll(() => entry(p, 'Mentions').locator('.rail-badge').textContent()).toBe('2')
-  expect(await entry(p, 'Dashboard').getAttribute('aria-label')).toBe('Dashboard, 3 need you')
-  expect(await p.locator('.user-panel > .scheduled-button').locator('.count-badge').textContent()).toBe('2')
-  expect(await p.locator('.user-panel > .scheduled-button').locator('.count-badge').getAttribute('class')).toContain('quiet')
+  // mention in each server.
+  await expect.poll(() => p.locator('.agents-button .count-badge').textContent()).toBe('3')
+  await expect.poll(() => p.locator('.inbox-button .count-badge').textContent()).toBe('5')
+  expect(await p.locator('.agents-button').getAttribute('aria-label')).toBe('Agents: 3 need you')
+  expect(await p.locator('.user-panel > .scheduled-button, .user-panel > .services-button').count()).toBe(0)
   // Gone from the channel list, which now starts with the server's own rows.
   for (const name of ['Dashboard', 'Mentions', 'Scheduled']) expect(await p.locator('.channel-list .channel-name', { hasText: new RegExp(`^${name}$`) }).count()).toBe(0)
   const gap = await p.locator('.channel-list').evaluate((list) => (list.querySelector('.category, .channel') as HTMLElement).getBoundingClientRect().top - list.getBoundingClientRect().top)
@@ -73,29 +70,31 @@ test.skipIf(!behaviour)('the rail: Direct messages, a line, Dashboard, Mentions,
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!behaviour)('rail entries: their routes, the selected pill, the shortcuts', async () => {
+test.skipIf(!behaviour)('panels and an old Mentions link preserve the selected chat and server', async () => {
   const p = await open()
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   const active = () => rail(p).locator('.rail-item.active').getAttribute('aria-label')
   await expect.poll(active).toMatch(new RegExp(`^${f.hub.options.config.guildName}`))
-  await entry(p, 'Dashboard').click()
-  await expect.poll(() => p.evaluate(() => location.hash)).toBe('#/overview')
-  await expect.poll(active).toMatch(/^Dashboard/)
+  await p.locator('.agents-button').click()
+  await p.getByRole('tab', { name: 'Waiting' }).click()
+  await expect.poll(() => p.locator('.agents-panel .ov-item').count()).toBe(3)
   expect(await rail(p).locator('.rail-item.active').count()).toBe(1)
-  await entry(p, 'Mentions').click()
-  await expect.poll(() => p.evaluate(() => location.hash)).toBe('#/inbox')
-  await expect.poll(active).toMatch(/^Mentions/)
-  // Scheduled is a panel, opened from the user panel; the rail keeps its pick.
-  await p.locator('.user-panel > .scheduled-button').click()
+  await p.keyboard.press('Escape')
+  await p.evaluate(() => { location.hash = '#/inbox' })
+  await p.locator('.inbox-panel .mentions-page').waitFor()
+  expect(await p.getByRole('tab', {name: 'Mentions'}).getAttribute('aria-selected')).toBe('true')
+  expect(await p.evaluate(() => location.hash)).toBe(`#/c/${f.demo.kimaki.id}`)
+  await expect.poll(active).toMatch(new RegExp(`^${f.hub.options.config.guildName}`))
+  await p.keyboard.press('Escape')
+  // Scheduled lives in Agents; the rail keeps its pick.
+  await openDashboardTab(p, 'Scheduled')
   await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
   await p.keyboard.press('Escape')
-  await expect.poll(active).toMatch(/^Mentions/)
-  // A link straight to a route picks its icon.
-  await f.go(p, '#/overview')
-  await expect.poll(active).toMatch(/^Dashboard/)
+  await expect.poll(active).toMatch(new RegExp(`^${f.hub.options.config.guildName}`))
   // Ctrl+I still opens the inbox; Ctrl+Alt+Down still walks the servers only.
   await p.keyboard.press('Control+i')
   await p.locator('.panel-title', { hasText: 'Inbox' }).waitFor()
+  expect(await p.locator('.inbox-panel').getByRole('tab', { name: 'Scheduled' }).count()).toBe(0)
   await p.keyboard.press('Escape')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.keyboard.press('Control+Alt+ArrowDown')
@@ -128,18 +127,59 @@ test.skipIf(!behaviour)('phone: the same entries, in the same order, on the draw
   const p = await open('phone')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.chat-header .icon-button.menu').click()
-  await p.locator('.user-panel > .scheduled-button').waitFor()
-  expect((await order(p)).slice(0, 5)).toEqual(['Direct messages', '|', 'Dashboard', 'Mentions', '|'])
-  await entry(p, 'Mentions').click()
-  await p.locator('.chat-title', { hasText: 'Mentions' }).waitFor()
-  await expect.poll(() => p.locator('.sidebar.open').count()).toBe(0)
+  await p.locator('.agents-button').waitFor()
+  expect(await order(p)).toEqual(['Direct messages', '|', f.hub.options.config.guildName, 'Friends'])
+  await p.locator('.user-panel .machines-button').tap()
+  await p.locator('.machines-panel').getByRole('tab', {name: 'Logs'}).tap()
+  await p.locator('.machines-panel .panel-close').tap()
+  const agents = await openDashboardTab(p, 'Scheduled', true)
+  await agents.locator('.routine').nth(1).waitFor()
+  await agents.locator('.panel-close').tap()
+  await p.locator('.user-panel .inbox-button').tap()
+  await p.getByRole('tab', {name: 'Mentions'}).tap()
+  await p.locator('.inbox-panel .mention-row').first().waitFor()
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('desktop voice buttons keep mute and deafen across a reload; Settings opens directly', async () => {
+  const p = await f.page('desktop', {}, { windows: true })
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    const bar = p.locator('.user-audio')
+    await bar.getByRole('button', { name: 'Mute', exact: true }).click()
+    await bar.getByRole('button', { name: 'Unmute', exact: true }).click()
+    await bar.getByRole('button', { name: 'Deafen', exact: true }).click()
+    await p.reload()
+    await bar.getByRole('button', { name: 'Undeafen', exact: true }).click()
+    await bar.getByRole('button', { name: 'Mute', exact: true }).click()
+    await bar.getByRole('button', { name: 'Microphone options' }).click()
+    await p.locator('.sheet').getByText('Noise suppression: standard').waitFor()
+    await p.keyboard.press('Escape')
+    await bar.getByRole('button', { name: 'Open settings' }).click()
+    await p.locator('.settings-layer').waitFor()
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!behaviour)('Scheduled from a channel keeps that scope in Agents until All scheduled', async () => {
+  const p = await f.page('desktop')
+  try {
+    await p.route('**/client/routines', r => r.fulfill({ json: { machines: [{ ...ROUTINES.machines[0], routines: ROUTINES.machines[0]!.routines.map((routine, i) => ({ ...routine, channel_id: i ? f.demo.website.id : f.demo.kimaki.id })) }] } }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.chat-header').getByRole('button', { name: 'More', exact: true }).click()
+    await p.getByRole('menuitem', { name: /^Scheduled/ }).click()
+    const panel = p.locator('.agents-panel')
+    await panel.locator('.schedule-scope').waitFor()
+    expect(await panel.getByRole('tab', { name: 'Scheduled' }).getAttribute('aria-selected')).toBe('true')
+    await expect.poll(() => panel.locator('.routine').count()).toBe(1)
+    expect(await panel.locator('.routine').innerText()).toContain('weekly')
+    await panel.getByRole('button', { name: 'All scheduled' }).click()
+    await expect.poll(() => panel.locator('.routine').count()).toBe(2)
+  } finally { await p.context().close() }
+})
+
 // The pair: the same moments on main and on this branch.
 async function scheduled(p: Page) {
-  const row = p.locator('.channel.overview-row', { hasText: 'Scheduled' })
-  await (await row.count() ? row : p.locator('.user-panel > .scheduled-button')).click()
+  await openDashboardTab(p, 'Scheduled')
   await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
 }
 

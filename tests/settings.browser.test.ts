@@ -113,6 +113,48 @@ async function expectFill(p: Page, button: Locator, value: string) {
 
 const notificationsState = (p: Page) => p.evaluate(() => fetch('/client/notifications').then((r) => r.json()))
 
+test.skipIf(!ready)('settings: a delayed save keeps newer typing and closes with one write per edit', async () => {
+  for (const theme of ['dark', 'vocorum']) {
+    await page.evaluate((name) => { if (name === 'dark') document.documentElement.dataset['theme'] = name; else delete document.documentElement.dataset['theme'] }, theme)
+    await openSettings(page)
+    const field = dialog(page).getByRole('textbox', { name: 'Display name' })
+    const writes: string[] = []
+    const gate = Promise.withResolvers<void>()
+    await page.route('**/client/me', async (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      writes.push(route.request().postDataJSON().global_name)
+      await gate.promise
+      await route.continue()
+    })
+    const first = `First ${theme}`
+    const last = `Last ${theme}`
+    await field.fill(first)
+    await field.press('Enter')
+    await expect.poll(() => writes.length).toBe(1)
+    await field.fill(last)
+    const reply = page.waitForResponse('**/client/me')
+    gate.resolve()
+    await (await reply).finished()
+    await dialog(page).locator('[data-save]:disabled').waitFor({ state: 'hidden' })
+    await page.screenshot({ path: path.join(shots, `pending-name-${theme}.png`) })
+    expect.soft(await field.inputValue()).toBe(last)
+    await field.fill(last)
+    const committed = page.waitForResponse(r => r.request().method() === 'PATCH' && new URL(r.url()).pathname === '/client/me' && r.request().postDataJSON().global_name === last)
+    await field.press('Escape')
+    await dialog(page).waitFor({ state: 'detached' })
+    await openSettings(page)
+    await expect.poll(() => field.inputValue()).toBe(last)
+    // Reopening can recover the edit from memory before the request arrives.
+    // Require the hub to confirm the exact value as well as showing it locally.
+    const saved = await committed
+    expect(saved.ok()).toBe(true)
+    expect((await saved.json()).user.global_name).toBe(last)
+    expect.soft(writes).toEqual([first, last])
+    await page.unroute('**/client/me')
+    await page.keyboard.press('Escape')
+  }
+})
+
 test.skipIf(!ready)('settings: server notification default, Esc closes', async () => {
   await openSettings(page)
   // Focus moves into the layer, on the current section.
@@ -520,6 +562,112 @@ test.skipIf(!ready)('settings: an accent picked before it became its own choice 
   await dialog(page).waitFor({ state: 'detached' })
 })
 
+test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (its list and tiles), readable at 16 px; in a browser the tab’s icon follows, kept across a reload', async ({ onTestFinished }) => {
+  const picker = await browser.newContext({ storageState: await context.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  onTestFinished(() => picker.close())
+  const page = await picker.newPage()
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
+  await page.locator('.sidebar').waitFor()
+  await openSettings(page)
+  await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
+  const row = (p: Page) => dialog(p).getByRole('radiogroup', { name: 'App icon' })
+  const icons = row(page)
+  await icons.scrollIntoViewIfNeeded()
+  // The list and order are web/src/app-icons.json's; the first is the default.
+  const list = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../web/src/app-icons.json'), 'utf8')) as Array<{ id: string; name: string }>
+  expect(await icons.getByRole('radio').evaluateAll((all) => all.map((r) => (r as HTMLInputElement).value))).toEqual(list.map((i) => i.id))
+  expect(await icons.locator('.settings-theme-label').allInnerTexts()).toEqual(list.map((i) => i.name))
+  expect(await icons.getByRole('radio', { name: list[0]!.name }).isChecked()).toBe(true)
+  // Each tile is its own SVG file, square.
+  expect(await icons.locator('.settings-theme-tile').evaluateAll((all) => all.map((t) => { const r = t.getBoundingClientRect(); return [Math.round(r.width) === Math.round(r.height), getComputedStyle(t).backgroundImage.match(/\/icons\/([a-z-]+)\.svg/)?.[1]] }))).toEqual(list.map((i) => [true, i.id]))
+  // The hub serves every tile, and each carries the one mark: the logo, in that tile's colours.
+  // Drawn by the browser at a tab icon's 16 px, the mark is still a solid shape (not thin lines
+  // gone grey) and the same on both sides.
+  const drawn = await page.evaluate(
+    (ids) =>
+      Promise.all(
+        [...ids.map((id) => `/icons/${id}.svg`), '/icon.svg'].map(async (url) => {
+          const res = await fetch(url)
+          const img = new Image()
+          img.src = url
+          await img.decode()
+          const c = document.createElement('canvas')
+          c.width = c.height = 16
+          const g = c.getContext('2d')!
+          g.drawImage(img, 0, 0, 16, 16)
+          const px = g.getImageData(0, 0, 16, 16).data
+          const at = (x: number, y: number) => [px[(y * 16 + x) * 4]!, px[(y * 16 + x) * 4 + 1]!, px[(y * 16 + x) * 4 + 2]!]
+          const far = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!)
+          // The ground is the tile's colour beside the mark; the ink is the colour furthest from it.
+          const ground = at(8, 1)
+          let ink = ground
+          for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (far(at(x, y), ground) > far(ink, ground)) ink = at(x, y)
+          const cover = (x: number, y: number) => far(at(x, y), ground) / far(ink, ground)
+          // Follow the two arms from separated tips through the middle to
+          // adjacent pixels at the bottom. A bar or a filled wedge fails.
+          const arms = (y: number) => Array.from({ length: 8 }, (_, x) => Math.min(cover(x, y), cover(15 - x, y)))
+          const left = [5, 7, 9, 10].map(y => arms(y).findIndex(v => v > 0.8))
+          const gap = Math.max(cover(7, 5), cover(8, 5), cover(7, 7), cover(8, 7))
+          let lopsided = 0
+          for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+            lopsided = Math.max(lopsided, Math.abs(cover(x, y) - cover(15 - x, y)))
+          }
+          return { url, status: res.status, type: res.headers.get('content-type'), left, gap, lopsided: Math.round(lopsided * 100) / 100, contrast: Math.round(far(ink, ground)) }
+        }),
+      ),
+    list.map((i) => i.id),
+  )
+  expect(drawn.map((d) => [d.url, d.status, d.type?.split(';')[0]])).toEqual([...list.map((i) => `/icons/${i.id}.svg`), '/icon.svg'].map((url) => [url, 200, 'image/svg+xml']))
+  for (const d of drawn) {
+    expect(d.left[0], `${d.url}: both arms visible`).toBeGreaterThanOrEqual(0)
+    expect(d.left.every((x, i) => !i || x > d.left[i - 1]!), `${d.url}: both arms slope inward`).toBe(true)
+    expect(d.left.at(-1), `${d.url}: arms meet in the centre`).toBe(7)
+    expect(d.gap, `${d.url}: open centre between the arms`).toBeLessThan(0.2)
+    expect(d.lopsided, `${d.url}: left and right differ at 16 px`).toBeLessThanOrEqual(0.05)
+    expect(d.contrast, `${d.url}: ink against its tile`).toBeGreaterThan(150)
+  }
+  const tab = () => page.evaluate(() => document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.getAttribute('href'))
+  expect(await tab()).toBe('/icon.svg')
+  await icons.getByText(list[1]!.name, { exact: true }).click()
+  expect(await tab()).toBe(`/icons/${list[1]!.id}.svg`)
+  expect(await page.evaluate(() => localStorage.getItem('appIcon'))).toBe(list[1]!.id)
+  if (process.env['HUB_SCREENSHOTS']) {
+    // Shot through the picker itself, so the ring and the tick are the theme on screen: a computer, then a phone.
+    const phone = await browser.newContext({ storageState: await picker.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, serviceWorkers: 'block' })
+    onTestFinished(() => phone.close())
+    const q = await phone.newPage()
+    await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
+    await q.locator('.chat-title').first().waitFor()
+    await q.getByRole('button', { name: 'Channels' }).first().click().catch(() => {})
+    await openSettings(q)
+    await dialog(q).getByRole('button', { name: /Appearance/ }).first().click()
+    expect(await row(q).getByRole('radio').count()).toBe(list.length)
+    for (const [where, p] of [['desktop', page], ['phone', q]] as const) {
+      const themes = dialog(p).getByRole('radiogroup', { name: 'Theme', exact: true })
+      for (const theme of ['Vocorum', 'Dark']) {
+        await themes.getByText(theme, { exact: true }).click()
+        await row(p).scrollIntoViewIfNeeded()
+        await p.waitForTimeout(200)
+        await p.screenshot({ path: path.join(shots, `app-icon-${where}-${theme.toLowerCase()}.png`) })
+      }
+      await themes.getByText('Vocorum', { exact: true }).click()
+    }
+  }
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+  await page.reload()
+  await page.locator('.sidebar').waitFor()
+  await expect.poll(tab).toBe(`/icons/${list[1]!.id}.svg`)
+  // The default again: the page's own file, nothing stored.
+  await openSettings(page)
+  await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
+  await dialog(page).getByRole('radiogroup', { name: 'App icon' }).getByText(list[0]!.name, { exact: true }).click()
+  expect(await tab()).toBe('/icon.svg')
+  expect(await page.evaluate(() => localStorage.getItem('appIcon'))).toBeNull()
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+}, 60_000)
+
 test.skipIf(!ready)('settings: Esc in the search field clears a query first, then closes', async () => {
   await openSettings(page)
   const user = dialog(page, 'User settings')
@@ -730,6 +878,10 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
     }), { message: theme }).toBe('same')
   }
   await page.evaluate(() => delete document.documentElement.dataset['theme'])
+  // Back first dismisses the private result without leaving Members.
+  await page.keyboard.press('Escape')
+  await code.waitFor({ state: 'detached' })
+  expect(await welcome.isVisible()).toBe(true)
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
 })

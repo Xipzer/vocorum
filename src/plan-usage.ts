@@ -152,7 +152,8 @@ export class PlanUsage {
   // One list for the owner: an account several machines run on is one line with all of them, its
   // numbers from the machine that read them last. Only machines that still have a bot are counted.
   async read(): Promise<{ accounts: PlanAccount[] }> {
-    const active = new Set((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => b.machine.toLowerCase()))
+    // Each machine by its own spelling ("Studio", "Mac"); reports are kept by the lower-cased name.
+    const active = new Map((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => [b.machine.toLowerCase(), b.machine]))
     // One line per account: by its login where the machines say it (each machine has its own id
     // for the same login), else by id.
     const key = (a: Reported) => (a.account ? `${a.provider}\0${a.kind}\0${a.account.toLowerCase()}` : a.id)
@@ -186,7 +187,7 @@ export class PlanUsage {
         ...(state.until !== undefined && { until: state.until }),
         ...(state.limited_by && { limited_by: state.limited_by }),
         ...((used || newest.active !== undefined) && { active: used }),
-        machines: [...machines].sort(),
+        machines: [...machines].map((m) => active.get(m) ?? m).sort((a, b) => a.localeCompare(b)),
         // Threads the hub still has; working as the bot said, else as the hub sees the thread.
         threads: [...threads].flatMap(([id, working]) => (names.has(id) ? [{ id, name: names.get(id)!, working: working ?? this.hub.sessions.summaryOf(id)?.state === 'busy' }] : [])),
       }

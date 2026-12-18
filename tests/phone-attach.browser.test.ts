@@ -41,11 +41,25 @@ async function thread(name: string) {
   for (const line of ['First of three lines in the thread.', 'The second line.', 'The last line before the box.']) await owner.json(`/client/channels/${id}/messages`, { method: 'POST', json: { content: line } })
   return id
 }
-async function open(viewport: { width: number; height: number }, id: string, name: string) {
+async function open(viewport: { width: number; height: number }, id: string, name: string, theme?: string) {
   const phone = viewport.width < 768
   const context = await browser.newContext({ viewport, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
+  if (theme) await page.addInitScript(value => {
+    localStorage.setItem('theme', value)
+    // Hold the view's settling check until the next sheet has begun opening.
+    const timers = new Map<number, () => void>()
+    const start = window.setTimeout.bind(window), cancel = window.clearTimeout.bind(window)
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (ms !== 450 || typeof fn !== 'function') return start(fn, ms, ...args)
+      const id = start(() => {}, 60000)
+      timers.set(id, () => fn(...args))
+      return id
+    }) as typeof window.setTimeout
+    window.clearTimeout = id => { if (typeof id === 'number') timers.delete(id); cancel(id) }
+    Object.assign(window, { settle: () => { const pending = [...timers.values()]; timers.clear(); pending.forEach(run => run()); return pending.length } })
+  }, theme)
   await visit(page, `${owner.origin}/#/c/${id}`)
   await page.getByPlaceholder(new RegExp(`^Message "?${name}`)).waitFor()
   return page
@@ -54,6 +68,142 @@ const pick = (page: Page, files: Array<{ name: string; mimeType: string; buffer:
 const png = (name: string) => ({ name, mimeType: 'image/png', buffer: icon })
 const rect = (page: Page, selector: string, nth = 0) => page.locator(selector).nth(nth).evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom } })
 const still = async (page: Page, name: string) => { if (shots) { await page.waitForTimeout(150); await page.screenshot({ path: path.join(shots, `${name}.png`), animations: 'disabled' }) } }
+
+for (const theme of ['vocorum', 'dark']) for (const width of [390, 1280]) {
+  for (const stage of ['upload', 'storage']) test.skipIf(!ready)(`attachment changed before pending send ${theme} ${width} ${stage}`, async () => {
+    const name = `Pending ${width} ${theme}`, id = await thread(name)
+    const p = await open({ width, height: 844 }, id, name, theme)
+    const phone = width < 768
+    let resume!: () => void, finish!: () => void
+    const upload = new Promise<void>(resolve => { resume = resolve })
+    const answer = new Promise<void>(resolve => { finish = resolve })
+    try {
+      const posts: Array<{content: string; descriptions: Record<string,string>}> = [], bytes: Buffer[] = []
+      await p.route('**/client/uploads', async route => {
+        bytes.push(route.request().postDataBuffer()!)
+        const response = await route.fetch()
+        await upload
+        await route.fulfill({ response })
+      })
+      await p.route('**/client/channels/*/messages', async route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        posts.push(route.request().postDataJSON())
+        await answer
+        await route.fallback()
+      })
+      const box = p.locator('.composer textarea')
+      if (stage === 'storage') {
+        resume()
+        await p.evaluate(() => {
+          const put = IDBObjectStore.prototype.put
+          IDBObjectStore.prototype.put = function (value, key) {
+            if (this.name === 'files' && value?.key?.startsWith('send:')) {
+              IDBObjectStore.prototype.put = put
+              const tx = this.transaction, complete = tx.oncomplete!
+              tx.oncomplete = e => { Object.assign(window, { finishWrite: () => complete.call(tx, e) }) }
+            }
+            return put.call(this, value, key)
+          }
+        })
+      }
+      await box.fill('first')
+      await pick(p, [png('sample.png')])
+      await expect.poll(() => bytes.length).toBe(1)
+      const send = () => phone ? p.locator('.composer .send').tap() : box.press('Enter')
+      await send()
+      if (stage === 'storage') await p.waitForFunction(() => 'finishWrite' in window)
+      await box.fill('still typing')
+      if (phone) {
+        await p.locator('.upload-thumb-open').tap()
+        await p.getByRole('menuitem', { name: 'Image Description' }).tap()
+      } else await p.getByRole('button', { name: 'Modify Attachment' }).click()
+      await p.getByPlaceholder('Add a description').fill('new caption')
+      await p.locator('.upload-editor').getByRole('button', { name: 'Save', exact: true }).click()
+      if (stage === 'storage') await p.evaluate(() => (window as unknown as { finishWrite(): void }).finishWrite())
+      resume()
+      const tile = p.locator(phone ? '.upload-thumb' : '.upload-tile')
+      await expect.poll(async () => posts.length || await tile.locator('img[alt="new caption"]').count()).toBe(1)
+      await expect.poll(async () => await tile.count() === 0 || await p.getByText(/attachment changed/i).count() > 0, { timeout: 3000 }).toBe(true)
+      expect(posts).toEqual([])
+      expect(await box.inputValue()).toBe('still typing')
+      expect(await tile.count()).toBe(1)
+      await send()
+      await expect.poll(() => posts.length).toBe(1)
+      await box.fill('next draft')
+      finish()
+      await p.locator('.message:not(.sending) .markdown', { hasText: 'still typing' }).waitFor()
+      expect(await box.inputValue()).toBe('next draft')
+      expect(posts.map(x => [x.content, Object.values(x.descriptions)])).toEqual([['still typing', ['new caption']]])
+      expect(bytes.length).toBe(1)
+      expect(bytes[0]!.equals(icon)).toBe(true)
+    } finally { resume(); finish(); await p.context().close() }
+  })
+
+  test.skipIf(!ready)(`attachment review survives a late view settle and upload ${theme} ${width}`, async () => {
+    const name = `Review ${width} ${theme}`, id = await thread(name)
+    const p = await open({ width, height: 844 }, id, name, theme)
+    const phone = width < 768
+    let resume!: () => void
+    const held = new Promise<void>(resolve => { resume = resolve })
+    try {
+      const uploads: Buffer[] = [], posts: string[] = []
+      await p.route('**/client/uploads', async route => {
+        uploads.push(route.request().postDataBuffer()!)
+        const response = await route.fetch()
+        await held
+        await route.fulfill({ response })
+      })
+      await p.route('**/client/channels/*/messages', route => {
+        if (route.request().method() === 'POST') posts.push(route.request().postDataJSON().content)
+        return route.fallback()
+      })
+      const box = p.locator('.composer textarea')
+      await box.fill('kept message')
+      await pick(p, [png('sample.png')])
+      await expect.poll(() => uploads.length).toBe(1)
+      const editor = p.locator('.upload-editor'), desc = p.getByPlaceholder('Add a description'), file = p.getByLabel('File name', { exact: true })
+      const review = async () => {
+        if (phone) {
+          await p.locator('.upload-thumb-open').tap()
+          await p.getByRole('menuitem', { name: 'Image Description' }).tap()
+        } else await p.getByRole('button', { name: 'Modify Attachment' }).click()
+        await editor.waitFor()
+      }
+      await review()
+      const active = phone ? desc : file
+      expect(await active.evaluate(el => document.activeElement === el)).toBe(true)
+      // Freeze the incoming sheet on its first frame as the older route settles.
+      const focus = await active.evaluate(el => {
+        const card = el.closest<HTMLElement>('.upload-editor')!
+        card.style.transform = 'translateY(100%)'
+        const calls = (window as unknown as { settle: () => number }).settle()
+        card.style.transform = ''
+        return { calls, focused: document.activeElement === el }
+      })
+      expect(focus.calls).toBeGreaterThan(0)
+      expect.soft(focus.focused).toBe(true)
+      await desc.fill('committed description')
+      await file.focus()
+      await file.evaluate((el: HTMLInputElement) => el.setSelectionRange(1, 3))
+      resume()
+      await p.locator(phone ? '.upload-thumb:not(.busy)' : '.upload-tile:not(.busy)').waitFor({ state: 'attached' })
+      expect(await file.evaluate((el: HTMLInputElement) => [document.activeElement === el, el.selectionStart, el.selectionEnd])).toEqual([true, 1, 3])
+      await editor.getByRole('button', { name: 'Save', exact: true }).click()
+      await editor.waitFor({ state: 'detached' })
+      await review()
+      expect(await desc.inputValue()).toBe('committed description')
+      await desc.fill('cancelled')
+      await file.fill('cancelled.png')
+      await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await editor.waitFor({ state: 'detached' })
+      await review()
+      expect([await desc.inputValue(), await file.inputValue(), await box.inputValue()]).toEqual(['committed description', 'sample.png', 'kept message'])
+      expect(uploads.length).toBe(1)
+      expect(uploads[0]!.equals(icon)).toBe(true)
+      expect(posts).toEqual([])
+    } finally { resume(); await p.context().close() }
+  })
+}
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }]) {
   const at = `${viewport.width}x${viewport.height}`

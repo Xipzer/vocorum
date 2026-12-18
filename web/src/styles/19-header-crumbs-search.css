@@ -89,6 +89,10 @@
   .chat-header .phone-only-button {
     display: inline-grid;
   }
+  /* As with Search, a touch can land either side of the title's 20px line. */
+  .chat-header .crumbs > .chat-title {
+    min-height: 44px;
+  }
   .chat-title .title-more {
     display: block;
     flex: none;

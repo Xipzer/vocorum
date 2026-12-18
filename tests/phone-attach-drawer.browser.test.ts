@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 
@@ -55,6 +55,61 @@ const app = async (size: 'phone' | typeof IPAD, storage: Record<string, string> 
   return p
 }
 const plus = (p: Page) => p.getByRole('button', { name: 'Add to message' })
+
+for (const theme of ['vocorum', 'dark']) for (const size of ['phone', IPAD] as const) {
+  test.skipIf(!behaviour || Boolean(stage))(`cold drawer rejects a late grant and refreshes on resume ${theme} ${size === 'phone' ? 'phone' : 'tablet'}`, async () => {
+    const p = await app(size, { theme })
+    try {
+      const box = p.locator('.composer textarea').first()
+      await box.fill('Keep the caption')
+      await p.evaluate(`(() => {
+        const base = window.__TAURI_INTERNALS__.invoke
+        let first = true
+        window.__TAURI_INTERNALS__.invoke = (cmd, args) => {
+          if (cmd === 'photos_manage') return new Promise(resolve => window.__managed = resolve)
+          if (cmd !== 'photos_status') return base(cmd, args)
+          if (!first) return Promise.resolve(window.__allowed ? 'limited' : 'denied')
+          first = false
+          return new Promise(resolve => window.__grant = () => resolve('granted'))
+        }
+      })()`)
+      const capture = async (key: string) => {
+        const dir = process.env['HUB_SCREENSHOTS']
+        if (dir) await p.screenshot({ path: `${dir}/${key}-${theme}-${p.viewportSize()!.width}.png` })
+      }
+      await plus(p).tap()
+      await p.waitForFunction(() => '__grant' in window)
+      await rest(p)
+      const bar = p.locator('.attach-bar')
+      const before = await bar.boundingBox()
+      for (const name of ['Photos', 'Files', 'Voice']) expect(await bar.innerText()).toContain(name)
+      await capture('cold')
+      await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await p.locator('.attach-grid').getByText('Settings', { exact: true }).waitFor()
+      await p.evaluate('window.__grant()')
+      await p.waitForTimeout(300)
+      await capture('revoked')
+      expect.soft(await p.locator('.attach-grid img').count()).toBe(0)
+      expect.soft(await p.evaluate('window.__photos.listed')).toBe(0)
+      await p.evaluate(`window.__allowed = true; window.dispatchEvent(new Event('vocorum:resumed'))`)
+      await expect.poll(() => p.locator('.attach-grid img').count()).toBe(60)
+      expect(await bar.boundingBox()).toEqual(before)
+      await p.locator('.attach-tile.more').tap()
+      await p.waitForFunction(() => '__managed' in window)
+      await p.evaluate(`window.__allowed = false; window.dispatchEvent(new Event('vocorum:resumed'))`)
+      await p.locator('.attach-grid').getByText('Settings', { exact: true }).waitFor()
+      await p.evaluate('window.__managed()')
+      await p.waitForTimeout(200)
+      await capture('resumed')
+      expect.soft(await p.locator('.attach-grid img').count()).toBe(0)
+      expect(await p.evaluate('window.__photos.listed')).toBe(1)
+      await p.keyboard.press('Escape')
+      await p.locator('.attach-sheet').waitFor({state: 'detached'})
+      await box.tap()
+      expect(await box.inputValue()).toBe('Keep the caption')
+    } finally { await p.context().close() }
+  }, 25_000)
+}
 const frame = (p: Page) => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))))
 const frames = async (p: Page, n: number) => { for (let i = 0; i < n; i++) await frame(p) }
 // The drawer's top and the bar's bottom, rounded, once they have stopped moving.
@@ -239,6 +294,142 @@ test.skipIf(!behaviour || Boolean(stage))('phone, as the app: the box is lifted 
     expect(await p.evaluate(() => (window as unknown as { __lifts: number }).__lifts)).toBe(1)
   } finally { await p.context().close() }
 }, 90_000)
+
+// Unlike dispatched DOM events these moves can start a native scroll. Read both surfaces before lifting.
+for (const theme of ['vocorum', 'dark']) for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test.skipIf(!behaviour || engine !== 'chromium' || Boolean(stage))(`photo handoff, reversal and pull to close ${theme} ${reducedMotion}`, async () => {
+    const p = await app('phone', { theme })
+    try {
+      await p.emulateMedia({ reducedMotion })
+      const box = p.locator('.composer textarea').first()
+      await box.fill('Retain the draft')
+      const half = await open(p)
+      const full = await p.locator('.chat-header').evaluate(el => Math.round(el.getBoundingClientRect().bottom))
+      const first = p.locator('.attach-tile[aria-pressed]').first()
+      await first.tap()
+      await expect.poll(() => first.getAttribute('aria-pressed')).toBe('true')
+      const cdp = await p.context().newCDPSession(p)
+      const start = (y: number) => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 150, y }] })
+      const move = async (y: number) => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 150, y }] })
+        await frames(p, 2)
+        return p.evaluate(() => ({
+          top: Math.round(document.querySelector('.attach-sheet')!.getBoundingClientRect().top),
+          scroll: document.querySelector('.attach-photos')!.scrollTop,
+          bar: Math.round(document.querySelector('.attach-bar')!.getBoundingClientRect().bottom),
+        }))
+      }
+      const end = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      const y = half.top + 148
+      await start(y)
+      const up = []
+      for (const cy of [y - 36, y - 190, full + 148, full + 52, full + 116, full + 204, full + 52]) up.push(await move(cy))
+      await p.waitForTimeout(125)
+      await end()
+      expect.soft(up.map(s => s.top)).toEqual([half.top - 36, half.top - 190, full, full, full, full + 56, full])
+      expect.soft(up.map(s => s.scroll)).toEqual([0, 0, 0, 96, 32, 0, 96])
+      expect.soft(up.every(s => s.bar === half.bar)).toBe(true)
+      expect((await rest(p)).top).toBe(full)
+      const grid = p.locator('.attach-photos')
+      expect.soft(await grid.evaluate(el => el.scrollTop)).toBe(96)
+      // The first part of the downward stroke belongs to the photos. After their top, the
+      // drawer follows the same finger, even if it changes direction a second time.
+      await start(full + 90)
+      const down = []
+      for (const dy of [32, 64, 96, 128, 168, 216, 164, 86, 160, 252, 344, 432]) down.push(await move(full + 90 + dy))
+      await p.waitForTimeout(125)
+      await end()
+      expect.soft(down[0]!.top).toBe(full)
+      expect.soft(down[1]!.scroll).toBeLessThan(96)
+      expect.soft(down[5]!.top).toBeGreaterThan(full + 80)
+      expect.soft(down[6]!.top).toBe(down[5]!.top - 52)
+      expect.soft(down[6]!.scroll).toBe(0)
+      expect.soft(down[7]!.top).toBe(full)
+      expect.soft(down.every(s => s.bar === half.bar)).toBe(true)
+      const back = await rest(p)
+      expect.soft(back.top).toBe(half.top)
+      expect.soft(await p.locator('.attach-tile.on').count()).toBe(1)
+      expect.soft(await first.getAttribute('aria-pressed')).toBe('true')
+      await start(half.top + 12)
+      await move(half.top + 44)
+      const pulled = await move(half.top + 132)
+      await record(p)
+      await frame(p)
+      await end()
+      await p.locator('.attach-sheet').waitFor({ state: 'detached', timeout: 2000 })
+      const tops = (await recorded(p)).flatMap(s => s.top === null ? [] : [s.top])
+      const proof = process.env['MEDIA_PAIRS_DIR']
+      if (proof) fs.writeFileSync(path.join(proof, `drag-${theme}-${reducedMotion}.json`), JSON.stringify({half,full,up,down,back,pulled,tops}))
+      expect.soft(pulled.top).toBe(half.top + 120)
+      expect.soft(tops.every((v, i) => v >= (tops[i - 1] ?? pulled.top) - 1)).toBe(true)
+      expect(await box.inputValue()).toBe('Retain the draft')
+      expect(await box.evaluate(el => document.activeElement === el)).toBe(false)
+      await cdp.detach()
+    } finally { await p.context().close() }
+  }, 25_000)
+}
+
+test.skipIf(!behaviour || Boolean(stage))('catch the moving photo drawer where it is, reverse and cancel', async () => {
+  const p = await app('phone')
+  try {
+    const half = await open(p)
+    const turn = await p.evaluate(async () => {
+      const panel = document.querySelector('.attach-sheet')!, grip = panel.querySelector('.attach-grab')!
+      const top = () => panel.getBoundingClientRect().top
+      const tick = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      const touch = (type: string, y: number) => {
+        const point = { identifier: 1, target: grip, clientX: 180, clientY: y }
+        grip.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+          touches: /end|cancel/.test(type) ? [] : [point], changedTouches: [point],
+        }))
+      }
+      const y = top() + 12
+      touch('touchstart', y)
+      touch('touchmove', y - 22)
+      touch('touchmove', y - 264)
+      await tick(); await tick()
+      touch('touchend', y - 264)
+      await tick(); await tick(); await tick()
+      // Compare against the same sample on both sides of the style read, even in a busy frame.
+      for (const motion of panel.getAnimations()) motion.pause()
+      await tick()
+      const before = top()
+      touch('touchstart', before + 12)
+      touch('touchmove', before + 52)
+      await tick(); await tick()
+      const after = top()
+      touch('touchmove', before + 232)
+      await tick()
+      touch('touchcancel', before + 232)
+      return { before, after, full: document.querySelector('.chat-header')!.getBoundingClientRect().bottom }
+    })
+    const back = await rest(p)
+    const proof = process.env['MEDIA_PAIRS_DIR']
+    if (proof) fs.writeFileSync(path.join(proof, `regrab-${engine}.json`), JSON.stringify({half,turn,back}))
+    expect(turn.before).toBeGreaterThan(turn.full + 2)
+    expect(Math.abs(turn.after - turn.before - 40)).toBeLessThan(2)
+    // Only a lift commits a stroke: the cancelled one is dropped, and the drawer goes on to the
+    // height the lift before it chose (AttachSheet.tsx, letGo).
+    expect(back).toEqual({ ...half, top: Math.round(turn.full) })
+  } finally { await p.context().close() }
+}, 15_000)
+
+test.skipIf(!behaviour || engine !== 'chromium' || Boolean(stage))('handle keeps the scrolled row and Back lowers the entire full drawer', async () => {
+  const p = await app('phone')
+  try {
+    const half = await open(p)
+    const grid = p.locator('.attach-photos')
+    await grid.evaluate(el => { el.scrollTop = 112 })
+    await drag(p, 150, half.top + 12, 40 - half.top)
+    expect(await grid.evaluate(el => el.scrollTop)).toBe(112)
+    expect(await p.locator('.attach-sheet').getAttribute('data-height')).toBe('full')
+    await record(p)
+    await p.goBack()
+    await p.locator('.attach-sheet').waitFor({ state: 'detached', timeout: 2000 })
+    const tops = (await recorded(p)).flatMap(s => s.top === null ? [] : [s.top])
+    expect(tops.at(-1)).toBeGreaterThan(p.viewportSize()!.height - 3)
+  } finally { await p.context().close() }
+}, 15_000)
 
 // Stills for the pair: the drawer at half and at full height, phone as the app, in the Vocorum and Dark themes.
 test.skipIf(!ready || !stage)('stills: the drawer at half and full height', async () => {

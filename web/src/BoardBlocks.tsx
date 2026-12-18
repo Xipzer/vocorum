@@ -8,6 +8,7 @@ import { NEWEST_ONLY } from '../../src/briefing.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
 import { inline, type MarkdownContext } from './markdown.tsx'
+import { clock as clockTime } from './text.ts'
 
 export type BlockContext = {
   md: MarkdownContext
@@ -63,6 +64,28 @@ function Shot({ name, alt, ctx }: { name: string; alt: string; ctx: BlockContext
   const a = ctx.file(name)
   return a ? <img src={a.proxy_url ?? a.url} alt={alt} loading="lazy" style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} /> : <div className="bb-missing">{missing(name)}</div>
 }
+
+// A block's state as its card's left edge (card-edges.css); a block with no state has none.
+// A list of steps is failed if one failed, running while one runs, done once all are done or skipped.
+// Status values: the worst tone among them, green only when every one is.
+export function edgeOf(block: Block): string | undefined {
+  switch (block.kind) {
+    case 'step': return STEP_EDGE[block.state]
+    case 'steps': {
+      const states = block.items.map((s) => s.outcome)
+      return states.includes('failed') ? 'failed' : states.includes('running') ? 'running' : states.length && states.every((s) => s === 'done' || s === 'skipped') ? 'done' : 'idle'
+    }
+    case 'status': {
+      const tones = block.items.map((x) => x.tone)
+      return tones.includes('bad') ? 'failed' : tones.includes('warn') ? 'waiting' : tones.length && tones.every((t) => t === 'ok') ? 'done' : tones.includes('info') ? 'info' : undefined
+    }
+    case 'progress': return block.items.every((x) => x.value >= x.max) ? 'done' : 'running'
+    case 'tests': return block.failed > 0 ? 'failed' : block.passed > 0 ? 'done' : 'idle'
+    case 'requests': return block.items.some((item) => item.asks.some((a) => a.state === 'waiting-you')) ? 'waiting' : undefined
+    default: return undefined
+  }
+}
+const STEP_EDGE: Record<StepState, string> = { pending: 'idle', running: 'running', done: 'done', failed: 'failed', skipped: 'idle' }
 
 // Memoised: a board redraw (a new version, a notice) leaves an unchanged block alone.
 export const BoardBlock = memo(function BoardBlock({ block, ctx }: { block: Block; ctx: BlockContext }) {
@@ -138,7 +161,7 @@ function Actions({ block, ctx }: { block: Extract<Block, { kind: 'actions' }>; c
   return <div className="bb-actions">
     {block.prompt && <div className="bb-actions-prompt">{md(block.prompt, ctx)}</div>}
     {chosen
-      ? <div className="bb-chosen ws-meta" role="status">{ctx.md.userName(chosen.user_id) ?? 'Someone'} chose <b>{label(chosen.option)}</b> · {new Date(chosen.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</div>
+      ? <div className="bb-chosen ws-meta" role="status">{ctx.md.userName(chosen.user_id) ?? 'Someone'} chose <b>{label(chosen.option)}</b> · {clockTime(chosen.at)}</div>
       : waiting
         ? <div className="bb-chosen bb-waiting ws-meta" role="status"><span className="shimmer">Waiting for the agent…</span> <b>{label(waiting)}</b></div>
         : <div className="bb-actions-row">{block.options.map((o) => <button key={o.id} className={`button${o.style === 'danger' ? ' danger' : o.style === 'primary' ? ' primary' : ''}`} disabled={!usable} aria-pressed={armed === o.id || undefined} title={o.send} onClick={() => void run(o.id, o.style === 'danger')}>{armed === o.id ? `Confirm: ${o.label}` : o.label}</button>)}</div>}
@@ -240,7 +263,7 @@ const settled = (item: RequestItem) => item.asks.every((a) => a.state === 'done'
 const asksOf = (n: number) => `${n} ${n === 1 ? 'ask' : 'asks'}`
 function askedAt(iso: string) {
   const d = new Date(iso)
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+  const time = clockTime(d)
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
 }
 

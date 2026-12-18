@@ -104,10 +104,9 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/05-messages.css: .reply-preview', // .reply-preview span, .reply-text
     'styles/20-chat-start-thread-cards.css: .thread-card-name', // .thread-card-name > :not(.thread-card-count)
     'styles/56-notifications.css: .notice-head', // .notice-head b, .notice-where
-    'styles/65-job-card.css: .job-line', // .job-line > span
     'settings.css: .settings-nav-item', // .settings-nav-item > span
     'settings.css: .settings-subnav-item', // .settings-subnav-item > span
-    'send-way.css: .footer-line.send-strip', // .strip-step, .job-line > span; the agent's words wrap instead (item 89)
+    'send-way.css: .footer-line.send-strip', // .strip-step; the agent's words wrap instead (item 89)
     'calm-lists.css: .cm-where', // .cm-place
     'media.css: .present-bar', // .present-bar span
     'media.css: .new-bar button', // .new-bar-jump; the other button is two words
@@ -169,18 +168,25 @@ const CONTENT_WIDE: Record<string, string> = {
   'styles/20-chat-start-thread-cards.css: .thread-card': 'capped at min(520px, 100%); its name gives way (.thread-card-name)',
   'styles/23-metrics-desktop.css: .sheet': 'a menu as wide as its longest label, 160 to 320 (.sheet); a label wraps, and breaks a word longer than the menu (.sheet-item-text)',
   'styles/28-tooltip.css: .tip': 'capped at 190px and wraps',
+  'styles/02-rail-sidebar.css: .sidebar [data-older-only] > .tree .channel.older': 'a count and the word older in the automatic track; the adjacent channel name gives way',
   'styles/39-threads-popout-relay.css: .threads-popout': 'capped by --threads-popout-max; its names give way (.threads-popout-name)',
   'styles/41-tables-block-rhythm.css: .md-table-card.boxed': 'a table\'s card, as wide as the table; the wrapper inside scrolls',
   'styles/53-offline-skeleton-gaps.css: .offline-notice.share-again': 'capped at the window less 32px and wraps',
+  'styles/53-offline-skeleton-gaps.css: .copy-notice': 'clipboard status only, capped at the window less 24px and wraps',
   'styles/63-preview-info.css: .preview-info-pop': 'capped at min(320px, 80vw) and wraps',
-  'styles/67-thread-card-bulk.css: .thread-peek': 'a thread\'s hover card, capped at min(300px, the window less 24px) and wraps',
   'media.css: .text-file': 'capped at 100% and clipped; its name gives way (.text-file-name)',
+  'media.css: html[data-desktop] .embeds.removable': 'border box capped at 100%, including the space reserved for Remove previews',
+  'media.css: .video-fallback': 'short playback error and optional Download link, capped at the player less 80px and wraps',
   'attach-sheet.css: .attach-sheet.grid .attach-bar': 'a bar of the app\'s own buttons over the grid',
+  'attach-sheet.css: .attach-bar button': 'an action keeps its built-in label; the bar is capped at the drawer less 16px and scrolls horizontally',
   'phone-list.css: .sidebar .list-pill': 'capped at 100%; the app\'s own words',
+  'phone-list.css: .sidebar .side-title': 'capped at the width of the header; the remaining space is a separate scroll-to-top target',
   'profile.css: .self-sheet .profile-bubble': 'capped at the card less 140px; its text gives way',
   'profile.css: .self-sheet .profile-dock': 'the profile sheet\'s own buttons',
   'send-way.css: .queue-merge-note.shimmer': 'the app\'s own sentence, as wide as itself for the shimmer',
   'calm-lists.css: .cm-toast': 'capped at the page less its insets; the app\'s own words',
+  'settings.css: .settings-phone-row[data-icon=\'palette\'][aria-description] > span': 'the row\'s own label, Appearance; the theme name after it gives way (::after)',
+  'voice-note.css: .voice-words summary': 'the app\'s own word, Transcript; the transcript below wraps',
 }
 
 test('every box sized by its content is named, with what bounds it', () => {
@@ -198,7 +204,6 @@ const ELLIPSIS_ON_A_ROW: Record<string, string> = {
   'styles/55-voice.css: .voice-tile-name': 'bare text beside the state icons (Voice.tsx)',
   'styles/55-voice.css: .voice-activity': 'bare text beside the dots (Voice.tsx)',
   'styles/56-notifications.css: .notice-where': 'bare text (Notice.tsx)',
-  'profile.css: .profile-chip': 'bare text beside the dot (Profile.tsx)',
 }
 
 test('no flex or grid container asks for an ellipsis it cannot draw', () => {

@@ -14,11 +14,130 @@ test('a resume uses the original read, not live edits, and never joins snapshots
   const member = await reader.read(true, async base => {
     asks.push(base)
     const identity = { ...ids, me: { id: 'member' } }
-    return base === 'v1' ? { ...identity, read: {} } : { ...identity, checkpoint: { id: 'bad', base, reuse: ['read'] } }
+    return base === 'v2' ? { ...identity, read: {} } : { ...identity, checkpoint: { id: 'bad', base, reuse: ['read'] } }
   })
-  expect(asks).toEqual(['two', 'v1'])
+  expect(asks).toEqual(['two', 'v2'])
   expect(member.read).toEqual({})
 })
+
+test('an overlapping read cannot lend changed rows to another response; broken ranges trigger a full read', async () => {
+  const reader = new StateReader()
+  const ids = { me: { id: 'owner' }, bot: { id: 'hub' }, device: { id: 'phone', name: 'Phone' } }
+  const threads = [{ id: 'first', type: 11, name: 'original' }]
+  await reader.read(false, async () => ({ ...ids, threads, checkpoint: { id: 'one' } }))
+  const replay = (base: string) => ({ ...ids, checkpoint: { id: 'next', base, reuse: [], rows: { threads: [{ id: 'new', type: 11 }, [0, 1]] } } })
+  const earlier = reader.read(true, async base => replay(base))
+  let release!: () => void
+  const later = reader.read(true, async base => {
+    await new Promise<void>(resolve => { release = resolve })
+    return replay(base)
+  })
+  const first = await earlier
+  first.threads[1]!.name = 'modified by the store'
+  release()
+  expect((await later).threads).toEqual([{ id: 'new', type: 11 }, ...threads])
+  const asks: string[] = []
+  const fresh = await reader.read(true, async base => {
+    asks.push(base)
+    return base === 'v2' ? { ...ids, threads: [] } : { ...ids, checkpoint: { id: 'bad', base, reuse: [], rows: { threads: [[0, 3]] } } }
+  })
+  expect(asks).toEqual(['next', 'v2'])
+  expect(fresh.threads).toEqual([])
+})
+
+test.skipIf(!behaviour)('a dropped event on an open connection repairs the missed message without duplicating its neighbour', async () => {
+  const f = await startFold()
+  try {
+    const p = await f.page()
+    let lost = false, connections = 0
+    await p.routeWebSocket('**/client/events', client => {
+      connections++
+      const server = client.connectToServer()
+      server.onMessage(raw => {
+        const frame = JSON.parse(String(raw))
+        if (frame.t === 'MESSAGE_CREATE' && frame.d.content === 'Lost between the shell and the page') {
+          lost = true
+          return
+        }
+        client.send(raw)
+      })
+    })
+    const channel = f.demo.website
+    await f.go(p, `#/c/${channel.id}`)
+    await p.locator('.composer textarea').first().waitFor()
+    await expect.poll(() => connections).toBe(1)
+    const earlier = await channel.send('Before the missed frame')
+    await p.locator(`#m-${earlier.id}`).waitFor({ state: 'attached' })
+    const repair = p.waitForRequest(r => lost && r.url().endsWith('/client/state') && Boolean(r.headers()['x-vocorum-state']?.startsWith('v2-')), { timeout: 10_000 })
+    const missed = await channel.send('Lost between the shell and the page')
+    await expect.poll(() => lost).toBe(true)
+    const next = await channel.send('The next event')
+    await repair
+    await p.locator(`#m-${next.id}`).waitFor({ state: 'attached', timeout: 10_000 })
+    await p.locator(`#m-${missed.id}`).waitFor({ state: 'attached', timeout: 10_000 })
+    expect(await p.locator(`#m-${next.id}`).count()).toBe(1)
+    expect(connections).toBe(1)
+  } finally { await f.stop() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a gap refresh cannot resurrect a finished run when its busy overview arrives late', async () => {
+  const f = await startFold()
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  try {
+    const p = await f.page()
+    const { id } = f.demo.thread
+    const activity = f.hub.sessions.activity
+    const epoch = activity.hello('workstation')
+    const report = (seq: number, running: boolean) => activity.report('workstation', { epoch, seq, threads: [{ id, running, workers: false, waiting: false }] })
+    let lost = false, dropEnd = false, missedEnd = false
+    await p.routeWebSocket('**/client/events', client => {
+      const server = client.connectToServer()
+      server.onMessage(raw => {
+        const { t, d } = JSON.parse(String(raw))
+        if (t === 'DROP_ONCE') { lost = true; return }
+        if (dropEnd && t === 'SESSION_STATE' && d.id === id && d.activity?.working === false) {
+          missedEnd = true
+          return
+        }
+        client.send(raw)
+      })
+    })
+    await f.go(p, `#/c/${id}`)
+    await p.locator('.composer textarea').first().waitFor()
+    const line = p.locator('.footer .working-dots')
+    report(1, true)
+    await line.waitFor()
+    let held = false
+    await p.route('**/client/overview', async route => {
+      const response = await route.fetch()
+      const { sessions } = await response.json()
+      held = sessions.some((s: { id: string; activity?: { working: boolean } }) => s.id === id && s.activity?.working)
+      await gate
+      await route.fulfill({ response })
+    }, { times: 1 })
+    f.hub.events.send('DROP_ONCE', {})
+    await expect.poll(() => lost).toBe(true)
+    f.hub.events.send('AFTER_GAP', {})
+    await expect.poll(() => held).toBe(true)
+    report(2, false)
+    await line.waitFor({ state: 'detached' })
+    const landed = p.waitForResponse(r => r.url().endsWith('/client/overview'))
+    release()
+    await (await landed).finished()
+    await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    expect(await line.count()).toBe(0)
+    // Conversely, lose the end itself. The next frame must repair the line
+    // from the hub's current state, even with the original socket still open.
+    report(3, true)
+    await line.waitFor()
+    dropEnd = true
+    report(4, false)
+    await expect.poll(() => missedEnd).toBe(true)
+    f.hub.events.send('AFTER_GAP', {})
+    await line.waitFor({ state: 'detached', timeout: 10_000 })
+  } finally { release(); await f.stop() }
+}, 60_000)
 
 test.skipIf(!behaviour)('the app resumes after a lost connection with a smaller response and still sees the missed message', async () => {
   const f = await startFold()
@@ -39,7 +158,7 @@ test.skipIf(!behaviour)('the app resumes after a lost connection with a smaller 
     await cut()
     await expect.poll(() => f.hub.events.connections().length).toBe(0)
     const m = await channel.send('While the connection was away')
-    const next = p.waitForResponse(r => r.url().endsWith('/client/state') && Boolean(r.request().headers()['x-vocorum-state']?.startsWith('v1-')))
+    const next = p.waitForResponse(r => r.url().endsWith('/client/state') && Boolean(r.request().headers()['x-vocorum-state']?.startsWith('v2-')))
     resume()
     const response = await next
     const delta = await response.json()

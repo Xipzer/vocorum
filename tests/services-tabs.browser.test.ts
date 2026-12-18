@@ -1,11 +1,12 @@
-// Services is in the user panel only: a thread's header has no Services button of its own. With a
+// Services is in Machines: a thread's header has no Services button of its own. With a
 // thread open, the drawer has two tabs, This thread and All, Discord's tabs with a line that slides
 // to the one chosen. The choice is kept on this device: with This thread chosen, each thread shows
 // its own; a page with no thread shows all, and This thread is back once a thread is open again.
 
+import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let other = ''
@@ -29,34 +30,109 @@ async function open(size: 'desktop' | 'phone' = 'desktop', storage: Record<strin
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: true, services } }))
   return p
 }
-const panel = (p: Page) => p.locator('.side-panel', { has: p.locator('.panel-title', { hasText: 'Services' }) })
+const panel = (p: Page) => p.locator('.machines-panel')
 const names = (p: Page) => panel(p).locator('.service-row .result-name, .service-row strong').allInnerTexts()
 const rows = (p: Page) => panel(p).locator('.service-row').count()
 const tab = (p: Page, name: string) => panel(p).getByRole('tab', { name })
 
-test.skipIf(!behaviour)('a thread header has no Services button; the user panel opens the drawer with This thread and All, remembered', async () => {
+test.skipIf(!ready)('removing a service invalidates its open confirmation', async () => {
+  const p = await open()
+  let posts = 0
+  try {
+    await p.route('**/client/services/*/*', async r => {
+      if (r.request().method() === 'POST') posts++
+      await r.fulfill({ json: { events: [] } })
+    })
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    await openDashboardTab(p, 'Services')
+    await panel(p).locator('.service-row', { hasText: 'web-api' }).click()
+    await panel(p).getByRole('button', { name: 'Stop', exact: true }).click()
+    const action = p.getByRole('menuitem', { name: 'Stop', exact: true })
+    await action.waitFor()
+    f.hub.events.send('SERVICES', { services: [] })
+    await panel(p).getByText('Service removed').waitFor()
+    expect(await action.count()).toBe(0)
+    expect(posts).toBe(0)
+  } finally { await p.context().close() }
+})
+
+for (const size of ['phone', 'desktop'] as const) for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!ready)(`late startup services respect the fresh thread filter, ${size} ${theme}`, async () => {
+    const p = await f.page(size, { theme, servicesTab: 'all' })
+    const gate = Promise.withResolvers<void>()
+    const first = Promise.withResolvers<void>()
+    let reads = 0
+    await p.route('**/client/services', async route => {
+      const old = ++reads === 1
+      if (old) { first.resolve(); await gate.promise }
+      const services = [unit(old ? 'former-api' : 'current-api', [f.demo.thread.id]), unit('another-job', [other])]
+      await route.fulfill({ json: { available: true, services } })
+    })
+    try {
+      await f.go(p, `#/c/${f.demo.thread.id}`)
+      await first.promise
+      const draft = p.locator('.composer textarea').first()
+      await draft.fill('Review this draft later')
+      await draft.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(7, 11))
+      if (size === 'phone') await p.locator('.chat-header .icon-button.menu').first().tap()
+      await openDashboardTab(p, 'Services', size === 'phone')
+      await panel(p).locator('.service-row', { hasText: 'current-api' }).waitFor()
+      await tab(p, 'This thread').click()
+      await expect.poll(() => rows(p)).toBe(1)
+      const late = p.waitForResponse('**/client/services')
+      gate.resolve()
+      await (await late).finished()
+      await p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      if (stage) await p.screenshot({ path: `${shots}/${stage}-${size}-${theme}-services.png`, animations: 'disabled' })
+      expect.soft(await panel(p).locator('.service-row').innerText()).toContain('current-api')
+      expect(await tab(p, 'This thread').getAttribute('aria-selected')).toBe('true')
+      expect(await draft.inputValue()).toBe('Review this draft later')
+      expect(await draft.evaluate(el => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])).toEqual([7, 11])
+    } finally { gate.resolve(); await p.context().close() }
+  })
+}
+
+test.skipIf(!behaviour)('a thread header has no Services button; Machines opens Services with This thread and All, remembered', async () => {
   const p = await open()
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)
     await p.locator('.chat-title', { hasText: 'Fix footer' }).waitFor()
     expect(await p.locator('.chat-header [aria-label^="Services"]').count()).toBe(0)
-    await p.locator('.user-panel > .services-button').click()
+    // Record actual slides even if the whole transition passes between two samples.
+    // Opening the panel should place the line immediately, switching should slide it once.
+    const slides = await p.evaluateHandle(() => {
+      const targets: string[] = []
+      document.addEventListener('transitionrun', e => {
+        if (e.propertyName !== 'transform' || !(e.target instanceof Element) || !e.target.matches('.services-tabs .panel-tab-beam')) return
+        targets.push(e.target.parentElement!.querySelector<HTMLElement>('[aria-selected=true]')!.innerText)
+      })
+      return targets
+    })
+    await openDashboardTab(p, 'Services')
     await panel(p).locator('.service-row').first().waitFor()
-    expect(await panel(p).getByRole('tab').allInnerTexts()).toEqual(['This thread', 'All'])
+    expect(await panel(p).locator('.services-tabs').getByRole('tab').allInnerTexts()).toEqual(['This thread', 'All'])
     // All by default: every service on the machine.
     expect(await tab(p, 'All').getAttribute('aria-selected')).toBe('true')
     expect(await rows(p)).toBe(3)
     // This thread: its two. The line slides from All to it.
-    const beam = panel(p).locator('.panel-tab-beam')
+    const beam = panel(p).locator('.services-tabs .panel-tab-beam')
     const at = () => beam.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41)
+    // Verify the line against the actual tab, independently of the service row count.
+    const aligned = (name: 'All' | 'This thread') => tab(p, name).evaluate((button) => {
+      const line = button.parentElement!.querySelector('.panel-tab-beam')!.getBoundingClientRect()
+      const box = button.getBoundingClientRect()
+      return [Math.abs(Math.round(line.x - box.x)), Math.abs(Math.round(line.width - box.width))]
+    })
+    await expect.poll(() => aligned('All')).toEqual([0, 0])
+    expect(await slides.jsonValue()).toEqual([])
     const from = await at()
     expect(await beam.evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration))).toBeGreaterThan(0)
     await tab(p, 'This thread').click()
     await expect.poll(() => rows(p)).toBe(2)
     await expect.poll(at).toBeLessThan(from)
     // Once the slide is over, the line lies exactly under the chosen tab.
-    const box = (await tab(p, 'This thread').boundingBox())!
-    await expect.poll(async () => { const line = (await beam.boundingBox())!; return [Math.abs(Math.round(line.x - box.x)), Math.abs(Math.round(line.width - box.width))] }).toEqual([0, 0])
+    await expect.poll(() => aligned('This thread')).toEqual([0, 0])
+    expect(await slides.jsonValue()).toEqual(['This thread'])
     // Another thread, the drawer still open: its own services (none).
     await f.go(p, `#/c/${other}`)
     await p.locator('.chat-title', { hasText: 'Migrate the parser' }).waitFor()
@@ -65,19 +141,21 @@ test.skipIf(!behaviour)('a thread header has no Services button; the user panel 
     // A page with no thread: no tabs, all of them.
     await f.go(p, '#/overview')
     await expect.poll(() => rows(p)).toBe(3)
-    expect(await panel(p).getByRole('tab').count()).toBe(0)
+    expect(await panel(p).locator('.services-tabs').getByRole('tab').count()).toBe(0)
     // Back in a thread: This thread again.
     await f.go(p, `#/c/${f.demo.thread.id}`)
     await expect.poll(() => rows(p)).toBe(2)
     expect(await tab(p, 'This thread').getAttribute('aria-selected')).toBe('true')
     // Kept across a reload; arrow keys move between the tabs.
     await p.reload()
-    await p.locator('.user-panel > .services-button').click()
+    await openDashboardTab(p, 'Services')
     await expect.poll(() => rows(p)).toBe(2)
+    await expect.poll(() => aligned('This thread')).toEqual([0, 0])
     await tab(p, 'This thread').focus()
     await p.keyboard.press('ArrowRight')
     await expect.poll(() => rows(p)).toBe(3)
     expect(await tab(p, 'All').evaluate((el) => el === document.activeElement)).toBe(true)
+    await expect.poll(() => aligned('All')).toEqual([0, 0])
   } finally {
     await p.context().close()
   }
@@ -89,7 +167,7 @@ test.skipIf(!behaviour)('phone: the same tabs in the drawer opened from the user
     await f.go(p, `#/c/${f.demo.thread.id}`)
     await p.locator('.chat-header .icon-button.menu').first().tap()
     await p.locator('.sidebar.open').waitFor()
-    await p.locator('.user-panel > .services-button').tap()
+    await openDashboardTab(p, 'Services', true)
     await panel(p).getByRole('tab', { name: 'This thread' }).waitFor()
     expect(await tab(p, 'This thread').getAttribute('aria-selected')).toBe('true')
     await expect.poll(() => rows(p)).toBe(2)
@@ -169,14 +247,14 @@ test.skipIf(!behaviour)('the hub records a service\'s agents; a machine\'s direc
     await f.go(p, '#/overview')
     const dm = await p.evaluate(async () => (await (await fetch('/client/dms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'workstation' }) })).json()) as { id: string })
     await f.go(p, `#/c/${dm.id}`)
-    await p.locator('.user-panel > .services-button').click()
+    await openDashboardTab(p, 'Services')
     await panel(p).locator('.service-row').first().waitFor()
-    expect(await panel(p).getByRole('tab').allInnerTexts()).toEqual(['This agent', 'All'])
+    expect(await panel(p).locator('.services-tabs').getByRole('tab').allInnerTexts()).toEqual(['This agent', 'All'])
     await tab(p, 'This agent').click()
     await expect.poll(() => panel(p).locator('.service-row').allInnerTexts()).toEqual([expect.stringContaining('footer-preview'), expect.stringContaining('site-preview')])
     // A page with no agent: no tabs, all of them.
-    await f.go(p, '#/inbox')
-    await expect.poll(() => panel(p).getByRole('tab').count()).toBe(0)
+    await f.go(p, '#/overview')
+    await expect.poll(() => panel(p).locator('.services-tabs').getByRole('tab').count()).toBe(0)
     await expect.poll(() => rows(p)).toBe(3)
   } finally {
     await p.context().close()

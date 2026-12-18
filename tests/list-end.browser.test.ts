@@ -3,15 +3,20 @@
 // room at its foot as tall as it had ever been (scroll-anchor.ts), so after rows left while he was
 // scrolled down (threads going quiet into "N older") it scrolled on past its end by up to a screen.
 // The room is now only what holds the view where it is when rows leave, until he next scrolls.
-// And the NEW pill at the top stands in a band of its own: the list starts under it, so it covers
-// no row, and the list scrolls by the band as it comes and goes, so no row moves.
+// The NEW pill at the top floats over the rows as Discord's does (items 104 and 106): it takes no room,
+// so no row moves as it comes and goes; it lies inside the list's panel (item 102); it springs in when
+// unread rows lie above the view, goes by itself after its hold, and comes back for a row that turns
+// unread out of view; on a computer it also goes as the row comes near the edge and comes back when
+// it scrolls away again. Where motion is reduced it fades. It shows and goes only PILL_SETTLE_MS after
+// the list stops scrolling, never during a scroll (Discord desktop's, measured in its films).
 // Phone and iPad as a browser and as the app; the desktop list as well.
 // FOLD_SHOTS takes the list's end and the pill at 440x956 as the app, in Vocorum and Dark.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { PILL_FADE_MS, PILL_HOLD_MS, PILL_IN_MS, PILL_NEAR_PX, PILL_OUT_MS, PILL_SETTLE_MS, PILL_SPRING, RETREAT_MS, RISE, RISE_MS } from '../web/src/list-pill.ts'
 import { behaviour, MODES, ready, shots, startFold, still, stills, type AppMode, type Fold, type Size } from './fold-kit.ts'
 
 let f: Fold
@@ -25,9 +30,8 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
-// What a list's foot keeps under its last row: its own 12px padding; under that, on every size, 8px
-// to the You bar's top (the side's room for the bar is the bar, 16px and the home bar's inset; the
-// bar stands max(8px, inset) up). So 20 from the last row to the bar.
+// At rest the last row clears the account card by 20px with no home inset.
+// On phones and computers the final 8px scrolls with the rows so there is no band above the card.
 const PAD = 12
 const TO_BAR = 20
 
@@ -39,6 +43,15 @@ const WHERE: Where[] = [
 ]
 // Every computer: 1440x900 and 2560x1440, in a browser and as the Windows app.
 const DESKS: Where[] = [['1440x900', 'desktop'], ['2560x1440', { width: 2560, height: 1440 }]].flatMap(([label, size]) => [false, true].map((windows) => ({ name: `a computer at ${label as string} ${windows ? 'as the Windows app' : 'in a browser'}`, size: size as Size, phone: false, desk: true, windows })))
+const groups = [
+  { name: 'phones', views: WHERE.filter((w) => w.phone) },
+  { name: 'iPads', views: WHERE.filter((w) => !w.phone && !w.desk) },
+  { name: 'computers', views: DESKS.filter((w) => w.size === 'desktop') },
+]
+const holdGroups = [
+  ...groups.map((group) => ({ ...group, reduce: true })),
+  { name: 'phone and Windows apps', views: [WHERE.find((w) => w.phone && w.app?.ios)!, DESKS.find((w) => w.size === 'desktop' && w.windows)!], reduce: false },
+]
 
 async function open(w: Where, storage: Record<string, string> = {}) {
   const p = await f.page(w.size, storage, w.desk ? { windows: Boolean(w.windows) } : { touch: true, ...w.app })
@@ -46,7 +59,8 @@ async function open(w: Where, storage: Record<string, string> = {}) {
   if (w.phone) await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.sidebar .user-panel').locator('visible=true').waitFor()
   await p.locator('.channel-list .channel', { hasText: 'room-39' }).waitFor({ state: 'attached' })
-  await p.waitForTimeout(400)
+  await p.evaluate(async () => { await document.fonts.ready })
+  await painted(p)
   return p
 }
 
@@ -79,11 +93,19 @@ const measure = (p: Page) =>
       covered: pill ? seen.filter((r) => meets(r.box, pill)).map((r) => r.key) : [],
     }
   })
+// Scroll events and the anchors' mutation and resize callbacks run before paint. Cross a paint
+// between steps, even when scrolling to an end already reached (which fires no scroll event).
+const painted = (p: Page) => p.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 const scrollBy = async (p: Page, by: number | 'end') => {
   await p.locator('.channel-list').locator('visible=true').first().evaluate((el, d) => { el.scrollTop = d === 'end' ? el.scrollHeight : el.scrollTop + d }, by)
-  await p.waitForTimeout(250)
+  await painted(p)
 }
-const settle = (p: Page) => p.waitForTimeout(600)
+// Only an absence check needs to wait out the entire decision window.
+const FRAMES = 67 // commit and two frames, plus a frame's slack on a loaded machine
+async function staysHidden(p: Page) {
+  await p.waitForTimeout(PILL_SETTLE_MS + FRAMES)
+  expect(await p.locator(PILL).count()).toBe(0)
+}
 
 let made = 0
 /** A category at the list's foot with `n` channels in it (each test its own). */
@@ -95,70 +117,198 @@ async function tail(n: number) {
   return ids
 }
 /** A channel at the list's head, above everything a scrolled list shows. */
-const head = async () => (await f.hub.twin.simulateChannelCreate({ guildId, type: 0, name: `head-${made++}`, position: -100 + made })).id
+const heads: string[] = []
+const head = async () => {
+  const id = (await f.hub.twin.simulateChannelCreate({ guildId, type: 0, name: `head-${made++}`, position: -100 + made })).id
+  heads.push(id)
+  return id
+}
+// A row made at the head of the list goes with its test, passed or not: one left unread would call the
+// next test's pill.
+afterEach(async () => {
+  if (ready) await Promise.all(f.browser.contexts().map((c) => c.close()))
+  for (const id of heads.splice(0)) await f.hub.twin.simulateChannelDelete({ channelId: id }).catch(() => {})
+})
 
 for (const w of WHERE)
   test.skipIf(!behaviour)(`${w.name}: scrolled to its end, the list stops at its last row and the bar's room; rows leaving keep the view, and leave no room behind`, async () => {
     const ids = await tail(8)
     const p = await open(w)
+    const foot = w.phone || w.desk ? TO_BAR : PAD
     await p.locator('.channel-list .channel', { hasText: `tail-${made - 1}-7` }).waitFor({ state: 'attached' })
     await scrollBy(p, 'end')
     let m = await measure(p)
     expect(m.atEnd && m.scrollTop > 0).toBe(true)
-    expect([m.beyond, m.toFoot, m.toBar]).toEqual([PAD, PAD, TO_BAR])
+    expect([m.beyond, m.toFoot, m.toBar]).toEqual([foot, foot, TO_BAR])
     // Five rows at the foot leave while he looks at it: what he sees stays where it is.
     const before = m.tops
     for (const id of ids.slice(3)) await f.hub.twin.simulateChannelDelete({ channelId: id })
     await p.locator('.channel-list .channel', { hasText: `tail-${made - 1}-7` }).waitFor({ state: 'detached' })
-    await settle(p)
+    await painted(p)
     m = await measure(p)
-    const kept = Object.keys(m.tops).filter((k) => k in before)
-    expect(kept.length).toBeGreaterThan(3)
-    expect(kept.map((k) => m.tops[k])).toEqual(kept.map((k) => before[k]))
+    sameTops(before, m.tops)
     // The room that held them is never more than what showed under the last row, and goes as soon as he
     // scrolls: up a little (less than that room) and back to the end, the list ends at its last row and the bar's room.
     expect(m.beyond).toBeLessThanOrEqual(m.client)
-    expect(m.beyond).toBeGreaterThan(PAD + 60)
+    expect(m.beyond).toBeGreaterThan(foot + 60)
     await scrollBy(p, -60)
     await scrollBy(p, 'end')
     m = await measure(p)
     expect(m.atEnd).toBe(true)
-    expect([m.beyond, m.toFoot, m.toBar]).toEqual([PAD, PAD, TO_BAR])
-    await p.context().close()
+    expect([m.beyond, m.toFoot, m.toBar]).toEqual([foot, foot, TO_BAR])
   }, 120_000)
 
-for (const w of WHERE)
-  test.skipIf(!behaviour)(`${w.name}: the NEW pill at the top covers no row, and no row moves when it comes or goes`, async () => {
-    const top = await head()
+const PILL = '.list-pill-dock.top .list-pill'
+const news = (channelId: string) => f.hub.twin.simulateUserMessage({ channelId, userId: f.hub.options.config.botUserId, content: 'news above the fold' })
+/** Until the pill has sprung away by itself: its hold, its way out, and a little. */
+const outlast = (p: Page, timeout = PILL_HOLD_MS + Math.max(PILL_OUT_MS, PILL_FADE_MS) + 1500) =>
+  p.waitForFunction((sel) => !document.querySelector(sel), PILL, { timeout })
+const sameTops = (a: Record<string, number>, b: Record<string, number>) => {
+  const kept = Object.keys(b).filter((k) => k in a)
+  expect(kept.length).toBeGreaterThan(3)
+  expect(kept.map((k) => b[k])).toEqual(kept.map((k) => a[k]))
+}
+
+// One hub message, up to four independent windows. Each step finishes in every window before
+// the next message is sent. They share the real three-second hold, never a clock or a DOM.
+async function windows(views: Where[], row: string, reduce = true) {
+  const pages = await Promise.all(views.map(async (w) => {
     const p = await open(w)
-    await p.locator(`.channel-list [data-nav="${top}"]`).waitFor({ state: 'attached' })
+    if (!reduce) await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.locator(`.channel-list [data-nav="${row}"]`).waitFor({ state: 'attached' })
     await scrollBy(p, 'end')
-    await scrollBy(p, -200)
-    await settle(p)
-    const before = await measure(p)
-    expect(before.pill).toBeNull()
-    // Something new above what he sees.
-    await f.hub.twin.simulateUserMessage({ channelId: top, userId: f.hub.options.config.botUserId, content: 'news above the fold' })
-    await p.locator('.list-pill-dock.top .list-pill').waitFor()
-    await settle(p)
-    const shown = await measure(p)
-    // The list starts under the pill's band: no row in view lies under the pill.
-    expect(shown.covered).toEqual([])
-    expect(shown.listTop).toBeGreaterThanOrEqual(shown.pill!.bottom)
-    // And every row still in view is where it was.
-    const kept = Object.keys(shown.tops).filter((k) => k in before.tops)
-    expect(kept.length).toBeGreaterThan(3)
-    expect(kept.map((k) => shown.tops[k])).toEqual(kept.map((k) => before.tops[k]))
-    // It goes (the row it points to leaves): the rows stay where they are again.
-    await f.hub.twin.simulateChannelDelete({ channelId: top })
-    await p.locator('.list-pill-dock.top .list-pill').waitFor({ state: 'detached' })
-    await settle(p)
-    const gone = await measure(p)
-    expect(gone.listTop).toBe(before.listTop)
-    const still = Object.keys(gone.tops).filter((k) => k in shown.tops)
-    expect(still.length).toBeGreaterThan(3)
-    expect(still.map((k) => gone.tops[k])).toEqual(still.map((k) => shown.tops[k]))
-    await p.context().close()
+    return { p, w }
+  }))
+  return <T>(step: (p: Page, w: Where, i: number) => Promise<T>) => Promise.all(pages.map(async ({ p, w }, i) => {
+    try { return await step(p, w, i) }
+    catch (error) { throw new Error(`${w.name}: ${error}`, { cause: error }) }
+  }))
+}
+
+// Start sampling before the message so even a short fade can't finish during a round trip.
+// Keep the actual Web Animations: the browser can still tell us their keyframes after removal.
+const watchPill = (p: Page) => p.evaluateHandle((sel) => {
+  const runs = new Map<string, Animation>()
+  const sample = () => {
+    const pill = document.querySelector(sel)
+    const phase = pill?.getAttribute('data-phase'), run = pill?.getAnimations()[0]
+    if (phase && run && !runs.has(phase)) runs.set(phase, run)
+    if (!runs.has('out')) requestAnimationFrame(sample)
+  }
+  sample()
+  return () => Array.from(runs, ([phase, run]) => {
+    const effect = run.effect as KeyframeEffect
+    const keys = effect.getKeyframes().flatMap((k) => Object.keys(k).filter((n) => !['offset', 'computedOffset', 'easing', 'composite'].includes(n)))
+    return { phase, keys, easing: effect.getTiming().easing ?? '', duration: effect.getTiming().duration }
+  })
+}, PILL)
+
+const fullyShown = (p: Page) => p.locator(PILL).evaluate(async (el) => {
+  await Promise.all(el.getAnimations().map((a) => a.finished))
+})
+
+for (const { name, views, reduce } of holdGroups)
+  test.skipIf(!behaviour)(`${name}: the NEW pill floats, ${reduce ? 'fades' : 'springs'}, holds and returns only for new unreads`, async () => {
+    const first = await head(), second = await head()
+    const each = await windows(views, second, reduce)
+    const before = await each(async (p) => {
+      await scrollBy(p, -200)
+      await staysHidden(p)
+      return { layout: await measure(p), animations: await watchPill(p) }
+    })
+    const asked = Date.now()
+    await news(first)
+    await each(async (p, w, i) => {
+      const { layout, animations } = before[i]!
+      await fullyShown(p)
+      const shown = await measure(p)
+      expect(shown.listTop).toBe(layout.listTop)
+      sameTops(layout.tops, shown.tops)
+      expect(shown.covered.length).toBeGreaterThan(0)
+      expect((await inside(p)).out).toBe(0)
+      await outlast(p)
+      expect(Date.now() - asked).toBeGreaterThanOrEqual(PILL_HOLD_MS)
+      sameTops(layout.tops, (await measure(p)).tops)
+      const runs = await animations.evaluate((read) => read())
+      expect(runs.map((run) => run.phase)).toEqual(['in', 'out'])
+      const into = runs[0]!, away = runs[1]!
+      if (reduce) {
+        expect([into.keys, away.keys]).toEqual([['opacity', 'opacity'], ['opacity', 'opacity']])
+        expect([into.duration, away.duration]).toEqual([PILL_FADE_MS, PILL_FADE_MS])
+      } else {
+        expect(into.keys).toContain('transform')
+        // The browser writes the curve back with every stop's place: 0 at 0%, 1 at 100%.
+        const stops = (curve: string) => curve.replace(/^linear\(0( 0%)?, /, 'linear(0, ').replace(/, 1( 100%)?\)$/, ', 1)')
+        // On a computer the top strip takes the bottom strip's spring, mirrored: it slides down from the edge.
+        const desk = !w.phone && !!w.desk
+        expect([stops(into.easing), into.duration, away.duration]).toEqual(desk ? [RISE, RISE_MS, RETREAT_MS] : [PILL_SPRING, PILL_IN_MS, PILL_OUT_MS])
+        expect(Number(/linear\(0, ([\d.]+) /.exec(PILL_SPRING)![1])).toBeGreaterThan(0)
+      }
+      // A scroll alone does not call it back for what he has been told of.
+      await scrollBy(p, -40)
+      await scrollBy(p, 40)
+      await staysHidden(p)
+    })
+    await news(second)
+    await each((p) => p.locator(PILL).waitFor())
+  }, 120_000)
+
+// Give the test the handle only after a real scroll. Keep moving for a full settle interval
+// after the unread appears in this window. On the way back, bring the row into view on the
+// last step. Record the FIRST phase change, including any premature one, on the frame it occurs.
+const scrolling = (p: Page, row: string, back: boolean) =>
+  p.locator(`.channel-list [data-nav="${row}"]`).evaluateHandle(async (el, [sel, interval, back]) => {
+    const list = el.closest('.channel-list')!
+    const phase = () => document.querySelector(sel)?.getAttribute('data-phase') ?? null
+    const initial = phase(), start = performance.now()
+    let last = start, unread = 0, sign = 1, stopped = false
+    const moved = () => { last = performance.now() }
+    list.addEventListener('scroll', moved)
+    const started = new Promise<void>((done) => list.addEventListener('scroll', () => done(), { once: true }))
+    const result = new Promise<{ to: string | null; delay: number }>((done, fail) => {
+      const sample = () => {
+        const now = performance.now(), to = phase()
+        if (to !== initial || now - start > 5000) {
+          list.removeEventListener('scroll', moved)
+          if (!stopped) return fail(new Error(`Still scrolling: unread=${unread}, phase=${to}`))
+          return done({ to, delay: now - last })
+        }
+        if (!unread && el.classList.contains('unread')) unread = now
+        if (!stopped) {
+          if (unread && now - unread >= interval) {
+            stopped = true
+            if (back) list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top - 40
+          } else list.scrollTop += 30 * (sign = -sign)
+        }
+        requestAnimationFrame(sample)
+      }
+      sample()
+    })
+    await Promise.race([started, result])
+    return { result }
+  }, [PILL, PILL_SETTLE_MS + FRAMES, back] as const)
+
+async function rested(run: Awaited<ReturnType<typeof scrolling>>, phase: 'in' | 'out') {
+  const change = await run.evaluate((r) => r.result)
+  expect(change.to).toBe(phase)
+  expect(change.delay).toBeGreaterThanOrEqual(PILL_SETTLE_MS - 1)
+  expect(change.delay).toBeLessThanOrEqual(PILL_SETTLE_MS + FRAMES)
+}
+
+for (const { name, views } of groups)
+  test.skipIf(!behaviour)(`${name}: the NEW pill shows and goes only once the list has rested ${PILL_SETTLE_MS}ms after a scroll`, async () => {
+    const row = await head()
+    const each = await windows(views, row)
+    const runs = await each(async (p) => {
+      await scrollBy(p, -300)
+      await outlast(p)
+      return scrolling(p, row, false)
+    })
+    await news(row)
+    await each(async (p, _, i) => {
+      await rested(runs[i]!, 'in')
+      await rested(await scrolling(p, row, true), 'out')
+    })
   }, 120_000)
 
 // Item 102: the top pill lies inside the list's panel, never over its line or its round corner, within
@@ -185,21 +335,29 @@ const inside = (p: Page) =>
     }
   })
 
-for (const w of [...WHERE, ...DESKS.filter((d) => d.size !== 'desktop' || d.windows)])
-  test.skipIf(!behaviour)(`${w.name}: the NEW pill at the top lies inside the list's panel, within the rows' inset`, async () => {
-    const top = await head()
-    const p = await open(w)
-    await p.locator(`.channel-list [data-nav="${top}"]`).waitFor({ state: 'attached' })
-    await scrollBy(p, 'end')
-    await f.hub.twin.simulateUserMessage({ channelId: top, userId: f.hub.options.config.botUserId, content: 'news above the fold' })
-    await p.locator('.list-pill-dock.top .list-pill').waitFor()
-    await settle(p)
-    const m = await inside(p)
-    expect(m.out, JSON.stringify(m)).toBe(0)
-    expect(m.pill.left, JSON.stringify(m)).toBeGreaterThanOrEqual(m.rows.left - 0.5)
-    expect(m.pill.right, JSON.stringify(m)).toBeLessThanOrEqual(m.rows.right + 0.5)
-    await f.hub.twin.simulateChannelDelete({ channelId: top })
-    await p.context().close()
+// At the list's end, check the panel inset on the same pill we then scroll towards.
+for (const { name, views } of [...groups, { name: 'wide computers', views: DESKS.filter((d) => d.size !== 'desktop') }])
+  test.skipIf(!behaviour)(`${name}: the NEW pill fits the inset, goes near the edge and returns only on computers`, async () => {
+    const row = await head()
+    const each = await windows(views, row)
+    await news(row)
+    await each(async (p, w) => {
+      await p.locator(PILL).waitFor()
+      await fullyShown(p)
+      const m = await inside(p)
+      expect(m.out, JSON.stringify(m)).toBe(0)
+      expect(m.pill.left, JSON.stringify(m)).toBeGreaterThanOrEqual(m.rows.left - 0.5)
+      expect(m.pill.right, JSON.stringify(m)).toBeLessThanOrEqual(m.rows.right + 0.5)
+      // Its foot comes within the threshold above the edge; the pill goes before its hold ends.
+      await p.locator(`.channel-list [data-nav="${row}"]`).evaluate((el, near) => {
+        el.scrollIntoView({ block: 'start' })
+        el.closest('.channel-list')!.scrollTop += el.getBoundingClientRect().height + near - 2
+      }, PILL_NEAR_PX)
+      await outlast(p, PILL_HOLD_MS / 2)
+      await scrollBy(p, 200)
+      if (w.desk) await p.locator(PILL).waitFor({ timeout: 2000 })
+      else await staysHidden(p)
+    })
   }, 120_000)
 
 for (const theme of ['vocorum', 'dark'] as const)
@@ -212,7 +370,8 @@ for (const theme of ['vocorum', 'dark'] as const)
     // As he had it: scrolled down, rows leave, he scrolls on to the end.
     await scrollBy(p, 'end')
     for (const id of ids.slice(2)) await f.hub.twin.simulateChannelDelete({ channelId: id })
-    await settle(p)
+    await p.locator(`.channel-list [data-nav="${ids.at(-1)}"]`).waitFor({ state: 'detached' })
+    await painted(p)
     await scrollBy(p, -120)
     await scrollBy(p, 'end')
     await still(p, `list-end-${theme}`)
@@ -221,10 +380,9 @@ for (const theme of ['vocorum', 'dark'] as const)
     const left = await p.locator('.channel-list').locator('visible=true').first().evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))
     fs.writeFileSync(path.join(shots, `${process.env['FOLD_SHOTS']}-list-end-${theme}.measure.json`), JSON.stringify({ toBar: m.toBar, beyond: m.beyond, left }))
     await scrollBy(p, -200)
-    await f.hub.twin.simulateUserMessage({ channelId: top, userId: f.hub.options.config.botUserId, content: 'news above the fold' })
-    await p.locator('.list-pill-dock.top .list-pill').waitFor()
+    await news(top)
+    await p.locator(PILL).waitFor()
     await still(p, `list-pill-${theme}`)
-    await p.context().close()
   }, 120_000)
 
 for (const theme of ['vocorum', 'dark'] as const)
@@ -233,8 +391,43 @@ for (const theme of ['vocorum', 'dark'] as const)
     const p = await open({ name: '', size: 'desktop', phone: false, desk: true, windows: true }, theme === 'dark' ? { theme: 'dark' } : {})
     await p.locator(`.channel-list [data-nav="${top}"]`).waitFor({ state: 'attached' })
     await scrollBy(p, 'end')
-    await f.hub.twin.simulateUserMessage({ channelId: top, userId: f.hub.options.config.botUserId, content: 'news above the fold' })
-    await p.locator('.list-pill-dock.top .list-pill').waitFor()
+    await news(top)
+    await p.locator(PILL).waitFor()
     await still(p, `desk-pill-${theme}`)
-    await p.context().close()
   }, 120_000)
+
+// Frame strips of the spring, in and away: the pill's animation held and stepped through ten frames
+// (a 60fps frame is 16.7ms), each frame a still of the list's top.
+for (const [label, w] of [['desk', DESKS.find((d) => d.size === 'desktop' && d.windows)!], ['phone', WHERE.find((x) => x.phone && x.app?.ios && (x.size as { width: number }).width === 440)!]] as const)
+  for (const theme of ['vocorum', 'dark'] as const)
+    test.skipIf(!stills)(`stills: the NEW pill springing in and away, ${label}, ${theme}`, async () => {
+      const row = await head()
+      const p = await open(w, theme === 'dark' ? { theme: 'dark' } : {})
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await p.locator(`.channel-list [data-nav="${row}"]`).waitFor({ state: 'attached' })
+      await scrollBy(p, 'end')
+      await outlast(p)
+      for (const way of ['in', 'out'] as const) {
+        // Held at its first frame as it starts: in when the news comes, away when its hold is over.
+        const held = p.evaluate(([sel, phase]) => new Promise<void>((done) => {
+          const look = () => {
+            const pill = document.querySelector(sel)
+            const run = pill?.getAttribute('data-phase') === phase ? pill.getAnimations()[0] : undefined
+            if (run) { run.pause(); run.currentTime = 0; (window as unknown as { held: Animation }).held = run; done() } else requestAnimationFrame(look)
+          }
+          look()
+        }), [PILL, way] as const)
+        if (way === 'in') await news(row)
+        await held
+        const length = label === 'desk' ? (way === 'in' ? RISE_MS : RETREAT_MS) : way === 'in' ? PILL_IN_MS : PILL_OUT_MS
+        const panel = (await p.locator('.sidebar .side-main').locator('visible=true').first().boundingBox())!
+        const pill = (await p.locator(PILL).boundingBox())!
+        for (let i = 0; i < 10; i++) {
+          const t = Math.round((i * length) / 9)
+          await p.evaluate((at) => { (window as unknown as { held: Animation }).held.currentTime = at }, t)
+          fs.mkdirSync(path.join(shots, 'frames'), { recursive: true })
+          await p.screenshot({ path: path.join(shots, 'frames', `${label}-${theme}-${way}-${String(i)}-${t}ms.png`), clip: { x: panel.x, y: Math.max(0, pill.y - 40), width: Math.min(panel.width, 340), height: 110 } })
+        }
+        await p.evaluate(() => (window as unknown as { held: Animation }).held.play())
+      }
+    }, 120_000)

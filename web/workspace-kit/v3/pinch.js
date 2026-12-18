@@ -196,6 +196,15 @@ export function installPinch(layer             , picture                        
   }
   if (options.doubleTap) layer.addEventListener('dblclick', dbl)
   return {
+    // Drop the old contact geometry without losing a deliberate zoom.
+    interrupt: () => {
+      down1 = lastTap = null
+      if (!pinch && !pan) return
+      pinch = pan = null
+      if (s <= 1.02) return reset()
+      keep()
+      write(false)
+    },
     reset: () => { if (el) { s = 1; tx = 0; ty = 0; write(false) } },
     /** How far it is zoomed now: 1 at its fit. */
     scale: () => s,

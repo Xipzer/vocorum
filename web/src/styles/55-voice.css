@@ -86,6 +86,7 @@
 }
 .voice-flag {
   flex: none;
+  display: grid;
   color: var(--danger);
 }
 .voice-error {

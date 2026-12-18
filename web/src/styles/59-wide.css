@@ -8,15 +8,32 @@
    is 0px docked and 1px floating, and scales the width, a negative margin that takes the panel
    out of the row, and the float shadow (--shadow-float's numbers).
    Another wide panel joins by adding its selector to the second rule and setting the two sizes. */
+.thread-divider { display: none; }
 @media (min-width: 1101px) {
   .app {
     --panel-room: calc(100vw - var(--rail-w, 72px) - var(--side-w, var(--sidebar)) - var(--chat-min));
   }
-  /* 38% of the window up to 560px, and never narrower than a docked column (15-side-panels.css):
-     on a large window it grows with them. */
+  /* Automatic until dragged. Leave room for the parent even when a formerly
+     large thread floats on a narrower screen. */
   .side-panel.split-panel {
+    position: relative;
     --panel-min: 380px;
-    --panel-pref: max(clamp(380px, 38vw, 560px), var(--dock-w));
+    --panel-pref: min(70vw, var(--thread-width, max(clamp(380px, 38vw, 560px), var(--dock-w))));
+  }
+  .thread-divider {
+    display: block;
+    position: absolute;
+    inset: 0 auto 0 -4px;
+    width: 8px;
+    z-index: 9;
+    touch-action: none;
+    cursor: col-resize;
+  }
+  .thread-divider:is(:hover, :active, :focus-visible)::before {
+    content: '';
+    position: absolute;
+    inset: 0 3px;
+    background: var(--accent);
   }
   .side-panel.workspace.look {
     --panel-min: 560px;

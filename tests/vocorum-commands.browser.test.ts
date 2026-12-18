@@ -31,7 +31,7 @@ test.skipIf(!behaviour)('the list: Vocorum commands under their own heading, abo
   const p = await chat()
   await box(p).fill('/')
   await list(p).getByRole('option').first().waitFor()
-  expect(await names(p)).toEqual(['/theme', '/status', '/pins', '/inbox', '/settings', '/search', '/add-device', '/mark-read', '/threads', '/mute', '/notifications', '/remind', '/members', '/scheduled', '/shortcuts'])
+  expect(await names(p)).toEqual(['/theme', '/status', '/pins', '/inbox', '/settings', '/search', '/add-device', '/invite', '/mark-read', '/threads', '/mute', '/notifications', '/remind', '/members', '/scheduled', '/shortcuts'])
   expect(await list(p).locator('.slash-item').first().getAttribute('class')).toContain('vocorum')
   // Each app under its name, and each row ends with its app's name, as Discord's iPhone list.
   expect(await list(p).locator('.commands-head').allInnerTexts()).toEqual(['Vocorum', 'Workstation'])
