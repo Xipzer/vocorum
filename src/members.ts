@@ -214,7 +214,7 @@ export class Members {
     if (fields.permissions !== undefined) this.checkGrant(actor, BigInt(role.permissions), fields.permissions)
     // A position is one move of one role, numbered like a list (an older shell's swap is two of these).
     const { position, ...rest } = fields
-    if (position !== undefined) await this.hub.twin.setRolePositions({ guildId, positions: [{ id: roleId, position }], check: this.staysBelow(actor, guildId) })
+    if (position !== undefined) await this.hub.twin.setRolePositions({ guildId, positions: [{ id: roleId, position }], check: await this.staysBelow(v, actor, guildId) })
     const updated = await this.hub.twin.updateRole({ guildId, roleId, ...rest, permissions: rest.permissions === undefined ? undefined : String(rest.permissions) })
     this.hub.access.invalidate()
     return updated
@@ -243,19 +243,23 @@ export class Members {
     }
     // After the rank checks, so a list that reaches too high is still told so.
     if (new Set(moves.map((m) => m.position)).size !== moves.length) throw new HttpError(400, 'Two roles cannot take one position')
-    const roles = await this.hub.twin.setRolePositions({ guildId, positions: moves, check: this.staysBelow(actor, guildId) })
+    const roles = await this.hub.twin.setRolePositions({ guildId, positions: moves, check: await this.staysBelow(v, actor, guildId) })
     this.hub.access.invalidate()
     return roles
   }
 
   // The rank rule on the result, in the reorder's own transaction: no role that was below the actor's
-  // highest may end at or above it, whatever numbers were asked for.
-  private staysBelow(actor: { owner: boolean; topRole: number }, guildId: string) {
+  // highest may end at or above it, whatever numbers were asked for. His rank is read there too, from
+  // his roles' positions in the transaction: a delete that renumbered after the checks above moved it.
+  private async staysBelow(v: Viewer, actor: { owner: boolean }, guildId: string) {
     if (actor.owner) return undefined
+    const member = await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: v.userId } } })
+    const mine = new Set<string>(member ? JSON.parse(member.roles) : [])
     return (before: Array<{ id: string; position: number }>, after: Map<string, number>) => {
       const roles = before.filter((r) => r.id !== guildId)
-      const floor = Math.min(...roles.filter((r) => r.position >= actor.topRole).map((r) => after.get(r.id)!))
-      if (roles.some((r) => r.position < actor.topRole && after.get(r.id)! >= floor)) throw new HttpError(403, 'You can only manage roles below your highest role')
+      const top = Math.max(0, ...roles.filter((r) => mine.has(r.id)).map((r) => r.position))
+      const floor = Math.min(...roles.filter((r) => r.position >= top).map((r) => after.get(r.id)!))
+      if (roles.some((r) => r.position < top && after.get(r.id)! >= floor)) throw new HttpError(403, 'You can only manage roles below your highest role')
     }
   }
 

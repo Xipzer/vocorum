@@ -221,3 +221,25 @@ test('a result the check refuses is not written: the reorder is one transaction'
   await expect(t.hub.twin.setRolePositions({ guildId: guild, positions: [{ id: a, position: pb }, { id: b, position: pa }], check: () => { throw new Error('refused') } })).rejects.toThrow('refused')
   expect([await position(a), await position(b)]).toEqual([pa, pb])
 })
+
+// batch350 R1: a delete that renumbers between the rank checks and the reorder's transaction moves
+// the manager's own role down. The result check reads his rank inside the transaction, from his
+// roles, so the role he moves still ends below him.
+test('a delete wedged before the reorder\'s transaction cannot leave a role above the manager', async () => {
+  const x = await make('Wedge X'), d = await make('Wedge D')
+  const top = await position(managerRole)
+  const twin = t.hub.twin
+  const original = twin.setRolePositions.bind(twin)
+  let deleted: number | undefined
+  twin.setRolePositions = async (args) => {
+    twin.setRolePositions = original
+    deleted = (await manager.fetch(`${roles()}/${d}`, { method: 'DELETE' })).status
+    return original(args)
+  }
+  try {
+    const response = await move([{ id: x, position: top - 1 }])
+    expect(deleted).toBe(200)
+    expect([200, 403]).toContain(response.status)
+    expect(await position(x)).toBeLessThan(await position(managerRole))
+  } finally { twin.setRolePositions = original }
+})
