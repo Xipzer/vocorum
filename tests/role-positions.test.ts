@@ -95,3 +95,43 @@ test('a bot moves roles with Discord\'s own request', async () => {
     expect([await position(a), await position(b)]).toEqual([pb, pa])
   } finally { await bot.destroy() }
 })
+
+// Positions stay one strict order, as Discord's: a partial list or two reorders at once renumber the
+// rest instead of leaving two roles on one position (where rank and list order would disagree).
+const strict = async () => {
+  const all = await t.hub.twin.prisma.role.findMany({ where: { guildId: guild } })
+  const taken = all.filter(r => r.id !== guild).map(r => r.position)
+  return new Set(taken).size === taken.length
+}
+
+test('a partial list renumbers the rest, so no two roles share a position', async () => {
+  const lower = await make('Partial lower'), upper = await make('Partial upper')
+  const at = await position(lower)
+  expect((await move([{ id: upper, position: at }])).status).toBe(200)
+  expect(await position(upper)).toBe(at)
+  expect(await position(lower)).toBe(at + 1)
+  expect(await strict()).toBe(true)
+})
+
+test('two reorders at once over a shared role still leave a strict order', async () => {
+  const a = await make('Shared a'), b = await make('Shared b'), c = await make('Shared c')
+  const [pa, pb, pc] = [await position(a), await position(b), await position(c)]
+  const answers = await Promise.all([move([{ id: a, position: pb }, { id: b, position: pa }]), move([{ id: b, position: pc }, { id: c, position: pb }])])
+  expect(answers.map(r => r.status)).toEqual([200, 200])
+  expect(await strict()).toBe(true)
+})
+
+test('a list that puts two roles on one position is refused', async () => {
+  const a = await make('Same spot a'), b = await make('Same spot b')
+  const at = await position(a)
+  expect((await move([{ id: a, position: at }, { id: b, position: at }])).status).toBe(400)
+})
+
+test('a bot\'s list with a role twice is refused, as Discord refuses a malformed list', async () => {
+  const minted = await t.hub.store.addBot('studio')
+  await t.hub.reload()
+  const x = await make('Twice'), before = await position(x)
+  const response = await fetch(`${t.hub.localUrl}/api/v10/guilds/${guild}/roles`, { method: 'PATCH', headers: { authorization: `Bot ${minted.clientId}:${minted.secret}`, 'content-type': 'application/json' }, body: JSON.stringify([{ id: x, position: 1 }, { id: x, position: 7 }]) })
+  expect(response.status).toBe(400)
+  expect(await position(x)).toBe(before)
+})

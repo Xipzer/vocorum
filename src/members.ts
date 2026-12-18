@@ -238,6 +238,8 @@ export class Members {
       this.below(actor, move.position)
       if (!owner && RESERVED_ROLE_NAMES.has(role.name.toLowerCase())) throw new HttpError(403, 'Only the hub owner can change this role')
     }
+    // After the rank checks, so a list that reaches too high is still told so.
+    if (new Set(moves.map((m) => m.position)).size !== moves.length) throw new HttpError(400, 'Two roles cannot take one position')
     const roles = await this.hub.twin.setRolePositions({ guildId, positions: moves })
     this.hub.access.invalidate()
     return roles

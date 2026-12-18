@@ -34,6 +34,7 @@ import type {
 } from 'discord-api-types/v10'
 import { createPrismaClient, type PrismaClient } from './db.js'
 import { generateSnowflake } from './snowflake.js'
+import { setRolePositions } from './role-order.js'
 import { SEND_ONCE_TABLES, SendOnce, type Receipt, type SendKey } from './send-once.js'
 import { OBLIGATION_TABLES, type Obligation, type ObligationHooks, type Obligations } from './obligations.js'
 import { FORUM_TYPES, MAX_APPLIED_TAGS, readAvailableTags, type ForumTag } from './forum-tags.js'
@@ -701,10 +702,11 @@ export class DigitalDiscord {
     return api
   }
 
-  // Several roles moved at once (Modify Guild Role Positions): all in one transaction, then a
-  // GUILD_ROLE_UPDATE for each. Answers every role of the guild, lowest first.
+  // Several roles moved at once (Modify Guild Role Positions): all in one transaction, the rest numbered
+  // again around them (role-order.ts), then a GUILD_ROLE_UPDATE for each role that moved. Answers every
+  // role of the guild, lowest first.
   async setRolePositions({ guildId, positions }: { guildId: string; positions: Array<{ id: string; position: number }> }): Promise<APIRole[]> {
-    const moved = await this.prisma.$transaction(positions.map(({ id, position }) => this.prisma.role.update({ where: { id, guildId }, data: { position } })))
+    const moved = await setRolePositions(this.prisma, guildId, positions)
     for (const role of moved) this.server?.gateway.broadcast(GatewayDispatchEvents.GuildRoleUpdate, { guild_id: guildId, role: roleToAPI(role) })
     return (await this.prisma.role.findMany({ where: { guildId }, orderBy: [{ position: 'asc' }, { id: 'asc' }] })).map(roleToAPI)
   }

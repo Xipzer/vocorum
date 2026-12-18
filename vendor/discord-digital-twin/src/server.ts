@@ -63,6 +63,7 @@ import {
   memberToAPI,
 } from './serializers.js'
 import { generateSnowflake } from './snowflake.js'
+import { setRolePositions } from './role-order.js'
 import { FORUM_TYPES, parseTags, readAppliedTags, readAvailableTags, type ForumTag } from './forum-tags.js'
 import { PrivateReplies, type PrivateEvent } from './private-replies.js'
 
@@ -1832,6 +1833,12 @@ export function createServer({
       async handler({ params, request }): Promise<APIRole[]> {
         const body = (await request.json()) as Array<{ id: string; position?: number | null }>
         const moves = body.filter((m): m is { id: string; position: number } => typeof m.position === 'number')
+        if (new Set(moves.map((m) => m.id)).size !== moves.length) {
+          throw new Response(
+            JSON.stringify({ code: 50035, message: 'Invalid Form Body', errors: {} }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
         const known = await prisma.role.count({ where: { guildId: params.guild_id, id: { in: moves.map((m) => m.id) } } })
         if (known !== new Set(moves.map((m) => m.id)).size) {
           throw new Response(
@@ -1839,9 +1846,9 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
-        const moved = await prisma.$transaction(moves.map(({ id, position }) => prisma.role.update({ where: { id }, data: { position } })))
+        const moved = await setRolePositions(prisma, params.guild_id, moves)
         for (const role of moved) gateway.broadcast(GatewayDispatchEvents.GuildRoleUpdate, { guild_id: params.guild_id, role: roleToAPI(role) })
-        const roles = await prisma.role.findMany({ where: { guildId: params.guild_id }, orderBy: { position: 'asc' } })
+        const roles = await prisma.role.findMany({ where: { guildId: params.guild_id }, orderBy: [{ position: 'asc' }, { id: 'asc' }] })
         return roles.map(roleToAPI)
       },
     })

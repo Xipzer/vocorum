@@ -92,18 +92,21 @@ export function useGuild(state: HubState) {
     store.apply('GUILD_ROLE_UPDATE', { guild_id: guild.id, role: { ...after, ...change } })
   }
   // Roles moved in one request: all the listed rows must still be as shown, and the reply must
-  // place each where asked. The reply is the hub's order after this move: a row still where it was
-  // takes its new place; a row moved since (by the socket or a read) keeps what it has; a read on
-  // its way brings the hub's order itself.
+  // put them in the order asked. The hub numbers the whole list again (no gaps, no ties), so a
+  // number can differ from the one asked; the order cannot. The reply is the hub's order after this
+  // move: a row still where it was takes its new place; a row moved since (by the socket or a read)
+  // keeps what it has; a read on its way brings the hub's order itself.
   const moveRoles = async (moves: Array<[Role, number]>) => {
     const find = (id: string) => store.data.state?.roles?.[guild.id]?.find(r => r.id === id)
     if (!sameServer() || resolving() || moves.some(([role]) => find(role.id) !== role || !manageable(role))) throw roleChanged()
     const reply = await api.moveRoles(guild.id, moves.map(([role, position]) => ({ id: role.id, position })))
-    if (!sameServer() || !moves.every(([role, position]) => reply.find(r => r.id === role.id)?.position === position)) throw roleChanged()
+    const placed = (role: Role) => reply.find(r => r.id === role.id)?.position
+    const asked = [...moves].sort((a, b) => a[1] - b[1])
+    if (!sameServer() || moves.some(([role]) => placed(role) === undefined) || asked.some(([role], i) => i > 0 && placed(asked[i - 1]![0])! >= placed(role)!)) throw roleChanged()
     if (resolving()) return
-    for (const [role, position] of moves) {
+    for (const [role] of moves) {
       const after = find(role.id)
-      if (after && after.position === role.position) store.apply('GUILD_ROLE_UPDATE', { guild_id: guild.id, role: { ...after, position } })
+      if (after && after.position === role.position) store.apply('GUILD_ROLE_UPDATE', { guild_id: guild.id, role: { ...after, position: placed(role)! } })
     }
   }
   const current = (member: GuildMember) => {
@@ -423,12 +426,17 @@ export function RolesPage({ state }: { state: HubState }) {
   // A hub that moves roles together swaps both in one request, so the hub never holds half a swap.
   // An older hub takes two: only the first move (and its own echo) may intervene between them, and
   // closing or replacing the list retires the second.
-  const swap = (a: Role, b: Role) => {
+  // `up`: a goes above b (they are neighbours in the list as shown).
+  const swap = (a: Role, b: Role, up: boolean) => {
     const list = panel.current
     if (!list || moving || !ctx.manageable(a) || !ctx.manageable(b)) return
     setMoving(true)
     if (store.data.state?.features?.includes(ROLE_POSITIONS_FEATURE)) {
-      void feedback.run(() => ctx.moveRoles([[a, b.position], [b, a.position]])).finally(() => setMoving(false))
+      // Two roles on one position (an older shell's single move) have no numbers to trade: ask for
+      // two in the order wanted, and the hub numbers the rest around them.
+      const p = a.position
+      const [toA, toB] = a.position !== b.position ? [b.position, a.position] : up ? (p > 1 ? [p, p - 1] : [2, 1]) : (p > 1 ? [p - 1, p] : [1, 2])
+      void feedback.run(() => ctx.moveRoles([[a, toA], [b, toB]])).finally(() => setMoving(false))
       return
     }
     void feedback.run(async () => {
@@ -494,10 +502,10 @@ export function RolesPage({ state }: { state: HubState }) {
       <div className="settings-row-tools">
         {ctx.canRoles && (
           <>
-            <button className="icon-button" disabled={ctx.checking || moving || i === 0 || !ctx.manageable(r) || !ctx.manageable(list[i - 1]!)} onClick={() => swap(r, list[i - 1]!)} aria-label={`Move ${r.name} up`} title="Move up">
+            <button className="icon-button" disabled={ctx.checking || moving || i === 0 || !ctx.manageable(r) || !ctx.manageable(list[i - 1]!)} onClick={() => swap(r, list[i - 1]!, true)} aria-label={`Move ${r.name} up`} title="Move up">
               <Icon name="down" size={16} className="settings-up" />
             </button>
-            <button className="icon-button" disabled={ctx.checking || moving || i === list.length - 1 || !ctx.manageable(r) || !ctx.manageable(list[i + 1]!)} onClick={() => swap(r, list[i + 1]!)} aria-label={`Move ${r.name} down`} title="Move down">
+            <button className="icon-button" disabled={ctx.checking || moving || i === list.length - 1 || !ctx.manageable(r) || !ctx.manageable(list[i + 1]!)} onClick={() => swap(r, list[i + 1]!, false)} aria-label={`Move ${r.name} down`} title="Move down">
               <Icon name="down" size={16} />
             </button>
           </>
