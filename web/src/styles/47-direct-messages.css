@@ -10,11 +10,12 @@
   height: 40px;
   font-size: 16px;
 }
+/* Discord's line under Home is its frame's rule (#222225 in Dark), not the chat side's. */
 .rail-line {
   flex: none;
   width: 32px;
   height: 1px;
-  background: var(--line-strong);
+  background: var(--frame-line, var(--line-strong));
 }
 .side-title.static {
   cursor: default;

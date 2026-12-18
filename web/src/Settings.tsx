@@ -127,10 +127,30 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     if (section && content) positions.current.set(section, content.scrollTop)
     onSection(null)
   }
+  // A page that reads its list again on the way in (Devices) is drawn before the list is back: his
+  // place is kept for it as it arrives, until it is reached or he scrolls, touches or types.
   useLayoutEffect(() => {
     if (!phone || !section) return
     const content = body()
-    if (content) content.scrollTop = positions.current.get(section) ?? 0
+    if (!content) return
+    const want = positions.current.get(section) ?? 0
+    content.scrollTop = want
+    if (content.scrollTop >= want - 1) return
+    const moves = ['pointerdown', 'wheel', 'keydown', 'touchstart'] as const
+    const place = () => {
+      content.scrollTop = want
+      if (content.scrollTop >= want - 1) stop()
+    }
+    const growing = new MutationObserver(place)
+    const timer = window.setTimeout(() => stop(), 10_000)
+    function stop() {
+      growing.disconnect()
+      clearTimeout(timer)
+      for (const type of moves) document.removeEventListener(type, stop, true)
+    }
+    growing.observe(content, { childList: true, subtree: true })
+    for (const type of moves) document.addEventListener(type, stop, true)
+    return stop
   }, [phone, section])
   const pageEntry = useBackEntry(stacked, returnToList)
 

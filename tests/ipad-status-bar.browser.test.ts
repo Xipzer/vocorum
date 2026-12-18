@@ -5,7 +5,7 @@
 // under its own bottom edge by the bar's room, and the messages showed through beneath.)
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let thread = ''
@@ -23,7 +23,8 @@ afterAll(async () => { if (ready) await f.stop() })
 const rect = (el: Element) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) } }
 
 for (const [size, bar] of [[{ width: 1366, height: 1024 }, 32], [{ width: 834, height: 1210 }, 24], [{ width: 1180, height: 820 }, 0]] as const) {
-  test.skipIf(!behaviour)(`iPad ${size.width}x${size.height}, status bar ${bar}: the top rows keep the bar's room and end on one line`, async () => {
+  // The status bar is a CDP safe-area override, which only Chromium has.
+  test.skipIf(!behaviour || (bar > 0 && engine !== 'chromium'))(`iPad ${size.width}x${size.height}, status bar ${bar}: the top rows keep the bar's room and end on one line`, async () => {
     const p = await f.page(size, {}, { touch: true })
     if (bar) await (await p.context().newCDPSession(p)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top: bar, topMax: bar } })
     await f.go(p, `#/c/${thread}`)

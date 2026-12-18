@@ -2,7 +2,8 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, MODES, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, MODES, ready, startFold, type Fold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 
 let f: Fold
 let busy = '', fresh = ''
@@ -26,6 +27,7 @@ const ink = (p: Page) => p.evaluate(() => { const i = document.createElement('i'
 for (const [mode, app] of MODES)
   test.skipIf(!behaviour)(`phone: a working thread has a coloured gutter mark; ordinary unread keeps the white pip (as ${mode})`, async () => {
     const p = await f.page('phone', {}, { touch: true, ...app })
+    if (engine === 'webkit') await pairedEvents(f, p)
     try {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       await p.getByRole('button', { name: 'Channels' }).first().tap()

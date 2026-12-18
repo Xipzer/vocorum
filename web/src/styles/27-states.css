@@ -279,7 +279,7 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
     opacity: 1;
   }
   .rail-item:hover:not(.active) .rail-guild {
-    background: color-mix(in srgb, var(--bg-3), rgb(var(--tint-rgb)) 8%);
+    background: color-mix(in srgb, var(--rail-button, var(--bg-3)), rgb(var(--tint-rgb)) 8%);
   }
   .rail-item:hover .rail-guild img {
     filter: brightness(1.08);

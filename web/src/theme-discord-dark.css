@@ -61,6 +61,7 @@
   --warn: #ffc04e;
   /* Role colours Discord gives their own value (Vocorum derives these from the tokens above). */
   --frame-line: #222225;
+  --rail-button: #222225;
   --rail-active-ink: #ffffff;
   --selected-thread-text: var(--text-strong);
   --menu-bg: #28282d;

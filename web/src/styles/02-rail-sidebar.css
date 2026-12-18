@@ -48,7 +48,8 @@ button img,
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: var(--bg-3);
+  /* A Discord theme gives the rail's own tile fill (Dark #222225); Vocorum's is its third surface. */
+  background: var(--rail-button, var(--bg-3));
   color: var(--text);
   font: 600 18px/1 var(--font);
 }

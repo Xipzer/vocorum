@@ -17,7 +17,8 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
+import { behaviour, engine, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 
 let f: Fold
 // The hub machine's services, stood in for: four healthy and one failed.
@@ -44,6 +45,7 @@ const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<voi
 
 async function list(app: AppMode = {}, theme: 'vocorum' | 'dark' = 'vocorum') {
   const p = await f.page(PHONE, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true, ...app })
+  if (engine === 'webkit') await pairedEvents(f, p)
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.sidebar.open .user-panel').waitFor()
@@ -89,13 +91,16 @@ inBoth('the You bar: a card tucked inside the screen, his picture on its end, hi
   // the hold does not open the drawer.
   expect(marks.find(m => m.kind === 'machines')?.says).toBe('Machines: 1 failed, 4 healthy')
   const mark = (await p.locator('.user-panel > .machines-button').boundingBox())!
-  const cdp = await p.context().newCDPSession(p)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 }] })
-  await p.waitForTimeout(700)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  expect(await p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy')
-  await p.waitForTimeout(300)
-  expect(await p.locator('.side-panel').count()).toBe(0)
+  // The hold is a CDP touch, which only Chromium has.
+  if (engine === 'chromium') {
+    const cdp = await p.context().newCDPSession(p)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 }] })
+    await p.waitForTimeout(700)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    expect(await p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy')
+    await p.waitForTimeout(300)
+    expect(await p.locator('.side-panel').count()).toBe(0)
+  }
   // The name is never pushed out by them.
   expect(name.right).toBeLessThanOrEqual(marks[0]!.right - 44)
   // The bar is still his: a tap opens his profile.
@@ -152,6 +157,11 @@ for (const [name, size] of [['a phone', PHONE], ['an iPad', { width: 1376, heigh
     expect(await p.locator('.category-add').count()).toBe(0)
     expect(await p.locator('.category-icon').count()).toBe(0)
     expect(await p.locator('.side-title-pill > svg path').getAttribute('d')).toBe('m9 6 6 6-6 6')
+    // The hold is a CDP touch, which only Chromium has.
+    if (engine !== 'chromium') {
+      await p.context().close()
+      return
+    }
     const head = (await p.locator('.channel-list .category-head .category-name').first().boundingBox())!
     const cdp = await p.context().newCDPSession(p)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: head.x + 40, y: head.y + head.height / 2 }] })

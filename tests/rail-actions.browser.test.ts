@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice, rewriteState } from './helpers.ts'
+import { pairedEvents } from './paired-events.ts'
 
 let f: Fold
 let other: string
@@ -103,9 +104,14 @@ test.skipIf(!behaviour)('the header cannot keep actions from a prior permission 
   const p = await f.page('desktop')
   try {
     let revoke!: () => void
-    await p.routeWebSocket('**/client/events', ws => {
+    const changed = JSON.stringify({ t: 'ACCESS_CHANGED', d: {} })
+    // WebKit reaches the hub's events only through the paired bridge, so the change goes on that socket.
+    if (engine === 'webkit') {
+      const events = await pairedEvents(f, p)
+      revoke = () => events.send(changed)
+    } else await p.routeWebSocket('**/client/events', ws => {
       ws.connectToServer()
-      revoke = () => ws.send(JSON.stringify({ t: 'ACCESS_CHANGED', d: {} }))
+      revoke = () => ws.send(changed)
     })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.chat-header [aria-label="More"]').first().click()
