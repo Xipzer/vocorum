@@ -131,6 +131,10 @@ type Data = {
   // Chats opened by their link that no list shows (a test fixture: the hub's src/fixtures.ts);
   // null: asked for, and the hub has none by that id for this person.
   opened: Record<string, Channel | null>
+  // The chats the hub last took from his lists on an access check, each with where a
+  // view open on it goes instead: a thread's parent channel while that is listed, else nowhere.
+  // Replaced on each withdrawal, so a view reacts to the newest one (App.tsx).
+  withdrawn?: Readonly<Record<string, string | null>>
 }
 
 export const THREAD_TYPES = new Set([10, 11, 12])
@@ -654,6 +658,8 @@ class Store {
       }
       this.acceptedStateRead = asked
       this.set({ state, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? {}, output: state.output ?? {} })
+      // Only an access check takes chats away: a plain read (a reconnect) answers what it can see now.
+      if (previous && !handoff && pending) this.withdraw(previous, state)
       if (handoff) for (const reset of this.viewerCaches) reset()
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)
@@ -1910,6 +1916,25 @@ class Store {
   channel(id: string): Channel | undefined {
     const state = this.data.state
     return state ? (byId(state.channels, id) ?? byId(state.threads, id) ?? this.data.opened[id] ?? undefined) : undefined
+  }
+
+  // The chats listed before that the hub no longer lists him: they leave every list with the new
+  // state, and a view open on one closes to its parent with a short notice, never left open on a
+  // chat he cannot see nor turned into an "unavailable" page.
+  private withdraw(before: HubState, after: HubState) {
+    const listed = new Set<string>()
+    for (const c of after.channels) listed.add(c.id)
+    for (const c of after.threads) listed.add(c.id)
+    const gone: Record<string, string | null> = {}
+    let open = false
+    for (const c of [...before.channels, ...before.threads]) {
+      if (listed.has(c.id)) continue
+      gone[c.id] = c.parent_id && THREAD_TYPES.has(c.type) && listed.has(c.parent_id) ? c.parent_id : null
+      if (this.shown.has(c.id)) open = true
+    }
+    if (!Object.keys(gone).length) return
+    this.set({ withdrawn: gone })
+    if (open) this.notice('That conversation is no longer available to you.')
   }
 
   // A chat the lists do not have, asked for by id (#/c/<id>): kept apart from them, so it shows

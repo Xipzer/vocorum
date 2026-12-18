@@ -3157,6 +3157,13 @@ function Main() {
     if (!panel || !('channelId' in panel) || !panel.channelId || panel.kind === 'workspace') return
     if (!store.channel(panel.channelId)) setPanel(null)
   }, [panel, state, opened])
+  // The open chat the hub took away closes to where the store says (its parent channel), in
+  // place of its entry, so Back does not return to it. Before the lookup below can ask for it.
+  const takenAway = useStore(d => d.withdrawn)
+  useLayoutEffect(() => {
+    const to = current && takenAway?.[current]
+    if (to && store.channel(to) && location.hash === `#/c/${current}`) location.replace(`#/c/${to}`)
+  }, [takenAway])
   useEffect(() => {
     if (current && /^\d+$/.test(current) && state && !routeListed) void store.openById(current)
   }, [current, Boolean(state), routeListed, lookupAccess])
