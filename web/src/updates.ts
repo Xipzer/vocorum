@@ -35,8 +35,14 @@ export const hubRunning = (s: Updates) => s.installing === 'hub' || s.hub?.run?.
 // updates installs its own, and on a busy hub one is nearly always pending, so holding the app for it
 // held it for good. A restarting hub holds the app either way (it serves the app's download).
 export const hubGoesFirst = (s: Updates) => hubRunning(s) || (s.hub?.mode !== 'auto' && pending(s.hub).length > 0)
-// What a person's own Restart to update waits for.
-export const appWaitsForHub = () => owner() && hubGoesFirst(state)
+// A run the page has not heard confirmed for this long (its updater died while the hub does not
+// answer) no longer holds a person's own Restart to update; the hub's own record ends it sooner.
+const RUN_GRACE = 90_000
+let heard = 0
+export const runHolds = (s: Updates) => hubRunning(s) && Date.now() - heard < RUN_GRACE
+// What a person's own Restart to update waits for, on the page and in the title bar's dialog.
+export const holdsApp = (s: Updates) => runHolds(s) || (s.hub?.mode !== 'auto' && pending(s.hub).length > 0)
+export const appWaitsForHub = () => owner() && holdsApp(state)
 // The automatic install also waits until the hub has answered.
 export const hubFirst = () => owner() && (!state.hub || Boolean(state.hubError) || hubGoesFirst(state))
 export const interruption = () => busy.has('call') ? 'Finish your call before updating.' : busy.has('recording') ? 'Finish recording before updating.' : busy.has('upload') ? 'Wait for the upload to finish.' : null
@@ -50,6 +56,7 @@ let loading = false
 function receive(hub: HubUpdate) {
   if (!owner()) return
   revision++
+  heard = Date.now()
   const wasRunning = hubRunning(state)
   const run = hub.run
   let error: string | null = null
@@ -83,8 +90,9 @@ async function refreshHub() {
     const next = await api.hubUpdate()
     if (before === revision) receive(next)
   } catch (e) {
-    // The hub is expected to be unreachable while it restarts.
+    // The hub is expected to be unreachable while it restarts; the page looks again at the grace.
     if (before === revision && !hubRunning(state)) set({ hubError: errorText(e) })
+    else if (before === revision) set({})
   } finally { loading = false }
 }
 export function useUpdates() {
@@ -139,6 +147,7 @@ export async function checkUpdates(includeHub = true) {
 export async function installHub() {
   if (!owner() || state.checking || state.installing || busy.size || !pending(state.hub).length) return
   requested = { at: Date.now(), previous: state.hub?.run?.started_at }
+  heard = Date.now()
   set({ installing: 'hub', hubError: null })
   try {
     if (!(await api.hubUpdateInstall()).started) throw new Error('The update did not start. Try again.')
@@ -153,7 +162,9 @@ export async function installHub() {
 }
 
 export async function installDesktop(quiet = false) {
-  if (!desktopUpdates || !state.app || state.checking || state.installing || busy.size || (quiet ? hubFirst() : appWaitsForHub())) return
+  // A hub run past the grace no longer counts as an install in progress for a person's own press.
+  const installing = state.installing === 'hub' && !quiet && !runHolds(state) ? null : state.installing
+  if (!desktopUpdates || !state.app || state.checking || installing || busy.size || (quiet ? hubFirst() : appWaitsForHub())) return
   set({ installing: 'app', appError: null })
   try {
     await invoke('install_app_update', quiet ? { quiet: true } : undefined)

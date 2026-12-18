@@ -215,6 +215,23 @@ check('an app update still waits while the hub is restarting', async () => {
   await p.context().close()
 })
 
+// A run the page stops hearing about (its updater died with the hub unreachable) holds a person's own
+// Restart to update only for a short grace, not for the half hour a record says running (batch370 U1).
+check('a run the hub stops confirming lets Restart to update through after a grace', async () => {
+  const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP })
+  await expect.poll(() => p.locator('.update-progress').count()).toBe(1)
+  expect(await actions(p)).toEqual([])
+  await p.route('**/client/hub/update', r => r.abort())
+  await p.clock.setFixedTime(NOW + 60_000)
+  await new Promise(r => setTimeout(r, 4500))
+  expect(await actions(p)).toEqual([])
+  await p.clock.setFixedTime(NOW + 120_000)
+  await expect.poll(() => actions(p), { timeout: 8000 }).toEqual(['Restart to update'])
+  await button(p).click()
+  await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
+  await p.context().close()
+})
+
 check('refreshed hub answers replace withdrawn offers after refusal and reconnect', async () => {
   const upToDate = { mode: 'notify', checked: checked([]), run: null }
   let p = await open({ checked: checked() }, { install: { status: 409, json: { error: 'No update', summary: upToDate } } })

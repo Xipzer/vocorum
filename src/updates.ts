@@ -25,7 +25,8 @@ import { backstage, CommandError, git, history, run, type Release } from './git.
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 
-export type Run = { from: string; to: string; started_at: number; finished_at: number | null; status: 'running' | 'done' | 'failed'; step: string; error: string | null }
+// pid and beat_at: the updater process and its last heartbeat, so a run whose updater died reads as ended.
+export type Run = { from: string; to: string; started_at: number; finished_at: number | null; status: 'running' | 'done' | 'failed'; step: string; error: string | null; pid?: number; beat_at?: number }
 export type UpdateMode = 'off' | 'notify' | 'auto'
 // current: what runs. target and available: what is newer. blocked: why it cannot be installed.
 export type Found = { current: Release; source: string; target: string | null; available: Release[]; blocked: string | null }
@@ -277,12 +278,17 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
   if (!checked.target || checked.available.length === 0) return null
   if (checked.blocked) throw new Error(checked.blocked)
   if (running(load(paths).run)) throw new Error('An update is already running.')
-  const state: Run = { from: checked.current.commit, to: checked.target, started_at: Date.now(), finished_at: null, status: 'running', step: 'backup', error: null }
+  const state: Run = { from: checked.current.commit, to: checked.target, started_at: Date.now(), finished_at: null, status: 'running', step: 'backup', error: null, pid: process.pid, beat_at: Date.now() }
   const step = (name: string, line: string) => {
     state.step = name
+    state.beat_at = Date.now()
     save(paths, { run: state })
     log(line)
   }
+  const beat = setInterval(() => {
+    state.beat_at = Date.now()
+    save(paths, { run: state })
+  }, BEAT_EVERY).unref()
   const backups = path.join(paths.root, 'backups')
   const { backup, readManifest, PARTIAL } = await import('./backup.ts')
   // Only one update runs at a time (above), so an unfinished backup here is nobody's work in progress.
@@ -310,13 +316,26 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
     state.status = 'failed'
     log(`That did not work: ${state.error}\nThe hub is on the version it had.${fs.existsSync(kept) ? ` The backup from before is in ${kept}` : ''}`)
   }
+  clearInterval(beat)
   state.finished_at = Date.now()
   save(paths, { run: state })
   return state
 }
 
 // An update that started less than half an hour ago and has not said how it ended.
-const running = (run: Run | undefined) => run?.status === 'running' && Date.now() - run.started_at < 30 * 60_000
+// An updater that crashed leaves its run saying running: its process is gone, or it stopped beating.
+// A record from before pids and beats keeps the half hour bound alone.
+const BEAT_EVERY = 15_000
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+const running = (run: Run | undefined) => run?.status === 'running' && Date.now() - run.started_at < 30 * 60_000 &&
+  (run.pid === undefined || alive(run.pid)) && (run.beat_at === undefined || Date.now() - run.beat_at < 4 * BEAT_EVERY)
 
 export const modeOf = (config: { updates?: string | null } | null): UpdateMode => (config?.updates === 'off' || config?.updates === 'auto' ? config.updates : 'notify')
 
@@ -462,12 +481,14 @@ export class Updates {
       this.following = null
       const run = load(this.paths).run
       const ours = run && run.started_at >= since - 1000 ? run : null
-      if (ours && ours.status !== told) {
-        told = ours.status
+      // A run whose updater died is told as summary() reads it: failed.
+      const status = ours && (ours.status !== 'running' || running(ours) ? ours.status : 'failed')
+      if (status && status !== told) {
+        told = status
         this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
       }
-      // The updater writes its run within moments; one that never does, or stops saying, is let go.
-      if (ours ? ours.status !== 'running' || !running(ours) : Date.now() - since > 60_000) return
+      // The updater writes its run within moments; one that never does is let go.
+      if (status ? status !== 'running' : Date.now() - since > 60_000) return
       this.following = setTimeout(tick, 1000).unref()
     }
     tick()
