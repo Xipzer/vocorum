@@ -27,7 +27,7 @@ import { useInboxAlerts } from './inbox-alerts.ts'
 import { SettingsHost } from './Settings.tsx'
 import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { FirstSteps } from './FirstSteps.tsx'
-import { ChatMentions, Empty, InboxPanel, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
+import { ChatMentions, Empty, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
 import { addShortcut, below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
@@ -2963,7 +2963,7 @@ function Main() {
   }, [loaded, openDrawer, closeDrawer])
   // Scheduled is a popover now, not a docked column. Restore it on a desktop reload in
   // this tab only: a new window must never open covered by another window’s popover.
-  const [panel, setPanel] = useState<{ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; mentions?: boolean } | DashboardView | null>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
+  const [panel, setPanel] = useState<{ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView | null>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
   const showDashboard = useCallback((view: DashboardView) => setPanel(p => p?.kind === view.kind ? null : view), [])
   const scheduledOpen = panel?.kind === 'agents' && panel.tab === 'scheduled' && !panel.channelId
   useEffect(() => {
@@ -3082,14 +3082,15 @@ function Main() {
   sessionActions.inbox = () => setPanel((p) => (p?.kind === 'inbox' ? null : { kind: 'inbox' }))
   sessionActions.search = (channelId) => setPanel({ kind: 'search', ...(channelId && { channelId }) })
   sessionActions.mentions = channelId => setPanel({ kind: 'mentions', channelId })
-  // A request link (#/requests/<id>, from an agent or the CLI) opens the Inbox, where it waits.
+  // A request link (#/requests/<id>, from an agent or the CLI) opens the Inbox where it waits, For you,
+  // and #/inbox opens Mentions: a link names its tab, whatever tab the Inbox was left on.
   useEffect(() => {
     const onHash = () => {
       const mentions = location.hash === '#/inbox'
       if (!mentions && !/^#\/requests\/[0-9a-f]{12}$/.test(location.hash)) return
       const back = current?.startsWith('x:') ? `#/x/${current.slice(2)}` : current === 'overview' ? '#/overview' : current ? `#/c/${current}` : '#'
       history.replaceState(history.state, '', back)
-      setPanel({ kind: 'inbox', mentions })
+      setPanel({ kind: 'inbox', start: mentions ? 'mentions' : 'you', opened: Date.now() })
     }
     onHash()
     window.addEventListener('hashchange', onHash)
@@ -3609,7 +3610,7 @@ function Main() {
           </aside>
         )
       })()}
-      {panel?.kind === 'inbox' && <InboxPanel key={panel.mentions ? 'mentions' : 'inbox'} startMentions={panel.mentions} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
+      {panel?.kind === 'inbox' && <InboxPanel key={panel.start ? `${panel.start}:${panel.opened}` : 'inbox'} start={panel.start} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
       {(panel?.kind === 'agents' || panel?.kind === 'machines') && (
         <DashboardPanel key={panel.kind} view={panel} show={setPanel} onClose={() => setPanel(null)}
           onOpen={id => { setPanel(null); open(id) }} onJump={(c, m) => { setPanel(null); jump(c, m) }}

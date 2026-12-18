@@ -304,7 +304,9 @@ for (const theme of ['vocorum', 'dark']) for (const change of ['delete', 'revoke
       expect(other).toEqual([])
       if (change === 'delete') {
         const recovered = p.getByRole('textbox', { name: 'Saved correction' })
-        expect(await p.getByText('Original message was deleted', { exact: true }).isVisible()).toBe(true)
+        // The reconnect's access check withholds the recovery row while it reads again (tens of
+        // milliseconds on a slow machine), then it returns: wait for it rather than look once.
+        await expect.poll(() => p.getByText('Original message was deleted', { exact: true }).isVisible()).toBe(true)
         await p.getByRole('button', { name: 'Review edit' }).click()
         expect(await recovered.inputValue()).toBe(correction)
         expect(await recovered.isEditable()).toBe(false)

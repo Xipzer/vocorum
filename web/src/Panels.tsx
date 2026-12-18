@@ -1,7 +1,7 @@
 // Side panels beside the thread (docked on desktop, full screen on phones):
 // message search and a channel's pins. Plus the mentions inbox view.
 
-import { keptTab, useKeepTab } from './tab-memory.ts'
+import { keptTab, TAB_MEMORY_MS, useKeepTab } from './tab-memory.ts'
 import { BotTag } from './BotTag.tsx'
 import { usePins, usePinNews } from './pin-news.ts'
 import { isMac } from './columns.ts'
@@ -46,7 +46,7 @@ import { castEdge } from './edge.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
-import { isPhone, useDesktop, useMediaQuery } from './viewport.ts'
+import { isPhone, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
 import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
@@ -323,6 +323,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   const press = useLayerPress(kind)
   const dashboard = kind === 'agents' || kind === 'machines'
   const desktop = useDesktop()
+  const phone = useMediaQuery(PHONE)
   const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, dashboard || Boolean(action), out) : null)
   const leaving = useRef(false)
   const close = () => {
@@ -334,6 +335,9 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     void gone.then(() => { if (box.current) onClose() })
   }
   useLayoutEffect(() => void moving(false), [])
+  // On a phone a side panel is a page over the chat: Back (the browser's, or the iOS edge swipe)
+  // closes it before it changes the channel, as the nested layers do. A computer keeps it beside.
+  useBackEntry(phone && !popout, close)
   // Live lists (Services, Scheduled, the inbox, threads): rows that change by themselves keep
   // what he is looking at where it is, on every engine.
   // A body is held from when it appears until it goes, not redone on every draw.
@@ -882,8 +886,11 @@ function DensitySwitch({ value, onChange }: { value: Density; onChange: (d: Dens
   )
 }
 
+// The places the grouped view can be limited to: his servers, and his DMs when he has any.
+const mentionPlaces = (dms: boolean) => [...store.guilds().map((g) => ({ id: g.id, name: g.name })), ...(dms ? [{ id: DM_GUILD, name: 'Direct messages' }] : [])]
+
 // The Inbox's compact view keeps the server chooser, folding, triage and undo of old links.
-function CompactMentions({ source, onJump, only, setOnly }: { source: ReturnType<typeof useMentions>; onJump: Jump; only: string | null; setOnly: (id: string | null) => void }) {
+function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }: { source: ReturnType<typeof useMentions>; onJump: Jump; only: string | null; setOnly: (id: string | null) => void; hidden?: boolean }) {
   // Mentions arrive by themselves: what he is looking at stays where it is.
   const scroller = useRef<HTMLDivElement>(null)
   useScrollAnchor(scroller)
@@ -892,7 +899,7 @@ function CompactMentions({ source, onJump, only, setOnly }: { source: ReturnType
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const guilds = store.guilds()
   const dms = useStore((d) => Boolean(d.state?.private_channels))
-  const places = [...guilds.map((g) => ({ id: g.id, name: g.name })), ...(dms ? [{ id: DM_GUILD, name: 'Direct messages' }] : [])]
+  const places = mentionPlaces(dms)
   const picked = places.find((g) => g.id === only)
   const list = every
   // The agent still waits on this very message: answered or not, it has been read.
@@ -1017,7 +1024,8 @@ function CompactMentions({ source, onJump, only, setOnly }: { source: ReturnType
               ) : null}
             </div>
           )}
-          {list?.length === 0 && <Empty icon="at" title="No mentions">{picked ? `Mentions in ${picked.name} from the last 14 days show here.` : 'Mentions from the last 14 days show here.'}</Empty>}
+          {list?.length === 0 && filteredOut && <Empty icon="at" title="No mentions match your filters" />}
+          {list?.length === 0 && !filteredOut && <Empty icon="at" title="No mentions">{picked ? `Mentions in ${picked.name} from the last 14 days show here.` : 'Mentions from the last 14 days show here.'}</Empty>}
           {asking.length > 0 && (
             <section className="cm-section needs" aria-label="Needs you">
               <h3 className="cm-section-head">
@@ -1208,9 +1216,10 @@ function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext })
   </div>
 }
 
-// A jump closes Inbox. Keep just the picked row and its position until
-// Mentions next opens, not an absolute scrollTop or a copy of the message.
-let mentionPlace: { id: string; y: number; top: number; access?: number } | undefined
+// A jump closes Inbox. Keep just the picked row and its position for the next opening, not an absolute
+// scrollTop or a copy of the message. It is that opening's to use, on Mentions cards, within the time
+// the Inbox keeps its tab, and only while he has not moved on: a later opening or tab never gets it.
+let mentionPlace: { id: string; y: number; top: number; access?: number; at: number } | undefined
 store.onViewerChange(() => { mentionPlace = undefined })
 
 function MentionCards({ list, onJump, unread, onDismiss }: { list: Mention[]; onJump: Jump } & CardMentions) {
@@ -1253,7 +1262,9 @@ function InboxRead({ error, retry }: Pick<ReturnType<typeof useMentions>, 'error
   </div>
 }
 
-export function InboxPanel({ onClose, onJump, onOpen, guildId, startMentions }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; guildId?: string; startMentions?: boolean }) {
+/** A tab the Inbox was opened for (a link): it wins over the tab the Inbox was left on (tab-memory.ts). */
+export type InboxStart = 'you' | 'mentions'
+export function InboxPanel({ onClose, onJump, onOpen, guildId, start }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; guildId?: string; start?: InboxStart }) {
   const source = useMentions()
   const { list, error, unread, canDismiss, dismiss } = source
   const machineName = useMachineName()
@@ -1316,9 +1327,9 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, startMentions }: 
   type InboxTab = 'you' | 'unreads' | 'mentions' | Destination
   // Bookmarks and Reminders are tabs on a computer; on a phone they open from For you.
   const offered: InboxTab[] = desktop ? ['you', 'unreads', 'mentions', 'bookmarks', 'reminders'] : ['you', 'unreads', 'mentions']
-  const [tab, setTab] = useState<InboxTab>(() => startMentions ? 'mentions' : keptTab('inbox', offered) ?? 'you')
-  // Mentions reached through its own entry is the app's pick, not his: only a tab chosen in the Inbox is kept.
-  const [chosen, setChosen] = useState(!startMentions)
+  const [tab, setTab] = useState<InboxTab>(() => start ?? keptTab('inbox', offered) ?? 'you')
+  // A tab a link or the Mentions entry opened is the app's pick, not his: only a tab chosen in the Inbox is kept.
+  const [chosen, setChosen] = useState(!start)
   const choose = (next: InboxTab) => { setChosen(true); setTab(next) }
   // Phone More opens a child of For you. Its Back belongs to this Inbox,
   // not the page behind it. Keep the reading anchor local to this opening.
@@ -1348,19 +1359,42 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, startMentions }: 
     if (row && at.y !== undefined) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - at.y
     else body.scrollTop = at.top
   }, [child])
-  const [compact, setCompact] = useState(!!startMentions)
-  const [only, setOnly] = useState<string | null>(null)
+  const [compact, setCompact] = useState(start === 'mentions')
+  const [chosenPlace, setOnly] = useState<string | null>(null)
+  // A place he chose that is no longer his (left, access gone) stops limiting the list, as the chip says.
+  const placesNow = useStore((d) => mentionPlaces(Boolean(d.state?.private_channels)).map((g) => g.id).join())
+  const only = chosenPlace && placesNow.split(',').includes(chosenPlace) ? chosenPlace : null
+  useEffect(() => { if (chosenPlace && !only) setOnly(null) }, [chosenPlace, only])
   const mentionBody = useRef<HTMLDivElement>(null)
   const jumpFromCard: Jump = (channelId, id) => {
     const body = mentionBody.current
     const row = body?.querySelector(`[data-mention="${CSS.escape(id)}"]`)
-    mentionPlace = body && row ? { id, top: body.scrollTop, y: row.getBoundingClientRect().top - body.getBoundingClientRect().top, access: store.data.accessVersion } : undefined
+    mentionPlace = body && row ? { id, top: body.scrollTop, y: row.getBoundingClientRect().top - body.getBoundingClientRect().top, access: store.data.accessVersion, at: performance.now() } : undefined
     onJump(channelId, id)
   }
-  useLayoutEffect(() => {
-    const body = mentionBody.current, at = mentionPlace
-    if (!body || !at) return
+  const returning = useRef<typeof mentionPlace | null>(null)
+  if (returning.current === null) {
+    returning.current = mentionPlace && performance.now() - mentionPlace.at < TAB_MEMORY_MS ? mentionPlace : undefined
     mentionPlace = undefined
+  }
+  // A key or a press before the list is back is him moving on: the anchor goes.
+  useEffect(() => {
+    if (!returning.current) return
+    const moved = () => { returning.current = undefined }
+    document.addEventListener('keydown', moved, true)
+    document.addEventListener('pointerdown', moved, true)
+    return () => {
+      document.removeEventListener('keydown', moved, true)
+      document.removeEventListener('pointerdown', moved, true)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const at = returning.current
+    if (!at) return
+    if (tab !== 'mentions' || compact) { returning.current = undefined; return }
+    const body = mentionBody.current
+    if (!body) return
+    returning.current = undefined
     if (at.access !== store.data.accessVersion) return
     const row = body.querySelector(`[data-mention="${CSS.escape(at.id)}"]`)
     if (!row) { body.scrollTop = at.top; return }
@@ -1402,6 +1436,8 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, startMentions }: 
     if (!message.mention_everyone && !message.mention_roles?.length) return true
     return mentionsUser({ ...message, mention_everyone: include.everyone && message.mention_everyone }, state.me.id, include.roles ? rolesHere(state, channel.id) : [])
   }) : scoped
+  // Every mention there is, hidden by his filters: the empty state says so, not that there are none.
+  const hidden = filtered && !!scoped?.length && !visible?.length
   const chats = useUnreadChats()
   const readAll = tab === 'unreads' ? chats.map((c) => c.id) : [...new Set((visible ?? []).filter(unread).map((m) => m.channel.id))]
   const readAlerts = tab === 'you' && alerts.supported ? alerts.keys : []
@@ -1484,8 +1520,8 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, startMentions }: 
       {tab === 'bookmarks' ? <div className="panel-body">{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</div>
       : tab === 'reminders' ? <div className="panel-body">{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="bell" title="No reminders" />}</div>
       : tab === 'mentions' && !visible ? <div className="panel-body"><InboxRead error={error} retry={source.retry} /></div>
-      : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} />
-        : tab === 'mentions' ? <div className="panel-body" ref={mentionBody} {...inboxRows}><MentionCards list={visible ?? []} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /></div> : tab === 'unreads' ? (
+      : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
+        : tab === 'mentions' ? <div className="panel-body" ref={mentionBody} {...inboxRows}>{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</div> : tab === 'unreads' ? (
           <div className="panel-body" {...inboxRows}>
           <Unreads chats={chats} onJump={onJump} />
         </div>

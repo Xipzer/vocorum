@@ -1,0 +1,48 @@
+// Inbox Mentions filters say what they hide: a server chosen in the grouped view that is no longer
+// offered stops limiting the list, and a filter that hides every mention says so.
+import { expect, test } from 'vitest'
+import { ready, startFold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
+
+test.skipIf(!ready)('a chosen place that goes away stops limiting the grouped list', async () => {
+  const f = await startFold()
+  try {
+    await f.demo.website.send(`<@${f.owner}> Tray count ready`)
+    const p = await f.page('desktop', { mentionsDensity: 'all' })
+    let gone = false
+    await rewriteState(p, s => gone ? { ...s, private_channels: undefined } : { ...s, private_channels: s.private_channels ?? [] })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.evaluate(() => { location.hash = '#/inbox' })
+    const panel = p.locator('.inbox-panel')
+    await panel.getByText('Tray count ready').waitFor()
+    await panel.getByRole('button', { name: /All servers/ }).click()
+    await p.getByRole('menuitemradio', { name: 'Direct messages' }).click()
+    await expect.poll(() => panel.getByText('Tray count ready').count()).toBe(0)
+    gone = true
+    const read = p.waitForResponse('**/client/state')
+    f.hub.events.send('ACCESS_CHANGED', {})
+    await read
+    await panel.getByText('Tray count ready').waitFor()
+  } finally { await f.stop() }
+}, 40_000)
+
+test.skipIf(!ready)('a filter that hides every mention says so', async () => {
+  const f = await startFold()
+  try {
+    await f.demo.website.send(`<@${f.owner}> Kitchen closes early`)
+    const p = await f.page('desktop', { mentionsDensity: 'all' })
+    // Only a broadcast: as the hub lists an @everyone post.
+    await p.route('**/client/inbox', async route => {
+      const { mentions } = await (await route.fetch()).json()
+      await route.fulfill({ json: { mentions: mentions.map((m: { message: object }) => ({ ...m, message: { ...m.message, content: 'Kitchen closes early', mentions: [], mention_everyone: true } })) } })
+    })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.keyboard.press('Control+i')
+    const panel = p.locator('.inbox-panel')
+    await panel.getByRole('tab', { name: /^Mentions/ }).click()
+    await panel.getByText('Kitchen closes early').waitFor()
+    await panel.getByRole('button', { name: 'Filter mentions' }).click()
+    await p.getByRole('menuitemcheckbox').filter({ hasText: 'Include @everyone' }).click()
+    await panel.getByText('No mentions match your filters').waitFor()
+  } finally { await f.stop() }
+}, 40_000)
