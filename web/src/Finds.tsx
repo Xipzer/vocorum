@@ -15,6 +15,10 @@ import { Empty, when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 
 export type FindKind = 'media' | 'links' | 'files'
+/** A channel's tabs, in one order on its page and in Search within it: Members, then what is in it. */
+export const CHANNEL_TABS = ['members', 'media', 'pins', 'threads', 'links', 'files'] as const
+export type ChannelTab = (typeof CHANNEL_TABS)[number]
+export const CHANNEL_TAB_LABEL: Record<ChannelTab, string> = { members: 'Members', media: 'Media', pins: 'Pins', threads: 'Threads', links: 'Links', files: 'Files' }
 
 // A hub with search-media knows videos and keeps Files to the other files, as Discord's tabs.
 export function hasOf(kind: FindKind, media: boolean) {

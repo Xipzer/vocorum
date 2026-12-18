@@ -223,9 +223,22 @@ export const panelShut = new WeakMap<Element, () => void>()
 
 // A panel's tabs, as Discord's: the words, and under the chosen one a line that slides to the next
 // (on the compositor; at once with reduced motion). Arrow keys, Home and End move between them.
+/** Scrolls a strip of tabs (or the scroller it is in) just enough that its chosen tab is wholly in view. */
+export function revealTab(strip: HTMLElement) {
+  const on = strip.querySelector<HTMLElement>('[aria-selected="true"]')
+  for (let el = on?.parentElement; on && el && el !== strip.parentElement; el = el.parentElement) {
+    if (el.scrollWidth <= el.clientWidth) continue
+    const box = el.getBoundingClientRect(), r = on.getBoundingClientRect()
+    if (r.left < box.left) el.scrollLeft -= box.left - r.left
+    else if (r.right > box.right) el.scrollLeft += r.right - box.right
+    return
+  }
+}
+
 export function PanelTabs<T extends string>({ tabs, value, onChange, label, instant = false }: { tabs: Array<{ id: T; label: ReactNode }>; value: T; onChange: (id: T) => void; label: string; instant?: boolean }) {
   const list = useRef<HTMLSpanElement>(null)
   const [placed, setPlaced] = useState(false)
+  useLayoutEffect(() => { if (list.current) revealTab(list.current) }, [value, tabs.length])
   useLayoutEffect(() => {
     if (instant) return
     const el = list.current
@@ -2777,20 +2790,25 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
 // each with its own Discord picture (a machine is the Discord bot its agent posts as there,
 // machine_bots: that bot is not listed again); and who of them is online. The list and the phone
 // header's "N Online" both count from here.
-type MemberRow = { key: string; user: HubState['users'][number]; machine?: { machine: string; online: boolean; activity?: string | null } }
+export type MemberRow = { key: string; user: HubState['users'][number]; machine?: { machine: string; online: boolean; activity?: string | null } }
 const memberOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+/** The name every list of people gives a row: a machine's own bot is that machine. */
+export const memberName = (r: MemberRow, machineName: (machine: string) => string) => (r.machine ? machineName(r.machine.machine) : (r.user.global_name ?? r.user.username))
 export function memberRows(state: HubState, channel: Channel | undefined, presence: Record<string, Presence>, participants?: ReadonlySet<string>) {
-  const people = peopleIn(state, channel).filter(u => !participants || participants.has(u.id))
+  const rows = withMachines(state, peopleIn(state, channel).filter(u => !participants || participants.has(u.id)), presence, Boolean(participants))
+  const status = (id: string) => (id === state.me.id ? ownStatus(state, presence[id]) : (presence[id]?.status ?? 'offline'))
+  const isOn = (r: MemberRow) => (r.machine ? r.machine.online : !['offline', 'invisible'].includes(status(r.user.id)))
+  return { rows, isOn }
+}
+/** These people as rows: a shared bot as each of its machines, a machine's own bot only as its machine. */
+export function withMachines(state: HubState, people: HubState['users'], presence: Record<string, Presence>, participants = false): MemberRow[] {
   const expanded: MemberRow[] = people.flatMap((u) => {
     // A shared bot's other machines are not additional thread members.
     const machines = u.bot && !participants ? presence[u.id]?.machines : undefined
     return machines?.length ? machines.map((m) => ({ key: `${u.id}:${m.machine}`, user: u, machine: m })) : [{ key: u.id, user: u }]
   })
   const shownAsMachine = new Set(expanded.flatMap((r) => (r.machine ? [machineBotId(state, r.machine.machine)] : [])).filter(Boolean))
-  const rows = expanded.filter((r) => r.machine || !shownAsMachine.has(r.user.id))
-  const status = (id: string) => (id === state.me.id ? ownStatus(state, presence[id]) : (presence[id]?.status ?? 'offline'))
-  const isOn = (r: MemberRow) => (r.machine ? r.machine.online : !['offline', 'invisible'].includes(status(r.user.id)))
-  return { rows, isOn }
+  return expanded.filter((r) => r.machine || !shownAsMachine.has(r.user.id))
 }
 
 // Keep identities only for the currently open, authorised roster. Never
@@ -2929,7 +2947,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   }
   // Sort the names actually shown, after merging each machine with its bot.
   // The role and online groups below inherit this order without changing counts.
-  const label = (r: MemberRow) => r.machine ? machineName(r.machine.machine) : r.user.global_name ?? r.user.username
+  const label = (r: MemberRow) => memberName(r, machineName)
   rows.sort((a, b) => memberOrder.compare(label(a), label(b)))
   const render = (r: MemberRow) => {
     if (!r.machine) return row(r.user)

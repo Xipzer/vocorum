@@ -14,11 +14,11 @@ import { Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
 import { SwipeRow } from './SwipeRow.tsx'
-import { FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
+import { CHANNEL_TABS as CHANNEL_ORDER, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
-import { Empty, Panel, Snippet, useWhere, when, type Jump } from './Panels.tsx'
+import { Empty, memberName, Panel, revealTab, Snippet, useWhere, when, withMachines, type Jump } from './Panels.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
-import { byId, DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
+import { byId, DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { dateTime, plain } from './text.ts'
@@ -29,12 +29,13 @@ import { snowflakeTime } from './thread-list.ts'
 export type SearchScope = { guildId?: string | null; channelId?: string | null }
 type Tab = 'messages' | 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'
 const LABEL: Record<Tab, string> = { messages: 'Messages', recent: 'Recent', members: 'Members', channels: 'Channels', media: 'Media', pins: 'Pins', threads: 'Threads', links: 'Links', files: 'Files' }
-const SERVER_TABS: Tab[] = ['recent', 'members', 'channels', 'media', 'pins', 'links', 'files']
-const CHANNEL_TABS: Tab[] = ['members', 'media', 'pins', 'threads', 'links', 'files']
-// With words typed, as Discord's: Messages first (with its count) and chosen, then what else they
-// find, the lists of people and channels last.
-const SERVER_TYPED: Tab[] = ['messages', 'media', 'links', 'files', 'pins', 'members', 'channels']
-const CHANNEL_TYPED: Tab[] = ['messages', 'media', 'links', 'files', 'pins', 'threads', 'members']
+// A channel's tabs are its page's, in its page's order (CHANNEL_TABS); a server's are the same with
+// its channels after its members and no threads. With words typed, Messages comes first (with its
+// count) and is chosen; Recent is only for no words.
+const CHANNEL_TABS: Tab[] = [...CHANNEL_ORDER]
+const SERVER_TABS: Tab[] = ['recent', ...CHANNEL_ORDER.flatMap((t): Tab[] => (t === 'threads' ? [] : t === 'members' ? ['members', 'channels'] : [t]))]
+const CHANNEL_TYPED: Tab[] = ['messages', ...CHANNEL_TABS]
+const SERVER_TYPED: Tab[] = ['messages', ...SERVER_TABS.filter((t) => t !== 'recent')]
 const HAS: Partial<Record<Tab, string>> = { media: 'has:image', pins: 'has:pin', links: 'has:link', files: 'has:file' }
 // Media, Links and Files ask what a channel page's tabs ask (Finds.tsx).
 const hasOf = (tab: Tab, media: boolean) => (tab === 'media' || tab === 'links' || tab === 'files' ? findsHas(tab, media) : HAS[tab])
@@ -112,6 +113,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // first tab was chosen for him and kept as he typed: a channel's Members, its words' messages under it.)
   const [picked, setTab] = useState<Tab | null>(resume?.tab ?? null)
   const tab: Tab = picked && tabs.includes(picked) ? picked : tabs[0]!
+  // The chosen tab is in view in its strip, also when the strip changed under it (revealTab).
+  const strip = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (strip.current) revealTab(strip.current) }, [tab, tabs.join()])
   // The results and their field share a lifetime. A jump replaces the chat
   // header, and a narrow window can cover it with the results themselves.
   const desktop = useDesktop()
@@ -167,7 +171,10 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const threads = useMemo(() => (channel ? (state?.threads ?? []).filter((t) => t.parent_id === channel.id && THREAD_TYPES.has(t.type)) : []), [state?.threads, channel])
   const matchedThreads = tab === 'threads' ? threads.filter(t => matchesTitle(t, text.toLowerCase())) : []
   const like = (s: string) => !text || s.toLowerCase().includes(text.toLowerCase())
-  const matchedPeople = people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`))
+  // Each person under the name every list gives them: a machine's own bot is that machine (memberName).
+  const presence = usePresences()
+  const machineName = useMachineName()
+  const matchedPeople = (state ? withMachines(state, people, presence) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
 
   // The place stays separate from the words: multiple explicit in: terms mean
   // any of those channels. Older hubs only understand the in: form.
@@ -640,7 +647,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
 
   return (
     <Panel title={field} extra={desktop ? null : options} kind="search" onClose={onClose}>
-      <div className="search-tabs" role="tablist" aria-label="Search in">
+      <div ref={strip} className="search-tabs" role="tablist" aria-label="Search in">
         {tabs.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} aria-label={desktop && t === 'messages' && messagesCount !== null ? `Messages (${messagesCount})` : undefined} className={`search-tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
             {LABEL[t]}
@@ -733,15 +740,18 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             <div className="search-head">{`Members — ${matchedPeople.length}`}</div>
             {matchedPeople
               .slice(0, 100)
-              .map((u) => (
-                <button key={u.id} className="search-place" onClick={() => applyFilter(`from:${u.username} `)}>
-                  <Avatar id={u.id} name={u.global_name ?? u.username} size="panel" />
-                  <span>
-                    <b>{u.global_name ?? u.username}</b>
-                    {u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="search-sub">{u.username}</span>}
-                  </span>
-                </button>
-              ))}
+              .map((r) => {
+                const u = r.user, name = memberName(r, machineName)
+                return (
+                  <button key={r.key} className="search-place" onClick={() => applyFilter(`from:${u.username} `)}>
+                    <Avatar id={u.id} name={name} size="panel" machine={r.machine?.machine} />
+                    <span>
+                      <b>{name}</b>
+                      {!r.machine && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="search-sub">{u.username}</span>}
+                    </span>
+                  </button>
+                )
+              })}
           </>
         )}
         {(tab === 'members' || tab === 'channels') && text && !typing && (tab === 'members' ? matchedPeople.length : guildChannels.filter((c) => like(c.name ?? '')).length) === 0 && (

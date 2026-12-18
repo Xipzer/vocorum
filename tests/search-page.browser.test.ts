@@ -105,7 +105,8 @@ inBoth('Members and Channels narrow as he types; a person searches from: them, a
   // Members: a pick narrows to what they wrote.
   await p.getByRole('tab', { name: 'Members' }).click()
   await p.locator('.search-head', { hasText: /^Members — \d+$/ }).waitFor()
-  await p.locator('.search-place', { hasText: /Kimaki/i }).first().tap()
+  // The machine's bot under its machine's name, as in the channel's Members (memberName).
+  await p.locator('.search-place', { hasText: /Workstation/ }).first().tap()
   expect(await field(p).inputValue()).toMatch(/^from:kimaki $/i)
   expect(await p.getByRole('tab', { name: /^Messages/ }).getAttribute('aria-selected')).toBe('true')
   await p.locator('.result', { hasText: 'flamingo docs' }).waitFor()
@@ -494,14 +495,14 @@ for (const [name, size] of [['a phone', 'phone'], ['an iPad', IPAD]] as const)
     } finally { await p.context().close() }
   }, 90_000)
 
-inBoth('with words typed, the first tab is Messages with its count, and it is chosen; Members comes later', async (app) => {
+inBoth("with words typed, the first tab is Messages with its count, and it is chosen; then the channel's tabs in its page's order", async (app) => {
   const p = await open('channel', { app })
   try {
     expect((await tabs(p))[0]).toBe('Members')
     await field(p).fill('flamingo')
     await expect.poll(async () => (await tabs(p))[0]).toBe('Messages (1)')
     expect(await p.locator('.search-tab').first().getAttribute('aria-selected')).toBe('true')
-    expect(await tabs(p)).toEqual(['Messages (1)', 'Media', 'Links', 'Files', 'Pins', 'Threads', 'Members'])
+    expect(await tabs(p)).toEqual(['Messages (1)', 'Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
     await p.locator('.result', { hasText: 'migration finished' }).waitFor()
     // Members lists the people his words name, not messages.
     await p.getByRole('tab', { name: 'Members' }).click()

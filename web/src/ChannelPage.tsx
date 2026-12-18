@@ -8,7 +8,7 @@
 
 import { useState } from 'react'
 import { E } from './emoji.tsx'
-import { Finds, type FindKind } from './Finds.tsx'
+import { CHANNEL_TAB_LABEL, CHANNEL_TABS, Finds, type ChannelTab, type FindKind } from './Finds.tsx'
 import { Icon } from './icons.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { bellSheet } from './notify.ts'
@@ -21,7 +21,6 @@ import { store, useStore } from './store.ts'
 import { plain, topicText } from './text.ts'
 
 const CHANNEL_KIND: Record<number, string> = { 2: 'Voice Channel', 5: 'Announcement Channel', 15: 'Forum Channel' }
-type ChannelTab = 'members' | 'pins' | 'threads' | FindKind
 const FINDS = new Set<ChannelTab>(['media', 'links', 'files'])
 
 export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate, onSearch, onMore }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onCreate: () => void; onSearch: () => void; /** The rest of the chat's options. */ onMore: () => void }) {
@@ -33,14 +32,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate,
   if (!state || !channel) return null
   const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined
   const topic = topicText(channel.topic)
-  const tabs: Array<{ id: ChannelTab; label: string }> = [
-    { id: 'members', label: 'Members' },
-    { id: 'media', label: 'Media' },
-    { id: 'pins', label: 'Pins' },
-    ...(thread ? [] : [{ id: 'threads' as const, label: 'Threads' }]),
-    { id: 'links', label: 'Links' },
-    { id: 'files', label: 'Files' },
-  ]
+  const tabs = CHANNEL_TABS.filter((id) => !(thread && id === 'threads')).map((id) => ({ id, label: CHANNEL_TAB_LABEL[id] }))
   return (
     <Panel
       title={null}

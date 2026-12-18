@@ -75,9 +75,10 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 834, 1366]) {
           expect(await grid.locator('button').count()).toBe(0)
           await p.getByText(page ? 'No media' : 'No results', { exact: true }).waitFor()
           // Channel tabs have a single tab stop; arrows move within them.
-          // The tablet's empty page has no controls after the tab strip.
+          // The tablet's empty page has no controls after the tab strip. Both read in one order
+          // (CHANNEL_TABS): Pins follows Media.
           await p.keyboard.press(page ? 'ArrowRight' : 'Tab')
-          expect(await p.locator('.side-panel [role=tab]:focus').innerText()).toBe(page ? 'Pins' : 'Links')
+          expect(await p.locator('.side-panel [role=tab]:focus').innerText()).toBe('Pins')
           return
         }
         for (const caption of [false, true]) {
