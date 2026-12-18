@@ -119,6 +119,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const press = useLayerPress(spec.signal ?? (spec.card ? spec.title : spec))
   const closing = useRef(false)
   const ended = useRef(false)
+  // A finger come down on the dim, until it lifts.
+  const outside = useRef<AbortController | null>(null)
+  useEffect(() => () => outside.current?.abort(), [])
   // A finger on the sheet: where it came down (`from`), where the sheet's drag starts from (`y`: a
   // press on a control is the sheet's from the slop on), how far the sheet follows it, and its
   // speed over the last move (`v`, px/ms, from the events' own times). `control`: it came down on
@@ -528,9 +531,19 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       onPointerDown={(e) => {
         if (e.target !== e.currentTarget) return
         if (retarget && e.pointerType === 'mouse' && e.button === 2) return
-        // A finger's tap would go on to press whatever the sheet uncovers: that tap ends here.
-        if (e.pointerType !== 'mouse') swallowRelease()
-        close()
+        if (e.pointerType === 'mouse') return close()
+        // A finger's tap would go on to press whatever the sheet uncovers: that tap ends here. The
+        // sheet goes as the finger lifts, as Discord's does, not as it comes down (film 1, X073).
+        swallowRelease()
+        outside.current?.abort()
+        const lift = outside.current = new AbortController()
+        const up = (u: PointerEvent) => {
+          if (u.pointerId !== e.pointerId) return
+          lift.abort()
+          if (!ended.current) close()
+        }
+        window.addEventListener('pointerup', up, { capture: true, signal: lift.signal })
+        window.addEventListener('pointercancel', up, { capture: true, signal: lift.signal })
       }}
       onContextMenu={context}
     >
@@ -706,15 +719,22 @@ export function swallowRelease() {
   timer = window.setTimeout(stop, 5000)
 }
 
+const LIGHT_MS = 230
+
 export function usePress(onPress: (at: { x: number; y: number }) => void, lifetime?: () => AbortSignal) {
   // The wait for the hold (gesture.ts longPress), and what calls it off.
   const waiting = useRef<(() => void) | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const fired = useRef(false)
+  // What is held lights (data-pressing) from LIGHT_MS of the hold, as a message row of Discord's
+  // iPhone app does about 270 ms before its sheet comes (film 1, 12 Dec, X074); a tap, or a touch
+  // that becomes a scroll, ends before it. A hold that opens its sheet stays lit until the lift.
+  const light = useRef<(() => void) | null>(null)
   const cancel = () => {
     waiting.current?.()
     waiting.current = null
     start.current = null
+    light.current?.()
   }
   useEffect(() => cancel, [])
   return {
@@ -736,10 +756,24 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
       const source = e.currentTarget
       const access = store.data.accessVersion
       const held = lifetime?.()
+      const lit = window.setTimeout(() => source.setAttribute('data-pressing', ''), LIGHT_MS)
+      light.current = () => {
+        window.clearTimeout(lit)
+        source.removeAttribute('data-pressing')
+        light.current = null
+      }
       prepareHaptic('medium')
       // Ended by a move, a second finger, a selection or a layer: gesture.ts, the same for every surface.
       waiting.current = longPress(() => {
+        const unlight = light.current
+        light.current = null
         cancel()
+        if (unlight) {
+          const lift = new AbortController()
+          const end = () => { lift.abort(); unlight() }
+          window.addEventListener('pointerup', end, { capture: true, signal: lift.signal })
+          window.addEventListener('pointercancel', end, { capture: true, signal: lift.signal })
+        }
         fired.current = true
         swallowRelease()
         // A still finger can outlive a permission change or a list moving

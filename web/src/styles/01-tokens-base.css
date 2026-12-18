@@ -388,11 +388,19 @@
      022-press-message; vocorum-parity/walk/GEST-sheet-timing/measure.md). Coming: 18/35/65/95% of the
      way after 1/2/4/8 frames, 90% at 114 ms; it passes its place by 1.2% and settles back (Discord's
      does, by 2%). Going: 11/26/56/93%, off the screen at 160 ms. Script-driven moves read them
-     through popSheetMotion (motion.ts). */
+     through popSheetMotion (motion.ts).
+     Refitted to the drawn frames of film 1 (12 Dec, evidence/astra-film-01, both apps on the same
+     iPhone, four Discord opens and closes of the message sheet; rows X072 X075 X076 X077). Coming,
+     Discord: 26/43/59/72/80/88/95/98% in its first 8 drawn frames, past its place by 2.3% at about
+     200 ms, back by 350 ms. Ours was a frame ahead (37/52/65/76%: there the first frame drawn is
+     the curve's second, the rise having started as the sheet was laid out) and passed by 1.2%; the
+     curve below gives Discord's frames from the second, and its overshoot. Going, Discord:
+     3/15/30/45/59/70/80% in its first 7 frames, off the screen at about 150 ms; ours started 8-20%
+     down at its first frame, with no ease in, and was 84% down by its sixth. */
   --popsheet-in: 360ms;
-  --popsheet-in-ease: cubic-bezier(0.3, 1.2, 0.35, 1);
-  --popsheet-out: 210ms;
-  --popsheet-out-ease: cubic-bezier(0.25, 0.3, 0.4, 1.1);
+  --popsheet-in-ease: linear(0, 0.12 4.6%, 0.26 9.3%, 0.43 13.9%, 0.59 18.5%, 0.72 23.1%, 0.8 27.8%, 0.88 32.4%, 0.95 37%, 0.98 41.7%, 1 46.3%, 1.015 50.9%, 1.023 58%, 1.017 69%, 1.008 80%, 1.003 89%, 1);
+  --popsheet-out: 160ms;
+  --popsheet-out-ease: linear(0, 0.03 10.4%, 0.15 20.8%, 0.3 31.3%, 0.45 41.7%, 0.59 52.1%, 0.7 62.5%, 0.8 72.9%, 0.91 83.3%, 0.98 93.8%, 1);
   /* Measured from Discord desktop at 60 fps: popups that animate do so briefly and decelerate. */
   --pop-ease: cubic-bezier(0, 0, 0.2, 1);
   --backdrop-in: 100ms;

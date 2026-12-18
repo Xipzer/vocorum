@@ -161,7 +161,11 @@ const closing = (page: Page, start: string) => page.evaluate((start) => new Prom
     requestAnimationFrame(tick)
   }
   if (start === 'back') history.back()
-  else document.querySelector('.sheet-layer')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
+  else {
+    // A finger on the dim: the sheet goes as it lifts.
+    document.querySelector('.sheet-layer')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch' }))
+  }
   requestAnimationFrame(tick)
 }), start)
 
@@ -172,10 +176,10 @@ test.skipIf(!ready)('a phone: a sheet slides back down as the backdrop clears, c
     await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0)
     const open = await page.locator('.sheet-layer .sheet').evaluate((el) => el.getBoundingClientRect().top)
     const { leaving: frames, gone } = await closing(page, start)
-    // Still on screen for its 210 ms (--popsheet-out), moving down all the way, the backdrop
+    // Still on screen for its 160 ms (--popsheet-out), moving down all the way, the backdrop
     // lighter as it goes. The close is timed by the first frame without the sheet: the last frame
     // with it can come well before that on a busy machine (a frame or two not drawn).
-    expect(gone, start).toBeGreaterThanOrEqual(205)
+    expect(gone, start).toBeGreaterThanOrEqual(155)
     expect(frames.length, start).toBeGreaterThan(2)
     const last = frames.at(-1)!
     expect(last.top, start).toBeGreaterThan(open)

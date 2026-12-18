@@ -63,9 +63,9 @@ export const sheetMotion = () => ({
 })
 export const popSheetMotion = () => ({
   move: ms(token('--popsheet-in'), 360),
-  out: ms(token('--popsheet-out'), 210),
+  out: ms(token('--popsheet-out'), 160),
   ease: token('--popsheet-in-ease') || 'cubic-bezier(0.3, 1.2, 0.35, 1)',
-  outEase: token('--popsheet-out-ease') || 'cubic-bezier(0.25, 0.3, 0.4, 1.1)',
+  outEase: token('--popsheet-out-ease') || 'ease-in',
 })
 
 /** A motion the stylesheet gives `el` in two of its custom properties, a length and a curve, for a
