@@ -537,7 +537,7 @@ export class Hub {
     this.notifications.stop()
     this.unobserveForwards?.()
     this.linkPreviews.stop()
-    this.updates.stop()
+    this.updates.close()
     this.presence.stop()
     this.sessions.stop()
     this.queues.stop()

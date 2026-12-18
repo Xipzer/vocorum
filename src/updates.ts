@@ -351,6 +351,7 @@ export class Updates {
   private checking: Promise<Checked> | null = null
   private quiet: NodeJS.Timeout | null = null
   private begun = 0
+  private following: NodeJS.Timeout | null = null
 
   constructor(private readonly hub: Hub) {}
 
@@ -386,6 +387,13 @@ export class Updates {
   stop() {
     for (const timer of [this.timer, this.quiet]) if (timer) clearTimeout(timer)
     this.timer = this.quiet = null
+  }
+
+  // Ends with the hub (a changed mode restarts only the checks above, not this).
+  close() {
+    this.stop()
+    if (this.following) clearTimeout(this.following)
+    this.following = null
   }
 
   summary() {
@@ -440,6 +448,29 @@ export class Updates {
     // A hub run as a service is restarted by its service manager, so the updater needs a unit of
     // its own to outlive it. A hub run in the background is started again by the updater itself.
     await detach(this.paths, 'update', ['update', '--yes'], { cli: path.join(this.repo, 'bin/vocorum.js'), unit: backgroundPid(this.paths) === null })
+    this.follow(this.begun)
+  }
+
+  // The owner's devices hear a run as the updater writes it: when it starts (an automatic run has no
+  // page that asked for it, and a desktop app waits only while it knows the hub updates) and how it
+  // ended while this hub still lives (a failed run leaves it running). After a restart the devices
+  // reconnect and read the outcome from the new hub.
+  private follow(since: number) {
+    if (this.following) clearTimeout(this.following)
+    let told: Run['status'] | null = null
+    const tick = () => {
+      this.following = null
+      const run = load(this.paths).run
+      const ours = run && run.started_at >= since - 1000 ? run : null
+      if (ours && ours.status !== told) {
+        told = ours.status
+        this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
+      }
+      // The updater writes its run within moments; one that never does, or stops saying, is let go.
+      if (ours ? ours.status !== 'running' || !running(ours) : Date.now() - since > 60_000) return
+      this.following = setTimeout(tick, 1000).unref()
+    }
+    tick()
   }
 
   // GET /client/hub/update, POST …/check, POST (install), PUT { mode }. The hub's owner only.
