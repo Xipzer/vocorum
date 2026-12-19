@@ -2,11 +2,13 @@
 // previews, sheet headers. Mentions become names, markdown marks go away.
 
 import type { Component, Message } from './api.ts'
+import { hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { holdTaps } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
+import { isSpoiler } from './spoiler-file.ts'
 
 export { clock, clockSeconds, dateTime, dayTime, fullStamp, hourCycle, hourOptions, saveTimeFormat, savedTimeFormat, shortDate, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
 
@@ -31,7 +33,8 @@ function preview(text: string, userName?: Name, channelName?: Name) {
   // One private-use character per literal fits inside the original length.
   // Protect source characters in that range too, so they round-trip as text.
   const masked = displayText(text)
-  let marked = masked.slice(0, PLAIN_MAX).replace(
+  // A spoiler stays hidden on one line too: its words, and any name in them, become "Spoiler".
+  let marked = hideSpoilers(masked.slice(0, PLAIN_MAX)).replace(
     /\\([^\w\s])|```[\s\S]*?```|(`{1,2})([\s\S]*?[^`])\2(?!`)|[\u{f0000}-\u{ffffd}]/gu,
     (part, escaped?: string, ticks?: string, code?: string) => {
       if (escaped) return save(escaped)
@@ -115,7 +118,8 @@ function carried(message: Pick<Message, 'attachments' | 'flags' | 'voice_note' |
   }
   if (!first) return 'Message'
   const type = first.content_type ?? ''
-  const kind = type.startsWith('image/') ? 'Image' : type.startsWith('video/') ? 'Video' : type.startsWith('audio/') ? 'Audio' : first.filename
+  // A spoilered file is named Spoiler: neither its name nor what kind it is shows before a tap.
+  const kind = isSpoiler(first) ? SPOILER_WORD : type.startsWith('image/') ? 'Image' : type.startsWith('video/') ? 'Video' : type.startsWith('audio/') ? 'Audio' : first.filename
   return message.attachments.length > 1 ? `${kind} and ${message.attachments.length - 1} more` : kind
 }
 

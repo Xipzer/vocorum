@@ -326,7 +326,8 @@ async function channelPage(stage: Stage, tab: string, shows: string) {
   const { p } = stage
   await chat(stage, stage.s.gallery.id)
   await p.locator('.app > .chat .chat-header .chat-title').tap()
-  const page = p.locator('.app > .channel-panel')
+  // A tablet's page stands beside the chat; a phone's is a drawer over it, outside `.app`.
+  const page = p.locator('.channel-panel').filter({ visible: true }).first()
   await page.locator('.member').first().waitFor()
   if (tab !== 'Members') await page.getByRole('tab', { name: tab }).tap()
   await page.locator(shows).first().waitFor()
@@ -423,7 +424,8 @@ const SCENES: Scene[] = [
   { name: 'slash-theme', run: async (st) => { await chat(st, st.s.gallery.id); await box(st).fill('/theme'); await st.p.locator('.slash-item', { hasText: 'theme' }).first().waitFor(); await box(st).press('Enter'); await st.p.locator('.vcard-choices').first().waitFor() } },
   { name: 'emoji-search', run: async (st) => { await chat(st, st.s.gallery.id); await press(st, st.p.locator('.app > .chat .composer .emoji-button')); await st.p.locator('.emoji-picker').getByRole('textbox').fill('rocket'); await st.p.locator('.emoji-picker').getByRole('button', { name: 'rocket' }).first().waitFor() } },
   { name: 'secret-guard', run: async (st) => { await chat(st, st.s.gallery.id); await box(st).fill(`set this up please ANTHROPIC_KEY=${['sk', 'ant', 'api03'].join('-')}-${'Q7mZx2Lp9VtR4wYc8NbD1fHs6KjE3gAu'}0001abcdEFGH`); await box(st).press('Enter'); await st.p.locator('.secret-bar').waitFor() } },
-  { name: 'slash-form', run: async (st) => { await chat(st, st.s.gallery.id); await box(st).fill('/pick-model'); await st.p.locator('.slash-item', { hasText: 'pick-model' }).first().waitFor(); await box(st).press('Enter'); await st.p.locator('.slash-arg').first().waitFor(); await st.p.locator('.palette .slash-item', { hasText: 'gemini-4-pro' }).waitFor() } },
+  // The picked command stays in the box with its options as pills over it (996c9bcb): `.slash-arg` is gone.
+  { name: 'slash-form', run: async (st) => { await chat(st, st.s.gallery.id); await box(st).fill('/pick-model'); await st.p.locator('.slash-item', { hasText: 'pick-model' }).first().waitFor(); await box(st).press('Enter'); await st.p.locator('.slash-command .slash-pills').first().waitFor(); await st.p.locator('.palette .slash-item', { hasText: 'gemini-4-pro' }).waitFor() } },
   { name: 'plus-drawer', run: async (st) => { await chat(st, st.s.gallery.id); await press(st, st.p.locator('.app > .chat .composer').getByRole('button', { name: 'Add to message' })); await st.p.locator('.sheet-layer .sheet, .attach-sheet').first().waitFor() } },
   // The channel list and what opens from it.
   { name: 'channel-list', run: (st) => list(st) },
@@ -462,8 +464,10 @@ const SCENES: Scene[] = [
   { name: 'search-links', run: (st) => search(st, '', 'Links', '.find-row') },
   { name: 'search-files', run: (st) => search(st, '', 'Files', '.find-row') },
   { name: 'inbox', run: async (st) => { await list(st); await press(st, st.p.locator('.user-panel .inbox-button')); await st.p.locator('.side-panel > .panel-head').first().waitFor(); await st.p.locator('.side-panel').getByText('the deploy needs your login').first().waitFor() } },
-  { name: 'inbox-unreads', run: async (st) => { await list(st); await press(st, st.p.locator('.user-panel .inbox-button')); await press(st, st.p.locator('.side-panel').getByRole('tab', { name: /Unreads/ }).or(st.p.locator('.side-panel').getByText(/^Unreads/)).first()); await st.p.locator('.side-panel').getByText('Deployed the docs site again').first().waitFor() } },
-  { name: 'mentions-page', run: async (st) => { await open(st, '#/inbox'); await st.p.locator('.mentions-page :is(.cm-row, .mention-row)').first().waitFor() } },
+  // A computer's tab: on a touch screen the Inbox is the Notifications page, with no Unreads ('inbox' takes it).
+  { name: 'inbox-unreads', on: desktop, run: async (st) => { await list(st); await press(st, st.p.locator('.user-panel .inbox-button')); await press(st, st.p.locator('.side-panel').getByRole('tab', { name: /Unreads/ }).or(st.p.locator('.side-panel').getByText(/^Unreads/)).first()); await st.p.locator('.side-panel').getByText('Deployed the docs site again').first().waitFor() } },
+  // A computer's page: on a touch screen #/inbox is the Notifications page, which 'inbox' takes.
+  { name: 'mentions-page', on: desktop, run: async (st) => { await open(st, '#/inbox'); await st.p.locator('.mentions-page :is(.cm-row, .mention-row)').first().waitFor() } },
   { name: 'threads-panel', on: desktop, run: (st) => headerPanel(st, 'Threads', '.side-panel .thread-group, .side-panel .thread-card') },
   { name: 'members-panel', on: desktop, run: (st) => headerPanel(st, 'Members', '.side-panel.members-panel .member') },
   { name: 'pins', on: desktop, run: (st) => headerPanel(st, 'Pinned messages', '.pin') },

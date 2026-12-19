@@ -148,3 +148,10 @@ test('old FYI: past 2 days and asking nothing; Clear moves each chat below its o
   expect(plan.to).toEqual({ a: a2.message.id, b: b1.message.id })
   expect(plan.cleared.map((m) => m.message.content)).toEqual(['Deployed again', 'Deployed', 'Old status'])
 })
+
+// batch500 N1: a spoiler that opens on the first line and closes on a later one is hidden in the row.
+test('the first line hides a spoiler that runs over the line\'s end', () => {
+  expect(firstLine('||hunter2 is the pin\nand more|| ok')).toBe('Spoiler ok')
+  expect(firstLine('the code: ||hunter2\nis the pin||')).toBe('the code: Spoiler')
+  expect(firstLine('`a || b`\n|| c')).toBe('a || b')
+})

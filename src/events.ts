@@ -93,7 +93,7 @@ export type Audience = {
   shape?: (recipientUserId: string) => unknown | null | Promise<unknown | null>
 }
 
-type Data = { id?: string; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true; name?: string; thread_metadata?: { archived?: boolean } }
+type Data = { id?: string; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true; last_message?: unknown; name?: string; thread_metadata?: { archived?: boolean } }
 
 export class ClientEvents {
   // A cheap invalidation frontier. Rotation or hub restart forces a fresh read.
@@ -440,6 +440,8 @@ export class ClientEvents {
     if (guildId && !this.hub.guildIds.has(guildId)) return
     if ((event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') && await this.hub.boards.isCarrier(data)) data = { ...data, board_carrier: true }
     if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = { ...data, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }
+    // A DM's deletion says what its list line shows now; only its two sides hear it.
+    if ((event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK') && data.channel_id && this.hub.dms.get(data.channel_id)) data = { ...data, last_message: await this.hub.dms.lastMessage(data.channel_id) }
     const payload = this.hub.relativize(JSON.stringify({ t: event, d: data }))
     // Viewing the channel alone does not grant access to its earlier messages.
     const historyPayload = previous && JSON.stringify({ t: event, d: { ...data, ...previous } })

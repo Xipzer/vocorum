@@ -70,6 +70,95 @@ for (const width of [390, 430])
     } finally { await p.context().close() }
   }, 90_000)
 
+// batch450: the line never shows a spoiler's words (D1), takes a live message cut by the hub's rule
+// (D4), and after deletions shows the message that is really last, without re-reading the list (D2, D5).
+test.skipIf(!behaviour)('a phone: the line hides spoilers, cuts live messages as the hub does, and two deletions never bring one back', async () => {
+  const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { touch: true })
+  try {
+    await messages(p)
+    const row = p.locator('.dm-list .dm-row', { hasText: 'robin' })
+    await row.waitFor()
+    // A line between a deletion and the hub's word on what is last now is empty.
+    const said = () => row.locator('.dm-last').innerText({ timeout: 1000 }).catch(() => '')
+    const post = (content: string) => owner.json(`/client/channels/${dm}/messages`, { method: 'POST', json: { content } }).then((m: { id: string }) => m.id)
+    await post('the code is ||hunter2|| for the gate')
+    await expect.poll(said).toBe('You: the code is Spoiler for the gate')
+    expect(await p.locator('.dm-list').innerText()).not.toContain('hunter2')
+    const long = `${'x'.repeat(190)} <@${f.owner}> after`
+    await post(long)
+    await expect.poll(said).toBe(`You: ${'x'.repeat(190)}`)
+    // Any re-read of the list is answered late, after the second deletion, as on a slow link.
+    let reads = 0
+    let release!: () => void
+    const late = new Promise<void>((r) => { release = r })
+    await p.route('**/client/dms', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      reads++
+      const answer = await route.fetch()
+      await late
+      await route.fulfill({ response: answer })
+    })
+    const kept = await post('A1 kept')
+    const second = await post('A2 deleted second')
+    const third = await post('A3 deleted first')
+    await expect.poll(said).toBe('You: A3 deleted first')
+    expect((await owner.fetch(`/client/channels/${dm}/messages/${third}`, { method: 'DELETE' })).status).toBe(204)
+    await expect.poll(() => said().then(t => t !== 'You: A3 deleted first')).toBe(true)
+    expect((await owner.fetch(`/client/channels/${dm}/messages/${second}`, { method: 'DELETE' })).status).toBe(204)
+    await p.waitForTimeout(300)
+    release()
+    await expect.poll(said).toBe('You: A1 kept')
+    await p.waitForTimeout(500)
+    expect(await said()).toBe('You: A1 kept')
+    expect(reads).toBe(0)
+    expect(kept).toBeTruthy()
+  } finally { await p.context().close() }
+}, 90_000)
+
+// rel385 WebKit red: a state read in flight (a reconnect's resync) answers with the line as it was
+// when the hub read it. A message, or an edit, heard before that answer lands is still the line after.
+const dropSockets = () => { for (const s of (f.hub.events as unknown as { sockets: Map<{ terminate(): void }, unknown> }).sockets.keys()) s.terminate() }
+test.skipIf(!behaviour)('a phone: a message or an edit heard while the state is read stays the line', async () => {
+  const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { touch: true })
+  try {
+    await messages(p)
+    const row = p.locator('.dm-list .dm-row', { hasText: 'robin' })
+    await row.waitFor()
+    const said = () => row.locator('.dm-last').innerText({ timeout: 1000 }).catch(() => '')
+    const post = (content: string) => owner.json(`/client/channels/${dm}/messages`, { method: 'POST', json: { content } }).then((m: { id: string }) => m.id)
+    const before = await post('Before the read.')
+    await expect.poll(said).toBe('You: Before the read.')
+    // Each state read is answered as the hub had it when asked, but only once released.
+    for (const step of ['message', 'edit'] as const) {
+      let release!: () => void
+      const late = new Promise<void>((r) => { release = r })
+      let asked = 0
+      const answered: Promise<void>[] = []
+      await p.route('**/client/state*', (route) => {
+        asked++
+        answered.push(route.fetch().then(async (answer) => { await late; await route.fulfill({ response: answer }) }))
+      })
+      dropSockets()
+      await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThan(0)
+      let id = before
+      if (step === 'message') id = await post('Heard during the read.')
+      else await owner.json(`/client/channels/${dm}/messages/${id}`, { method: 'PATCH', json: { content: 'Edited during the read.' } })
+      const want = step === 'message' ? 'You: Heard during the read.' : 'You: Edited during the read.'
+      await expect.poll(said).toBe(want)
+      release()
+      await Promise.all(answered)
+      await p.unroute('**/client/state*')
+      await p.waitForTimeout(800)
+      expect(await said()).toBe(want)
+      if (step === 'message') {
+        expect((await owner.fetch(`/client/channels/${dm}/messages/${id}`, { method: 'DELETE' })).status).toBe(204)
+        await expect.poll(said).toBe('You: Before the read.')
+      }
+    }
+    expect((await owner.fetch(`/client/channels/${dm}/messages/${before}`, { method: 'DELETE' })).status).toBe(204)
+  } finally { await p.context().close() }
+}, 120_000)
+
 // An iPad's list is the phone's, as Discord's iPad one (DI/ipad/005): the same head and two-line rows.
 test.skipIf(!behaviour)('an iPad: the Messages list has Discord\'s head and two-line rows', async () => {
   const p = await f.page({ width: 1180, height: 820 }, { theme: 'dark' }, { touch: true })

@@ -14,6 +14,7 @@ import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-
 import { Icon } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
+import { isSpoiler } from './spoiler-file.ts'
 import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
 import { copyPicture, useFileMenu, useImageMenu } from './image-menu.tsx'
@@ -25,7 +26,6 @@ import { listen } from './perf.ts'
 import { onReconnect, useFailed } from './hub-away.ts'
 
 const IS_VOICE = 1 << 13
-const IS_SPOILER = 1 << 3
 const SUPPRESS_EMBEDS = 1 << 2
 
 export function bytes(n: number) {
@@ -56,7 +56,7 @@ export const kindOf = (a: Attachment): 'image' | 'video' | 'audio' | 'text' | 'f
   return 'file'
 }
 const TEXT_LANG: Record<string, string> = { txt: '', log: '', md: 'md', markdown: 'md', json: 'json', jsonl: 'json', ts: 'ts', tsx: 'tsx', js: 'js', jsx: 'jsx', mjs: 'js', cjs: 'js', py: 'py', rs: 'rust', go: 'go', sh: 'sh', bash: 'sh', zsh: 'sh', yml: 'yaml', yaml: 'yaml', toml: 'toml', ini: '', conf: '', cfg: '', csv: '', tsv: '', sql: 'sql', css: 'css', html: 'html', xml: 'xml', c: 'c', h: 'c', cpp: 'cpp', hpp: 'cpp', java: 'java', kt: 'kotlin', rb: 'ruby', php: 'php', swift: 'swift', diff: 'diff', patch: 'diff', lua: 'lua', sol: 'solidity', env: '' }
-export const isSpoiler = (a: Attachment) => a.filename.startsWith('SPOILER_') || ((a.flags ?? 0) & IS_SPOILER) !== 0 || Boolean(a.spoiler)
+export { isSpoiler }
 
 // --- lightbox
 

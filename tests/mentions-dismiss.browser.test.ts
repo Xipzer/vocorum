@@ -247,31 +247,27 @@ test.skipIf(!behaviour)('Dismiss all asks first when it would take more than 20,
   await p.context().close()
 }, 90_000)
 
-for (const [name, size] of [['1440', 'desktop'], ['phone', 'phone']] as const) {
+// A phone's Inbox is Discord's Notifications page (Notifications.tsx), where a hold's Remove
+// Notification dismisses (phone-notifications): the pair is a computer's Mentions page.
+for (const [name, size] of [['1440', 'desktop']] as const) {
   test.skipIf(!stills)(`stills: dismiss at ${name}`, async () => {
     const { p } = await open(size)
     await still(p, `dismiss-${name}`)
     // The build before has no Dismiss: its page as it is, and a line under the pointer.
     if (stage === 'before') {
-      if (size !== 'phone') {
-        const box = (await row(p, 'The build box is back').boundingBox())!
-        const at = { x: box.x + box.width - 30, y: box.y + box.height / 2 }
-        await p.mouse.move(at.x, at.y)
-        await still(p, `dismiss-${name}-hover`, undefined, { pointer: at })
-      }
-      await p.context().close()
-      return
-    }
-    if (size === 'phone') {
-      await row(p, 'The build box is back').getByRole('button', { name: 'Dismiss' }).click()
-    } else {
-      const line = row(p, 'The build box is back')
-      const box = (await line.boundingBox())!
+      const box = (await row(p, 'The build box is back').boundingBox())!
       const at = { x: box.x + box.width - 30, y: box.y + box.height / 2 }
       await p.mouse.move(at.x, at.y)
       await still(p, `dismiss-${name}-hover`, undefined, { pointer: at })
-      await line.getByRole('button', { name: 'Dismiss' }).click()
+      await p.context().close()
+      return
     }
+    const line = row(p, 'The build box is back')
+    const box = (await line.boundingBox())!
+    const at = { x: box.x + box.width - 30, y: box.y + box.height / 2 }
+    await p.mouse.move(at.x, at.y)
+    await still(p, `dismiss-${name}-hover`, undefined, { pointer: at })
+    await line.getByRole('button', { name: 'Dismiss' }).click()
     await p.locator('.cm-toast').waitFor()
     await still(p, `dismiss-${name}-toast`)
     await p.locator('.cm-toast').getByRole('button', { name: 'Undo' }).click()
@@ -283,7 +279,8 @@ for (const [name, size] of [['1440', 'desktop'], ['phone', 'phone']] as const) {
 // After the pairs: the question Dismiss all asks over 20.
 test.skipIf(!stills || stage === 'before')('stills: Dismiss all asks first', async () => {
   await many()
-  for (const [name, size] of [['1440', 'desktop'], ['phone', 'phone']] as const) {
+  // A computer's: a phone's Notifications page has no Dismiss all.
+  for (const [name, size] of [['1440', 'desktop']] as const) {
     const { p } = await open(size)
     await p.getByRole('button', { name: 'Dismiss all', exact: true }).click()
     await p.locator('.sheet-title').waitFor()

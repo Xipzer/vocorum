@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { plain, summary, topicText } from '../web/src/text.ts'
+import { PREVIEW_MAX, previewText } from '../src/preview-text.ts'
 
 const preview = (content: string) => ({ content, attachments: [], flags: 0, components: [] })
 
@@ -251,4 +252,52 @@ test('a line too short for an address shows none: a Discord link reads as the na
   expect(linkless('Read https://example.com/a/b, then reply', names)).toBe('Read, then reply')
   expect(linkless(`Continuing from the previous thread (${link('2049')}`, names)).toBe('Continuing from the previous thread')
   expect(linkless('No address here', names)).toBe('No address here')
+})
+
+// batch450 D1: a one-line preview (the DM list, notifications, reply previews) never shows a
+// spoiler's words: it says Spoiler, as the chat hides them until tapped. Code keeps its bars.
+test('plain hides a spoiler behind the word Spoiler, and leaves bars in code alone', () => {
+  expect(plain('the code is ||hunter2|| for the gate')).toBe('the code is Spoiler for the gate')
+  expect(plain('||<@1> knows|| and ||**bold** too||', () => 'Sam')).toBe('Spoiler and Spoiler')
+  expect(plain('a ||two\nlines|| b')).toBe('a Spoiler b')
+  expect(plain('||a ||b|| c||')).toBe('Spoiler b Spoiler')
+  expect(plain('`a || b || c` stays')).toBe('a || b || c stays')
+  expect(plain('\\||not a spoiler\\||')).toBe('||not a spoiler||')
+})
+
+// batch450 D3: a DM line's words are cut at 200 code points between tokens, never through a
+// mention, emoji, timestamp or link; a spoiler or code span cut short is closed again.
+const pad = (n: number) => 'x'.repeat(n)
+
+test('a short message is kept whole', () => {
+  expect(previewText('Fitting it Monday.')).toBe('Fitting it Monday.')
+  expect(previewText(pad(PREVIEW_MAX))).toBe(pad(PREVIEW_MAX))
+})
+
+test('the cut never halves a token', () => {
+  expect(previewText(`${pad(190)} <@123456789012345678> after`)).toBe(`${pad(190)} `)
+  expect(previewText(`${pad(195)} <:latch:123456789012345678> after`)).toBe(`${pad(195)} `)
+  expect(previewText(`${pad(195)} <t:1766000000:R> after`)).toBe(`${pad(195)} `)
+  expect(previewText(`${pad(180)} https://example.com/a/very/long/path after`)).toBe(`${pad(180)} `)
+  expect(previewText(`${'😀'.repeat(250)}`)).toBe('😀'.repeat(200))
+})
+
+test('a spoiler or code span cut short is closed, so the line keeps it hidden or literal', () => {
+  const spoiled = previewText(`${pad(190)} ||the code is hunter2 for the gate||`)
+  expect(spoiled.endsWith('||')).toBe(true)
+  expect(plain(spoiled)).toBe(`${pad(190)} Spoiler`)
+  expect(plain(previewText(`${pad(190)} \`a <@1> b and more code\``))).toBe(`${pad(190)} a <@1> b`)
+})
+
+// A message with no words previews as what it carries; a spoilered file (the SPOILER_ name, the
+// flag or `spoiler`, as Media's isSpoiler) is named Spoiler, never by its file name or its kind.
+test('a spoilered file previews as Spoiler, whichever way it is marked', () => {
+  const base = { content: '', attachments: [], flags: 0, components: [] }
+  const file = (more: object) => ({ id: '1', size: 1, url: 'x', filename: 'gate-code.pdf', content_type: 'application/pdf', ...more })
+  expect(summary({ ...base, attachments: [file({})] as never })).toBe('gate-code.pdf')
+  expect(summary({ ...base, attachments: [file({ filename: 'SPOILER_gate-code.pdf' })] as never })).toBe('Spoiler')
+  expect(summary({ ...base, attachments: [file({ flags: 1 << 3 })] as never })).toBe('Spoiler')
+  expect(summary({ ...base, attachments: [file({ spoiler: true })] as never })).toBe('Spoiler')
+  expect(summary({ ...base, attachments: [file({ filename: 'SPOILER_plan.png', content_type: 'image/png' })] as never })).toBe('Spoiler')
+  expect(summary({ ...base, attachments: [file({ spoiler: true }), file({ id: '2', filename: 'notes.pdf' })] as never })).toBe('Spoiler and 1 more')
 })

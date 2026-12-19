@@ -1,0 +1,27 @@
+// A one-line preview's words (a DM's line in the Messages list): at most PREVIEW_MAX code points
+// (and a closing mark), cut between tokens. The hub cuts what it sends and the app what it hears live, by this one rule.
+export const PREVIEW_MAX = 200
+
+// What a cut must not halve: a mention, role, channel, custom emoji, timestamp or command tag, and a
+// link. A spoiler or a code span cut short is closed again, so its words stay hidden or literal.
+const TOKEN = /<(?:@[!&]?\d+|#\d+|a?:\w+:\d+|t:-?\d+(?::\w)?|\/[^<>\n]+:\d+)>|https?:\/\/[^\s<]+/g
+const CODE = /`[^`]*`/g
+const SPOILER = /\|\|[\s\S]+?\|\|/g
+
+const spans = (re: RegExp, text: string) => [...text.matchAll(re)].map(m => [m.index, m.index + m[0].length] as const)
+const across = (at: number) => ([start, end]: readonly [number, number]) => start < at && at < end
+
+export function previewText(content: string) {
+  const points = [...content]
+  if (points.length <= PREVIEW_MAX) return content
+  let at = points.slice(0, PREVIEW_MAX).join('').length
+  const code = spans(CODE, content)
+  const outsideCode = ([start]: readonly [number, number]) => !code.some(([s, e]) => s <= start && start < e)
+  const token = spans(TOKEN, content).filter(outsideCode).find(across(at))
+  if (token) at = token[0]
+  const inCode = code.find(across(at))
+  if (inCode) return content.slice(0, at) + '`'
+  const inSpoiler = spans(SPOILER, content).filter(outsideCode).find(across(at))
+  if (inSpoiler) return content.slice(0, Math.max(at, inSpoiler[0] + 3)) + '||'
+  return content.slice(0, at)
+}

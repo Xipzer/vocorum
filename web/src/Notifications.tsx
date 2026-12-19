@@ -2,10 +2,11 @@
 // row each: a round avatar, one sentence (who, what they did in bold, where), how long ago at the
 // end, and what was said as a quote under it, clamped. No buttons on the row: a tap opens it, and a
 // hold opens its menu (Remove Notification first, then the row's own actions), as every row's (HoldRow).
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Mention } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
+import { usePreviewedMessage } from './Notice.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { DM_GUILD, dmName, isDm, shownAuthor, store, THREAD_TYPES, useStore } from './store.ts'
 import { plain, summary } from './text.ts'
@@ -44,12 +45,28 @@ export type NotificationProps = {
   actions: RowAction[]
 }
 
+// The row an Undo brings back takes focus as it comes (its Undo line goes, so focus would be lost).
+// Only for a while: a restore that never brings it back must not hand focus to that row some later day.
+let returning: { id: string; until: number } | null = null
+export function focusWhenBack(id: string) {
+  returning = { id, until: Date.now() + 10_000 }
+}
+
 export function NotificationItem({ id, avatar, who, did, where, at, children, onOpen, actions }: NotificationProps) {
+  const face = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (returning?.id !== id) return
+    const due = Date.now() <= returning.until
+    returning = null
+    if (due) face.current?.focus({ preventScroll: true })
+  }, [id])
+  // A hold focuses the row before its menu opens (HoldRow), so the menu's way back is the row, or the
+  // list once the row is removed, never what had focus before: the bell behind the page.
   const sentence = `${who} ${did}${where ? ` ${where}` : ''}`
   return (
     <div className="notif" data-mention={id}>
       <HoldRow label={sentence} title={sentence} headless actions={actions}>
-        <div className="notif-open" role="button" tabIndex={0} aria-label={`${sentence}${at ? `, ${shortAgo(at)}` : ''}`}
+        <div ref={face} className="notif-open" role="button" tabIndex={0} aria-label={`${sentence}${at ? `, ${shortAgo(at)}` : ''}`}
           onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button, [role=button]:not(.notif-open)')) onOpen() }}
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen() } }}>
           <span className="notif-avatar" aria-hidden="true">{avatar}</span>
@@ -80,6 +97,8 @@ export function mentionPlace(m: Mention) {
 export function MentionNotification({ m, ctx, onJump, extra }: { m: Mention; ctx: MarkdownContext; onJump: () => void; extra: RowAction[] }) {
   const state = useStore((d) => d.state)
   const author = shownAuthor(state, m.channel.id, m.message.author)
+  // On screen here, as on the Inbox's cards: its notice goes, and no notice comes for it.
+  usePreviewedMessage(m.message.id)
   return (
     <NotificationItem id={m.message.id} avatar={<Avatar id={m.message.author.id} name={author} size="panel" version={m.message.author.avatar} />}
       who={author} did="mentioned you in" where={mentionPlace(m)} at={m.message.timestamp} onOpen={onJump} actions={extra}>

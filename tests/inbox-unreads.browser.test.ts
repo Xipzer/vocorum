@@ -62,8 +62,9 @@ test.skipIf(!behaviour)('Unreads lists the chats he has not read with their newe
   await p.context().close()
 }, 90_000)
 
+// A phone's Inbox is Discord's Notifications page, with no Unreads tab: the stills are a computer's.
 for (const theme of ['vocorum', 'dark'] as const)
-  for (const size of ['desktop', 'phone'] as const)
+  for (const size of ['desktop'] as const)
     test.skipIf(!stills)(`stills: Unreads, ${size}, ${theme} theme`, async () => {
       const p = await unreads(size, theme)
       await chats(p).filter({ hasText: '#website' }).locator('.cm-row').first().waitFor()

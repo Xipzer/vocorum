@@ -200,3 +200,23 @@ test('a DM carries its newest message for the list: who, what, how many files', 
   expect(before.content.length).toBe(200)
   expect((await owner.json('/client/state')).private_channels.find((c: { id: string }) => c.id === dm.id)).toBeUndefined()
 })
+
+// batch450 D3: the line's words are cut between tokens, never through a mention. D2/D5: a deletion
+// carries the DM's new last message to both sides, so no app re-reads the list (or races it).
+test('a DM line is cut between tokens, and a deletion carries the new last message', async () => {
+  const dm = await sam.json('/client/dms', { method: 'POST', json: { user_id: robinId } })
+  const cut = await sam.json(`/client/channels/${dm.id}/messages`, { method: 'POST', json: { content: `${'x'.repeat(190)} <@${robinId}> after` } })
+  const last = await robin.json(`/client/channels/${dm.id}/messages`, { method: 'POST', json: { content: 'Noted.' } })
+  for (const who of ['sam', 'robin'] as const) events[who]!.length = 0
+  expect((await robin.fetch(`/client/channels/${dm.id}/messages/${last.id}`, { method: 'DELETE' })).status).toBe(204)
+  for (const who of ['sam', 'robin'] as const) {
+    const gone = await waitFor(() => events[who]!.find((e) => e.t === 'MESSAGE_DELETE' && e.d.id === last.id))
+    expect(gone.d.last_message).toEqual({ id: cut.id, author_id: samId, content: `${'x'.repeat(190)} `, attachments: 0 })
+  }
+  expect(events.owner!.some((e) => e.t === 'MESSAGE_DELETE' && e.d.id === last.id)).toBe(false)
+  expect((await sam.fetch(`/client/channels/${dm.id}/messages/${cut.id}`, { method: 'DELETE' })).status).toBe(204)
+  const empty = await waitFor(() => events.sam!.find((e) => e.t === 'MESSAGE_DELETE' && e.d.id === cut.id))
+  // What the list says now (this DM keeps the earlier test's messages).
+  expect(empty.d.last_message).toEqual((await sam.json('/client/dms')).channels.find((c: { id: string }) => c.id === dm.id).last_message)
+  expect(empty.d.last_message.id).not.toBe(cut.id)
+})

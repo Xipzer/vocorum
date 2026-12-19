@@ -25,19 +25,20 @@ import { Replicas } from './Replicas.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
-import { MentionNotification, NotificationItem } from './Notifications.tsx'
+import { focusWhenBack, MentionNotification, NotificationItem } from './Notifications.tsx'
 import { focusBack, focusNow, marked, openerNow, useBackEntry, useLayer } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
-import { authorName, DM_GUILD, dmName, isDm, machineOf, mentionsUser, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { whenHubAnswers } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
 import { can, canInvite, P } from './perms.ts'
+import { shownFileName } from './spoiler-file.ts'
 import { clock, dateTime, displayName, plain, sessionLine, summary } from './text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
@@ -617,16 +618,18 @@ function useMentions(guildId?: string, channelId?: string) {
   const settle = (items: Mention[], restoring: boolean) => count(items, restoring ? -1 : 1)
   // Keep the UI optimistic, but send Undo after the dismissal it reverses.
   // The panel may already have closed by the time the first write finishes.
-  const write = (items: Mention[], restoring: boolean) => {
+  // What the hub did with a write: took all of it, refused some, failed, or nothing was sent
+  // (access changed, or the rows were already taken elsewhere).
+  const write = (items: Mention[], restoring: boolean): Promise<'done' | 'refused' | 'failed' | 'unsent'> => {
     const viewer = store.viewerGuard()
     const current = () => viewer() && access === store.data.accessVersion
-    writes.current = writes.current.then(async () => {
-      if (!current()) return
+    const run = writes.current.then(async (): Promise<'done' | 'refused' | 'failed' | 'unsent'> => {
+      if (!current()) return 'unsent'
       const active = restoring ? items.filter(canUndo) : items.filter(m => queued.current.get(m.message.id) === m)
-      if (!active.length) return
+      if (!active.length) return 'unsent'
       if (!restoring) for (const m of active) queued.current.delete(m.message.id)
       const result = await api.dismissMentions(active.map(m => m.message.id), restoring)
-      if (!current()) return
+      if (!current()) return 'unsent'
       const accepted = new Set(result.message_ids)
       const refused = active.filter(m => !accepted.has(m.message.id))
       forget(restoring ? active : refused)
@@ -637,20 +640,25 @@ function useMentions(guildId?: string, channelId?: string) {
         if (restoring) setMentions(all => all && all.filter(m => !refused.includes(m)))
         setAgain(n => n + 1)
       }
+      return refused.length ? 'refused' : 'done'
     }).catch((e: Error) => {
-      if (!current()) return
+      if (!current()) return 'unsent'
       forget(items)
       setError(e.message)
       settle(items, restoring)
       setAgain(n => n + 1)
+      return 'failed'
     })
+    writes.current = run.then(() => {})
+    return run
   }
-  /** They leave the page at once and the hub is told; refused, they come back with why. */
+  /** They leave the page at once and the hub is told; refused, they come back with why. The
+   *  promise says what the hub did; none when nothing was dismissed. */
   const dismiss = (requested: Mention[], offerUndo = false) => {
-    if (!canDismiss || access !== store.data.accessVersion) return
+    if (!canDismiss || access !== store.data.accessVersion) return null
     const visible = new Set(listed.current)
     const gone = requested.filter(m => visible.has(m))
-    if (!gone.length) return
+    if (!gone.length) return null
     for (const m of gone) {
       dismissedDuringRead.current?.add(m.message.id)
       queued.current.set(m.message.id, m)
@@ -659,7 +667,7 @@ function useMentions(guildId?: string, channelId?: string) {
     const ids = new Set(gone.map((m) => m.message.id))
     setMentions((all) => all && all.filter((m) => !ids.has(m.message.id)))
     count(gone, -1)
-    write(gone, false)
+    return write(gone, false)
   }
   /** Undo: back where they were, by their time. */
   const restore = (items: Mention[]) => {
@@ -1248,7 +1256,7 @@ function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext })
   return <div className="inbox-words">
     <div className="cm-text" ref={body} data-expanded={desktop || expanded}>
       <Markdown text={message.content} ctx={ctx} />
-      {message.attachments?.map(a => <div className="inbox-file" key={a.id}>{a.filename}</div>)}
+      {message.attachments?.map(a => <div className="inbox-file" key={a.id}>{shownFileName(a)}</div>)}
       {!message.content && !message.attachments?.length && summary(message, ctx.userName)}
     </div>
     {!desktop && long && <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show more'}</button>}
@@ -1317,18 +1325,19 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     const timer = window.setTimeout(() => setFeedback(null), 8000)
     return () => window.clearTimeout(timer)
   }, [feedback])
-  const write = async (keys: string[], undo?: number) => {
+  // `row`: the phone's notification row these keys remove, which takes focus when Undo brings it back.
+  const write = async (keys: string[], undo?: number, row?: string) => {
     const { viewer } = alerts
     setMarking(true)
     const result = await acknowledge(viewer, keys, undo)
     setMarking(false)
     if (!result) return
     if (result.error) setFeedback({ viewer, text: result.error, error: true })
-    else setFeedback(undo ? null : { viewer, text: keys.length === 1 ? 'Alert dismissed' : `${keys.length} alerts dismissed`, undo: () => void write(keys, result.revision) })
+    else setFeedback(undo ? null : { viewer, text: keys.length === 1 ? 'Alert dismissed' : `${keys.length} alerts dismissed`, undo: () => { if (row) focusWhenBack(row); void write(keys, result.revision) } })
   }
-  const mark = (ids: string[]) => {
+  const mark = (ids: string[], row?: string) => {
     if (marking || !ids.length || !ids.every(id => alerts.digests.has(id))) return
-    void write(ids.map(id => alerts.digests.get(id)!))
+    void write(ids.map(id => alerts.digests.get(id)!), undefined, row)
   }
   const alertRow = (identity: string, title: string, content: ReactNode) => {
     if (!alerts.supported) return <Fragment key={identity}>{content}</Fragment>
@@ -1529,6 +1538,21 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     if (readAlerts.length) void mark(readAlerts)
     if (readAll.length) store.markAllSeen(readAll)
   }
+  // A phone's Mark All as Read is in More's sheet, over the list: it reads what was listed when the
+  // sheet opened (its alerts, and each chat as far as it was), never what came in under it.
+  const [listedAtMore, setListedAtMore] = useState<{ alerts: string[]; chats: string[]; listed: ListedChats } | null>(null)
+  const openMore = (at: SheetAt) => {
+    // Only chats with a newest message then: one with none had nothing listed to read.
+    const chats = readAll.filter(id => store.lasts[id])
+    setListedAtMore(page ? { alerts: readAlerts, chats, listed: { upTo: Object.fromEntries(chats.map(id => [id, store.lasts[id]!])), mentions: Object.fromEntries(chats.map(id => [id, store.data.mentions[id] ?? 0])) } } : null)
+    setFilters(at)
+  }
+  const markListed = () => {
+    if (!listedAtMore) return
+    const still = listedAtMore.alerts.filter(id => alerts.digests.has(id))
+    if (still.length) void mark(still)
+    if (listedAtMore.chats.length) store.markAllSeen(listedAtMore.chats, listedAtMore.listed)
+  }
   // Ctrl+Shift+E (Cmd on a Mac) while it is open: its top entry read, as Discord's. The top unread
   // chat on Unreads; the first alert on For you, then the newest unread mention.
   const top = useRef<() => void>(() => {})
@@ -1557,7 +1581,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     return u ? (u.global_name ?? u.username) : null
   }
   const ctx: MarkdownContext = { userName: nameOf, channelName: (id) => state?.channels.find((c) => c.id === id)?.name ?? null, openMessage: onJump }
-  const remove = (identity: string): RowAction[] => alerts.supported ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => void mark([identity]), disabled: marking || !alerts.digests.has(identity) }] : []
+  const remove = (identity: string, row: string): RowAction[] => alerts.supported ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => void mark([identity], row), disabled: marking || !alerts.digests.has(identity) }] : []
   const activity = page && tab === 'you' ? [
     ...needs.map(({ session: s, identity }) => {
       const who = s.machine ? machineName(s.machine) : 'An agent'
@@ -1566,7 +1590,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       return { at: Date.parse(s.since) || 0, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={`session:${s.id}`} who={who}
         avatar={<Avatar id={(state && machineBotId(state, s.machine)) ?? s.id} name={who} size="panel" machine={s.machine} />}
         did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} onOpen={() => onOpen(s.id)}
-        actions={[...remove(identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) }]}>
+        actions={[...remove(identity, `session:${s.id}`), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) }]}>
         {s.ask?.text ? <Markdown text={s.ask.text} ctx={ctx} /> : s.error}
       </NotificationItem> }
     }),
@@ -1574,17 +1598,21 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       extra={[
         // Undone from the Undo line, as an agent's alert is: a slip costs nothing (Discord has no Undo).
         ...(canDismiss ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => {
-          dismiss([m], true)
-          setFeedback({ viewer: alerts.viewer, text: 'Notification removed', undo: () => { setFeedback(null); source.restore([m]) } })
+          // Said once the hub has answered, as it is: removed (with Undo), or not.
+          const viewer = alerts.viewer
+          void dismiss([m], true)?.then(done => {
+            if (done === 'done') setFeedback({ viewer, text: 'Notification removed', undo: () => { focusWhenBack(m.message.id); setFeedback(null); source.restore([m]) } })
+            else if (done !== 'unsent') setFeedback({ viewer, text: 'Could not remove the notification', error: true })
+          })
         } } satisfies RowAction] : []),
         unread(m)
           ? { id: 'read', label: 'Mark As Read', icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
           : { id: 'unread', label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(m.channel.id, m.message.id) },
       ]} /> })),
   ].sort((a, b) => b.at - a.at).map(a => a.node).concat(alerts.sections.flatMap(section => section.rows.map(a => (
-    <NotificationItem key={`x:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="bolt" size={24} /></span>}
+    <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="bolt" size={24} /></span>}
       did={a.failed ? 'failed' : 'needs you'} where={a.title} onOpen={() => onOpen(`x:${section.id}`)}
-      actions={[...remove(a.identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(`x:${section.id}`) }]}>
+      actions={[...remove(a.identity, a.identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(`x:${section.id}`) }]}>
       {a.text}
     </NotificationItem>
   )))) : []
@@ -1626,7 +1654,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           {(desktop || (!page && hasUnread)) && <button key={JSON.stringify(readAlerts)} className="button inbox-read-all cm-read-all" aria-label="Mark all read" title="Mark all read" disabled={!hasUnread || marking || (tab === 'you' && alerts.loading) || readAlerts.some(id => !alerts.digests.has(id))} onClick={markAll}>
           {desktop ? <Icon name={tab === 'unreads' ? 'doubleTick' : 'check'} size={20} /> : 'Mark all read'}
         </button>}
-        {headMore && <button ref={moreButton} className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}>
+        {headMore && <button ref={moreButton} className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={!!filters} onClick={e => openMore(below(e.currentTarget))}>
           <Icon name="more" size={20} />
         </button>}
         </> : undefined
@@ -1636,7 +1664,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         { ...filter('roles', 'Show Role Mentions'), icon: 'at' as const },
         { ...filter('everyone', 'Show Indirect Mentions'), icon: 'bell' as const, sub: '@here and @everyone' },
       ]] : []), [
-        ...(page && hasUnread ? [{ label: 'Mark All as Read', icon: 'check' as const, run: markAll, disabled: marking || alerts.loading || readAlerts.some(id => !alerts.digests.has(id)) }] : []),
+        ...(page && listedAtMore && (listedAtMore.alerts.length || listedAtMore.chats.length) ? [{ label: 'Mark All as Read', icon: 'check' as const, run: markListed, disabled: marking || alerts.loading }] : []),
         { label: 'Bookmarks', icon: 'bookmark', run: () => enter('bookmarks') },
         { label: 'Reminders', icon: 'clock', run: () => enter('reminders') },
         { label: 'Scheduled Messages', icon: 'clock', run: () => enter('scheduled'), disabled: store.data.reminders === null },

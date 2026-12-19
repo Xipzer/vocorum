@@ -75,7 +75,14 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
   // one no longer on a desktop of its question: neither comes back, as it was, when the row does.
   useLayoutEffect(() => { if (!hold || (opened?.asking && !asked)) setOpened(null) }, [hold, opened, asked])
   useLayoutEffect(() => { if (!desktop || disabled || (askingId && !asking)) setAskingId(undefined) }, [desktop, disabled, askingId, asking])
-  const press = usePress(open, undefined, { within: true })
+  // A hold moves the focus to the row before its menu opens: the menu's way back is then the row, or
+  // its list once the row has gone (below), never what had the focus before (the bell behind a page).
+  const held = (at: SheetAt) => {
+    const el = row.current
+    if (el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>(':scope > .hold-row-content :is([tabindex="0"], button:not(:disabled), a[href])') ?? el.querySelector<HTMLElement>(':scope > .hold-row-a11y'))?.focus({ preventScroll: true })
+    open(at)
+  }
+  const press = usePress(held, undefined, { within: true })
   // A row drawn anew while its menu, or its own Actions button, had the focus (a live update: the
   // request answered elsewhere, the queue reordered): the focus goes to its list, as a row control's
   // does (liveRows), never to the page. The menu is not in the list, so the list cannot see it go.

@@ -13,6 +13,7 @@ import { patchLive } from './board-live.ts'
 import { BOARD_AUTO_OPEN, nextTurn } from './board-route.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
+import { previewText } from '../../src/preview-text.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
 import { activitySummary } from './activity.ts'
 import { displayName, machineLabel } from './text.ts'
@@ -482,16 +483,39 @@ class Store {
   private previews = new Keyed<DmPreview>(() => this.applying > 0)
   onPreview = (channelId: string, listener: () => void) => this.previews.on(channelId, listener)
   preview = (channelId: string) => this.previews.all[channelId]
-  // The newest went: the one before it is the hub's to say. A message heard meanwhile wins.
-  private previewGone(channelId: string, ids: readonly string[]) {
+  // The newest went: the one before it is the hub's to say, and its deletion says it (events.ts). A
+  // hub that does not is asked again; an answer counts only when no later deletion of the chat came
+  // while it was asked (that one asks again), and a message heard meanwhile wins.
+  private previewReads: Record<string, number> = {}
+  // A line heard live (a new message, or an edit of the one shown). A state read on its way answers
+  // with the line as the hub had it when asked; what was heard since is put back on top (loadState).
+  private livePreview(channelId: string, preview: DmPreview) {
+    this.previews.set(channelId, preview)
+    if (this.stateLoads.size) this.duringStateLoad('DM_PREVIEW', { channelId, preview })
+  }
+  private replayPreview({ channelId, preview }: { channelId: string; preview: DmPreview }) {
     const shown = this.previews.all[channelId]
-    if (!shown || !ids.includes(shown.id)) return
+    if (!shown || shown.id === preview.id || snowflakeGt(preview.id, shown.id)) this.previews.set(channelId, preview)
+  }
+  private previewGone(channelId: string, ids: readonly string[], next?: DmPreview | null) {
+    const shown = this.previews.all[channelId]
+    const asking = channelId in this.previewReads
+    if (next !== undefined) {
+      if (asking) delete this.previewReads[channelId]
+      if (shown ? ids.includes(shown.id) || (next && snowflakeGt(next.id, shown.id)) : asking || next) this.previews.set(channelId, next)
+      return
+    }
+    if (!(shown && ids.includes(shown.id)) && !(asking && !shown)) return
     this.previews.set(channelId, null)
+    const read = (this.previewReads[channelId] ?? 0) + 1
+    this.previewReads[channelId] = read
     const viewer = this.viewerGuard()
     void api.dms().then(({ channels }) => {
+      if (this.previewReads[channelId] !== read) return
+      delete this.previewReads[channelId]
       const c = channels.find((x) => x.id === channelId)
       if (viewer() && !this.previews.all[channelId] && c?.last_message) this.previews.set(channelId, c.last_message)
-    }, () => {})
+    }, () => { if (this.previewReads[channelId] === read) delete this.previewReads[channelId] })
   }
   // Everyone's presence: it moves whenever anyone's status or activity does. Read it with
   // usePresence (one person), usePresences (a list of people) or store.presences.
@@ -686,7 +710,8 @@ class Store {
       // Repair the snapshot before telling any readers. Compare each arrival
       // to the snapshot's tail, not to another (possibly newer) arrival.
       for (const [type, data] of handoff ? [] : changes) {
-        if (type !== 'MESSAGE_CREATE') this.applyEvent(type, data, true)
+        if (type === 'DM_PREVIEW') this.replayPreview(data)
+        else if (type !== 'MESSAGE_CREATE') this.applyEvent(type, data, true)
         else if (this.channel(data.channelId) && snowflakeGt(data.id, lasts[data.channelId])) {
           if (data.mention && snowflakeGt(data.id, this.data.seen[data.channelId])) this.shiftMentions(data.channelId, 1)
           this.bumpLastMessage(data.channelId, data.id, data.authorId)
@@ -1922,16 +1947,24 @@ class Store {
     void api.markRead(Object.fromEntries(batch.map(([id, read]) => [id, read.at])), batch.length <= 1024, owner).then(() => finish(true), () => finish(false))
   }
 
-  markAllSeen(channelIds: string[]) {
+  // `listed`: what was on the page when he chose it. Each chat is read only as far as it was then
+  // (`upTo`); a chat with newer messages stays unread, and of its mentions only those counted
+  // since (the count less `mentions`, what it was then) are left on its badge.
+  markAllSeen(channelIds: string[], listed?: ListedChats) {
     const seen = { ...this.data.seen }, mentions = { ...this.data.mentions }
     const entries: [string, string][] = []
     let cleared = false
     for (const id of channelIds) {
-      const last = this.lasts[id]
+      const last = listed ? listed.upTo[id] : this.lasts[id]
       if (!last || id in this.data.held || !snowflakeGt(last, seen[id]) || !this.channel(id)) continue
       seen[id] = last
       entries.push([id, last])
-      if (mentions[id]) { delete mentions[id]; cleared = true }
+      if (mentions[id]) {
+        const left = listed && last !== this.lasts[id] ? mentions[id] - (listed.mentions[id] ?? 0) : 0
+        if (left > 0) mentions[id] = left
+        else delete mentions[id]
+        cleared = true
+      }
     }
     if (!entries.length) return
     this.keepSeen()
@@ -2246,7 +2279,7 @@ class Store {
         this.receiveMessage(message)
         if (news) this.bumpLastMessage(message.channel_id, message.id, message.author.id)
         if (news && isDm(this.channel(message.channel_id)) && snowflakeGt(message.id, this.previews.all[message.channel_id]?.id))
-          this.previews.set(message.channel_id, { id: message.id, author_id: message.author.id, content: message.content ?? '', attachments: message.attachments?.length ?? 0 })
+          this.livePreview(message.channel_id, { id: message.id, author_id: message.author.id, content: previewText(message.content ?? ''), attachments: message.attachments?.length ?? 0 })
         if (news && this.readers.get(message.channel_id)?.()) this.markSeen(message.channel_id, message.id)
         const typing = this.data.typing[message.channel_id]
         if (typing?.[message.author.id]) {
@@ -2268,7 +2301,7 @@ class Store {
             else this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
           }
           this.patchMessages(d.channel_id, replace)
-          if (this.previews.all[d.channel_id]?.id === d.id) this.previews.set(d.channel_id, { ...this.previews.all[d.channel_id]!, content: d.content ?? '', attachments: d.attachments?.length ?? 0 })
+          if (this.previews.all[d.channel_id]?.id === d.id) this.livePreview(d.channel_id, { ...this.previews.all[d.channel_id]!, content: previewText(d.content ?? ''), attachments: d.attachments?.length ?? 0 })
           if (this.isBookmarked(d.id)) this.editBookmarks(`text:${d.id}`, (list) => list.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
           // A thread starter is shown inside its thread too.
           for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === d.channel_id && this.data.messages[thread.id]?.list.some(m => m.id === d.id)) this.patchMessages(thread.id, replace)
@@ -2284,7 +2317,7 @@ class Store {
       case 'MESSAGE_DELETE':
         if (!replay && this.stateLoads.size) this.duringStateLoad(t, d)
         if (!replay) this.removeMessages(d.channel_id, [d.id])
-        this.previewGone(d.channel_id, [d.id])
+        this.previewGone(d.channel_id, [d.id], d.last_message)
         if (this.lasts[d.channel_id] === d.id) {
           this.writers.set(d.channel_id, d.last_author_id)
           if ('last_message_id' in d) this.newest.set(d.channel_id, d.last_message_id)
@@ -2292,7 +2325,7 @@ class Store {
         break
       case 'MESSAGE_DELETE_BULK':
         this.removeMessages(d.channel_id, d.ids)
-        this.previewGone(d.channel_id, d.ids)
+        this.previewGone(d.channel_id, d.ids, d.last_message)
         break
       case 'MESSAGE_REACTION_ADD':
       case 'MESSAGE_REACTION_REMOVE': {
@@ -3042,6 +3075,9 @@ export function useLast(channelId: string | null | undefined): string | undefine
 }
 // Every channel's newest message id, for a list that orders or marks its rows by them: it is
 // drawn again for each message anywhere, so a part that shows one channel uses useLast.
+/** What a page listed when "Mark All as Read" was offered: each chat's newest message and mention count then. */
+export type ListedChats = { upTo: Record<string, string>; mentions: Record<string, number> }
+
 export function useDmPreview(channelId: string): DmPreview | undefined {
   const subscribe = useCallback((listener: () => void) => store.onPreview(channelId, listener), [channelId])
   return useSyncExternalStore(subscribe, () => store.preview(channelId))

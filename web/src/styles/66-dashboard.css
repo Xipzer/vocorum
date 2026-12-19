@@ -59,10 +59,11 @@
 .db-machine-acts .button.db-small { background: none; padding: 0 10px 0 0; color: var(--text-muted); }
 @media (hover: hover) { .db-machine-acts .button.db-small:hover:not(:disabled) { background: none; color: var(--text-strong); } }
 .button.db-small[aria-pressed='true'] { color: var(--text-strong); }
-/* A machine's Log and Terminal under a finger: 44pt tall round the same button, however tall it is drawn. */
+/* Under a finger: 44pt tall round the same control, however tall it is drawn. A machine's Log and
+   Terminal, and in the log its machine tabs and Expand log. */
 @media (pointer: coarse) {
-  .button.db-small { position: relative; }
-  .button.db-small::before { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; }
+  .button.db-small, .db-tab, .db-log .db-h .link-button { position: relative; }
+  .button.db-small::before, .db-tab::before, .db-log .db-h .link-button::before { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; }
 }
 .db-quiet { margin: 0; font: 400 12px/16px var(--font); color: var(--text-faint); }
 
@@ -141,6 +142,9 @@ button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible {
 .db-tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-control); font: 500 13px/18px var(--font); color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
 .db-tab[aria-selected='true'] { color: var(--text-strong); box-shadow: inset 0 -2px 0 var(--text-strong); border-radius: 0; }
 @media (hover: hover) { .db-tab:hover { background: var(--fill-hover); } }
+/* The tabs' strip scrolls sideways, so it clips: under a finger it gives the tabs' reach room and keeps
+   its place (its top margin joined the heading's, never under 4px, so the padding is taken off it). */
+@media (pointer: coarse) { .db-tabs { padding-block: 8px; margin-block: -8px 0; } }
 .db-log { margin-top: var(--gap); }
 .db-log-body { height: clamp(240px, 30dvh, 480px); overflow-y: auto; padding: 12px 16px; border-radius: var(--r-control); background: var(--bg-1); box-shadow: inset 0 0 0 1px var(--line); font: 400 13px/20px var(--mono); color: var(--text); }
 .db-log[data-expanded=true] .db-log-body { height: 70dvh; }

@@ -199,8 +199,10 @@ for (const theme of ['vocorum', 'dark'] as const)
   for (const size of ['desktop', 'phone'] as const)
     test.skipIf(!stills)(`stills: inbox ages, ${size}, ${theme} theme`, async () => {
       const p: Page = await inbox(size, theme)
-      await p.locator('.mention-row').first().waitFor()
+      // A phone's Inbox is Discord's Notifications page (Notifications.tsx): its rows, and no Unreads tab.
+      await p.locator(size === 'phone' ? '.inbox-panel .notif' : '.mention-row').first().waitFor()
       await still(p, `inbox-ages-${size}-${theme}`)
+      if (size === 'phone') return void await p.context().close()
       await p.getByRole('tab', { name: /Unreads/ }).click()
       await p.locator('.unread-chat .cm-row').first().waitFor()
       await still(p, `inbox-ages-unreads-${size}-${theme}`)

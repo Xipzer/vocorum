@@ -213,3 +213,21 @@ check('a confirmed action that draws its row anew takes one Back step and runs o
   expect(await at()).toEqual(start)
   expect(await p.locator('.sheet').count()).toBe(0)
 })
+
+check('a hold moves the focus to the row before its menu opens: put away it is the row\'s, and the list\'s once the row goes', async () => {
+  await launch()
+  await p.locator('.before').focus()
+  await hold(p.locator('.plain'))
+  await menu().waitFor()
+  await p.keyboard.press('Escape')
+  await menu().waitFor({ state: 'detached' })
+  // Not back on what had it before the hold.
+  await expect.poll(() => p.evaluate(() => document.activeElement?.className)).toBe('row-button')
+  // Its action takes the row away (drawn anew): the list has the focus, never the page.
+  await p.locator('.before').focus()
+  await hold(p.locator('.plain'))
+  await menu().getByRole('menuitem', { name: 'Drop', exact: true }).tap()
+  await question().getByRole('menuitem', { name: 'Drop', exact: true }).tap()
+  await expect.poll(log).toEqual(['drop'])
+  await expect.poll(() => p.evaluate(() => document.activeElement?.tagName)).toBe('UL')
+})

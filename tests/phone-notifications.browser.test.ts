@@ -4,6 +4,7 @@
 // as a quote clamped to ten lines; no buttons on a row (ours had Jump, > and X there: chopped). A tap
 // opens the message; a hold opens a sheet with Remove Notification first; More has Discord's sheet.
 import fs from 'node:fs'
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, type TextChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
@@ -74,15 +75,19 @@ for (const width of [390, 430])
       } else await face.dispatchEvent('contextmenu')
       const items = p.locator('.sheet-layer .sheet-item')
       await items.first().waitFor()
-      const labels = await items.allInnerTexts()
-      expect(['Remove Notification', 'Mark As Read', 'Mark Unread']).toContain(labels[0]!.trim())
+      const labels = (await items.allInnerTexts()).map((t) => t.trim())
+      // Remove Notification first, then the one of Mark As Read and Mark Unread that the row's state gives.
+      expect(labels[0]).toBe('Remove Notification')
+      expect(labels.length).toBe(2)
+      expect(['Mark As Read', 'Mark Unread']).toContain(labels[1])
       await p.keyboard.press('Escape')
       await items.first().waitFor({ state: 'detached' })
       // More: Discord's sheet.
       await page.getByRole('button', { name: 'More' }).tap()
       await items.first().waitFor()
       const more = (await items.allInnerTexts()).map((t) => t.split('\n')[0]!.trim())
-      expect(more.filter((t) => t !== 'Mark All as Read')).toEqual(['Show Role Mentions', 'Show Indirect Mentions', 'Bookmarks', 'Reminders', 'Scheduled Messages', 'Notification Settings'])
+      // The kimaki mention is still unread here, so Mark All as Read is offered.
+      expect(more).toEqual(['Show Role Mentions', 'Show Indirect Mentions', 'Mark All as Read', 'Bookmarks', 'Reminders', 'Scheduled Messages', 'Notification Settings'])
       await p.keyboard.press('Escape')
       await items.first().waitFor({ state: 'detached' })
       // A tap opens the message.
@@ -91,6 +96,144 @@ for (const width of [390, 430])
       await expect.poll(() => page.count()).toBe(0)
     } finally { await p.context().close() }
   }, 60_000)
+
+async function hold(p: Page, row: ReturnType<Page['locator']>) {
+  const face = row.locator('.notif-open')
+  if (engine === 'chromium') {
+    const b = (await face.boundingBox())!
+    const cdp = await p.context().newCDPSession(p)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 120, y: b.y + 20 }] })
+    await p.waitForTimeout(700)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } else await face.dispatchEvent('contextmenu')
+  const items = p.locator('.sheet-layer .sheet-item')
+  await items.first().waitFor()
+  return items
+}
+const sheetGone = (p: Page) => p.locator('.sheet-layer .sheet-item').first().waitFor({ state: 'detached' })
+const mention = async (text: string) => {
+  const sent = await f.demo.kimaki.send(`<@${f.owner}> ${text}`)
+  await f.hub.events.flush()
+  return sent.id
+}
+
+// An agent asks him something in a new session thread, as the demo's does.
+const question = async (name: string) => {
+  const starter = await f.hub.twin.simulateUserMessage({ channelId: f.demo.kimaki.id, userId: f.owner, content: `Start ${name}` })
+  const thread = await f.demo.kimaki.threads.create({ name, startMessage: starter.id })
+  await thread.send({ content: '**Question:** Which way?', components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('a').setLabel('This way').setStyle(ButtonStyle.Success))] })
+  await f.hub.events.flush()
+}
+
+// batch440 M1: More's sheet covers the list. A question that arrives while it is open is not in
+// "Mark All as Read": it marks what was listed when the sheet opened, and the new one stays.
+test.skipIf(!behaviour)('a phone: Mark All as Read marks what was listed when More opened, not what came under the sheet', async () => {
+  await question('Tidy the ledger')
+  const { p, page } = await open(390)
+  try {
+    const first = page.locator('.notif', { hasText: 'Tidy the ledger' })
+    await first.waitFor()
+    await page.getByRole('button', { name: 'More' }).tap()
+    const items = p.locator('.sheet-layer .sheet-item')
+    await items.first().waitFor()
+    await question('Paint the gate')
+    const second = page.locator('.notif', { hasText: 'Paint the gate' })
+    await second.waitFor()
+    await items.filter({ hasText: 'Mark All as Read' }).tap()
+    await sheetGone(p)
+    await first.waitFor({ state: 'detached' })
+    await p.waitForTimeout(500)
+    expect(await second.count()).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+// batch500 N3: a listed chat that got a newer mention under More's sheet keeps only that one counted:
+// the ones listed when the sheet opened are read, and its badge says what is left.
+test.skipIf(!behaviour)('a phone: Mark All as Read takes the listed mentions off a chat\'s count and keeps the one that came under the sheet', async () => {
+  const hedges = (await f.demo.kimaki.guild.channels.create({ name: 'hedges', type: ChannelType.GuildText })) as TextChannel
+  const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    // A device's first sight is read: the count is of what comes while he is here.
+    const count = () => p.locator('.channel', { hasText: 'hedges' }).locator('.badge').first().textContent({ timeout: 1000 }).catch(() => '')
+    await p.locator('.channel', { hasText: 'hedges' }).waitFor()
+    await hedges.send(`<@${f.owner}> the first hedge is counted`)
+    await f.hub.events.flush()
+    await expect.poll(count).toBe('1')
+    await p.locator('.user-panel .inbox-button').tap()
+    const page = p.locator('.inbox-panel')
+    await page.locator('.notif', { hasText: 'the first hedge is counted' }).waitFor()
+    await settle(p)
+    await page.getByRole('button', { name: 'More' }).tap()
+    const items = p.locator('.sheet-layer .sheet-item')
+    await items.first().waitFor()
+    await hedges.send(`<@${f.owner}> the second hedge came later`)
+    await f.hub.events.flush()
+    await expect.poll(count).toBe('2')
+    await items.filter({ hasText: 'Mark All as Read' }).tap()
+    await sheetGone(p)
+    await expect.poll(count).toBe('1')
+    await p.waitForTimeout(800)
+    expect(await count()).toBe('1')
+  } finally { await p.context().close() }
+}, 60_000)
+
+// batch440 F1: Remove Notification leaves focus on the list, not on the bell behind the page; Undo
+// puts it on the row that came back.
+test.skipIf(!behaviour)('a phone: focus after Remove stays on the list, after Undo on the row', async () => {
+  await mention('third: the gate is painted')
+  const { p, page } = await open(390)
+  try {
+    const row = page.locator('.notif', { hasText: 'the gate is painted' })
+    await row.waitFor()
+    const items = await hold(p, row)
+    await items.filter({ hasText: 'Remove Notification' }).tap()
+    await row.waitFor({ state: 'detached' })
+    await sheetGone(p)
+    const where = () => p.evaluate(() => {
+      const el = document.activeElement
+      return el?.closest('.inbox-button') ? 'bell' : el?.matches('.panel-body.notifications') ? 'list' : el?.closest('.notif')?.textContent?.includes('the gate is painted') ? 'row' : el?.tagName ?? 'none'
+    })
+    await expect.poll(where).toBe('list')
+    await page.getByRole('button', { name: 'Undo' }).tap()
+    await row.waitFor()
+    await expect.poll(where).toBe('row')
+  } finally { await p.context().close() }
+}, 60_000)
+
+// batch440: "Notification removed" says what the hub did. A refused removal says so, and the row comes back.
+test.skipIf(!behaviour)('a phone: a removal the hub refuses says it failed, not "Notification removed"', async () => {
+  await mention('fifth: the hedge is trimmed')
+  const { p, page } = await open(390)
+  try {
+    await p.route('**/client/mentions/dismiss', (r) => r.fulfill({ json: { message_ids: [] } }))
+    const row = page.locator('.notif', { hasText: 'the hedge is trimmed' })
+    await row.waitFor()
+    const items = await hold(p, row)
+    await items.filter({ hasText: 'Remove Notification' }).tap()
+    await sheetGone(p)
+    const said = page.locator('.inbox-feedback')
+    await expect.poll(() => said.innerText().catch(() => '')).toMatch(/^Could not remove the notification/)
+    expect(await said.getAttribute('role')).toBe('alert')
+    expect(await said.getByRole('button', { name: 'Undo' }).count()).toBe(0)
+    await row.waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
+// batch440 P1: a mention on screen as a row retires its notice, as the Inbox's cards do.
+test.skipIf(!behaviour)('a phone: a mention shown as a row takes its notice away', async () => {
+  const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await mention('fourth: the shed is locked')
+    await p.locator('.notice').waitFor()
+    await p.locator('.user-panel .inbox-button').tap()
+    await p.locator('.inbox-panel .notif', { hasText: 'the shed is locked' }).waitFor()
+    await expect.poll(() => p.locator('.notice').count(), { timeout: 1500 }).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('a computer keeps its Inbox: its tabs and cards', async () => {
   const p = await f.page('desktop', { theme: 'dark' })

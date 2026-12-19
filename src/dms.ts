@@ -14,10 +14,9 @@ import { HttpError } from './auth.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
+import { previewText } from './preview-text.ts'
 
 const NO_BOTS: ReadonlySet<string> = new Set()
-// A list line shows far less; the rest stays in the chat.
-const PREVIEW_MAX = 200
 
 export type DirectChannel = { id: string; users: [string, string]; machine: string | null; createdAt: number }
 
@@ -76,13 +75,14 @@ export class DirectMessages {
   }
 
   // The newest message still there, for the Messages list's line under the name (as Discord's iPhone
-  // list): who sent it, its words cut to a line's worth, and how many files it carries.
-  private async lastMessage(channelId: string) {
+  // list): who sent it, its words cut to a line's worth, and how many files it carries. A deletion
+  // carries it too (events.ts), so neither side re-reads the list for it.
+  async lastMessage(channelId: string) {
     const row = await this.hub.twin.prisma.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true, authorId: true, content: true, attachments: true } })
     if (!row) return null
     let files = 0
     try { files = (JSON.parse(row.attachments) as unknown[]).length } catch {}
-    return { id: row.id, author_id: row.authorId, content: [...row.content].slice(0, PREVIEW_MAX).join(''), attachments: files }
+    return { id: row.id, author_id: row.authorId, content: previewText(row.content), attachments: files }
   }
 
   // Opens (or returns) the DM with a person who shares a server, or with a machine the viewer can see.
