@@ -1,0 +1,122 @@
+/* Talk to a thread (Talk.tsx): the header button while on, and the call screen, a voice room's stage for a
+   thread. The circle is the call bubble's (call-bubble.css), the figure the voice figure's
+   (voice-figure.css). */
+.talk-button.on {
+  color: var(--ok);
+}
+.talk-screen {
+  position: fixed;
+  inset: var(--window-top, 0px) 0 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--bg-1, #111214);
+  color: var(--text);
+}
+.talk-screen-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--header, 48px);
+  padding: 0 8px;
+}
+.talk-screen-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font: 600 16px/20px var(--font);
+  color: var(--text-strong);
+}
+.talk-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  container-type: size;
+}
+.talk-stage-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: min(560px, 100%);
+  text-align: center;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+}
+.talk-stage-state b {
+  font: 600 20px/26px var(--font);
+  color: var(--figure-tone);
+  overflow-wrap: anywhere;
+}
+.talk-stage[data-phase='muted'] .talk-stage-state b,
+.talk-stage[data-phase='offline'] .talk-stage-state b {
+  color: var(--text);
+}
+.talk-stage-words {
+  width: min(560px, 100%);
+  min-height: 148px;
+}
+.talk-said {
+  white-space: pre-wrap;
+}
+.talk-screen-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 12px 16px 20px;
+}
+.talk-screen-control {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg-4, #2e2f34);
+  color: var(--text-strong);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.talk-screen-control.off {
+  color: var(--danger-text);
+}
+.talk-screen-control.holding {
+  background: var(--ok);
+  color: #fff;
+}
+.talk-screen-control:active {
+  background: var(--fill-press);
+}
+.talk-screen-stop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 140px;
+  height: 56px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 28px;
+  background: var(--danger-fill, #da373c);
+  color: #fff;
+  font: 600 17px/22px var(--font);
+  -webkit-tap-highlight-color: transparent;
+}
+.talk-screen-stop:active {
+  filter: brightness(0.9);
+}

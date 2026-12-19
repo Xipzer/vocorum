@@ -5,6 +5,7 @@
 
 import type { ReactNode } from 'react'
 import type { Channel, HubState, SessionSummary } from './api.ts'
+import type { IconName } from './icons.tsx'
 
 // An entry on the server rail, under Overview, Mentions and Scheduled. `image` is a round face
 // (a data URL); `presence` a dot on it; `count` a red badge, hidden while `working`; `status`
@@ -28,7 +29,11 @@ export type RenameSuggester = {
 // a ring round the face.
 // `around`, in place of the ring: the room's own picture of its call (its visualizer), drawn in a
 // square one and a half times the face's width, centred on it; it never takes a touch.
-export type CallBubbleSpec = { image: string; label: string; level?: () => number; around?: ReactNode }
+// A button fanned out beside the call bubble. `hold`: pressed and held, down and up are called (a
+// hold to talk); a short press is still a click.
+export type CallBubbleAction = { label: string; icon: IconName; run: () => void; tone?: 'off' | 'leave'; disabled?: boolean; hold?: { down: () => void; up: () => void } }
+// `actions`: in place of mute, deafen and hang up. `openLabel`: what a second tap opens.
+export type CallBubbleSpec = { image: string; label: string; level?: () => number; around?: ReactNode; actions?: CallBubbleAction[]; openLabel?: string }
 
 export type ClientExtension = {
   id: string

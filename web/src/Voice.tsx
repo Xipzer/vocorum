@@ -339,7 +339,8 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
 // its call as a face has the face over the list too (CallPill), and no strip.
 export function VoiceStrip({ state, onOpen }: { state: HubState; onOpen: (id: string) => void }) {
   const voice = useVoice()
-  const connected = Boolean(voice.channelId) && voice.status !== 'idle'
+  // A thread's talk floats as its circle (Talk.tsx), on a desktop too.
+  const connected = Boolean(voice.channelId) && voice.status !== 'idle' && !voice.talk
   const channel = state.channels.find((c) => c.id === voice.channelId)
   return connected && channel ? <RoomStrip state={state} channel={channel} onOpen={onOpen} /> : <Strip state={state} channel={channel} on={connected} onOpen={onOpen} />
 }
@@ -390,7 +391,8 @@ function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Chann
 export function CallPill({ state, current, listed, onOpen }: { state: HubState; current: string | null; listed: boolean; onOpen: (id: string) => void }) {
   const voice = useVoice()
   const phone = useMediaQuery(PHONE)
-  const id = voice.status === 'idle' ? null : voice.channelId
+  // A thread's talk floats as its circle (Talk.tsx).
+  const id = voice.status === 'idle' || voice.talk ? null : voice.channelId
   if (!phone || !id) return null
   const channel = state.channels.find((c) => c.id === id)
   if (channel) return <CallDock state={state} channel={channel} away={id !== current} listed={listed} onOpen={onOpen} />

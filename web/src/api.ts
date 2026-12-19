@@ -43,6 +43,8 @@ export type Message = {
   origin?: string
   discord_echo?: string
   voice_note?: { duration_secs?: number; attachment_id?: string }
+  // Said aloud in a thread's talk and posted by the hub as its person's message (the Talk bot heard it).
+  talk?: boolean
   id: string
   channel_id: string
   author: User
@@ -157,6 +159,8 @@ export type HubState = {
   // Where Workspace pages and the kit are served from; empty for the hub's own origin.
   workspace_origin?: string
   voice_states?: VoiceState[]
+  // The Talk bot's user while one is live: a thread can be talked to aloud (the hub's talk rooms).
+  talk?: string | null
   machine_icons?: Record<string, MachineIcon>
   // Each machine's own Discord bot (its Kimaki on Discord), by machine.
   machine_bots?: Record<string, { discord_user_id: string; name: string; color?: number | null }>

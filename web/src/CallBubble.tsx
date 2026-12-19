@@ -4,10 +4,11 @@
 // and the home bar, at the height it was left at; this device remembers both. The first tap fans
 // mute, deafen and hang up out beside it, toward the middle; they fold after a few idle seconds
 // or a tap elsewhere. A second tap while they are out returns to the call. A ring round the face
-// is the room's voice, read every frame and drawn with transform and opacity only.
+// is the room's voice, read every frame and drawn with transform and opacity only. A call may bring
+// its own buttons (a thread's talk: mute or hold to talk, speaker, open the thread, stop).
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import type { CallBubbleSpec } from './extensions.tsx'
+import type { CallBubbleAction, CallBubbleSpec } from './extensions.tsx'
 import { Icon } from './icons.tsx'
 import { leave, setDeaf, setMute, useVoice } from './voice.ts'
 import { FOOT, keyboardLift, keyboardOverlay } from './keyboard.ts'
@@ -19,6 +20,7 @@ const AROUND = 8 // more, for a room that draws round its face
 const CLEAR = 8 // from the header and the message box
 const SLOP = 6 // a tap moves less than this
 const IDLE_MS = 3000
+const HOLD_MS = 300 // a press held this long is a hold, not a click
 const KEY = 'voice:bubble'
 // The spring: a little overshoot, settled in about a third of a second.
 const STIFF = 380
@@ -304,6 +306,11 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
     setPoke((n) => n + 1)
   }
   const micOff = voice.mute || voice.listenOnly
+  const actions: CallBubbleAction[] = spec.actions ?? [
+    { label: micOff ? 'Unmute' : 'Mute', icon: micOff ? 'mic-off' : 'mic', tone: micOff ? 'off' : undefined, disabled: voice.listenOnly, run: () => setMute(!voice.mute) },
+    { label: voice.deaf ? 'Undeafen' : 'Deafen', icon: voice.deaf ? 'headphones-off' : 'headphones', tone: voice.deaf ? 'off' : undefined, run: () => setDeaf(!voice.deaf) },
+    { label: 'Leave voice', icon: 'hangup', tone: 'leave', run: leave },
+  ]
   return (
     <div ref={layer} className="call-bubble-layer" data-swipe="off">
       <div ref={node} className="call-bubble" data-open={open || undefined} data-side="right" role="group" aria-label={`${spec.label} call`}>
@@ -311,7 +318,7 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
           className="call-bubble-face"
           onClick={tap}
           aria-expanded={open}
-          aria-label={open ? `Return to ${spec.label} call` : `${spec.label} call controls`}
+          aria-label={open ? (spec.openLabel ?? `Return to ${spec.label} call`) : `${spec.label} call controls`}
         >
           {spec.around ? <span className="call-bubble-around" aria-hidden="true">{spec.around}</span> : <span ref={ring} className="call-bubble-ring" aria-hidden="true" />}
           <img src={spec.image} alt="" draggable={false} />
@@ -322,17 +329,51 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
           )}
         </button>
         <div className="call-bubble-actions">
-          <button style={{ '--i': 0 } as CSSProperties} className={micOff ? 'off' : ''} onClick={act(() => setMute(!voice.mute))} disabled={voice.listenOnly} aria-label={micOff ? 'Unmute' : 'Mute'}>
-            <Icon name={micOff ? 'mic-off' : 'mic'} size={20} />
-          </button>
-          <button style={{ '--i': 1 } as CSSProperties} className={voice.deaf ? 'off' : ''} onClick={act(() => setDeaf(!voice.deaf))} aria-label={voice.deaf ? 'Undeafen' : 'Deafen'}>
-            <Icon name={voice.deaf ? 'headphones-off' : 'headphones'} size={20} />
-          </button>
-          <button style={{ '--i': 2 } as CSSProperties} className="leave" onClick={leave} aria-label="Leave voice">
-            <Icon name="hangup" size={20} />
-          </button>
+          {actions.map((a, i) => <BubbleButton key={i} index={i} action={a} act={act} />)}
         </div>
       </div>
     </div>
+  )
+}
+
+// One fanned-out button. With `hold`, a press held past HOLD_MS is a hold (down, then up when let
+// go) and not a click.
+function BubbleButton({ index, action, act }: { index: number; action: CallBubbleAction; act: (f: () => void) => () => void }) {
+  const held = useRef<{ timer: number; holding: boolean } | null>(null)
+  const hold = action.hold
+  const end = () => {
+    const h = held.current
+    held.current = null
+    if (!h) return
+    window.clearTimeout(h.timer)
+    if (h.holding) hold?.up()
+  }
+  useEffect(() => end, [])
+  return (
+    <button
+      style={{ '--i': index } as CSSProperties}
+      className={action.tone ?? ''}
+      disabled={action.disabled}
+      aria-label={action.label}
+      title={action.label}
+      onPointerDown={hold ? () => {
+        end()
+        const h = { timer: 0, holding: false }
+        h.timer = window.setTimeout(() => { h.holding = true; hold.down() }, HOLD_MS)
+        held.current = h
+      } : undefined}
+      onPointerUp={hold ? (e) => { if (held.current?.holding) { e.preventDefault(); end(); (e.currentTarget as HTMLElement).dataset['held'] = '' } else end() } : undefined}
+      onPointerCancel={hold ? end : undefined}
+      onClick={(e) => {
+        const b = e.currentTarget as HTMLElement
+        if (b.dataset['held'] !== undefined) {
+          delete b.dataset['held']
+          return
+        }
+        act(action.run)()
+      }}
+    >
+      <Icon name={action.icon} size={20} />
+    </button>
   )
 }

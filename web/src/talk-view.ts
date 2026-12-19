@@ -1,0 +1,75 @@
+// What a thread's talk shows (Talk.tsx), read from this device's call and the thread's messages:
+// the figure's phase and words, what he said last (his newest talk message) and what the agent has
+// answered since (its text only: no tool lines, no subtext, code as "Code omitted."), and the agent.
+
+import type { Message } from './api.ts'
+import type { FigurePhase } from './VoiceFigure.tsx'
+import { isToolLine } from './steps.ts'
+import { plain } from './text.ts'
+
+export type TalkView = { phase: FigurePhase; label: string; sub: string | null; heard: string | null; said: string | null; steps: number; agentId: string | null; agentName: string | null }
+
+export type TalkInput = {
+  messages: Message[]
+  meId: string
+  botId: string | null
+  connecting: boolean
+  meSpeaking: boolean
+  botSpeaking: boolean
+  mute: boolean
+  deaf: boolean
+  listenOnly: boolean
+}
+
+// The run's end: Kimaki's footer, "-# *main ⋅ 2m 30s ⋅ 31% ⋅ model ⋅ agent*".
+const FOOTER = /^-#\s*\*[^*]*⋅[^*]*\*\s*$/
+
+/** The agent's words of a message: code as "Code omitted.", tool lines and subtext left out. */
+export function agentWords(content: string): { text: string; steps: number; ended: boolean } {
+  let steps = 0
+  let ended = false
+  const out: string[] = []
+  let fence = false
+  for (const line of content.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      if (!fence) out.push('Code omitted.')
+      fence = !fence
+      continue
+    }
+    if (fence) continue
+    if (!line.trim()) continue
+    if (isToolLine(line)) steps++
+    else if (FOOTER.test(line)) ended = true
+    else if (!line.startsWith('-# ')) out.push(plain(line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')))
+  }
+  return { text: out.join('\n'), steps, ended }
+}
+
+export function talkView(i: TalkInput): TalkView {
+  const at = i.messages.findLastIndex((m) => m.author.id === i.meId && m.talk)
+  const heard = at >= 0 ? i.messages[at]!.content : null
+  let said = ''
+  let steps = 0
+  let ended = false
+  let agentId: string | null = null
+  // Before his first turn there is nothing to caption.
+  for (const m of at < 0 ? [] : i.messages.slice(at + 1)) {
+    if (!m.author.bot || m.author.id === i.botId) continue
+    agentId = m.author.id
+    const w = agentWords(m.content)
+    steps += w.steps
+    ended ||= w.ended
+    if (w.text) said = said ? `${said}\n${w.text}` : w.text
+  }
+  const agent = (agentId ? i.messages.findLast((m) => m.author.id === agentId) : i.messages.findLast((m) => m.author.bot && m.author.id !== i.botId))?.author
+  const base = { heard, said: said || null, steps, agentId: agent?.id ?? null, agentName: agent ? (agent.global_name ?? agent.username) : null }
+  const waiting = heard !== null && !ended
+  if (i.connecting) return { ...base, phase: 'offline', label: 'Connecting', sub: null }
+  if (i.botSpeaking) return { ...base, phase: 'speaking', label: 'Speaking', sub: i.deaf ? 'Your speaker is off' : null }
+  if (i.meSpeaking && !i.mute && !i.listenOnly) return { ...base, phase: 'listening', label: 'Hearing you', sub: null }
+  if (waiting && !said) return { ...base, phase: steps ? 'working' : 'thinking', label: steps ? 'Working' : 'Thinking', sub: steps ? `${steps} step${steps === 1 ? '' : 's'}` : null }
+  if (i.deaf) return { ...base, phase: 'muted', label: 'Speaker off', sub: 'You will not hear the reply' }
+  if (i.listenOnly) return { ...base, phase: 'muted', label: 'No microphone', sub: 'It cannot hear you' }
+  if (i.mute) return { ...base, phase: 'muted', label: 'Muted', sub: 'Hold the mic to talk' }
+  return { ...base, phase: 'ready', label: 'Listening', sub: null }
+}

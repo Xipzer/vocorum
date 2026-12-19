@@ -23,6 +23,8 @@ export type VoiceUi = {
   listenOnly: boolean
   // When this device's call connected, for the elapsed time (ms since the epoch).
   since: number | null
+  // A talk room: the call is with a thread's agent (the hub's Talk bot), not a voice channel.
+  talk: boolean
 }
 
 const saved = (key: string, fallback: string) => localStorage.getItem(`voice:${key}`) ?? fallback
@@ -37,6 +39,7 @@ let ui: VoiceUi = {
   output: saved('output', ''),
   listenOnly: false,
   since: null,
+  talk: false,
 }
 const listeners = new Set<() => void>()
 let releaseCall: (() => void) | undefined
@@ -192,7 +195,37 @@ export function leave() {
     for (const p of s.peers.values()) if (p.decoder?.state !== 'closed') p.decoder?.close()
     stopOutput(s)
   }
-  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null })
+  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, talk: false })
+  background(null)
+}
+
+// A talk room goes on with the screen off or the app in the background where the platform lets it:
+// the lock screen and headset show it with a Stop (Media Session), and the screen stays on while the
+// page is shown (Screen Wake Lock), so a phone on the table keeps listening. A browser tab on a phone
+// that is put away is stopped by the system; the Vocorum app holds the socket itself.
+let wake: { lock: Promise<WakeLockSentinel | null>; visible: () => void } | null = null
+function background(title: string | null) {
+  const media = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined
+  if (wake) {
+    document.removeEventListener('visibilitychange', wake.visible)
+    void wake.lock.then((l) => l?.release()).catch(() => {})
+    wake = null
+  }
+  if (!title) {
+    if (media) {
+      media.metadata = null
+      for (const action of ['stop', 'pause'] as const) try { media.setActionHandler(action, null) } catch { /* not offered */ }
+    }
+    return
+  }
+  if (media && typeof MediaMetadata !== 'undefined') {
+    media.metadata = new MediaMetadata({ title, artist: 'Talking in Vocorum' })
+    for (const action of ['stop', 'pause'] as const) try { media.setActionHandler(action, () => leave()) } catch { /* not offered */ }
+  }
+  const request = () => navigator.wakeLock?.request('screen').catch(() => null) ?? Promise.resolve(null)
+  const w = { lock: request(), visible: () => { if (document.visibilityState === 'visible' && wake === w) w.lock = request() } }
+  wake = w
+  document.addEventListener('visibilitychange', w.visible)
 }
 
 const openInput = (id?: string) => navigator.mediaDevices.getUserMedia({ audio: {
@@ -238,10 +271,12 @@ async function retryInput(s: Session, id?: string) {
   } finally { s.retrying = false }
 }
 
-export async function join(channelId: string, meId: string) {
+/** Join a voice channel, or with `talk` (and the thread's name) talk to a thread: its talk room. */
+export async function join(channelId: string, meId: string, talk?: { title: string }) {
   if (ui.channelId === channelId && ui.status !== 'idle') return
   leave()
-  set({ channelId, status: 'connecting', error: null })
+  set({ channelId, status: 'connecting', error: null, talk: Boolean(talk) })
+  if (talk) background(talk.title)
   // Must start inside the click: iPhone only plays audio started by a tap.
   const ctx = new AudioContext({ sampleRate: 48000 })
   const mix = ctx.createGain()
@@ -268,7 +303,7 @@ export async function join(channelId: string, meId: string) {
   pending = null
 
   // In the Vocorum app the app holds the socket (its page cannot reach the hub itself).
-  const query = `channel=${encodeURIComponent(channelId)}${hasDecoder ? '' : '&format=pcm'}`
+  const query = `channel=${encodeURIComponent(channelId)}${talk ? '&talk=1' : ''}${hasDecoder ? '' : '&format=pcm'}`
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
   let ws: WebSocket
   try {

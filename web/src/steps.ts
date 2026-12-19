@@ -11,6 +11,9 @@ const MARK = /^(┣|◼︎|◼|■|⨯)\s*/
 const TOOL_LINE = /^(-# (.*(┣|◼︎|◼|■)|\s*⨯\s|\s*\*?_?(thinking\b|thought\s*·\s*\d))|(┣|◼︎|◼|■|⨯)\s)/
 const THOUGHT = /^-#\s*[*_]{0,2}(thinking\b|thought(?=\s*·\s*\d))(.*)$/
 
+// One line of Kimaki's: a tool line or a thought.
+export const isToolLine = (line: string) => TOOL_LINE.test(line)
+
 // A bot message made only of tool lines.
 export function isToolOnly(m: Message) {
   if (!m.author.bot || m.attachments.length || m.components?.length || m.embeds.length || !m.content) return false

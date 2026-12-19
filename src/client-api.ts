@@ -748,6 +748,8 @@ export class ClientApi {
       presence: await this.hub.presence.snapshotFor(v.userId),
       // Who is in which voice channel (people and bots), where the viewer can see it.
       voice_states: await this.hub.voice.statesFor(v.userId),
+      // The Talk bot's user while one is live: a thread can be talked to aloud (voice.ts talk rooms).
+      talk: this.hub.voice.talkBot,
       notifications: await this.notificationState(v),
       output: Object.fromEntries(Object.entries(await this.hub.store.outputViews(v.userId)).filter(([id]) => visible.has(id))),
       machines: machines.map((m) => m.name).filter((name) => this.hub.access.isHubOwner(v.userId) || categoryMachines.has(name.toLowerCase())),

@@ -39,6 +39,7 @@ import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SendMark } from './SendMark.tsx'
 import { voiceJustSent } from './voice-outbox.ts'
+import { TalkButton } from './Talk.tsx'
 import { editDraft, editIds, reactionDrafts, sameEdit, type EditProposal } from './outbox.ts'
 import { currentInput } from './input-owner.ts'
 import { displayText } from '../../src/secret-patterns.ts'
@@ -701,6 +702,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
       {message.author.bot && <BotTag />}
       <span className="message-time" title={edited ?? fullStamp(message.timestamp)}>{headTime(message.timestamp)}</span>
       {silent && <SilentMark />}
+      {message.talk && <TalkMark />}
       {deliveryOf(message) && <QueueTag message={message} />}
     </div>
   )
@@ -1372,7 +1374,7 @@ const MessageItem = memo(function MessageItem({
           </span>
         </div>
       )}
-      {compact && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
+      {compact && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}{message.talk && <TalkMark />}</span>}
       <div className="message-body">
         {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, message.author.bot ? botName : null)} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
@@ -1542,6 +1544,13 @@ function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: {
 const SilentMark = () => (
   <span className="silent-mark" role="img" aria-label="Silent message" title="Silent message">
     <Icon name="silent" size={16} />
+  </span>
+)
+
+// Said aloud in a thread's talk (Talk.tsx): the hub's Talk bot heard it and posted it as his.
+const TalkMark = () => (
+  <span className="silent-mark talk-mark" role="img" aria-label="Said aloud" title="Said aloud in a talk">
+    <Icon name="headphones" size={16} />
   </span>
 )
 
@@ -2994,6 +3003,7 @@ export function Chat({
           </span>
         ) : (
         <span className="chat-actions">
+            {isThread && <TalkButton channel={channel} />}
             <button className="icon-button phone-only-button" onClick={onSearch} aria-label="Search messages">
               <Icon name="search" />
             </button>

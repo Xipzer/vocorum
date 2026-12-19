@@ -80,6 +80,7 @@ import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
 import { Notice } from './Notice.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
+import { TalkCall } from './Talk.tsx'
 import { useCallChannel } from './voice.ts'
 import { plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
@@ -3615,6 +3616,7 @@ function Main() {
         })) : [{ label: 'No members', disabled: true, run: () => {} }]],
       }} />}
       <CallPill state={state} current={channel?.id ?? null} listed={drawer} onOpen={open} />
+      <TalkCall state={state} onOpen={open} />
       <LogOutHost />
       <PairLinkHost />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />

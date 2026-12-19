@@ -1,0 +1,42 @@
+// What a thread's talk shows (web/src/talk-view.ts): the figure's phase and words, what he said last
+// and what the agent has answered since, in its words only.
+import { expect, test } from 'vitest'
+import type { Message } from '../web/src/api.ts'
+import { agentWords, talkView } from '../web/src/talk-view.ts'
+
+const ME = '100'
+const TALK = '200'
+const AGENT = '300'
+let n = 0
+const msg = (author: string, content: string, extra: Partial<Message> = {}) => ({ id: String(++n), channel_id: '9', content, author: { id: author, username: author, bot: author !== ME }, attachments: [], embeds: [], ...extra }) as unknown as Message
+const base = { meId: ME, botId: TALK, connecting: false, meSpeaking: false, botSpeaking: false, mute: false, deaf: false, listenOnly: false }
+
+test('the agent words leave out tool lines, subtext and the footer, and say code as omitted', () => {
+  expect(agentWords('-# ┣ shell _Read the plan_\nThe plan has two parts.\n```ts\nconst x = 1\n```\nThat is all.\n-# *main ⋅ 12s ⋅ 3% ⋅ claude ⋅ build*')).toEqual({ text: 'The plan has two parts.\nCode omitted.\nThat is all.', steps: 1, ended: true })
+})
+
+test('after his turn: thinking, then a step, then the reply; his typed messages and the Talk bot are not his turn', () => {
+  const said = msg(ME, 'What is the plan?', { talk: true })
+  const typed = msg(ME, 'typed, not said')
+  expect(talkView({ ...base, messages: [msg(AGENT, 'Earlier.'), said] })).toMatchObject({ phase: 'thinking', label: 'Thinking', heard: 'What is the plan?', said: null, agentId: AGENT })
+  expect(talkView({ ...base, messages: [said, msg(AGENT, '-# ┣ shell _Read the plan_')] })).toMatchObject({ phase: 'working', label: 'Working', sub: '1 step', steps: 1 })
+  const answered = talkView({ ...base, messages: [said, msg(AGENT, '-# ┣ shell _Read_\nTwo parts.'), msg(TALK, 'ignored'), typed, msg(AGENT, 'That is all.\n-# *main ⋅ 1s ⋅ 1% ⋅ m ⋅ build*')] })
+  expect(answered).toMatchObject({ phase: 'ready', label: 'Listening', heard: 'What is the plan?', said: 'Two parts.\nThat is all.' })
+})
+
+test('the call state comes first: connecting, its voice, his voice; then muted, speaker off, no microphone', () => {
+  const messages = [msg(ME, 'Hi', { talk: true })]
+  expect(talkView({ ...base, messages, connecting: true }).label).toBe('Connecting')
+  expect(talkView({ ...base, messages, botSpeaking: true }).phase).toBe('speaking')
+  expect(talkView({ ...base, messages, meSpeaking: true }).phase).toBe('listening')
+  expect(talkView({ ...base, messages: [], mute: true })).toMatchObject({ phase: 'muted', label: 'Muted', sub: 'Hold the mic to talk' })
+  expect(talkView({ ...base, messages: [], deaf: true }).label).toBe('Speaker off')
+  expect(talkView({ ...base, messages: [], listenOnly: true }).label).toBe('No microphone')
+  expect(talkView({ ...base, messages: [] })).toMatchObject({ phase: 'ready', heard: null, said: null })
+  // Before his first turn the thread's earlier answers are not captioned.
+  expect(talkView({ ...base, messages: [msg(AGENT, 'Earlier answer.')] })).toMatchObject({ said: null, agentId: AGENT })
+})
+
+test('the words are plain: no markdown marks or list bullets', () => {
+  expect(agentWords('**Question:** pick `one`\n- first\n2. second').text).toBe('Question: pick one\nfirst\nsecond')
+})
