@@ -50,8 +50,9 @@ async function notices(levels: Levels, gap: number) {
   const where = await delivery.chain(channel.id)
   expect(where?.chain).toEqual([channel.id, guild.id])
   const base = { author: { id: '103', username: 'Writer' }, channel_id: channel.id }
-  const now = Date.now()
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  // The window in which the same thing does not buzz twice counts on the monotonic clock.
+  const now = performance.now()
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(now)
   try {
     await delivery['onMessage']({ ...base, id: '201', content: '<@101> <@102>', mentions: viewers.map(id => ({ id })) })
     clock.mockReturnValue(now + gap)
