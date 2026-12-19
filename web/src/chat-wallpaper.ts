@@ -4,6 +4,7 @@
 // about the person, so sign-out removes it (signout.ts).
 
 import { useSyncExternalStore } from 'react'
+import { storable, unpack, withBlobs } from './idb-blobs.ts'
 
 const DB = 'vocorum-wallpaper'
 const STORE = 'picture'
@@ -29,20 +30,22 @@ function database() {
 }
 async function store(blob: Blob | null) {
   const db = await database()
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite')
-    if (blob) tx.objectStore(STORE).put(blob, 'chat')
-    else tx.objectStore(STORE).delete('chat')
-    tx.oncomplete = () => resolve()
-    tx.onabort = tx.onerror = () => reject(tx.error)
-  })
-  db.close()
+  try {
+    await withBlobs(() => [blob], () => new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite')
+      if (blob) tx.objectStore(STORE).put(storable(blob), 'chat')
+      else tx.objectStore(STORE).delete('chat')
+      tx.oncomplete = () => resolve()
+      // A request's error comes before the transaction's: wait for the rollback, which carries it.
+      tx.onabort = () => reject(tx.error)
+    }))
+  } finally { db.close() }
 }
 async function stored() {
   const db = await database()
   const blob = await new Promise<Blob | undefined>((resolve, reject) => {
     const r = db.transaction(STORE).objectStore(STORE).get('chat')
-    r.onsuccess = () => resolve(r.result as Blob | undefined)
+    r.onsuccess = () => resolve(unpack(r.result))
     r.onerror = () => reject(r.error)
   })
   db.close()
