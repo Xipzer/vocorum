@@ -87,6 +87,11 @@ export class Access {
     for (const listener of this.listeners) listener()
   }
 
+  async threadMembersChanged(threadId: string | undefined) {
+    const thread = threadId ? await this.hub.twin.prisma.channel.findUnique({ where: { id: threadId }, select: { type: true } }) : null
+    if (!thread || thread.type === 12) this.invalidate()
+  }
+
   private listeners = new Set<() => void>()
   onChange(listener: () => void) {
     this.listeners.add(listener)

@@ -812,7 +812,7 @@ export class ClientApi {
     if (joined && thread.archived) throw new HttpError(400, 'Cannot join a closed thread')
     await this.hub.store.setLeftThread(v.userId, threadId, !joined)
     await this.hub.twin.simulateThreadMember({ channelId: threadId, userId: v.userId, joined })
-    this.hub.access.invalidate()
+    await this.hub.access.threadMembersChanged(threadId)
     this.hub.events.send('THREAD_MEMBER_UPDATE', { id: threadId, guild_id: thread.guildId, user_id: v.userId, joined }, { userId: v.userId })
   }
 

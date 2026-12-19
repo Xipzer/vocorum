@@ -61,6 +61,8 @@ const TYPING_MS = 10_000
 
 // Events after which who-can-see-what may have changed.
 const STRUCTURE = new Set(['CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_DELETE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'THREAD_MEMBERS_UPDATE', 'THREAD_MEMBER_UPDATE'])
+// Who is in a thread: access only for a private thread (Access.threadMembersChanged).
+const MEMBERSHIP = new Set(['THREAD_MEMBERS_UPDATE', 'THREAD_MEMBER_UPDATE'])
 // Gone after the event: who could see it is answered from before it.
 const REMOVALS = new Set(['CHANNEL_DELETE', 'THREAD_DELETE'])
 // Role and membership changes: devices refetch /client/state to pick up what they can now see.
@@ -398,7 +400,8 @@ export class ClientEvents {
   }
 
   private async dispatch(event: string, data: Data) {
-    if (STRUCTURE.has(event) && !REMOVALS.has(event)) this.hub.access.invalidate()
+    if (MEMBERSHIP.has(event)) await this.hub.access.threadMembersChanged(data.id)
+    else if (STRUCTURE.has(event) && !REMOVALS.has(event)) this.hub.access.invalidate()
     if (event === 'THREAD_MEMBERS_UPDATE' && data.id) {
       const id = data.id
       for (const added of data.added_members ?? []) if (added.user_id) await this.hub.api.threadRejoined(added.user_id, { id, guildId: data.guild_id })
