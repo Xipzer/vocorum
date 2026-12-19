@@ -107,3 +107,37 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .inbox-card .inbox-by { align-items: center; gap: 6px; }
   & .inbox-card .cm-jump { margin-left: auto; padding: 0 8px; height: 26px; min-height: 26px; font-size: 12px; }
 }
+
+/* A phone's Notifications page (Notifications.tsx), measured on Discord's iPhone (his shots, 19 Dec,
+   440pt wide): rows 24 in, a round 48 avatar, the sentence 17 after it in 16/20 with the verb bold,
+   how long ago 17 from the end, the quote under it behind a 3 bar, its words 12 in (16/22, as a message), clamped to ten
+   lines, 30 between rows. Recent Activity heads the list in the muted 15. */
+.panel-body.notifications { padding: 0; }
+.notifications .notif-section { margin: 0; padding: 18px 24px 4px; font: 600 15px/20px var(--font); color: var(--text-muted); }
+.notif-open { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 17px; row-gap: 8px; padding: 15px 17px 15px 24px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.notif-open:focus-visible { outline-offset: -2px; }
+.notif-open[data-pressing] { background: var(--fill-hover); }
+.notif-avatar { grid-row: 1 / span 2; width: 48px; height: 48px; }
+.notif-avatar .avatar.panel { width: 48px; height: 48px; font-size: 20px; }
+.notif-glyph { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--bg-4); color: var(--text-strong); }
+.notif-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.notif-line { flex: 1; min-width: 0; font: 400 16px/20px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
+.notif-line b { font-weight: 700; }
+.notif-ago { flex: none; font: 400 13px/20px var(--font); color: var(--text-muted); }
+.notif-quote {
+  grid-column: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+  line-clamp: 10;
+  overflow: hidden;
+  min-width: 0;
+  position: relative;
+  padding-left: 12px;
+  font: 400 16px/22px var(--font);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.notif-quote :is(p, ul, ol, pre, blockquote, h1, h2, h3) { margin: 0; }
+/* The markdown quote's bar (41-tables-block-rhythm.css), 3 wide as Discord's list draws it. */
+.notif-quote::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 3px; background: var(--quote-bar, #45454d); }

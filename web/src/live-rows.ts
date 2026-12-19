@@ -5,6 +5,19 @@ import { handling, listen } from './perf.ts'
 export const rowControl = (action: EventTarget, list: Element): action is HTMLElement =>
   action instanceof HTMLElement && Boolean(action.closest('.swipe-row[data-slide]')) && list.contains(action)
 
+// Focus a row's action held, gone with it: the list takes it, unless something else already did.
+export function parkOnList(list: HTMLElement) {
+  if (document.activeElement !== document.body || !list.isConnected || list.closest('[inert],[hidden],[aria-hidden=true],[data-leaving]')) return
+  const temporary = !list.hasAttribute('tabindex')
+  if (temporary) list.tabIndex = -1
+  list.dataset.rowFocus = ''
+  list.addEventListener('blur', () => {
+    delete list.dataset.rowFocus
+    if (temporary) list.removeAttribute('tabindex')
+  }, { once: true })
+  list.focus({ preventScroll: true })
+}
+
 // The list survives a live update; individual actions may not. Don't move
 // focus to an action on a different item (Enter could already be down).
 export const liveRows = {
@@ -13,17 +26,7 @@ export const liveRows = {
     if (!rowControl(action, list)) return
     // WebKit can remove the focused element without delivering blur. Watch
     // only while a row control owns focus, and defer to any new focus owner.
-    const fallback = () => {
-      if (action.isConnected || document.activeElement !== document.body || !list.isConnected || list.closest('[inert],[hidden],[aria-hidden=true],[data-leaving]')) return
-      const temporary = !list.hasAttribute('tabindex')
-      if (temporary) list.tabIndex = -1
-      list.dataset.rowFocus = ''
-      list.addEventListener('blur', () => {
-        delete list.dataset.rowFocus
-        if (temporary) list.removeAttribute('tabindex')
-      }, { once: true })
-      list.focus({ preventScroll: true })
-    }
+    const fallback = () => { if (!action.isConnected) parkOnList(list) }
     const watch = new MutationObserver(() => {
       if (action.isConnected) return
       watch.disconnect()

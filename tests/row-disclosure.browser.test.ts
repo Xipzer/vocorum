@@ -227,7 +227,9 @@ for (const theme of ['vocorum', 'dark']) {
       await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.user-panel > .inbox-button').tap()
       const panel = p.locator('.inbox-panel')
-      await panel.getByRole('tab', { name: 'For you' }).tap()
+      // A phone's Inbox is Discord's Notifications page (19 Dec): no tabs, only due reminders on it; the
+      // rest are on the Reminders page its head opens, and a mention's row has no actions but its hold's sheet.
+      await panel.locator('.panel-head').getByRole('button', { name: 'Reminders' }).tap()
       const row = panel.locator('.reminder-row:not(.due)')
       await row.waitFor()
       for (const name of ['Later', 'Done']) expect(await hit(panel.locator('.reminder-row.due').getByRole('button', { name, exact: true }))).toBe(true)
@@ -241,17 +243,25 @@ for (const theme of ['vocorum', 'dark']) {
       expect.soft(await expanded(row)).toBe('false')
       await p.keyboard.press('Enter')
       await listFocus(p, panel.locator('.panel-body'))
-      await panel.getByRole('tab', { name: 'Mentions' }).tap()
+      await panel.locator('.panel-back').first().tap()
       expect.soft(deletes).toBe(0)
-      const card = panel.locator('.inbox-card')
-      await focusAction(p, card, 'Mark read', 2)
-      expect.soft(await fits(card, '.inbox-title,.title-age')).toBe(true)
+      const card = panel.locator('.notif', { hasText: 'mentioned you in' })
+      const face = card.locator('.notif-open')
+      expect.soft(await fits(card, '.notif-line,.notif-ago')).toBe(true)
+      // By keys, as the cards' action was: the row's own menu key opens its sheet, focus in it.
+      await face.focus()
+      await p.keyboard.press('Shift+F10')
+      // WebKit's key sends no menu event of its own: it is sent for it.
+      if (engine !== 'chromium') await face.dispatchEvent('contextmenu')
+      const sheet = p.locator('.sheet-layer .sheet-item', { hasText: /^Mark (As Read|Unread)$/ })
+      await sheet.waitFor()
+      expect(await sheet.evaluate(el => el.closest('.sheet-layer')!.contains(document.activeElement))).toBe(true)
       changed = true
       f.hub.events.send('MENTIONS_RESTORED', { message_ids: [replacement] })
       await card.getByText('Another drawing').waitFor()
-      expect(await expanded(card)).toBe('false')
+      await sheet.waitFor({ state: 'detached' })
       await listFocus(p, panel.locator('.panel-body'))
-      expect(await fits(card, '.inbox-title,.title-age')).toBe(true)
+      expect(await fits(card, '.notif-line,.notif-ago')).toBe(true)
     } finally { await p.context().close() }
   }, 45_000)
 

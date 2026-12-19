@@ -83,11 +83,12 @@ beforeAll(async () => {
 afterAll(async () => { if (ready) await f.stop() })
 
 // The folding and grouping cases look at every line: All. The density cases set their own.
-async function open(size: Size = { width: 2000, height: 1125 }, storage: Record<string, string> = { mentionsDensity: 'all' }) {
-  const p = await f.page(size, storage)
+async function open(size: Size = { width: 2000, height: 1125 }, storage: Record<string, string> = { mentionsDensity: 'all' }, touch?: boolean) {
+  const p = await f.page(size, storage, touch === undefined ? {} : { touch })
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [] } }))
   await f.go(p, '#/inbox')
-  await p.locator('.mentions-page :is(.cm-row, .mention-row)').first().waitFor()
+  // A phone's Inbox is Discord's Notifications page (19 Dec): its rows, not the Mentions page's.
+  await p.locator('.mentions-page :is(.cm-row, .mention-row), .inbox-panel .notif').first().waitFor()
   return p
 }
 // A case that marks something read puts the hub's read positions back after it (its page closed
@@ -320,9 +321,16 @@ test.skipIf(!behaviour)('old FYI fades below read ones, unread or not; questions
   await p.context().close()
 }, 60_000)
 
-for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum', 'dark'] as const) {
+// A phone's and a touch tablet's Inbox has no Mentions page and so no server chooser (Discord
+// Notifications, 19 Dec; the tablet's in the bell's popover, Navigation's iPad policy): the switch is
+// taken on a computer, and the touch surfaces keep the late read's half of it.
+const TABLET = { width: 820, height: 1180 }
+for (const size of ['desktop', 'tablet', 'phone'] as const) for (const theme of ['vocorum', 'dark'] as const) {
   test.skipIf(!ready)(`server switch during a delayed mention refresh, ${size} ${theme}`, async () => {
-    const p = await open(size, { mentionsDensity: 'all', theme })
+    const p = await open(size === 'tablet' ? TABLET : size, { mentionsDensity: 'all', theme }, size === 'tablet' || undefined)
+    const touch = size !== 'desktop'
+    const rows = (p: Page) => p.locator(touch ? '.inbox-panel .notif' : '.mentions-page .cm-row')
+    const row = (p: Page, text: string) => rows(p).filter({ hasText: text })
     const gate = Promise.withResolvers<void>()
     const captured = Promise.withResolvers<string>()
     try {
@@ -335,8 +343,10 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       })
       f.hub.events.send('MENTIONS_RESTORED', { message_ids: [], mentions: { [friendsGeneral]: 1 } })
       const id = await captured.promise
-      await p.getByRole('button', { name: 'Server: All servers' }).click()
-      await p.getByRole('menuitemradio', { name: 'Friends' }).click()
+      if (!touch) {
+        await p.getByRole('button', { name: 'Server: All servers' }).click()
+        await p.getByRole('menuitemradio', { name: 'Friends' }).click()
+      }
       f.hub.events.send('MENTIONS_DISMISSED', { message_ids: [id], mentions: {} })
       await f.hub.events.flush()
       await row(p, 'are you around tonight?').waitFor({ state: 'detached' })
@@ -347,7 +357,8 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       await rows(p).first().waitFor()
       if (stage) await p.screenshot({ path: `${shots}/${stage}-scope-${size}-${theme}.png`, animations: 'disabled' })
       expect(await row(p, 'are you around tonight?').count()).toBe(0)
-      expect(await rows(p).count()).toBe(1)
+      if (touch) expect(await row(p, 'the deploy needs your login').count()).toBe(1)
+      else expect(await rows(p).count()).toBe(1)
     } finally { gate.resolve(); await p.context().close() }
   })
 }
@@ -363,18 +374,20 @@ test.skipIf(!behaviour)('the server chooser and the 14 days stay', async () => {
   await p.context().close()
 }, 60_000)
 
+// A phone's row is a Discord notification (19 Dec): who in its sentence with when beside it, what was
+// said under them; nothing to press on it (no Actions), the quote to the row's end.
 test.skipIf(!behaviour)('phone: who and when, then the first line; nothing runs off the side', async () => {
   const p = await open('phone')
-  const line = row(p, 'Price board health')
-  const [author, text] = await Promise.all([line.locator('.cm-author').boundingBox(), line.locator('.cm-text').boundingBox()])
+  const rows = p.locator('.inbox-panel .notif')
+  const line = rows.filter({ hasText: 'Price board health' }).first()
+  const [author, text] = await Promise.all([line.locator('.notif-line').boundingBox(), line.locator('.notif-quote').boundingBox()])
   expect(text!.y).toBeGreaterThan(author!.y + 10)
-  // The preview gets the full width up to Actions. The date and repeat count
-  // have their own space, even when a name is too long.
-  const [toggle, time] = await Promise.all([line.getByRole('button', { name: /^Actions for/ }).boundingBox(), line.locator('.cm-time').boundingBox()])
-  expect(toggle!.x - (text!.x + text!.width)).toBeLessThanOrEqual(16)
+  // The time has its own space, even when a sentence is long; the quote runs to the row's end.
+  const [box, time] = await Promise.all([line.boundingBox(), line.locator('.notif-ago').boundingBox()])
+  expect(box!.x + box!.width - (text!.x + text!.width)).toBeLessThanOrEqual(24)
   expect(time!.x).toBeGreaterThanOrEqual(author!.x + author!.width)
   expect(time!.y).toBeLessThan(text!.y)
-  expect(await rows(p).getByRole('button', { name: /^Actions for/ }).count()).toBe(await rows(p).count())
+  expect(await rows.locator('button').count()).toBe(0)
   expect(await p.locator('.inbox-panel .panel-body').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
   await p.context().close()
 }, 60_000)

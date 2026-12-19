@@ -33,8 +33,8 @@ for (const [name, key, host] of [['the Inbox', 'i', '.inbox-panel'], ['Search', 
       await p.waitForTimeout(400)
       // The Inbox, then a mention in another channel: the jump leaves the Inbox's entry behind.
       await p.keyboard.press('Control+i')
-      await p.getByRole('tab', { name: /^Mentions/ }).tap()
-      await p.locator('.inbox-panel .cm-main', { hasText: 'Garden bed ready' }).first().tap()
+      // A phone's Inbox has no tabs (Discord Notifications, 19 Dec): the mention is a row of its one page.
+      await p.locator('.inbox-panel .notif-open', { hasText: 'Garden bed ready' }).first().tap()
       await p.waitForFunction(h => location.hash.startsWith(h), behind)
       await p.locator('.inbox-panel').waitFor({ state: 'detached' })
       await p.waitForTimeout(400)

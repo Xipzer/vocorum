@@ -26,7 +26,8 @@ async function open(withIndirect = false) {
   await p.locator('.chat-header .menu').first().tap()
   await p.locator('.inbox-button:visible').first().tap()
   const panel = p.locator('.inbox-panel')
-  const row = panel.locator('.mention-open', { hasText: 'Spring planting' }).first()
+  // A phone's Inbox is Discord's Notifications page (19 Dec): each mention a row, tapped or held.
+  const row = panel.locator('.notif-open', { hasText: 'Spring planting' }).first()
   await row.waitFor({ timeout: 2500 })
   return { p, panel, row }
 }
@@ -49,7 +50,9 @@ test.skipIf(!behaviour)('a loaded phone Inbox has a More menu for notification f
       await more.tap()
       await actions.getByText(name, { exact: true }).tap()
       await panel.getByText(`No ${name.toLowerCase()}`, { exact: true }).waitFor({ timeout: 2000 })
-      await panel.getByText('For you', { exact: true }).tap()
+      // No tabs on a phone's page: its own Back returns to Notifications.
+      await panel.locator('.panel-back').first().tap()
+      await panel.locator('.panel-title', { hasText: 'Notifications' }).waitFor({ timeout: 2000 })
     }
     await more.tap()
     await actions.getByText('Notification Settings', { exact: true }).tap()
@@ -60,7 +63,7 @@ test.skipIf(!behaviour)('a loaded phone Inbox has a More menu for notification f
 test.skipIf(!behaviour)('indirect notification filter leaves explicit replies and the schedule shortcut available', async () => {
   const { p, panel, row } = await open(true)
   try {
-    const indirect = panel.locator('.mention-open', { hasText: 'Garden meeting' })
+    const indirect = panel.locator('.notif-open', { hasText: 'Garden meeting' })
     expect(await indirect.count()).toBe(1)
     const more = panel.getByRole('button', { name: 'More', exact: true })
     const actions = p.locator('.sheet-layer')

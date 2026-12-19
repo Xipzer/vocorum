@@ -139,8 +139,8 @@ test.skipIf(!behaviour)('phone: the same entries, in the same order, on the draw
   await p.goBack()
   await agents.waitFor({ state: 'detached' })
   await p.locator('.user-panel .inbox-button').tap()
-  await p.getByRole('tab', {name: 'Mentions'}).tap()
-  await p.locator('.inbox-panel .mention-row').first().waitFor()
+  // A phone's Inbox has no tabs (Discord Notifications, 19 Dec): the mentions are rows of its one page.
+  await p.locator('.inbox-panel .notif').first().waitFor()
   await p.context().close()
 }, 60_000)
 

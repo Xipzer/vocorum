@@ -88,21 +88,34 @@ async function fixture(theme: string, phone: boolean) {
     if (dir) await p.screenshot({ path: path.join(dir, `${theme}-${phone ? 'phone' : 'desktop'}-${name}.png`) })
     expect(unexpected).toEqual([])
   }
+  // A phone's Inbox is Discord's Notifications page (19 Dec): each session a row (no head count, no
+  // buttons on it); a hold opens its sheet, Remove Notification first, and More has Mark All as Read.
+  const row = (title: string) => panel.locator(`.notif-open[aria-label*=" in ${title},"]`)
   const count = async (n: number) => {
-    await expect.poll(() => panel.locator('.result.thread-row').count(), { timeout: 3200 }).toBe(n)
-    if (!phone) await expect.poll(() => bell.getAttribute('aria-label'), { timeout: 3200 }).toBe(n ? `Inbox: ${n} waiting for you` : 'Inbox')
-    else await expect.poll(async () => Number(await panel.locator('.panel-count').first().textContent({ timeout: 300 }).catch(() => '0'))).toBe(n)
+    await expect.poll(() => panel.locator(phone ? '.notif[data-mention^="session:"]' : '.result.thread-row').count(), { timeout: 3200 }).toBe(n)
+    await expect.poll(() => bell.getAttribute('aria-label'), { timeout: 3200 }).toBe(n ? `Inbox: ${n} waiting for you` : 'Inbox')
+  }
+  const holdRow = async (title: string) => {
+    const b = (await row(title).boundingBox())!
+    const cdp = await p.context().newCDPSession(p)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + 20 }] })
+    await p.waitForTimeout(700)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await cdp.detach()
+    const remove = p.locator('.sheet-layer .sheet-item', { hasText: 'Remove Notification' })
+    await remove.waitFor()
+    await shot('disclosure')
+    return remove
+  }
+  const markAll = async () => {
+    if (!phone) return panel.getByRole('button', { name: 'Mark all read', exact: true }).click()
+    await panel.getByRole('button', { name: 'More', exact: true }).tap()
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Mark All as Read' }).tap()
   }
   const dismiss = async (title: string) => {
-    if (phone) {
-      const actions = panel.getByRole('button', { name: `Actions for ${title}`, exact: true })
-      await actions.tap()
-      expect(await actions.getAttribute('aria-expanded')).toBe('true')
-      await shot('disclosure')
-    }
-    const button = panel.getByRole('button', { name: `Dismiss ${title} from Inbox`, exact: true })
-    if (phone) await button.tap()
+    if (phone) await (await holdRow(title)).tap()
     else {
+      const button = panel.getByRole('button', { name: `Dismiss ${title} from Inbox`, exact: true })
       // The socket can publish a preceding Undo before its HTTP request ends.
       await expect.poll(() => button.isEnabled()).toBe(true)
       await button.focus()
@@ -127,7 +140,7 @@ async function fixture(theme: string, phone: boolean) {
   const session = (i: number, patch: object) => { Object.assign(sessions[i]!, patch); event('SESSION_STATE', sessions[i]) }
   const close = async () => { release?.(); await ctx.close(); db.close() }
   await p.goto(`${origin}/#/c/${room.id}`)
-  return { p, panel, db, writes, open, count, dismiss, shot, session, reload, refresh, reconnect, event, close,
+  return { p, panel, db, writes, open, count, dismiss, shot, row, holdRow, markAll, session, reload, refresh, reconnect, event, close,
     refuse: (on: boolean) => { refuse = on }, hold: () => { gate = new Promise<void>(done => { release = done }) }, release: () => release() }
 }
 
@@ -138,10 +151,10 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [false, true]) {
     const f = await fixture(theme, phone)
     try {
       await f.open(); await f.shot('initial'); await f.count(total)
-      expect(await f.panel.locator('.panel-section', { hasText: 'Needs you' }).innerText()).toMatch(/Needs you\s+4/i)
+      if (!phone) expect(await f.panel.locator('.panel-section', { hasText: 'Needs you' }).innerText()).toMatch(/Needs you\s+4/i)
       await f.dismiss('Report'); await f.count(total - 1)
-      expect(await f.panel.getByText('Report', { exact: true }).count()).toBe(0)
-      expect(await f.panel.locator('.panel-section', { hasText: 'Needs you' }).innerText()).toMatch(/Needs you\s+3/i)
+      expect(await (phone ? f.row('Report') : f.panel.getByText('Report', { exact: true })).count()).toBe(0)
+      if (!phone) expect(await f.panel.locator('.panel-section', { hasText: 'Needs you' }).innerText()).toMatch(/Needs you\s+3/i)
       await f.panel.getByRole('button', { name: 'Undo' }).click()
       await f.count(total)
       await f.dismiss('Run failed'); await f.count(total - 1)
@@ -152,7 +165,7 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [false, true]) {
       await f.refresh(); await f.count(total - 1)
       await f.reconnect(); await f.count(total - 1)
       await f.reload({ ...me, id: '810002' }); await f.count(4)
-      expect(await f.panel.getByText('Run failed').count()).toBe(1)
+      expect(await (phone ? f.row('Run failed') : f.panel.getByText('Run failed')).count()).toBe(1)
       await f.reload(); await f.count(total - 1)
       f.session(1, { lastMessageId: '839' }); await f.count(total)
       await f.shot('new-failure')
@@ -164,14 +177,12 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [false, true]) {
     const f = await fixture(theme, phone)
     try {
       await f.open(); await f.count(total)
-      const actions = f.panel.getByRole('button', { name: 'Actions for Report', exact: true })
-      if (phone) await actions.tap()
-      const button = f.panel.getByRole('button', { name: 'Dismiss Report from Inbox' })
+      const button = phone ? await f.holdRow('Report') : f.panel.getByRole('button', { name: 'Dismiss Report from Inbox' })
       const stale = await button.elementHandle()
       f.session(0, { ask: { messageId: '830', text: 'Edited question' } })
       await f.panel.getByText('Edited question').waitFor()
       expect(await stale.evaluate(el => el.isConnected)).toBe(false)
-      if (phone) expect(await actions.getAttribute('aria-expanded')).toBe('false')
+      if (phone) expect(await f.p.locator('.sheet-layer').count()).toBe(0)
       await stale.evaluate(el => (el as HTMLButtonElement).click())
       expect(f.writes).toEqual([])
       if (phone) await f.dismiss('Report')
@@ -190,23 +201,22 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [false, true]) {
     const f = await fixture(theme, phone)
     try {
       await f.open(); await f.count(total)
-      const all = f.panel.getByRole('button', { name: 'Mark all read', exact: true })
       f.refuse(true)
-      await all.click()
+      await f.markAll()
       await f.panel.getByRole('alert').filter({ hasText: 'Could not dismiss' }).waitFor()
       await f.count(total); await f.shot('refused')
       expect(await f.db.inboxAlerts(me.id)).toEqual({ revision: 0, keys: [] })
       f.refuse(false); f.hold()
-      await all.click()
+      await f.markAll()
       await expect.poll(() => f.writes.length).toBe(2)
       f.session(0, { ask: { messageId: '890', text: 'Review this sample' } })
       f.release()
       await f.count(1)
-      expect(await f.panel.getByText('Report', { exact: true }).count()).toBe(1)
+      expect(await (phone ? f.row('Report') : f.panel.getByText('Report', { exact: true })).count()).toBe(1)
       expect(f.writes[1]!.keys).toHaveLength(total)
       expect(JSON.stringify(f.writes)).not.toMatch(/Review this sample|colour|Could not finish/)
       await f.reload(); await f.count(1)
-      await all.click(); await f.count(0)
+      await f.markAll(); await f.count(0)
       f.event('INBOX_ALERTS_UPDATE', { viewer, revision: 1, keys: [] })
       f.event('INBOX_ALERTS_UPDATE', { viewer: `${bot.id}:810002`, revision: 999, keys: [] })
       await f.shot('empty'); await f.count(0)

@@ -68,6 +68,7 @@ test.skipIf(!ready)('a late Mentions response cannot reinsert a thread after acc
   } finally { release(); await f.stop() }
 }, 30_000)
 
+// A phone's Inbox is Discord's Notifications page (19 Dec): no Mentions tab, the mentions are its rows.
 test.skipIf(!ready)('reopening phone Mentions keeps the jumped row in place after a new card arrives', async () => {
   const f = await startFold()
   try {
@@ -77,12 +78,11 @@ test.skipIf(!ready)('reopening phone Mentions keeps the jumped row in place afte
     }
     const p = await f.page('phone', {}, { ios: true })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    const mentions = p.getByRole('tab', { name: /^Mentions/ })
     const inbox = async () => {
       await p.keyboard.press('Control+i')
-      await mentions.tap()
+      await p.locator('.inbox-panel .notif-open').first().waitFor()
     }
-    const row = p.locator('.inbox-panel .cm-main', { hasText: 'Sample 6 ready' })
+    const row = p.locator('.inbox-panel .notif-open', { hasText: 'Sample 6 ready' }).filter({ hasText: 'mentioned you in' })
     const y = () => row.evaluate(el => el.getBoundingClientRect().top - el.closest('.panel-body')!.getBoundingClientRect().top)
     await inbox()
     await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
@@ -91,10 +91,8 @@ test.skipIf(!ready)('reopening phone Mentions keeps the jumped row in place afte
     await p.locator('.chat-history .highlight').waitFor()
     await p.goBack()
     await f.demo.website.send(`<@${f.owner}> A new card above the reader`)
-    // Reopened within minutes, the Inbox comes back on Mentions by itself (tab-memory.ts), so the
-    // reader does not tap the tab again: a tap would rightly take focus to the tab.
+    // Reopened within minutes, the page comes back on the row he jumped from, focused.
     await p.keyboard.press('Control+i')
-    await expect.poll(() => mentions.getAttribute('aria-selected')).toBe('true')
     await row.waitFor()
     await expect.poll(y).toBeCloseTo(before, 0)
     expect(await row.evaluate(el => el === document.activeElement)).toBe(true)

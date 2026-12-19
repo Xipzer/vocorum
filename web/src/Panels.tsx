@@ -25,6 +25,7 @@ import { Replicas } from './Replicas.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
+import { MentionNotification, NotificationItem } from './Notifications.tsx'
 import { focusBack, focusNow, marked, openerNow, useBackEntry, useLayer } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
@@ -327,7 +328,7 @@ function DrawerPanel({ title, icon, count, children, extra, kind, close }: Param
   )
 }
 
-function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
+function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor, pushed }: { /** A page pushed inside its popover (the Inbox's Bookmarks on an iPad): Back at the start of its head. */ pushed?: boolean; title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
   const popout = usePopout(anchor, box, onClose)
   const press = useLayerPress(kind)
@@ -419,7 +420,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // click, so the lift cannot activate the page underneath.
   return <>
     {!desktop && (dashboard || popout || isPhone()) && <PanelShield dashboard={dashboard} close={close} />}
-    <aside ref={box} onPointerDownCapture={press} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}`} style={popout ?? undefined} role="complementary">
+    <aside ref={box} onPointerDownCapture={press} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined} role="complementary">
       <header className="panel-head">
         {!modal && <PanelBack onClick={close} />}
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
@@ -1230,7 +1231,8 @@ function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext })
 }
 
 // A jump closes Inbox. Keep just the picked row and its position for the next opening, not an absolute
-// scrollTop or a copy of the message. It is that opening's to use, on Mentions cards, within the time
+// scrollTop or a copy of the message. It is that opening's to use, on Mentions cards (a phone's
+// Notifications page: its rows), within the time
 // the Inbox keeps its tab, and only while he has not moved on: a later opening or tab never gets it.
 let mentionPlace: { id: string; y: number; top: number; access?: number; at: number } | undefined
 store.onViewerChange(() => { mentionPlace = undefined })
@@ -1338,8 +1340,11 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const desktop = useDesktop()
   type Destination = 'bookmarks' | 'reminders' | 'scheduled'
   type InboxTab = 'you' | 'unreads' | 'mentions' | Destination
-  // Bookmarks and Reminders are tabs on a computer; on a phone they open from For you.
-  const offered: InboxTab[] = desktop ? ['you', 'unreads', 'mentions', 'bookmarks', 'reminders'] : ['you', 'unreads', 'mentions']
+  // Bookmarks and Reminders are tabs on a computer. A phone's and a touch tablet's Inbox is one page,
+  // Discord's iPhone Notifications (a tablet's in its popover from the bell, Navigation's iPad policy,
+  // 19 Dec): Bookmarks and Reminders open from its head, the rest from More.
+  const page = !desktop
+  const offered: InboxTab[] = desktop ? ['you', 'unreads', 'mentions', 'bookmarks', 'reminders'] : ['you']
   // What waits for him in For you, by id. The bell counts these, so the tab he left gives way to For
   // you while one arrived since he last had the Inbox open (as Agents gives way to Waiting).
   const waiting = useStore(d => [
@@ -1347,7 +1352,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     ...(d.reminders ?? []).filter(r => r.due).map(r => `reminder:${r.id}`),
   ].join('\n'))
   const waits = [...(waiting ? waiting.split('\n') : []), ...alerts.keys.map(k => `alert:${k}`)]
-  const [tab, setTab] = useState<InboxTab>(() => start ?? keptTab('inbox', offered, waits) ?? 'you')
+  const [tab, setTab] = useState<InboxTab>(() => (page ? undefined : start) ?? keptTab('inbox', offered, waits) ?? 'you')
   // A tab a link or the Mentions entry opened is the app's pick, not his: only a tab chosen in the Inbox is kept.
   const [chosen, setChosen] = useState(!start)
   const choose = (next: InboxTab) => { setChosen(true); setTab(next) }
@@ -1355,11 +1360,12 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   // not the page behind it. Keep the reading anchor local to this opening.
   const notificationsBody = useRef<HTMLDivElement>(null)
   const place = useRef<{ top: number; id?: string; y?: number; access?: number } | null>(null)
-  // The child is a new panel (its own key), so what he went in by is drawn again on the way back.
+  // The child is a new panel (its own key), so what he went in by (More, or a phone head's Bookmarks
+  // or Reminders) is drawn again on the way back.
   const moreButton = useRef<HTMLButtonElement>(null)
   const wentIn = useRef<HTMLElement | null>(null)
-  const enter = (target: Destination) => {
-    wentIn.current = marked(moreButton.current)
+  const enter = (target: Destination, opener: HTMLElement | null = moreButton.current) => {
+    wentIn.current = marked(opener)
     const body = notificationsBody.current
     if (body) {
       const { top, bottom } = body.getBoundingClientRect()
@@ -1394,7 +1400,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   useEffect(() => {
     if (opened === linked.current) return
     linked.current = opened
-    if (!start) return
+    if (!start || page) return
     setChosen(false)
     setTab(start)
     if (start === 'mentions') setCompact(true)
@@ -1405,8 +1411,10 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const placesNow = useStore((d) => mentionPlaces(Boolean(d.state?.private_channels)).map((g) => g.id).join())
   const only = chosenPlace && placesNow.split(',').includes(chosenPlace) ? chosenPlace : null
   const mentionBody = useRef<HTMLDivElement>(null)
+  // The list the place is kept for: Mentions' cards, or a phone's one page.
+  const placeBody = page ? notificationsBody : mentionBody
   const jumpFromCard: Jump = (channelId, id) => {
-    const body = mentionBody.current
+    const body = placeBody.current
     const row = body?.querySelector(`[data-mention="${CSS.escape(id)}"]`)
     mentionPlace = body && row ? { id, top: body.scrollTop, y: row.getBoundingClientRect().top - body.getBoundingClientRect().top, access: store.data.accessVersion, at: performance.now() } : undefined
     onJump(channelId, id)
@@ -1430,15 +1438,15 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   useLayoutEffect(() => {
     const at = returning.current
     if (!at) return
-    if (tab !== 'mentions' || compact) { returning.current = undefined; return }
-    const body = mentionBody.current
-    if (!body) return
+    if (page ? tab !== 'you' : tab !== 'mentions' || compact) { returning.current = undefined; return }
+    const body = placeBody.current
+    if (!body || !list) return
     returning.current = undefined
     if (at.access !== store.data.accessVersion) return
     const row = body.querySelector(`[data-mention="${CSS.escape(at.id)}"]`)
     if (!row) { body.scrollTop = at.top; return }
     body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - at.y
-    row.querySelector<HTMLElement>('.cm-jump, .cm-main[tabindex]')?.focus({ preventScroll: true })
+    row.querySelector<HTMLElement>('.cm-jump, .cm-main[tabindex], .notif-open')?.focus({ preventScroll: true })
   }, [tab, compact, list])
   const messageTab = tab === 'you' || tab === 'unreads' || tab === 'mentions'
   // A disappearing card (or an access refresh replacing the entire list)
@@ -1514,20 +1522,81 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   if (tab === 'scheduled') return <ScheduledPanel onClose={entry.back} onJump={onJump} onOpen={onOpen} />
+  // A phone: Discord's Notifications page. What asks for him first (requests he answers in place,
+  // reminders due), then Recent Activity, newest first: mentions and agents waiting on him or failed,
+  // each a notification row (Notifications.tsx); a hold has Remove Notification and the rest.
+  const nameOf = (id: string) => {
+    const u = state?.users.find((x) => x.id === id)
+    return u ? (u.global_name ?? u.username) : null
+  }
+  const ctx: MarkdownContext = { userName: nameOf, channelName: (id) => state?.channels.find((c) => c.id === id)?.name ?? null, openMessage: onJump }
+  const remove = (identity: string) => alerts.supported ? [{ label: 'Remove Notification', icon: 'trash' as const, run: () => void mark([identity]), disabled: marking || !alerts.digests.has(identity) }] : []
+  const activity = page && tab === 'you' ? [
+    ...needs.map(({ session: s, identity }) => {
+      const who = s.machine ? machineName(s.machine) : 'An agent'
+      // Keyed by what it asks (its occurrence) and whose it is, as the alert rows: a new question is a
+      // new row, so a sheet held open on the old one goes with it and cannot remove the new one.
+      return { at: Date.parse(s.since) || 0, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={`session:${s.id}`} who={who}
+        avatar={<Avatar id={(state && machineBotId(state, s.machine)) ?? s.id} name={who} size="panel" machine={s.machine} />}
+        did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} onOpen={() => onOpen(s.id)}
+        actions={() => [remove(identity), [{ label: 'Open', icon: 'chat' as const, run: () => onOpen(s.id) }]].filter(g => g.length)}>
+        {s.ask?.text ? <Markdown text={s.ask.text} ctx={ctx} /> : s.error}
+      </NotificationItem> }
+    }),
+    ...(visible ?? []).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} onJump={() => jumpFromCard(m.channel.id, m.message.id)}
+      extra={() => [
+        // Undone from the Undo line, as an agent's alert is: a slip costs nothing (Discord has no Undo).
+        ...(canDismiss ? [[{ label: 'Remove Notification', icon: 'trash' as const, run: () => {
+          dismiss([m], true)
+          setFeedback({ viewer: alerts.viewer, text: 'Notification removed', undo: () => { setFeedback(null); source.restore([m]) } })
+        } }]] : []),
+        [unread(m)
+          ? { label: 'Mark As Read', icon: 'check' as const, run: () => store.markSeen(m.channel.id, m.message.id) }
+          : { label: 'Mark Unread', icon: 'eye' as const, run: () => store.markUnread(m.channel.id, m.message.id) }],
+      ]} /> })),
+  ].sort((a, b) => b.at - a.at).map(a => a.node).concat(alerts.sections.flatMap(section => section.rows.map(a => (
+    <NotificationItem key={`x:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="bolt" size={24} /></span>}
+      did={a.failed ? 'failed' : 'needs you'} where={a.title} onOpen={() => onOpen(`x:${section.id}`)}
+      actions={() => [remove(a.identity), [{ label: 'Open', icon: 'chat' as const, run: () => onOpen(`x:${section.id}`) }]].filter(g => g.length)}>
+      {a.text}
+    </NotificationItem>
+  )))) : []
+  const phoneBody = (
+    <div className="panel-body notifications" ref={notificationsBody} {...inboxRows}>
+      {alerts.failed && <div role="alert">Could not check dismissed alerts.</div>}
+      {error && <InboxRead error={error} retry={source.retry} />}
+      {requests.map((r) => <RequestCard key={r.id} request={r} />)}
+      {due.map((r) => <ReminderRow key={r.id} reminder={r} due onJump={onJump} onOpen={onOpen} />)}
+      {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
+      {activity.length > 0 && <div className="panel-section notif-section">Recent Activity</div>}
+      {activity}
+      {!!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
+      {failed && listStatus(failed)}
+      {!failed && !error && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
+        list && !pending && !alerts.loading ? <Empty icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
+      )}
+    </div>
+  )
   return (
     <Panel
       key={child ? tab : 'inbox'}
-      title="Inbox"
-      icon="inbox"
+      // A phone's is Discord's Notifications page: its name, no icon, no count (Recent Activity says it).
+      title={!page ? 'Inbox' : tab === 'bookmarks' ? 'Bookmarks' : tab === 'reminders' ? 'Reminders' : 'Notifications'}
+      icon={page ? undefined : 'inbox'}
       kind="inbox"
-      count={shownCount}
+      count={page ? undefined : shownCount}
       onClose={child ? entry.back : onClose}
+      pushed={child}
       anchor=".inbox-button"
       extra={
         messageTab ? <>
           {tab === 'mentions' && <button className={desktop ? 'button inbox-read-all' : 'icon-button'} aria-label={compact ? 'Show mention cards' : 'Group mentions'} title={compact ? 'Show mention cards' : 'Group mentions'} onClick={() => setCompact(v => !v)}><Icon name={compact ? 'inbox' : 'feed'} size={18} /></button>}
           {desktop && tab === 'mentions' && <button className="button inbox-read-all" aria-label="Filter mentions" title="Filter mentions" aria-pressed={filtered} aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}><Icon name="filter" size={18} /></button>}
-          {(desktop || hasUnread) && <button key={JSON.stringify(readAlerts)} className="button inbox-read-all cm-read-all" aria-label="Mark all read" title="Mark all read" disabled={!hasUnread || marking || (tab === 'you' && alerts.loading) || readAlerts.some(id => !alerts.digests.has(id))} onClick={markAll}>
+          {page && tab === 'you' && <>
+            <button className="icon-button" aria-label="Bookmarks" title="Bookmarks" onClick={(e) => enter('bookmarks', e.currentTarget)}><Icon name="bookmark" size={22} /></button>
+            <button className="icon-button" aria-label="Reminders" title="Reminders" onClick={(e) => enter('reminders', e.currentTarget)}><Icon name="clock" size={22} /></button>
+          </>}
+          {(desktop || (!page && hasUnread)) && <button key={JSON.stringify(readAlerts)} className="button inbox-read-all cm-read-all" aria-label="Mark all read" title="Mark all read" disabled={!hasUnread || marking || (tab === 'you' && alerts.loading) || readAlerts.some(id => !alerts.digests.has(id))} onClick={markAll}>
           {desktop ? <Icon name={tab === 'unreads' ? 'doubleTick' : 'check'} size={20} /> : 'Mark all read'}
         </button>}
         {headMore && <button ref={moreButton} className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}>
@@ -1540,6 +1609,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         { ...filter('roles', 'Show Role Mentions'), icon: 'at' as const },
         { ...filter('everyone', 'Show Indirect Mentions'), icon: 'bell' as const, sub: '@here and @everyone' },
       ]] : []), [
+        ...(page && hasUnread ? [{ label: 'Mark All as Read', icon: 'check' as const, run: markAll, disabled: marking || alerts.loading || readAlerts.some(id => !alerts.digests.has(id)) }] : []),
         { label: 'Bookmarks', icon: 'bookmark', run: () => enter('bookmarks') },
         { label: 'Reminders', icon: 'clock', run: () => enter('reminders') },
         { label: 'Scheduled Messages', icon: 'clock', run: () => enter('scheduled'), disabled: store.data.reminders === null },
@@ -1549,7 +1619,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         filter('roles', 'Include @role mentions'),
         ...(guildId ? [filter('servers', 'Include all servers')] : []),
       ]] }} onClose={() => setFilters(null)} />}
-      <div className="panel-meta inbox-tabs" ref={inboxTabs} tabIndex={-1} onKeyDown={e => {
+      {!page && <div className="panel-meta inbox-tabs" ref={inboxTabs} tabIndex={-1} onKeyDown={e => {
         // Suppress type-anywhere only while focus is parked here.
         if (e.target === e.currentTarget && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault()
       }}>
@@ -1560,20 +1630,20 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           ...(desktop || tab === 'bookmarks' ? [{ id: 'bookmarks' as const, label: 'Bookmarks' }] : []),
           ...(desktop || tab === 'reminders' ? [{ id: 'reminders' as const, label: 'Reminders' }] : []),
         ]} />
-      </div>
+      </div>}
       {tab === 'you' && feedback?.viewer === alerts.viewer && <div className="panel-meta inbox-feedback" role={feedback.error ? 'alert' : 'status'}>
         {feedback.text}
         {feedback.undo && <button className="link-button" disabled={marking} onClick={feedback.undo}>Undo</button>}
       </div>}
-      {tab === 'bookmarks' ? <div className="panel-body">{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</div>
-      : tab === 'reminders' ? <div className="panel-body">{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="bell" title="No reminders" />}</div>
+      {tab === 'bookmarks' ? <div className="panel-body" {...inboxRows}>{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</div>
+      : tab === 'reminders' ? <div className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="bell" title="No reminders" />}</div>
       : tab === 'mentions' && !visible ? <div className="panel-body"><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
         : tab === 'mentions' ? <div className="panel-body" ref={mentionBody} {...inboxRows}>{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</div> : tab === 'unreads' ? (
           <div className="panel-body" {...inboxRows}>
           <Unreads chats={chats} onJump={onJump} />
         </div>
-      ) : (
+      ) : page ? phoneBody : (
         <div className="panel-body" ref={notificationsBody} {...inboxRows}>
           {alerts.failed && <div role="alert">Could not check dismissed alerts.</div>}
           {error && <InboxRead error={error} retry={source.retry} />}

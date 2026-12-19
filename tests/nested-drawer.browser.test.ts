@@ -1,4 +1,6 @@
 // Fresh phone documents: real PanelFrame, Sheet, SwipeRow and browser history, synthetic mentions.
+// A phone's Inbox is Discord's Notifications page (19 Dec): its rows are `.notif-open`, with no buttons or
+// swipe on them; a hold (or the menu key) opens the row's sheet, Remove Notification first.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -33,7 +35,7 @@ beforeAll(async () => {
       import { drawerPull } from './gesture.ts'
       import { InboxPanel } from './Panels.tsx'
       import { DashboardPanel } from './Dashboard.tsx'
-      window.decline = () => drawerPull(document.querySelector('.mention-row'), () => null)
+      window.decline = () => drawerPull(document.querySelector('.notif'), () => null)
       const permissions = '1099511627775', guild = { id: '11', name: 'Example', permissions }
       const channel = { id: '71', guild_id: guild.id, name: 'Notes', type: 0, permissions }
       const me = { id: '31', username: 'Reader' }, author = { id: '32', username: 'Writer' }
@@ -95,11 +97,11 @@ async function launch(theme: string, kind: Panel, reduced: boolean) {
   await p.addStyleTag({ url: '/row.css' })
   await p.addScriptTag({ url: '/row.js' })
   await p.locator(`.${kind}-button`).tap()
-  await p.locator(kind === 'inbox' ? '.mention-open' : '.agents-panel .ov-main').first().waitFor({ state: 'attached' })
+  await p.locator(kind === 'inbox' ? '.notif-open' : '.agents-panel .ov-main').first().waitFor({ state: 'attached' })
 }
 async function open(theme: string, menu: 'Notifications' | 'Mention') {
   await launch(theme, 'inbox', theme !== 'dark')
-  const row = p.locator('.mention-open').first()
+  const row = p.locator('.notif-open').first()
   await row.waitFor()
   await settled()
   if (menu === 'Notifications') await p.getByRole('button', { name: 'More', exact: true }).tap()
@@ -107,7 +109,7 @@ async function open(theme: string, menu: 'Notifications' | 'Mention') {
   const item = p.locator('.inbox-panel .sheet-layer.phone .sheet-item').first()
   await item.waitFor()
   await settled()
-  expect(await item.innerText()).toMatch(menu === 'Notifications' ? /Show Role Mentions/ : /Mark As Read/i)
+  expect(await item.innerText()).toMatch(menu === 'Notifications' ? /Show Role Mentions/ : /Remove Notification/)
   await p.evaluate(() => {
     document.addEventListener('click', () => { document.body.dataset.click = 'yes' }, true)
   })
@@ -342,8 +344,11 @@ for (const theme of ['vocorum', 'dark']) for (const menu of ['Notifications', 'M
     expect.soft([down, again, reversed]).toEqual([166, 166, 56].map(dy => ({ outer: 0, inner: dy, row: dy })))
     expect(cancel).toEqual(before)
     expect(after).toEqual(before)
+    // The row's sheet has no Jump (the row itself opens the message): the sheet goes by Back, then the row still opens it.
     if (menu === 'Mention') {
-      await p.locator('.sheet-item', { hasText: 'Jump' }).tap()
+      await p.evaluate(() => history.back())
+      await p.locator('.sheet').waitFor({ state: 'detached' })
+      await p.locator('.notif-open').first().tap()
       await p.waitForFunction(() => document.body.dataset.jump === '900')
     }
   })
@@ -387,7 +392,7 @@ for (const theme of ['vocorum', 'dark']) {
     expect.soft([first.outer, removed.outer]).toEqual([0, 0])
     expect(after).toEqual({ url, inbox: true, sheet: false, layers: 1, click: false, jump: null })
     await p.evaluate('window.unregister = window.decline()')
-    const row = await finger('.mention-open')
+    const row = await finger('.notif-open')
     await row.start()
     expect((await row.move(48)).outer).toBe(48)
     await row.end(true)
@@ -395,8 +400,9 @@ for (const theme of ['vocorum', 'dark']) {
     await row.start()
     expect((await row.move(4, -110)).outer).toBe(0)
     await row.end()
-    const actions = p.locator('.notification-swipe[data-open]')
-    await actions.locator('.cm-jump').tap()
+    // A sideways stroke reveals nothing on a notification and opens nothing; the next tap opens it.
+    expect((await state()).jump).toBe(null)
+    await p.locator('.notif-open').first().tap()
     expect((await state()).jump).toBe('900')
   })
 }

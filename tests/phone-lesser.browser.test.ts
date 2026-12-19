@@ -33,7 +33,8 @@ const every44 = (all: { name: string; across: number; down: number }[]) => {
   for (const c of all) expect({ ...c, across: Math.min(c.across, 44), down: Math.min(c.down, 44) }, c.name).toEqual({ name: c.name, across: 44, down: 44 })
 }
 
-test.skipIf(!ready)('phone: the channel page tabs, the Inbox tabs and the + of Direct messages answer 44pt', async () => {
+// A phone's Inbox has no tabs now (Discord Notifications, 19 Dec): its head's buttons are what a finger meets there.
+test.skipIf(!ready)('phone: the channel page tabs, the Inbox head and the + of Direct messages answer 44pt', async () => {
   const p = await f.page('phone', { theme: 'dark' }, { ios: true })
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -47,10 +48,10 @@ test.skipIf(!ready)('phone: the channel page tabs, the Inbox tabs and the + of D
 
     await p.getByRole('button', { name: 'Channels' }).first().tap()
     await p.locator('.inbox-button').first().tap()
-    const inbox = p.getByRole('tablist', { name: 'Inbox' })
-    await inbox.waitFor()
+    const inbox = p.locator('.inbox-panel')
+    await inbox.locator('.panel-head').getByRole('button', { name: 'More' }).waitFor()
     await p.waitForTimeout(400)
-    every44(await reach(p, '.inbox-panel [role=tablist][aria-label=Inbox] .tab'))
+    every44(await reach(p, '.inbox-panel .panel-head button'))
     await p.keyboard.press('Escape')
     await inbox.waitFor({ state: 'detached' })
 
@@ -103,32 +104,6 @@ for (const width of [390, 320]) {
   }, 40_000)
 }
 
-// Lesser point 4: the Inbox's head changed shape per tab on a phone (Mark all read and More on For
-// you, nothing on Unreads, a filled square on Mentions). Every tab now ends in the same More, and
-// Mentions' grouping is a mark like it.
-test.skipIf(!ready)('phone: the Inbox head ends in the same More on every tab', async () => {
-  const p = await f.page('phone', { theme: 'dark' }, { ios: true })
-  try {
-    await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    await p.getByRole('button', { name: 'Channels' }).first().tap()
-    await p.locator('.inbox-button').first().tap()
-    const panel = p.locator('.inbox-panel')
-    const ends: unknown[] = []
-    for (const tab of ['For you', 'Unreads', 'Mentions']) {
-      await panel.getByRole('tab', { name: tab }).tap()
-      await p.waitForTimeout(300)
-      ends.push(await panel.locator('.panel-head').evaluate((head) => {
-        const shown = [...head.querySelectorAll<HTMLElement>('button')].filter((b) => b.getClientRects().length)
-        const last = shown.at(-1)!
-        const r = last.getBoundingClientRect()
-        return { last: last.getAttribute('aria-label'), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) }
-      }))
-      if (process.env['SHOTS_TO']) await p.screenshot({ path: `${process.env['SHOTS_TO']}/${process.env['STAGE'] ?? 'after'}-inbox-${tab.replace(' ', '-').toLowerCase()}.png`, clip: { x: 0, y: 0, width: 390, height: 140 } })
-    }
-    expect(ends[1]).toEqual(ends[0])
-    expect(ends[2]).toEqual(ends[0])
-    expect((ends[0] as { last: string }).last).toBe('More')
-    const group = panel.getByRole('button', { name: /^(Group mentions|Show mention cards)$/ })
-    expect(await group.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
-  } finally { await p.context().close() }
-}, 40_000)
+// Lesser point 4 (the Inbox's head changing shape per tab on a phone) is retired: no touch surface
+// has Inbox tabs now (Discord Notifications, 19 Dec; an iPad's in the bell's popover, Navigation's iPad
+// policy), and its one head (Bookmarks, Reminders, More) is phone-notifications.browser.test.ts's.

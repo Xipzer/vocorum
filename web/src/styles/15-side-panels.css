@@ -416,6 +416,12 @@ mark {
   .channel-page-tabs .tab { padding: 10px 0 13px; font: var(--fw-semibold) var(--fs-small) / 20px var(--font); }
   .channel-panel .panel-section { margin: 19px 0 7px; font: var(--fw-medium) var(--fs-body) / 20px var(--font); }
 }
+/* A popover holds its own pages, as iOS's do: one pushed in it (Bookmarks from Notifications) is left
+   by Back at its start; a tap outside still closes the whole popover. */
+@media (pointer: coarse) {
+  .side-panel.popout.pushed > .panel-head { padding-left: 4px; }
+  .side-panel.popout.pushed > .panel-head > .panel-back { display: inline-grid; }
+}
 /* A touch tablet: the page is the whole screen there too, not a column beside the chat. */
 @media (min-width: 768px) and (pointer: coarse) {
   .app > .channel-panel { position: fixed; inset: var(--window-top, 0px) 0 0; width: 100%; z-index: 35; box-shadow: none; }

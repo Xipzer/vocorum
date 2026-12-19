@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Locator } from 'playwright-core'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
+// A phone's Inbox has no tabs (Discord Notifications, 19 Dec): For you is its one page, so there is no tab to pick.
+const forYou = (panel: Locator, size: string) => size === 'phone' ? Promise.resolve() : panel.getByRole('tab', { name: 'For you' }).click()
 
 test.skipIf(!ready)('a reminder in an inaccessible channel cannot navigate away from the current draft', async () => {
   const p = await f.page('desktop')
@@ -40,7 +43,7 @@ test.skipIf(!ready)('a due reminder opens its own server without changing the fi
       const bell = p.locator('.inbox-button').first()
       await expect.poll(() => bell.locator('.num').textContent()).toBe('1')
       await bell.click()
-      await p.locator('.inbox-panel').getByRole('tab', { name: size === 'phone' ? 'For you' : 'Reminders' }).click()
+      if (size !== 'phone') await p.locator('.inbox-panel').getByRole('tab', { name: 'Reminders' }).click()
       await p.locator('.reminder-main', { hasText: 'Check garden' }).click()
       await p.locator('.chat-title', { hasText: 'general' }).waitFor()
       expect(await draft.inputValue()).toBe('')
@@ -66,7 +69,9 @@ for (const size of ['desktop','phone'] as const) for (const theme of ['vocorum',
       if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.inbox-button').first().click()
       const panel = p.locator('.inbox-panel')
-      await panel.getByRole('tab', { name: size === 'phone' ? 'For you' : 'Reminders' }).click()
+      // A phone's page lists only due reminders; the rest, and bookmarks, are a page each from its head.
+      if (size === 'phone') await panel.locator('.panel-head').getByRole('button', { name: 'Reminders' }).click()
+      else await panel.getByRole('tab', { name: 'Reminders' }).click()
       f.hub.events.send('SCHEDULE_UPDATE', { ...schedule, content: 'Latest choice', status: 'pending', next_at: Date.now() + 3600000 })
       await panel.getByText('Latest choice').waitFor()
       const late = p.waitForResponse('**/client/schedules')
@@ -77,7 +82,11 @@ for (const size of ['desktop','phone'] as const) for (const theme of ['vocorum',
       expect.soft(await panel.getByText('Review tomorrow').count()).toBe(0)
       expect.soft(await panel.getByText('Latest choice').count()).toBe(1)
       if (size === 'desktop') await panel.getByRole('tab', { name: 'Bookmarks' }).click()
-      else await panel.getByRole('button', { name: /^Actions for bookmark/ }).tap()
+      else {
+        await p.goBack()
+        await panel.locator('.panel-head').getByRole('button', { name: 'Bookmarks' }).click()
+        await panel.getByRole('button', { name: /^Actions for bookmark/ }).tap()
+      }
       const sent = p.waitForRequest('**/client/bookmarks/*/92')
       await panel.getByRole('button', { name: 'Remove bookmark' }).click()
       await sent
@@ -114,7 +123,7 @@ for (const size of ['phone', 'desktop'] as const) for (const theme of ['vocorum'
       if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.inbox-button').first().click()
       const panel = p.locator('.inbox-panel')
-      await panel.getByRole('tab', { name: 'For you' }).click()
+      await forYou(panel, size)
       const deny = panel.getByRole('button', { name: 'Deny' })
       const sent = p.waitForRequest('**/client/requests/399/deny')
       await deny.click()
@@ -129,7 +138,7 @@ for (const size of ['phone', 'desktop'] as const) for (const theme of ['vocorum'
       await p.waitForFunction(() => location.hash === '#/channels')
       await panel.waitFor({ state: 'detached' })
       await p.locator('.inbox-button').first().click()
-      await panel.getByRole('tab', { name: 'For you' }).click()
+      await forYou(panel, size)
       await panel.getByText('Second account').waitFor()
       expect(await panel.getByText('First account').count()).toBe(0)
       expect(await deny.isEnabled()).toBe(true)
@@ -228,7 +237,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.inbox-button').first().click()
       const panel = p.locator('.inbox-panel')
-      await panel.getByRole('tab', { name: 'For you' }).click()
+      await forYou(panel, size)
       const deny = panel.getByRole('button', { name: 'Deny' })
       await deny.waitFor()
       const refresh = p.waitForRequest('**/client/requests')
@@ -264,11 +273,19 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       await p.locator('.inbox-button').first().click()
       const panel = p.locator('.inbox-panel')
       const deny = panel.getByRole('button', { name: 'Deny' })
-      await panel.getByRole('tab', { name: 'For you' }).click()
+      await forYou(panel, size)
       await deny.click()
       await expect.poll(() => posts).toBe(1)
-      await panel.getByRole('tab', { name: 'Mentions' }).click()
-      await panel.getByRole('tab', { name: 'For you' }).click()
+      // A phone has no other tab: it leaves the page for Bookmarks and comes Back, which draws it again.
+      if (size === 'phone') {
+        await panel.locator('.panel-head').getByRole('button', { name: 'Bookmarks' }).click()
+        await panel.locator('.panel-title', { hasText: 'Bookmarks' }).waitFor()
+        await p.goBack()
+        await panel.locator('.panel-title', { hasText: 'Notifications' }).waitFor()
+      } else {
+        await panel.getByRole('tab', { name: 'Mentions' }).click()
+        await panel.getByRole('tab', { name: 'For you' }).click()
+      }
       expect.soft(await deny.isDisabled()).toBe(true)
       await deny.evaluate(el => (el as HTMLElement).click())
       const read = p.waitForRequest('**/client/requests')
@@ -309,9 +326,12 @@ for (const [size, endpoint, tab] of [
       if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.inbox-button').first().click()
       const panel = p.locator('.inbox-panel')
-      await panel.getByRole('tab', { name: 'Mentions' }).click()
-      await panel.getByText('No mentions').waitFor()
-      await panel.getByRole('tab', { name: tab }).click()
+      // A touch tablet's Inbox is the phone's page too, in the bell's popover (Navigation's iPad policy, 19 Dec).
+      if (size === 'desktop') {
+        await panel.getByRole('tab', { name: 'Mentions' }).click()
+        await panel.getByText('No mentions').waitFor()
+        await panel.getByRole('tab', { name: tab }).click()
+      }
       const empty = panel.getByText(tab === 'For you' ? "You're all caught up" : `No ${tab.toLowerCase()}`)
       const capture = async (key: string) => {
         if (!stage) return
@@ -364,20 +384,25 @@ for (const size of ['desktop', 'phone', 'tablet'] as const) {
           await panel.screenshot({ path: `${shots}/inbox-${stage}-${key}-${size}-${theme}.png`, animations: 'disabled' })
         }
       }
-      await panel.getByRole('tab', { name: 'For you', selected: true }).waitFor()
+      // A phone's and a touch tablet's Inbox is For you alone (no tabs; the tablet's in the bell's popover,
+      // Navigation's iPad policy, 19 Dec): its page says pending, failed and empty itself.
+      const phone = size !== 'desktop'
+      if (phone) await panel.locator('.panel-body.notifications').waitFor()
+      else await panel.getByRole('tab', { name: 'For you', selected: true }).waitFor()
       await capture('pending')
       const loading = panel.getByRole('status', { name: 'Loading inbox' })
+      const empty = panel.getByText(phone ? "You're all caught up" : 'No mentions')
       expect(await loading.count()).toBe(1)
-      await panel.getByRole('tab', { name: 'Mentions' }).click()
-      expect(await panel.getByText('No mentions').count()).toBe(0)
+      if (!phone) await panel.getByRole('tab', { name: 'Mentions' }).click()
+      expect(await empty.count()).toBe(0)
       expect(await loading.count()).toBe(1)
       release()
       const retry = panel.getByRole('button', { name: 'Try again' })
       await retry.waitFor()
-      expect(await panel.getByText('No mentions').count()).toBe(0)
+      expect(await empty.count()).toBe(0)
       await retry.click()
-      await panel.getByText('No mentions').waitFor()
-      await panel.getByRole('tab', { name: 'For you' }).click()
+      await empty.waitFor()
+      if (!phone) await panel.getByRole('tab', { name: 'For you' }).click()
       await panel.getByText("You're all caught up").waitFor()
       expect(await loading.count()).toBe(0)
       await capture('empty')

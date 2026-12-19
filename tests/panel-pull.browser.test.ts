@@ -27,7 +27,9 @@ const page = (tab?: string) => async (p: Page) => {
   if (tab) await p.locator('.sheet-layer [role=tab]', { hasText: tab }).first().tap()
 }
 const SURFACES: Surface[] = [
-  { name: 'inbox', open: user('inbox'), host: '.inbox-panel', row: '.mention-open', control: '.cm-dismiss', tab: '.inbox-panel [role=tab]:not([aria-selected=true])' },
+  // A phone's Inbox is Discord's Notifications page (19 Dec): a row has no buttons and the page no tabs,
+  // so its head's More and Bookmarks stand for the control and the tab.
+  { name: 'inbox', open: user('inbox'), host: '.inbox-panel', row: '.notif-open', control: '.inbox-panel .panel-head [aria-label="More"]', tab: '.inbox-panel .panel-head [aria-label="Bookmarks"]' },
   { name: 'agents', open: user('agents'), host: '.agents-panel', row: '.ov-main', control: '.agents-panel .panel-body button:has-text("Stop")', tab: '.agents-panel [role=tab]:not([aria-selected=true])' },
   { name: 'machines', open: user('machines'), host: '.machines-panel', row: '.db-machine-words', control: '.db-small', tab: '.machines-panel [role=tab]:not([aria-selected=true])' },
   { name: 'threads', open: page('Threads'), host: '.sheet-layer .sheet', row: '.thread-open', control: '.create-thread', tab: '.sheet-layer [role=tab]:not([aria-selected=true])' },

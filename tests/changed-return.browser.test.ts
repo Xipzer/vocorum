@@ -138,12 +138,12 @@ test.skipIf(!ready)('a missing mention restores the viewport without focusing th
     const origin = `#/c/${f.demo.kimaki.id}`
     await f.go(p, origin)
     const inbox = async () => {
+      // A phone's Inbox has no tabs (Discord Notifications, 19 Dec): the mentions are rows of its one page.
       await p.keyboard.press('Control+i')
-      await p.getByRole('tab', { name: /^Mentions/ }).tap()
-      await p.locator('.inbox-panel .cm-main').first().waitFor()
+      await p.locator('.inbox-panel .notif-open').first().waitFor()
     }
     await inbox()
-    const row = p.locator('.inbox-panel .cm-main', { hasText: 'Sample 5 ready' })
+    const row = p.locator('.inbox-panel .notif-open', { hasText: 'Sample 5 ready' }).filter({ hasText: 'mentioned you in' })
     const scroll = () => p.locator('.inbox-panel .panel-body').evaluate(el => el.scrollTop)
     await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
     const top = await scroll()

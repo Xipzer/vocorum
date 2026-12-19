@@ -18,8 +18,8 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
 
-async function phone(theme: string) {
-  const p = await f.page({ width: 320, height: 568 }, { theme, chatFont: '24' }, { touch: true, ios: true })
+async function phone(theme: string, size = { width: 320, height: 568 }) {
+  const p = await f.page(size, { theme, chatFont: '24' }, { touch: true, ios: true })
   if (engine === 'webkit') await pairedEvents(f, p)
   const message = { id: note, channel_id: f.demo.kimaki.id, pinned: true, content: 'Look at the final preview', author: { id: snowflake(), username: 'ArchiveReviewAssistant' }, timestamp: '2024-09-18T12:44:05.000Z', attachments: [], embeds: [] }
   const bookmark = { message, channel: { id: message.channel_id, name: 'design-review', type: 0 }, saved_at: new Date().toISOString() }
@@ -32,7 +32,7 @@ async function phone(theme: string) {
   })
   await f.go(p, `#/c/${message.channel_id}`)
   // Chat size alone doesn't enlarge the panel controls.
-  await p.addStyleTag({ content: `:is(.pin .result-head b,.pin .result-head .num,.cm-place,.cm-server,.cm-time,.reminder-text,.reminder-when,.reminder-where,.share-file span,.approval-head b,.approval-from,.approval-actions button,.approval-code code) { font-size:24px !important; line-height:1.2 !important }` })
+  await p.addStyleTag({ content: `:is(.pin .result-head b,.pin .result-head .num,.cm-place,.cm-server,.cm-time,.reminder-text,.reminder-when,.reminder-where,.share-file span,.approval-head b,.approval-from,.approval-actions button,.approval-code code,.notif-line,.notif-ago) { font-size:24px !important; line-height:1.2 !important }` })
   return { p, calls }
 }
 
@@ -116,17 +116,29 @@ for (const theme of ['vocorum', 'dark']) {
       await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.user-panel > .inbox-button').tap()
       const panel = p.locator('.inbox-panel')
-      await panel.getByRole('tab', { name: 'For you' }).tap()
+      // A phone's Inbox is Discord's Notifications page (19 Dec): bookmarks are a page its head opens, and
+      // it has no Mentions page to group: its notification row keeps its labels, and its hold's actions take a finger.
+      await panel.locator('.panel-head').getByRole('button', { name: 'Bookmarks', exact: true }).tap()
       const saved = panel.locator('.reminder-row')
       await fits(saved, 'time,.reminder-where')
       await saved.getByRole('button', { name: /^Actions for bookmark/ }).tap()
       for (const name of ['Remind me', 'Remove bookmark']) await hit(saved.getByRole('button', { name, exact: true }))
       await p.keyboard.press('Escape')
-      await panel.getByRole('tab', { name: 'Mentions' }).tap()
-      await panel.getByRole('button', { name: 'Group mentions' }).tap()
-      const head = panel.locator('.mentions-page .cm-group-head').first()
-      await disclose(p, head, 'Dismiss all here', '.cm-place,.cm-server')
-      expect(await panel.locator('.cm-row').count()).toBe(2)
+      await panel.locator('.panel-back').first().tap()
+      const row = panel.locator('.notif', { hasText: 'Review the archive notes' }).filter({ hasText: 'mentioned you in' })
+      await fits(row, '.notif-line,.notif-ago')
+      expect(await row.locator('button').count()).toBe(0)
+      const face = row.locator('.notif-open'), b = (await face.boundingBox())!
+      if (engine === 'chromium') {
+        const c = await p.context().newCDPSession(p)
+        await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + 20 }] })
+        await p.waitForTimeout(700)
+        await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await c.detach()
+      } else await face.dispatchEvent('contextmenu')
+      for (const name of ['Remove Notification', /^Mark (As Read|Unread)$/]) await hit(p.locator('.sheet-layer .sheet-item', { hasText: name }))
+      await p.keyboard.press('Escape')
+      await fits(row, '.notif-line,.notif-ago')
       expect(calls).toEqual([])
     } finally { await p.context().close() }
   }, 40_000)

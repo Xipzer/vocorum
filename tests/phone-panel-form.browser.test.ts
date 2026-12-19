@@ -75,7 +75,7 @@ const threadsOf = (name: string) => async (p: Page) => {
 
 const SHEETS: { name: string; open: (p: Page) => Promise<void>; host: string; row: string; from: () => string; enters?: string; title?: string }[] = [
   // The one deliberate exception: the Inbox is a page from the side that a pull also puts away.
-  { name: 'the Inbox', title: 'the Inbox comes in from the side as a page, and a pull down anywhere in it puts it away', enters: 'translateX(100%)', open: fromYouBar('inbox'), host: '.inbox-panel', row: '.inbox-panel .mention-open', from: () => f.demo.kimaki.id },
+  { name: 'the Inbox', title: 'the Inbox comes in from the side as a page, and a pull down anywhere in it puts it away', enters: 'translateX(100%)', open: fromYouBar('inbox'), host: '.inbox-panel', row: '.inbox-panel .notif-open', from: () => f.demo.kimaki.id },
   { name: 'Agents', open: fromYouBar('agents'), host: '.agents-panel', row: '.agents-panel .panel-body', from: () => f.demo.kimaki.id },
   { name: 'Threads where he can start one', open: threadsOf('kimaki'), host: '.threads-panel', row: '.threads-panel .thread-open', from: () => f.demo.kimaki.id },
   { name: 'Threads where he cannot start one', open: threadsOf('notes'), host: '.threads-panel', row: '.threads-panel .panel-body', from: () => bare },

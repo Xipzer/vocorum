@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { TextChannel } from 'discord.js'
-import { behaviour, ready, stage, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { behaviour, engine, ready, stage, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
@@ -145,42 +145,55 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('a phone: reveal a mention’s actions without dismissing it, then dismiss and undo', async () => {
-  const { p, sent } = await open('phone')
-  // Mark all read in the page's head is a row button: 36px drawn in the middle of the head, 44 to a finger.
-  const head = p.locator('.inbox-panel .panel-head')
-  const all = head.getByRole('button', { name: 'Mark all read' })
-  const [allBox, headBox] = await Promise.all([all.boundingBox(), head.boundingBox()])
-  expect(allBox!.height).toBe(36)
-  expect(Math.abs(allBox!.y + 18 - (headBox!.y + headBox!.height / 2))).toBeLessThanOrEqual(1)
-  expect(await all.evaluate((el) => getComputedStyle(el, '::after').height)).toBe('44px')
-  const groupHead = group(p, 'Watcher alert').locator('.cm-group-head')
-  const read = groupHead.getByRole('button', { name: 'Mark read' })
-  const dismiss = groupHead.getByRole('button', { name: 'Dismiss all here' })
-  const toggle = groupHead.getByRole('button', { name: /^Actions for/ })
-  expect(await dismiss.count()).toBe(0)
-  await read.tap({ trial: true })
-  await toggle.tap()
-  await dismiss.tap({ trial: true })
-  await read.tap({ trial: true })
-  const [primary, secondary] = await Promise.all([read.boundingBox(), dismiss.boundingBox()])
-  expect(secondary!.y).toBeGreaterThanOrEqual(primary!.y + primary!.height - 1)
+// A phone has no Mentions page now (Discord Notifications, 19 Dec): a row has no actions on it, its hold has
+// Remove Notification (and no Undo, as Discord's). Nothing leaves on the hold; the choice takes that one away.
+test.skipIf(!behaviour)('a phone: reveal a mention’s actions without dismissing it, then dismiss it', async () => {
+  const p = await f.page('phone', { mentionsDensity: 'all' })
+  const sent: Array<{ what: string; ids: string[] }> = []
+  await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [] } }))
+  p.on('request', (r) => {
+    const what = /\/client\/mentions\/(dismiss|restore)$/.exec(new URL(r.url()).pathname)?.[1]
+    if (what) sent.push({ what, ids: (r.postDataJSON() as { message_ids: string[] }).message_ids })
+  })
+  await f.go(p, '#/inbox')
+  const line = p.locator('.inbox-panel .notif', { hasText: 'The build box is back' }).filter({ hasText: 'mentioned you in' })
+  await line.waitFor()
+  expect(await line.locator('button').count()).toBe(0)
+  const face = line.locator('.notif-open')
+  const hold = async () => {
+    await face.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await p.evaluate(() => Promise.allSettled(document.getAnimations().map(a => a.finished)))
+    const b = (await face.boundingBox())!
+    if (engine !== 'chromium') return face.dispatchEvent('contextmenu')
+    const c = await p.context().newCDPSession(p)
+    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + 20 }] })
+    await p.waitForTimeout(700)
+    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await c.detach()
+  }
+  await hold()
+  const remove = p.locator('.sheet-layer .sheet-item', { hasText: 'Remove Notification' })
+  await remove.waitFor()
   expect(sent).toHaveLength(0)
   await p.keyboard.press('Escape')
-  expect(await dismiss.count()).toBe(0)
-  const line = row(p, 'The build box is back')
-  expect(await line.getByRole('button', { name: 'Dismiss' }).count()).toBe(0)
-  await line.getByRole('button', { name: /^Actions for/ }).tap()
-  expect(sent).toHaveLength(0)
-  const [jump, own] = await Promise.all([line.getByRole('button', { name: 'Jump' }).boundingBox(), line.getByRole('button', { name: 'Dismiss' }).boundingBox()])
-  expect(Math.round(own!.x - (jump!.x + jump!.width))).toBe(4)
-  await line.getByRole('button', { name: 'Dismiss' }).click()
+  await remove.waitFor({ state: 'detached' })
+  expect([sent.length, await line.count()]).toEqual([0, 1])
+  await hold()
+  await remove.tap()
   await expect.poll(() => line.count()).toBe(0)
-  expect(sent[0]!.ids).toHaveLength(1)
-  await p.locator('.cm-toast').getByRole('button', { name: 'Undo' }).click()
-  await expect.poll(() => line.count()).toBe(1)
-  expect(sent.map((x) => x.what)).toEqual(['dismiss', 'restore'])
+  await expect.poll(() => sent.length).toBe(1)
+  expect([sent[0]!.what, sent[0]!.ids.length]).toEqual(['dismiss', 1])
+  expect(await p.locator('.inbox-panel .notif').count()).toBeGreaterThan(0)
   expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  // A slip is undone where agents' alerts are (the coordinator's ruling, 19 Dec; Discord has none):
+  // the Undo line puts the row back in its place and tells the hub.
+  const status = p.locator('.inbox-panel .inbox-feedback')
+  await expect.poll(async () => (await status.innerText()).trim()).toMatch(/^Notification removed\s*Undo$/)
+  await status.getByRole('button', { name: 'Undo' }).tap()
+  await expect.poll(() => line.count()).toBe(1)
+  await expect.poll(() => sent.length).toBe(2)
+  expect([sent[1]!.what, sent[1]!.ids]).toEqual(['restore', sent[0]!.ids])
+  expect(await status.count()).toBe(0)
   await p.context().close()
 }, 60_000)
 

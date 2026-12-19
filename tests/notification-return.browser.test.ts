@@ -20,7 +20,9 @@ const routes = ['Bookmarks', 'Reminders', 'Scheduled Messages', 'Notification Se
 type Destination = typeof routes[number]
 const check = test.skipIf(!behaviour)
 
-async function start(destination: Destination, filtered = false) {
+// A phone's Inbox is Discord's Notifications page (19 Dec): its rows, no tabs; Bookmarks and Reminders
+// open from More or from its head.
+async function start(destination: Destination, filtered = false, via: 'more' | 'head' = 'more') {
   const p = await f.page('phone', { theme: filtered ? 'vocorum' : 'dark' }, { ios: true })
   p.setDefaultTimeout(3000)
   // WebKit's localhost pairing in fold-kit covers HTTP, not the event
@@ -43,7 +45,7 @@ async function start(destination: Destination, filtered = false) {
   const inbox = p.locator('.inbox-panel')
   const more = inbox.getByRole('button', { name: 'More', exact: true })
   const body = inbox.locator('.panel-body').first()
-  const note = inbox.locator('.mention-open', { hasText: 'Planting tray 12.' })
+  const note = inbox.locator('.notif-open', { hasText: 'Planting tray 12.' })
   await note.waitFor()
   if (filtered) {
     await more.tap()
@@ -52,8 +54,11 @@ async function start(destination: Destination, filtered = false) {
     if (await p.locator('.sheet-layer').isVisible()) await p.keyboard.press('Escape')
   }
   const open = async () => {
-    await more.tap()
-    await p.locator('.sheet-layer').getByText(destination, { exact: true }).tap()
+    if (via === 'head') await inbox.locator('.panel-head').getByRole('button', { name: destination, exact: true }).tap()
+    else {
+      await more.tap()
+      await p.locator('.sheet-layer').getByText(destination, { exact: true }).tap()
+    }
     if (destination === 'Notification Settings') await p.locator('.settings-layer .settings-push.page').waitFor()
     else if (destination === 'Scheduled Messages') await p.locator('.scheduled-list').waitFor()
     else await p.getByText(`No ${destination.toLowerCase()}`, { exact: true }).waitFor()
@@ -93,11 +98,14 @@ for (const destination of routes) check(`phone More: ${destination} returns to t
   } finally { await p.context().close() }
 }, 18_000)
 
-for (const destination of ['Bookmarks', 'Reminders'] as const) check(`phone More: selecting For you after ${destination} keeps the reading position`, async () => {
-  const { p, inbox, returned } = await start(destination)
+// No For you tab on a phone to select: Bookmarks and Reminders are in the page's head as well, and
+// their way back is the page's own, to the same place and to the button he went in by.
+for (const destination of ['Bookmarks', 'Reminders'] as const) check(`phone head: ${destination} keeps the reading position`, async () => {
+  const { p, returned } = await start(destination, false, 'head')
   try {
-    await inbox.getByText('For you', { exact: true }).tap()
+    await p.locator('.panel-back:visible').last().tap()
     await returned()
+    await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe(destination)
   } finally { await p.context().close() }
 }, 15_000)
 
@@ -126,7 +134,7 @@ check('a new notification while away keeps the filtered anchor and dismisses onl
     refresh?.()
     await fresh
     await p.keyboard.press('Escape')
-    await inbox.locator('.mention-open', { hasText: 'New planting plan' }).waitFor()
+    await inbox.locator('.notif-open', { hasText: 'New planting plan' }).waitFor()
     await returned(true)
     // The new-message notice can still cover the header. Keyboard activation
     // also verifies that focus can reach the restored action.
@@ -135,10 +143,16 @@ check('a new notification while away keeps the filtered anchor and dismisses onl
     await p.keyboard.press('Escape')
     await returned(true)
     expect(await inbox.getByText('Role notification', { exact: true }).count()).toBe(0)
-    const row = inbox.locator('.mention-row', { has: p.getByText(/Planting tray 12\./) })
-    await row.locator('.swipe-row-toggle').tap()
+    // A row has nothing on it to press: a hold has Remove Notification.
+    const b = (await note.boundingBox())!
+    if (engine === 'chromium') {
+      const cdp = await p.context().newCDPSession(p)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + 20 }] })
+      await p.waitForTimeout(700)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    } else await note.dispatchEvent('contextmenu')
     const request = p.waitForRequest('**/client/mentions/dismiss', { timeout: 3000 })
-    await row.getByRole('button', { name: 'Dismiss', exact: true }).tap()
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Remove Notification' }).tap()
     expect((await request).postDataJSON().message_ids).toEqual([target])
     await note.waitFor({ state: 'detached' })
   } finally { await p.context().close() }

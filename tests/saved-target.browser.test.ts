@@ -60,7 +60,11 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', '
       if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.inbox-button').first().click()
       const panel = p.locator('.inbox-panel')
-      await panel.getByRole('tab', { name: size === 'phone' ? 'For you' : 'Reminders' }).click()
+      // A phone's Inbox is Discord's Notifications page (19 Dec): no tabs, only due reminders on it; every
+      // reminder and the bookmarks are on the pages its head opens.
+      const head = (name: string) => panel.locator('.panel-head').getByRole('button', { name, exact: true })
+      if (size === 'phone') await head('Reminders').click()
+      else await panel.getByRole('tab', { name: 'Reminders' }).click()
       const row = (text: string) => panel.locator('.reminder-row', { hasText: text })
       const done = row('Original reminder').getByRole('button', { name: 'Done', exact: true })
       await done.waitFor()
@@ -76,6 +80,10 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', '
       expect.soft(deletes).toBe(1)
       expect.soft(await row('Replacement reminder').count()).toBe(1)
       if (size === 'desktop') await panel.getByRole('tab', { name: 'Bookmarks' }).click()
+      else {
+        await panel.locator('.panel-back').first().tap()
+        await head('Bookmarks').click()
+      }
       const first = row('First save')
       if (size === 'phone') await first.getByRole('button', { name: /^Actions for bookmark/ }).tap()
       await first.getByRole('button', { name: 'Remind me' }).click()
@@ -100,8 +108,10 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', '
       f.hub.events.send('SAVED_MESSAGE_DELETE', { message_id: '863' })
       await second.waitFor({ state: 'detached' })
       await settle()
-      expect.soft(await panel.locator('[role=tab][aria-selected=true]').evaluate(el => document.activeElement === el)).toBe(true)
-      await panel.getByRole('tab', { name: 'For you' }).click()
+      // The last row gone, focus stays in the Inbox: on its tab, or on a phone (no tabs) its list.
+      expect.soft(await panel.locator(size === 'phone' ? '.panel-body' : '[role=tab][aria-selected=true]').evaluate(el => document.activeElement === el)).toBe(true)
+      if (size === 'phone') await panel.locator('.panel-back').first().tap()
+      else await panel.getByRole('tab', { name: 'For you' }).click()
       await panel.getByText("You're all caught up", { exact: true }).waitFor()
       await capture('empty')
     } finally { finish.resolve(); await p.context().close() }

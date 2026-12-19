@@ -14,7 +14,8 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const surfaces = [
-  ['Notifications', 'inbox', '.mention-open'],
+  // A phone's Inbox is Discord's Notifications page (19 Dec): its rows are `.notif-open`, with no swipe.
+  ['Notifications', 'inbox', '.notif-open'],
   ['Agents', 'agents', '.ov-main'],
   ['Machines', 'machines', '.db-machine-words'],
 ] as const
@@ -82,12 +83,10 @@ for (const [title, key, selector] of surfaces) for (const theme of ['vocorum', '
         const across = await move(4, -110)
         await end()
         expect(across.y).toBe(0)
-        const open = drawer.locator('.notification-swipe[data-open]')
-        await open.waitFor()
-        await start()
-        await move(0, 94)
-        await end()
-        await open.waitFor({ state: 'detached' })
+        // A notification reveals nothing sideways (no swipe on its row): the stroke opens nothing either.
+        await p.waitForTimeout(300)
+        expect([await drawer.locator('[data-open]').count(), await p.locator('.sheet-layer').count()]).toEqual([0, 0])
+        expect(p.url()).toBe(url)
       }
       await start()
       await move(24)

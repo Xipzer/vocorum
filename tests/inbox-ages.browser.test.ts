@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
-import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
+import { behaviour, engine, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -27,8 +27,9 @@ afterAll(async () => { if (f) await f.stop() })
 // keyboard lies over the page and the message box carries a transform (what his devices run).
 const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<void>, timeout = 90_000) => { for (const [mode, app] of MODES) test.skipIf(!behaviour)(`${title} (as ${mode})`, () => body(app, mode), timeout) }
 
-async function inbox(size: 'desktop' | 'phone', theme: 'vocorum' | 'dark' = 'vocorum', app: AppMode = {}) {
-  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, app)
+const TABLET = { width: 820, height: 1180 }
+async function inbox(size: 'desktop' | 'phone' | typeof TABLET, theme: 'vocorum' | 'dark' = 'vocorum', app: AppMode = {}) {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, size === TABLET ? { ...app, touch: true } : app)
   await f.go(p, '#/overview')
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.user-panel > .inbox-button').click()
@@ -137,22 +138,36 @@ test.skipIf(!behaviour)('a mention, a session that needs him and an unread line 
   await p.context().close()
 }, 90_000)
 
-inBoth('on touch the mention keeps its time clear of Actions, which reveals Jump and Dismiss', async (app, mode) => {
+// No touch surface has Actions, Jump or Dismiss on a mention's row now: a phone's and an iPad's Inbox is
+// Discord's Notifications page (19 Dec; the iPad's in the bell's popover, Navigation's iPad policy). The
+// row's time keeps clear of its end, a hold reveals Remove Notification without removing, a tap jumps.
+inBoth('on touch the mention keeps its time clear of the row\'s end; a hold reveals Remove Notification, a tap jumps', async (app, mode) => {
   // Each mode has a mention of its own to jump to.
   const said = `touch check as ${mode}`
   await f.demo.website.send(`<@${f.owner}> one more for the ${said}.`)
   await f.hub.search.flush()
-  const p = await inbox('phone', 'vocorum', app)
-  const mention = p.locator('.mention-row', { hasText: said })
+  const p = await inbox(TABLET, 'vocorum', app)
+  const mention = p.locator('.inbox-panel .notif', { hasText: said })
   await mention.waitFor()
-  const actions = mention.getByRole('button', { name: /^Actions for/ })
-  const time = await mention.locator('.title-age').boundingBox()
-  expect(time!.x + time!.width).toBeLessThanOrEqual((await actions.boundingBox())!.x)
-  expect(await mention.getByRole('button', { name: 'Dismiss' }).count()).toBe(0)
-  await actions.tap()
-  expect(await mention.getByRole('button', { name: 'Jump' }).isVisible()).toBe(true)
-  expect(await mention.getByRole('button', { name: 'Dismiss' }).isVisible()).toBe(true)
-  await mention.getByRole('button', { name: 'Jump' }).tap()
+  await p.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)))
+  const [row, time] = await Promise.all([mention.boundingBox(), mention.locator('.notif-ago').boundingBox()])
+  expect(time!.x + time!.width).toBeLessThanOrEqual(row!.x + row!.width - 12)
+  expect(await mention.locator('button').count()).toBe(0)
+  const face = mention.locator('.notif-open'), b = (await face.boundingBox())!
+  if (engine === 'chromium') {
+    const c = await p.context().newCDPSession(p)
+    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + 20 }] })
+    await p.waitForTimeout(700)
+    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await c.detach()
+  } else await face.dispatchEvent('contextmenu')
+  const remove = p.locator('.sheet-layer .sheet-item', { hasText: 'Remove Notification' })
+  await remove.waitFor()
+  expect(await remove.isVisible()).toBe(true)
+  await p.keyboard.press('Escape')
+  await remove.waitFor({ state: 'detached' })
+  expect(await mention.count()).toBe(1)
+  await face.tap()
   await p.locator('.message.highlight', { hasText: said }).waitFor()
   await p.context().close()
 }, 90_000)
