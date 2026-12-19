@@ -11,7 +11,7 @@ import path from 'node:path'
 import type http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { ChannelType } from 'discord-api-types/v10'
-import { DigitalDiscord, generateSnowflake } from 'discord-digital-twin/src'
+import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-twin/src'
 import { AgentQueues } from './agent-queues.ts'
 import { Inbox } from './inbox.ts'
 import { AttachmentStore } from './attachments.ts'
@@ -524,7 +524,8 @@ export class Hub {
   }
 
   // Before a restart, called by what restarts the hub (setup.ts restartHub, POST /admin/last-call):
-  // the uploads being received get to finish, while everything else is served as before. A stop
+  // the uploads being received get to finish, while everything else is served as before. An
+  // upload is a body from a sender the hub has checked (knownSender); anyone else's holds nothing. A stop
   // cuts a request after two seconds, which is enough for an answer and not for a video from a
   // phone. Bounded: an upload that takes longer is cut by the stop, and its sender sends again.
   async lastCall(withinMs = LAST_CALL_MS): Promise<{ waited_ms: number; left: number }> {
@@ -811,6 +812,7 @@ export class Hub {
       if (pathname.startsWith('/hub/')) {
         const machine = this.botMachine(req.headers.authorization)
         if (!machine) throw new HttpError(401, 'Bot token required')
+        knownSender(req)
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname === '/hub/jobs' || pathname.startsWith('/hub/jobs/')) return sendJson(res, 200, await this.jobs.handleBot(req, pathname, machine))
@@ -944,6 +946,7 @@ export class Hub {
   private async handleAdmin(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
     const proxied = this.privateListener?.owns(req) || Object.keys(req.headers).some((name) => name.startsWith('tailscale-') || name === 'x-forwarded-for')
     if (proxied || !sameSecret(req.headers.authorization ?? '', `Bearer ${this.adminToken}`)) throw new HttpError(403, 'Forbidden')
+    knownSender(req)
     if (pathname === '/admin/reload' && req.method === 'POST') {
       await this.reload()
       return sendJson(res, 200, { ok: true })

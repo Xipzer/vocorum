@@ -269,6 +269,24 @@ function bodyArrived(req: http.IncomingMessage): boolean {
   return !!stream && (stream.endAfterHeaders === true || stream.state?.remoteClose === 1)
 }
 
+// The requests whose sender is known: a signed-in device, a bot with its token, the admin. Only
+// their bodies are uploads a restart waits for; a body from anyone else (a sign-in route reads
+// its body before it knows who sends it) holds nothing. Said by what checked the sender, with the
+// bytes the request has brought since: counted where they are handed to the request (push), so
+// nothing is read from it, and an HTTP/2 upload is measured by itself, not by the other requests
+// of its connection.
+const senders = new WeakMap<http.IncomingMessage, { bytes: number }>()
+export function knownSender(req: http.IncomingMessage) {
+  if (senders.has(req)) return
+  const brought = { bytes: 0 }
+  senders.set(req, brought)
+  const push = req.push
+  req.push = function (this: http.IncomingMessage, chunk: unknown, encoding?: BufferEncoding) {
+    if (typeof chunk === 'string' || chunk instanceof Uint8Array) brought.bytes += chunk.length
+    return push.call(this, chunk, encoding)
+  }
+}
+
 // An upload that sends nothing for this long is not waited for: its sender has gone.
 export const UPLOAD_STALL_MS = 10_000
 export function trackRequests(server: { on(event: 'request', listener: (req: http.IncomingMessage, res: http.ServerResponse) => void): unknown }): RequestsInFlight {
@@ -277,7 +295,7 @@ export function trackRequests(server: { on(event: 'request', listener: (req: htt
   // Every request being answered. Whether its body has all arrived is asked of the request, never
   // read from it, so its handler misses nothing.
   const open = new Set<http.IncomingMessage>()
-  const arriving = () => [...open].filter((req) => !bodyArrived(req))
+  const arriving = () => [...open].filter((req) => senders.has(req) && !bodyArrived(req))
   server.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
     active++
     open.add(req)
@@ -296,8 +314,8 @@ export function trackRequests(server: { on(event: 'request', listener: (req: htt
     },
     async uploadsDone(ms, stallMs = UPLOAD_STALL_MS) {
       const deadline = Date.now() + ms
-      // What this call waits for: each request seen with its body arriving, until it is answered.
-      // Its progress is read from its connection's byte count.
+      // What this call waits for: each request of a known sender seen with its body arriving,
+      // until it is answered. Its progress is the bytes it brought itself.
       const held = new Map<http.IncomingMessage, { bytes: number; at: number }>()
       for (;;) {
         const now = Date.now()
@@ -305,7 +323,7 @@ export function trackRequests(server: { on(event: 'request', listener: (req: htt
         for (const [req, seen] of held) {
           if (!open.has(req)) held.delete(req)
           else if (!bodyArrived(req)) {
-            const bytes = req.socket?.bytesRead ?? 0
+            const bytes = senders.get(req)?.bytes ?? 0
             if (bytes !== seen.bytes) held.set(req, { bytes, at: now })
           }
         }
@@ -2432,6 +2450,8 @@ export function createServer({
       .then(async (rejection) => {
         if (!rejection) {
           const token = (req.headers.authorization ?? '').replace(/^Bot\s+/i, '')
+          // A bot whose token was just checked: what it sends (a message's files) is an upload.
+          if (gatewayProxy && token && authorize(token) !== false) knownSender(req)
           const own = gatewayProxy ? clientUser?.(token) : null
           if (gatewayProxy && token && extension?.apiRoute) {
             const answer = await extension.apiRoute({ clientKey: tokenKey ? tokenKey(token) : token, authorId: own ?? botUserId, method: req.method ?? 'GET', pathname, body: (limit) => readLimited(req, limit) })

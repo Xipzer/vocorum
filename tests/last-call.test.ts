@@ -9,7 +9,7 @@ import http from 'node:http'
 import http2 from 'node:http2'
 import net from 'node:net'
 import { afterEach, expect, test } from 'vitest'
-import { trackRequests } from 'discord-digital-twin/src'
+import { knownSender, trackRequests } from 'discord-digital-twin/src'
 import { lastCall } from '../src/setup.ts'
 import type { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor } from './helpers.ts'
@@ -48,8 +48,10 @@ afterEach(() => {
   for (const server of servers.splice(0)) server.closeAllConnections(), server.close()
 })
 // A plain server that reads each body and answers with its length; GET /wait never answers.
+// Whoever asks for /anon is nobody the server knows; every other sender is known (signed in).
 async function plainServer() {
   const server = http.createServer((req, res) => {
+    if (req.url !== '/anon') knownSender(req)
     if (req.url === '/wait') return
     let size = 0
     req.on('data', (chunk: Buffer) => (size += chunk.length)).on('end', () => res.end(String(size)))
@@ -87,6 +89,21 @@ test('the last call waits for a body that is arriving, and for its answer; not f
   poll.destroy()
 })
 
+// batch520 L1: every body used to count, before anyone had said who sends it. A sign-in route reads
+// its body before any check, so anyone who reached the hub could send a byte now and then and hold
+// each restart for the whole minute.
+test('a body from nobody the hub knows does not hold the last call', async () => {
+  const { requests, port } = await plainServer()
+  const anon = await slowBody(port, 'POST /anon HTTP/1.1\r\nHost: x\r\n', 400_000, 120_000)
+  await waitFor(() => requests.active === 1 && anon.sent() > 0)
+  await sleep(50)
+  expect(requests.uploads).toBe(0)
+  expect(await requests.uploadsDone(60_000)).toBe(0)
+  // Not waited for: it is still being sent.
+  expect(anon.sent()).toBeLessThan(400_000)
+  anon.end()
+})
+
 test('the last call is bounded, and gives up early on a body that stopped arriving', async () => {
   const { requests, port } = await plainServer()
   // Still arriving when the time is up: the caller goes on, and is told one is left.
@@ -115,7 +132,9 @@ test('the last call is bounded, and gives up early on a body that stopped arrivi
 test('over HTTP/2 too: a body arriving is waited for, a request that only waits is not', async () => {
   const server = http2.createServer()
   server.on('request', (req, res) => {
+    knownSender(req as unknown as http.IncomingMessage)
     if (req.url === '/wait') return
+    if (req.url === '/ping') return res.end('pong')
     let size = 0
     req.on('data', (chunk: Buffer) => (size += chunk.length)).on('end', () => res.end(String(size)))
   })
@@ -144,6 +163,21 @@ test('over HTTP/2 too: a body arriving is waited for, a request that only waits 
     await answered
     expect(answer).toBe('2000')
     expect(requests.uploads).toBe(0)
+    // batch520 L3: an upload that stopped arriving is seen as stalled by its own stream. The app's
+    // other requests on the same connection (polls, pings) are not its progress.
+    const gone = client.request({ ':path': '/file', ':method': 'POST' })
+    gone.on('error', () => {})
+    gone.write(Buffer.alloc(1_000, 0x61))
+    const busy = setInterval(() => client.request({ ':path': '/ping' }).on('error', () => {}).resume().end(), 50)
+    try {
+      await waitFor(() => requests.uploads === 1)
+      const started = Date.now()
+      expect(await requests.uploadsDone(60_000, 500)).toBe(1)
+      expect(Date.now() - started).toBeLessThan(30_000)
+    } finally {
+      clearInterval(busy)
+      gone.close()
+    }
   } finally {
     client.destroy()
     server.close()
@@ -174,6 +208,22 @@ test('a restart makes its last call first: the upload in flight is finished, the
     // The call waited for it: all of it had been sent when the call was answered.
     expect(call).toMatchObject({ left: 0 })
     expect(upload.sent()).toBe(300_000)
+  } finally {
+    fs.rmSync(t.paths.root, { recursive: true, force: true })
+  }
+}, 90_000)
+
+test('a body sent to a sign-in route by nobody the hub knows does not hold a restart', async () => {
+  const t = await startTestHub()
+  try {
+    const config = { ...t.config, port: t.hub.port }
+    const head = `POST /client/auth/app/register HTTP/1.1\r\nHost: 127.0.0.1:${t.hub.port}\r\nTailscale-User-Login: ${LOGIN}\r\nContent-Type: application/json\r\n`
+    const dribble = await slowBody(t.hub.port, head, 50_000, 120_000)
+    await waitFor(() => (t.hub.twin as unknown as { server: { requests: { active: number } } }).server.requests.active === 1 && dribble.sent() > 0)
+    expect(await lastCall(t.paths, config)).toMatchObject({ left: 0 })
+    expect(dribble.sent()).toBeLessThan(50_000)
+    dribble.end()
+    await t.hub.stop()
   } finally {
     fs.rmSync(t.paths.root, { recursive: true, force: true })
   }

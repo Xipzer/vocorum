@@ -22,6 +22,10 @@ import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 const machine = vi.hoisted(() => ({
   pnpm: null as null | ((args: string[], cwd: string) => void),
   restart: null as null | (() => Promise<void>),
+  // What the updater asked of the hub, in order: its last call (and which web build the checkout
+  // held then), and each restart with the last call it was told to make itself.
+  asked: [] as string[],
+  web: null as null | (() => string),
 }))
 vi.mock('../bin/pnpm.mjs', () => ({ pnpmPath: () => process.env['PATH'] ?? '' }))
 vi.mock('../src/git.ts', async (original) => {
@@ -30,7 +34,11 @@ vi.mock('../src/git.ts', async (original) => {
 })
 vi.mock('../src/setup.ts', async (original) => {
   const real = await original<typeof import('../src/setup.ts')>()
-  return { ...real, restartHub: (...args: Parameters<typeof real.restartHub>) => (machine.restart ? machine.restart().then(() => ({ unit: 'test', seconds: 0 })) : real.restartHub(...args)) }
+  return {
+    ...real,
+    lastCall: (...args: Parameters<typeof real.lastCall>) => (machine.restart ? (machine.asked.push(`last call ${args[2] ?? 'whole'}${machine.web ? `, ${machine.web()}` : ''}`), Promise.resolve(null)) : real.lastCall(...args)),
+    restartHub: (...args: Parameters<typeof real.restartHub>) => (machine.restart ? (machine.asked.push(`restart, last call ${args[3] ?? 'whole'}`), machine.restart().then(() => ({ unit: 'test', seconds: 0 }))) : real.restartHub(...args)),
+  }
 })
 vi.mock('../src/update-stage.ts', async (original) => {
   const real = await original<typeof import('../src/update-stage.ts')>()
@@ -464,9 +472,16 @@ test('a failed install keeps everything the hub took in: the previous version co
       if (version === 'new') said('taken in by the version that failed')
       if (version === 'new' || !previousRuns(starts.length)) throw new Error('The hub did not come back within 30 s.')
     }
+    machine.asked = []
+    machine.web = () => (fs.existsSync(path.join(repo, 'web/dist/index.html')) ? 'the new web in place' : 'the old web in place')
     const first = await apply(t.paths, repo)
     expect(first).toMatchObject({ status: 'failed', error: expect.stringMatching(/did not come back/) })
     expect(starts).toEqual(['new, databases copied to', 'previous'])
+    // The last call (uploads in progress get up to a minute) is made while the running hub still
+    // has its own web build, never after the new one is in place: it would serve the new app
+    // against its old self for that minute. The restart then goes at once. Going back waits ten
+    // seconds at most for uploads to the version being given up.
+    expect(machine.asked).toEqual(['last call whole, the old web in place', 'restart, last call 0', 'restart, last call 10000'])
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(before)
     const everything = ['before the update', 'sent during the build', 'taken in by the version that failed']
     expect(held()).toEqual([everything, everything])
@@ -476,7 +491,7 @@ test('a failed install keeps everything the hub took in: the previous version co
     expect(held(path.join(t.paths.root, 'backups', copies()[0]!))).toEqual([everything.slice(0, 2), everything.slice(0, 2)])
 
   } finally {
-    machine.pnpm = machine.restart = null
+    machine.pnpm = machine.restart = machine.web = null
     await t.cleanup()
   }
 })

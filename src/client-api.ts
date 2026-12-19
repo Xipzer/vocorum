@@ -17,7 +17,7 @@ import { readReplicaStatus } from './replica-status.ts'
 import type http from 'node:http'
 import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
-import { generateSnowflake, SentBefore, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
+import { generateSnowflake, knownSender, SentBefore, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
 import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowflake'
 import { channelToAPI, isoTimestamp, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
@@ -134,6 +134,8 @@ export class ClientApi {
     const device = await this.hub.auth.requireDevice(req)
     const v: Viewer = { userId: this.hub.userOf(device), device }
     this.hub.checkIdentity(req, v.userId)
+    // A signed-in device: what it sends from here on is an upload a restart waits for (Hub.lastCall).
+    knownSender(req)
     // An already open tab can share a newly paired window's cookies. Compare
     // its original writer to the authenticated viewer before reading a body.
     const input = req.headers['x-vocorum-input']

@@ -2581,7 +2581,7 @@ export class ScopedUserActor {
 }
 
 export { DiscordGateway, closeGently } from './gateway.js'
-export { KEEP_ALIVE_MS, trackRequests, type RequestsInFlight } from './server.js'
+export { KEEP_ALIVE_MS, knownSender, trackRequests, type RequestsInFlight } from './server.js'
 export { compareSnowflakes, generateSnowflake, snowflakeDate, sqlSnowflakeNewer } from './snowflake.js'
 export type { GatewayState } from './gateway.js'
 export { SentBefore, NONCE_MAX, type Receipt, type SendKey } from './send-once.js'

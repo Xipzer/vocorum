@@ -94,10 +94,12 @@ export async function lastCall(paths: HubPaths, config: HubConfig, withinMs = 60
 
 // Restarts this hub (its service, or its background process) and waits until it answers, for
 // `within` seconds (an update's start has more to do first: update-stage.ts startAllowance).
-export async function restartHub(paths: HubPaths, repo: string, within = 30): Promise<{ unit: string; seconds: number }> {
+// `lastCallMs`: how long the uploads in progress get first (lastCall); 0 when the caller has made
+// the last call itself (an update makes it before it puts the new build in place).
+export async function restartHub(paths: HubPaths, repo: string, within = 30, lastCallMs = 60_000): Promise<{ unit: string; seconds: number }> {
   const config = loadConfig(paths)
   if (!config) throw new Error(`No hub at ${paths.root}`)
-  const call = await lastCall(paths, config)
+  const call = lastCallMs > 0 ? await lastCall(paths, config, lastCallMs) : null
   if (call && call.waited_ms >= 1_000) console.log(`vocorum: waited ${Math.round(call.waited_ms / 1000)} s for ${call.left ? `uploads in progress; ${call.left} still arriving, going on` : 'an upload in progress to finish'}`)
   const unit = serviceName(paths)
   const manager = await serviceManager()

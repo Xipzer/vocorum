@@ -75,6 +75,8 @@ export type UpdateSource = {
 
 // Between two whole-hub backups of a source that backs the databases up at every install.
 const WHOLE_BACKUP_EVERY = 6 * 3_600_000
+// How long a restart back to the previous version waits for uploads to the one being given up.
+const ROLLBACK_CALL_MS = 10_000
 const PRE_UPDATE = /^pre-update-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})$/
 // The pre-update backups in `dir`. whole: the ones to rely on, oldest first, and when each was
 // made (from its name). unfinished: what an interrupted backup left, under its working name or
@@ -146,7 +148,7 @@ const gitCheckout: UpdateSource = {
   // shape it does not know) and the new one never opened its port (switch-fence.ts), so took
   // nothing in; never for a start that only failed or took too long, which says nothing about the data.
   async install(paths, repo, found, step, backup) {
-    const { restartHub } = await import('./setup.ts')
+    const { lastCall, restartHub } = await import('./setup.ts')
     const { endSwitch } = await import('./switch-fence.ts')
     const { rehearse, stageRoot, copyOnStart, copyNotWanted, restoreOnStart, restoreNotWanted, startRefused, forgetRefusal, pairOf, setAside, dropEarlierCopies, startAllowance } = await import('./update-stage.ts')
     step('download', `Getting ${found.available.length === 1 ? 'the new version' : `${found.available.length} new versions`}`)
@@ -175,13 +177,18 @@ const gitCheckout: UpdateSource = {
       switched = true
       await git(repo, ['merge', '--ff-only', '--quiet', found.target])
       await install(repo)
+      // The last call before the new build is put in place, not after: the running hub reads its
+      // web files from there, and would hand out the new app against its old self for as long as
+      // the call takes. The restart below then goes at once.
+      const config = loadConfig(paths)
+      if (config) await lastCall(paths, config)
       for (const out of outputs) {
         fs.rmSync(path.join(repo, out), { recursive: true, force: true })
         fs.cpSync(path.join(stage, out), path.join(repo, out), { recursive: true })
       }
       endSwitch(paths)
       copyOnStart(paths, stopped, id)
-      await restartHub(paths, repo, startAllowance(paths))
+      await restartHub(paths, repo, startAllowance(paths), 0)
     } catch (error) {
       if (switched) {
         step('rollback', 'Putting the previous version back')
@@ -196,7 +203,8 @@ const gitCheckout: UpdateSource = {
         }
         // A minute, not the usual half: the previous version may first have to say it refuses the data.
         forgetRefusal(paths)
-        const failed = await restartHub(paths, repo, 60).then(() => null, (e: Error) => e)
+        // Going back: uploads to the version being given up get ten seconds, not the whole minute.
+        const failed = await restartHub(paths, repo, 60, ROLLBACK_CALL_MS).then(() => null, (e: Error) => e)
         const refusal = failed && startRefused(paths)
         const shape = refusal ? ` (data shape ${refusal.shape}; it knows up to ${refusal.knows})` : ''
         const what = `${paths.root}: the previous version does not start on it, and a fixed new version will. Update again once one is published: vocorum update --yes. Or put back ${stopped} by hand, carrying over what came in after it.`
@@ -211,7 +219,7 @@ const gitCheckout: UpdateSource = {
           else {
             step('rollback', `The previous version does not run on the data in the shape the new one left it${shape}, and the new one never opened its port, so took nothing in: putting the databases back as they were when the hub stopped for the switch`)
             const earlier = setAside(paths)
-            const again = await restartHub(paths, repo, startAllowance(paths, 4)).then(() => null, (e: Error) => e)
+            const again = await restartHub(paths, repo, startAllowance(paths, 4), 0).then(() => null, (e: Error) => e)
             restoreNotWanted(paths)
             const aside = setAside(paths).find((time) => !earlier.includes(time))
             step('rollback', aside ? `The databases are those of ${stopped}. What the version that failed left is kept in ${paths.root} as *.failed-${aside}` : 'The databases were not put back: they are as the version that failed left them')
