@@ -1513,6 +1513,9 @@ export class ClientApi {
   // for that person in that channel, and only then may they submit it.
   // The seconds are counted on the monotonic clock, as every short wait of the hub is: the wall
   // clock can be set forward at any moment (a time sync), and that must not take them from the bot.
+  // That clock also stands still while the host is suspended, so a short wait that was running
+  // when the host went to sleep runs on by the sleep after it wakes. Accepted: these waits last
+  // seconds and end by themselves, and the hub's host is one that stays on.
   private async waitForAck(interactionId: string, trace: { channel: string; kind: string; command?: string }, by?: string): Promise<InteractionAnswer> {
     const started = performance.now()
     traceInteraction('dispatched', interactionId, trace)

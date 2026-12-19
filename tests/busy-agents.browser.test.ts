@@ -2314,8 +2314,8 @@ test.skipIf(!after)('the working line: steady through typing gaps, timed from th
     await go(page, 'working')
     await line().waitFor()
     await ((await bot.channels.fetch(ids.working)) as ThreadChannel).send(`Cold start is down to 1.9 s.\n${FOOTER}`)
-    // The hub says the run is over (its own summaries are held, as this hub's clock stands still
-    // and would keep the last typing's window open for ever).
+    // The hub says the run is over (its own summaries are held: this hub's wall clock stands
+    // still, so the hub never sees the seconds since the run's last step go by).
     fields.held.add(ids.working)
     const over = (await device.json<{ sessions: Array<Record<string, unknown>> }>('/client/overview')).sessions.find((x) => x['id'] === ids.working)!
     fields.push('SESSION_STATE', { ...fields.summary({ ...over, state: 'idle', runStartedAt: null }), server_time_ms: NOW })
