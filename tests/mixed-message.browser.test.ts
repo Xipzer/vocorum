@@ -164,7 +164,7 @@ for (const theme of ['vocorum', 'dark']) {
       const md = row.locator('.markdown').first()
       expect.soft(await md.locator('a a, a [role=button]').count()).toBe(0)
       const text = md.locator('strong')
-      for (const [action, result] of [['Copy link', 'written'], ['Share link', 'shared'], ['Open link', 'opened']] as const) {
+      for (const [action, result] of [['Copy Link', 'written'], ['Share link', 'shared'], ['Open Link', 'opened']] as const) {
         await text.click({ button: 'right' })
         if (result === 'written') await shot('label')
         await p.getByRole('menuitem', { name: action, exact: true }).click()
@@ -365,10 +365,10 @@ for (const theme of ['vocorum', 'dark']) {
         await show()
         const send = touch(p)
         await send('touchStart', await point(row.locator('.markdown strong')))
-        await p.getByText('Copy link', { exact: true }).waitFor()
+        await p.getByText('Copy Link', { exact: true }).waitFor()
         await send('touchEnd')
         await shot('held-label')
-        await p.getByText('Copy link', { exact: true }).click()
+        await p.getByText('Copy Link', { exact: true }).click()
         expect.soft(await p.evaluate(() => document.documentElement.dataset.written)).toBe(destination)
         await p.locator('.sheet').first().waitFor({ state: 'hidden' })
         await send('touchStart', await point(row.locator('video')))

@@ -315,7 +315,7 @@
 }
 /* A phone: who, then how many times and when, on the first line; what it says on the second.
    No hover: the actions are a second column, Jump always there; the chat's check is Mark read. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .cm-row {
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 8px;
@@ -420,7 +420,7 @@
 }
 /* A phone: Mark all read in the page's head is a row button, 36px drawn with a 44pt touch area,
    not a block the height of the head. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .cm-read-all {
     position: relative;
     align-self: center;

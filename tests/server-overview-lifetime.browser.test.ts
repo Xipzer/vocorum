@@ -46,7 +46,7 @@ async function overview(theme: string) {
   const name = layer.getByRole('textbox', { name: 'Server name' })
   const open = async () => {
     await p.locator('.side-title').click()
-    await p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
     await name.waitFor()
   }
   await f.go(p, `#/c/${f.demo.website.id}`)

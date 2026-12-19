@@ -193,7 +193,7 @@
     box-shadow: 0 0 0 2px var(--bg-2);
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat-title.folded-dot::after {
     content: '';
     flex: none;
@@ -420,7 +420,7 @@ svg.flip {
 .ws-table tbody tr:hover td {
   background: var(--fill-hover);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .side-panel.workspace,
   .side-panel.workspace.look {
     width: 100%;

@@ -159,7 +159,7 @@ button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible {
 @media (max-width: 1100px) {
   .db-columns { grid-template-columns: minmax(0, 1fr); gap: 32px; }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .db-hero { gap: 12px; }
   .db-limit { margin-left: 0; grid-template-columns: 74px minmax(0,1fr) minmax(36px,auto) 88px; column-gap: 5px; }
   .db { --gap: 16px; padding: 16px 16px 32px; }

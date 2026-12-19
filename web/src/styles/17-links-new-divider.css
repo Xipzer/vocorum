@@ -18,7 +18,7 @@
   margin-top: 8px;
 }
 /* Ends 30px from the pane edge on desktop: the 10px scrollbar gutter plus this. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .chat-history .new-divider { margin-right: 20px; }
 }
 .new-divider span {
@@ -39,7 +39,7 @@
   font-style: normal;
 }
 /* Phones, as Discord's iPhone app: "NEW MESSAGES" centred in red, 8px caps, the rule on each side 12px clear of the words. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .new-divider {
     display: flex;
     align-items: center;
@@ -82,7 +82,7 @@
 .sub-parent {
   display: none;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .sub-parent {
     display: inline;
   }
@@ -91,7 +91,7 @@
   }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .desk-only {
     display: none !important;
   }
@@ -100,7 +100,7 @@
     line-height: 22px;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat.swiping {
     position: relative;
     z-index: 31;

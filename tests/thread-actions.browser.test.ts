@@ -1,5 +1,5 @@
-// A thread's menu as Discord's: Mute thread for a while, its notification level, and Join or
-// Leave thread (a twin thread member; a thread you left leaves your sidebar unless it is open).
+// A thread's menu as Discord's: Mute Thread for a while, its notification level, and Join or
+// Leave Thread (a twin thread member; a thread you left leaves your sidebar unless it is open).
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -55,11 +55,11 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   const row = p.locator(`.sidebar [data-nav="${id}"]`)
   const menu = async () => {
     await row.click({ button: 'right' })
-    await p.getByRole('menuitem', { name: /^Notification settings/ }).waitFor()
+    await p.getByRole('menuitem', { name: /^Notification Settings/ }).waitFor()
   }
 
   await menu()
-  await p.getByRole('menuitem', { name: 'Mute thread' }).click()
+  await p.getByRole('menuitem', { name: 'Mute Thread' }).click()
   expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual(['For 15 minutes', 'For 1 hour', 'For 3 hours', 'For 8 hours', 'For 24 hours', 'Until I turn it back on'])
   const before = Date.now()
   await p.getByRole('menuitem', { name: 'For 15 minutes' }).click()
@@ -70,11 +70,11 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   await expect.poll(() => row.getAttribute('class')).toContain('muted')
 
   await menu()
-  await p.getByRole('menuitem', { name: /Unmute thread/ }).click()
+  await p.getByRole('menuitem', { name: /Unmute Thread/ }).click()
   await expect.poll(async () => (await owner.json('/client/notifications')).settings[id]?.muted_until ?? null).toBeNull()
 
   await menu()
-  await p.getByRole('menuitem', { name: /^Notification settings/ }).click()
+  await p.getByRole('menuitem', { name: /^Notification Settings/ }).click()
   expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual(['All messages', 'Only @mentions', 'Nothing'])
   await p.getByRole('menuitemradio', { name: 'All messages' }).click()
   await expect.poll(async () => (await owner.json('/client/notifications')).settings[id]?.level).toBe('all')
@@ -83,8 +83,8 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   // and only a left thread offers Join.
   expect(await member()).toBeNull()
   await menu()
-  expect(await p.getByRole('menuitem', { name: 'Join thread' }).count()).toBe(0)
-  await p.getByRole('menuitem', { name: 'Leave thread' }).click()
+  expect(await p.getByRole('menuitem', { name: 'Join Thread' }).count()).toBe(0)
+  await p.getByRole('menuitem', { name: 'Leave Thread' }).click()
   await row.waitFor({ state: 'detached' })
   expect(await member()).toBeNull()
   expect((await owner.json('/client/state')).left_threads).toEqual([id])
@@ -93,7 +93,7 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   await visit(p, `${owner.origin}/#/c/${id}`)
   await row.waitFor()
   await p.getByRole('button', { name: 'More', exact: true }).click()
-  await p.getByRole('menuitem', { name: 'Join thread' }).click()
+  await p.getByRole('menuitem', { name: 'Join Thread' }).click()
   await expect.poll(member).not.toBeNull()
   await visit(p, `${owner.origin}/#/c/${demo.kimaki.id}`)
   await p.locator('.sidebar .channel.active', { hasText: 'kimaki' }).waitFor()
@@ -107,17 +107,17 @@ test.skipIf(!ready)('a channel and a category mute and set their level from thei
   const settings = async () => (await owner.json('/client/notifications')).settings
   const channel = p.locator(`.sidebar [data-nav="${demo.website.id}"]`)
   await channel.click({ button: 'right' })
-  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mute channel', expect.stringMatching(/^Notification settings/), 'Copy link', 'Copy ID']))
-  await p.getByRole('menuitem', { name: 'Mute channel' }).click()
+  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mute Channel', expect.stringMatching(/^Notification Settings/), 'Copy Link', 'Copy Channel ID']))
+  await p.getByRole('menuitem', { name: 'Mute Channel' }).click()
   await p.getByRole('menuitem', { name: 'For 1 hour' }).click()
   await expect.poll(async () => (await settings())[demo.website.id]?.muted_until ?? 0).toBeGreaterThan(Date.now())
   await channel.click({ button: 'right' })
-  await p.getByRole('menuitem', { name: /Unmute channel/ }).click()
+  await p.getByRole('menuitem', { name: /Unmute Channel/ }).click()
   await expect.poll(async () => (await settings())[demo.website.id]?.muted_until ?? null).toBeNull()
   await channel.click({ button: 'right' })
   // As Discord's, the item says the level in force under its name.
-  expect(await p.getByRole('menuitem', { name: /Notification settings/ }).innerText()).toContain('Only @mentions')
-  await p.getByRole('menuitem', { name: /Notification settings/ }).click()
+  expect(await p.getByRole('menuitem', { name: /Notification Settings/ }).innerText()).toContain('Only @mentions')
+  await p.getByRole('menuitem', { name: /Notification Settings/ }).click()
   // A channel in a category follows the category until it has its own level.
   expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual([expect.stringMatching(/^Use category default/), 'All messages', 'Only @mentions', 'Nothing'])
   await p.getByRole('menuitemradio', { name: 'Nothing' }).click()
@@ -125,8 +125,8 @@ test.skipIf(!ready)('a channel and a category mute and set their level from thei
 
   const category = p.locator('.sidebar .category-name', { hasText: 'workstation' })
   await category.click({ button: 'right' })
-  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(['Mark as read', 'Create Channel', 'Edit category', 'Collapse category', 'Collapse all categories', 'Mute category', expect.stringMatching(/^Notification settings/), 'Copy ID'])
-  await p.getByRole('menuitem', { name: 'Mute category' }).click()
+  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(['Mark As Read', 'Create Channel', 'Edit Category', 'Collapse Category', 'Collapse All Categories', 'Mute Category', expect.stringMatching(/^Notification Settings/), 'Copy Category ID'])
+  await p.getByRole('menuitem', { name: 'Mute Category' }).click()
   await p.getByRole('menuitem', { name: 'Until I turn it back on' }).click()
   const id = (await owner.json('/client/state')).channels.find((c: { name: string; type: number }) => c.type === 4 && c.name === 'workstation').id
   await expect.poll(async () => (await settings())[id]?.muted_until ?? 0).toBeGreaterThan(Date.now() + 365 * 86_400_000)
@@ -140,12 +140,12 @@ test.skipIf(!ready)('a channel and a category mute and set their level from thei
 test.skipIf(!ready)('on desktop a second menu opens beside its item with a chevron, and the keys walk in and out of it', async () => {
   const p = await open(`#/c/${demo.kimaki.id}`)
   const channel = p.locator(`.sidebar [data-nav="${demo.website.id}"]`)
-  const mute = p.getByRole('menuitem', { name: 'Mute channel' })
+  const mute = p.getByRole('menuitem', { name: 'Mute Channel' })
   const fly = p.locator('.sheet-fly')
   await channel.click({ button: 'right' })
   // A chevron on the items that open a menu, none on the rest.
   expect(await mute.locator('.sheet-more').count()).toBe(1)
-  expect(await p.getByRole('menuitem', { name: 'Copy ID' }).locator('.sheet-more').count()).toBe(0)
+  expect(await p.getByRole('menuitem', { name: 'Copy Channel ID' }).locator('.sheet-more').count()).toBe(0)
   expect(await mute.getAttribute('aria-haspopup')).toBe('menu')
   // Hover opens it beside the menu, which stays open, its first item level with the item.
   await mute.hover()
@@ -158,9 +158,9 @@ test.skipIf(!ready)('on desktop a second menu opens beside its item with a chevr
   expect(Math.round(first.y)).toBe(Math.round(item.y))
   expect(await mute.getAttribute('aria-expanded')).toBe('true')
   // Another item closes it; the next one with a menu swaps it.
-  await p.getByRole('menuitem', { name: 'Copy ID' }).hover()
+  await p.getByRole('menuitem', { name: 'Copy Channel ID' }).hover()
   await fly.waitFor({ state: 'detached' })
-  await p.getByRole('menuitem', { name: /^Notification settings/ }).hover()
+  await p.getByRole('menuitem', { name: /^Notification Settings/ }).hover()
   await fly.getByRole('menuitemradio', { name: 'Nothing' }).waitFor()
   await p.keyboard.press('Escape')
   await p.getByRole('menu').first().waitFor({ state: 'detached' })
@@ -174,7 +174,7 @@ test.skipIf(!ready)('on desktop a second menu opens beside its item with a chevr
   await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 1 hour')
   await p.keyboard.press('ArrowLeft')
   await fly.waitFor({ state: 'detached' })
-  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('Mute channel')
+  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('Mute Channel')
   await p.keyboard.press('Enter')
   await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 15 minutes')
   await p.keyboard.press('Escape')
@@ -188,7 +188,7 @@ test.skipIf(!ready)('on desktop a second menu opens beside its item with a chevr
   await p.setViewportSize({ width: 1000, height: 600 })
   await channel.click({ button: 'right', position: { x: 5, y: 5 } })
   await p.evaluate(() => { const m = document.querySelector('.sheet') as HTMLElement; m.style.left = `${innerWidth - m.offsetWidth - 8}px`; m.style.top = `${innerHeight - m.offsetHeight - 8}px` })
-  await p.getByRole('menuitem', { name: /^Notification settings/ }).hover()
+  await p.getByRole('menuitem', { name: /^Notification Settings/ }).hover()
   await fly.waitFor()
   const left = (await fly.boundingBox())!, host = (await p.locator('.sheet:not(.sheet-fly)').boundingBox())!
   expect(Math.round(left.x + left.width)).toBe(Math.round(host.x - 4))
@@ -290,12 +290,12 @@ test.skipIf(!ready)('on a phone a second menu still takes the place of the sheet
   await p.getByRole('button', { name: 'Channels' }).first().tap().catch(() => {})
   const channel = p.locator(`.sidebar [data-nav="${demo.website.id}"]`)
   await channel.click({ button: 'right' })
-  const mute = p.getByRole('menuitem', { name: 'Mute channel' })
+  const mute = p.getByRole('menuitem', { name: 'Mute Channel' })
   expect(await mute.locator('.sheet-more').count()).toBe(0)
   await mute.click()
   await p.getByRole('menuitem', { name: 'For 1 hour' }).waitFor()
   expect(await p.locator('.sheet-fly').count()).toBe(0)
-  expect(await p.getByRole('menuitem', { name: 'Copy ID' }).count()).toBe(0)
+  expect(await p.getByRole('menuitem', { name: 'Copy Channel ID' }).count()).toBe(0)
   await p.context().close()
 })
 
@@ -321,8 +321,8 @@ test.skipIf(!ready)('the server menu creates a channel or a category in a dialog
   const p = await open(`#/c/${demo.kimaki.id}`)
   await p.locator('.side-title').click()
   const items = await p.locator('.sheet-item').allInnerTexts()
-  expect(items.slice(0, 4)).toEqual(['Invite people', 'Server settings', 'Create channel', 'Create category'])
-  await p.getByRole('menuitem', { name: 'Create channel' }).click()
+  expect(items.slice(0, 4)).toEqual(['Invite to Server', 'Server Settings', 'Create Channel', 'Create Category'])
+  await p.getByRole('menuitem', { name: 'Create Channel' }).click()
   const dialog = p.getByRole('dialog', { name: 'Create Channel' })
   await dialog.waitFor()
   // Over the chat, not in settings: the chat is still there behind it.
@@ -339,7 +339,7 @@ test.skipIf(!ready)('the server menu creates a channel or a category in a dialog
   await p.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
   await p.locator('.side-title').click()
-  await p.getByRole('menuitem', { name: 'Create channel' }).click()
+  await p.getByRole('menuitem', { name: 'Create Channel' }).click()
   await dialog.getByRole('switch', { name: 'Private Channel' }).click()
   await name.fill('Launch Plans')
   if (process.env['SHOTS']) await p.screenshot({ path: process.env['SHOTS'] + '/create-channel.png' })
@@ -352,7 +352,7 @@ test.skipIf(!ready)('the server menu creates a channel or a category in a dialog
   expect(made.permission_overwrites?.length).toBe(2)
   // A category: the same dialog without types, and the chat stays where it is.
   await p.locator('.side-title').click()
-  await p.getByRole('menuitem', { name: 'Create category' }).click()
+  await p.getByRole('menuitem', { name: 'Create Category' }).click()
   const category = p.getByRole('dialog', { name: 'Create Category' })
   expect(await category.getByRole('radiogroup').count()).toBe(0)
   await category.getByRole('textbox', { name: 'Category Name' }).fill('Side Projects')
@@ -411,7 +411,7 @@ test.skipIf(!ready)("a category's + opens Create Channel in that category, as on
   expect(made.parent_id).toBe(state.channels.find((c) => c.type === 4 && c.name?.toLowerCase().includes('workstation'))!.id)
   // The server menu's Create channel still makes one outside every category, with no "in" line.
   await p.locator('.side-title').click()
-  await p.getByRole('menuitem', { name: 'Create channel' }).click()
+  await p.getByRole('menuitem', { name: 'Create Channel' }).click()
   expect(await dialog.locator('.modal-sub').count()).toBe(0)
   await p.keyboard.press('Escape')
   await p.context().close()

@@ -111,7 +111,7 @@
   white-space: nowrap;
   min-width: 0;
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .chat-title {
     cursor: default;
   }

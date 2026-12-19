@@ -9,6 +9,7 @@ import { clock, formatted, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
 import { isSpoiler } from './spoiler-file.ts'
+import { media } from './breakpoints.ts'
 
 export { clock, clockSeconds, dateTime, dayTime, fullStamp, hourCycle, hourOptions, saveTimeFormat, savedTimeFormat, shortDate, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
 
@@ -218,7 +219,7 @@ export const pageStep = (el: HTMLElement) => el.clientHeight * 0.875
 // Closes a dialog after its exit animation (Discord's modal and settings close).
 // Phones close at once unless the same layer animates there too (`phones`).
 export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false) {
-  if (!el || motion() === 'auto' || (!phones && !window.matchMedia('(min-width: 768px)').matches)) return done()
+  if (!el || motion() === 'auto' || (!phones && !window.matchMedia(media('(--wide)')).matches)) return done()
   if (el.dataset['leaving'] !== undefined) return
   // The stylesheet's animations and transitions: a dialog's exit is an animation, a phone's sheet
   // slides down by a transition.

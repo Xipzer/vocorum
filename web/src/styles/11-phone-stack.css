@@ -1,5 +1,5 @@
 /* Phones: a stack. The session list is a full screen, a thread pushes over it. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* A horizontal swipe here belongs to the chat stack. Otherwise native
      Back can pop history before the swipe finishes and lose the parent. */
   html[data-chat-stacked] .chat-history { touch-action: pan-y pinch-zoom; }

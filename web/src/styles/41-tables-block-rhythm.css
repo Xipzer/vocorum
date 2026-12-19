@@ -285,7 +285,7 @@
   line-height: 22px;
 }
 /* On iPhone Discord sets subtext at 14pt on a 21pt step. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .subtext,
   .relay,
   .meta-line,

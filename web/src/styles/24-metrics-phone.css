@@ -1,5 +1,5 @@
 /* Phones keep their own spacing; the avatar and gutter are Discord's on iPhone (40pt at 16, text at 68). */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root {
     --gutter: 68px;
     --row-pad: 3px;
@@ -19,7 +19,7 @@
 /* Phone type and sizes, measured from Discord on iPhone (1pt = 1 CSS px): 14pt categories
    44.8pt below the row above and 39pt above the next, a 14.7pt "#", 48pt server icons 12pt
    apart, a 56pt user panel, a 57pt composer and a 12pt header sub-line. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root {
     --dock-h: 56px;
   }
@@ -142,7 +142,7 @@
 .phone-words {
   display: none;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .phone-words {
     display: inline;
   }
@@ -172,7 +172,7 @@
 
 /* A phone's parts read their role tokens (01-tokens-base.css), so a theme sets the phone's colours
    with tokens alone in its phone block, never with selectors of its own. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* Raised: it starts under the status bar (not behind it, as the rail does); its edge is the
      list panel's on every form factor (02-rail-sidebar.css). */
   .sidebar .side-main {
@@ -202,7 +202,7 @@
 .chat-sub.sub-online {
   display: none;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat-sub.sub-online {
     display: inline-flex;
     align-items: center;

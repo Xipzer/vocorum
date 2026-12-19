@@ -1,9 +1,9 @@
 // Search, as Discord's: full screen on a phone with the field focused, scoped to where it was
 // opened (a server: "Search in <server>"; a channel: an "in: #name" chip, × widens it to the
 // server). Tabs under the field: a server's Recent, Members, Channels, Media, Pins, Links, Files;
-// a channel's Members, Media, Pins, Threads, Links, Files. Once he types, Messages (n) comes first
-// and is chosen. Recent keeps his past searches on this device, each with ×, and Clear all, then
-// Suggested channels. Members and Channels narrow as he types and pick a from: or in: filter;
+// a channel's Recent, Members, Media, Pins, Threads, Links, Files. Once he types, Messages (n) comes
+// first and is chosen. Recent, where Search opens as Discord's does, keeps his past searches on this
+// device, each with ×, and Clear all, then Suggested channels and the newest Photos & Media. Members and Channels narrow as he types and pick a from: or in: filter;
 // Media, Pins, Links and Files are the hub's has: searches.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -21,6 +21,7 @@ import { messageAuthorColor, peopleIn } from './scope.ts'
 import { byId, DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
+import { shownFileName } from './spoiler-file.ts'
 import { dateTime, plain } from './text.ts'
 import { isPhone, useDesktop } from './viewport.ts'
 import { listen } from './perf.ts'
@@ -30,11 +31,11 @@ export type SearchScope = { guildId?: string | null; channelId?: string | null }
 type Tab = 'messages' | 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'
 const LABEL: Record<Tab, string> = { messages: 'Messages', recent: 'Recent', members: 'Members', channels: 'Channels', media: 'Media', pins: 'Pins', threads: 'Threads', links: 'Links', files: 'Files' }
 // A channel's tabs are its page's, in its page's order (CHANNEL_TABS); a server's are the same with
-// its channels after its members and no threads. With words typed, Messages comes first (with its
-// count) and is chosen; Recent is only for no words.
-const CHANNEL_TABS: Tab[] = [...CHANNEL_ORDER]
+// its channels after its members and no threads. Both open on Recent, as Discord's Search does; with
+// words typed, Messages takes its place (with its count) and is chosen. Recent is only for no words.
+const CHANNEL_TABS: Tab[] = ['recent', ...CHANNEL_ORDER]
 const SERVER_TABS: Tab[] = ['recent', ...CHANNEL_ORDER.flatMap((t): Tab[] => (t === 'threads' ? [] : t === 'members' ? ['members', 'channels'] : [t]))]
-const CHANNEL_TYPED: Tab[] = ['messages', ...CHANNEL_TABS]
+const CHANNEL_TYPED: Tab[] = ['messages', ...CHANNEL_ORDER]
 const SERVER_TYPED: Tab[] = ['messages', ...SERVER_TABS.filter((t) => t !== 'recent')]
 const HAS: Partial<Record<Tab, string>> = { media: 'has:image', pins: 'has:pin', links: 'has:link', files: 'has:file' }
 // Media, Links and Files ask what a channel page's tabs ask (Finds.tsx).
@@ -621,7 +622,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
 
   const previewTiles = tilesOf(preview).slice(0, PREVIEW)
   const grid = (items: ReturnType<typeof tilesOf>) => <MediaGrid items={items} onOpen={open} author={author} />
-  const suggested = guildChannels.filter((c) => lasts[c.id]).slice(0, 3)
+  // Not the channel searched already: a suggestion moves the search there.
+  const suggested = guildChannels.filter((c) => lasts[c.id] && c.id !== inChannel).slice(0, 3)
   const count = total !== null ? `${total.toLocaleString()}${found.capped ? '+' : ''} ${total === 1 ? 'result' : 'results'}` : busy ? 'Searching…' : null
   const result = (r: SearchResult) => {
     const { message: m } = r
@@ -634,10 +636,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const parent = thread && place.parent_id ? channelName(place.parent_id) : null
     const context = where(place)
     // plain() has already resolved live names and restored literal tags.
-    // Only server hits carry highlight delimiters.
+    // Only server hits carry highlight delimiters. Neither shows a spoiler's words (the hub's
+    // snippet and plain() say Spoiler), and a spoilered file's name reads the same.
     const excerpt = r.snippet
       ? <Snippet text={r.snippet} source={m.content} userName={userName} channelName={channelName} />
-      : <span className="snippet">{plain(m.content, userName, channelName).slice(0, cards ? 600 : 200) || m.attachments?.map(a => a.filename).join(', ') || 'View message'}</span>
+      : <span className="snippet">{plain(m.content, userName, channelName).slice(0, cards ? 600 : 200) || m.attachments?.map(shownFileName).join(', ') || 'View message'}</span>
     const avatar = <Avatar id={m.author.id} name={name} size="inline" />
     return <button key={m.id} data-result={m.id} className="result" aria-busy={opening?.hit === r} onClick={() => open(r)}>
       <span className="result-where" title={context}>{cards ? <>

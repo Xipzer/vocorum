@@ -7,7 +7,7 @@
   overflow: hidden;
   --backdrop: var(--sheet);
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .sheet.profile-sheet {
     border-radius: var(--popout-r);
   }

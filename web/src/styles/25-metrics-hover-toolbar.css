@@ -27,7 +27,7 @@
   width: 100%;
   text-align: left;
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .side-title {
     width: calc(100% + 16px);
   }

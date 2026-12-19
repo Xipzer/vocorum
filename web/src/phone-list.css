@@ -1,7 +1,7 @@
 /* The channel list on a phone, measured against Discord's iPhone app (his capture of 12 Dec 2026,
    the same server at the same moment, 440pt wide at 3x; the numbers are in the parity ledger's
    size-phone-discord.md and the tokens in 01-tokens-base.css). Our own colours and icons. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .unfolded-head { --list-bg: var(--list-panel); }
   /* The You bar. Discord's is a card tucked well inside the screen (24pt each side, over the rail
      and the list alike), 56pt tall with 16pt corners; his picture is 60pt, so it stands 2pt over
@@ -212,7 +212,7 @@ button.side-tool::after,
   /* The field's 1px border isn't part of the positioning box. */
   inset: calc(50% - 22px);
 }
-@media (min-width: 768px) and (pointer: coarse) {
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   .sidebar .thread-search-tools {
     gap: var(--phone-gap);
     /* The column handle straddles this edge by 4px. Keep the last target clear. */

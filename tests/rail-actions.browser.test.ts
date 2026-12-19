@@ -23,7 +23,7 @@ test.skipIf(!behaviour)('right-clicking a second server targets only that server
     const next = p.locator('.rail button[aria-label^="Garden"]')
     const box = (await next.boundingBox())!
     await p.locator('.rail button.active').click({ button: 'right' })
-    const copy = p.getByRole('menuitem', { name: 'Copy server ID' })
+    const copy = p.getByRole('menuitem', { name: 'Copy Server ID' })
     await copy.waitFor()
     // Real hit testing, including the first menu's transparent backdrop.
     await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' })
@@ -49,8 +49,8 @@ test.skipIf(!behaviour)('the server icon can mute and unmute that server without
     })
     const url = `/client/notifications/${other}`
     await icon.click({ button: 'right' })
-    await p.getByRole('menuitem', { name: 'Copy server ID' }).waitFor()
-    const mute = p.getByRole('menuitem', { name: 'Mute server', exact: true })
+    await p.getByRole('menuitem', { name: 'Copy Server ID' }).waitFor()
+    const mute = p.getByRole('menuitem', { name: 'Mute Server', exact: true })
     expect(await mute.count()).toBe(1)
     await mute.hover()
     const muted = p.waitForResponse(`**${url}`)
@@ -58,7 +58,7 @@ test.skipIf(!behaviour)('the server icon can mute and unmute that server without
     expect((await muted).ok()).toBe(true)
     await icon.click({ button: 'right' })
     const cleared = p.waitForResponse(`**${url}`)
-    await p.getByRole('menuitem', { name: /^Unmute server/ }).click()
+    await p.getByRole('menuitem', { name: /^Unmute Server/ }).click()
     expect((await cleared).ok()).toBe(true)
     expect(writes).toEqual([url, url])
     expect(new URL(p.url()).hash).toBe(origin)
@@ -70,7 +70,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('keyboard context menus focus t
   const p = await f.page('desktop')
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    for (const [selector, item] of [['button.side-title', 'Copy server ID'], ['.chat-title', 'Copy link'], ['.rail button.active', 'Copy server ID']] as const) {
+    for (const [selector, item] of [['button.side-title', 'Copy Server ID'], ['.chat-title', 'Copy Link'], ['.rail button.active', 'Copy Server ID']] as const) {
       const opener = p.locator(selector).first()
       await opener.press('Shift+F10')
       await p.getByRole('menuitem', { name: item, exact: true }).waitFor()
@@ -115,7 +115,7 @@ test.skipIf(!behaviour)('the header cannot keep actions from a prior permission 
     })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.chat-header [aria-label="More"]').first().click()
-    const copy = p.getByRole('menuitem', { name: 'Copy link', exact: true })
+    const copy = p.getByRole('menuitem', { name: 'Copy Link', exact: true })
     await copy.waitFor()
     await revoke()
     await copy.waitFor({ state: 'detached' })

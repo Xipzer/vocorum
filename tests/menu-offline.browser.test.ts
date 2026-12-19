@@ -33,7 +33,7 @@ for (const theme of ['vocorum', 'dark'] as const) {
       const tries = await offline(p)
       await expect.poll(tries, { timeout: 10_000 }).toBeGreaterThan(1)
       await p.locator('.category-name', { hasText: 'Bench' }).click({ button: 'right' })
-      const item = p.getByRole('menuitem', { name: 'Mark as read', exact: true })
+      const item = p.getByRole('menuitem', { name: 'Mark As Read', exact: true })
       await item.waitFor()
       // Two more tries fail while it is open.
       const before = tries()

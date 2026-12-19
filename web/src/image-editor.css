@@ -20,7 +20,7 @@
   background: var(--sheet);
   box-shadow: var(--shadow-float);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .image-editor-layer {
     background: var(--bg-0);
   }
@@ -44,7 +44,7 @@
 }
 /* Cancel and Done are ordinary buttons: 32 on a computer; on a phone Discord's 40 with the
    44pt touch target kept outside the box. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .image-editor-head .button {
     position: relative;
     height: var(--button-h-touch);

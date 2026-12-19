@@ -38,7 +38,7 @@
 .chat-title .title-more {
   display: none;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat-header .phone-only-button {
     display: inline-grid;
   }
@@ -82,7 +82,7 @@
 /* A touch tablet (an iPad), as Discord's there: the header is the phone's, so the title keeps its
    room. The glyph, the name and a ›, a tap on it opens the options (where the rest of the buttons
    are), the parent channel under it, and Search alone at the right. */
-@media (min-width: 768px) and (pointer: coarse) {
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   .chat-header .desk-only {
     display: none !important;
   }

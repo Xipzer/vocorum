@@ -1,7 +1,7 @@
 /* Desktop, as Discord: the rail sits on the base; the list and the chat form one
    framed workspace (1px rule on top and left, 12px top-left corner: --list-panel-r) with a 1px
    rule between them; one header row; composer and user panel float, both 12px. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .sidebar {
     border-right: 0;
   }
@@ -56,7 +56,7 @@
 
 /* A narrow chat (a side panel open, a small window): the search bar becomes its icon
    and the title keeps the room. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .chat {
     container: chat / inline-size;
   }

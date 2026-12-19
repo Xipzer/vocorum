@@ -7,6 +7,7 @@ import { byId, store, THREAD_TYPES } from './store.ts'
 import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
 import { isDesktop } from './viewport.ts'
 import { clock } from './text.ts'
+import { W } from './menu-words.ts'
 
 // A permission prompt can outlive its viewer. Don't subscribe, unsubscribe or
 // publish its answer against the account that happens to be active later.
@@ -152,8 +153,8 @@ export const forever = (until: number) => until > Date.now() + 365 * 24 * HOUR
 const mutedUntil = (t: number) => `Muted ${forever(t) ? 'until you turn it back on' : `until ${clock(t)}`}`
 
 // A place people set notifications for, in the word the menus use.
-// A direct message is a conversation, in Discord's words (Mute Conversation).
-const kindOf = (c: Channel) => (c.type === -1 ? 'server' : c.type === 4 ? 'category' : THREAD_TYPES.has(c.type) ? 'thread' : c.type === 1 || c.type === 3 ? 'conversation' : 'channel')
+// A direct message is a conversation, in Discord's words (Mute Conversation); its menus' casing too.
+const kindOf = (c: Channel) => (c.type === -1 ? 'Server' : c.type === 4 ? 'Category' : THREAD_TYPES.has(c.type) ? 'Thread' : c.type === 1 || c.type === 3 ? 'Conversation' : 'Channel')
 const MUTES: Array<[string, number]> = [...Object.entries(MUTE_FOR).map(([d, ms]): [string, number] => [`For ${d}`, ms]), ['Until I turn it back on', FOREVER]]
 
 type Setter = (body: { level?: NotifyLevel | null; muted_until?: number | null }) => void
@@ -163,9 +164,9 @@ const durations = (set: Setter): SheetAction[] => MUTES.map(([label, ms]) => ({ 
 // Discord's Mute item: a submenu of how long, or Unmute while it is muted.
 function muteAction(place: Channel, muted: number | null, at: SheetAt, open: (spec: SheetSpec) => void, set: Setter): SheetAction {
   const kind = kindOf(place)
-  if (muted && muted > Date.now()) return { label: `Unmute ${kind}`, icon: 'bell', sub: mutedUntil(muted), run: () => set({ muted_until: null }) }
-  const menu = (): SheetSpec => ({ at, plain: true, title: `Mute ${kind}`, groups: [durations(set)] })
-  return { label: `Mute ${kind}`, icon: 'silent', run: () => open(menu()), more: menu }
+  if (muted && muted > Date.now()) return { label: W.unmute(kind), icon: 'bell', sub: mutedUntil(muted), run: () => set({ muted_until: null }) }
+  const menu = (): SheetSpec => ({ at, plain: true, title: W.mute(kind), groups: [durations(set)] })
+  return { label: W.mute(kind), icon: 'silent', run: () => open(menu()), more: menu }
 }
 
 // The rail targets the clicked server, which need not be the current one.
@@ -215,11 +216,11 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone
   const muted = !!until && until > Date.now()
   const kind = kindOf(channel)
   return {
-    at, tablet: true, title: `${muted ? 'Unmute' : 'Mute'} this ${kind}`,
+    at, tablet: true, title: `${muted ? 'Unmute' : 'Mute'} this ${kind.toLowerCase()}`,
     subtitle: channel.name ? `“${channel.name}”` : undefined,
     groups: [
       muted ? [mute] : durations(set),
-      [{ label: 'Notification Settings', sub: settings.subtitle, chevron: true, run: () => open({ ...settings, tablet: true }) }],
+      [{ label: W.notificationSettings, sub: settings.subtitle, chevron: true, run: () => open({ ...settings, tablet: true }) }],
     ],
   }
 }
@@ -228,20 +229,20 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone
 // Notification settings (a submenu of levels).
 export function alertActions(state: HubState, place: Channel, at: SheetAt, open: (spec: SheetSpec) => void, onDone: (text: string) => void): SheetAction[] {
   const set = setter(place.id, onDone)
-  const levels = (): SheetSpec => ({ at, plain: true, title: 'Notification settings', groups: [levelActions(state, place, set, !THREAD_TYPES.has(place.type))] })
+  const levels = (): SheetSpec => ({ at, plain: true, title: 'Notification Settings', groups: [levelActions(state, place, set, !THREAD_TYPES.has(place.type))] })
   return [
     muteAction(place, state.notifications?.settings[place.id]?.muted_until ?? null, at, open, set),
-    { label: 'Notification settings', icon: 'bell', sub: LEVEL_TEXT[effective(state, place).level], run: () => open(levels()), more: levels },
+    { label: W.notificationSettings, icon: 'bell', sub: LEVEL_TEXT[effective(state, place).level], run: () => open(levels()), more: levels },
   ]
 }
 
-// A thread's menu items as Discord's: Mute thread and Notification settings, then Leave
-// thread, or Join thread for one the person left.
+// A thread's menu items as Discord's: Mute Thread and Notification Settings, then Leave
+// Thread, or Join Thread for one the person left.
 export function threadActions(state: HubState, thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void, onDone: (text: string) => void): SheetAction[][] {
   const left = Boolean(state.left_threads?.includes(thread.id))
   const member = (on: boolean) => void store.setThreadMember(thread.id, on).catch((e: Error) => onDone(e.message))
   return [
     alertActions(state, thread, at, open, onDone),
-    !left ? [{ label: 'Leave thread', icon: 'leave', red: true, run: () => member(false) }] : thread.thread_metadata?.archived ? [] : [{ label: 'Join thread', icon: 'join', run: () => member(true) }],
+    !left ? [{ label: W.leaveThread, icon: 'leave', red: true, run: () => member(false) }] : thread.thread_metadata?.archived ? [] : [{ label: W.joinThread, icon: 'join', run: () => member(true) }],
   ]
 }

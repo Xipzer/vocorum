@@ -31,7 +31,7 @@
 /* Phones and computers: let rows reach the card. Return the same space at
    the end of the scroll, independently of the anchor's temporary padding.
    Calls and multi-select already have their own intervening controls. */
-@media (max-width: 767px), (min-width: 768px) and (pointer: fine) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (min-width: 768px) and (min-height: 600px) and (pointer: fine), (min-width: 768px) and (pointer: fine) and (pointer: fine), (min-width: 768px) and (pointer: none) and (pointer: fine) {
   html:not([data-voice='on']) .side-main:not(:has(> .bulk-bar)) > .channel-list {
     --list-reveal: calc(var(--dock-space) - var(--panel-h) - var(--float-foot));
     margin-bottom: calc(-1 * var(--list-reveal));

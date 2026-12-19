@@ -17,6 +17,7 @@ import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback } from './SettingsKit.tsx'
 import { dayTime } from './text.ts'
 import { useBackEntry, useLayer } from './layers.ts'
+import { W } from './menu-words.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
@@ -483,7 +484,7 @@ export function RolesPage({ state }: { state: HubState }) {
           ...(!everyone && writable && ctx.canGrantRole(r) ? [{ label: 'Duplicate', icon: 'copy' as const, run: () => create(r) }] : []),
           ...(!everyone && writable && ctx.manageable(r) ? [{ label: 'Delete', icon: 'trash' as const, red: true, run: () => { if (ctx.authorised()) setDeleting(r) } }] : []),
         ],
-        [{ label: 'Copy ID', icon: 'hash', run: () => void copyText(r.id) }],
+        [{ label: W.copyRoleId, icon: 'hash', run: () => void copyText(r.id) }],
       ],
     }
   }

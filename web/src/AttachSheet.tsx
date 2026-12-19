@@ -23,6 +23,7 @@ import { settleAtOnce } from './motion.ts'
 
 export type AttachAction = { key: string; label: string; icon: IconName; run: () => void }
 import { dateTime } from './text.ts'
+import { media } from './breakpoints.ts'
 
 const PAGE = 60
 const length = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs) % 60).padStart(2, '0')}`
@@ -358,7 +359,7 @@ export function AttachSheet({
   // transform a drag or a slide puts on it).
   useLayoutEffect(() => {
     const el = panel.current
-    if (!el || window.matchMedia('(max-width: 767px)').matches) return
+    if (!el || window.matchMedia(media('(--phone)')).matches) return
     const fit = () => {
       // Out to the column's edges from the box's room in the footer, whatever its insets there.
       const column = el.closest('.chat-foot'), room = el.parentElement

@@ -3,13 +3,16 @@
 // press on the overlay closes it with Discord's exit, and focus goes back to what opened it.
 // What happens inside stays inside: a dialog opened from a message never scrolls, keys or
 // right-clicks the chat behind it (React hands a portal's events to the component that drew it).
-// Back closes it too, as it closes every layer that takes Back.
+// Back closes it too, as it closes every layer that takes Back. On a phone, where it is a sheet
+// with a grab bar and no X, a pull down puts it away as every phone sheet's (drawerPull).
 
-import { useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { SheetDismiss } from './SheetDismiss.tsx'
+import { completesSwipe, drawerPull } from './gesture.ts'
 import { tabbable, useBackEntry, useModal } from './layers.ts'
-import { leave } from './text.ts'
+import { leave, motion } from './text.ts'
+import { isPhone } from './viewport.ts'
 
 const contain = (e: SyntheticEvent) => e.stopPropagation()
 // The app's own chords (Ctrl+K, Ctrl+/) still pass: they open and close dialogs.
@@ -44,6 +47,8 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
 }) {
   const overlay = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   const close = () => {
     if (!exit) return onClose()
     // The app behind is usable, and focus back in it, as soon as the dialog starts to leave.
@@ -53,6 +58,33 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
   const modal = useModal(card, close, { hold: true, layer: overlay })
   // Back closes it, and it alone when it is over another layer (layers.ts).
   useBackEntry(true, close)
+  // Its grab bar is a promise: a pull down far enough, or a flick, takes it away; a short one springs
+  // back. With motion reduced it is gone, or back, at once.
+  const pulls = grab && !bare
+  useEffect(() => {
+    const el = card.current
+    if (!pulls || !el) return
+    let leaving = false
+    return drawerPull(el, () => !leaving && isPhone() && modal.top() ? {
+      returning: el.getAnimations().find((a) => a.id === 'dialog-return'),
+      move(dy) { if (motion() !== 'auto') el.style.transform = `translateY(${Math.max(0, dy)}px)` },
+      end(dy, velocity, cancelled) {
+        el.style.transform = ''
+        const h = el.offsetHeight || 1
+        const gone = completesSwipe(cancelled, velocity, dy > h / 4)
+        const still = motion() === 'auto'
+        const run = el.animate([{ transform: `translateY(${Math.max(0, dy)}px)` }, { transform: gone ? `translateY(${h}px)` : 'translateY(0)' }], { duration: still ? 0 : gone ? Math.max(120, 217 * (1 - dy / h)) : 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' })
+        if (gone) leaving = true
+        else run.id = 'dialog-return'
+        void run.finished.then(() => {
+          if (!gone) return run.cancel()
+          modal.release()
+          onCloseRef.current()
+        }, () => {})
+      },
+    } : null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pulls])
   // Focus starts inside: a field that asked for it, else the first control (a phone gets the
   // card itself, so the keyboard stays down until a field is tapped).
   useLayoutEffect(() => {

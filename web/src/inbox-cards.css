@@ -6,7 +6,7 @@
 .inbox-card .cm-where { flex: 1; min-width: 0; }
 .inbox-panel .inbox-card .cm-group-head { background: var(--fill-hover); border-bottom-color: var(--line-raised); border-radius: var(--r-group) var(--r-group) 0 0; }
 .inbox-panel .inbox-card .cm-where, .inbox-panel .inbox-card .inbox-by .title-age { color: var(--text-muted); }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .inbox-panel .inbox-card { border: 1px solid var(--line-raised); border-radius: var(--r-group); }
   .inbox-panel .inbox-card .cm-group-head { margin: -12px -12px 0; padding: 10px 12px; }
 }

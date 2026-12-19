@@ -71,7 +71,7 @@ test.skipIf(!ready)('a role\'s colour is chosen as on Discord: default, custom, 
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.side-title').first().click()
-    await p.getByRole('menuitem', { name: /Server settings/ }).click()
+    await p.getByRole('menuitem', { name: /Server Settings/ }).click()
     await p.locator('.settings-nav-item', { hasText: /^Roles$/ }).first().click()
     await p.getByRole('button', { name: 'Edit Workstation PC' }).click()
     const choice = p.getByRole('group', { name: 'Role colour' })

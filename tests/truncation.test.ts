@@ -97,6 +97,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/42-list-pills-step-lines.css: .list-pill .pill-words',
     'composer.css: .rec-live',
     'send-choices.css: .spoken-way:not(:focus-visible)',
+    'styles/13-sheets-menus.css: button.sheet-way-out:not(:focus-visible)',
   ]],
   ['a row that sets one line for what is in it; the text of any length in it is a child that gives way, named here', [
     'styles/02-rail-sidebar.css: .channel', // .channel-name, .channel-role

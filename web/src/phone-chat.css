@@ -4,7 +4,7 @@
 /* Rows. Text runs on a 21pt line and -# subtext on a 19pt one, a message of subtext alone too,
    with 2pt between two subtext lines. A group starts 18pt below the line box above it, and its
    avatar is level with the top of the name line; the time sits on the name's baseline. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root {
     --group-gap: 12px;
   }
@@ -77,7 +77,7 @@
 .reply-line {
   display: contents;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .message .reply-preview:has(> .reply-line) {
     display: block;
     height: auto;
@@ -129,7 +129,7 @@
    and the search glass centred 32pt in from the right edge. Discord draws the back button as a
    40pt box and the search as a 32pt one: ours are those boxes, each centred where its 44pt
    target was, and the target stays 44 around it. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat {
     --header: 56px;
   }

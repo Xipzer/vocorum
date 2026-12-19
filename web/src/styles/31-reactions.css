@@ -228,7 +228,7 @@
   line-height: 20px;
 }
 /* Discord iOS counts its reactions a size down from the message text. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .reaction {
     font-size: 14px;
   }

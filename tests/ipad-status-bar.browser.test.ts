@@ -49,14 +49,13 @@ for (const [size, bar] of [[{ width: 1366, height: 1024 }, 32], [{ width: 834, h
     await members.waitFor()
     const first = await members.locator('.member, .members-group, .member-row').first().evaluate(rect)
     expect(first.top, 'the members start under the header').toBeGreaterThanOrEqual(header.bottom)
-    // A panel that is a column of the app (search) keeps the bar's room too.
+    // A form sheet (search: Panels.tsx panelForm) keeps clear of the bar too.
     await p.keyboard.press('Escape')
     await p.getByRole('button', { name: 'Search messages' }).tap()
     const panel = p.locator('.app > .side-panel.search-panel')
     await panel.waitFor()
     const inside = await panel.evaluate((el) => Math.round(Math.min(...[...el.children].filter((c) => (c as HTMLElement).offsetParent).map((c) => c.getBoundingClientRect().top))))
     expect(inside, 'nothing of a panel is under the bar').toBeGreaterThanOrEqual(bar)
-    expect(inside).toBeLessThanOrEqual(bar + 1)
     await p.context().close()
   }, 60_000)
 }

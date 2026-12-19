@@ -26,6 +26,8 @@ test.skipIf(!ready)("a phone: a bot on two machines is one row in Search's Membe
     const machines = [{ machine: 'workstation', online: true, activity: null }, { machine: 'laptop', online: true, activity: null }]
     f.hub.events.send('PRESENCE_UPDATE', { user_id: bot.id, status: 'online', machines })
     await p.getByRole('button', { name: 'Search messages', exact: true }).filter({ visible: true }).first().tap()
+    // Search opens on Recent, as Discord's: Members is picked.
+    await p.locator('.search-panel .search-tab', { hasText: 'Members' }).first().tap()
     await p.locator('.search-panel .search-head', { hasText: /^Members — \d+$/ }).waitFor()
     const rows = () => p.locator('.search-panel .search-place b').filter({ visible: true }).allInnerTexts()
     const name = bot.global_name ?? bot.username

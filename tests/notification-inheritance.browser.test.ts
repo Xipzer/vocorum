@@ -86,7 +86,7 @@ async function show(p: Page, reload: boolean) {
   await p.evaluate(() => Reflect.get(window, 'emitLocal')('HELLO', {}))
   await (await synced).finished()
   await p.locator('.side-title').click()
-  await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+  await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
   await p.locator('.settings-nav-item', { hasText: /^Channels$/ }).click()
   await p.getByRole('button', { name: 'Edit plans', exact: true }).click()
   await p.locator('.settings-nav-item', { hasText: /^Notifications$/ }).click()

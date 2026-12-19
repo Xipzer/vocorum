@@ -34,7 +34,7 @@ test.skipIf(!behaviour)('a long server rail scrolls to its last icon above the u
     await p.mouse.wheel(0, 2000)
     await expect.poll(() => reachable(last)).toBe(true)
     await last.click({ button: 'right' })
-    await p.getByRole('menuitem', { name: 'Copy server ID' }).waitFor()
+    await p.getByRole('menuitem', { name: 'Copy Server ID' }).waitFor()
     await p.keyboard.press('Escape')
     // Tabbing past the bottom must not leave focus under the floating panel.
     await icons.first().focus()
@@ -72,7 +72,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: a long press on a serve
     await card.locator('.sheet-item', { hasText: 'More Options' }).tap()
     const menu = p.locator('.sheet-layer.phone .sheet')
     await menu.waitFor()
-    expect(await menu.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mark server as read', 'Copy server ID']))
+    expect(await menu.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mark As Read', 'Copy Server ID']))
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -98,6 +98,6 @@ test.skipIf(!behaviour)("a computer: a right click on a server icon is the serve
     const menu = p.locator('.sheet-layer .sheet')
     await menu.waitFor()
     // WebKit's innerText keeps a trailing line break from the item's inner layout.
-    expect((await menu.locator('.sheet-item').allInnerTexts()).map(t => t.trim())).toEqual(expect.arrayContaining(['Notification settings', 'Mark server as read', 'Copy server ID']))
+    expect((await menu.locator('.sheet-item').allInnerTexts()).map(t => t.trim())).toEqual(expect.arrayContaining(['Notification Settings', 'Mark As Read', 'Copy Server ID']))
   } finally { await p.context().close() }
 }, 60_000)

@@ -230,12 +230,18 @@ test.skipIf(!ready)('a phone on its side: the rail, the header and a side panel 
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { left: 47, right: 47, bottom: 21 } } as never)
   const edges = () => page.evaluate(() => {
-    const boxes = (sel: string) => [...document.querySelectorAll(sel)].filter((e) => (e as HTMLElement).offsetParent).map((e) => e.getBoundingClientRect())
+    // What is on the screen: a phone keeps its rail in the list behind the menu button.
+    const boxes = (sel: string) => [...document.querySelectorAll(sel)].filter((e) => (e as HTMLElement).offsetParent).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.right > 0 && r.left < innerWidth)
     const all = [...boxes('.rail > *'), ...boxes('.chat-header button, .chat-header a'), ...boxes('.side-panel .panel-head button')]
     return [Math.round(Math.min(...all.map((r) => r.left))), Math.round(Math.max(...all.map((r) => r.right)))]
   })
   await expect.poll(async () => (await edges())[0]).toBeGreaterThanOrEqual(47)
   expect((await edges())[1]).toBeLessThanOrEqual(844 - 47)
+  // A phone on its side is a phone (Discord iOS): the rail comes out with the list, clear of the notch too.
+  await page.getByRole('button', { name: 'Channels' }).tap()
+  await expect.poll(async () => (await edges())[0]).toBeGreaterThanOrEqual(47)
+  await page.reload()
+  await page.locator('.chat-header .chat-title').filter({ visible: true }).first().waitFor()
   // The header is the phone's on a touch screen (his ruling, as Discord's): Members is in the options.
   await page.locator('.chat-header .chat-title').tap()
   await page.getByRole('button', { name: 'More options' }).tap()

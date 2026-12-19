@@ -5,6 +5,7 @@ import type { InStatement } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 import { isVoice } from './mirror-voice.ts'
 import { displayText } from './secret-patterns.ts'
+import { SPOILER_WORD, hideSpoilers } from './spoiler-text.ts'
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS message_index (
@@ -128,11 +129,20 @@ function listedMentions(raw: string | undefined): string[] {
 function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachments'>) {
   const components = JSON.parse(row.components) as unknown[]
   const embeds = JSON.parse(row.embeds) as Array<{ title?: string; description?: string; url?: unknown }>
-  const attachments = JSON.parse(row.attachments) as Array<{ filename?: string; content_type?: string }>
+  const attachments = JSON.parse(row.attachments) as Array<{ filename?: string; content_type?: string; flags?: number; spoiler?: boolean }>
   const visible = getMessageVisibleText({ content: row.content, components })
-  const body = [visible, ...embeds.flatMap((e) => [e.title ?? '', e.description ?? '']), ...attachments.map((a) => a.filename ?? '')].join('\n').trim()
-  return { components, embeds, attachments, visible, body }
+  const texts = [visible, ...embeds.flatMap((e) => [e.title ?? '', e.description ?? ''])]
+  const body = [...texts, ...attachments.map((a) => a.filename ?? '')].join('\n').trim()
+
+  const shown: SnippetPart[] = [...texts, ...attachments.map((a) => (spoilerFile(a) ? null : a.filename ?? ''))]
+  return { components, embeds, attachments, visible, body, shown }
 }
+
+const spoilerFile = (a: { filename?: string; flags?: number; spoiler?: boolean }) => Boolean(a.filename?.startsWith('SPOILER_') || ((a.flags ?? 0) & 8) !== 0 || a.spoiler)
+
+type SnippetPart = string | null
+
+const HIDDEN = '\uE000'
 
 const CODE = /```[\s\S]*?```|`[^`\n]+`/g
 const ADDRESS = /\[[^\]\n]+\]\(<?https?:\/\/[^\s)>]+>?\)|<https?:\/\/[^\s>]+>|https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|]/
@@ -160,7 +170,9 @@ export function fileKind(a: { filename?: string; content_type?: string }): 'imag
   return 'file'
 }
 
-export function snippet(body: string, query: SearchQuery, words = 16): string | null {
+export function snippet(body: string | readonly SnippetPart[], query: SearchQuery, words = 16): string | null {
+  const worded = (text: string) => text.replaceAll(HIDDEN, SPOILER_WORD)
+  body = (typeof body === 'string' ? [body] : body).map((part) => (part === null ? HIDDEN : hideSpoilers(part.replaceAll(HIDDEN, ''), HIDDEN))).join('\n').trim()
 
   body = displayText(body).replace(
     /\\[^\w\s]|```([\s\S]*?)```|(`{1,2})([\s\S]*?[^`])\2(?!`)|\*\*|__|~~|`+/gu,
@@ -175,7 +187,8 @@ export function snippet(body: string, query: SearchQuery, words = 16): string | 
   const tokens = [...body.matchAll(/<(?:@[!&]?|#)\d+>|(?:[\p{L}\p{N}_]|\\_)+/gu)].map(m => ({
     start: m.index!, end: m.index! + m[0].length, text: fold(m[0].replace(/\\_/g, '_')),
   }))
-  if (!tokens.length) return null
+
+  if (!tokens.length) return body.includes(HIDDEN) ? worded(body).slice(0, 200) : null
   const split = (s: string) => [...fold(s).matchAll(/[\p{L}\p{N}_]+/gu)].map((m) => m[0])
   const prefixes = query.text.flatMap(split)
   const phrases = query.phrases.map(split).filter((p) => p.length)
@@ -201,7 +214,7 @@ export function snippet(body: string, query: SearchQuery, words = 16): string | 
     at = tokens[b]!.end
   }
   out += to < tokens.length - 1 ? body.slice(at, tokens[to]!.end) + '…' : body.slice(at)
-  return out
+  return worded(out)
 }
 
 export class SearchIndex {
@@ -423,7 +436,7 @@ export class SearchIndex {
       args: [...matchArgs, ...args, Math.min(limit, 50), offset],
     })
     const ids = rows.rows.map((r) => String(r['message_id']))
-    const texts = new Map(fts && ids.length ? (await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids } } })).map((m) => [m.id, bodyOf(m).body]) : [])
+    const texts = new Map(fts && ids.length ? (await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids } } })).map((m) => [m.id, bodyOf(m).shown]) : [])
     return { total, ...(total >= TOTAL_CAP && { total_capped: true }), results: ids.map((id) => ({ messageId: id, snippet: fts && texts.has(id) ? snippet(texts.get(id)!, query, context ? 72 : undefined) : null })) }
   }
 

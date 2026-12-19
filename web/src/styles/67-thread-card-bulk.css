@@ -52,14 +52,14 @@
 }
 /* A computer's column gives each of its parts the column's open width (18-columns.css): the bar's
    is that less its own margins, or its end and its close button are cut off at the column's edge. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .side-main > .bulk-bar {
     width: calc(var(--side-w-open, var(--sidebar)) - 16px);
   }
 }
 /* A phone: what the list holds starts a page's inset from its sides (Phone rules,
    01-tokens-base.css), as the list's head and its unread pill do. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .side-main > .bulk-bar {
     margin-inline: var(--page-inset);
   }

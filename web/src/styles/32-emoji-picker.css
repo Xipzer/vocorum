@@ -193,7 +193,7 @@
   font: 28px/1 var(--emoji-font), sans-serif;
 }
 /* Phones keep the plain sheet: no rail (eleven 40px stops do not fit across), inset parts. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .emoji-picker {
     left: 8px !important;
     right: 8px;
@@ -333,7 +333,7 @@
 
 /* A phone's grid, as Discord's iPhone picker (ten across; its row, emoji and bleed are size tokens,
    styles/01-tokens-base.css): in the reactions sheet and in the box's drawer alike. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .sheet-layer.phone .emoji-picker .emoji-scroll,
   .attach-sheet.content .emoji-drawer .emoji-scroll {
     margin-inline: calc(-1 * var(--emoji-grid-bleed));

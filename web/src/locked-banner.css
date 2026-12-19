@@ -26,7 +26,7 @@
 }
 /* Phone: leave room between the notice and the action. Unlock's touch area
    reaches beyond the visible button, within the banner. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .locked-banner {
     min-height: 70px;
     padding-right: 32px;

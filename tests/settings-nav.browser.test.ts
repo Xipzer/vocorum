@@ -25,7 +25,7 @@ async function userSettings(p: Page, section: string) {
 async function serverSettings(p: Page) {
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.side-title').click()
-  await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+  await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
   return p.getByRole('dialog', { name: 'Server settings' })
 }
 

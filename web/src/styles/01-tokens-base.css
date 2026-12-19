@@ -486,7 +486,7 @@
   --busy-rgb: 0 210 255;
   --link: #6fdcff;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root {
     --header: 52px;
     --row: 38px;
@@ -544,7 +544,7 @@
   }
 }
 /* On a computer the list panel's hairline is the frame's, the line along the chat's top too. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   :root {
     --list-panel-line: var(--frame-line, var(--line-strong));
   }

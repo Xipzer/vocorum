@@ -52,7 +52,7 @@
   height: 22px;
 }
 /* Discord's header glyphs are 20px on desktop. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .chat-actions .icon-button > svg {
     width: 20px;
     height: 20px;
@@ -61,7 +61,7 @@
 /* And smaller still on its iPhone app: the search glass is 16.3pt across there (a 440pt-wide
    capture at 3x), which is this icon at 19px. The button keeps its 44px target. A phone only:
    a narrow window on a computer keeps the 22px it had. */
-@media (max-width: 767px) and (pointer: coarse) {
+@media (max-width: 767px) and (pointer: coarse), (pointer: coarse) and (max-height: 599px) and (pointer: coarse) {
   .chat-actions .icon-button > svg {
     width: 19px;
     height: 19px;

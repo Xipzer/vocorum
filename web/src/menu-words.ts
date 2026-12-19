@@ -1,0 +1,58 @@
+// The words of every menu item Discord also has, as Discord writes them, in Discord's casing (its
+// desktop menus: thread More, channel, category and server menus, message menu; its user and link
+// menus). Every menu takes them from here, so one item reads the same wherever it appears. Items
+// Discord does not have keep our own words where they are made (tests/menu-words.test.ts).
+export const W = {
+  jumpToTop: 'Jump To Top',
+  markAsRead: 'Mark As Read',
+  markUnread: 'Mark Unread',
+  // Discord iPhone's Notifications More (core's phone Notifications page).
+  markAllAsRead: 'Mark All as Read',
+  addToFavorites: 'Add to Favorites',
+  removeFromFavorites: 'Remove from Favorites',
+  // Every invite here is to the whole server (Settings, Members): there is no invite to one channel,
+  // so no menu says Discord's "Invite to Channel".
+  inviteToServer: 'Invite to Server',
+  copyLink: 'Copy Link',
+  openLink: 'Open Link',
+  notificationSettings: 'Notification Settings',
+  pinnedMessages: 'Pinned Messages',
+  editThread: 'Edit Thread',
+  editChannel: 'Edit Channel',
+  editCategory: 'Edit Category',
+  createThread: 'Create Thread',
+  createChannel: 'Create Channel',
+  createCategory: 'Create Category',
+  closeThread: 'Close Thread',
+  openThread: 'Open Thread',
+  leaveThread: 'Leave Thread',
+  joinThread: 'Join Thread',
+  serverSettings: 'Server Settings',
+  privacySettings: 'Privacy Settings',
+  hideMutedChannels: 'Hide Muted Channels',
+  collapseCategory: 'Collapse Category',
+  // Discord ticks Collapse Category; ours names the way back in the same words.
+  expandCategory: 'Expand Category',
+  collapseAllCategories: 'Collapse All Categories',
+  copyServerId: 'Copy Server ID',
+  copyChannelId: 'Copy Channel ID',
+  copyCategoryId: 'Copy Category ID',
+  copyUserId: 'Copy User ID',
+  copyRoleId: 'Copy Role ID',
+  copyMessageId: 'Copy Message ID',
+  copyMessageLink: 'Copy Message Link',
+  copyText: 'Copy Text',
+  copyImage: 'Copy Image',
+  copyMediaLink: 'Copy Media Link',
+  openMediaLink: 'Open Media Link',
+  addReaction: 'Add Reaction',
+  editMessage: 'Edit Message',
+  pinMessage: 'Pin Message',
+  unpinMessage: 'Unpin Message',
+  deleteMessage: 'Delete Message',
+  editProfile: 'Edit Profile',
+  closeDm: 'Close DM',
+  // Mute Thread, Unmute Channel...: the kind as Discord writes it (notify.ts kindOf).
+  mute: (kind: string) => `Mute ${kind}`,
+  unmute: (kind: string) => `Unmute ${kind}`,
+} as const

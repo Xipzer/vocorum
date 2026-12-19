@@ -208,6 +208,26 @@ export function holdApp(): () => void {
   }
 }
 
+/** A modal drawn inside the app (a panel's form sheet or popover, which is no portal) cannot hold the
+ *  whole app: it would hold itself. Everything beside it is held instead, at each level up to the
+ *  root, but for what `keep` names (its own dim, which a tap must still reach). */
+export function holdAround(el: HTMLElement, keep?: (beside: Element) => boolean): () => void {
+  const root = document.getElementById('root')
+  const held: Element[] = []
+  if (root?.contains(el)) {
+    for (let at: Element = el; at !== root && at.parentElement; at = at.parentElement) {
+      for (const beside of at.parentElement.children) {
+        if (beside === at || beside.hasAttribute('inert') || keep?.(beside)) continue
+        beside.setAttribute('inert', '')
+        held.push(beside)
+      }
+    }
+  }
+  return () => {
+    for (const beside of held.splice(0)) beside.removeAttribute('inert')
+  }
+}
+
 const coarse = () => window.matchMedia('(pointer: coarse)').matches
 
 // What opened a layer is what has focus as it opens. A control that is disabled while it
@@ -227,6 +247,10 @@ export function focusNow(): HTMLElement | null {
 // that moved to another group, a bar redrawn at a new size) makes a new node for the same control.
 // Noted as it opens, while its place in the page can still be read; its look (open, away) is not part of it.
 const marks = new WeakMap<HTMLElement, string>()
+// An opener inside another layer (a menu's item that opened a panel) goes with that layer: focus then
+// goes where that layer's own would have gone, to what opened it (useModal notes each one's).
+const modalOpeners = new Map<HTMLElement, HTMLElement | null>()
+const within = new WeakMap<HTMLElement, HTMLElement>()
 const KEPT = ['role', 'aria-label', 'title', 'name', 'href']
 const scopeOf = (el: Element) => {
   const at = el.parentElement?.closest('[id], [data-id], [data-mention], [data-channel], [data-nav]')
@@ -236,16 +260,20 @@ const scopeOf = (el: Element) => {
 const markOf = (el: HTMLElement) => [el.tagName, ...KEPT.map((name) => el.getAttribute(name) ?? (name === 'title' ? el.getAttribute('data-tip') : null) ?? ''), ...[...el.attributes].filter((a) => a.name.startsWith('data-') && !a.name.startsWith('data-tip')).map((a) => `${a.name}=${a.value}`), (el.textContent ?? '').trim().slice(0, 160), scopeOf(el)].join('\n')
 /** Note what `el` is, so that focus can find it again once it is drawn anew (openerNow). */
 export function marked<T extends HTMLElement | null>(el: T): T {
-  if (el && el !== document.body && !marks.has(el)) marks.set(el, markOf(el))
+  if (el && el !== document.body && !marks.has(el)) {
+    marks.set(el, markOf(el))
+    for (const [root, opener] of modalOpeners) if (opener && root.contains(el)) within.set(el, opener)
+  }
   return el
 }
 /** The opener itself while it is in the page, else the one control now drawn in its place. */
 export function openerNow(opener: HTMLElement): HTMLElement | null {
   if (opener.isConnected) return opener
   const mark = marks.get(opener)
-  if (!mark) return null
-  const same = [...document.getElementsByTagName(opener.tagName)].filter((el): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0 && !el.matches(':disabled') && markOf(el) === mark)
-  return same.length === 1 ? same[0]! : null
+  const same = mark ? [...document.getElementsByTagName(opener.tagName)].filter((el): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0 && !el.matches(':disabled') && markOf(el) === mark) : []
+  if (same.length === 1) return same[0]!
+  const outer = within.get(opener)
+  return outer ? openerNow(outer) : null
 }
 /** Focus goes back to what opened a layer as it goes: one rule for every layer that took focus
  *  (a modal, the search field). `root`: the layer, while it is still in the page. */
@@ -258,6 +286,35 @@ export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null)
   // A phone keeps its keyboard down: focus does not go back into a text field by itself.
   if (coarse() && opener.matches('input, textarea, [contenteditable]')) return
   opener.focus({ preventScroll: true })
+}
+
+const CONTROLS = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+/** A layer keeps the keyboard when a control of its own frame (`frame`: its head) had focus and is
+ *  taken out of the page (a button that a lost right removes): focus, left on nothing, moves to the
+ *  layer's way out (`exit`), else to its first control, and as focusBack never into a text field on a
+ *  touch screen. What the layer holds (a list's rows, an Undo line) gives focus back itself. The
+ *  answer is the layer's onFocusCapture. */
+export function useFocusKept(root: RefObject<HTMLElement | null>, frame: string, exit?: string) {
+  const held = useRef<Element | null>(null)
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const watch = new MutationObserver(() => {
+      const gone = held.current
+      if (!gone || gone.isConnected) return
+      held.current = null
+      const active = document.activeElement
+      if (active && active !== document.body) return
+      const shown = (all: string) => [...el.querySelectorAll<HTMLElement>(all)].find((c) => c.getClientRects().length > 0 && !(coarse() && c.matches('input, textarea, [contenteditable]')))
+      ;((exit && shown(exit)) || shown(CONTROLS))?.focus({ preventScroll: true })
+    })
+    watch.observe(el, { childList: true, subtree: true })
+    return () => watch.disconnect()
+  }, [root, exit])
+  return (e: { target: EventTarget }) => {
+    const at = e.target as Element, el = root.current
+    held.current = el && [...el.querySelectorAll(frame)].some((part) => part.contains(at)) ? at : null
+  }
 }
 
 /** A layer for as long as `open`: Escape (and `key`) while it is the top one. */
@@ -317,12 +374,15 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
   const hold = Boolean(options.hold)
   useLayoutEffect(() => {
     const free = hold ? holdApp() : undefined
+    const card = root.current
+    if (card) modalOpeners.set(card, opener)
     let done = false
     const release = (letGo.current = () => {
       // Taking another card's place, it goes back to what opened that one.
       const first = layer.opener() ?? opener
       layer.drop()
       free?.()
+      if (card) modalOpeners.delete(card)
       if (done) return
       done = true
       focusBack(first, root.current)
@@ -348,7 +408,12 @@ const entryLayers = (): string[] => (Array.isArray(history.state?.layers) ? hist
 const LINK = 'link'
 // The layers of the entry he was on before the newest one: a link's fresh entry has no state yet.
 let lastLayers: string[] = []
-const note = () => { if (history.state !== null) lastLayers = entryLayers() }
+// The layers of the entry he is on, also a fresh one's (none): which entry a popstate left.
+let hereLayers: string[] = []
+const note = () => {
+  hereLayers = entryLayers()
+  if (history.state !== null) lastLayers = hereLayers
+}
 type Nav = EventTarget & { currentEntry: { index: number } | null; entries(): unknown[] }
 const nav = typeof window === 'undefined' ? undefined : (window as { navigation?: Nav }).navigation
 // A step this file takes through history (a left-behind entry stepped over, a closed layer's entry
@@ -376,17 +441,35 @@ function afterLanding(enter: () => void) {
 }
 if (typeof window !== 'undefined') {
   note()
-  let from = -1
-  nav?.addEventListener('currententrychange', (e) => (from = (e as Event & { from?: { index: number } }).from?.index ?? -1))
+  // His own Back off a link's entry that no layer took (see the popstate below), until it has landed.
+  let from = -1, traverse = false, offLink = false
+  nav?.addEventListener('currententrychange', (e) => {
+    const change = e as Event & { from?: { index: number }; navigationType?: string }
+    from = change.from?.index ?? -1
+    traverse = change.navigationType === 'traverse'
+  })
+  // A link followed in the page is a new entry, with or without a popstate (engines differ).
+  window.addEventListener('hashchange', () => { hereLayers = entryLayers() })
   window.addEventListener('popstate', () => {
+    const ours = steps > 0
     if (steps && --steps === 0) {
       landing = null
       landed()
     }
+    const left = hereLayers
     note()
+    const forward = from >= 0 && (nav?.currentEntry?.index ?? -1) > from
+    // A link's entry that no layer took (a computer's Inbox is no Back layer) shows the page of the
+    // entry under it. His Back from one is not done on that entry, which would change nothing: it goes
+    // on to the page before, past every such entry between (two links in a row). Back that only passes
+    // one, from a page opened after the link, stops on the page under it, as it did.
+    // Without the Navigation API, a traversal is known by its entry's state: a link's new entry has none.
+    if (!ours) offLink = (nav ? traverse : history.state !== null) && !forward && left.at(-1) === LINK
     const innermost = entryLayers().at(-1)
-    if (innermost === undefined || backOpen.has(innermost)) return
-    travel(from >= 0 && (nav?.currentEntry?.index ?? -1) > from)
+    if (innermost !== undefined && !backOpen.has(innermost)) return travel(forward)
+    if (!offLink) return
+    offLink = false
+    travel(false)
   })
 }
 
@@ -396,7 +479,10 @@ if (typeof window !== 'undefined') {
 export function linkEntry() {
   const open = lastLayers.at(-1)
   if (open !== undefined && backOpen.has(open)) travel(false)
-  else history.replaceState({ ...history.state, layers: [LINK] }, '')
+  else {
+    history.replaceState({ ...history.state, layers: [LINK] }, '')
+    hereLayers = [LINK]
+  }
 }
 
 export type BackEntry = { /** This layer's entry is the one on top (nothing opened over it since). */ isTop: () => boolean; /** Close as Back would: take its entry back if it is on top, else call onBack at once. */ back: () => void }

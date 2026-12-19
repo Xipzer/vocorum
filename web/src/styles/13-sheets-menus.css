@@ -206,6 +206,37 @@ button.drawer-close:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* A touch dialog's way out where no X is drawn (SheetWayOut: a panel's sheet, an iPad's form sheet or
+   popover). In the tab order and the accessibility tree, so a keyboard and a screen reader can leave
+   by it; drawn, over the end of its head, only for a keyboard's focus. */
+button.sheet-way-out {
+  position: absolute;
+  z-index: 1;
+  top: 2px;
+  inset-inline-end: 8px;
+  min-width: 72px;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--sheet);
+  color: var(--text-strong);
+  border-radius: var(--r-control);
+  font: var(--fw-medium) var(--fs-body) / 20px var(--font);
+}
+button.sheet-way-out:not(:focus-visible) {
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+button.sheet-way-out:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* A panel that is a dialog takes focus as it opens (Panels.tsx): the card itself, with no ring. */
+.side-panel[role="dialog"]:focus { outline: none; }
 .sheet-layer.phone .grab {
   display: block;
   width: var(--grab-w);
@@ -350,7 +381,7 @@ button.drawer-close:focus-visible {
 .sheet-layer:not(.phone) .choice-sheet .sheet-item.two-line { height: auto; min-height: 56px; }
 .sheet-layer:not(.phone) .choice-sheet .sheet-sub-label { font: var(--fw-regular) var(--fs-body) / 18px var(--font); }
 .sheet-layer:not(.phone) .choice-sheet > :is(.choice-foot, .choice-cancel) { margin: 0 8px 8px; }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   /* Discord's select: 40px tall, 16px text, 2px under the line it answers. */
   .select-trigger { height: 40px; font-size: 16px; line-height: 22px; box-shadow: inset 0 0 0 1px var(--line-raised); }
   .select.open .select-trigger > svg { transform: rotate(180deg); }
@@ -454,7 +485,7 @@ button.drawer-close:focus-visible {
   width: 18px;
   height: 18px;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .select-trigger { box-shadow: inset 0 0 0 1px var(--line-raised); }
   .select-trigger > svg { transform: rotate(-90deg); }
 }
@@ -573,7 +604,7 @@ button.drawer-close:focus-visible {
 
 /* A touch-first screen wider than a phone (an iPad, either way up) keeps the menu at the finger,
    with rows a finger can pick, as tall as the user menu's. A mouse keeps the desktop rows. */
-@media (min-width: 768px) and (pointer: coarse) and (hover: none) {
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse) and (hover: none), (min-width: 768px) and (pointer: fine) and (pointer: coarse) and (hover: none), (min-width: 768px) and (pointer: none) and (pointer: coarse) and (hover: none) {
   .sheet-layer:not(.phone) .sheet-item {
     min-height: 44px;
   }

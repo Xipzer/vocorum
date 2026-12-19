@@ -161,7 +161,7 @@ button.sub-topic:hover, button.channel-page-topic:hover {
 
 /* A touch screen wide enough for the desktop header (an iPad, a phone on its side): the icons
    keep their 32px look and spacing, and each takes a 44pt touch target around it. */
-@media (pointer: coarse) and (min-width: 768px) {
+@media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
   .chat-header .icon-button,
   .panel-head .icon-button {
     position: relative;

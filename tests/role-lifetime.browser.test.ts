@@ -41,7 +41,7 @@ async function editor(theme: string, older = false) {
   const draft = p.locator('.composer textarea').first()
   await draft.fill('Keep planting notes')
   await p.locator('.side-title').click()
-  await p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+  await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
   const settings = p.getByRole('dialog', { name: 'Server settings' })
   await settings.getByRole('button', { name: 'Roles', exact: true }).click()
   const button = (name: string) => settings.getByRole('button', { name, exact: true })

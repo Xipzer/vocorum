@@ -38,7 +38,7 @@ async function fixture(theme: string) {
   const box = p.locator('.composer textarea'); await box.fill(filename)
   const home = p.locator('.rail [data-rail-server].active')
   const target = p.locator('.rail [data-rail-server][aria-label^="Garden"]')
-  const action = p.getByRole('menuitemcheckbox', { name: 'Hide muted channels' })
+  const action = p.getByRole('menuitemcheckbox', { name: 'Hide Muted Channels' })
   const menu = p.locator('.sheet-layer')
   const finish = async () => { release(); await p.context().close() }
   return { p, box, home, target, action, menu, writes, refresh: () => refresh(), current: () => refresh(f.demo.kimaki.guildId), pending, release, finish }
@@ -58,7 +58,7 @@ for (const theme of ['vocorum', 'dark']) {
       await expect.poll(() => title.isEnabled()).toBe(true)
       expect(await menu.count()).toBe(0)
       await title.press('Enter')
-      await p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+      await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
       await p.getByRole('dialog', { name: 'Server settings' }).waitFor()
       expect(await box.inputValue()).toBe(filename)
       expect(writes).toEqual([])
@@ -105,7 +105,7 @@ for (const theme of ['vocorum', 'dark']) {
       await menu.waitFor({ state: 'detached' })
       await target.press('Shift+F10')
       await action.waitFor()
-      expect(await p.getByRole('menuitem', { name: 'Create channel', exact: true }).count()).toBe(0)
+      expect(await p.getByRole('menuitem', { name: 'Create Channel', exact: true }).count()).toBe(0)
       await action.click()
       await expect.poll(() => writes.some(w => w.path === `/client/guilds/${replacement}/settings`)).toBe(true)
       expect(writes).toEqual([{ path: `/client/guilds/${replacement}/settings`, body: { hide_muted_channels: true } }])

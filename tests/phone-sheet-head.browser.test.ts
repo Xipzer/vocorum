@@ -1,7 +1,7 @@
 // The way out of every phone and iPad sheet and page (SheetDismiss): a page pushed in from the side goes
 // back by the arrow at the start of its head, a full 44pt target. A drawer or bottom sheet on a touch
 // screen draws no X (Xipz, 18 Dec: redundant there): it goes by a pull, its grabber, a tap on the dim or
-// Back. A panel docked beside the chat is no drawer and keeps its X; Settings keeps its own close, the
+// Back; an iPad's form sheets and popovers too (Panels.tsx panelForm). Settings keeps its own close, the
 // ringed one with Esc on its full page. Synthetic channels on a test hub; the phone and the iPad opened as
 // the apps, Discord Dark, in both engines.
 import fs from 'node:fs'
@@ -38,7 +38,7 @@ const ways = (p: Page, host: string) => p.locator(host).filter({ visible: true }
   return out
 })
 
-type Surface = { name: string; mode: 'pushed' | 'drawer' | 'docked' | 'dialog' | 'ring'; host: string; open: (p: Page) => Promise<void>; tablet?: boolean; action?: string; at?: () => string; chat?: boolean }
+type Surface = { name: string; mode: 'pushed' | 'drawer' | 'dialog' | 'ring'; host: string; open: (p: Page) => Promise<void>; tablet?: boolean; action?: string; at?: () => string; chat?: boolean }
 const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
 const tap = (p: Page, sel: string) => p.locator(sel).filter({ visible: true }).first().tap()
 const list = async (p: Page) => { await btn(p, 'Channels').tap() }
@@ -53,7 +53,9 @@ const SURFACES: Surface[] = [
   { name: "a channel's page", mode: 'pushed', host: '.panel-sheet .side-panel', open: p => tap(p, '.chat-header .chat-title') },
   { name: 'Search', mode: 'pushed', host: '.search-panel', open: p => btn(p, 'Search messages').tap() },
   { name: 'the Inbox', mode: 'pushed', host: '.inbox-panel', open: async p => { await list(p); await tap(p, '.user-panel > .inbox-button') } },
-  { name: 'Server settings', mode: 'pushed', host: '.settings-push:not([inert])', open: async p => { await list(p); await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server settings', exact: true }).tap() } },
+  // Opened straight on its Overview, that page is the root of its stack, which goes as the list does
+  // (Settings.tsx): no arrow, and no X on a touch screen.
+  { name: 'Server Settings', mode: 'drawer', host: '.settings-push:not([inert])', open: async p => { await list(p); await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).tap() } },
   { name: 'a Settings page', mode: 'pushed', host: '.settings-push.page', open: async p => { await list(p); await tap(p, '.user-panel-me'); await tap(p, '.profile-dock button'); await p.locator('.settings-phone-row').filter({ hasText: /^Appearance/ }).first().tap() } },
   // The Dashboard is a page in the chat's place: its way to the channels is the chat's own.
   { name: 'the Dashboard', mode: 'pushed', host: '.chat.overview .chat-header', open: p => f.go(p, '#/overview'), chat: true },
@@ -64,13 +66,14 @@ const SURFACES: Surface[] = [
   { name: 'Threads where he cannot start one', mode: 'drawer', host: '.threads-panel', open: threadsOf('notes'), at: () => bare },
   { name: 'Agents on an iPad', mode: 'drawer', host: '.agents-panel', tablet: true, open: p => tap(p, '.user-panel > .agents-button') },
   { name: 'Machines on an iPad', mode: 'drawer', host: '.machines-panel', tablet: true, open: p => tap(p, '.user-panel > .machines-button') },
-  { name: "a channel's page on an iPad", mode: 'pushed', host: '.app > .channel-panel', tablet: true, open: p => tap(p, '.chat-header .chat-title') },
-  { name: 'Search on an iPad', mode: 'docked', host: '.search-panel', tablet: true, open: p => btn(p, 'Search messages').tap() },
-  { name: 'user Settings on an iPad', mode: 'dialog', host: '.settings-layer.dialog', tablet: true, open: async p => { await tap(p, '.user-panel-me'); await p.getByText('User Settings').filter({ visible: true }).first().tap() } },
-  { name: 'Server settings on an iPad', mode: 'ring', host: '.settings-layer', tablet: true, open: async p => { await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server settings', exact: true }).tap() } },
+  // An iPad's form sheets (Panels.tsx panelForm) and popovers: no X, a tap outside puts them away.
+  { name: "a channel's page on an iPad", mode: 'drawer', host: '.app > .channel-panel', tablet: true, open: p => tap(p, '.chat-header .chat-title') },
+  { name: 'Search on an iPad', mode: 'drawer', host: '.search-panel', tablet: true, open: p => btn(p, 'Search messages').tap() },
+  { name: 'user Settings on an iPad', mode: 'ring', host: '.settings-layer', tablet: true, open: async p => { await tap(p, '.user-panel-me'); await p.getByText('User Settings').filter({ visible: true }).first().tap() } },
+  { name: 'Server settings on an iPad', mode: 'ring', host: '.settings-layer', tablet: true, open: async p => { await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).tap() } },
 ]
 
-const TITLES = { pushed: 'a page, left by the arrow at its start', drawer: 'a drawer with no X, put away by Back or a tap on the dim', docked: 'docked beside the chat, closed by the X at its end', dialog: 'a dialog, closed by its X', ring: 'full page, closed by the ringed X with Esc under it' }
+const TITLES = { pushed: 'a page, left by the arrow at its start', drawer: 'a drawer with no X, put away by Back or a tap on the dim', dialog: 'a dialog, closed by its X', ring: 'full page, closed by the ringed X, with no Esc on a touch screen' }
 for (const s of SURFACES) test.skipIf(!ready)(`${s.tablet ? 'an iPad' : 'a phone'}: ${s.name} is ${TITLES[s.mode]}`, async () => {
   const p = await f.page(s.tablet ? { width: 1376, height: 1032 } : { width: 390, height: 844 }, { theme: 'dark' }, { touch: true, ios: true })
   try {
@@ -87,15 +90,17 @@ for (const s of SURFACES) test.skipIf(!ready)(`${s.tablet ? 'an iPad' : 'a phone
     }
     const got = await ways(p, s.host)
     console.log('measure', engine, s.name, JSON.stringify(got))
-    const WANT = { pushed: [{ glyph: 'arrow', end: 'start', w: 44, h: 44 }], drawer: [], docked: [{ glyph: 'X', end: 'end', w: 44, h: 44 }], dialog: [{ glyph: 'X', end: 'end', w: 32, h: 32 }], ring: [{ glyph: 'X', end: 'end', w: 36, h: 36 }] }
+    const WANT = { pushed: [{ glyph: 'arrow', end: 'start', w: 44, h: 44 }], drawer: [], dialog: [{ glyph: 'X', end: 'end', w: 32, h: 32 }], ring: [{ glyph: 'X', end: 'end', w: 36, h: 36 }] }
     const want = chat ? chat.map(({ glyph, end, w, h }) => ({ glyph, end, w, h })) : WANT[s.mode]
     if (chat) expect(want).toMatchObject([{ glyph: 'arrow', end: 'start' }])
     expect(got.map(({ glyph, end, w, h }) => ({ glyph, end, w, h }))).toEqual(want)
     const host = p.locator(s.host).filter({ visible: true }).first()
-    // Settings' full page keeps its ringed close, Esc under it, as before.
+    // Settings' full page keeps its ringed close; a touch screen has no Esc key to name under it
+    // (Xipz, 19 Dec), and the user's Settings is that page too, as Discord's iPad app.
     if (s.mode === 'ring') {
       expect(await host.locator('.settings-close').count()).toBe(1)
-      expect(await host.locator('.settings-tools').getByText(/^esc$/i).isVisible()).toBe(true)
+      expect(await host.locator('.settings-layer.dialog').count()).toBe(0)
+      expect(await host.locator('.settings-tools').getByText(/^esc$/i).count()).toBe(0)
     }
     if (s.action) {
       // The sheet's own action ends its head.

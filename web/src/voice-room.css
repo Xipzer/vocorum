@@ -12,7 +12,7 @@
   display: flex;
   flex-direction: column;
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   /* 400px, and never narrower than a docked column (15-side-panels.css). */
   .side-panel.voice-chat {
     width: max(400px, var(--dock-w));
@@ -62,7 +62,7 @@
   flex: none;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* Before joining, as Discord's: the mic, Join, then the chat as a bare glyph. */
   .voice-button.phone-chat {
     display: grid;
@@ -134,7 +134,7 @@
 /* Phones, as Discord's iPhone call: no bar, a row of 32pt chips over the call (collapse, the
    room's name, then audio output, invite and chat at the right), and in the dock only the
    mic and leave on a fill. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .voice-view > .chat-header {
     gap: 12px;
     padding-left: 16px;
@@ -201,7 +201,7 @@
   display: none;
 }
 /* Phones: Discord's 28pt name pill, the mic's state glyph before the name. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .voice-tile .voice-tile-name {
     gap: 4px;
     height: 28px;

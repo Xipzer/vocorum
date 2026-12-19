@@ -94,7 +94,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       await fixtures(p, true)
       await p.locator('.category-name', { hasText: 'Workshop' }).click({ button: 'right' })
-      await p.getByRole('menuitem', { name: 'Mark as read', exact: true }).waitFor()
+      await p.getByRole('menuitem', { name: 'Mark As Read', exact: true }).waitFor()
       expect(await p.getByRole('menuitem', { name: /Edit category|Create Channel/i }).count()).toBe(0)
       await p.keyboard.press('Escape')
       await p.locator('.sheet-layer').waitFor({ state: 'detached' })
@@ -107,8 +107,8 @@ for (const theme of ['vocorum', 'dark']) {
       const { read } = await fixtures(p)
       const category = p.locator('.category-name', { hasText: 'Workshop' })
       await category.click({ button: 'right' })
-      const edit = p.getByRole('menuitem', { name: 'Edit category', exact: true })
-      await p.getByRole('menuitem', { name: 'Mark as read', exact: true }).click()
+      const edit = p.getByRole('menuitem', { name: 'Edit Category', exact: true })
+      await p.getByRole('menuitem', { name: 'Mark As Read', exact: true }).click()
       await expect.poll(() => read.find(write => '202' in write)).toEqual({ '202': '800202', '206': '800206' })
       await category.click({ button: 'right' })
       expect(await edit.count()).toBe(1)
@@ -134,7 +134,7 @@ for (const theme of ['vocorum', 'dark']) {
         [header, name, { '202': '800202', '203': '800203', '206': '800206' }],
       ] as const) {
         await button.click({ button: 'right' })
-        const action = p.getByRole('menuitem', { name: 'Mark server as read' })
+        const action = p.getByRole('menuitem', { name: 'Mark As Read' })
         await action.waitFor()
         expect(await p.locator('.sheet-title').textContent()).toBe(title)
         await p.keyboard.press('ArrowDown')
@@ -157,7 +157,8 @@ for (const theme of ['vocorum', 'dark']) {
       try {
         await safeArea(p, { top: 24, bottom: 20 })
         const { read, notices } = await fixtures(p)
-        if (width < 768) await p.locator('.chat-header .menu').first().tap()
+        // A phone on its side is a phone too (breakpoints.ts): its list is behind the menu button.
+      if (width < 768 || height < 600) await p.locator('.chat-header .menu').first().tap()
         const target = p.locator('.rail button[aria-label^="Garden"]')
         await target.waitFor()
         const card = await pressIcon(p, target)
@@ -187,7 +188,7 @@ for (const theme of ['vocorum', 'dark']) {
         await p.locator('.sheet-layer').waitFor({ state: 'detached' })
         await pressIcon(p, target)
         await p.getByRole('menuitem', { name: 'More Options' }).tap()
-        await p.getByRole('menuitem', { name: 'Mark server as read' }).waitFor()
+        await p.getByRole('menuitem', { name: 'Mark As Read' }).waitFor()
         expect(await p.locator('.sheet-title').last().textContent()).toBe('Garden')
         await p.keyboard.press('Escape')
         await p.locator('.sheet-layer').waitFor({ state: 'detached' })

@@ -18,7 +18,7 @@ async function serverSettings(size: 'desktop' | 'phone' = 'desktop', theme: 'voc
   await f.go(p, `#/c/${f.demo.website.id}`)
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.side-title').click()
-  await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+  await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
   // A phone's settings are a full page named Settings.
   const dialog = size === 'phone' ? p.locator('.settings-layer') : p.getByRole('dialog', { name: 'Server settings' })
   // A phone may open on the list of pages: then the overview is picked.
@@ -33,7 +33,7 @@ async function channelSettings(id: string, size: 'desktop' | 'phone' = 'desktop'
   // A phone has no More button in the header: the title's tap opens the channel's page, whose More opens the same sheet.
   if (size === 'phone') { await p.locator('.chat-header .chat-title').first().tap(); await p.getByRole('button', { name: 'More options' }).tap() }
   else await p.locator('.chat-header button[aria-label="More"]').first().click()
-  await p.locator('.sheet-item', { hasText: /Edit (channel|thread)/ }).click()
+  await p.locator('.sheet-item', { hasText: /Edit (Channel|Thread)/ }).click()
   const dialog = size === 'phone' ? p.locator('.settings-layer') : p.getByRole('dialog', { name: 'Channel settings' })
   // A phone may open on the list of pages: then the overview is picked.
   await dialog.waitFor()
@@ -143,7 +143,7 @@ test.skipIf(!behaviour)('a delayed first-steps read cannot undo a newer change m
     await f.go(p, `#/c/${f.demo.website.id}`)
     await started.promise
     await p.locator('.side-title').click()
-    await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     const settings = p.getByRole('dialog', { name: 'Server settings' })
     const sw = settings.getByRole('switch', { name: 'Copy conversations to Discord' })
     await sw.click()
@@ -264,7 +264,7 @@ test.skipIf(!behaviour)('someone who is not the hub’s owner sees none of it', 
   await p.reload()
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.side-title').click()
-  await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+  await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
   await dialog.getByText('Server overview').first().waitFor()
   expect(await dialog.getByRole('switch', { name: 'Copy conversations to Discord' }).count()).toBe(0)
   await p.context().close()

@@ -19,6 +19,7 @@ import { rolesOf } from './scope.ts'
 import { PanelTabs } from './Panels.tsx'
 import { useDesktop } from './viewport.ts'
 import { chrome } from './TitleBar.tsx'
+import { W } from './menu-words.ts'
 
 export type ProfileOf = { user: User; machine?: string | null }
 type Action = { label: string; icon: IconName; run: () => void }
@@ -100,8 +101,8 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   }
   const actions: Action[] = [
     ...(!user.bot && !me && state.private_channels ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
-    ...(me && sessionActions.settings ? [{ label: 'Edit Profile', icon: 'pencil' as const, run: () => sessionActions.settings?.('account') }] : []),
-    ...(self ? [] : [machine ? { label: 'Copy machine name', icon: 'copy' as const, run: () => void copyText(machine) } : { label: 'Copy user ID', icon: 'copy' as const, run: () => void copyUserId(user.id) }]),
+    ...(me && sessionActions.settings ? [{ label: W.editProfile, icon: 'pencil' as const, run: () => sessionActions.settings?.('account') }] : []),
+    ...(self ? [] : [machine ? { label: 'Copy machine name', icon: 'copy' as const, run: () => void copyText(machine) } : { label: W.copyUserId, icon: 'copy' as const, run: () => void copyUserId(user.id) }]),
   ]
   const buttons = <div className="profile-actions">
     {actions.map((a, i) => (

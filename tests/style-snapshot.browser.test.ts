@@ -269,7 +269,7 @@ async function settings(stage: Stage, section?: string, server = false) {
   await list(stage)
   if (server && !stage.phone) {
     await press(stage, p.locator('.side-title'))
-    await press(stage, p.locator('.sheet-item', { hasText: 'Server settings' }))
+    await press(stage, p.locator('.sheet-item', { hasText: 'Server Settings' }))
   } else {
     await press(stage, p.locator('.user-panel').getByRole('button', { name: 'Settings', exact: true }))
     await press(stage, p.getByRole('button', { name: 'User settings' }).or(p.locator('.profile-dock button')).first())
@@ -451,7 +451,7 @@ const SCENES: Scene[] = [
     await pick(st, 'Edit channel')
     await st.p.getByRole('dialog').first().waitFor()
   } },
-  { name: 'server-menu', run: async (st) => { await list(st); await press(st, st.p.locator('.side-title')); await st.p.locator('.sheet-item', { hasText: 'Server settings' }).waitFor() } },
+  { name: 'server-menu', run: async (st) => { await list(st); await press(st, st.p.locator('.side-title')); await st.p.locator('.sheet-item', { hasText: 'Server Settings' }).waitFor() } },
   { name: 'user-menu', run: async (st) => { await list(st); await press(st, st.p.locator('.user-panel').getByRole('button', { name: 'Settings', exact: true })); await st.p.getByRole('button', { name: 'User settings' }).or(st.p.locator('.profile-dock button')).first().waitFor() } },
   { name: 'create-channel', run: async (st) => { await list(st); await press(st, st.p.locator('.side-title')); await press(st, st.p.locator('.sheet-item', { hasText: /^Create channel$/i }).first()); await st.p.getByRole('dialog').waitFor() } },
   { name: 'switcher', on: (size) => size.kind !== 'phone', run: async (st) => { await chat(st, st.s.gallery.id); await st.p.keyboard.press('Control+k'); await st.p.locator('.switcher').waitFor(); await st.p.keyboard.type('web'); await st.p.locator('.switcher-item.picked', { hasText: 'website' }).waitFor() } },

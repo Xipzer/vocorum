@@ -90,7 +90,7 @@ const openServerSettings = async (p: Page) => {
     await dialog(p).waitFor({ state: 'detached' })
   }
   await p.locator('.side-title').click()
-  await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+  await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
   await dialog(p, 'Server settings').waitFor()
 }
 // A button's fill against the token it should wear, in the Vocorum theme and in Dark (buttons ease
@@ -780,7 +780,7 @@ test.skipIf(!ready)('roles: a role row’s right-click menu has Edit, Duplicate,
   await rows('new role').first().waitFor()
   const items = () => page.locator('.sheet-item, [role="menuitem"]').allInnerTexts().then((t) => t.map((x) => x.trim()))
   await rows('new role').first().click({ button: 'right' })
-  await expect.poll(items).toEqual(['Edit', 'Duplicate', 'Delete', 'Copy ID'])
+  await expect.poll(items).toEqual(['Edit', 'Duplicate', 'Delete', 'Copy Role ID'])
   if (process.env['HUB_SCREENSHOTS']) for (const theme of ['vocorum', 'og']) {
     await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
     await page.waitForTimeout(150)
@@ -806,7 +806,7 @@ test.skipIf(!ready)('roles: a role row’s right-click menu has Edit, Duplicate,
   await dialog(page).getByRole('heading', { name: 'new role' }).waitFor()
   await dialog(page).locator('.settings-back').click()
   await rows('@everyone').click({ button: 'right' })
-  await expect.poll(items).toEqual(['Edit', 'Copy ID'])
+  await expect.poll(items).toEqual(['Edit', 'Copy Role ID'])
   // A menu in settings: Back closes the menu alone (layers.ts useBackEntry), settings stays.
   await page.goBack()
   await expect.poll(items).toEqual([])

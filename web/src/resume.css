@@ -43,7 +43,7 @@
   color: var(--text-muted);
   padding-left: 22px;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .resume-error-text {
     -webkit-line-clamp: 2;
   }
@@ -133,7 +133,7 @@
 .resume-select .select {
   margin: 0;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .resume-wait-error .resume-error-text {
     -webkit-line-clamp: 2;
   }

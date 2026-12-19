@@ -188,7 +188,7 @@
    with their grouped cards (lighter than the sheet, not darker), the box and its words, and the
    grey text one step brighter (names and times #96979e, categories and section heads #abacb2,
    message text #fbfbfb). Tokens only (themes.test.ts): the parts read them (24-metrics-phone.css). */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root[data-theme='dark'] {
     --sheet: #242429;
     --group: #2d2d32;

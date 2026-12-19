@@ -29,7 +29,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`tablet server priv
     })
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.side-title').tap()
-    await p.locator('.sheet-item', { hasText: 'Server settings' }).tap()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).tap()
     await p.locator('.settings-nav-item', { hasText: /^Privacy settings$/ }).tap()
     const activity = p.getByRole('switch', { name: 'Show where I am' })
     await activity.waitFor()

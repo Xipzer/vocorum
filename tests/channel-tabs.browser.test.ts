@@ -1,5 +1,5 @@
-// A channel's tabs read the same on its page and in Search within it: one order, Members first and,
-// with words typed, Messages before them; the chosen tab is always wholly in view in its strip, on a
+// A channel's tabs read the same on its page and in Search within it: one order, Members first, after
+// Search's Recent and, with words typed, after Messages in Recent's place; the chosen tab is always wholly in view in its strip, on a
 // 390pt phone too; and a machine's own bot has one name in every list of people. Synthetic messages on
 // a test hub; the phone opened as the iPhone app, Discord Dark, both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -49,7 +49,7 @@ test.skipIf(!ready)("a phone: Search in a channel has its page's tabs in its pag
     await p.goBack()
     await p.locator('.panel-sheet').waitFor({ state: 'detached' })
     await search(p)
-    expect(await names(p, '.search-panel .search-tab')).toEqual(page)
+    expect(await names(p, '.search-panel .search-tab')).toEqual(['Recent', ...page])
     await type(p, 'deploy')
     expect(await names(p, '.search-panel .search-tab')).toEqual(['Messages', ...page])
     // Members, which the strip used to push off a 390pt screen, is wholly in view.
@@ -81,7 +81,9 @@ test.skipIf(!ready)("a phone: a machine's bot has the same name in Search's Memb
     await p.goBack()
     await p.locator('.panel-sheet').waitFor({ state: 'detached' })
     await search(p)
-    await p.locator('.search-panel .search-place').first().waitFor()
+    // Search opens on Recent (its Suggested channels are .search-place rows too): Members is picked.
+    await p.locator('.search-panel .search-tab', { hasText: 'Members' }).first().tap()
+    await p.locator('.search-panel .search-head', { hasText: /^Members/ }).waitFor()
     expect((await names(p, '.search-panel .search-place b')).sort()).toEqual(listed)
     expect(listed).toContain('Workstation')
   } finally { await p.context().close() }

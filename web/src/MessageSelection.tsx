@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Message } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon, Tick } from './icons.tsx'
+import { shownFileName } from './spoiler-file.ts'
 import { plain } from './text.ts'
 
 const LIMIT = 100
@@ -99,7 +100,8 @@ export function PickRow({ message, allowed, selection, children }: { message: Me
     }
   }, [message, checked])
   const name = message.author.global_name ?? message.author.username
-  const excerpt = plain(message.content).slice(0, 100) || message.attachments[0]?.filename || message.embeds[0]?.title || 'Message'
+  const file = message.attachments[0]
+  const excerpt = plain(message.content).slice(0, 100) || (file && shownFileName(file)) || message.embeds[0]?.title || 'Message'
   return <div className={`pick-row${checked ? ' picked' : ''}${allowed ? '' : ' unavailable'}`}>
     <div inert>{children}</div>
     {allowed && <button className="message-choice" role="checkbox" aria-checked={checked} aria-label={`${name}: ${excerpt}`} data-pick-id={message.id} disabled={selection.busy} onClick={(e) => selection.toggle(e.currentTarget, e.shiftKey)}>

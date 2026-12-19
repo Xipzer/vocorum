@@ -23,13 +23,13 @@
 }
 /* A phone (Phone rules, 01-tokens-base.css): nothing floats closer to a side than a page's own
    inset, and a floating bar has the floating corners. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .notice {
     width: calc(100vw - 2 * var(--page-inset));
     border-radius: var(--float-r);
   }
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   /* Desktop: bottom right, above the composer, clear of the header's controls. */
   .notice {
     left: auto;

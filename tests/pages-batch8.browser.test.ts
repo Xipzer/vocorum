@@ -82,7 +82,7 @@ test.skipIf(!behaviour)('a bookmark in the Inbox has Remind me, which sets a rem
 async function members(p: Page) {
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.side-title').click()
-  await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+  await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
   const layer = p.getByRole('dialog', { name: 'Server settings' })
   await layer.locator('.settings-nav-item', { hasText: /^Members$/ }).click()
   return layer
@@ -104,7 +104,7 @@ test.skipIf(!ready)('a delayed server save never follows the selection into a ne
     })
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.side-title').click()
-    await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     const field = p.getByRole('textbox', { name: 'Server name' })
     await field.fill('First rename')
     await field.press('Enter')
@@ -144,7 +144,7 @@ test.skipIf(!ready)('server rename keeps queued edits with their server and stop
     })
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.side-title').click()
-    await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     const field = p.getByRole('textbox', { name: 'Server name' })
     await field.fill('Original edit')
     await field.press('Enter')
@@ -188,7 +188,7 @@ test.skipIf(!ready)('channel privacy does not continue a staged override after M
     })
     await f.go(p, `#/c/${id}`)
     await p.locator('.side-title').click()
-    await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     const layer = p.locator('.settings-layer')
     await layer.getByRole('button', { name: 'Channels', exact: true }).click()
     await layer.getByRole('button', { name: 'Edit website', exact: true }).click()
@@ -223,7 +223,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
         await p.locator('.profile-dock button').tap()
       } else {
         await p.locator('.side-title').click()
-        await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+        await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
       }
       const layer = p.locator('.settings-layer')
       const nav = layer.locator('.settings-nav-item, .settings-phone-row')
@@ -347,7 +347,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     await layer.locator('.settings-nav-item, .settings-phone-row', { hasText: /^Roles$/ }).click()
     const row = layer.locator('.settings-channel', { hasText: 'Publishers' })
     await row.click({ button: 'right' })
-    await p.getByText('Copy ID', { exact: true }).first().waitFor()
+    await p.getByText('Copy Role ID', { exact: true }).first().waitFor()
     const removeRole = p.locator('.sheet-item, [role="menuitem"]', { hasText: /^Delete$/ })
     await removeRole.waitFor()
     manage = false
@@ -357,7 +357,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId })
     await expect.poll(() => layer.getByRole('button', { name: 'Create role' }).isEnabled()).toBe(true)
     expect.soft(await removeRole.count()).toBe(0)
-    if (!await p.getByText('Copy ID', { exact: true }).count()) await row.click({ button: 'right' })
+    if (!await p.getByText('Copy Role ID', { exact: true }).count()) await row.click({ button: 'right' })
     expect(await p.getByText('Duplicate', { exact: true }).count()).toBe(0)
     await p.locator('.sheet-item, [role="menuitem"]', { hasText: /^Edit$/ }).click()
     await expect.poll(() => layer.getByRole('textbox', { name: 'Role name' }).inputValue()).toBe('Publishers')

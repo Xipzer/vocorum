@@ -284,7 +284,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 /* A phone with no grid: the sheet is the bar alone, and it spans the sheet, its actions sharing the
    width, not a short card in the middle of an empty drawer. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .attach-sheet:not(.grid):not(.content) .attach-bar {
     align-self: stretch;
     max-width: none;
@@ -479,7 +479,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 
 /* A touch tablet (an iPad): the drawer spans the chat's column, as the box above it does, and
    leaves the channel list and its user panel alone (it ran the screen's width, over them). */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .attach-sheet {
     margin-left: calc(-1 * var(--attach-in-left, 16px));
     margin-right: calc(-1 * var(--attach-in-right, 16px));
@@ -491,7 +491,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 
 /* While the sheet is open the + is an X: the same glyph, turned (a 12pt X, as Discord's). */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .composer .attach > svg {
     /* One continuous transform: reversing it starts at the angle on screen. */
     will-change: transform;
@@ -528,7 +528,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 /* While the sheet is open the chat above it dims, as Discord's (its text at about 70%, measured on
    his iPhone: 163 where it is 225, on the same background); the files and the box do not. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat > .messages,
   .chat .messages {
     transition: opacity var(--sheet-move) var(--sheet-ease);
@@ -537,7 +537,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
     opacity: 0.7;
   }
 }
-@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+@media (max-width: 767px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (max-height: 599px) and (prefers-reduced-motion: reduce) {
   .chat .messages {
     transition: none;
   }

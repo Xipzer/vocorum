@@ -11,6 +11,8 @@ import { linksOf, type FoundLink } from './text.ts'
 import { api, ApiError, type Attachment, type Channel, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
 import { Icon } from './icons.tsx'
 import { bytes, FileGlyph, InlineVideo, isSpoiler, kindOf, Lightbox, Thumbnail } from './Media.tsx'
+import { SPOILER_WORD } from '../../src/spoiler-text.ts'
+import { shownFileName } from './spoiler-file.ts'
 import { Empty, when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 
@@ -195,7 +197,7 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
       {live.map(tile => {
         const { a, r } = tile, hidden = isSpoiler(a)
         return <button key={tileKey(tile)} data-media-key={tileKey(tile)} className="search-media-tile" onClick={() => read(tile)} aria-label={hidden ? 'Spoiler: jump to message' : `${a.filename}, from ${author(r)}`}>
-          {hidden ? 'Spoiler' : kindOf(a) === 'video' ? <InlineVideo src={a.url} muted preload="metadata" /> : <Thumbnail url={a.proxy_url ?? a.url} width={a.width} alt={a.description ?? a.filename} />}
+          {hidden ? SPOILER_WORD : kindOf(a) === 'video' ? <InlineVideo src={a.url} muted preload="metadata" /> : <Thumbnail url={a.proxy_url ?? a.url} width={a.width} alt={a.description ?? a.filename} />}
         </button>
       })}
     </div>
@@ -246,7 +248,8 @@ export function FileRows({ results, onOpen }: { results: SearchResult[]; onOpen:
             <FileGlyph kind={kindOf(a)} />
           </span>
           <span className="find-text">
-            <b>{a.filename}</b>
+            {/* A spoilered file's name is what its spoiler hides: the row says so, and still opens the message. */}
+            <b>{shownFileName(a)}</b>
             <span className="find-sub num">
               {bytes(a.size)} · {when(r.message.timestamp)}
             </span>

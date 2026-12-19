@@ -80,6 +80,7 @@ import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, type UnsentActions } from './unsent.ts'
 import { useFailed, whenHubAnswers } from './hub-away.ts'
+import { W } from './menu-words.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -624,7 +625,7 @@ function unsentSheet(message: Message, actions: UnsentActions, at?: SheetAt): Sh
   return { at, title, subtitle: why, groups: [[
     ...(actions.retry ? [{ label: 'Retry', icon: 'repeat' as const, run: actions.retry }] : []),
     ...(actions.more ?? []),
-    ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
+    ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
   ], [{ label: 'Delete', icon: 'trash' as const, red: true, run: actions.discard }]] }
 }
 // A committed message may still be waiting for the agent. Only an explicit
@@ -1087,7 +1088,7 @@ const MessageItem = memo(function MessageItem({
       groups: [[{ label: 'Pin', icon: 'pin', run: apply }, { label: 'Cancel', icon: 'close', run: () => {} }]],
     })
   }
-  const pinAction = (at: SheetAt) => pinOk ? [{ label: message.pinned ? 'Unpin Message' : 'Pin Message', icon: 'pin' as const, run: () => changePin(at) }] : []
+  const pinAction = (at: SheetAt) => pinOk ? [{ label: message.pinned ? W.unpinMessage : W.pinMessage, icon: 'pin' as const, run: () => changePin(at) }] : []
   const removePreviews = mine && embeds.length && message.channel_id === channelId && !message.local && !message.pending && !privateReply && !message.origin && !message.discord_echo && !feed && !forward && editing === null && store.data.state?.features?.includes('suppress-embeds')
     ? (button: HTMLButtonElement) => {
         const { accessVersion } = store.data
@@ -1135,24 +1136,24 @@ const MessageItem = memo(function MessageItem({
       ],
       groups: [
         [
-          ...(mine && message.content ? [{ label: 'Edit Message', icon: 'pencil' as const, run: beginEdit }] : []),
+          ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, run: () => setDialog('forward') }]),
-          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: 'Create Thread', icon: 'thread' as const, run: () => setDialog('thread') }] : []),
+          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, run: () => setDialog('thread') }] : []),
         ],
         [
-          ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
-          { label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(channelId, message.id) },
+          ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
+          { label: W.markUnread, icon: 'eye', run: () => store.markUnread(channelId, message.id) },
           ...pinAction(at),
           ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, chevron: true, run: () => remind(at) }] : []),
           ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => (location.hash = `#/c/${c.id}`)).catch(() => {}) }] : []),
           ...(message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
-          { label: 'Copy Message Link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
-          ...(developerMode() ? [{ label: 'Copy Message ID', icon: 'hash' as const, run: () => void copyText(message.id) }] : []),
+          { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
+          ...(developerMode() ? [{ label: W.copyMessageId, icon: 'hash' as const, run: () => void copyText(message.id) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        mine || canManage ? [{ label: 'Delete Message', icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
+        mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
       ],
     }
   }
@@ -1169,28 +1170,28 @@ const MessageItem = memo(function MessageItem({
       subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
       groups: [
         [
-          { label: 'Add Reaction', icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
+          { label: W.addReaction, icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
         ],
         [
-          ...(mine && message.content ? [{ label: 'Edit Message', icon: 'pencil' as const, run: beginEdit }] : []),
+          ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, run: () => setDialog('forward') }]),
-          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: 'Create Thread', icon: 'thread' as const, run: () => setDialog('thread') }] : []),
+          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, run: () => setDialog('thread') }] : []),
         ],
         [
-          ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
+          ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
           ...pinAction(at),
           ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)) }] : []),
-          { label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(channelId, message.id) },
-          { label: 'Copy Message Link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
+          { label: W.markUnread, icon: 'eye', run: () => store.markUnread(channelId, message.id) },
+          { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           // Vocorum's own, after Discord's.
           ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        mine || canManage ? [{ label: 'Delete Message', icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
+        mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
         // Discord's desktop shows the ID last, in Developer Mode only.
-        developerMode() ? [{ label: 'Copy Message ID', icon: 'hash', run: () => void copyText(message.id) }] : [],
+        developerMode() ? [{ label: W.copyMessageId, icon: 'hash', run: () => void copyText(message.id) }] : [],
       ],
     })
   // As in Discord, deleting asks first: there is no undo.
@@ -2200,13 +2201,16 @@ export function Chat({
       title,
       subtitle: [parent ? `#${parent.name}` : null, topic].filter(Boolean).join(' · ') || undefined,
       groups: [
-        !selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: () => selection.start() }] : [],
+        [
+          ...(list.length ? [{ label: W.jumpToTop, icon: 'arrowUp' as const, run: () => void toTop() }] : []),
+          ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: () => selection.start() }] : []),
+        ],
         // Everywhere the header holds only the title and Search: a phone and a touch tablet.
         (!isDesktop()
           ? [
               { label: 'Threads', icon: 'threads', run: onThreads },
               { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setToast, setSheet)), more: () => bellSheet(state, channel, at, setToast, setSheet) },
-              { label: 'Pinned messages', icon: 'pin', run: onPins },
+              { label: W.pinnedMessages, icon: 'pin', run: onPins },
               { label: 'Members', icon: 'members', run: onMembers },
               { label: 'Search', icon: 'search', run: onSearch },
             ]
@@ -2218,14 +2222,14 @@ export function Chat({
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : setRenaming(title)) }] : []),
-          { label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) },
+          { label: favourite ? W.removeFromFavorites : W.addToFavorites, icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) },
           store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) },
         ],
         alerts,
-        manageThread ? [{ label: channel.thread_metadata?.archived ? 'Unarchive' : 'Archive', icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: () => void whenHubAnswers(() => api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch((e: Error) => setToast(e.message)) }] : [],
+        manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: () => void whenHubAnswers(() => api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch((e: Error) => setToast(e.message)) }] : [],
         [
-          { label: isThread ? 'Edit thread' : 'Edit channel', icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
-          { label: 'Copy link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
+          { label: isThread ? W.editThread : W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
+          { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
         ],
         membership,
       ].filter((g): g is SheetAction[] => g.length > 0) as SheetAction[][],
@@ -2498,6 +2502,33 @@ export function Chat({
     // Kept at the end from here: the render that draws the newest messages puts the view there before it is shown.
     follow.settle(el, 'end')
   }
+  // Discord's Jump To Top: the chat's oldest message, loaded where it is not yet, at the top of the view.
+  const toTop = async () => {
+    if (!scroller.current) return
+    waitingJump.current = null
+    const mine = ++jumping.current
+    const page = store.data.messages[channel.id]
+    const whole = page && !page.initialPending && !page.hasMore && !page.gaps?.length
+    let first: string | undefined
+    if (!whole) {
+      try {
+        first = (await api.messagesAfter(channel.id, '0')).messages.find((m) => m.channel_id === channel.id)?.id
+      } catch {
+        if (mine === jumping.current) setToast('Could not reach the top. Try again.')
+        return
+      }
+      if (mine !== jumping.current) return
+    }
+    if (first) await jump(first, undefined, undefined, true)
+    else onTop()
+  }
+  const onTop = () => {
+    const pane = scroller.current
+    if (!pane) return
+    place.current = undefined
+    follow.settle(pane, 'free')
+    pane.scrollTo({ top: 0, behavior: motion() })
+  }
   // A tap during a fling can have a touchend but no click: the browser consumes
   // it to stop the fling. Only take a single stationary tap on the jump button.
   const presentTouch = useRef<React.Touch | undefined>(undefined)
@@ -2717,7 +2748,7 @@ export function Chat({
   // Explicit targets can skip to a bounded window. Unread boundaries and
   // replies still follow their existing page and gap rules.
   // One jump at a time: it ends when another starts or the chat closes.
-  const jump = async (id: string, unreadAfter?: string, fromReply?: string) => {
+  const jump = async (id: string, unreadAfter?: string, fromReply?: string, top = false) => {
     stopGlide()
     const mine = jumping.current
     const access = store.data.accessVersion
@@ -2732,7 +2763,7 @@ export function Chat({
     // An incomplete first page says nothing about whether the message exists.
     // Wait for a real page, even across retries, without polling or reading its tail.
     if (!page || page.initialPending || page.initialFailed) {
-      waitingJump.current = () => { if (current()) void jump(id, unreadAfter, fromReply) }
+      waitingJump.current = () => { if (current()) void jump(id, unreadAfter, fromReply, top) }
       return
     }
     const explicit = !unreadAfter && !fromReply
@@ -2788,6 +2819,9 @@ export function Chat({
     if (unreadAfter) return setToast('Could not reach the first new message. Try again.')
     const el = scroller.current?.querySelector<HTMLElement>(`#m-${id}`)
     if (!el) {
+      // The chat's first message has no row in this view (a board's carrier, a private reply to
+      // someone else): its start is loaded, and the top of it is the first one that is drawn.
+      if (top && revealing) return onTop()
       if (revealing) return setToast('That message is hidden in this view.')
       if (pages >= 40 || attempts >= 400) return setToast('Could not reach that message. Try again.')
       return setToast('That message is no longer here')
@@ -2796,6 +2830,7 @@ export function Chat({
     if (!pane?.contains(el)) return
     // A same-turn link can be visible again before the cover observer runs.
     history.supersede(el)
+    if (top) return onTop()
     // From the end, centring a row in the lower half of the view cannot move the list, and
     // no scroll event will come to say the reader is still there: they stay followed.
     const row = el.getBoundingClientRect(), view = pane.getBoundingClientRect()

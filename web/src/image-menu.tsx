@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom'
 import { appCan, invoke, native, shareOrigin } from './native.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
+import { W } from './menu-words.ts'
 
 /** The link to the file as a browser sees it: in the app, on the hub's own address. */
 export function mediaLink(url: string): string {
@@ -101,12 +102,12 @@ export function imageMenu(url: string, name: string, at: { x: number; y: number 
     title: name,
     groups: [
       [
-        { label: 'Copy Image', duringTap: true, ...(phone ? { icon: 'image' as const } : {}), run: () => void copy() },
+        { label: W.copyImage, duringTap: true, ...(phone ? { icon: 'image' as const } : {}), run: () => void copy() },
         { label: 'Save Image', duringTap: true, ...(phone ? { icon: 'download' as const } : {}), run: () => saveImage(url, name, source) },
       ],
       [
-      { label: 'Copy Media Link', duringTap: true, ...(phone ? { icon: 'link' as const } : {}), run: () => void copyMediaLink(url, source) },
-        { label: 'Open Media Link', duringTap: true, ...(phone ? { icon: 'external' as const } : { end: 'external' as const }), run: () => void window.open(mediaLink(url), '_blank', 'noopener') },
+      { label: W.copyMediaLink, duringTap: true, ...(phone ? { icon: 'link' as const } : {}), run: () => void copyMediaLink(url, source) },
+        { label: W.openMediaLink, duringTap: true, ...(phone ? { icon: 'external' as const } : { end: 'external' as const }), run: () => void window.open(mediaLink(url), '_blank', 'noopener') },
       ],
     ],
   }

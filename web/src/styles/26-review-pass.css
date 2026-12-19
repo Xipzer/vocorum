@@ -1,6 +1,6 @@
 /* ===== Review pass. Last in the file on purpose:
    these settle conflicts with earlier blocks. ===== */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   /* A panel that is a column of the app keeps the room of an iPad's status bar above what it
      shows (0 on a computer), as the list does (.side-main) and the chat's header does in its own
      height (04-chat-header.css). The header rows' heights are with their components: the chat's
@@ -87,7 +87,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   border-top-left-radius: 0;
 }
 /* Phones: the header is the chat's surface with one rule, never a black band. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat-header,
   .panel-head {
     background: var(--bg-2);
@@ -95,7 +95,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   }
 }
 /* Threads line up with channel names; Discord's 8px tick. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .tree {
     --branch-inset: 11px;
   }
@@ -176,7 +176,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   color: var(--text-muted);
 }
 /* Discord's date label: 4px from its rules, at the secondary step (5.96:1 there, 5.99:1 here). */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .day-divider {
     gap: 4px;
     color: var(--text-faint);
@@ -256,7 +256,7 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
 /* The open row's gear, and the pressed row's, on every wide layout. Hovering brings them up only
    where there is a pointer to hover: a touch screen keeps its last touch as a hover, and would
    leave a row's tools up after a tap (an iPad, a phone on its side). Its hold menu has both. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .channel:is(.active, :active) .row-gear {
     display: inline-grid;
   }
@@ -265,7 +265,7 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
     margin-left: 6px;
   }
 }
-@media (min-width: 768px) and (hover: hover) {
+@media (min-width: 768px) and (min-height: 600px) and (hover: hover), (min-width: 768px) and (pointer: fine) and (hover: hover), (min-width: 768px) and (pointer: none) and (hover: hover) {
   .channel:hover :is(.row-gear, .row-invite) {
     display: inline-grid;
   }
@@ -273,7 +273,7 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
     margin-left: 6px;
   }
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .chat-titles {
     align-items: center;
   }
@@ -370,7 +370,7 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   --ring: color-mix(in srgb, var(--backdrop, var(--bg-1)), rgb(var(--tint-rgb)) 5%);
   background: var(--ring);
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .footer {
     background: var(--composer-fill);
     border-color: var(--composer-rule);

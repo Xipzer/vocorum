@@ -73,7 +73,7 @@ async function scene(phone: boolean, holdActions = false) {
       await p.locator('.thread-search-tools').getByRole('button', { name: 'Invite people' }).tap()
     } else {
       await p.locator('.side-title').click()
-      await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+      await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
       await p.locator('.settings-nav-item', { hasText: /^Members$/ }).click()
     }
     await invite.waitFor()

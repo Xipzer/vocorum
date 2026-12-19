@@ -70,7 +70,7 @@
    opens (HoldRow); Stop stays beside the run's other controls. */
 .ov-item .ov-hold .ov-age, .run-row.run-touch .ov-hold .ov-age { visibility: visible; margin-right: 0; }
 .ov-hold .hold-row-content { display: grid; grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* Open to answer has its own 44px row instead of sharing the question's. */
   .ov-hold .ov-open { min-height: 44px; margin-top: 0; }
   .ov-hold .ov-open::after { content: none; }

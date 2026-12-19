@@ -10,6 +10,7 @@ import { Icon } from './icons.tsx'
 import { useLayer } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { bytes, Lightbox, unavailableFile } from './Media.tsx'
+import { shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
 import { drawn, listen } from './perf.ts'
 import { useStable } from './stable.ts'
@@ -26,7 +27,7 @@ export type Jump = (channelId: string, messageId: string) => void
 export type Kind = 'image' | 'video' | 'audio' | 'markdown' | 'table' | 'code' | 'pdf' | 'file'
 // A file in the thread has the message it came in; an item an agent published (workspace-items.ts) has only its time.
 type Version = { attachment: Attachment; message?: Message; at: number; v?: number }
-export type Output = { key: string; name: string; kind: Kind; versions: Version[] }
+export type Output = { key: string; name: string; /** What a list or a title calls it: a spoilered file's name stays hidden (spoiler-file.ts). */ label: string; kind: Kind; versions: Version[] }
 
 const MAX_PAGES = 12
 const FOOTER = /^(-#|>) \*?[^\n]*⋅[^\n]*\d+%[^\n]*?\*?(\s*<@!?\d+>)?\s*$/m
@@ -97,9 +98,12 @@ export function useOutputs(channelId: string, boardMessage: string | null = null
         if (attachment.waveform || unavailableFile(attachment)) continue
         const kind = kindOf(attachment)
         const key = `${kind}:${stem(attachment.filename)}`
-        const group = groups.get(key) ?? { key, name: attachment.filename.replace(/^SPOILER_/, ''), kind, versions: [] }
+        // Its name (what it is: its kind, its address) and what it is called, the newest version's.
+        const name = attachment.filename.replace(/^SPOILER_/, '')
+        const group = groups.get(key) ?? { key, name, label: shownFileName(attachment), kind, versions: [] }
         group.versions.push({ attachment, message, at: time(message.id) })
-        group.name = attachment.filename.replace(/^SPOILER_/, '')
+        group.name = name
+        group.label = shownFileName(attachment)
         groups.set(key, group)
       }
     }
@@ -189,8 +193,8 @@ const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJ
                 {images.slice(0, 9).map((o) => {
                   const last = o.versions.at(-1)!
                   return (
-                    <button key={o.key} className="ws-shot" onClick={() => setLook({ key: o.key, v: o.versions.length - 1 })} title={o.name}>
-                      <img src={last.attachment.proxy_url ?? last.attachment.url} alt={o.name} loading="lazy" />
+                    <button key={o.key} className="ws-shot" onClick={() => setLook({ key: o.key, v: o.versions.length - 1 })} title={o.label}>
+                      <img src={last.attachment.proxy_url ?? last.attachment.url} alt={o.label} loading="lazy" />
                       {o.versions.length > 1 && <span className="ws-badge num">{o.versions.length}</span>}
                     </button>
                   )
@@ -202,7 +206,7 @@ const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJ
               return (
                 <button key={o.key} className="ws-row" onClick={() => setLook({ key: o.key, v: o.versions.length - 1 })}>
                   <Icon name="file" size={18} />
-                  <span className="ws-row-text">{o.name}</span>
+                  <span className="ws-row-text">{o.label}</span>
                   {o.versions.length > 1 && <span className="ws-versions num">v{o.versions.length}</span>}
                   <span className="ws-meta num">{agoAt(last.at)}</span>
                 </button>

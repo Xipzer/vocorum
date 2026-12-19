@@ -18,7 +18,7 @@
 @media (hover: hover) { .board-line:hover .board-correct { opacity: 1; } }
 .board-task { align-self: flex-start; display: grid; place-items: center; width: 16px; min-height: 20px; flex: none; color: var(--text-muted); }
 .board-task.current { color: var(--accent); }.board-line[data-done] .board-prose { color: var(--text-muted); }
-@media (hover: none), (max-width: 767px) { .board-line .board-correct { width: 32px; height: 32px; opacity: 1; } }
+@media (hover: none), (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .board-line .board-correct { width: 32px; height: 32px; opacity: 1; } }
 .look-filter { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; flex-wrap:wrap; }
 .look-filter label { display:flex; align-items:center; gap:6px; min-width:0; max-width:100%; padding:4px 8px; border-radius:var(--r-control); background:var(--bg-0); color:var(--text-muted); }
 .look-filter input { min-width:0; width:12em; max-width:100%; border:0; background:transparent; color:var(--text); font:400 14px/20px var(--font); }

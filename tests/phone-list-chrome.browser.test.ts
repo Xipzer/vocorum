@@ -256,7 +256,7 @@ inBoth('tapping outside Machines or Agents dismisses only the drawer, even above
   }
 })
 
-inBoth('an iPad opens Agents and Machines from the bottom bar as centred sheets', async (app) => {
+inBoth('an iPad opens Agents and Machines from the bottom bar as popovers hung from their buttons', async (app) => {
   const size = { width: 1376, height: 1032 }
   const p = await f.page(size, {}, { touch: true, ...app })
   try {
@@ -265,11 +265,13 @@ inBoth('an iPad opens Agents and Machines from the bottom bar as centred sheets'
     expect((await marksOf(p)).map(m => m.kind)).toEqual(barButtons)
     for (const kind of ['agents', 'machines']) {
       await p.locator(`.user-panel > .${kind}-button`).tap()
+      // A popover (Panels.tsx panelForm): over its button, which it does not cover.
       const sheet = await box(p, `.${kind}-panel`)
-      expect(sheet.left).toBe(size.width - sheet.right)
-      expect(sheet.bottom).toBe(size.height)
-      // No X on a touch screen's drawer: a tap on the dim beside it puts it away.
-      await p.touchscreen.tap(20, 300)
+      const button = await box(p, `.user-panel > .${kind}-button`)
+      expect(sheet.bottom).toBeLessThanOrEqual(button.top)
+      expect(sheet.left).toBeLessThanOrEqual(button.left)
+      // No X on a touch screen: a tap outside it puts it away.
+      await p.touchscreen.tap(size.width - 8, 120)
       await p.locator(`.${kind}-panel`).waitFor({ state: 'detached' })
     }
   } finally { await p.context().close() }

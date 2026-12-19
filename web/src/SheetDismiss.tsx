@@ -16,3 +16,13 @@ export function SheetDismiss({ mode, onClick, label, className, docked }: { mode
     </button>
   )
 }
+
+// Where a touch screen draws no X, a pull, a tap on the dim and Back are no way out for a keyboard or
+// a screen reader. A dialog with nothing else to leave by (a panel's sheet, an iPad's form sheet or
+// popover) ends with this: a button with its name, in the tab order and the accessibility tree, drawn
+// only for a keyboard's focus (.sheet-way-out). It is not a drawn X, and where the X is drawn (a
+// mouse) there is none of it.
+export function SheetWayOut({ onClick, label }: { onClick: () => void; label: string }) {
+  const touch = useMediaQuery('(pointer: coarse)')
+  return touch ? <button type="button" className="sheet-way-out" onClick={onClick}>{label}</button> : null
+}

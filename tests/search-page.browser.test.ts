@@ -1,6 +1,6 @@
 // Search as Discord's, phone first: full screen with the field focused; from a server "Search in
 // <server>" with Recent, Members, Channels, Media, Pins, Links, Files; from a channel an "in:"
-// chip and Members, Media, Pins, Threads, Links, Files. Recent keeps past searches on this device,
+// chip and Recent, Members, Media, Pins, Threads, Links, Files. Recent keeps past searches on this device,
 // with individual removal and Clear all; Suggested channels say when they were last active. The monospace
 // from:/in:/has: line is gone. An iPad's search stands beside the chat with its field in the panel.
 // FOLD_SHOTS takes the phone in both themes.
@@ -100,7 +100,7 @@ inBoth('Members and Channels narrow as he types; a person searches from: them, a
   expect(await p.locator('.search-place b').allInnerTexts()).toEqual(['website'])
   await p.locator('.search-place', { hasText: 'website' }).click()
   await p.locator('.search-chip', { hasText: '#website' }).waitFor()
-  expect(await tabs(p)).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
+  expect(await tabs(p)).toEqual(['Recent', 'Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
   // Links in that channel: the hub's has:link there.
   await p.getByRole('tab', { name: 'Links' }).click()
   await p.locator('.find-row', { hasText: 'https://example.com/flamingo' }).waitFor()
@@ -120,7 +120,7 @@ inBoth('Members and Channels narrow as he types; a person searches from: them, a
 inBoth('from a channel: an in: chip, the channel tabs, and the field’s × clears the words, then widens it to the server', async (app) => {
   const p = await open('channel', { app })
   await p.locator('.search-chip', { hasText: '#kimaki' }).waitFor()
-  expect(await tabs(p)).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
+  expect(await tabs(p)).toEqual(['Recent', 'Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
   await p.getByRole('tab', { name: 'Threads' }).click()
   await p.locator('.search-place', { hasText: 'Fix footer on short turns' }).waitFor()
   // Words search messages in the channel only (Threads, picked, lists the threads named so).
@@ -302,19 +302,22 @@ for (const [mode, app] of MODES) {
 // An iPad's header is the phone's (the name, and Search alone at its end): it has no field of its own for the
 // panel to put its field in, so the panel keeps the field, as it does on a phone. (It was put in the header's
 // hidden field: search opened beside the chat with its tabs and nothing to type in.)
-inBoth('an iPad: search opens beside the chat with its field in the panel, focused, and what is typed there is searched', async (app) => {
+inBoth('an iPad: search opens as a form sheet with its field in the panel, focused, and what is typed there is searched', async (app) => {
   const p = await open('channel', { app, size: IPAD })
   await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Search messages')
   const panel = (await p.locator('.side-panel.search-panel').boundingBox())!, typed = (await field(p).boundingBox())!
   expect(typed.x >= panel.x && typed.x + typed.width <= panel.x + panel.width && typed.y >= panel.y).toBe(true)
-  // The panel stands beside the chat, which stays; its tabs are under the field.
-  expect(panel.x).toBeGreaterThan(IPAD.width / 2)
-  expect(await p.locator('.chat-header .chat-title').isVisible()).toBe(true)
+  // The panel is a form sheet in the middle of the dimmed app (Panels.tsx panelForm); its tabs are under the field.
+  expect(Math.abs(panel.x + panel.width / 2 - IPAD.width / 2)).toBeLessThanOrEqual(1)
   expect((await p.locator('.search-tabs').boundingBox())!.y).toBeGreaterThanOrEqual(typed.y + typed.height)
   await field(p).fill('flamingo')
   await p.locator('.search-panel .result', { hasText: 'migration finished' }).waitFor()
-  // Its own close leaves search for the chat.
-  await p.locator('.search-panel').getByRole('button', { name: /^Close/ }).tap()
+  // No X is drawn on a touch screen's sheet (SheetDismiss). Its one Close is the way out kept for a
+  // keyboard and a screen reader (SheetWayOut), not drawn until a keyboard's focus is on it. A tap on
+  // the dim leaves search for the chat.
+  const closes = await p.locator('.search-panel').getByRole('button', { name: /^Close/ }).evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [b.className, Math.round(r.width), Math.round(r.height)] }))
+  expect(closes).toEqual([['sheet-way-out', 1, 1]])
+  await p.touchscreen.tap(IPAD.width - 8, 120)
   await p.locator('.search-panel').waitFor({ state: 'detached' })
   await p.context().close()
 }, 90_000)
@@ -502,7 +505,7 @@ for (const [name, size] of [['a phone', 'phone'], ['an iPad', IPAD]] as const)
 inBoth("with words typed, the first tab is Messages with its count, and it is chosen; then the channel's tabs in its page's order", async (app) => {
   const p = await open('channel', { app })
   try {
-    expect((await tabs(p))[0]).toBe('Members')
+    expect((await tabs(p))[0]).toBe('Recent')
     await field(p).fill('flamingo')
     await expect.poll(async () => (await tabs(p))[0]).toBe('Messages (1)')
     expect(await p.locator('.search-tab').first().getAttribute('aria-selected')).toBe('true')
@@ -511,9 +514,9 @@ inBoth("with words typed, the first tab is Messages with its count, and it is ch
     // Members lists the people his words name, not messages.
     await p.getByRole('tab', { name: 'Members' }).click()
     expect(await p.locator('.result').count()).toBe(0)
-    // Cleared, the channel's tabs again, Members first.
+    // Cleared, the channel's tabs again, Recent first.
     await field(p).fill('')
-    expect((await tabs(p))[0]).toBe('Members')
+    expect((await tabs(p))[0]).toBe('Recent')
   } finally { await p.context().close() }
 }, 90_000)
 

@@ -49,7 +49,7 @@
 /* Discord's two button sizes. Small is for buttons inside cards, lists and tables; medium is for
    a setting's own action, a page's main action and a dialog's footer. Phones keep one touch
    size, so both apply from the desktop width up. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .button.small {
     height: var(--button-h);
     padding: 0 var(--button-pad);

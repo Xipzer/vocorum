@@ -101,7 +101,7 @@ check('full-screen server settings own the window controls and restore the chat 
     p.setDefaultTimeout(5000)
     await p.goto(`${owner.origin}/#/c/${channelId}`)
     await p.locator('.side-title').click()
-    await p.locator('.sheet-item', { hasText: 'Server settings' }).first().click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).first().click()
     const layer = p.getByRole('dialog', { name: 'Server settings' })
     await layer.locator('.settings-close').waitFor()
     // The opening scale moves both edges until the modal reaches its resting bounds.

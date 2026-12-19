@@ -86,7 +86,7 @@ html[data-desktop] :is(.rail-item, .channel-list .category-name, .channel-list .
      must be auto for the native scrollbar parts to take effect. Leave touch
      overlays alone and keep explicit scrollbar-width: none on hidden strips. */
   @media (hover: hover) and (pointer: fine) {
-    @media (min-width: 768px) {
+    @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
       .side-main:not(:hover, :focus-within) > .channel-list { --scroll-thumb: transparent; }
     }
     @supports selector(::-webkit-scrollbar) {
@@ -104,7 +104,7 @@ html[data-desktop] :is(.rail-item, .channel-list .category-name, .channel-list .
       ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active {
         background-color: var(--text-muted);
       }
-      @media (min-width: 768px) {
+      @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
         /* Use the existing right inset. WebKit ignores a stable gutter for a
            short list with styled parts, so reserve this lane even then. */
         .channel-list { overflow-y: scroll; padding-right: 0; }

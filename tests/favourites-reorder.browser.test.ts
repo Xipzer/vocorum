@@ -143,7 +143,7 @@ check('pins follow their own category folds and do not spill between servers', a
   expect(await folded('Projects')).toBe(true)
   expect(await p.locator(`.sidebar [data-nav="${lounge}"]`).count()).toBe(0)
   await p.locator('.side-title').click()
-  await p.getByRole('menuitem', { name: 'Collapse all categories' }).click()
+  await p.getByRole('menuitem', { name: 'Collapse All Categories' }).click()
   await expect.poll(() => folded('Projects')).toBe(true)
   expect(await group(p, 'Favorites').count()).toBe(0)
   await owner.json(`/client/favourites/${ids['alpha']}`, { method: 'DELETE' })

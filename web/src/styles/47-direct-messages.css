@@ -200,7 +200,7 @@
   box-shadow: 0 0 0 2px var(--ring);
 }
 /* An iPhone's DM header: Discord's picture is 32 (his crawl 2130/021). */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .title-avatar {
     margin-right: 6px;
   }

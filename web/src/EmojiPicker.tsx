@@ -15,6 +15,7 @@ import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.ts
 import { store, useStore } from './store.ts'
 import { isPhone } from './viewport.ts'
 import { handling } from './perf.ts'
+import { W } from './menu-words.ts'
 
 type Item = [emoji: string, name: string]
 type Group = { name: string; emoji: Item[] }
@@ -194,7 +195,7 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
       } catch { store.notice('Could not save emoji favorites on this device.') }
     }
     return { title: name || emoji, at, badge: emojify(emoji), groups: [[
-      { label: remove ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: change },
+      { label: remove ? W.removeFromFavorites : W.addToFavorites, icon: 'star', run: change },
       { label: 'Copy Emoji', icon: 'copy', run: () => void copyText(emoji) },
     ]] }
   }, [action, favorites])

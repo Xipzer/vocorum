@@ -53,7 +53,7 @@ const savedWidth = (kind: Shown) => Number(localStorage.getItem(widthKey(kind)))
 // An agent's document as the viewers take a thread's file: each version its own download.
 function hubOutput(item: WorkspaceItem): Output {
   const versions = item.versions.map((x) => ({ v: x.v, attachment: { id: /\/attachments\/(\d+)\//.exec(x.url)?.[1] ?? x.url, filename: x.filename, url: x.url, size: x.size, content_type: x.content_type } as Attachment, at: Date.parse(x.at) }))
-  return { key: `hub:${item.id}`, name: item.title, kind: kindOf(versions.at(-1)!.attachment), versions }
+  return { key: `hub:${item.id}`, name: item.title, label: item.title, kind: kindOf(versions.at(-1)!.attachment), versions }
 }
 const kindOfItem = (i: Item): Shown => i.output?.kind ?? (i.hub?.kind === 'site' ? 'site' : 'page')
 // A site is one thing however often it was pointed again: it has no versions to step through.
@@ -155,7 +155,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const items = useMemo<Item[]>(
     () => [
       ...published.filter((i) => i.versions.length || i.site).map((i) => ({ id: i.id, title: i.title, hub: i, ...(i.kind === 'doc' && { output: hubOutput(i) }) })),
-      ...outputs.filter(shown).map((o) => ({ id: itemId(o), title: o.name === BOARD ? 'Board' : o.name, output: o })),
+      ...outputs.filter(shown).map((o) => ({ id: itemId(o), title: o.name === BOARD ? 'Board' : o.label, output: o })),
     ],
     [outputs, published],
   )

@@ -53,7 +53,7 @@
 .side-panel .create-thread:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .panel-head .panel-action { display: none; }
 /* Phones: + just before the sheet's X (SheetDismiss), at the end of its head. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .side-panel.with-action .panel-head .panel-action { display: inline-grid; color: var(--text); }
 }
 
@@ -63,7 +63,7 @@
    tab at the row's left edge. */
 .thread-group { display: contents; }
 .panel-thread .thread-chevron { display: none; }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .side-panel .panel-body:has(> .thread-group) > .panel-section {
     margin: 24px 0 8px;
     padding: 0 8px;

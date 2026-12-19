@@ -187,7 +187,7 @@
   object-fit: cover;
   display: block;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .search-panel .panel-head {
     padding-right: var(--control-pad);
   }
@@ -223,7 +223,7 @@
   display: flex;
 }
 .search-message { display: contents; }
-@media (min-width: 768px) and (pointer: fine) {
+@media (min-width: 768px) and (min-height: 600px) and (pointer: fine), (min-width: 768px) and (pointer: fine) and (pointer: fine), (min-width: 768px) and (pointer: none) and (pointer: fine) {
   .app:has(> .search-panel) .header-search { display: none; }
   .search-panel > .panel-head {
     padding: 0 8px 0 16px;

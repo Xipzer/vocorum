@@ -24,9 +24,9 @@ import { Avatar } from './Avatar.tsx'
 import { Replicas } from './Replicas.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { SheetDismiss } from './SheetDismiss.tsx'
+import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
 import { focusWhenBack, MentionNotification, NotificationItem } from './Notifications.tsx'
-import { focusBack, focusNow, marked, openerNow, useBackEntry, useLayer } from './layers.ts'
+import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
@@ -49,12 +49,13 @@ import { castEdge } from './edge.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
-import { isPhone, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
+import { isPhone, PHONE, useDesktop, useMediaQuery, useTablet, WIDE } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
 import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
+import { W } from './menu-words.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -141,17 +142,53 @@ export function Empty({ icon, title, children }: { icon: IconName; title: string
   )
 }
 
-const useDesk = () => useMediaQuery('(min-width: 768px)')
+const useDesk = () => useMediaQuery(WIDE)
+
+// How a panel is presented, one rule for every panel (PanelFrame):
+// - a phone: a page pushed in from the side, or a sheet risen from the foot (`sheet`, Agents, Machines);
+// - an iPad, as iOS presents there: a popover hung from the button that opened it while that button is
+//   on the screen (the Inbox, Agents and Machines from the user bar), else a form sheet, a card in the
+//   middle of the dimmed app (the channel page, Search, Threads from a channel's menu). Settings keeps
+//   its own (Settings.tsx Shell: a user's the dialog, a server's or channel's the whole page with its
+//   ringed close). Only those and what the app navigates to (a chat, the Dashboard) are whole pages;
+// - a computer: a popout hung from its trigger, else a column beside the chat.
+export type PanelForm = 'page' | 'sheet' | 'popover' | 'form' | 'column'
+export function panelForm(at: { phone: boolean; tablet: boolean; hung: boolean; sheet: boolean }): PanelForm {
+  if (at.phone) return at.sheet ? 'sheet' : 'page'
+  if (at.hung) return 'popover'
+  return at.tablet ? 'form' : 'column'
+}
 
 // Discord's popout on desktop: it hangs from its trigger, right edge on the trigger's right edge,
 // under the header; a trigger low on the screen (the inbox bell) opens it upward from the user
-// panel's left edge. Height follows the content; a click outside closes it.
+// panel's left edge. Height follows the content; a click outside closes it. On an iPad a trigger
+// that is not on the screen (Threads from a channel's menu) leaves nothing to hang from: no popout.
 function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement | null>, onClose: () => void) {
   const desk = useDesk()
+  const tablet = useTablet()
+  const trigger = () => (anchor ? [...document.querySelectorAll<HTMLElement>(anchor)].find((el) => !el.closest('.side-panel') && el.getBoundingClientRect().width > 0) : undefined)
+  const [shown, setShown] = useState(() => !tablet || Boolean(trigger()))
+  // Decided again whenever the trigger comes or goes, not once as the panel opens: an iPad turned,
+  // or its columns unfolded, can show the button that was off the screen (the Inbox opened by a link
+  // with the user bar folded away), and the panel hangs from it only while it is there. The window's
+  // size tells of a turn; the trigger's own box tells of the rest.
+  useLayoutEffect(() => {
+    if (!anchor) return
+    const decide = () => setShown(!tablet || Boolean(trigger()))
+    decide()
+    window.addEventListener('resize', decide)
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(decide)
+    for (const el of document.querySelectorAll(anchor)) if (!el.closest('.side-panel')) watch?.observe(el)
+    return () => {
+      window.removeEventListener('resize', decide)
+      watch?.disconnect()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchor, tablet])
   const [at, setAt] = useState<CSSProperties | null>(null)
   const close = useRef(onClose)
   close.current = onClose
-  const on = Boolean(anchor && desk)
+  const on = Boolean(anchor && desk && shown)
   useLayoutEffect(() => {
     if (!anchor || !on) return setAt(null)
     const place = () => {
@@ -334,25 +371,82 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   const popout = usePopout(anchor, box, onClose)
   const press = useLayerPress(kind)
   const dashboard = kind === 'agents' || kind === 'machines'
-  // How a phone shows it is the panel's own, one rule for its way in, its way out and its pull, never
-  // what the viewer may do in it (Threads without Create Thread is still the same sheet).
-  const modal = dashboard || Boolean(sheet)
   const desktop = useDesktop()
   const phone = useMediaQuery(PHONE)
+  // Its form (panelForm): the panel's own, never what the viewer may do in it (Threads without Create
+  // Thread is still the same sheet).
+  const tablet = useTablet()
+  const form = panelForm({ phone, tablet, hung: Boolean(popout), sheet: dashboard || Boolean(sheet) })
+  // Closed by the X at its head's end (SheetDismiss), never Back: a sheet, and an iPad's form sheet.
+  const modal = dashboard || Boolean(sheet) || form === 'form'
+  // On a touch layout a sheet, an iPad's form sheet and a popover lie over the app, which is dimmed
+  // or shielded behind them: each is a dialog, to a keyboard and a screen reader as to a finger. It
+  // has a name, the app behind takes no focus or reading, focus comes in and Tab stays in, Escape
+  // and Back close it alone, and it keeps a named way out where no X is drawn (SheetWayOut). A
+  // phone's page fills the screen and has its Back arrow; a computer's column or popout lies beside.
+  const dialog = !desktop && (form === 'sheet' || form === 'form' || form === 'popover')
+  const label = typeof title === 'string' ? title : kind ? kind[0]!.toUpperCase() + kind.slice(1) : 'Panel'
   const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, modal, out) : null)
   const leaving = useRef(false)
+  // Remember the actual trigger before a field can autofocus. Switching
+  // dashboard tabs can reuse this frame with a different trigger.
+  const opener = useMemo(() => focusNow(), [anchor])
+  // Every way out (its X, Escape, Back, a pull, a tap outside) gives focus back to what opened it
+  // (focusBack: only when focus is still in the panel or nowhere). A jump owns its own focus.
+  const held = useRef<(() => void) | null>(null)
+  // A dialog on its way out is no longer over the app: it leaves the layers, the app behind is let
+  // go (what opened the panel is in it) and focus goes back, at once, as a modal that slides out
+  // does (layers.ts useModal release). The keys are the app's again while it is still sliding away:
+  // a shortcut then opens what it names, and is not swallowed by a sheet that is going.
+  const offLayers = useRef<(() => void) | undefined>(undefined)
+  const leave = () => {
+    if (dialog) offLayers.current?.()
+    held.current?.()
+  }
+  const shut = () => {
+    leave()
+    focusBack(opener, box.current)
+    onClose()
+  }
+  // As a dialog starts to slide away (its close, or a pull that flings it down).
+  const going = useRef(() => {})
+  going.current = () => {
+    if (!dialog) return
+    leave()
+    focusBack(opener, box.current)
+  }
   const close = () => {
     if (leaving.current) return
     const gone = moving(true)
-    if (!gone) return onClose()
+    if (!gone) return shut()
     leaving.current = true
+    going.current()
     // Another command can replace this panel while it is sliding out.
-    void gone.then(() => { if (box.current) onClose() })
+    void gone.then(() => { if (box.current) shut() })
   }
   useLayoutEffect(() => void moving(false), [])
+  // The keyboard stays in the panel when a control of its head that had focus goes (layers.ts useFocusKept).
+  const kept = useFocusKept(box, ':scope > .panel-head', ':scope > .panel-head > .panel-close, :scope > .panel-head > .panel-back')
   // On a phone a side panel is a page over the chat: Back (the browser's, or the iOS edge swipe)
   // closes it before it changes the channel, as the nested layers do. A computer keeps it beside.
-  useBackEntry(phone && !popout, close)
+  useBackEntry((phone && !popout) || dialog, close)
+  // A dialog: the app beside it is held (its own dim is not, a tap there closes it), and focus comes
+  // in, to what asked for it (Search's field) or else to the card, so no keyboard comes up by itself.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!dialog || !el) return
+    const free = (held.current = holdAround(el, (beside) => beside.classList.contains('panel-shield')))
+    return () => {
+      free()
+      if (held.current === free) held.current = null
+    }
+  }, [dialog])
+  // (A popover is not shown until it is placed, and what is not shown takes no focus.)
+  const placed = !popout || !('visibility' in popout)
+  useEffect(() => {
+    const el = box.current
+    if (dialog && placed && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
+  }, [dialog, placed])
   // Live lists (Services, Scheduled, the inbox, threads): rows that change by themselves keep
   // what he is looking at where it is, on every engine.
   // A body is held from when it appears until it goes, not redone on every draw.
@@ -369,16 +463,11 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     panelShut.set(el, onClose)
     return () => void panelShut.delete(el)
   }, [onClose])
-  // Remember the actual trigger before a field can autofocus. Switching
-  // dashboard tabs can reuse this frame with a different trigger.
-  const opener = useMemo(() => anchor ? focusNow() : null, [anchor])
-  // Escape reaches a panel last. A click outside or a jump owns its own focus.
-  useLayer(true, () => {
-    if (popout && anchor && opener?.matches(anchor)) focusBack(opener, box.current)
-    close()
-  }, { late: true })
-  const dismiss = useRef(onClose)
-  dismiss.current = onClose
+  // Escape reaches a panel last. A dialog is a layer like any other over the app: Escape is its own
+  // before anything behind it hears the key, and Tab stays inside it.
+  offLayers.current = useLayer(true, close, { late: !dialog, key: dialog ? (e) => keepTab(e, box.current) : undefined }).drop
+  const dismiss = useRef(shut)
+  dismiss.current = shut
   // The Inbox is the one page that a pull also puts away (nested-drawer holds its side entrance).
   const pulls = (modal || kind === 'inbox') && !popout
   useEffect(() => {
@@ -406,6 +495,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
           const token = style.getPropertyValue('--nav').trim()
           const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000) * (done ? Math.max(0.5, 1 - dy / el.offsetHeight) : 0.5)
           leaving.current = done
+          if (done) going.current()
           el.style.transform = ''
           if (!(ms > 0) || !el.isConnected || !(from + dy)) return void (done && dismiss.current())
           const move = el.animate([{ transform: `translateY(${from + dy}px)` }, { transform: done ? 'translateY(100%)' : 'none' }], { id: done ? 'panel-move' : 'panel-return', duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' })
@@ -420,8 +510,8 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // Keep the backdrop until the drawer has finished leaving. Dismiss on
   // click, so the lift cannot activate the page underneath.
   return <>
-    {!desktop && (dashboard || popout || isPhone()) && <PanelShield dashboard={dashboard} close={close} />}
-    <aside ref={box} onPointerDownCapture={press} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined} role="complementary">
+    {!desktop && (form !== 'column') && <PanelShield dashboard={form === 'form' || (dashboard && form === 'sheet')} close={close} />}
+    <aside ref={box} onPointerDownCapture={press} onFocusCapture={kept} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary' })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
       <header className="panel-head">
         {!modal && <PanelBack onClick={close} />}
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
@@ -435,10 +525,10 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
             <Icon name={action.icon} size={22} />
           </button>
         )}
-        {/* A column docked beside the chat (an iPad's Search) is no drawer: it keeps its X on touch. */}
-        <SheetDismiss mode="modal" className="panel-close" onClick={close} label={kind === 'search' ? 'Close search' : 'Close'} docked={!phone && !modal && !popout} />
+        <SheetDismiss mode="modal" className="panel-close" onClick={close} label={kind === 'search' ? 'Close search' : 'Close'} />
       </header>
       {children}
+      {dialog && <SheetWayOut onClick={close} label={kind === 'search' ? 'Close search' : 'Close'} />}
     </aside>
   </>
 }
@@ -691,8 +781,8 @@ function mentionMenu(m: Mention, unread: boolean, at: SheetAt, jump: () => void,
     groups: [
       [
         unread
-          ? { label: 'Mark As Read', icon: 'check' as const, run: () => store.markSeen(m.channel.id, m.message.id) }
-          : { label: 'Mark Unread', icon: 'eye' as const, run: () => store.markUnread(m.channel.id, m.message.id) },
+          ? { label: W.markAsRead, icon: 'check' as const, run: () => store.markSeen(m.channel.id, m.message.id) }
+          : { label: W.markUnread, icon: 'eye' as const, run: () => store.markUnread(m.channel.id, m.message.id) },
         { label: 'Jump', icon: 'arrowDown' as const, run: jump },
       ],
       ...(dismiss ? [[{ label: 'Dismiss', icon: 'close' as const, red: true, run: dismiss }]] : []),
@@ -748,8 +838,8 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
         unread
-          ? { id: 'read', label: 'Mark As Read', icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
-          : { id: 'unread', label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(m.channel.id, m.message.id) },
+          ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
+          : { id: 'unread', label: W.markUnread, icon: 'eye', run: () => store.markUnread(m.channel.id, m.message.id) },
         { id: 'jump', label: 'Jump', icon: 'arrowDown', run: jump },
         onDismiss && { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', why: 'It leaves Mentions for good', run: () => onDismiss([m]) },
       ]}>
@@ -827,7 +917,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
     <div data-mention={m.message.id} className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`} onContextMenu={(e) => { if (e.defaultPrevented) return; e.preventDefault(); setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))) }}>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
-        fresh && { id: 'read', label: 'Mark As Read', icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) },
+        fresh && { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) },
         { id: 'jump', label: 'Jump', icon: 'arrowDown', run: () => jump(m) },
         onDismiss && { id: 'dismiss', label: fold.rest.length ? `Dismiss ${fold.rest.length + 1}` : 'Dismiss', icon: 'close', tone: 'destructive', run: () => onDismiss(mentionsOf([fold])) },
       ]}>
@@ -1192,7 +1282,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
       <header className="cm-group-head">
         <NotificationRow target={readTo} label={where(found)} desk={actions} held={[
           state && { id: 'bell', label: 'Notifications', icon: 'bell', run: (at) => setMenu(bellSheet(state, channel, below(at), store.notice, setMenu)) },
-          { id: 'read', label: 'Mark As Read', icon: 'check', run: () => store.markSeen(channel.id, readTo) },
+          { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(channel.id, readTo) },
         ]}>
           <button className="inbox-place" onClick={() => onJump(channel.id, first)}>
           <span className="inbox-server">{guild?.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : server?.slice(0, 1)}</span>
@@ -1606,8 +1696,8 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           })
         } } satisfies RowAction] : []),
         unread(m)
-          ? { id: 'read', label: 'Mark As Read', icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
-          : { id: 'unread', label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(m.channel.id, m.message.id) },
+          ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
+          : { id: 'unread', label: W.markUnread, icon: 'eye', run: () => store.markUnread(m.channel.id, m.message.id) },
       ]} /> })),
   ].sort((a, b) => b.at - a.at).map(a => a.node).concat(alerts.sections.flatMap(section => section.rows.map(a => (
     <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="bolt" size={24} /></span>}
@@ -1664,11 +1754,11 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         { ...filter('roles', 'Show Role Mentions'), icon: 'at' as const },
         { ...filter('everyone', 'Show Indirect Mentions'), icon: 'bell' as const, sub: '@here and @everyone' },
       ]] : []), [
-        ...(page && listedAtMore && (listedAtMore.alerts.length || listedAtMore.chats.length) ? [{ label: 'Mark All as Read', icon: 'check' as const, run: markListed, disabled: marking || alerts.loading }] : []),
+        ...(page && listedAtMore && (listedAtMore.alerts.length || listedAtMore.chats.length) ? [{ label: W.markAllAsRead, icon: 'check' as const, run: markListed, disabled: marking || alerts.loading }] : []),
         { label: 'Bookmarks', icon: 'bookmark', run: () => enter('bookmarks') },
         { label: 'Reminders', icon: 'clock', run: () => enter('reminders') },
         { label: 'Scheduled Messages', icon: 'clock', run: () => enter('scheduled'), disabled: store.data.reminders === null },
-        { label: 'Notification Settings', icon: 'bell', run: () => sessionActions.settings?.('notifications') },
+        { label: W.notificationSettings, icon: 'bell', run: () => sessionActions.settings?.('notifications') },
       ]] } : { title: 'Filter mentions', at: filters, groups: [[
         filter('everyone', 'Include @everyone mentions'),
         filter('roles', 'Include @role mentions'),
@@ -2893,7 +2983,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
       kind="threads"
       sheet
       onClose={onClose}
-      action={creates ? { label: 'Create Thread', icon: 'plus', run: onCreate } : undefined}
+      action={creates ? { label: W.createThread, icon: 'plus', run: onCreate } : undefined}
       anchor=".chat-header [aria-label='Threads']"
       extra={
         desk ? (

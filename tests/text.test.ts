@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { plain, summary, topicText } from '../web/src/text.ts'
+import { isSpoiler, shownFileName } from '../web/src/spoiler-file.ts'
 import { PREVIEW_MAX, previewText } from '../src/preview-text.ts'
 
 const preview = (content: string) => ({ content, attachments: [], flags: 0, components: [] })
@@ -300,4 +301,21 @@ test('a spoilered file previews as Spoiler, whichever way it is marked', () => {
   expect(summary({ ...base, attachments: [file({ spoiler: true })] as never })).toBe('Spoiler')
   expect(summary({ ...base, attachments: [file({ filename: 'SPOILER_plan.png', content_type: 'image/png' })] as never })).toBe('Spoiler')
   expect(summary({ ...base, attachments: [file({ spoiler: true }), file({ id: '2', filename: 'notes.pdf' })] as never })).toBe('Spoiler and 1 more')
+})
+
+// The one rule for a spoilered file's name in the app (web/src/spoiler-file.ts), on its own: however
+// the file was marked, a line that names it says Spoiler; any other file keeps its name. (Here and
+// not in a file of its own: the leaf imports the Attachment type from api.ts, so its test is an app
+// test, and this file is already listed as one in both tsconfigs.)
+test('a file is a spoiler by its SPOILER_ name, its flag or the hub\'s mark, and a line names it Spoiler', () => {
+  const file = (more: object = {}) => ({ id: '1', size: 1, url: 'x', filename: 'gate-code.pdf', ...more })
+  expect(isSpoiler(file())).toBe(false)
+  expect(isSpoiler(file({ filename: 'SPOILER_gate-code.pdf' }))).toBe(true)
+  expect(isSpoiler(file({ flags: 1 << 3 }))).toBe(true)
+  expect(isSpoiler(file({ spoiler: true }))).toBe(true)
+  // Another flag, or the word inside the name, is not the mark.
+  expect(isSpoiler(file({ flags: 1 << 2 }))).toBe(false)
+  expect(isSpoiler(file({ filename: 'not-a-SPOILER_.pdf' }))).toBe(false)
+  expect(shownFileName(file())).toBe('gate-code.pdf')
+  for (const marked of [{ filename: 'SPOILER_gate-code.pdf' }, { flags: 1 << 3 }, { spoiler: true }]) expect(shownFileName(file(marked))).toBe('Spoiler')
 })

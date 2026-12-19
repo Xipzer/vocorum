@@ -116,9 +116,19 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 834, 1366]) {
             await p.locator(`#m-${id}.highlight`).waitFor()
             await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${dest}`)
             expect(await viewer.count()).toBe(0)
-            // A wide search stays in its original side panel. No second grid.
-            if (width === 320) expect(await grid.count()).toBe(0)
-            else expect(await sameGrid.evaluate(el => document.querySelector('.search-media') === el)).toBe(true)
+            if (touch) {
+              // A Search that covers the message (a phone's page, an iPad's form sheet over the
+              // middle of the chat) goes as he jumps, and the message is what he sees.
+              await p.locator('.search-panel').waitFor({ state: 'detached' })
+              expect(await grid.count()).toBe(0)
+              expect(await p.locator(`#m-${id}`).evaluate(el => {
+                const r = el.getBoundingClientRect()
+                return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(r.height, 24) / 2))
+              })).toBe(true)
+            } else {
+              // A wide search stays in its original side panel, beside the chat. No second grid.
+              expect(await sameGrid.evaluate(el => document.querySelector('.search-media') === el)).toBe(true)
+            }
             expect(requested.some(url => url.includes('SPOILER_hidden'))).toBe(false)
           }
         }

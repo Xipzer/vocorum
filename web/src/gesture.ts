@@ -220,6 +220,12 @@ function startDrawer(e: TouchEvent) {
   for (const node of e.composedPath()) if (drawerStarts.get(node)?.(e)) break
 }
 
+// A cancelled touch never navigates. Momentum only belongs to a finger
+// lifted while it is still moving, not one paused partway through a drag.
+export function completesSwipe(cancelled: boolean, velocity: number, past: boolean, canFlick = true) {
+  return !cancelled && velocity > -0.5 && (past || (canFlick && velocity > 0.5))
+}
+
 // A sheet can contain a scrolling list and tappable, horizontally swipeable rows. Observe
 // from capture, before a row stops propagation. A browser can cancel the pointer as soon
 // as the list starts scrolling, so follow the original touch all the way to its lift.

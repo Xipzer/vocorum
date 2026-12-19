@@ -50,7 +50,7 @@ async function scene(theme: string, page = 'Roles') {
   })
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.side-title').click()
-  await p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+  await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
   const layer = p.getByRole('dialog', { name: 'Server settings' })
   const button = (name: string) => layer.getByRole('button', { name, exact: true })
   await button(page).click()
@@ -231,7 +231,7 @@ for (const theme of ['vocorum', 'dark']) {
       if (mode === 'viewer') {
         await x.layer.waitFor({ state: 'detached' })
         await x.p.locator('.side-title').click()
-        await x.p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+        await x.p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
         await x.button('Roles').click()
       }
       await x.capture(`receipt-${mode.replace(' ', '-')}`)

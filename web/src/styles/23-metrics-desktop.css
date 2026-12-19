@@ -8,7 +8,7 @@
 .app {
   background: var(--bg-1);
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   /* Rail and list are one colour; the frame line is the only rule between them. */
   .sidebar,
   .sidebar .rail {
@@ -128,7 +128,7 @@
 }
 /* Text ends 16px inside the lane, as in Discord (its message wrapper's end padding); the 10px
    scrollbar gutter is the lane's own, outside it. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .message:not(.system) { padding-right: 16px; }
 }
 .message-head .avatar.inline {
@@ -149,7 +149,7 @@
   margin-bottom: 0;
 }
 /* The tag sits 4px after the name; the time 8px after whichever comes last. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .message-head {
     gap: 4px;
   }
@@ -185,7 +185,7 @@
 .row-time {
   display: none;
 }
-@media (min-width: 768px) and (hover: hover) {
+@media (min-width: 768px) and (min-height: 600px) and (hover: hover), (min-width: 768px) and (pointer: fine) and (hover: hover), (min-width: 768px) and (pointer: none) and (hover: hover) {
   .chat:not(.picking) .message.compact:not(.needs):hover > .row-time {
     display: block;
     position: absolute;
@@ -204,7 +204,7 @@
   vertical-align: -3px;
 }
 /* A quote's text keeps Discord's 8px inside its right edge. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .message-body > .markdown > blockquote {
     padding-right: 8px;
   }
@@ -261,7 +261,7 @@
    card is 56px (9px inside its 1px rule, two lines on Discord's 18px line height), 4px under
    its line, 5px clear below, with the count straight after the title. Phones keep the compact
    row and card. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .message.system {
     margin-top: var(--group-gap);
     font: var(--fw-regular) var(--fs-body) / 22px var(--font);
@@ -332,7 +332,7 @@
 
 /* Menus (desktop): 1px rule, 8px corners and padding, 4px item corners. Rows are 8px of
    padding around their content: 34 for a label, 36 with a 20px icon or radio, 52 with a sublabel. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .sheet {
     /* As wide as its longest label (160 to 320), wherever it opens. */
     width: max-content;

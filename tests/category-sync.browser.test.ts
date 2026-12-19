@@ -33,7 +33,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`review, cancel, re
     })
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.side-title').click()
-    await p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
     await button('Channels').click()
     await button(`Edit ${name}`).click()
     await button('Permissions').click()

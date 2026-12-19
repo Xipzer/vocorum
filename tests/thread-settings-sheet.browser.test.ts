@@ -37,7 +37,7 @@ for (const size of ['phone', 'desktop'] as const) for (const theme of ['vocorum'
         await p.getByRole('button', { name: 'Edit thread' }).tap()
       } else {
         await p.locator('.chat-header button[aria-label="More"]').click()
-        await p.locator('.sheet-item', { hasText: 'Edit thread' }).click()
+        await p.locator('.sheet-item', { hasText: 'Edit Thread' }).click()
       }
       const layer = p.getByRole('dialog', { name: size === 'phone' ? 'Thread Settings' : 'Channel settings' })
       const nav = layer.locator('.settings-phone-row, .settings-nav-item')
@@ -118,7 +118,7 @@ test.skipIf(!behaviour)('computer: a thread\'s settings keep the "Channel settin
   try {
     await f.go(p, `#/c/${thread.id}`)
     await p.locator('.chat-header button[aria-label="More"]').click()
-    await p.locator('.sheet-item', { hasText: 'Edit thread' }).click()
+    await p.locator('.sheet-item', { hasText: 'Edit Thread' }).click()
     const layer = p.getByRole('dialog', { name: 'Channel settings' })
     await layer.waitFor()
     expect(await layer.evaluate((el) => el.classList.contains('as-sheet'))).toBe(false)

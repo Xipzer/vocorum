@@ -486,7 +486,7 @@
 }
 .footer-line.voice-recovery { flex-wrap: wrap; gap: 6px; }
 .voice-recovery-copy { display: flex; flex-wrap: wrap; column-gap: 8px; overflow-wrap: anywhere; }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .voice-recovery-copy { flex-basis: 100%; }
   .voice-recovery > .button { flex: 1 0 auto; padding-inline: 10px; }
 }
@@ -503,7 +503,7 @@
 .composer-box {
   display: contents;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .footer {
     padding: 0 16px max(10px, env(safe-area-inset-bottom));
     background: transparent;
@@ -568,7 +568,7 @@
 }
 /* A touch phone sizes the box from the room it has (Composer.tsx), not from the window, which
    the keyboard does not shrink: past that the text scrolls inside the box. */
-@media (max-width: 767px) and (pointer: coarse) {
+@media (max-width: 767px) and (pointer: coarse), (pointer: coarse) and (max-height: 599px) and (pointer: coarse) {
   .composer textarea {
     max-height: none;
     overscroll-behavior: contain;
@@ -584,7 +584,7 @@
    chat, and the ramp carries on behind it, steeper, to the full colour 10pt into it, so the chat
    fades out under the line instead of being cut at its top, and nothing shows through the line's
    text to clash with it. The send choice keeps its own track. The jump button stays over it. */
-@media (max-width: 767px) and (pointer: coarse) {
+@media (max-width: 767px) and (pointer: coarse), (pointer: coarse) and (max-height: 599px) and (pointer: coarse) {
   .footer > .status-line {
     background: none;
   }
@@ -628,7 +628,7 @@
   width: 18px;
   height: 18px;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .composer .send {
     width: 36px;
     height: 36px;
@@ -785,7 +785,7 @@
   height: 32px;
 }
 /* Phones: over Send, inside the box's own 7pt inset. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .rec-lock {
     right: 11px;
   }
@@ -806,7 +806,7 @@
   top: auto; /* The sticky draft controls' 8px inset would move a relative button down. */
   z-index: 4;
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   /* During recording the draft scroller must not clip the floating controls. */
   .composer:has(.mic.send) {
     overflow: visible;
@@ -1069,7 +1069,7 @@ html[data-kb-overlay] .sidebar.open.with-rail > .side-main::before { pointer-eve
   color: var(--text-faint);
 }
 .new-thread-model button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .new-thread-model { padding: 4px 12px 0 12px; }
   .new-thread-model .model-bubble { width: 24px; height: 24px; }
 }

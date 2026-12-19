@@ -4,6 +4,7 @@ import { Icon } from './icons.tsx'
 import type { SheetAction } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
 import { useDesktop } from './viewport.ts'
+import { W } from './menu-words.ts'
 
 export type Pin = { props: HTMLAttributes<HTMLButtonElement>; moves: SheetAction[] }
 
@@ -13,7 +14,7 @@ export function PinMark() {
 
 export function favouriteActions(id: string, pin?: Pin): SheetAction[] {
   const viewer = store.viewerGuard(), access = store.data.accessVersion
-  return [{ label: pin ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => {
+  return [{ label: pin ? W.removeFromFavorites : W.addToFavorites, icon: 'star', run: () => {
     if (viewer() && access === store.data.accessVersion && store.data.favourites.includes(id) === Boolean(pin)) void store.toggleFavourite(id).catch(store.say)
   } }, ...(pin?.moves ?? [])]
 }

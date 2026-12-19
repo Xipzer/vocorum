@@ -44,7 +44,7 @@ async function scene(theme: string) {
   const button = (name: string) => p.locator('.settings-layer').getByRole('button', { name, exact: true })
   const openList = async () => {
     await p.locator('.side-title').click()
-    await p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
     await button('Channels').click()
   }
   await openList()

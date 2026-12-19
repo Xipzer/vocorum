@@ -70,7 +70,7 @@
   .pick-row .message { min-height: 44px; }
   .selection-controls .button, .delete-review .button { min-height: 44px; }
 }
-@media (max-width: 767px) { .selection-dock { margin-bottom: max(8px, env(safe-area-inset-bottom)); } }
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .selection-dock { margin-bottom: max(8px, env(safe-area-inset-bottom)); } }
 
 /* A message on its way to the hub: dimmed, as on Discord, and not yet something to act on. */
 .message.sending { opacity: 0.5; pointer-events: none; }
@@ -82,13 +82,13 @@
 .send-failed-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .send-failed-why { color: var(--text-muted); }
 .send-failed-act { flex: none; margin-left: 4px; color: var(--danger-text); font-weight: var(--fw-semibold); text-decoration: none; }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .message.unsent { background: var(--send-failed-tint); }
 }
 /* A phone, as Discord's: the message as it is, its words dimmed as one on its way is, and the mark
    alone beside it at the row's end, a finger's size to touch. No line of words: the reason and
    the actions are in the sheet the mark, or a tap on the row, opens. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .message.unsent { padding-right: var(--hit); }
   .message.unsent :is(.markdown, .voice-message, .attachments) { opacity: 0.5; }
   .message.unsent .send-failed { position: absolute; right: calc((var(--hit) - 16px) / 2); top: 50%; margin: -8px 0 0; }
@@ -104,7 +104,7 @@
 .send-waiting > .send-mark + span { translate: 0 1px; }
 .send-waiting-act { margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
 .send-waiting-act:hover { color: var(--text); }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .send-waiting-act { display: none; }
 }
 /* A voice note on its way plays from the recording on this device. */

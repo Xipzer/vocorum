@@ -32,7 +32,7 @@ test.skipIf(!ready)('a departed permission subject cannot fall back to editing e
     })
     await f.go(p, `#/c/${channel}`)
     await p.locator('.side-title').click()
-    await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     await p.locator('.settings-nav-item', { hasText: /^Channels$/ }).click()
     await p.getByRole('button', { name: 'Edit website', exact: true }).click()
     await p.locator('.settings-nav-item', { hasText: /^Permissions$/ }).click()
@@ -79,7 +79,7 @@ test.skipIf(!ready)('an old role acknowledgement cannot restore a former members
     })
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.side-title').click()
-    await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     await p.getByRole('dialog', { name: 'Server settings' }).getByRole('button', { name: 'Members', exact: true }).click()
     const row = p.locator('.settings-member', { hasText: 'Sample' })
     const pending = p.waitForRequest(path)
@@ -298,7 +298,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['privacy', 'status'
     }
     const server = async () => {
       await p.locator('.side-title').click()
-      await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+      await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     }
     const custom = async () => {
       await trigger.click()
@@ -354,9 +354,9 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['privacy', 'status'
         await server()
         await p.getByRole('button', { name: 'Roles', exact: true }).click()
         await p.locator('.settings-channel', { hasText: '@everyone' }).first().click({ button: 'right' })
-        await p.getByText('Copy ID', { exact: true }).first().waitFor()
+        await p.getByText('Copy Role ID', { exact: true }).first().waitFor()
         await switchTo(true)
-        expect(await p.getByText('Copy ID', { exact: true }).count()).toBe(0)
+        expect(await p.getByText('Copy Role ID', { exact: true }).count()).toBe(0)
         return
       }
       if (mode === 'privacy') {

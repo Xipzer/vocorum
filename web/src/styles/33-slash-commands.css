@@ -125,7 +125,7 @@
 /* A computer and an iPad: the apps in a column on the picker's left, as Discord's desktop picker has
    them (not measured: no capture of it yet; its known layout): 48 wide, the 32 discs 8 apart from the
    top, the clock for Frequently Used first, the list to its right. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .palette.commands {
     flex-direction: row;
   }
@@ -150,7 +150,7 @@
   overflow-wrap: anywhere;
 }
 /* Discord's 32 row is 8 round its 16 line: said as padding here, so a wrapped choice keeps it. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .slash-choices .slash-item {
     padding-block: calc((var(--suggest-row-h) - 16px) / 2);
   }
@@ -327,7 +327,7 @@
 
 /* A phone: Discord's iPhone app. The picker, the header and the box are three cards of the box's
    own (its fill, its 1pt rule, 16 corners), 8 apart. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .palette.commands,
   .composer-box .palette.slash-choices {
     background: var(--composer-fill);

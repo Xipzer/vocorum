@@ -7,7 +7,6 @@ import { call, type SessionSummary } from './api.ts'
 import { EmbeddedPanels, Empty, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
 import { useKeepTab } from './tab-memory.ts'
 import { extensions } from './extensions.tsx'
-import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
 import { OverviewBody, useWaiting } from './Overview.tsx'
 import { liveRows } from './live-rows.ts'
@@ -591,14 +590,13 @@ function AgentTabs({ tab = 'busy', channelId, onOpen, onJump, onClose, show }: D
 }
 
 export function DashboardPanel({ view, services, ...actions }: DashboardActions & { view: DashboardView; services: ReactNode }) {
-  const desktop = useDesktop()
   const viewer = useStore(d => d.viewerVersion ?? 0)
   const agents = view.kind === 'agents'
   const waits = useWaiting()
   // Agents notes which waits it showed him, so only a wait begun since then takes the drawer to Waiting.
   useKeepTab(view.kind, view.tab ?? (agents ? 'busy' : 'stats'), !(agents && view.chosen === false), agents ? waits.map(waitKey) : undefined)
   return (
-    <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'bolt'} kind={view.kind} anchor={desktop ? `.${view.kind}-button` : undefined} onClose={actions.onClose}>
+    <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'bolt'} kind={view.kind} anchor={`.${view.kind}-button`} onClose={actions.onClose}>
       {view.kind === 'agents' ? <AgentTabs {...actions} tab={view.tab} channelId={view.channelId} />
         : <MachineTabs tab={view.tab} setTab={tab => actions.show({ kind: 'machines', tab })} onOpen={actions.onOpen} services={services} />}
     </Panel>

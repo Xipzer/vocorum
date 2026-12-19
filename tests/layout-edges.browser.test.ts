@@ -165,7 +165,7 @@ test.skipIf(!ready)('with the member list open, Workspace and Linked sessions ar
       const shown = { workspace: await onToolbar(/^Workspace$/), links: await onToolbar(/^Linked sessions/) }
       expect(await onToolbar(/^Services/)).toBe(false)
       await header.getByRole('button', { name: 'More', exact: true }).click()
-      await p.getByRole('menuitem', { name: 'Copy link' }).waitFor()
+      await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
       const listed = async (name: RegExp) => (await p.getByRole('menuitem', { name }).count()) > 0
       const under = { workspace: await listed(/^Workspace( · needs you)?$/), links: await listed(/^Linked sessions/) }
       expect(await listed(/^Services/)).toBe(false)
@@ -249,7 +249,7 @@ test.skipIf(!ready)('on a large window server settings stay one centred group ar
     try {
       await thread(p, demo.thread.id)
       await p.locator('.side-title').click()
-      await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
+      await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
       const at: number[] = []
       // A page with one group and a page with six: the nav stays where it is between them.
       for (const page of ['Overview', 'Permissions']) {

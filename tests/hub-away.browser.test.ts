@@ -144,7 +144,7 @@ test.skipIf(!behaviour)('Archive chosen while the hub is away waits for it and a
   await row(p, th.id).waitFor()
   await away()
   await row(p, th.id).click({ button: 'right' })
-  await p.getByRole('menuitem', { name: 'Archive', exact: true }).click()
+  await p.getByRole('menuitem', { name: 'Close Thread', exact: true }).click()
   await p.waitForTimeout(1000)
   await back()
   await expect.poll(async () => (await f.demo.bot.channels.fetch(th.id, { force: true }) as ThreadChannel).archived, { timeout: 10_000 }).toBe(true)

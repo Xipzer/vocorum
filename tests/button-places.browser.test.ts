@@ -34,7 +34,7 @@ async function settings(p: Page, size: Size, section: string, server = false) {
     await p.locator('.settings-phone-row', { hasText: new RegExp(`^${section}$`) }).first().tap()
   } else if (server) {
     await p.locator('.side-title').first().click()
-    await p.getByRole('menuitem', { name: /Server settings/ }).click()
+    await p.getByRole('menuitem', { name: /Server Settings/ }).click()
     await p.locator('.settings-nav-item', { hasText: new RegExp(`^${section}$`) }).first().click()
   } else {
     await p.getByRole('button', { name: 'Settings', exact: true }).click()

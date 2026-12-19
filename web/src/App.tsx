@@ -61,7 +61,7 @@ import { CreateChannelDialog } from './CreateChannel.tsx'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
-import { PHONE, dropKeyboard, isDesktop, isPhone, useDesktop, useMediaQuery } from './viewport.ts'
+import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
 import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { fingerSpeed, navFrame, navTiming } from './nav-motion.ts'
@@ -95,6 +95,7 @@ import { SearchPanel } from './SearchPage.tsx'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { SelfCard } from './SelfCard.tsx'
+import { W } from './menu-words.ts'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -934,17 +935,17 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       groups: [
         // A finger has no Ctrl or Shift: Select starts picking, then taps add and remove.
         window.matchMedia('(pointer: coarse)').matches ? [{ label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }] : [],
-        [{ label: 'Mark as read', icon: 'eye', run: () => store.markSeen(thread.id) }],
+        [{ label: W.markAsRead, icon: 'eye', run: () => store.markSeen(thread.id) }],
         favouriteActions(thread.id, pin),
         models,
         [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }],
         alerts ?? [],
         [
           ...(manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []),
-          { label: 'Copy link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) },
-          { label: 'Edit thread', icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
-          { label: 'Copy ID', icon: 'hash', run: () => void copyText(thread.id) },
-          ...(manage ? [{ label: thread.thread_metadata?.archived ? 'Unarchive' : 'Archive', icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.say) }] : []),
+          { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) },
+          { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
+          { label: W.copyChannelId, icon: 'hash', run: () => void copyText(thread.id) },
+          ...(manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.say) }] : []),
         ],
         membership ?? [],
         state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void whenHubAnswers(() => api.command(thread.id, 'abort', []), 'The run did not stop.', STOP_WAIT_MS).catch(store.say) }] : [],
@@ -1178,7 +1179,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
       subtitle: topicText(channel.topic) || undefined,
       badge: <GuildBadge channel={channel} />,
       groups: [
-        [{ label: 'Mark all as read', icon: 'eye', run: () => store.markAllSeen([channel.id, ...threads.map((t) => t.id)]) }],
+        [{ label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen([channel.id, ...threads.map((t) => t.id)]) }],
         favouriteActions(channel.id, pin),
         store.data.state ? alertActions(store.data.state, channel, at, onSheet, (text) => store.notice(text)) : [],
         [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
@@ -1186,12 +1187,12 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
         channel.type === 2 ? [] : [{ label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } }],
         // On touch the row's invite icon never shows (hover only): this is the way in, as Discord's menu has it.
         [
-          ...(canInvite(channel.guild_id) ? [{ label: 'Invite people', icon: 'invite' as const, run: () => sessionActions.settings?.('members') }] : []),
-          { label: 'Edit channel', icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
+          ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => sessionActions.settings?.('members') }] : []),
+          { label: W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
         ],
         [
-          { label: 'Copy link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
-          { label: 'Copy ID', icon: 'hash', run: () => void copyText(channel.id) },
+          { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
+          { label: W.copyChannelId, icon: 'hash', run: () => void copyText(channel.id) },
         ],
       ],
     }),
@@ -2129,7 +2130,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   let hasResults = false
 
   // Drag to reorder, as Discord, for people who can manage channels, with a mouse; not on phones.
-  const mouse = useMediaQuery('(min-width: 768px) and (pointer: fine)')
+  const mouse = useMediaQuery(DESKTOP)
   const arrange = mouse && !q && !filtering && can(P.MANAGE_CHANNELS, null, guild)
   const [drag, setDrag] = useState<{ id: string; category: boolean } | null>(null)
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
@@ -2202,22 +2203,22 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
       groups: [
         [
-          ...(canInvite(gid) ? [{ label: 'Invite people', icon: 'invite' as const, run: () => there(() => sessionActions.settings?.('members')) }] : []),
-          ...(can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: 'Server settings', icon: 'gear' as const, run: () => there(() => sessionActions.settings?.('server')) }] : []),
+          ...(canInvite(gid) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => there(() => sessionActions.settings?.('members')) }] : []),
+          ...(can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear' as const, run: () => there(() => sessionActions.settings?.('server')) }] : []),
           // As Discord's server menu, for people who can manage channels.
-          ...(can(P.MANAGE_CHANNELS, null, gid) ? [{ label: 'Create channel', icon: 'plus' as const, run: () => setCreating({ guildId: gid, category: false }) }, { label: 'Create category', icon: 'menu' as const, run: () => setCreating({ guildId: gid, category: true }) }] : []),
+          ...(can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus' as const, run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu' as const, run: () => setCreating({ guildId: gid, category: true }) }] : []),
         ],
         [
           ...(fromIcon ? [serverMuteAction(state, gid, at, show)] : []),
-          { label: 'Notification settings', icon: 'bell', run: () => show(notifications()), more: notifications },
-          { label: 'Privacy settings', icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) },
-          { label: 'Mark server as read', icon: 'check', run: () => store.markAllSeen(ids) },
+          { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications },
+          { label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) },
+          { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) },
         ],
         [
-          { label: 'Collapse all categories', icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) },
-          { label: 'Copy server ID', icon: 'copy', run: () => void copyText(gid) },
+          { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) },
+          { label: W.copyServerId, icon: 'copy', run: () => void copyText(gid) },
         ],
-        [{ label: 'Hide muted channels', icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.say) }],
+        [{ label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.say) }],
       ],
     }
   }
@@ -2234,7 +2235,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       popover: true,
       title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
       groups: [[
-        { label: 'Mark As Read', icon: 'check', run: () => store.markAllSeen(ids) },
+        { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) },
         { label: 'Notifications', icon: 'bell', run: () => show(bellSheet(state, { id: gid, type: -1 } as Channel, icon, (text) => store.notice(text), show)) },
         { label: 'More Options', icon: 'gear', run: () => show(serverMenu(gid, at, r, show)) },
       ]],
@@ -2396,17 +2397,17 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                       at,
                       title: category.name ?? '',
                       groups: [
-                        [{ label: 'Mark as read', icon: 'eye', run: () => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])) }],
+                        [{ label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])) }],
                         ...(can(P.MANAGE_CHANNELS, category) ? [[
-                          { label: 'Create Channel', icon: 'plus' as const, run: () => setCreating({ guildId: guild, category: false, parent: category }) },
-                          { label: 'Edit category', icon: 'gear' as const, run: () => sessionActions.channelSettings?.(category.id) },
+                          { label: W.createChannel, icon: 'plus' as const, run: () => setCreating({ guildId: guild, category: false, parent: category }) },
+                          { label: W.editCategory, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(category.id) },
                         ]] : []),
                         [
-                          { label: hidden ? 'Expand category' : 'Collapse category', icon: 'down', run: () => toggle(category.id) },
-                          { label: 'Collapse all categories', icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
+                          { label: hidden ? W.expandCategory : W.collapseCategory, icon: 'down', run: () => toggle(category.id) },
+                          { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
                         ],
                         alertActions(state, category, at, show, (text) => store.notice(text)),
-                        [{ label: 'Copy ID', icon: 'hash', run: () => void copyText(category.id) }],
+                        [{ label: W.copyCategoryId, icon: 'hash', run: () => void copyText(category.id) }],
                       ],
                     }), category.id)
                   }
@@ -2478,17 +2479,17 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
         user && !channel.machine ? [{ label: 'Profile', icon: 'user', run: () => onSheet(profileSheet({ user }, at, channel.id)) }] : [],
         [
           ...favouriteActions(channel.id, pin),
-          { label: 'Mark As Read', icon: 'eye', run: () => store.markSeen(channel.id) },
+          { label: W.markAsRead, icon: 'eye', run: () => store.markSeen(channel.id) },
           ...(mute ? [mute] : []),
         ],
-        [{ label: 'Close DM', icon: 'close', red: true, run: () => {
+        [{ label: W.closeDm, icon: 'close', red: true, run: () => {
           if (!current()) return
           void store.setDmClosed(channel.id, true).then(() => {
             // A new message can reopen the row before the close reply arrives.
             if (current() && location.hash === `#/c/${channel.id}` && dmClosed(channel.id, store.data.closedDms, store.lasts)) location.hash = '#/dms'
           }, store.say)
         } }],
-        developerMode() ? [{ label: 'Copy ID', icon: 'hash', run: () => { if (current() && developerMode()) void copyText(channel.id) } }] : [],
+        developerMode() ? [{ label: W.copyChannelId, icon: 'hash', run: () => { if (current() && developerMode()) void copyText(channel.id) } }] : [],
       ].filter((g) => g.length > 0) as SheetAction[][],
     })
   })
@@ -2665,7 +2666,7 @@ function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void):
     groups: [
       people.length
         ? people.map((u) => ({ label: displayName(u), sub: `@${u.username}`, icon: 'at' as const, run: () => open({ recipient_id: u.id }) }))
-        : [{ label: 'Invite people', sub: 'No one else is on this hub yet', icon: 'invite' as const, run: () => sessionActions.settings?.('members') }],
+        : [{ label: W.inviteToServer, sub: 'No one else is on this hub yet', icon: 'invite' as const, run: () => sessionActions.settings?.('members') }],
     ],
   }
 }
@@ -3346,8 +3347,11 @@ function Main() {
   const reveal = (channelId: string) => {
     setCurrent(channelId)
     setDrawer(false)
-    // On a phone the panel covers the thread: close it so the chat is visible.
-    if (isPhone()) setPanel(null)
+    // A panel that covers the message goes as he jumps to it, so the message is what he sees: any
+    // panel on a phone, and on an iPad Search, whose form sheet lies over the middle of the chat.
+    // (Said here, not left to the sheet's Back entry noticing the page change under it.) A Search
+    // beside the chat, a computer's column, stays where it is.
+    setPanel((p) => (isPhone() || (p?.kind === 'search' && isTablet()) ? null : p))
   }
   useNotificationClicks((channelId, messageId) => (messageId ? jump(channelId, messageId) : reveal(channelId)))
 
@@ -3420,8 +3424,8 @@ function Main() {
             groups: [
               [
                 ...(channelId ? [{ label: 'Go to channel', icon: 'thread' as const, run: () => setCurrent(channelId) }] : []),
-                { label: 'Open link', icon: 'external' as const, run: () => void window.open(url, '_blank', 'noopener') },
-                { label: 'Copy link', icon: 'copy' as const, run: () => void copyText(url) },
+                { label: W.openLink, icon: 'external' as const, run: () => void window.open(url, '_blank', 'noopener') },
+                { label: W.copyLink, icon: 'copy' as const, run: () => void copyText(url) },
                 ...('share' in navigator ? [{ label: 'Share link', icon: 'share' as const, run: () => void navigator.share({ url }).catch(() => {}) }] : []),
               ],
             ],

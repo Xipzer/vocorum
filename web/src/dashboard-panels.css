@@ -58,7 +58,7 @@
   & .panel-body { padding-inline: 12px; }
   & .run-row { padding-bottom: 2px; }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .agents-panel .waiting .ov-main { grid-template-columns: 20px minmax(0, max-content) max-content; column-gap: 8px; justify-content: start; }
   .agents-panel .waiting .ov-age { line-height: 20px; visibility: visible; }
   /* Keep the same 44px tap area as the phone controls, with the compact face of a chat action. */

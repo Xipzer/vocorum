@@ -1,6 +1,6 @@
 // Settings like Discord's: grouped sections on the left and one section on the right
-// (Esc or the close button leaves). User settings are a centred dialog, server and
-// channel settings a full-screen layer. On phones it is a list that pushes a section,
+// (Esc or the close button leaves). User settings are a centred dialog on a desktop, server and
+// channel settings (and every settings on a touch screen) a full-screen layer. On phones it is a list that pushes a section,
 // like Discord on iOS. Two layers share the shell: user and server settings, and one
 // channel's settings (Discord's Edit Channel).
 
@@ -39,13 +39,13 @@ import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker 
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
 import { navigationViewer } from './navigation-viewer.ts'
-import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
+import { isPhone, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { askLogOut } from './LogOut.tsx'
 import { reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
-import { drawerPull, followTouch } from './gesture.ts'
+import { completesSwipe, drawerPull, followTouch } from './gesture.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -75,16 +75,12 @@ function AppVersion() {
   return text ? <p className="settings-version">{text}</p> : null
 }
 
-// A cancelled touch never navigates. Momentum only belongs to a finger
-// lifted while it is still moving, not one paused partway through a drag.
-function completesSwipe(cancelled: boolean, velocity: number, past: boolean, canFlick = true) {
-  return !cancelled && velocity > -0.5 && (past || (canFlick && velocity > 0.5))
-}
-
 // --- the shell
 
 function Shell({ label, groups, section, onSection, title, onClose, dialog, footer, sheet, from, children }: { label: string; groups: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; footer?: ReactNode; /** Phones: one pull down takes it away (a channel's settings, as Discord's sheet). */ sheet?: boolean; /** What it was opened from (a channel's page): a pull down takes that away with it. */ from?: () => void; children: ReactNode }) {
   const phone = usePhone()
+  // A touch screen has no Esc key to name.
+  const desktop = useDesktop()
   const layer = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
@@ -580,7 +576,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           <button className="settings-close" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
             <Icon name="close" size={22} />
           </button>
-          <span aria-hidden="true">Esc</span>
+          {desktop && <span aria-hidden="true">Esc</span>}
         </div>
       </div>
       <WindowFrame className="settings-window" />
@@ -1787,7 +1783,12 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const state = useStore((d) => d.state)
   const access = useStore(d => d.viewerVersion)
   const phone = usePhone()
-  const [picked, setPicked] = useState<string | null>(() => toSection(initial) ?? (isPhone() ? null : 'account'))
+  const desktop = useDesktop()
+  // A phone opened on a server's section (its menu's Server Settings, Invite People): that server's own
+  // list, as Discord's iOS app. It is the root, so one Back or a pull closes it. Server Settings opens
+  // on the list itself; another section (Members) is pushed over it, with its arrow back to the list.
+  const [serverList] = useState(() => isPhone() && SERVER_SECTIONS.some((i) => i.id === toSection(initial)))
+  const [picked, setPicked] = useState<string | null>(() => (serverList && toSection(initial) === 'server' ? null : toSection(initial) ?? (isPhone() ? null : 'account')))
   // Windows share the persisted server selection. Never retarget an open
   // Members layer to the server another window has just selected.
   const [origin] = useState(() => ({ viewer: navigationViewer(state), guild: state && currentGuild(state).id }))
@@ -1817,9 +1818,10 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   // Channels, roles and permissions only for people who may manage them, like Discord.
   const server: NavGroup = { heading: guild.name, items: SERVER_SECTIONS.filter((i) => (i.id === 'channels' ? can(P.MANAGE_CHANNELS, null, guild.id) : i.id === 'roles' || i.id === 'permissions' ? can(P.MANAGE_ROLES, null, guild.id) : true)) }
   // Desktop splits them as Discord does: user settings in a dialog, server settings full-screen
-  // (opened from the server menu). Phones keep one list with both.
+  // (opened from the server menu). On a touch screen both are the whole page, as Discord's iPad
+  // app (Xipz, 19 Dec). Phones keep one list with both, or the server's alone from its menu.
   const serverSection = SERVER_SECTIONS.some((i) => i.id === section)
-  const groups: NavGroup[] = phone ? [user[0]!, user[1]!, server, ...user.slice(2)] : serverSection ? [server] : user
+  const groups: NavGroup[] = phone ? (serverList ? [server] : [user[0]!, user[1]!, server, ...user.slice(2)]) : serverSection ? [server] : user
   const page =
     section === 'account' ? <AccountPage state={state} />
     : section === 'devices' ? <DevicesPage key={access} />
@@ -1841,7 +1843,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'permissions' ? <ServerPermissionsPage state={state} />
     : null
   return (
-    <Shell label={phone ? 'Settings' : serverSection ? 'Server settings' : 'User Settings'} groups={groups} section={section} onSection={setPicked} title="Settings" onClose={onClose} dialog={!serverSection} footer={(phone || !serverSection) && <AppVersion />}>
+    <Shell label={serverList || (!phone && serverSection) ? 'Server settings' : phone ? 'Settings' : 'User Settings'} groups={groups} section={section} onSection={setPicked} title={serverList ? 'Server Settings' : 'Settings'} onClose={onClose} dialog={!serverSection && desktop} footer={(phone ? !serverList : !serverSection) && <AppVersion />}>
       {page}
     </Shell>
   )

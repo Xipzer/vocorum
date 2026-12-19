@@ -1,5 +1,5 @@
 // A direct message in the list, as Discord's: a long press on a phone (a right click on a computer)
-// shows its name over Profile, Add to Favorites, Mark As Read, Mute conversation and Close DM. Close
+// shows its name over Profile, Add to Favorites, Mark As Read, Mute Conversation and Close DM. Close
 // DM takes it off his list until a newer message comes; his other devices follow.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -40,7 +40,7 @@ test.skipIf(!behaviour)('phone: a long press on a DM row shows its menu; Close D
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     const sheet = p.locator('.sheet-layer .sheet')
     await sheet.waitFor()
-    expect(await sheet.locator('.sheet-item').allInnerTexts()).toEqual(['Profile', 'Add to Favorites', 'Mark As Read', 'Mute conversation', 'Close DM'])
+    expect(await sheet.locator('.sheet-item').allInnerTexts()).toEqual(['Profile', 'Add to Favorites', 'Mark As Read', 'Mute Conversation', 'Close DM'])
     // The release that ended the press opened nothing.
     expect(await p.evaluate(() => location.hash)).not.toContain(dm)
     await sheet.locator('.sheet-item', { hasText: 'Close DM' }).tap()
@@ -72,7 +72,7 @@ test.skipIf(!behaviour)('Ctrl+1 takes the DM rail route and Copy ID is developer
     expect.soft(await p.locator('.dm-list').count()).toBe(1)
     if (!await p.locator('.dm-list').count()) await p.locator('.rail-item[aria-label="Direct messages"]').first().click()
     const row = p.locator(`.dm-row[data-nav="${dm}"]`)
-    const copy = p.locator('.sheet-item', { hasText: 'Copy ID' })
+    const copy = p.locator('.sheet-item', { hasText: 'Copy Channel ID' })
     await row.click({ button: 'right' })
     await p.locator('.sheet-item', { hasText: 'Close DM' }).waitFor()
     expect(await copy.count()).toBe(0)

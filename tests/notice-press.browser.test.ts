@@ -29,7 +29,7 @@ for (const [mode, app] of MODES) test.skipIf(!behaviour)(`phone: a long press on
     const sheet = p.locator('.sheet-layer .sheet')
     await sheet.waitFor()
     expect(await sheet.locator('.sheet-title').innerText()).toBe('Notifications')
-    expect(await sheet.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mute channel']))
+    expect(await sheet.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mute Channel']))
     expect(await sheet.getByRole('menuitemradio', { name: 'Nothing' }).isVisible()).toBe(true)
     await notice.waitFor({ state: 'detached' })
     expect(await p.evaluate(() => location.hash)).toContain(f.demo.kimaki.id)

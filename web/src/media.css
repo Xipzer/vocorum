@@ -659,7 +659,7 @@ button.file-link {
     background: var(--fill-hover);
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* Clear of the status bar and the home indicator; controls a finger's 44pt. */
   .lightbox-bar {
     height: calc(56px + env(safe-area-inset-top));
@@ -968,7 +968,7 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
   border-top-left-radius: 6px;
 }
 /* Desktop: the spine is centred on the 40px avatar and stops 4px above it, as in Discord. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .message .reply-preview .reply-spine {
     left: calc(-1 * var(--gutter, 72px) + 35px);
     width: calc(var(--gutter, 72px) - 35px - 4px);
@@ -1019,7 +1019,7 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
 /* Dismiss message is a link, in the theme's link colour. */
 .ephemeral button { color: var(--link); font: inherit; }
 .ephemeral button:hover { text-decoration: underline; }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .ephemeral button { min-height: 32px; }
 }
 .message:has(.reply-preview.interaction) {
@@ -1400,7 +1400,7 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
 }
 /* Phones: Discord iPhone's bar is smaller than its iPad's (a 440pt-wide capture at 3x): 45pt
    tall, medium 14 starting 16pt in, and a 12pt X of 2.2pt strokes centred 21pt from the right. */
-@media (pointer: coarse) and (max-width: 767px) {
+@media (pointer: coarse) and (max-width: 767px), (pointer: coarse) and (pointer: coarse) and (max-height: 599px) {
   .jump-dock.top { --new-bar-height: 45px; }
   .new-bar {
     font: 500 14px/18px var(--font);
@@ -1493,14 +1493,14 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
     height: 23px;
   }
 }
-@media (pointer: coarse) and (max-width: 767px) {
+@media (pointer: coarse) and (max-width: 767px), (pointer: coarse) and (pointer: coarse) and (max-height: 599px) {
   .present-button {
     right: 16px;
     background: var(--composer-bg, color-mix(in srgb, var(--backdrop), #fff 5%));
     border-color: var(--composer-line, color-mix(in srgb, var(--backdrop), #fff 9%));
   }
 }
-@media (pointer: coarse) and (min-width: 768px) {
+@media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
   .present-button {
     background: color-mix(in srgb, var(--backdrop), rgb(var(--tint-rgb)) 5%);
     border-color: color-mix(in srgb, var(--backdrop), rgb(var(--tint-rgb)) 9%);

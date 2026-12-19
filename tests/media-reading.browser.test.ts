@@ -87,7 +87,7 @@ for (const theme of ['vocorum','dark']) for (const size of ['desktop','phone'] a
       expect(await row.locator('a a, code a').count()).toBe(0)
       if (await mail.count()) {
         await mail.first().click({ button:'right' })
-        await p.locator('.sheet-item').filter({ hasText:/^Copy link$/ }).click()
+        await p.locator('.sheet-item').filter({ hasText:/^Copy Link$/ }).click()
         await expect.poll(() => p.evaluate(() => document.documentElement.dataset.copied)).toBe(`mailto:${address}`)
       }
       if (size === 'desktop') {

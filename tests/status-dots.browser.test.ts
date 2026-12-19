@@ -77,7 +77,7 @@ test.skipIf(!behaviour)('a computer: no status dot is cut in the member column, 
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   // Invite people, in the server's menu, opens Settings at its members.
   await p.locator('.side-title').click()
-  await p.locator('.sheet-item', { hasText: 'Invite people' }).click()
+  await p.locator('.sheet-item', { hasText: 'Invite to Server' }).click()
   await p.locator('.settings-member .presence').first().waitFor()
   await check(p, "Settings' members")
   await p.context().close()

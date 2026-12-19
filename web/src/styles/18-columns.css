@@ -3,7 +3,7 @@
 .desk-only-icon {
   display: none;
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .sidebar {
     position: relative;
     width: var(--side-w, var(--sidebar));
@@ -112,7 +112,7 @@
     display: none;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .menu .desk-only-icon {
     display: none;
   }

@@ -13,7 +13,7 @@ test.skipIf(!ready)('Back from a role editor keeps the list place and focuses th
     await rewriteState(p, s => ({ ...s, roles: { ...s.roles, [guild]: [...(s.roles?.[guild] ?? []).filter(r => r.id === guild), ...roles] } }))
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.side-title').click()
-    await p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
     const layer = p.getByRole('dialog', { name: 'Server settings' })
     await layer.getByRole('button', { name: 'Roles', exact: true }).click()
     const edit = layer.getByRole('button', { name: 'Edit Sample role 30', exact: true })

@@ -10,6 +10,8 @@ afterAll(async () => { if (ready) await f.stop() })
 
 for (const [width, height] of [[320, 568], [834, 390]] as const) {
   test.skipIf(!behaviour)(`browser ${width}: first server menu holds focus until dismissal or a real disconnect`, async () => {
+    // A phone on its side is a phone too (breakpoints.ts): its list is behind the menu button.
+    const phone = width < 768 || height < 600
     const p = await f.page({ width, height }, { theme: 'dark', 'reduce-motion': width >= 768 ? 'on' : 'off' }, { touch: true })
     try {
       // Test the app preference independently of the system one. An anchored
@@ -17,7 +19,7 @@ for (const [width, height] of [[320, 568], [834, 390]] as const) {
       if (width >= 768) await p.emulateMedia({ reducedMotion: 'no-preference' })
       const hellos = engine === 'webkit' ? await pairedEvents(f, p) : null
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
-      if (width < 768) await p.locator('.chat-header .menu').first().tap()
+      if (phone) await p.locator('.chat-header .menu').first().tap()
       const trigger = p.locator('.sidebar .side-title')
       const menu = p.locator('.sheet[role=menu]').first()
       const open = async () => {
@@ -52,12 +54,12 @@ for (const [width, height] of [[320, 568], [834, 390]] as const) {
       const notifications = menu.getByRole('menuitem', { name: 'Notification settings' })
       await notifications.focus()
       await p.keyboard.press('Enter')
-      const next = width < 768 ? p.locator('.sheet', { has: p.locator('.sheet-title', { hasText: /^Notifications$/ }) }) : p.locator('.sheet-fly')
+      const next = phone ? p.locator('.sheet', { has: p.locator('.sheet-title', { hasText: /^Notifications$/ }) }) : p.locator('.sheet-fly')
       await next.locator('.sheet-item:focus').waitFor()
       await p.keyboard.press('ArrowDown')
       expect(await next.locator('.sheet-item:focus').count()).toBe(1)
       await p.keyboard.press('Escape')
-      if (width >= 768) {
+      if (!phone) {
         await next.waitFor({ state: 'detached' })
         expect(await notifications.evaluate(el => el === document.activeElement)).toBe(true)
         await p.keyboard.press('Escape')
@@ -79,6 +81,7 @@ const misses = (el: Element) => {
 
 for (const [width, height, inset, bottom] of [[320, 568, 20, 0], [600, 320, 32, 20], [834, 390, 32, 20]] as const) {
   test.skipIf(!behaviour)(`compact controls ${width}: labelled targets and keyboard access to the whole server menu`, async () => {
+    const phone = width < 768 || height < 600
     const p = await f.page({ width, height }, { chatFont: '24' }, { touch: true, ios: true })
     try {
       const top = engine === 'chromium' ? inset : 0
@@ -87,7 +90,7 @@ for (const [width, height, inset, bottom] of [[320, 568, 20, 0], [600, 320, 32, 
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       const title = p.locator('.chat-header .chat-title')
       await title.waitFor()
-      if (width < 768) {
+      if (phone) {
         expect.soft(await title.evaluate(el => {
           const r = el.closest('.chat-titles')!.getBoundingClientRect()
           return [-21, 21].every(dy => el.contains(document.elementFromPoint(r.x + 20, r.y + r.height / 2 + dy)))
@@ -100,7 +103,7 @@ for (const [width, height, inset, bottom] of [[320, 568, 20, 0], [600, 320, 32, 
       await expect.poll(() => skip.evaluate(el => el.matches(':focus-visible'))).toBe(true)
       expect.soft((await skip.boundingBox())!.y).toBeGreaterThanOrEqual(top)
       await p.keyboard.press('Tab')
-      if (width < 768) await p.getByRole('button', { name: 'Channels' }).first().tap()
+      if (phone) await p.getByRole('button', { name: 'Channels' }).first().tap()
       const list = p.getByRole('navigation', { name: 'Channels' })
       const trigger = list.locator('.side-title')
       await trigger.waitFor()

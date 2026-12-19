@@ -27,7 +27,7 @@ test.skipIf(!ready)('a tied pair swaps, and a server with gaps takes the move wi
     // An older shell's single move puts the upper one on the lower one's position.
     await call(p, `${roles}/${upper.id}`, 'PATCH', { position: lower.position })
     await p.locator('.side-title').click()
-    await p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
     const layer = p.getByRole('dialog', { name: 'Server settings' })
     await layer.getByRole('button', { name: 'Roles', exact: true }).click()
     const names = () => layer.locator('.settings-channel .settings-label').allInnerTexts()
@@ -55,7 +55,7 @@ test.skipIf(!ready)('a server with a gap below (a deleted role) takes a plain sw
     await call(p, roles, 'POST', { name: 'Sample upper' })
     await call(p, `${roles}/${gone.id}`, 'DELETE')
     await p.locator('.side-title').click()
-    await p.getByRole('menuitem', { name: 'Server settings', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
     const layer = p.getByRole('dialog', { name: 'Server settings' })
     await layer.getByRole('button', { name: 'Roles', exact: true }).click()
     const order = async () => (await layer.locator('.settings-channel .settings-label').allInnerTexts()).filter(n => n.startsWith('Sample '))

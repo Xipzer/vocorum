@@ -54,7 +54,7 @@
 .update-detail { margin: 0; padding: 0 16px 14px 48px; overflow-wrap: anywhere; }
 dl.update-detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; }
 .update-detail dd { margin: 0; color: var(--text); }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .updates-page > .settings-group:first-child .settings-item { margin-inline: 0; }
   .updates-page summary { padding-inline: 12px; gap: 8px; font-size: 14px; }
   .update-auto summary { grid-template-columns: 20px minmax(0, 1fr) 16px; row-gap: 2px; }

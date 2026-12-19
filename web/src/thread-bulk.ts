@@ -7,6 +7,7 @@ import { openBulkModel } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
 import { can, P } from './perms.ts'
 import { store } from './store.ts'
+import { W } from './menu-words.ts'
 
 const thread = (id: string): Channel | undefined => store.data.state?.threads.find((t) => t.id === id)
 const manages = (id: string) => {
@@ -16,10 +17,10 @@ const manages = (id: string) => {
 
 registerBulk('threads', [
   { id: 'model', label: 'Change model and reasoning', icon: 'bolt', primary: true, when: (ids) => ids.some(switchesDirect), run: (ids) => openBulkModel(ids) },
-  { id: 'read', label: 'Mark as read', icon: 'eye', primary: true, run: (ids) => store.markAllSeen(ids) },
+  { id: 'read', label: W.markAsRead, icon: 'eye', primary: true, run: (ids) => store.markAllSeen(ids) },
   {
     id: 'favourite',
-    label: 'Add to Favorites',
+    label: W.addToFavorites,
     icon: 'star',
     when: (ids) => ids.some((id) => !store.data.favourites.includes(id)),
     // One at a time: each adds to the list the last one saved.

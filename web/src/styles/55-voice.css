@@ -147,7 +147,7 @@
 .voice-join:disabled {
   opacity: var(--disabled-opacity);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .voice-tile {
     aspect-ratio: 1;
   }

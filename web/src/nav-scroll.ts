@@ -7,7 +7,7 @@
 // A tap, Back and a link still say which shows (App.tsx `drawer`); the scroller is brought
 // there, and a swipe that comes to rest on the other one says so in turn.
 
-import { isPhone } from './viewport.ts'
+import { isPhone, PHONE } from './viewport.ts'
 import { motion } from './text.ts'
 
 export const NAV_SCROLL = 'vocorum.nav-scroll'
@@ -28,7 +28,7 @@ export function markNavScroll() {
   if (!wanted) return
   const mark = () => document.documentElement.toggleAttribute('data-nav-scroll', navScrolls())
   mark()
-  for (const q of ['(max-width: 767px)', '(prefers-reduced-motion: reduce)']) window.matchMedia(q).addEventListener('change', mark)
+  for (const q of [PHONE, '(prefers-reduced-motion: reduce)']) window.matchMedia(q).addEventListener('change', mark)
 }
 
 const scroller = () => document.querySelector<HTMLElement>('.app')

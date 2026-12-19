@@ -879,7 +879,7 @@ select.settings-input {
 }
 /* A phone: the themes share one row, each its part of the width (five of 72 wrapped, Onyx alone
    on a second row); the tile keeps its shape. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .settings-themes.looks {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
@@ -1190,7 +1190,7 @@ select.settings-input {
 }
 
 /* Narrow desktop: the nav area stops growing first. */
-@media (max-width: 1100px) and (min-width: 768px) {
+@media (max-width: 1100px) and (min-width: 768px) and (min-height: 600px), (max-width: 1100px) and (min-width: 768px) and (pointer: fine), (max-width: 1100px) and (min-width: 768px) and (pointer: none) {
   .settings-side {
     flex: 0 0 264px;
   }
@@ -1435,7 +1435,8 @@ select.settings-input {
   font-size: 18px;
   text-align: left;
 }
-/* Its list closes by the X at the head's end (SheetDismiss); its title starts where its rows do. */
+/* Its list, and the section it opened on (the root of its stack), end their head with the X where one
+   is drawn (SheetDismiss: not on a touch screen); the title starts where the rows do. */
 .menu-drawer .settings-push.list .settings-phone-head {
   grid-template-columns: minmax(0, 1fr) 44px;
 }
@@ -1884,7 +1885,7 @@ select.settings-input {
   color: var(--text-strong);
 }
 /* A phone's width puts seven marks 23px apart: the numbers alone, so none run into the next. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .settings-slider-unit {
     display: none;
   }
@@ -1969,7 +1970,7 @@ select.settings-input {
 
 /* Buttons in a settings row, a section's head or the server row are row buttons, as Discord
    draws them: 32px on a desktop, 36px drawn on a phone with a 44pt touch area. */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .settings-item-control .button.medium,
   .settings-group-head .button,
   .settings-server .button {
@@ -1979,7 +1980,7 @@ select.settings-input {
     font-size: 14px;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .settings-item-control .button,
   .settings-member-main > .button,
   .settings-group-head .button,
@@ -2094,7 +2095,7 @@ select.settings-input {
   font: 500 var(--body) / var(--body-line) var(--font);
   color: var(--ok);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .settings-add-code code {
     font-size: 28px;
     line-height: 36px;

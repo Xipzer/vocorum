@@ -91,7 +91,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('thread 
     await check()
     await visit(parent)
     await side.click({ button: 'right' })
-    await p.getByRole('menuitem', { name: 'Leave thread' }).click()
+    await p.getByRole('menuitem', { name: 'Leave Thread' }).click()
     await expect.poll(ids).toEqual([t.config.ownerUserId])
     // He left but may still read it: he sees who is in it, as on Discord.
     expect(await read(me.device)).toEqual([t.config.ownerUserId])
@@ -105,7 +105,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('thread 
     expect(await members.locator('.member-name').count()).toBe(0)
     await toggle.click()
     await p.locator('.chat-header').getByRole('button', { name: 'More', exact: true }).click()
-    await p.getByRole('menuitem', { name: 'Join thread' }).click()
+    await p.getByRole('menuitem', { name: 'Join Thread' }).click()
     await expect.poll(ids).toEqual(joined)
     await visit(parent)
     await side.waitFor()
