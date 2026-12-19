@@ -149,7 +149,9 @@ for (const theme of ['vocorum', 'dark']) {
       await p.mouse.click(x, y, { button: 'right' })
       await p.getByRole('menuitem', { name: 'Copy Selection' }).click()
       await shot('selection')
-      expect(await p.evaluate(() => document.documentElement.dataset.written)).toBe(clipboard)
+      // A menu's action runs once its history entry has gone (Sheet.tsx `finish`), a turn after the
+      // click: read at once, WebKit had often not written yet (`undefined`).
+      await expect.poll(() => p.evaluate(() => document.documentElement.dataset.written)).toBe(clipboard)
       expect(await box.inputValue()).toBe(draft)
     } finally { await p.context().close() }
   })
@@ -497,7 +499,11 @@ for (const theme of ['vocorum', 'dark']) {
       } finally { await p.context().close() }
     })
 
-    test.skipIf(!behaviour)(`a video replacement rechecks spoiler state and owns its controls: ${theme} ${size === 'phone' ? 'phone' : 'tablet'}`, async () => {
+    // Chromium only, as every case here that shows a player: the test WebKit on this machine loses its
+    // page the moment a message with a video is drawn (the page's `crash` event; a real mp4 and a missing
+    // file alike, 19 Dec), so the case ended as "Target page, context or browser has been closed". The
+    // spoiler's recheck is the page's own code, the same in both engines.
+    test.skipIf(!behaviour || engine !== 'chromium')(`a video replacement rechecks spoiler state and owns its controls: ${theme} ${size === 'phone' ? 'phone' : 'tablet'}`, async () => {
       const { p, row, edit, show, shot, box } = await scene(theme, size, 'Video', { attachments: [asset(20, 'clip.webm')] })
       try {
         await p.route('**/attachments/**', r => r.request().url().includes('poster=1') ? r.fulfill({ contentType: 'image/svg+xml', body: svg }) : r.fulfill({ status: 404 }))

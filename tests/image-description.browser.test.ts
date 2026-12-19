@@ -2,7 +2,8 @@
 // trigger a message hold, or close the viewer underneath its description.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import sharp from 'sharp'
-import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { engine, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-kit.ts'
 import { pairedDevice } from './helpers.ts'
 
 let f: Fold, message: string
@@ -52,13 +53,20 @@ for (const [mode, size, flags] of [
       if (stage === 'before') continue
       expect(await mosaic.locator('.alt-badge').count()).toBe(1)
       expect(await mosaic.getByAltText(hidden).count()).toBe(0)
-      if (touch) {
+      if (touch && engine === 'chromium') {
         const cdp = await p.context().newCDPSession(p)
         const r = (await badge.boundingBox())!
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] })
         await p.waitForTimeout(650) // beyond both the image and the message hold
         expect(await p.locator('.sheet-layer, .lightbox').count()).toBe(0)
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      } else if (touch) {
+        // WebKit has no session to hold a browser's own touch with (CDP is Chromium's; the step ended
+        // as "CDP session is only available in Chromium"). There the finger is the hold kit's: the
+        // page's own pointer and touch events, which the image's and the message's holds hear all the
+        // same. Events made in the page raise no click, so the lift is followed by a tap.
+        await holdRow(badge, { ms: 650, held: async () => { expect(await p.locator('.sheet-layer, .lightbox').count()).toBe(0) } })
+        await badge.tap()
       } else {
         await badge.focus()
         await p.keyboard.press('Enter')
