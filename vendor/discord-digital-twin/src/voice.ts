@@ -71,6 +71,8 @@ export class DiscordVoiceServer {
   record = true
   // Every decrypted frame a client sends, as it arrives.
   onAudio: ((frame: { guildId: string; channelId: string; userId: string; opus: Buffer }) => void) | null = null
+  // Whether a client may join this channel: false refuses the join (no voice server is sent).
+  admit: ((join: { guildId: string; channelId: string; userId: string }) => boolean) | null = null
   private live = new Map<string, LiveSender>()
   certificate = ''
   private grants = new Map<string, VoiceGrant>()

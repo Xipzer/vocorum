@@ -470,6 +470,7 @@ export class DiscordGateway {
       this.setVoiceState({ guildId, channelId: null, userId: userId, sessionId: client.sessionId })
       return
     }
+    if (this.voice.admit && !this.voice.admit({ guildId, channelId, userId })) return
     this.setVoiceState({ guildId, channelId, userId: userId, sessionId: client.sessionId, selfMute, selfDeaf })
     const token = this.voice.grant({ guildId, channelId, userId: userId, sessionId: client.sessionId })
     const server: GatewayVoiceServerUpdateDispatchData = { token, guild_id: guildId, endpoint: this.voice.endpoint }

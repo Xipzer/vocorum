@@ -144,6 +144,7 @@ order by position then id.
   Speaking and a new talk spurt after 500 ms of silence. `onAudio` sees every frame and
   `record = false` stops buffering on a long-running server.
 - `voiceStates()`, self mute and deafen on `setUserVoiceChannel`.
+- `admit`: the host can refuse a client's voice join (no state change, no voice server).
 - If voice fails to start (no openssl) the rest still runs. The certificate lasts 10
   years instead of 1 day.
 - Twin test: voice. Hub tests: voice, mirror-voice.

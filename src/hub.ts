@@ -648,6 +648,8 @@ export class Hub {
     }
     for (const token of this.activeBotTokens.keys()) if (!active.has(token)) this.twin.revokeGatewayClient({ token })
     this.activeBotTokens = active
+    // The Talk bot (voice.ts talk rooms): the own user of the machine named "talk", while its bot is live.
+    this.voice.talkBot = bots.some((b) => b.machine === 'talk' && !b.revokedAt) ? ownUsers.get('talk')?.userId ?? null : null
   }
 
   // A machine's own bot user: a bot account with its name, a member of exactly the machine's guilds.

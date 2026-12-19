@@ -516,7 +516,12 @@ export class ClientEvents {
       return Boolean(guildId && (await access.guild(userId, guildId)))
     }
     // Voice: who is where, if they can see that channel; a leave (no channel) to the guild's people.
-    if (event === 'VOICE_STATE_UPDATE') return typeof data.channel_id === 'string' ? access.can(userId, data.channel_id, 0n) : Boolean(guildId && (await access.guild(userId, guildId)))
+    // A talk room (voice.ts) is seen by its person only.
+    if (event === 'VOICE_STATE_UPDATE') {
+      if (typeof data.channel_id !== 'string') return Boolean(guildId && (await access.guild(userId, guildId)))
+      const owner = this.hub.voice.talkOwner(data.channel_id)
+      return owner === undefined ? access.can(userId, data.channel_id, 0n) : owner === userId
+    }
     const channelId = data.channel_id
     return typeof channelId === 'string' && access.can(userId, channelId, 0n)
   }

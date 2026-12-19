@@ -11,6 +11,12 @@
 // Hub to client: text {op:'speaking', user_id, speaking} and {op:'error',
 // message}; binary: one byte length of the speaker's user id, the id in
 // ASCII, then one Opus packet.
+//
+// A talk room (/client/voice?channel=<thread>&talk=1): a person talks to a thread's agent. It is
+// his alone while he is in it: it needs only that he can read the thread, nobody else sees it or
+// gets in, and the one bot let in is the Talk bot (the own bot user of the machine named "talk",
+// which speaks the thread's replies and posts what he says). It closes, the bot with it, when he
+// leaves.
 
 import fs from 'node:fs'
 import type http from 'node:http'
@@ -21,6 +27,7 @@ import { P } from './access.ts'
 import type { Hub } from './hub.ts'
 
 const VOICE_CHANNEL = 2
+const THREADS = new Set([10, 11, 12])
 const OPUS_MAX = 1275
 const PCM_FRAME = 960 * 2
 const SPEAKING_HOLD_MS = 300
@@ -39,6 +46,7 @@ type Connection = {
   selfMute: boolean
   selfDeaf: boolean
   canSpeak: boolean
+  talk: boolean
   encoder: { encode(pcm: Buffer, frameSize: number): Buffer; delete(): void } | null
   toldNoSpeak: boolean
   // Audio frames sent to this listener since its socket was last empty, and their bytes.
@@ -58,8 +66,17 @@ export class VoiceRooms {
   private unwatch: (() => void) | null = null
   private rechecking: Promise<void> | null = null
   private changedAgain = false
+  // Open talk rooms: the thread, and the person whose room it is.
+  private talkRooms = new Map<string, { userId: string; guildId: string }>()
+  // The Talk bot's user (hub.ts sets it from the bots), or none.
+  talkBot: string | null = null
 
   constructor(private readonly hub: Hub) {}
+
+  /** The person whose talk room this is, or undefined when it is not one. */
+  talkOwner(channelId: string): string | undefined {
+    return this.talkRooms.get(channelId)?.userId
+  }
 
   start() {
     const voice = this.hub.twin.voice
@@ -70,6 +87,8 @@ export class VoiceRooms {
       fs.renameSync(`${file}.tmp`, file)
       voice.record = false
       voice.onAudio = (frame) => this.relay(frame.userId, frame.guildId, frame.channelId, frame.opus, { fromBot: true })
+      // Into a talk room comes the Talk bot only, and only while its person is in it.
+      voice.admit = ({ channelId, userId }) => !this.talkRooms.has(channelId) || userId === this.talkBot
     }
     // Someone who lost access to a voice channel (removed, role taken) leaves it when access
     // changes. The timer is a backstop for a change that reached the database another way.
@@ -94,6 +113,8 @@ export class VoiceRooms {
     const out: VoiceState[] = []
     for (const s of this.hub.twin.voiceStates()) {
       if (!s.guild_id || !s.channel_id || !(await this.hub.access.listed(userId, s.channel_id))) continue
+      const owner = this.talkOwner(s.channel_id)
+      if (owner !== undefined && owner !== userId) continue
       out.push({ guild_id: s.guild_id, channel_id: s.channel_id, user_id: s.user_id, self_mute: s.self_mute, self_deaf: s.self_deaf })
     }
     return out
@@ -106,17 +127,26 @@ export class VoiceRooms {
       const device = await this.hub.auth.requireDevice(req)
       const userId = this.hub.userOf(device)
       this.hub.checkIdentity(req, userId)
-      const channelId = new URL(req.url ?? '/', 'http://x').searchParams.get('channel') ?? ''
+      const query = new URL(req.url ?? '/', 'http://x').searchParams
+      const channelId = query.get('channel') ?? ''
+      const talk = query.get('talk') === '1'
       if (!/^\d{1,20}$/.test(channelId)) throw new HttpError(400, 'channel is required')
       const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId } })
-      if (!channel?.guildId || channel.type !== VOICE_CHANNEL || !(await this.hub.access.can(userId, channelId, 0n))) throw new HttpError(404, 'Unknown voice channel')
-      if (!(await this.hub.access.can(userId, channelId, P.CONNECT))) throw new HttpError(403, 'You cannot join this voice channel')
-      const canSpeak = await this.hub.access.can(userId, channelId, P.SPEAK)
+      let canSpeak = true
+      if (talk) {
+        if (!channel?.guildId || !THREADS.has(channel.type) || !(await this.hub.access.can(userId, channelId, P.VIEW_CHANNEL))) throw new HttpError(404, 'Unknown thread')
+        const owner = this.talkOwner(channelId)
+        if (owner !== undefined && owner !== userId) throw new HttpError(409, 'Someone is talking in this thread')
+      } else {
+        if (!channel?.guildId || channel.type !== VOICE_CHANNEL || !(await this.hub.access.can(userId, channelId, 0n))) throw new HttpError(404, 'Unknown voice channel')
+        if (!(await this.hub.access.can(userId, channelId, P.CONNECT))) throw new HttpError(403, 'You cannot join this voice channel')
+        canSpeak = await this.hub.access.can(userId, channelId, P.SPEAK)
+      }
       const guildId = channel.guildId
-      this.wss.handleUpgrade(req, socket, head, (ws) => this.join({ ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }))
+      this.wss.handleUpgrade(req, socket, head, (ws) => this.join({ ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, talk, encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }))
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
-      socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : status === 400 ? 'Bad Request' : 'Forbidden'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+      socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : status === 400 ? 'Bad Request' : status === 409 ? 'Conflict' : 'Forbidden'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
     }
   }
 
@@ -131,6 +161,7 @@ export class VoiceRooms {
     }
     this.connections.add(c)
     this.byUser.set(c.userId, c)
+    if (c.talk) this.openTalk(c)
     debug(`user ${c.userId} device ${c.deviceId} joined channel ${c.channelId}`)
     void this.publish(c)
     c.ws.on('error', () => c.ws.terminate())
@@ -149,10 +180,36 @@ export class VoiceRooms {
     }
     c.encoder?.delete()
     c.encoder = null
+    if (c.talk) this.closeTalk(c)
     if (this.byUser.get(c.userId) !== c) return
     this.byUser.delete(c.userId)
     this.setSpeaking(c.userId, c.channelId, false)
     void this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId: null }).catch(() => {})
+  }
+
+  // His talk room opens: a bot already sitting in that thread (none is let in while it is closed,
+  // but one may have joined before) that is not the Talk bot is put out.
+  private openTalk(c: Connection) {
+    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId })
+    for (const s of this.hub.twin.voiceStates()) {
+      if (s.channel_id === c.channelId && s.user_id !== c.userId && s.user_id !== this.talkBot && s.guild_id) this.putOut(s.guild_id, s.user_id)
+    }
+  }
+
+  // He is no longer in his talk room (left, moved, or put out): it closes, and the bot leaves it.
+  private closeTalk(c: Connection) {
+    const now = this.byUser.get(c.userId)
+    if (now && now.talk && now.channelId === c.channelId && this.connections.has(now)) return
+    if (this.talkRooms.get(c.channelId)?.userId !== c.userId) return
+    this.talkRooms.delete(c.channelId)
+    for (const s of this.hub.twin.voiceStates()) {
+      if (s.channel_id === c.channelId && s.user_id !== c.userId && s.guild_id) this.putOut(s.guild_id, s.user_id)
+    }
+  }
+
+  private putOut(guildId: string, userId: string) {
+    this.hub.twin.voice?.revoke({ guildId, userId })
+    void this.hub.twin.setUserVoiceChannel({ userId, guildId, channelId: null }).catch(() => {})
   }
 
   private publish(c: Connection) {
@@ -279,10 +336,10 @@ export class VoiceRooms {
       do {
         this.changedAgain = false
         for (const c of [...this.connections]) {
-          if (!(await this.hub.access.can(c.userId, c.channelId, P.CONNECT))) {
+          if (!(await this.hub.access.can(c.userId, c.channelId, c.talk ? P.VIEW_CHANNEL : P.CONNECT))) {
             this.leave(c)
-            c.ws.close(4003, 'No longer allowed in this voice channel')
-          } else c.canSpeak = await this.hub.access.can(c.userId, c.channelId, P.SPEAK)
+            c.ws.close(4003, c.talk ? 'No longer allowed in this thread' : 'No longer allowed in this voice channel')
+          } else if (!c.talk) c.canSpeak = await this.hub.access.can(c.userId, c.channelId, P.SPEAK)
         }
       } while (this.changedAgain)
     })()
