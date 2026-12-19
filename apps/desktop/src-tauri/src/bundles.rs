@@ -304,6 +304,13 @@ impl Bundles {
     }
   }
 
+  /// The ready bundle, when it is taken as soon as it is stored: with no window (the app lives in the
+  /// tray, or its window was closed) no page moves under the person, as at a start. Without this an
+  /// app kept in the tray waits for a click to take each new UI, and opens on an old one.
+  pub fn takes_at_once(&self, window_open: bool) -> Option<u64> {
+    if window_open { None } else { self.saved.lock().unwrap().ready }
+  }
+
   /// The page chose to move to the ready bundle: it is served from now on, on trial.
   pub fn apply(&self, app_version: &str) -> Result<u64, String> {
     let mut saved = self.saved.lock().unwrap();
@@ -430,6 +437,10 @@ async fn check(app: &AppHandle) -> Result<(), String> {
   if let Err(error) = bundles.store(offer.manifest.as_bytes(), &offer.signature, &manifest, &archive) {
     crate::reports::send(app, serde_json::json!({ "seq": manifest.seq, "status": "refused", "reason": error })).await;
     return Err(error);
+  }
+  #[cfg(desktop)]
+  if bundles.takes_at_once(app.get_webview_window(crate::MAIN).is_some()).is_some() {
+    apply(app)?;
   }
   Ok(())
 }
@@ -651,6 +662,18 @@ mod tests {
     let _ = Bundles::new(&dir, "0.2.70");
     assert!(!left("3.tmp") && !left("2"));
     let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_bundle_stored_with_no_window_is_taken_at_once() {
+    let bundles = Bundles { dir: std::env::temp_dir(), saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None) };
+    // In the tray: nothing on screen to move, so the new UI is served now (on trial).
+    assert_eq!(bundles.takes_at_once(false), Some(9));
+    // A window is open: the page chooses when to move (fresh.ts), never under the person.
+    assert_eq!(bundles.takes_at_once(true), None);
+    // Nothing ready: nothing to take.
+    bundles.saved.lock().unwrap().ready = None;
+    assert_eq!(bundles.takes_at_once(false), None);
   }
 
   #[test]
