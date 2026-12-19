@@ -161,10 +161,10 @@ async function watchTimer(page: Page, input: 'pointerdown') {
     type Watch = { inputAt: number; liveAt: number; samples: Array<[number, string, number]>; stop: boolean }
     const w = { inputAt: 0, liveAt: 0, samples: [], stop: false } as Watch
     ;(window as unknown as { timerWatch: Watch }).timerWatch = w
-    addEventListener(input, () => { w.inputAt ||= Date.now() }, { capture: true, once: true })
+    addEventListener(input, () => { w.inputAt ||= performance.now() }, { capture: true, once: true })
     let last = 0, flowing = 0
     const tick = () => {
-      const now = Date.now()
+      const now = performance.now()
       flowing = last && now - last <= 250 ? flowing + (now - last) : 0
       last = now
       const bar = document.querySelector('.recording-label')
@@ -1044,7 +1044,7 @@ test.skipIf(!ready)('phone: the bin drops a recording, locked or held; a quick t
     await page.evaluate(() => {
       const w = window as unknown as { tapAt?: number[] }
       w.tapAt = []
-      for (const type of ['pointerdown', 'pointerup']) addEventListener(type, () => w.tapAt!.push(Date.now()), { capture: true, once: true })
+      for (const type of ['pointerdown', 'pointerup']) addEventListener(type, () => w.tapAt!.push(performance.now()), { capture: true, once: true })
     })
     await Promise.all([touch('touchStart'), touch('touchEnd')])
     await page.getByText('Hold to record, release to send', { exact: true }).waitFor()
@@ -1055,6 +1055,48 @@ test.skipIf(!ready)('phone: the bin drops a recording, locked or held; a quick t
     expect(await page.locator('.recording-label').count()).toBe(0)
     expect(await voiceNotes(page).count()).toBe(before)
     // The tap's microphone, opened after the finger had gone, was closed too.
+    await released(page)
+  } finally { await context.close() }
+}, 120_000)
+
+// A tap is told from a hold, and a note's length counted, on the page's own clock. Read from the wall
+// clock, a clock set forward under the finger (a network time correction; a machine here steps 2 s
+// every 32 s) made a hold of a tap, and a minute of a second.
+test.skipIf(!ready)('phone: a clock set forward under the finger makes no hold of a tap and no longer note', async () => {
+  const { context, page, touch, slide } = await phone()
+  try {
+    const before = await voiceNotes(page).count()
+    // The wall clock, which the test sets forward; the page's own time runs on as it did.
+    await page.evaluate(() => {
+      const real = Date.now.bind(Date)
+      let ahead = 0
+      Date.now = () => real() + ahead
+      ;(window as unknown as { setForward: (ms: number) => void }).setForward = (ms) => { ahead += ms }
+    })
+    const setForward = (ms: number) => page.evaluate((ms) => (window as unknown as { setForward: (ms: number) => void }).setForward(ms), ms)
+    // A tap, the clock set forward 2 s as the finger lifts (before the app hears the lift): the hint,
+    // and nothing recorded.
+    await page.evaluate(() => addEventListener('pointerup', () => (window as unknown as { setForward: (ms: number) => void }).setForward(2000), { capture: true, once: true }))
+    await Promise.all([touch('touchStart'), touch('touchEnd')])
+    await page.getByText('Hold to record, release to send', { exact: true }).waitFor({ timeout: 8000 })
+    await pageWait(page, 1500)
+    expect(await page.locator('.recording-label').count()).toBe(0)
+    expect(await voiceNotes(page).count()).toBe(before)
+    await released(page)
+    // A take, the clock set forward a minute a moment in: its counter goes on from where it was.
+    await touch('touchStart')
+    await page.locator('.recording-label[aria-busy="false"]').waitFor(SLOW)
+    await setForward(60_000)
+    await pageWait(page, 700)
+    expect(await page.locator('.recording-label .num').textContent()).toMatch(/^0:0\d$/)
+    // Dropped in the bin: nothing of it is sent.
+    const bin = (await page.getByRole('button', { name: 'Discard voice message' }).boundingBox())!
+    const over = { x: bin.x + bin.width / 2, y: bin.y + bin.height / 2 }
+    await slide(over)
+    await page.getByText('Release to Cancel', { exact: true }).waitFor()
+    await touch('touchEnd', over)
+    await page.locator('.recording-label').waitFor({ state: 'detached' })
+    expect(await voiceNotes(page).count()).toBe(before)
     await released(page)
   } finally { await context.close() }
 }, 120_000)

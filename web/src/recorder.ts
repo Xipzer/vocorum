@@ -74,6 +74,11 @@ type Take = {
 const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, analyser: null, held: false }
 /** Reject accidental tap-to-send on release. Never delay feedback or microphone start. */
 export const HOLD_MS = 300
+// How long a finger has held, and how long a take is, are counted on the page's own clock
+// (performance.now), which only runs forward at its own pace. The wall clock is set by the device: one
+// set forward under the finger (a network time correction) made a hold of a tap and a longer note of a
+// short one.
+const clock = () => performance.now()
 const STOPPED = 'The microphone stopped.'
 const INTERRUPTED = 'Recording was interrupted.'
 /** How long the microphone stays open after a take, for the next press to record at once. */
@@ -171,7 +176,7 @@ export class Recorder {
     e.currentTarget.setPointerCapture(e.pointerId)
     if (e.pointerType === 'mouse') return void this.open(null)
     const at = { x: e.clientX, y: e.clientY }
-    void this.open({ id: e.pointerId, el: e.currentTarget, at: Date.now(), from: at, last: at })
+    void this.open({ id: e.pointerId, el: e.currentTarget, at: clock(), from: at, last: at })
   }
 
   /** The keyboard, the + menu or a screen reader: recording starts locked. */
@@ -200,7 +205,7 @@ export class Recorder {
     // of the red bin. A genuinely new final point still gets a fresh hit test.
     const zone = !moved && this.view.zone === 'trash' ? 'trash' : this.zone(hold)
     // An intentional slide is a lock or discard even before the tap guard ends.
-    if (zone === 'hold' && Date.now() - hold.at < HOLD_MS) {
+    if (zone === 'hold' && clock() - hold.at < HOLD_MS) {
       this.stop('cancel')
       return this.events().onTap()
     }
@@ -230,7 +235,7 @@ export class Recorder {
   drop(e: Press) {
     if (this.hold?.id !== e.pointerId) return
     // System interruptions are not a deliberate slide to the bin.
-    if (this.take && Date.now() - this.hold.at >= HOLD_MS) this.stop('lost', INTERRUPTED)
+    if (this.take && clock() - this.hold.at >= HOLD_MS) this.stop('lost', INTERRUPTED)
     else this.cancel()
   }
 
@@ -269,7 +274,7 @@ export class Recorder {
     take.delivery = delivery
     // The note is sent from this moment: its row shows now, before the encoder's last audio,
     // its storage and its analysis, under the nonce it will be sent with.
-    if (take.journal) take.events.onSending?.(take.journal.nonce, delivery, Math.max(1, Math.round((Date.now() - take.started) / 1000)))
+    if (take.journal) take.events.onSending?.(take.journal.nonce, delivery, Math.max(1, Math.round((clock() - take.started) / 1000)))
     this.stop('send')
   }
 
@@ -468,7 +473,7 @@ export class Recorder {
     this.attempt = null
     if (this.pressed) timed(this.pressed.cold ? 'mic-live-cold' : 'mic-live-warm', performance.now() - this.pressed.at, 0)
     this.pressed = null
-    const take: Take = (this.take = { mic, mime: pickMime(), chunks: [], events: this.events(), started: Date.now() })
+    const take: Take = (this.take = { mic, mime: pickMime(), chunks: [], events: this.events(), started: clock() })
     try {
       const media = (take.media = new MediaRecorder(mic.stream, take.mime ? { mimeType: take.mime } : undefined))
       media.ondataavailable = (e) => {
@@ -488,7 +493,7 @@ export class Recorder {
     }
     const started = take.started
     this.clock = window.setInterval(() => {
-      const seconds = Math.floor((Date.now() - started) / 1000)
+      const seconds = Math.floor((clock() - started) / 1000)
       if (seconds !== this.view.seconds) this.show({ seconds })
     }, 200)
     this.show({ ...IDLE, phase: this.hold ? 'holding' : 'locked', zone: this.view.zone, analyser: mic.analyser, held: Boolean(this.hold) })

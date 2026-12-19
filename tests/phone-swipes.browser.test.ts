@@ -159,16 +159,23 @@ async function drag(page: Page, from: [number, number], to: [number, number], pa
 }
 // A fling: the whole gesture is sent from inside the page, paced by the page's own clock. Sent
 // move by move from here, a busy machine spreads the events out and the fling reads as slow.
-async function fling(page: Page, from: [number, number], to: [number, number], { steps = 3, ms = 30 } = {}) {
-  await page.evaluate(async ([from, to, steps, ms]) => {
+// `setForward`: the wall clock is set forward by so many ms as the finger lifts (a time correction).
+async function fling(page: Page, from: [number, number], to: [number, number], { steps = 3, ms = 30, setForward = 0 } = {}) {
+  await page.evaluate(async ([from, to, steps, ms, setForward]) => {
     const target = document.elementFromPoint(from[0], from[1])!
+    // Each event carries its own time, as a finger's does; one made here would carry the instant it
+    // was made, all of them the same.
+    let at = performance.now()
     const send = (type: string, x: number, y: number) => {
       const touch = new Touch({ identifier: 1, target, clientX: x, clientY: y })
       const down = type === 'touchend' ? [] : [touch]
-      target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: [touch] }))
+      const event = new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: [touch] })
+      Object.defineProperty(event, 'timeStamp', { value: at })
+      target.dispatchEvent(event)
     }
-    // The page's clock steps exactly ms / steps between moves while the gesture is sent, so a
-    // loaded machine cannot stretch a fling into a slow swipe; the real clock comes back after.
+    // Both clocks step exactly ms / steps between moves while the gesture is sent (the events' own
+    // time, and the wall clock for what still reads that), so a loaded machine cannot stretch a
+    // fling into a slow swipe; the real clock comes back after.
     const real = Date.now
     let now = real()
     Date.now = () => now
@@ -176,13 +183,15 @@ async function fling(page: Page, from: [number, number], to: [number, number], {
       send('touchstart', from[0], from[1])
       for (let i = 1; i <= steps; i++) {
         now += ms / steps
+        at += ms / steps
         send('touchmove', from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps)
       }
+      now += setForward
       send('touchend', to[0], to[1])
     } finally {
       Date.now = real
     }
-  }, [from, to, steps, ms] as const)
+  }, [from, to, steps, ms, setForward] as const)
 }
 const box = (page: Page, sel: string) => page.locator(sel).boundingBox()
 const members = '.app > .members-panel'
@@ -632,6 +641,16 @@ test.skipIf(!ready)('viewer: a short slow swipe springs back; a fast fling up cl
   await drag(page, [195, 420], [195, 520])
   await expect.poll(() => look(page)).toEqual(at)
   await fling(page, [195, 420], [195, 340])
+  await gone(page)
+  await page.context().close()
+})
+
+// The viewer reads a fling's speed from the touches' own time. Read from the wall clock, a clock set
+// forward as the finger lifted made the last move seem long ago: a still finger, and no fling.
+test.skipIf(!ready)('viewer: a fling closes it with the device\'s clock set forward as the finger lifts', async () => {
+  const page = await viewer()
+  await look(page)
+  await fling(page, [195, 420], [195, 340], { setForward: 2000 })
   await gone(page)
   await page.context().close()
 })

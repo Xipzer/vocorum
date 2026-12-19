@@ -261,6 +261,9 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       page = 0
     }
     let still = false
+    // The speed of the last move, on the touch events' own time (timeStamp), which only runs forward
+    // at its own pace. Read from the wall clock, a clock set forward as the finger lifted (a network
+    // time correction) made a still finger of a fling.
     let fling = { y: 0, t: 0, v: 0 }
     const show = (y: number) => {
       const el = stage.current
@@ -286,7 +289,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
         return void (start = null)
       }
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY }
-      fling = { y: start.y, t: Date.now(), v: 0 }
+      fling = { y: start.y, t: e.timeStamp, v: 0 }
       dy = 0
       dx = 0
       sideways = false
@@ -295,7 +298,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       if (!start) return
       const x = e.touches[0]!.clientX - start.x
       const y = e.touches[0]!.clientY - start.y
-      const now = Date.now()
+      const now = e.timeStamp
       if (now > fling.t) fling = { y: e.touches[0]!.clientY, t: now, v: (e.touches[0]!.clientY - fling.y) / (now - fling.t) }
       // A diagonal page turn can start with a few vertical pixels. Let the
       // dominant direction win until a deliberate pull is established.
@@ -341,7 +344,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       e.preventDefault()
       if (!still) show(dy)
     }
-    const up = () => {
+    const up = (e: TouchEvent) => {
       if (start && sideways) {
         start = null
         sideways = false
@@ -363,7 +366,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       }
       if (!start || !dy) return void (start = null)
       start = null
-      const speed = Date.now() - fling.t < 100 ? fling.v : 0
+      const speed = e.timeStamp - fling.t < 100 ? fling.v : 0
       const done = Math.abs(dy) > window.innerHeight * 0.25 || (Math.abs(speed) > 0.5 && Math.sign(speed) === Math.sign(dy))
       delete box.dataset['drag']
       if (!done) return reset()

@@ -100,8 +100,8 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
     let emit: (t: string, d: unknown) => void
     // For a failure's words (`held`): each socket the page opened, each page of messages it was
     // answered, and each event made up here, at its time.
-    const t0 = Date.now(), went: string[] = []
-    const note = (what: string) => went.push(`${Date.now() - t0} ms ${what}`)
+    const t0 = performance.now(), went: string[] = []
+    const note = (what: string) => went.push(`${Math.round(performance.now() - t0)} ms ${what}`)
     page.on('requestfinished', request => { if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/messages')) note('messages read') })
     await page.routeWebSocket('**/client/events', client => {
       const server = client.connectToServer()

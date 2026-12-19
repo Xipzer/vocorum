@@ -657,7 +657,7 @@ test.skipIf(!fingers)('phone, as the app (item 109b): a tap only shows how, a ho
       await expect.poll(() => p.evaluate(() => window.mic.live()), { timeout: 10_000 }).toBe(0)
     }
     // A tap: Discord's hint, in the box's own quiet type, and nothing recorded.
-    await p.evaluate(() => { const w = window as unknown as { tapAt: number[] }; w.tapAt = []; for (const type of ['pointerdown', 'pointerup']) addEventListener(type, () => w.tapAt.push(Date.now()), { capture: true, once: true }) })
+    await p.evaluate(() => { const w = window as unknown as { tapAt: number[] }; w.tapAt = []; for (const type of ['pointerdown', 'pointerup']) addEventListener(type, () => w.tapAt.push(performance.now()), { capture: true, once: true }) })
     await Promise.all([touch('touchStart'), touch('touchEnd')])
     await p.getByText('Hold to record, release to send', { exact: true }).waitFor()
     const [down, up] = await p.evaluate(() => (window as unknown as { tapAt: number[] }).tapAt)
