@@ -159,7 +159,8 @@
 /* A page in a drawer (Panels.tsx PanelDrawer: a channel's page, the member list) comes up on the
    drawers' clock, not the pop-up sheets': Discord's members sheet in his film (12 Dec, 390.47-390.84)
    rises from the foot with a slow deceleration and no overshoot, within 5px of rest at 370 ms. It
-   goes as a pop-up sheet does (Discord's, pulled down: 217 ms, speeding up). */
+   goes as a pop-up sheet does, over its longer way (--popsheet-out-whole; Discord's, pulled down:
+   217 ms, speeding up). */
 /* When settings opens over a channel drawer, the drawer becomes inert but still
    paints. Keep it under settings (55), with fresh menus above both as usual. */
 [inert] .sheet-layer.phone:has(> .sheet.panel-sheet) {
@@ -407,6 +408,14 @@ button.drawer-close:focus-visible {
 }
 .sheet-layer.phone[data-leaving] .sheet.half {
   transform: translateY(var(--half-rise)) !important;
+}
+/* A whole-height sheet (the member list, a profile) goes on the same curve over its longer way,
+   at about the same speed (--popsheet-out-whole), its dim with it. */
+.sheet-layer.phone[data-leaving] .sheet.whole {
+  transition-duration: var(--popsheet-out-whole) !important;
+}
+.sheet-layer.phone[data-leaving]:has(> .sheet.whole)::before {
+  transition-duration: var(--popsheet-out-whole);
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet-layer.phone::before, .sheet-layer.pop::before, .sheet-layer.phone .sheet { animation: none; transition: none; }

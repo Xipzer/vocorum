@@ -9,10 +9,20 @@
 // - A finger held on a message: Discord lights its row about 270 ms before the sheet comes; ours
 //   showed nothing until the sheet.
 // - A finger on the dim: the sheet goes as it lifts, not as it comes down.
+// What is proved where (batch380 F1):
+// - The curve tests read the animations paused at chosen times: they check the timing curves
+//   (--popsheet-in-ease, --popsheet-out-ease) against the film's numbers, which the curves were
+//   fitted to, at an ideal 60 Hz. The iPhone's first drawn frame being the curve's second is taken
+//   from the film, not measured here. They say nothing of what a busy page draws.
+// - The drawn-frame tests let the motion run and read the sheet in every frame the page draws
+//   (drawn-frames.ts): how many it draws, the gaps between them, how soon after the finger, and
+//   each one's place against its curve. A page that stalls must fail them, and its case says so.
+// Neither is the iPhone: the touches are the page's own events, not the browser's touch pipeline.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { judge, stall, startFilm, stopFilm } from './drawn-frames.ts'
 
 let f: Fold
 
@@ -55,7 +65,7 @@ const sheetAt = (p: Page, t: number) => p.evaluate((t) => {
   return layer?.querySelector('.sheet')?.getBoundingClientRect().top ?? null
 }, t)
 
-test.skipIf(!behaviour)('phone, as the app: the message sheet comes up on Discord\'s drawn frames, and passes its place as far', async () => {
+test.skipIf(!behaviour)('phone, as the app, the curve: the message sheet\'s rise gives Discord\'s drawn frames from its second, and passes its place as far', async () => {
   const { p } = await phone()
   try {
     // Every animation is held at its start as the sheet is drawn, then read at each frame's time.
@@ -83,7 +93,7 @@ test.skipIf(!behaviour)('phone, as the app: the message sheet comes up on Discor
   }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone, as the app: a finger on the dim closes the message sheet as it lifts, easing in as Discord\'s', async () => {
+test.skipIf(!behaviour)('phone, as the app, the curve: a finger on the dim closes the message sheet as it lifts, easing in as Discord\'s', async () => {
   const { p } = await phone()
   try {
     const r = (await p.locator('.message').last().boundingBox())!
@@ -144,6 +154,43 @@ test.skipIf(!behaviour)('phone, as the app: a finger held on a message lights it
     await p.locator('.sheet-layer.phone .sheet').waitFor()
     await touch(p, 'touchEnd')
     await expect.poll(lit).toBe(false)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+for (const slow of [false, true]) test.skipIf(!behaviour)(`phone, as the app, drawn frames: the message sheet's rise and fall are drawn frame by frame where the curve says${slow ? ', and a page that stalls fails it' : ''}`, async () => {
+  const { p } = await phone()
+  try {
+    const r = (await p.locator('.message').last().boundingBox())!
+    if (slow) await stall(p)
+    const sheet = '.sheet-layer.phone .sheet'
+    // The rise, from the hold to its rest. It is set off by the hold, not by an input.
+    await startFilm(p, sheet)
+    await touch(p, 'touchStart', r.x + 60, r.y + 12)
+    await p.locator(sheet).waitFor()
+    await touch(p, 'touchEnd')
+    await p.waitForTimeout(700)
+    const upFilm = await stopFilm(p)
+    const box = await p.locator(sheet).evaluate((el) => { const b = el.getBoundingClientRect(); return { top: b.top, height: b.height, travel: innerHeight - b.top } })
+    // The fall, from a finger on the dim.
+    await startFilm(p, sheet)
+    await touch(p, 'touchStart', 200, 100)
+    await touch(p, 'touchEnd')
+    await p.locator(sheet).waitFor({ state: 'detached' })
+    const downFilm = await stopFilm(p)
+    // Both move the sheet over the height it shows, from the screen's foot to its rest (--half-rise):
+    // 0 at the foot, 1 at rest, and the other way going.
+    const rise = judge(upFilm.map((d) => ({ ...d, input: null })), 360, (d) => 1 - (d.rect!.top - box.top) / box.travel)
+    const fall = judge(downFilm, 160, (d) => (d.rect!.top - box.top) / box.travel)
+    console.log(slow ? 'stalled' : 'drawn', JSON.stringify({ rise, fall }))
+    if (slow) {
+      expect(rise.ok, 'a stalled rise is caught').toBe(false)
+      expect(fall.ok, 'a stalled fall is caught').toBe(false)
+    } else {
+      expect(rise).toMatchObject({ ok: true })
+      expect(fall).toMatchObject({ ok: true })
+    }
   } finally {
     await p.context().close()
   }

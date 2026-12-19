@@ -99,7 +99,12 @@ function recordSlides() {
         for (let at = 1000 / 60; at < duration; at += 1000 / 60) {
           const copies = parts.map(({ el, keyframes, timing }) => { const a = animate.call(el, keyframes, { ...timing, fill: 'both' }); a.pause(); a.currentTime = at; return a })
           const panel = x('.side-panel')
+          // Which is drawn on top. A chat on its way off lets touches through to the list
+          // (data-nav-pop), so the hit test is made without that for the reading.
+          const popping = document.documentElement.hasAttribute('data-nav-pop')
+          document.documentElement.removeAttribute('data-nav-pop')
           const top = document.elementFromPoint(innerWidth - 2, innerHeight / 2)?.closest('.sidebar, .app > .chat, .side-panel')
+          if (popping) document.documentElement.setAttribute('data-nav-pop', '')
           points.push({ p: at / duration, list: Math.round(x('.sidebar')?.x ?? NaN), chat: Math.round(x('.app > .chat')?.x ?? NaN), panelX: panel ? Math.round(panel.x) : null, panelY: panel ? Math.round(panel.y) : null, top: top?.matches('.sidebar') ? 'list' : top?.matches('.side-panel') ? 'panel' : 'chat' })
           for (const a of copies) a.cancel()
         }
@@ -266,7 +271,13 @@ async function frames(page: Page, act: () => Promise<unknown>) {
       const tick = (now: number) => {
         const list = document.querySelector('.sidebar')!.getBoundingClientRect().x
         const chat = document.querySelector('.app > .chat')!.getBoundingClientRect().x
+        // Which is drawn on top. A chat on its way off lets touches through to the list (data-nav-pop),
+        // so the hit test is made without that for the reading.
+        const root = document.documentElement
+        const popping = root.hasAttribute('data-nav-pop')
+        root.removeAttribute('data-nav-pop')
         const top = document.elementFromPoint(innerWidth - 2, innerHeight / 2)?.closest('.sidebar, .app > .chat')
+        if (popping) root.setAttribute('data-nav-pop', '')
         rows.push([now - t0, Math.round(list), Math.round(chat), top?.matches('.sidebar') ? 'list' : 'chat'])
         const prev = rows.at(-2)
         still = prev && prev[1] === rows.at(-1)![1] && prev[2] === rows.at(-1)![2] ? still + 1 : 0

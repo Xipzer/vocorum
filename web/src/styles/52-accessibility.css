@@ -125,6 +125,7 @@ html[data-motion='reduce'] {
   --fast: 0ms;
   --move: 0ms;
   --nav: 0ms;
+  --nav-back: 0ms;
   --backdrop-in: 0ms;
   --backdrop-out: 0ms;
   --card-in: 0ms;
@@ -152,6 +153,7 @@ html[data-motion='reduce'] {
   --sheet-out: 0ms;
   --popsheet-in: 0ms;
   --popsheet-out: 0ms;
+  --popsheet-out-whole: 0ms;
 }
 html[data-motion='reduce'] *,
 html[data-motion='reduce'] *::before,

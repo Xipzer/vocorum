@@ -554,8 +554,8 @@ const LIFTED = 'transform, filter'
 const lift = (...els: Array<HTMLElement | null | undefined>) => { for (const el of els) if (el && el.style.willChange !== LIFTED) el.style.willChange = LIFTED }
 const lower = (...els: Array<HTMLElement | null | undefined>) => { for (const el of els) if (el) el.style.willChange = '' }
 // The --nav token in ms (the build may write it in seconds).
-const navMs = () => {
-  const token = getComputedStyle(document.documentElement).getPropertyValue('--nav').trim()
+const navMs = (name = '--nav') => {
+  const token = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
   return (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
 }
 let navRun: { to: number; from: number; anims: Animation[]; end?: () => void; held?: boolean; release?: () => void; then?: () => void } | null = null
@@ -569,6 +569,7 @@ function navStop(): number | null {
   run.end?.()
   for (const a of run.anims) a.cancel()
   delete document.documentElement.dataset['stack']
+  delete document.documentElement.dataset['navPop']
   return run.from + (run.to - run.from) * (eased ?? 1)
 }
 // `end` runs when the slide finishes or is cut short by another one. `pair` moves another two
@@ -590,7 +591,11 @@ function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTML
   const style = getComputedStyle(root)
   // The end of a swipe has less of the way to go and takes less time, never under half, and sets
   // off at the finger's speed (navTiming).
-  const { duration: ms, easing } = navTiming(navMs(), getComputedStyle(root).getPropertyValue('--nav-ease').trim() || 'ease-out', from, to, velocity)
+  // A whole pop (Back to the list or the chat before, not a finger's let-go) on Discord's Back (--nav-back).
+  const back = from === 0 && to === 1 && !velocity && style.getPropertyValue('--nav-back').trim() !== ''
+  const { duration: ms, easing } = back
+    ? { duration: navMs('--nav-back'), easing: style.getPropertyValue('--nav-back-ease').trim() || 'ease-in-out' }
+    : navTiming(navMs(), style.getPropertyValue('--nav-ease').trim() || 'ease-out', from, to, velocity)
   if (!list || !page || !(ms > 0) || from === to) {
     end?.()
     return void then?.()
@@ -605,6 +610,7 @@ function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTML
   run.release = store.hold()
   navRun = run
   root.dataset['stack'] = ''
+  if (to > from && !pair) root.dataset['navPop'] = ''
   void Promise.all(run.anims.map((x) => x.finished)).then(() => {
     if (navRun !== run) return
     if (!run.then) return void navStop()

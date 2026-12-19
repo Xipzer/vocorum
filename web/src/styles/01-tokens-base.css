@@ -360,6 +360,13 @@
      40% of the way in its first frame: the jump at the tap). */
   --nav: 180ms;
   --nav-ease: cubic-bezier(0.25, 0, 0.3, 1);
+  /* Back to the list (a whole pop, not the end of a swipe): film 1 (12 Dec, both apps on the same
+     iPhone, six Discord runs, row X106). Discord's drawn frames: 12/20/30/41/52/63/73/82/90/96%,
+     then at rest, about 200 ms, near-even through the middle. Ours, on --nav, was 19/25/48/64/78/
+     88/94/98% and off in 4 to 7 frames: --nav's curve drawn from its second frame (the iPhone
+     draws the first frame one step in), front-loaded. This one gives Discord's frames from its second. */
+  --nav-back: 200ms;
+  --nav-back-ease: linear(0, 0.05 8.3%, 0.12 16.7%, 0.2 25%, 0.3 33.3%, 0.41 41.7%, 0.52 50%, 0.63 58.3%, 0.73 66.7%, 0.82 75%, 0.9 83.3%, 0.96 91.7%, 1);
   /* Phones: every drawer (the + and emoji drawers, the box riding over them) comes and goes on one
      motion; a pop-up sheet has its own (--popsheet-*, below). Measured from Discord's iPhone + drawer (three films at
      60 and 120 fps, 5-6 Dec): 440 ms on this curve fits every frame within 1.1%, and it never passes
@@ -400,6 +407,10 @@
   --popsheet-in: 360ms;
   --popsheet-in-ease: linear(0, 0.12 4.6%, 0.26 9.3%, 0.43 13.9%, 0.59 18.5%, 0.72 23.1%, 0.8 27.8%, 0.88 32.4%, 0.95 37%, 0.98 41.7%, 1 46.3%, 1.015 50.9%, 1.023 58%, 1.017 69%, 1.008 80%, 1.003 89%, 1);
   --popsheet-out: 160ms;
+  /* A whole-height sheet goes at about the pop-up sheets' speed over its longer way: Discord's
+     member list, pulled down, is off the screen 217 ms after it sets off (film 1, row X050;
+     drawn frames of one run 6/8/17/28/41/52/63/71/79/85/89% of the way, a second alike), where ours went in 160. */
+  --popsheet-out-whole: 220ms;
   --popsheet-out-ease: linear(0, 0.03 10.4%, 0.15 20.8%, 0.3 31.3%, 0.45 41.7%, 0.59 52.1%, 0.7 62.5%, 0.8 72.9%, 0.91 83.3%, 0.98 93.8%, 1);
   /* Measured from Discord desktop at 60 fps: popups that animate do so briefly and decelerate. */
   --pop-ease: cubic-bezier(0, 0, 0.2, 1);
@@ -543,6 +554,8 @@
     --fast: 0ms;
     --move: 0ms;
     --nav: 0ms;
+    --nav-back: 0ms;
+    --popsheet-out-whole: 0ms;
     --backdrop-in: 0ms;
     --backdrop-out: 0ms;
     --card-in: 0ms;

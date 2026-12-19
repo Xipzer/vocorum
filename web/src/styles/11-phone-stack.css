@@ -106,6 +106,12 @@
   html[data-stack] .app > .chat {
     z-index: 31;
   }
+  /* A conversation on its way off (Back to the list): a finger meant for the list under it reaches
+     the list, as the list's own rows show through. It still covers much of the list for a while
+     (Discord's even pace: half way at 100 ms, --nav-back). */
+  html[data-nav-pop] .app > .chat {
+    pointer-events: none;
+  }
   /* The shadow a layer casts from its edge as it slides over another (a chat, a panel, the member
      list) is its own, so it moves with it, and it is drawn only as strongly as the layer's place
      allows: the slide or the finger sets its opacity (edge.ts). At rest, and once the layer has
