@@ -270,10 +270,9 @@ test.skipIf(!ready)('Back returns from a thread to its channel, and from a sessi
   await settled(page)
   await back(page)
   await atList(page)
-  // Mentions, the mention in B, Back.
+  // Notifications (on a phone one page, mentions included, as Discord iPhone's), the mention in B, Back.
   await page.locator('.user-panel .inbox-button').tap()
-  await page.getByRole('tab', {name: 'Mentions'}).tap()
-  await page.locator('.inbox-panel .cm-row', { hasText: 'a mention in B' }).first().locator('.cm-main').tap()
+  await page.locator('.inbox-panel .notif', { hasText: 'a mention in B' }).first().locator('.notif-open').tap()
   await page.waitForFunction((id) => location.hash.startsWith(`#/c/${id}`), b)
   await settled(page)
   await back(page)
