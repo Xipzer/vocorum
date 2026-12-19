@@ -40,6 +40,8 @@ export const hubGoesFirst = (s: Updates) => hubRunning(s) || (s.hub?.mode !== 'a
 const RUN_GRACE = 90_000
 let heard = 0
 export const runHolds = (s: Updates) => hubRunning(s) && Date.now() - heard < RUN_GRACE
+// What is installing as the page and the title bar's dialog show it: a hub run past the grace is over.
+export const installingNow = (s: Updates) => s.installing === 'hub' && !runHolds(s) ? null : s.installing
 // What a person's own Restart to update waits for, on the page and in the title bar's dialog.
 export const holdsApp = (s: Updates) => runHolds(s) || (s.hub?.mode !== 'auto' && pending(s.hub).length > 0)
 export const appWaitsForHub = () => owner() && holdsApp(state)

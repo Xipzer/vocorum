@@ -278,6 +278,15 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
   if (!checked.target || checked.available.length === 0) return null
   if (checked.blocked) throw new Error(checked.blocked)
   if (running(load(paths).run)) throw new Error('An update is already running.')
+  const release = lock(paths)
+  try {
+    return await applyLocked(paths, repo, { ...checked, target: checked.target }, log)
+  } finally {
+    release()
+  }
+}
+
+async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Checked, { supported: true }> & { target: string }, log: (line: string) => void): Promise<Run> {
   const state: Run = { from: checked.current.commit, to: checked.target, started_at: Date.now(), finished_at: null, status: 'running', step: 'backup', error: null, pid: process.pid, beat_at: Date.now() }
   const step = (name: string, line: string) => {
     state.step = name
@@ -291,7 +300,7 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
   }, BEAT_EVERY).unref()
   const backups = path.join(paths.root, 'backups')
   const { backup, readManifest, PARTIAL } = await import('./backup.ts')
-  // Only one update runs at a time (above), so an unfinished backup here is nobody's work in progress.
+  // Only one updater runs at a time (the lock), so an unfinished backup here is nobody's work in progress.
   const earlier = preUpdateBackups(backups, (dir) => readManifest(dir) !== null, PARTIAL)
   for (const dir of earlier.unfinished) fs.rmSync(dir, { recursive: true, force: true })
   const last = source(repo).ownBackup ? earlier.whole.at(-1) : null
@@ -322,9 +331,29 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
   return state
 }
 
+// One updater at a time, whatever its record says: a run read as failed (its beat late) can still be
+// working, and a second updater would remove its half-written backup and race it to the restart.
+// The lock names its updater's pid; one whose updater is gone is taken over.
+function lock(paths: HubPaths): () => void {
+  const file = path.join(paths.root, 'update.lock')
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 })
+      return () => fs.rmSync(file, { force: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || attempt > 0) throw error
+      const holder = Number(fs.readFileSync(file, 'utf8').trim())
+      if (holder > 0 && alive(holder)) throw new Error('An update is already running.')
+      fs.rmSync(file, { force: true })
+    }
+  }
+}
+
 // An update that started less than half an hour ago and has not said how it ended.
 // An updater that crashed leaves its run saying running: its process is gone, or it stopped beating.
 // A record from before pids and beats keeps the half hour bound alone.
+// The backup cannot beat: each snapshot (VACUUM INTO) holds the updater's only thread for as long as
+// it takes, a minute or more on slow storage. There a live updater alone says it runs.
 const BEAT_EVERY = 15_000
 const alive = (pid: number) => {
   try {
@@ -335,7 +364,7 @@ const alive = (pid: number) => {
   }
 }
 const running = (run: Run | undefined) => run?.status === 'running' && Date.now() - run.started_at < 30 * 60_000 &&
-  (run.pid === undefined || alive(run.pid)) && (run.beat_at === undefined || Date.now() - run.beat_at < 4 * BEAT_EVERY)
+  (run.pid === undefined || alive(run.pid)) && (run.beat_at === undefined || run.step === 'backup' || Date.now() - run.beat_at < 4 * BEAT_EVERY)
 
 export const modeOf = (config: { updates?: string | null } | null): UpdateMode => (config?.updates === 'off' || config?.updates === 'auto' ? config.updates : 'notify')
 

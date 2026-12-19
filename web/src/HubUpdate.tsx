@@ -9,7 +9,7 @@ import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { useStore } from './store.ts'
 import { appInfo, invoke, native } from './native.ts'
-import { changeHub, checkUpdates, desktopUpdates, holdsApp, installDesktop, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
+import { changeHub, checkUpdates, desktopUpdates, holdsApp, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
 
 type Status = ReturnType<typeof useUpdates>
 const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub’s data', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
@@ -64,8 +64,7 @@ function ChangeList({ days }: { days: ChangeDay[] }) {
 
 function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const { hub, app, checking, hubError, appError } = status
-  // A hub run no longer confirmed past the grace is shown as over (updates.ts runHolds).
-  const installing = status.installing === 'hub' && !runHolds(status) ? null : status.installing
+  const installing = installingNow(status)
   const interrupted = useInterruption()
   const running = runHolds(status)
   const checked = hub?.checked

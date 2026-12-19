@@ -91,6 +91,7 @@ async function open(update: object | (() => object), options: Options = {}) {
       }
       if (cmd === 'install_app_update' && window.failInstall) throw 'App install failed.'
       if (cmd === 'auto_update') return window.auto = args?.enabled ?? window.auto
+      if (cmd === 'take_update_check') return Boolean(window.askCheck)
       return false
     } }`)
     await page.route('**/app/info', r => r.fulfill({ json: { version: app.version, build: app.build, platform: app.platform ?? 'windows', paired: true, signedOut: false, origin, device: 'Laptop', pendingLink: null, update: app.ready, ui: app.ui, ...(ios && {features: ['keyboard', 'keyboard-overlay', 'keyboard-moving', 'viewport']}) } }))
@@ -228,6 +229,24 @@ check('a run the hub stops confirming lets Restart to update through after a gra
   await p.clock.setFixedTime(NOW + 120_000)
   await expect.poll(() => actions(p), { timeout: 8000 }).toEqual(['Restart to update'])
   await button(p).click()
+  await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
+  await p.context().close()
+})
+
+// The title bar's dialog (Check for updates) gives the same grace as the page (batch400 U2).
+check('past the grace, the title bar dialog lets Restart to update through too', async () => {
+  const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP })
+  await expect.poll(() => p.locator('.update-progress').count()).toBe(1)
+  await p.route('**/client/hub/update', r => r.abort())
+  await p.clock.setFixedTime(NOW + 120_000)
+  await expect.poll(() => actions(p), { timeout: 8000 }).toEqual(['Restart to update'])
+  // The title bar's Check for updates, with Settings closed.
+  await p.keyboard.press('Escape')
+  await expect.poll(() => p.locator('.settings-stack').count()).toBe(0)
+  await p.evaluate(() => { (window as any).askCheck = true; window.dispatchEvent(new Event('vocorum-update-check')) })
+  const restart = p.locator('dialog.update-check').getByRole('button', { name: 'Restart to update' })
+  await expect.poll(() => restart.isEnabled(), { timeout: 8000 }).toBe(true)
+  await restart.click()
   await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
   await p.context().close()
 })

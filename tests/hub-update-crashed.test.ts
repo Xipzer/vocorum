@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, vi } from 'vitest'
 import { updateSources } from '../src/extensions.ts'
+import { apply } from '../src/updates.ts'
 import { pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 // The updater is its own process. Here it only writes the start of its run, as one does, then dies:
@@ -74,6 +75,60 @@ test('a run that stopped beating (an updater hung or on a machine gone) reads as
     write(t.paths.root, { ...base, started_at: now - 120_000 })
     expect(t.hub.updates.installing()).toBe(true)
   } finally {
+    await t.cleanup()
+  }
+})
+
+// A backup cannot beat: each snapshot (VACUUM INTO) holds the updater's thread, a minute or more on
+// slow storage. That read as a crash: devices told failed, Try again offered (batch400 U1).
+test('a run in its backup with a live updater runs however late its beat; a dead one has failed', async () => {
+  const t = await startTestHub()
+  try {
+    const now = Date.now()
+    write(t.paths.root, { ...base, step: 'backup', started_at: now - 180_000, pid: process.pid, beat_at: now - 170_000 })
+    expect(t.hub.updates.installing()).toBe(true)
+    write(t.paths.root, { ...base, step: 'backup', started_at: now - 180_000, pid: deadPid(), beat_at: now - 170_000 })
+    expect(t.hub.updates.installing()).toBe(false)
+  } finally {
+    await t.cleanup()
+  }
+})
+
+// A second updater (Try again on a run read as failed) must never start while the first lives: it
+// removed the first one's half-written backup and raced it to the restart (batch400 U1).
+test('a second updater refuses while the first lives, whatever the record says; a dead one is taken over', async () => {
+  const t = await startTestHub()
+  let finish: () => void = () => {}
+  const steps: string[] = []
+  updateSources.push({
+    runs: () => true,
+    look: async () => ({ current: release('a'.repeat(40), 'Old'), source: 'test', target: 'b'.repeat(40), available: [release('b'.repeat(40), 'A new thing')], blocked: null }),
+    install: (_paths, _repo, _found, step) => new Promise<void>((resolve) => {
+      step('build', 'Installing and building')
+      steps.push('build')
+      finish = resolve
+    }),
+  })
+  try {
+    const first = apply(t.paths, t.paths.root)
+    await waitFor(() => steps.length === 1)
+    // The record reads as a dead run (its beat long gone), as after a long snapshot.
+    const now = Date.now()
+    write(t.paths.root, { ...base, started_at: now - 180_000, pid: process.pid, beat_at: now - 120_000 })
+    expect(t.hub.updates.installing()).toBe(false)
+    await expect(apply(t.paths, t.paths.root)).rejects.toThrow('An update is already running.')
+    expect(steps).toEqual(['build'])
+    finish()
+    expect(await first).toMatchObject({ status: 'done' })
+    // An updater that died holding the lock does not hold every later update.
+    fs.writeFileSync(path.join(t.paths.root, 'update.lock'), String(deadPid()))
+    const third = apply(t.paths, t.paths.root)
+    await waitFor(() => steps.length === 2)
+    finish()
+    expect(await third).toMatchObject({ status: 'done' })
+    expect(fs.existsSync(path.join(t.paths.root, 'update.lock'))).toBe(false)
+  } finally {
+    updateSources.pop()
     await t.cleanup()
   }
 })

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { appInfo, invoke } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
-import { appWaitsForHub, checkDesktop, desktopUpdates, installDesktop, useInterruption, useUpdates } from './updates.ts'
+import { appWaitsForHub, checkDesktop, desktopUpdates, installDesktop, installingNow, useInterruption, useUpdates } from './updates.ts'
 
 export { desktopUpdates } from './updates.ts'
 export { UpdatesPage } from './HubUpdate.tsx'
@@ -37,7 +37,9 @@ export function UpdateCheck() {
   const dialog = useRef<HTMLDialogElement>(null)
   const [installed, setInstalled] = useState('')
   const [status, setStatus] = useState('')
-  const { app, checking, installing: updating } = useUpdates()
+  const updates = useUpdates()
+  const { app, checking } = updates
+  const updating = installingNow(updates)
   const interrupted = useInterruption()
   const [version, setVersion] = useState<string | null>(null)
   const found = app?.version === version ? app : null
