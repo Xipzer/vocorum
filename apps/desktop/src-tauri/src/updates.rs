@@ -225,13 +225,51 @@ fn restart_keeps_hub(asked: bool, key_refused: impl FnOnce() -> bool) -> bool {
   asked || !key_refused()
 }
 
+const DAY: i64 = 24 * 3_600_000;
+
+// Since when an install nobody asked for has waited for the key store, and when that was last said:
+// this device's clock, in milliseconds since 1970 (a clock that counts running time stands still
+// while a laptop sleeps, which is when this waits).
+static WAITED: std::sync::Mutex<Option<(i64, Option<i64>)>> = std::sync::Mutex::new(None);
+
+/// The whole hours an install has waited for the key store, when it is time to say so: once it has
+/// waited a day, and once a day from then on. A device nobody unlocks would otherwise stay on its
+/// version without a word anywhere but one line of the first hour.
+fn overdue(since: i64, told: Option<i64>, now: i64) -> Option<i64> {
+  (now - since >= DAY && told.is_none_or(|at| now - at >= DAY)).then(|| (now - since) / 3_600_000)
+}
+
+// An install nobody asked for was held back just now: after a day of that, a line in the app's log
+// and a report to the hub, which this process can still reach (that is what the wait protects).
+fn held_back(app: &AppHandle) {
+  let now = crate::hub::clock_ms();
+  let hours = {
+    let mut waited = WAITED.lock().unwrap_or_else(|e| e.into_inner());
+    let (since, told) = waited.get_or_insert((now, None));
+    let hours = overdue(*since, *told, now);
+    if hours.is_some() {
+      *told = Some(now);
+    }
+    hours
+  };
+  if let Some(hours) = hours {
+    crate::hub::note(&app.state::<State>().dir, &format!("an update has waited {hours} h for the device key: the key store still does not give it"));
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+      crate::reports::event(&app, "update-waits", format!("the key store has refused the device key for {hours} h")).await;
+    });
+  }
+}
+
 // Downloads the waiting update, installs it and restarts the app. `focus`: the person
 // asked for it, so the window comes back to the front. It returns only when the install
 // failed or waits for the device key, and then the update keeps waiting, to try again.
 pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
   if !restart_keeps_hub(focus, || app.state::<State>().hub().is_some_and(|hub| hub.key_refused())) {
+    held_back(app);
     return Err(WAITS_FOR_KEY.into());
   }
+  *WAITED.lock().unwrap_or_else(|e| e.into_inner()) = None;
   let Some(update) = app.state::<State>().update.lock().ok().and_then(|mut p| p.take()) else {
     return Err("No update is waiting. Check again.".into());
   };
@@ -273,7 +311,23 @@ pub fn install_in_background(app: &AppHandle, focus: bool) {
 
 #[cfg(test)]
 mod tests {
-  use super::restart_keeps_hub;
+  use super::{overdue, restart_keeps_hub, DAY};
+
+  #[test]
+  fn an_update_that_has_waited_a_day_for_the_key_store_says_so_once_a_day() {
+    let since = 1_700_000_000_000;
+    let hour = 3_600_000;
+    assert_eq!(overdue(since, None, since), None);
+    assert_eq!(overdue(since, None, since + 23 * hour), None);
+    assert_eq!(overdue(since, None, since + DAY), Some(24));
+    // Said at 25 h: not again at each later try, and again a day on.
+    let told = Some(since + 25 * hour);
+    assert_eq!(overdue(since, told, since + 26 * hour), None);
+    assert_eq!(overdue(since, told, since + 48 * hour), None);
+    assert_eq!(overdue(since, told, since + 49 * hour), Some(49));
+    // A clock set back: nothing is said for a wait that has not been.
+    assert_eq!(overdue(since, None, since - DAY), None);
+  }
 
   #[test]
   fn an_install_nobody_asked_for_waits_while_the_key_store_refuses() {

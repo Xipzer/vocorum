@@ -122,7 +122,7 @@ pub struct Hub {
 
 #[derive(Clone)]
 struct Refusal {
-  why: String,
+  error: Unreadable,
   /// The store is not asked before this.
   again: std::time::Instant,
 }
@@ -158,7 +158,7 @@ impl Session {
 }
 
 // This device's clock, in milliseconds since 1970.
-fn clock_ms() -> i64 {
+pub(crate) fn clock_ms() -> i64 {
   std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
@@ -257,26 +257,26 @@ impl Hub {
     format!("{}{}", self.config.origin(), path_and_query)
   }
 
-  // The device key from its store. While the store refuses, it is asked once in KEY_RETRY and not at
-  // every try (the event socket alone tries every 15 s: 240 askings an hour on a locked Mac, and on
-  // Linux each one may raise the keyring's unlock prompt); in between the refusal is answered from
-  // memory. Said in the app's log once when the refusal begins and once when it ends: from the hub
-  // such a device is only silent, and that line says why.
+  // The device key from its store. While the store refuses or fails, it is asked once in KEY_RETRY and
+  // not at every try (the event socket alone tries every 15 s: 240 askings an hour on a locked Mac,
+  // and each one may raise a prompt: the keyring's unlock on Linux, the keychain's Allow or Deny); in
+  // between the answer comes from memory. Said in the app's log once when it begins, when it changes
+  // and when it ends: from the hub such a device is only silent, and that line says why.
   fn read_key(&self) -> Result<Vec<u8>, Unreadable> {
     let mut refusal = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner());
     let now = std::time::Instant::now();
     if let Some(held) = refusal.as_ref().filter(|r| !key_asked(Some(r.again), now)) {
-      return Err(Unreadable::Refused(held.why.clone()));
+      return Err(held.error.clone());
     }
     let read = secrets::get(&self.dir, &self.config.key_id);
-    let refused = match &read {
-      Err(Unreadable::Refused(why)) => Some(why.clone()),
+    let failed = match &read {
+      Err(error @ (Unreadable::Refused(_) | Unreadable::Faulty(_))) => Some(error.clone()),
       _ => None,
     };
-    if let Some(line) = key_note(refusal.is_some(), refused.as_deref()) {
+    if let Some(line) = key_note(refusal.as_ref().map(|r| &r.error), failed.as_ref()) {
       note(&self.dir, &line);
     }
-    *refusal = refused.map(|why| Refusal { why, again: now + KEY_RETRY });
+    *refusal = failed.map(|error| Refusal { error, again: now + KEY_RETRY });
     read
   }
 
@@ -550,17 +550,20 @@ fn key_asked(not_before: Option<std::time::Instant>, now: std::time::Instant) ->
 }
 
 /// Whether what the key store answered holds back an update nobody asked for: only a refusal for
-/// now. A key that is absent or damaged does not: that app cannot sign in whatever it does, waiting
-/// would keep every later update from it, and an update may be its only cure.
+/// now. A key that is absent or damaged does not, and nor does a store that fails in a way that does
+/// not pass by itself: that app cannot sign in whatever it does, waiting would keep every later
+/// update from it, and an update may be its only cure.
 fn holds_update(read: &Result<Vec<u8>, Unreadable>) -> bool {
   matches!(read, Err(Unreadable::Refused(_)))
 }
 
 /// What the app's log says when the key store changes its answer; nothing while it stays the same.
-fn key_note(was_refused: bool, refusal: Option<&str>) -> Option<String> {
-  match (was_refused, refusal) {
-    (false, Some(why)) => Some(format!("the device key cannot be read ({why}): signing in and unattended updates wait until it can")),
-    (true, None) => Some("the device key can be read again".into()),
+fn key_note(before: Option<&Unreadable>, now: Option<&Unreadable>) -> Option<String> {
+  use Unreadable::{Faulty, Refused};
+  match (before, now) {
+    (None | Some(Faulty(_)), Some(Refused(why))) => Some(format!("the device key cannot be read ({why}): signing in and unattended updates wait until it can")),
+    (None | Some(Refused(_)), Some(Faulty(why))) => Some(format!("the device key cannot be read ({why}): this does not pass by itself, so updates are not held back for it")),
+    (Some(_), None) => Some("the device key can be read again".into()),
     _ => None,
   }
 }
@@ -666,6 +669,8 @@ mod key_note_tests {
   fn only_a_store_that_refuses_now_holds_an_update_nobody_asked_for() {
     assert!(holds_update(&Err(Unreadable::Refused("In dark wake, no UI possible".into()))));
     assert!(!holds_update(&Err(Unreadable::Gone("no matching entry".into()))));
+    // Deny chosen, a keychain that is not valid: waiting cures nothing, so nothing waits.
+    assert!(!holds_update(&Err(Unreadable::Faulty("The user name or passphrase you entered is not correct.".into()))));
     assert!(!holds_update(&Ok(vec![0; 32])));
   }
 
@@ -681,10 +686,18 @@ mod key_note_tests {
 
   #[test]
   fn a_refusing_key_store_is_said_once_and_its_return_once() {
-    assert!(key_note(false, Some("In dark wake, no UI possible")).unwrap().contains("In dark wake"));
-    assert_eq!(key_note(true, Some("In dark wake, no UI possible")), None);
-    assert_eq!(key_note(true, None).as_deref(), Some("the device key can be read again"));
-    assert_eq!(key_note(false, None), None);
+    let refused = Unreadable::Refused("In dark wake, no UI possible".into());
+    assert!(key_note(None, Some(&refused)).unwrap().contains("In dark wake"));
+    assert_eq!(key_note(Some(&refused), Some(&refused)), None);
+    assert_eq!(key_note(Some(&refused), None).as_deref(), Some("the device key can be read again"));
+    assert_eq!(key_note(None, None), None);
+    // A fault that stays is said too, in its own words, and a change from one to the other is said.
+    let faulty = Unreadable::Faulty("The specified keychain is not a valid keychain file.".into());
+    assert!(key_note(None, Some(&faulty)).unwrap().contains("updates are not held back"));
+    assert_eq!(key_note(Some(&faulty), Some(&faulty)), None);
+    assert!(key_note(Some(&refused), Some(&faulty)).unwrap().contains("not a valid keychain"));
+    assert!(key_note(Some(&faulty), Some(&refused)).unwrap().contains("wait until it can"));
+    assert_eq!(key_note(Some(&faulty), None).as_deref(), Some("the device key can be read again"));
   }
 
   #[test]

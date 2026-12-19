@@ -230,8 +230,11 @@ pub fn put(dir: &Path, account: &str, secret: &[u8]) -> Result<(), String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unreadable {
   /// The store is there and does not give the key now (locked, a Mac in dark wake, no prompt possible).
-  /// Nothing is wrong with the key: the store may give it later.
+  /// Nothing is wrong with the key: the store gives it once that has passed.
   Refused(String),
+  /// The store is there and fails in a way that does not pass by itself: access denied, a keychain
+  /// it cannot open, any other error of the system. Waiting cures nothing.
+  Faulty(String),
   /// There is no key to wait for: none saved, one the store cannot make sense of, or no store at all.
   Gone(String),
 }
@@ -240,14 +243,62 @@ impl Unreadable {
   pub fn message(&self) -> String {
     match self {
       Unreadable::Refused(why) => format!("The system key store does not give the device key now: {why}"),
+      Unreadable::Faulty(why) => format!("The system key store cannot give the device key: {why}"),
       Unreadable::Gone(why) => format!("The device key is missing from the system keychain: {why}"),
     }
   }
 }
 
-/// Whether a key store's error is a refusal for now, and not a missing or unusable entry.
-fn refuses(error: &keyring_core::Error) -> bool {
-  matches!(error, keyring_core::Error::NoStorageAccess(_) | keyring_core::Error::PlatformFailure(_))
+/// The keychain's answers that mean "not now": it may not ask the person (the device is locked, or
+/// nobody can be shown a prompt), or the Mac is in dark wake. Every other status is a fault that
+/// stays: the passphrase refused or Deny chosen (-25293), a keychain file that is not valid (-25295)
+/// or not there (-25294), and whatever else. Counting every error of every store as "not now" made
+/// an update nobody asked for wait for a cure that never comes.
+fn keychain_says_not_now(status: i32) -> bool {
+  // errSecInteractionNotAllowed, errSecInteractionRequired, errSecInDarkWake, CSSMERR_CSP_IN_DARK_WAKE
+  matches!(status, -25308 | -25315 | -25320 | -2147415834)
+}
+
+// The keychain's own status for what it failed with (macOS and iOS; no other store has one).
+fn keychain_status(_cause: &(dyn std::error::Error + Send + Sync + 'static)) -> Option<i32> {
+  #[cfg(target_vendor = "apple")]
+  return _cause.downcast_ref::<security_framework::base::Error>().map(|e| e.code());
+  #[cfg(not(target_vendor = "apple"))]
+  None
+}
+
+/// Whether what the store failed with passes by itself, by system (std::env::consts::OS).
+/// macOS: every error of the keychain, for now. The status a Mac that is locked with its lid closed
+/// gives the app has not been read yet, and a Mac taken for faulty there updates itself and comes
+/// back cut off from its hub, which is the worse of the two mistakes; the log line carries the
+/// status, and once it has been read this becomes the line below it.
+/// iOS: the keychain's status. Linux: the Secret Service's store sorts the locked collection and the
+/// unlock prompt nobody answered under "no access" (`no_access`), and every other error of the
+/// service is a fault. Windows keeps credentials open for as long as the person is signed in:
+/// nothing there is "for now".
+fn passes(system: &str, no_access: bool, status: Option<i32>) -> bool {
+  match system {
+    "macos" => true,
+    "ios" => status.is_some_and(keychain_says_not_now),
+    "linux" => no_access,
+    _ => false,
+  }
+}
+
+/// What a key store's error means for the device key. The words carry the keychain's status, so the
+/// app's log says exactly what a device met.
+fn unreadable(error: &keyring_core::Error) -> Unreadable {
+  let (no_access, cause) = match error {
+    keyring_core::Error::NoStorageAccess(cause) => (true, cause),
+    keyring_core::Error::PlatformFailure(cause) => (false, cause),
+    _ => return Unreadable::Gone(error.to_string()),
+  };
+  let status = keychain_status(cause.as_ref());
+  let why = match status {
+    Some(status) => format!("{error} (keychain status {status})"),
+    None => error.to_string(),
+  };
+  if passes(std::env::consts::OS, no_access, status) { Unreadable::Refused(why) } else { Unreadable::Faulty(why) }
 }
 
 pub fn get(dir: &Path, account: &str) -> Result<Vec<u8>, Unreadable> {
@@ -257,7 +308,7 @@ pub fn get(dir: &Path, account: &str) -> Result<Vec<u8>, Unreadable> {
   let native = match native_store() {
     Ok(()) => entry(account)
       .and_then(|e| e.get_secret())
-      .map_err(|e| if refuses(&e) { Unreadable::Refused(e.to_string()) } else { Unreadable::Gone(e.to_string()) }),
+      .map_err(|e| unreadable(&e)),
     Err(error) => Err(Unreadable::Gone(error)),
   };
   if cfg!(target_os = "ios") {
@@ -540,13 +591,45 @@ mod tests {
 
   #[test]
   fn a_store_that_refuses_now_is_told_from_a_key_that_is_gone() {
-    let locked = || -> Box<dyn std::error::Error + Send + Sync> { Box::new(std::io::Error::other("In dark wake, no UI possible")) };
-    assert!(super::refuses(&keyring_core::Error::NoStorageAccess(locked())));
-    assert!(super::refuses(&keyring_core::Error::PlatformFailure(locked())));
-    assert!(!super::refuses(&keyring_core::Error::NoEntry));
-    assert!(!super::refuses(&keyring_core::Error::BadEncoding(vec![1, 2])));
-    assert!(super::Unreadable::Refused("x".into()).message().contains("does not give the device key now"));
-    assert!(super::Unreadable::Gone("x".into()).message().contains("missing"));
+    use super::Unreadable::{Faulty, Gone, Refused};
+    let cause = || -> Box<dyn std::error::Error + Send + Sync> { Box::new(std::io::Error::other("the service said so")) };
+    // As these tests run, on Linux: the Secret Service's locked collection is "no access".
+    assert!(matches!(super::unreadable(&keyring_core::Error::NoStorageAccess(cause())), Refused(_)));
+    assert!(matches!(super::unreadable(&keyring_core::Error::NoEntry), Gone(_)));
+    assert!(matches!(super::unreadable(&keyring_core::Error::BadEncoding(vec![1, 2])), Gone(_)));
+    assert!(Refused("x".into()).message().contains("does not give the device key now"));
+    assert!(Faulty("x".into()).message().contains("cannot give the device key"));
+    assert!(Gone("x".into()).message().contains("missing"));
+  }
+
+  #[test]
+  fn a_fault_of_the_key_store_that_does_not_pass_by_itself_is_not_a_refusal_for_now() {
+    let cause = || -> Box<dyn std::error::Error + Send + Sync> { Box::new(std::io::Error::other("the service failed")) };
+    // Any other error of the store: nothing to wait for.
+    assert!(matches!(super::unreadable(&keyring_core::Error::PlatformFailure(cause())), super::Unreadable::Faulty(_)));
+    // The keychain, by its status: locked or unable to ask, and in dark wake, are for now.
+    for not_now in [-25308, -25315, -25320, -2147415834] {
+      assert!(super::keychain_says_not_now(not_now), "{not_now}");
+    }
+    // Deny or a wrong passphrase, a keychain that is not valid, none, not available, cancelled,
+    // a missing entitlement: these stay.
+    for stays in [-25293, -25295, -25294, -25291, -128, -34018, -61] {
+      assert!(!super::keychain_says_not_now(stays), "{stays}");
+    }
+    // By system. iOS: the keychain's status decides, however the store sorted the error.
+    assert!(super::passes("ios", false, Some(-25308)));
+    assert!(!super::passes("ios", true, Some(-25295)));
+    assert!(!super::passes("ios", true, None));
+    // macOS: every error of the keychain still counts as for now (see `passes`).
+    assert!(super::passes("macos", false, Some(-25320)));
+    assert!(super::passes("macos", false, Some(-25293)));
+    assert!(super::passes("macos", true, None));
+    // The Secret Service: its locked collection, and nothing else.
+    assert!(super::passes("linux", true, None));
+    assert!(!super::passes("linux", false, None));
+    // Windows: nothing.
+    assert!(!super::passes("windows", true, None));
+    assert!(!super::passes("windows", false, None));
   }
 
   #[test]
