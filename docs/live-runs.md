@@ -43,6 +43,19 @@ has come. Lines before that are not read again, so the work for a send grows wit
 to and not with the run so far. Reasoning written as one line with no line break is read whole each
 time: inside a line there is no point before which nothing can change.
 
+## The reply as it is written (talk rooms)
+
+- The bot may also send `answer: {block, offset, text}`, the agent's reply text as it grows, with the
+  same offset rules as `reasoning` (409 for an offset past what the hub has; a new `block` starts
+  afresh; `answer: null` clears it). The answer then also says `answer_length`, for the next `offset`.
+  A hub from before this answers without `answer_length`: stop sending `answer` to it.
+- It is masked like reasoning and never sent to devices: they see the reply when it is posted.
+- While a talk room is open on the thread (`/client/voice?channel=<thread>&talk=1`), the Talk bot
+  (the own bot of the machine named `talk`) gets `THREAD_ANSWER {thread_id, run, block, offset,
+  text}` on its gateway: replace from `offset` on. A room that opens mid-reply gets the whole text
+  so far (`offset` 0) first. `{thread_id, run: null}`: the run ended. The posted message stays the
+  final word on what was said.
+
 ## Reading (devices)
 
 - `THREAD_LIVE {thread_id, run, seq, reasoning: {block, offset, text} | null, tools}`: replace the

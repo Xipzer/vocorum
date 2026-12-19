@@ -18,7 +18,13 @@ const ID = /^[A-Za-z0-9_.:-]{1,128}$/
 
 type Tool = { id: string; name: string; title: string | null; status: string; progress: string | null }
 // `toolTexts`: the titles and progress of the tools as the bot last sent them, and each as it was masked.
-type Live = { machine: string; seq: number; run: string; block: string | null; text: MaskedText; tools: Tool[]; toolTexts: Map<string, string>; at: number }
+type Live = { machine: string; seq: number; run: string; block: string | null; text: MaskedText; tools: Tool[]; toolTexts: Map<string, string>; at: number; answer: Answer }
+// The reply the agent is writing (talk rooms speak it as it grows). `told`: the block the Talk bot has
+// had from its start, so a room that opens mid-reply is sent the whole text first.
+type Answer = { block: string | null; text: MaskedText; told: string | null }
+const NO_ANSWER: Answer = { block: null, text: MaskedText.empty, told: null }
+// The machine whose own bot is the Talk bot (talk-post.ts).
+const TALK_MACHINE = 'talk'
 // What a reader is sent: the reasoning from `offset` on replaces what it has from there.
 export type LiveView = { thread_id: string; run: string; seq: number; reasoning: { block: string; offset: number; text: string } | null; tools: Tool[] } | { thread_id: string; run: null }
 
@@ -62,7 +68,9 @@ export class LiveRuns {
   }
 
   private clear(thread: string) {
+    const entry = this.live.get(thread)
     if (!this.live.delete(thread)) return
+    if (entry?.answer.told !== null) this.toTalk(thread, { thread_id: thread, run: null })
     this.hub.sessions.liveChanged(thread)
     this.hub.events.send('THREAD_LIVE', { thread_id: thread, run: null }, { channelId: thread, live: thread })
   }
@@ -96,6 +104,7 @@ export class LiveRuns {
     if (ended?.machine === machine && seq <= ended.seq) return { seq: ended.seq, length: 0, stale: true }
 
     const reasoning = body['reasoning']
+    const answerIn = body['answer']
     const toolsIn = Array.isArray(body['tools']) ? body['tools'] : body['tools'] === undefined ? (before?.run === run ? null : []) : bad('tools must be a list')
     if (reasoning === null && Array.isArray(toolsIn) && toolsIn.length === 0) {
       // Different runs can have PUTs in flight at the same time. A retry of a
@@ -156,11 +165,48 @@ export class LiveRuns {
               progress: o['progress'] === undefined || o['progress'] === null ? null : masked(str(o['progress'], `tools[${i}].progress`)),
             }
           })
+    // The reply being written: kept like reasoning, and sent only to the Talk bot of a talk room
+    // open on this thread (devices see the reply when it is posted).
+    let answer = same?.answer ?? NO_ANSWER
+    let answerFrom = answer.text.shown.length, answerRest = ''
+    if (answerIn !== undefined) {
+      if (answerIn === null) answer = NO_ANSWER
+      else {
+        if (!answerIn || typeof answerIn !== 'object') bad('answer must be an object or null')
+        const a = answerIn as Record<string, unknown>
+        const id = str(a['block'], 'answer.block', 128)
+        const offset = Number.isSafeInteger(a['offset']) && (a['offset'] as number) >= 0 ? (a['offset'] as number) : 0
+        const delta = typeof a['text'] === 'string' ? a['text'] : bad('answer.text must be text')
+        const current = id === answer.block ? answer.text : MaskedText.empty
+        if (offset > current.length) throw new HttpError(409, `answer.offset is past the text the hub has (${current.length} characters): send it whole`)
+        const written = current.write(offset, delta)
+        answer = { block: id, text: written.text, told: id === answer.block ? answer.told : null }
+        answerFrom = written.from
+        answerRest = written.rest
+      }
+    }
+    if (answerIn !== undefined && answer.block !== null) {
+      if (this.talkRoomOpen(thread)) {
+        const whole = answer.told !== answer.block
+        this.toTalk(thread, { thread_id: thread, run, block: answer.block, offset: whole ? 0 : answerFrom, text: whole ? answer.text.shown : answerRest })
+        answer = { ...answer, told: answer.block }
+      } else answer = { ...answer, told: null }
+    }
     this.ended.delete(thread)
-    this.live.set(thread, { machine, seq, run, block, text, tools, toolTexts, at: Date.now() })
+    this.live.set(thread, { machine, seq, run, block, text, tools, toolTexts, at: Date.now(), answer })
     if (!same) this.hub.sessions.liveChanged(thread)
     const d: LiveView = { thread_id: thread, run, seq, reasoning: block === null ? null : { block, offset: from, text: rest }, tools }
     this.hub.events.send('THREAD_LIVE', d, { channelId: thread, live: thread })
-    return { seq, length: text.length }
+    return { seq, length: text.length, ...(answerIn !== undefined && { answer_length: answer.text.length }) }
+  }
+
+  private talkRoomOpen(thread: string): boolean {
+    return this.hub.voice.talkOwner(thread) !== undefined
+  }
+
+  // THREAD_ANSWER to the Talk bot's gateway: {thread_id, run, block, offset, text} (replace from offset),
+  // or {thread_id, run: null} when the run ended.
+  private toTalk(thread: string, d: Record<string, unknown>) {
+    for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === TALK_MACHINE) this.hub.twin.sendToGatewayToken(token, 'THREAD_ANSWER', d)
   }
 }
