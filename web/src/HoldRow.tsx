@@ -18,6 +18,8 @@ export type RowAction = {
   /** Why it cannot run now (its title). */
   why?: string
   confirm?: { title: string; label: string }
+  /** One of the row's most used: on touch it is also a button on the row (the first two so marked). */
+  quick?: true
 }
 
 type HoldRowProps = {
@@ -33,6 +35,9 @@ type HoldRowProps = {
   className?: string
 }
 
+// How many of a row's actions stand on it on touch.
+const QUICK = 2
+
 // The menu of a row's actions: what goes on in a group, what takes something away in its own
 // group under it, in red, as Discord's and iOS's context menus.
 function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, pick: (a: RowAction) => void): SheetSpec {
@@ -42,8 +47,10 @@ function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, 
 }
 
 // A row with actions. On touch a hold on the row (anywhere on it but a field) lights it and
-// opens its actions in the shared menu sheet, with a haptic, as a message does (usePress); the
-// row draws none of them itself, and a tap still does what the row does. A keyboard or VoiceOver
+// opens its actions, all of them, in the shared menu sheet, with a haptic, as a message does
+// (usePress), and a tap still does what the row does. The one or two most used (`quick`) are also
+// buttons at the row's end, 44 px to a finger and apart (his ruling, 19 Dec): a tap runs that one
+// alone, through its question when it asks first, and a hold begun on one is not the row's. A keyboard or VoiceOver
 // opens the same menu from the row's hidden Actions button. On a desktop the actions stand beside
 // the row as buttons, each drawn once, with a question in place when one asks first. A disabled
 // row (one being edited, a selection under way) has no actions on touch.
@@ -83,6 +90,8 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
     open(at)
   }
   const press = usePress(held, undefined, { within: true })
+  const quick = hold ? list.filter(a => a.quick).slice(0, QUICK) : []
+  const tap = (a: RowAction, from: HTMLElement) => { if (a.confirm) setOpened({ at: below(from), asking: a.id }); else run(a) }
   // A row drawn anew while its menu, or its own Actions button, had the focus (a live update: the
   // request answered elsewhere, the queue reordered): the focus goes to its list, as a row control's
   // does (liveRows), never to the page. The menu is not in the list, so the list cannot see it go.
@@ -127,8 +136,16 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
   // The menu is the screen's, never the row's: a row may sit in something that clips or fades what
   // it holds (the wait panel's clip-path, a faded old mention's opacity), so it is drawn over the
   // whole screen, and beside the row so its taps are not the row's.
-  return <><div ref={row} className={name} data-hold="" {...press}>
+  return <><div ref={row} className={name} data-hold="" data-quick={quick.length || undefined} {...press}>
     <div className="hold-row-content">{children}</div>
+    {quick.length > 0 && <div className="hold-row-quick" role="group" aria-label={`Quick actions for ${label}`} data-own-touch="">
+      {quick.map(a => (
+        <button key={a.id} type="button" className={`icon-button${a.tone === 'destructive' ? ' danger' : ''}`} data-action={a.id} disabled={a.disabled}
+          aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={e => { e.stopPropagation(); tap(a, e.currentTarget) }}>
+          {a.icon ? <Icon name={a.icon} size={20} /> : a.label}
+        </button>
+      ))}
+    </div>}
     {/* A keyboard's or VoiceOver's way to the menu a hold opens. Drawn only when focused (hold-row.css). */}
     <button type="button" className="hold-row-a11y visually-hidden" aria-label={`Actions for ${label}`} aria-haspopup="menu" aria-expanded={Boolean(sheet)}
       onClick={e => { e.stopPropagation(); if (row.current) open(below(row.current)) }}><Icon name="more" size={20} /></button>

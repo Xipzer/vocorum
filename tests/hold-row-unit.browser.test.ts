@@ -4,6 +4,8 @@
 // back as it was; an open menu offers the row's actions as they are now; what keeps its own touch keeps
 // its own menu; a disabled row has none; a lift after a hold presses nothing under the finger; and a
 // confirmed action that draws its row anew (as Delete does a queue row) takes one Back step, not two.
+// And the quick buttons (his ruling, 19 Dec): the one or two most used stand on the row, 44 px and apart;
+// the hold's menu still has them all.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -35,11 +37,12 @@ beforeAll(async () => {
       import { HoldRow } from './HoldRow.tsx'
       window.log = []
       function Host() {
-        const [s, set] = useState({ off: false, gone: false, disabled: false, n: 0 })
+        const [s, set] = useState({ off: false, gone: false, disabled: false, n: 0, quick: 0 })
         window.setRow = (next) => set((v) => ({ ...v, ...next }))
         const actions = s.gone ? [] : [
-          { id: 'keep', label: 'Keep', run: () => window.log.push('keep'), disabled: s.off },
-          { id: 'drop', label: 'Drop', tone: 'destructive', confirm: { title: 'Drop it?', label: 'Drop' }, run: () => { window.log.push('drop'); set((v) => ({ ...v, n: v.n + 1 })) } },
+          { id: 'keep', label: 'Keep', icon: 'check', quick: s.quick > 0 || undefined, run: () => window.log.push('keep'), disabled: s.off },
+          { id: 'drop', label: 'Drop', name: 'Drop row one', icon: 'trash', tone: 'destructive', quick: s.quick > 1 || undefined, confirm: { title: 'Drop it?', label: 'Drop' }, run: () => { window.log.push('drop'); set((v) => ({ ...v, n: v.n + 1 })) } },
+          { id: 'third', label: 'Third', icon: 'pin', quick: s.quick > 2 || undefined, run: () => window.log.push('third') },
         ]
         return <><button className="before">Before</button><ul data-live-rows="" style={{ listStyle: 'none', margin: 0, padding: 0 }}><li>
           <HoldRow key={s.n} label="row one" actions={actions} disabled={s.disabled}>
@@ -63,8 +66,8 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close() })
 afterEach(async () => { await p?.context().close(); expect(errors).toEqual([]) })
 
-async function launch() {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })
+async function launch(desktop = false) {
+  const ctx = await browser.newContext(desktop ? { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' } : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })
   errors = []
   p = await ctx.newPage()
   p.on('pageerror', e => errors.push(e.stack?.slice(0, 500) ?? e.message))
@@ -230,4 +233,70 @@ check('a hold moves the focus to the row before its menu opens: put away it is t
   await question().getByRole('menuitem', { name: 'Drop', exact: true }).tap()
   await expect.poll(log).toEqual(['drop'])
   await expect.poll(() => p.evaluate(() => document.activeElement?.tagName)).toBe('UL')
+})
+
+check('quick actions: the first two so marked stand on the row, 44 px and apart; a tap runs that one; the menu keeps them all', async () => {
+  await launch()
+  const group = p.getByRole('group', { name: 'Quick actions for row one' })
+  expect(await group.count()).toBe(0)
+  await setRow({ quick: 3 })
+  await group.waitFor()
+  // Two at most, in the list's order, named for VoiceOver by what they act on.
+  expect(await group.getByRole('button').evaluateAll(all => all.map(b => b.getAttribute('aria-label')))).toEqual(['Keep', 'Drop row one'])
+  const seen = await group.evaluate(el => {
+    const row = el.closest('.hold-row')!.getBoundingClientRect(), words = el.closest('.hold-row')!.querySelector('.hold-row-content')!.getBoundingClientRect()
+    const [a, b] = [...el.querySelectorAll('button')].map(x => x.getBoundingClientRect()) as [DOMRect, DOMRect]
+    const icon = el.querySelector('svg')!.getBoundingClientRect()
+    return { sizes: [a.width, a.height, b.width, b.height], between: Math.round(b.left - a.right), fromWords: Math.round(a.left - words.right), centred: Math.abs(a.top + a.height / 2 - (row.top + row.height / 2)) <= 1, inRow: b.right <= row.right + 0.5, icon: [Math.round(icon.width), Math.round(icon.height)],
+      top: [...el.querySelectorAll('button')].every(x => { const r = x.getBoundingClientRect(); return [-20, 0, 20].every(d => x.contains(document.elementFromPoint(r.x + r.width / 2 + d, r.y + r.height / 2)) && x.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2 + d))) }) }
+  })
+  expect(seen).toEqual({ sizes: [44, 44, 44, 44], between: 8, fromWords: 8, centred: true, inRow: true, icon: [20, 20], top: true })
+  // Quiet at rest, the destructive one as the plain one: no column of red marks down a list.
+  const [plain, danger] = await group.getByRole('button').evaluateAll(all => all.map(b => getComputedStyle(b).color))
+  expect(danger).toBe(plain)
+  // A tap runs that one alone: no menu, nothing of the row's.
+  await group.getByRole('button', { name: 'Keep' }).tap()
+  await expect.poll(log).toEqual(['keep'])
+  expect(await p.locator('.sheet').count()).toBe(0)
+  // A hold begun on one is not the row's: no menu, the row unlit.
+  const b = (await group.getByRole('button', { name: 'Keep' }).boundingBox())!
+  const c = await p.context().newCDPSession(p)
+  await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 22, y: b.y + 22 }] })
+  await p.waitForTimeout(700)
+  expect([await p.locator('.sheet').count(), await p.locator('.hold-row[data-pressing]').count()]).toEqual([0, 0])
+  await c.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+  await c.detach()
+  // One that asks first asks through the same question, and runs once on the answer.
+  await group.getByRole('button', { name: 'Drop row one' }).tap()
+  await question().waitFor()
+  expect(await question().locator('.sheet-title, .sheet-head').first().innerText()).toContain('Drop it?')
+  expect(await log()).toEqual(['keep'])
+  await p.keyboard.press('Escape')
+  await question().waitFor({ state: 'detached' })
+  expect(await log()).toEqual(['keep'])
+  // The hold's menu is the full set, the quick ones in it.
+  await hold(p.locator('.plain'))
+  expect((await menu().getByRole('menuitem').allInnerTexts()).map(t => t.trim())).toEqual(['Keep', 'Third', 'Drop'])
+  await p.keyboard.press('Escape')
+  await menu().waitFor({ state: 'detached' })
+  // A keyboard's Actions button is drawn beside them, over neither.
+  const actions = p.getByRole('button', { name: 'Actions for row one' })
+  await actions.focus()
+  await p.keyboard.press('Shift+Tab')
+  await p.keyboard.press('Tab')
+  expect(await actions.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return el.matches(':focus-visible') && [...el.parentElement!.querySelectorAll('.hold-row-quick button')].every(q => { const b = q.getBoundingClientRect(); return r.right <= b.left || r.left >= b.right })
+  })).toBe(true)
+  // A row that cannot be held has none.
+  await setRow({ disabled: true })
+  await expect.poll(() => group.count()).toBe(0)
+})
+
+check('quick actions on a desktop: nothing changes, each action a button beside the row once', async () => {
+  await launch(true)
+  await setRow({ quick: 2 })
+  await frames()
+  expect(await p.locator('.hold-row-quick').count()).toBe(0)
+  expect(await p.locator('.hold-row-inline button').evaluateAll(all => all.map(b => b.getAttribute('aria-label')))).toEqual(['Keep', 'Drop row one', 'Third'])
 })

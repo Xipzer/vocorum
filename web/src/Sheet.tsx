@@ -747,7 +747,8 @@ const LIGHT_MS = 230
 
 // A press `within` a row (HoldRow) is held anywhere on it, its buttons and links included, but not
 // in what keeps a finger for itself: a field, a player, a drag handle, or a press of its own.
-const OWN_TOUCH = 'input, textarea, select, video[controls], audio[controls], [contenteditable="true"], [data-swipe="off"], [data-drag-handle], [draggable="true"]'
+// `[data-own-touch]`: controls on a held row that a tap works and a hold does not (HoldRow's quick buttons).
+const OWN_TOUCH = 'input, textarea, select, video[controls], audio[controls], [contenteditable="true"], [data-swipe="off"], [data-drag-handle], [draggable="true"], [data-own-touch]'
 
 export function usePress(onPress: (at: { x: number; y: number }) => void, lifetime?: () => AbortSignal, { within = false }: { within?: boolean } = {}) {
   // The wait for the hold (gesture.ts longPress), and what calls it off.

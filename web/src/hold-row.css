@@ -19,4 +19,15 @@
   outline-offset: 0; pointer-events: none;
 }
 .hold-row-a11y:not(:focus-visible) > * { display: none; }
+/* The row's most used actions, on touch: at its end, each 44 px to a finger with a 20 px icon, 8 px apart
+   and from the row's words, centred on its height whatever that is. */
+.hold-row-quick { flex: none; align-self: center; display: flex; align-items: center; gap: 8px; margin-inline-start: 8px; }
+.hold-row-quick > .icon-button { width: 44px; height: 44px; min-width: 44px; }
+/* Quiet at rest, the destructive ones too, in the icon button's own colour (most are destructive, and a
+   list of red marks shouts): red is for the moment one is pressed, and for its item in the menu. */
+.hold-row-quick > .icon-button.danger:not(:disabled):active { color: var(--danger); }
+.hold-row-quick > .icon-button:disabled { opacity: 0.4; }
+/* The Actions button a keyboard reaches is drawn beside them, never over one. */
+.hold-row[data-quick='1'] > .hold-row-a11y:focus-visible { right: 60px; }
+.hold-row[data-quick='2'] > .hold-row-a11y:focus-visible { right: 112px; }
 .hold-row :focus-visible { outline-offset: -2px; }
