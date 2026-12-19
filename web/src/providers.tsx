@@ -8,42 +8,9 @@
 
 import type { ThreadModel } from './api.ts'
 
-export type Maker = 'anthropic' | 'openai' | 'google' | 'xai' | 'mistral' | 'deepseek' | 'meta' | 'local' | 'router' | 'custom'
-
-const BY_PROVIDER: Record<string, Maker> = {
-  anthropic: 'anthropic', claude: 'anthropic',
-  openai: 'openai', azure: 'openai',
-  google: 'google', gemini: 'google', vertex: 'google',
-  xai: 'xai', grok: 'xai',
-  mistral: 'mistral',
-  deepseek: 'deepseek',
-  meta: 'meta', llama: 'meta',
-}
-const ROUTERS = new Set(['openrouter', 'together', 'groq', 'fireworks'])
-
-/** Who made a model: by its provider id, else by its model id; a machine's own server is local. */
-export function makerOf(model: Pick<ThreadModel, 'id' | 'provider'>): Maker {
-  const provider = model.provider?.toLowerCase() ?? ''
-  if (BY_PROVIDER[provider]) return BY_PROVIDER[provider]
-  if (ROUTERS.has(provider)) return 'router'
-  const id = model.id.toLowerCase()
-  if (/^claude\b|^claude-/.test(id)) return 'anthropic'
-  if (/^(gpt|o\d|chatgpt|codex)\b|^(gpt|o\d)-/.test(id)) return 'openai'
-  if (/^gemini|^gemma/.test(id)) return 'google'
-  if (/^grok/.test(id)) return 'xai'
-  if (/^(mistral|codestral|devstral|magistral)/.test(id)) return 'mistral'
-  if (/^deepseek/.test(id)) return 'deepseek'
-  if (/^local-/.test(id) || /^(llama|mac|ollama|lmstudio|vllm|local)\b/.test(provider)) return 'local'
-  return 'custom'
-}
-
-const NAMES: Record<Maker, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI', mistral: 'Mistral', deepseek: 'DeepSeek', meta: 'Meta', local: 'This machine', router: '', custom: '' }
-
-/** The maker as words, for a screen reader and a title. */
-export function makerName(model: Pick<ThreadModel, 'id' | 'provider'>) {
-  const maker = makerOf(model)
-  return NAMES[maker] && maker !== 'local' ? NAMES[maker] : (model.provider ?? NAMES[maker])
-}
+// Who made a model, without its marks: makers.ts, which plain .ts code (plans.ts) reads too.
+import { makerName, makerOf, type Maker } from './makers.ts'
+export { makerName, makerOf, type Maker } from './makers.ts'
 
 /** A model id as people write it: claude-opus-5-5 is Claude Opus 5.5, gpt-6.2-astra GPT-6.2 Astra. */
 export function modelName(model: Pick<ThreadModel, 'id' | 'name'>) {

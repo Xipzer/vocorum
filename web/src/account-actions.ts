@@ -5,7 +5,7 @@
 // the provider's own keys page is one tap away.
 
 import { call } from './api.ts'
-import type { PlanAccount } from './plans.ts'
+import { activeOn, type PlanAccount } from './plans.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
@@ -33,15 +33,15 @@ export async function accountAction(a: PlanAccount, action: Action, machines: st
 // One line for what happened: done, or which machines did not do it and why.
 export function outcome(a: PlanAccount, action: Action, results: Result[]): string {
   const failed = results.filter((r) => !r.ok)
-  const done = action === 'activate' ? `${a.name} is in use` : a.kind === 'key' ? `${a.name} removed` : `Signed out of ${a.name}`
-  if (!failed.length) return results.length > 1 ? `${done} on ${results.length} machines` : done
+  const done = action === 'activate' ? `${a.name} is now active on ${results.filter((r) => r.ok).map((r) => r.machine).join(', ')}` : a.kind === 'key' ? `${a.name} removed` : `Signed out of ${a.name}`
+  if (!failed.length) return action !== 'activate' && results.length > 1 ? `${done} on ${results.length} machines` : done
   const why = failed.map((r) => `${r.machine} ${WHY[r.error ?? ''] ?? r.error ?? 'refused'}`).join(', ')
   return failed.length === results.length ? `Not done: ${why}` : `${done}, except: ${why}`
 }
 
 // What happened is said on the row itself (`say`): the Dashboard has no chat to show a notice in.
 type Say = (text: string) => void
-function run(a: PlanAccount, action: Action, machines: string[], say: Say) {
+export function run(a: PlanAccount, action: Action, machines: string[], say: Say) {
   void accountAction(a, action, machines).then(
     (results) => say(outcome(a, action, results)),
     (error: Error) => say(error.message),
@@ -71,16 +71,21 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, say: Say): 
   return { at, title: verb === 'Remove' ? `Remove ${a.name}?` : `Sign out of ${a.name}?`, subtitle: notes.join('. ') || undefined, confirm: true, groups: [where] }
 }
 
-// The row's menu: a right click or the More button on desktop, a hold on touch.
+// The row's menu: a right click or More on desktop, a hold or More on touch. Make active names the
+// machine where it is saved on more than one, and is offered only where it is not active yet.
 export function accountMenu(a: PlanAccount, at: SheetAt | undefined, ask: (spec: SheetSpec) => void, say: Say): SheetSpec {
   const page = a.kind === 'key' ? keyPage(a) : null
   const usable = a.status !== 'login'
+  const off = a.machines.filter((m) => !activeOn(a).includes(m))
+  const activate: SheetAction[] = !usable ? []
+    : a.machines.length === 1 ? off.map(() => ({ label: 'Make active', icon: 'check', run: () => run(a, 'activate', a.machines, say) }))
+    : off.map((m) => ({ label: `Make active on ${m}`, icon: 'check', run: () => run(a, 'activate', [m], say) }))
   return {
     at,
     title: a.name,
     subtitle: [hint(a), a.machines.join(', ')].filter(Boolean).join(' · ') || undefined,
     groups: ([
-      !a.active && usable ? [{ label: 'Make active', icon: 'check', sub: a.machines.length > 1 ? `On ${a.machines.join(', ')}` : undefined, run: () => run(a, 'activate', a.machines, say) }] : [],
+      activate,
       a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${a.machines.join(' or ')}`, disabled: true, run: () => {} }] : [],
       [
         { label: a.kind === 'key' ? 'Remove key' : a.status === 'login' ? 'Remove login' : 'Sign out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: () => ask(confirmSpec(a, at, say)) },

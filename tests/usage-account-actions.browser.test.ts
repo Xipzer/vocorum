@@ -1,6 +1,6 @@
 // The Usage rows are quick access to each account (account-actions.ts): make one the login in use,
 // sign a login out or remove a key, on every machine or one, asked first; a key's provider page is
-// one tap away. A right click or More on desktop, a hold on touch. Only masked hints are ever shown.
+// one tap away. A right click or More on desktop, a hold or More on touch. Only masked hints are ever shown.
 // The hub's endpoints are Hub's patch: here they are answered by the page as the contract says.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -52,11 +52,12 @@ test.skipIf(!ready)('desktop: a right click or More opens the row\'s actions; re
   try {
     const asked = await hub(p)
     await usage(p)
-    // Which machine uses what now: the key on desk; laptop has the login saved but in use nowhere.
-    expect(await p.locator('.machines-panel .db-using-row').evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label')))).toEqual(['desk: Agents key', 'laptop: nothing in use'])
+    // Which machine uses what now: the key on desk; laptop has the login saved but active nowhere.
+    expect(await p.locator('.machines-panel .db-using-row').evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label')))).toEqual(['desk: Agents key', 'laptop: none for Anthropic'])
     const login = p.locator('.machines-panel .db-acct', { hasText: 'Max' })
     await login.click({ button: 'right' })
-    expect(await items(p)).toEqual(['Make active', 'Sign out'])
+    // Saved on two machines and active on neither: Make active names the machine.
+    expect(await items(p)).toEqual(['Make active on desk', 'Make active on laptop', 'Sign out'])
     // No key value anywhere: only the masked hint and the login.
     expect(await p.locator('.sheet-layer').innerText()).not.toMatch(/sk-[A-Za-z0-9]{8,}/)
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Sign out' }).click()
@@ -77,21 +78,24 @@ test.skipIf(!ready)('desktop: a right click or More opens the row\'s actions; re
     await p.keyboard.press('Escape')
     await p.locator('.sheet-layer').waitFor({ state: 'detached' })
 
-    // Make active on both machines: one did not answer, and it says which.
+    // Make active on laptop: it did not answer, and it says so.
     await login.click({ button: 'right' })
-    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active' }).click()
-    await expect.poll(() => asked.at(-1)).toEqual({ method: 'POST', path: '/client/usage/plans/claude:someone@example.test/activate', body: { machines: ['desk', 'laptop'] } })
-    await login.getByRole('status').filter({ hasText: /^someone@example.test is in use, except: laptop did not answer$/ }).waitFor()
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on laptop' }).click()
+    await expect.poll(() => asked.at(-1)).toEqual({ method: 'POST', path: '/client/usage/plans/claude:someone@example.test/activate', body: { machines: ['laptop'] } })
+    await login.getByRole('status').filter({ hasText: /^Not done: laptop did not answer$/ }).waitFor()
+    await login.click({ button: 'right' })
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on desk' }).click()
+    await login.getByRole('status').filter({ hasText: /^someone@example.test is now active on desk$/ }).waitFor()
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!ready)('touch: a hold on the row opens the same actions, with no More button', async () => {
+test.skipIf(!ready)('touch: a hold on the row opens the same actions, and More is in sight', async () => {
   const p = await f.page({ width: 1024, height: 1366 }, { theme: 'dark' }, { touch: true, ios: true })
   try {
     const asked = await hub(p)
     await usage(p)
     const keyRow = p.locator('.machines-panel .db-acct', { hasText: 'Agents key' })
-    expect(await keyRow.getByRole('button', { name: /^More for / }).isVisible()).toBe(false)
+    expect(await keyRow.getByRole('button', { name: /^More for / }).isVisible()).toBe(true)
     const box = (await keyRow.locator('.db-acct-kind').boundingBox())!
     const c = await p.context().newCDPSession(p)
     const at = [{ x: box.x + 20, y: box.y + box.height / 2 }]

@@ -51,6 +51,8 @@ export type PlanAccount = {
   read_at: number
 }
 
+import { makerName, makerOf, type Maker } from './makers.ts'
+
 export type PlanState = 'stopped' | 'close' | 'ok'
 
 /** From this share of a limit on, an account is close to it. */
@@ -197,12 +199,60 @@ export const title = (a: PlanAccount) => (a.kind === 'key' ? a.name : (a.account
 const COPY = / \(\d+\)$/
 /** The machines an account is saved on, when the list covers more than one: "Mac", "Mac, Studio". */
 export const device = (a: PlanAccount, all: PlanAccount[]) => (new Set(all.flatMap((b) => b.machines)).size > 1 ? a.machines.join(', ') : '')
-/** Each machine with the logins and keys its agents use now, machines by name. Without `active_on`
- *  (an older hub) an account in use is placed only when it is saved on one machine. */
-export function inUse(accounts: PlanAccount[]): Array<{ machine: string; using: PlanAccount[] }> {
-  const machines = [...new Set(accounts.flatMap((a) => a.machines))].sort((a, b) => a.localeCompare(b))
-  const on = (a: PlanAccount) => a.active_on ?? (a.active && a.machines.length === 1 ? a.machines : [])
-  return machines.map((machine) => ({ machine, using: inOrder(accounts.filter((a) => on(a).includes(machine))) }))
+/** The machines whose agents run on it now. Without `active_on` (an older hub) an account in use is
+ *  placed only when it is saved on one machine. */
+export const activeOn = (a: PlanAccount) => a.active_on ?? (a.active && a.machines.length === 1 ? a.machines : [])
+/** Usable now: not out of credit, at a limit, signed out or unreachable (one model refused still is). */
+export const usable = (a: PlanAccount) => stateOf(a) !== 'stopped'
+const usedShare = (a: PlanAccount) => {
+  const t = tightest(a)
+  return t ? share(t) : 0
+}
+/** What can be used first, what is in use first among those (on `machine`, when given), then the most
+ *  room, logins before keys (a key is paid by use); what cannot be used now after all of them. */
+export function byUse(accounts: PlanAccount[], machine?: string): PlanAccount[] {
+  const on = (a: PlanAccount) => (machine ? activeOn(a).includes(machine) : Boolean(a.active) || activeOn(a).length > 0)
+  return [...accounts].sort((a, b) => Number(usable(b)) - Number(usable(a)) || Number(on(b)) - Number(on(a)) || RANK[stateOf(b)] - RANK[stateOf(a)]
+    || Number(a.kind === 'key') - Number(b.kind === 'key') || usedShare(a) - usedShare(b) || a.provider.localeCompare(b.provider) || title(a).localeCompare(title(b)))
+}
+/** A provider as a machine has it: a Claude login and an Anthropic key are one, of which OpenCode uses one. */
+export const makerOfAccount = (a: Pick<PlanAccount, 'provider'>): Maker => makerOf({ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() })
+export const makerTitle = (maker: Maker) => makerName({ id: maker, provider: maker })
+export type Slot = {
+  maker: Maker
+  /** The one its agents use (`using[0]`); more than one only where machines disagree. */
+  active: PlanAccount | null
+  using: PlanAccount[]
+  /** Everything that machine has for the provider, by `byUse` there. */
+  choices: PlanAccount[]
+  /** What is in use cannot be used now and this, saved there, can. */
+  switchTo: PlanAccount | null
+}
+/** Each machine, per provider, with the one in use, the others to switch to and the one to offer. */
+export function slots(accounts: PlanAccount[]): Array<{ machine: string; slots: Slot[] }> {
+  const machines = [...new Set(accounts.flatMap((a) => [...a.machines, ...activeOn(a)]))].sort((a, b) => a.localeCompare(b))
+  return machines.map((machine) => {
+    const here = accounts.filter((a) => a.machines.includes(machine) || activeOn(a).includes(machine))
+    const makers = [...new Set(here.map(makerOfAccount))].sort((a, b) => a.localeCompare(b))
+    return {
+      machine,
+      slots: makers.map((maker) => {
+        const choices = byUse(here.filter((a) => makerOfAccount(a) === maker), machine)
+        const using = choices.filter((a) => activeOn(a).includes(machine))
+        const stuck = using.length > 0 && !using.some(usable)
+        return { maker, active: using[0] ?? null, using, choices, switchTo: stuck ? (choices.find((a) => usable(a) && !using.includes(a)) ?? null) : null }
+      }),
+    }
+  })
+}
+/** Where an account is active, said on its card: "Active on beta, gamma", "Saved on alpha, not active". */
+export function activeText(a: PlanAccount): string {
+  const on = activeOn(a)
+  if (on.length) {
+    const rest = a.machines.filter((m) => !on.includes(m))
+    return `Active on ${on.join(', ')}${rest.length ? ` · also saved on ${rest.join(', ')}` : ''}`
+  }
+  return a.active ? 'Active' : `Saved on ${a.machines.join(', ')}, not active`
 }
 /** An account in a few letters: a login's name before the @, a key's label. */
 export const shortName = (a: PlanAccount) => (a.kind === 'key' ? a.name : title(a).replace(/@.*$/, '').replace(COPY, ''))

@@ -71,14 +71,25 @@
 .db-side { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
 .db-accts { list-style: none; margin: 0; padding: 0; }
 /* Above the accounts: each machine, then what its agents use now. */
-.db-using { list-style: none; margin: -4px 0 8px; padding: 0; display: grid; gap: 4px; }
-.db-using-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; font: 500 12px/20px var(--font); color: var(--text-muted); }
-.db-using-machine { display: inline-flex; align-items: center; gap: 4px; flex: none; min-width: 64px; color: var(--text); }
-.db-using-machine > svg { color: var(--text-faint); }
-.db-using-acct { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 160px; padding: 0 8px 0 6px; border-radius: 10px; background: var(--bg-4); color: var(--text-strong); }
+.db-using { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 12px; }
+/* A machine, then per provider the one in use: a control a finger can take (32 drawn, 44 with the row gap). */
+.db-using-row { display: flex; align-items: center; gap: 6px; min-width: 0; font: 500 13px/18px var(--font); color: var(--text-muted); }
+.db-using-machine { display: inline-flex; align-items: center; gap: 6px; flex: none; width: 84px; min-width: 0; color: var(--text); }
+.db-using-machine-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-using-machine > svg { flex: none; color: var(--text-faint); }
+.db-using-acct { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: 32px; padding: 0 10px; border-radius: 16px; background: var(--fill-hover); color: var(--text-strong); font: inherit; }
 .db-using-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-using-acct .provider-mark { flex: none; }
-.db-using-none { color: var(--text-faint); }
+.db-using-acct .provider-mark, .db-using-open { flex: none; }
+.db-using-open { color: var(--text-faint); margin-right: -2px; }
+.db-using-acct.close .db-using-name { color: var(--warn); }
+.db-using-acct.stopped .db-using-name { color: var(--danger-text); }
+.db-using-acct.none .db-using-name { color: var(--text-faint); }
+button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible { background: var(--fill-press); }
+@media (hover: hover) { button.db-using-acct:hover { background: var(--fill-press); } }
+@media (pointer: coarse) { button.db-using-acct::before { content: ''; position: absolute; inset: -6px 0; } }
+/* Under a machine: one to switch to when the one in use is out, and what a pick did. */
+.db-using-more { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -4px 0 0 18px; min-width: 0; font: 500 12px/16px var(--font); color: var(--text-muted); }
+.db-using-said { min-width: 0; }
 .db-acct { --state: var(--text-muted); padding: 12px 0; min-height: 84px; }
 .db-acct + .db-acct { box-shadow: 0 -1px 0 var(--line); }
 .db-acct.close { --state: var(--warn); }
@@ -87,23 +98,23 @@
 .db-acct-mark { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--text-faint); }
 .db-acct-name { flex: 1; min-width: 0; font: 600 14px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The machine a login is saved on, when the accounts span machines: a quiet tag beside the name. */
-.db-acct-on { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 4px; background: var(--bg-4); font: 500 11px/16px var(--font); color: var(--text-muted); }
-.db-acct-name:has(+ .db-acct-on) { flex: 0 1 auto; }
-.db-acct-on { margin-right: auto; }
 .db-acct-state { flex: none; font: 500 12px/16px var(--font); color: var(--text-muted); }
 .db-acct-state.close { color: var(--warn); }
 .db-acct-state.stopped { color: var(--danger-text); }
-.db-acct-kind { margin: 0 0 6px 28px; font: 400 12px/16px var(--font); color: var(--text-faint); }
-.db-acct-active { color: var(--text-muted); }
+.db-acct-kind { margin: 0 0 2px 28px; font: 400 12px/16px var(--font); color: var(--text-faint); }
+/* Where it is active, said in words (Xipz 19 Dec: every card read "in use"). */
+.db-acct-where { margin: 0 0 6px 28px; font: 400 12px/16px var(--font); color: var(--text-faint); }
+.db-acct-where.on { color: var(--text); }
 .db-acct-said { margin: -2px 0 6px 28px; font: 500 12px/16px var(--font); color: var(--text-muted); }
-/* More: brought up where a pointer hovers the row or it has the keyboard; on touch the row's hold menu is the way in. */
+/* More: brought up where a pointer hovers the row or it has the keyboard; always shown to a finger (a hold opens it too). */
 .db-acct-more { flex: none; width: 24px; height: 24px; margin: -2px -4px -2px 0; color: var(--text-muted); opacity: 0; }
 .db-acct-more:focus-visible { opacity: 1; }
 @media (hover: hover) {
   .db-acct:is(:hover, :focus-within) .db-acct-more { opacity: 1; }
 }
 @media (hover: none) {
-  .db-acct-more { display: none; }
+  .db-acct-more { position: relative; width: 32px; height: 32px; margin: -4px -8px -4px 0; opacity: 1; }
+  .db-acct-more::before { content: ''; position: absolute; inset: -6px; }
 }
 .db-limit { --state: var(--text-muted); display: grid; grid-template-columns: 86px minmax(0,1fr) minmax(44px,auto) 95px; grid-template-areas: 'label track num when'; align-items: center; column-gap: 8px; margin-left: 28px; font: 400 12px/18px var(--font); color: var(--text-muted); }
 .db-limit + .db-limit { margin-top: 6px; }
@@ -142,7 +153,6 @@
 @media (max-width: 767px) {
   .db-hero { gap: 12px; }
   .db-limit { margin-left: 0; grid-template-columns: 74px minmax(0,1fr) minmax(36px,auto) 88px; column-gap: 5px; }
-  .db-acct-name { flex-basis: 110px; }
   .db { --gap: 16px; padding: 16px 16px 32px; }
   .db-sentence { font: 600 20px/26px var(--font); }
   .db-sentence-sub { font-size: 14px; line-height: 20px; }
