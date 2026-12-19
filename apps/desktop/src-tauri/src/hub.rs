@@ -299,19 +299,20 @@ impl Hub {
   }
 
   // A valid token, signing in first when there is none or the one held is near its end. A renewal
-  // that fails leaves the held one in use: it may still be good, and the hub says when it is not.
+  // that fails or gets no answer in RENEWAL_LIMIT leaves the held one in use: it may still be good,
+  // and the hub says when it is not.
   pub async fn token(&self) -> Result<String, HubError> {
     let mut guard = self.token.lock().await;
     let held = guard.as_ref().map(|s| (s.token.clone(), s.due(clock_ms())));
     match held {
       Some((token, false)) => Ok(token),
-      Some((token, true)) => match self.sign_in().await {
-        Ok(session) => {
+      Some((token, true)) => match renewed(self.sign_in(), RENEWAL_LIMIT).await {
+        Some(session) => {
           let token = session.token.clone();
           *guard = Some(session);
           Ok(token)
         }
-        Err(_) => {
+        None => {
           // Not asked again at every request: at the next one a minute on.
           if let Some(session) = guard.as_mut() {
             session.retry(clock_ms());
@@ -544,6 +545,18 @@ impl Hub {
 
 const KEY_RETRY: Duration = Duration::from_secs(60);
 
+// How long every other request of the app waits behind a renewal, at most.
+const RENEWAL_LIMIT: Duration = Duration::from_secs(10);
+
+/// The sign-in that renews a session still in use, given `limit` and no longer. It runs with the
+/// token locked, so every request of the app stands behind it, and the requests it makes have no
+/// limit of their own once connected: a hub that took the connection and then said nothing held
+/// all of them, with a token that was still good for minutes. None: not renewed (it failed, or the
+/// time was up); the caller goes on with the token it holds.
+async fn renewed(sign_in: impl std::future::Future<Output = Result<Session, HubError>>, limit: Duration) -> Option<Session> {
+  tokio::time::timeout(limit, sign_in).await.ok()?.ok()
+}
+
 /// Whether the key store is asked at this try: always, unless it refused and its minute is not over.
 fn key_asked(not_before: Option<std::time::Instant>, now: std::time::Instant) -> bool {
   not_before.is_none_or(|at| now >= at)
@@ -603,7 +616,22 @@ fn utc(secs: u64) -> String {
 
 #[cfg(test)]
 mod session_tests {
-  use super::{renew_at, session_ended, Session};
+  use super::{renew_at, renewed, session_ended, HubError, Session};
+  use std::time::Duration;
+
+  #[tokio::test]
+  async fn a_renewal_the_hub_never_answers_is_given_up_and_the_requests_behind_it_go_on() {
+    let limit = Duration::from_millis(30);
+    // A hub that took the connection and says nothing: the sign-in never ends by itself.
+    let silent = std::future::pending::<Result<Session, HubError>>();
+    let ended = tokio::time::timeout(Duration::from_secs(2), renewed(silent, limit)).await;
+    assert!(matches!(ended, Ok(None)), "the renewal was still waiting after 2 s");
+    // One that answers in time is taken, one that fails is not.
+    let answered = async { Ok(Session::signed_in("new".into(), None, 0)) };
+    assert_eq!(renewed(answered, limit).await.map(|s| s.token).as_deref(), Some("new"));
+    let failed = async { Err(HubError::Other("no".into())) };
+    assert!(renewed(failed, limit).await.is_none());
+  }
 
   #[test]
   fn the_status_route_says_an_ended_session_in_its_body_not_by_401() {
