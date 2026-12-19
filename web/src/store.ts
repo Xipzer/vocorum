@@ -658,8 +658,6 @@ class Store {
       }
       this.acceptedStateRead = asked
       this.set({ state, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? {}, output: state.output ?? {} })
-      // Only an access check takes chats away: a plain read (a reconnect) answers what it can see now.
-      if (previous && !handoff && pending) this.withdraw(previous, state)
       if (handoff) for (const reset of this.viewerCaches) reset()
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)
@@ -672,6 +670,10 @@ class Store {
           this.bumpLastMessage(data.channelId, data.id, data.authorId)
         }
       }
+      // Only an access check takes chats away: a plain read (a reconnect) answers what it can see
+      // now. Against the state with what landed during the check put back (a thread made while it
+      // was on its way is in no answer to it), and only in the servers it checked.
+      if (previous && !handoff && pending && this.data.state) this.withdraw(previous, this.data.state, pending)
     })
     if (pending && !this.data.pendingAccess) {
       retryForbiddenPictures()
@@ -1921,14 +1923,14 @@ class Store {
   // The chats listed before that the hub no longer lists him: they leave every list with the new
   // state, and a view open on one closes to its parent with a short notice, never left open on a
   // chat he cannot see nor turned into an "unavailable" page.
-  private withdraw(before: HubState, after: HubState) {
+  private withdraw(before: HubState, after: HubState, checked: ReadonlySet<string>) {
     const listed = new Set<string>()
     for (const c of after.channels) listed.add(c.id)
     for (const c of after.threads) listed.add(c.id)
     const gone: Record<string, string | null> = {}
     let open = false
     for (const c of [...before.channels, ...before.threads]) {
-      if (listed.has(c.id)) continue
+      if (listed.has(c.id) || !(checked.has('*') || (c.guild_id !== undefined && checked.has(c.guild_id)))) continue
       gone[c.id] = c.parent_id && THREAD_TYPES.has(c.type) && listed.has(c.parent_id) ? c.parent_id : null
       if (this.shown.has(c.id)) open = true
     }

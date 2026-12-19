@@ -225,6 +225,8 @@ const beforeRoute: { current: ((next: string | null) => void) | null } = { curre
 // closed layer. A link to it still opens and says it is unavailable.
 const visitedRoutes = new Set<string>()
 const entries = { first: 0, last: 0, at: 0 }
+// The route each entry this window has been on shows, by its number.
+const entryRoutes = new Map<number, string | null>()
 const withdrawn = (id: string) => visitedRoutes.has(id) && !store.channel(id) && Boolean(store.data.state) && !store.data.pendingAccess
 function stampEntry() {
   entries.at = entries.last = entries.last + 1
@@ -240,6 +242,7 @@ function useRoute(): [string | null, (id: string) => void] {
       stampEntry()
       entries.first = entries.at
     } else entries.first = entries.at = entries.last = history.state.vocorumRoute
+    entryRoutes.set(entries.at, taken)
     const onHash = () => {
       // Inbox links open a panel over the current route. Keep the chat and its draft mounted.
       if (location.hash === '#/inbox' || location.hash.startsWith('#/requests/')) return
@@ -249,12 +252,14 @@ function useRoute(): [string | null, (id: string) => void] {
       else {
         const back = at < entries.at
         entries.at = at
+        entryRoutes.set(at, next)
         if (next && next !== taken && withdrawn(next) && (back ? at > entries.first : at < entries.last)) {
           if (back) history.back()
           else history.forward()
           return
         }
       }
+      entryRoutes.set(entries.at, next)
       if (next === taken) return
       taken = next
       beforeRoute.current?.(next)
@@ -2834,11 +2839,13 @@ function Main() {
   useLayoutEffect(() => {
     if (current && store.channel(current)) visitedRoutes.add(current)
   }, [current, state])
+  // A route Back can still go to: a chat he can see, Overview, an extension's page he may open.
+  const reachable = (id: string) => id === 'overview' || (id.startsWith('x:')
+    ? extensions.some(e => id === `x:${e.id}` && e.Page && (!e.ownerOnly || state?.hub_owner))
+    : Boolean(store.channel(id)))
   useLayoutEffect(() => {
     if (!state) return
-    chatStack.retain(id => id === 'overview' || (id.startsWith('x:')
-      ? extensions.some(e => id === `x:${e.id}` && e.Page && (!e.ownerOnly || state.hub_owner))
-      : Boolean(store.channel(id))))
+    chatStack.retain(reachable)
   }, [state, opened, current])
   useEffect(() => {
     if (!location.hash) chatStack.clear()
@@ -2878,7 +2885,9 @@ function Main() {
       left?.remove()
       return chatStack.clear()
     }
+    // A chat taken away (closed to its channel) is not kept to go back to.
     chatStack.moved(from, current)
+    if (!reachable(from)) chatStack.retain(reachable)
     if (!left || !page) return void left?.remove()
     navSlide(1, 0, () => {
       left.remove()
@@ -3164,13 +3173,20 @@ function Main() {
   }, [panel, state, opened])
   // The open chat the hub took away closes to where the store says (its parent channel), in
   // place of its entry, so Back does not return to it. Before the lookup below can ask for it.
+  // Opened from that channel, its entry is the one before: Back steps onto it, so the window does
+  // not keep two of the channel's in a row, whose first Back did nothing (the withdrawn entry left
+  // after it is stepped over going forward). Otherwise the entry becomes the channel's, still
+  // counted as this window's (history.state kept; location.replace dropped it).
   const takenAway = useStore(d => d.withdrawn)
   useLayoutEffect(() => {
     const to = current && takenAway?.[current]
-    if (to && store.channel(to) && location.hash === `#/c/${current}`) location.replace(`#/c/${to}`)
+    if (!to || !store.channel(to) || location.hash !== `#/c/${current}`) return
+    if (entries.at > entries.first && entryRoutes.get(entries.at - 1) === to) return history.back()
+    history.replaceState(history.state, '', `#/c/${to}`)
+    window.dispatchEvent(new Event('hashchange'))
   }, [takenAway])
   useEffect(() => {
-    if (current && /^\d+$/.test(current) && state && !routeListed) void store.openById(current)
+    if (current && /^\d+$/.test(current) && state && !routeListed && !takenAway?.[current]) void store.openById(current)
   }, [current, Boolean(state), routeListed, lookupAccess])
   // Discord's navigation keys. Alt+arrows walk the sidebar rows in the order shown.
   useEffect(() => {

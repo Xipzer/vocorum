@@ -62,3 +62,83 @@ for (const size of ['desktop', 'phone'] as const) for (const open of ['open', 'l
     } finally { hidden.clear(); await p.context().close() }
   }, 30_000)
 }
+
+const route = (p: Page) => p.evaluate(() => history.state?.vocorumRoute ?? null)
+const title = (p: Page) => p.evaluate(() => (document.querySelector('.app > .chat .chat-title')?.textContent ?? '').trim())
+
+// Opened from its channel, the thread's entry is the one after the channel's: closing to the
+// channel steps back onto it, so the first Back goes where it went before the channel (batch370 H1:
+// it left two entries of the channel, and the first Back did nothing). Opened from elsewhere, its
+// entry becomes the channel's and keeps its place in the window's count, and the first Back goes
+// where it went before the thread.
+for (const size of ['desktop', 'phone'] as const) for (const from of ['its channel', 'elsewhere'] as const) {
+  test.skipIf(!ready)(`a hidden thread opened from ${from} closes to its channel, and the first Back goes on: ${size}`, async () => {
+    const p = size === 'phone' ? await f.page('phone', {}, { touch: true, ios: true }) : await f.page('desktop')
+    const name = `Back ${size} ${from}`
+    const thread = await (await f.demo.website.send(`Start ${name}`)).startThread({ name })
+    await thread.send(`Inside ${name}`)
+    try {
+      if (engine === 'webkit') await pairedEvents(f, p)
+      const parent = f.demo.website.id, before = f.demo.kimaki.id
+      await f.go(p, `#/c/${before}`)
+      await p.waitForTimeout(400)
+      if (from === 'its channel') {
+        await p.evaluate(h => { location.hash = h }, `#/c/${parent}`)
+        await p.waitForTimeout(400)
+      }
+      await p.evaluate(h => { location.hash = h }, `#/c/${thread.id}`)
+      await p.locator('.app > .chat', { hasText: `Inside ${name}` }).first().waitFor()
+      const at = await route(p)
+      await hide(p, thread.id)
+      await expect.poll(async () => (await where(p, name)).hash, { timeout: 5000 }).toBe(`#/c/${parent}`)
+      await p.waitForTimeout(400)
+      expect.soft((await where(p, name)).notice).toMatch(/no longer available/i)
+      expect.soft(await route(p), 'the channel stands on a counted entry').toBe(from === 'its channel' ? at! - 1 : at)
+      await p.goBack()
+      await expect.poll(async () => (await where(p, name)).hash, { timeout: 5000 }).toBe(`#/c/${before}`)
+      await expect.poll(() => title(p)).toMatch(/kimaki/)
+    } finally { hidden.clear(); await p.context().close() }
+  }, 30_000)
+}
+
+// A thread made while an access check is on its way: the check's answer predates it, but it is
+// still his (batch370 H2: it was withdrawn, with the notice and a move to its channel, then came
+// back with the events replayed after the answer). Only what the hub listed before the check, in
+// the servers it checked, can be withdrawn.
+for (const size of ['desktop', 'phone'] as const) {
+  test.skipIf(!ready)(`a thread made during an access check stays open and listed: ${size}`, async () => {
+    const p = await f.page(size)
+    const name = `During ${size}`
+    try {
+      if (engine === 'webkit') await pairedEvents(f, p)
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      await p.waitForTimeout(400)
+      // The check's answer is read from the hub at once and held back until the thread is open.
+      let release!: () => void
+      const held = new Promise<void>(r => { release = r })
+      let asked!: () => void
+      const seen = new Promise<void>(r => { asked = r })
+      await p.route('**/client/state*', async r => {
+        const answer = await r.fetch()
+        asked()
+        await held
+        await r.fulfill({ response: answer })
+      })
+      const reply = p.waitForResponse(r => new URL(r.url()).pathname === '/client/state')
+      const guildId = f.demo.website.guildId
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: guildId }, { guildId })
+      await seen
+      const thread = await (await f.demo.website.send(`Start ${name}`)).startThread({ name })
+      await thread.send(`Inside ${name}`)
+      await p.evaluate(h => { location.hash = h }, `#/c/${thread.id}`)
+      await p.locator('.app > .chat', { hasText: `Inside ${name}` }).first().waitFor()
+      release()
+      await reply
+      await p.waitForTimeout(1200)
+      const after = await where(p, name)
+      expect.soft(after.hash).toBe(`#/c/${thread.id}`)
+      expect.soft(after.notice).toBe('')
+      expect.soft(await p.locator('.app > .chat', { hasText: `Inside ${name}` }).count()).toBeGreaterThan(0)
+    } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+  }, 30_000)
+}
