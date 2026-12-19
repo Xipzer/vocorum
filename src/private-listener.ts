@@ -558,6 +558,11 @@ export class PrivateListener {
     await Promise.all(this.requests.map((requests) => requests.idle(drainMs)))
   }
 
+  // The uploads still arriving on this listener (Hub.lastCall).
+  async uploadsDone(ms: number) {
+    return (await Promise.all(this.requests.map((requests) => requests.uploadsDone(ms)))).reduce((sum, left) => sum + left, 0)
+  }
+
   async stop() {
     for (const port of [...this.sites.keys()]) await this.closeSite(port)
     await this.pause()

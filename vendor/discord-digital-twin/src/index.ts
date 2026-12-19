@@ -394,6 +394,11 @@ export class DigitalDiscord {
 
   // Before stop(): stops taking connections, lets requests in flight be answered (drainMs) and
   // closes gateway sockets with a close frame (graceMs to answer it). Everything else still works.
+  // Before a restart, while everything is still served: the uploads being received get to finish.
+  async uploadsDone(ms: number): Promise<number> {
+    return this.server ? this.server.requests.uploadsDone(ms) : 0
+  }
+
   async closeDoors(options: { drainMs?: number; graceMs?: number } = {}): Promise<void> {
     if (this.server) await quiesceServer(this.server, options)
   }

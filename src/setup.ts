@@ -12,7 +12,7 @@ import path from 'node:path'
 import readline from 'node:readline/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { HUB_NODE_FLAGS, initHub, loadConfig, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
+import { HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner } from './folder-owner.ts'
 import { installTask, launchdFile, launchdLabel, NODE_MIN, nodeSupported, restartTask, taskState, tool, WINDOWS } from './platform.ts'
@@ -71,11 +71,34 @@ export async function stopBackground(paths: HubPaths) {
   for (let i = 0; i < 50 && backgroundPid(paths); i++) await new Promise((r) => setTimeout(r, 200))
 }
 
+// Before the hub is stopped for a restart: the uploads it is receiving get to finish, while it
+// goes on serving (hub.ts lastCall; at most LAST_CALL_MS there). null: no hub answers (asked first,
+// so one that hangs costs seconds, not the whole wait), or one from before the last call (404);
+// the restart goes on either way.
+export async function lastCall(paths: HubPaths, config: HubConfig, withinMs = 60_000): Promise<{ waited_ms: number; left: number } | null> {
+  if (typeof (await hubLatency(config, paths)) !== 'number') return null
+  try {
+    const res = await fetch(`http://127.0.0.1:${config.port}/admin/last-call`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${readSecret(paths.adminToken)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ within_ms: withinMs }),
+      signal: AbortSignal.timeout(withinMs + 5_000),
+    })
+    const answer = res.ok ? ((await res.json()) as { waited_ms?: unknown; left?: unknown }) : null
+    await (answer ? null : res.arrayBuffer())
+    return answer && typeof answer.waited_ms === 'number' && typeof answer.left === 'number' ? { waited_ms: answer.waited_ms, left: answer.left } : null
+  } catch {
+    return null
+  }
+}
+
 // Restarts this hub (its service, or its background process) and waits until it answers, for
 // `within` seconds (an update's start has more to do first: update-stage.ts startAllowance).
 export async function restartHub(paths: HubPaths, repo: string, within = 30): Promise<{ unit: string; seconds: number }> {
   const config = loadConfig(paths)
   if (!config) throw new Error(`No hub at ${paths.root}`)
+  const call = await lastCall(paths, config)
+  if (call && call.waited_ms >= 1_000) console.log(`vocorum: waited ${Math.round(call.waited_ms / 1000)} s for ${call.left ? `uploads in progress; ${call.left} still arriving, going on` : 'an upload in progress to finish'}`)
   const unit = serviceName(paths)
   const manager = await serviceManager()
   const installed = manager === 'systemd' ? fs.existsSync(path.join(os.homedir(), `.config/systemd/user/${unit}.service`)) : manager === 'launchd' ? fs.existsSync(launchdFile(unit)) : manager === 'task' ? (await taskState(unit)) !== null : false

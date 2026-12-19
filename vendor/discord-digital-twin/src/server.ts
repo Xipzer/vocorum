@@ -256,20 +256,63 @@ export const KEEP_ALIVE_MS = 65_000
 
 // The requests a server is answering right now, so a stop can wait for exactly those. A server's
 // own 'close' cannot say it: it also waits for every upgraded socket, which a stop closes later.
-export type RequestsInFlight = { readonly active: number; idle(ms: number): Promise<void> }
+// `uploads`: the requests whose body is still arriving. `uploadsDone`: resolves when none is and
+// each that was has its answer, or after ms, with how many are then still in flight.
+export type RequestsInFlight = { readonly active: number; readonly uploads: number; idle(ms: number): Promise<void>; uploadsDone(ms: number, stallMs?: number): Promise<number> }
+// Whether all of a request's body is here (at once for a request without one). HTTP/1.1 says it
+// when the message is parsed. An HTTP/2 request says `complete` only once someone has read it to
+// its end, which a handler that just waits or sends a file never does: there the stream says
+// whether its sender has finished (END_STREAM).
+function bodyArrived(req: http.IncomingMessage): boolean {
+  if (req.complete) return true
+  const stream = (req as { stream?: { endAfterHeaders?: boolean; state?: { remoteClose?: number } } }).stream
+  return !!stream && (stream.endAfterHeaders === true || stream.state?.remoteClose === 1)
+}
+
+// An upload that sends nothing for this long is not waited for: its sender has gone.
+export const UPLOAD_STALL_MS = 10_000
 export function trackRequests(server: { on(event: 'request', listener: (req: http.IncomingMessage, res: http.ServerResponse) => void): unknown }): RequestsInFlight {
   let active = 0
   const waiting: Array<() => void> = []
-  server.on('request', (_req: http.IncomingMessage, res: http.ServerResponse) => {
+  // Every request being answered. Whether its body has all arrived is asked of the request, never
+  // read from it, so its handler misses nothing.
+  const open = new Set<http.IncomingMessage>()
+  const arriving = () => [...open].filter((req) => !bodyArrived(req))
+  server.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
     active++
+    open.add(req)
     // 'close': the answer was sent, or its connection went away.
     res.once('close', () => {
+      open.delete(req)
       if (--active === 0) for (const done of waiting.splice(0)) done()
     })
   })
   return {
     get active() {
       return active
+    },
+    get uploads() {
+      return arriving().length
+    },
+    async uploadsDone(ms, stallMs = UPLOAD_STALL_MS) {
+      const deadline = Date.now() + ms
+      // What this call waits for: each request seen with its body arriving, until it is answered.
+      // Its progress is read from its connection's byte count.
+      const held = new Map<http.IncomingMessage, { bytes: number; at: number }>()
+      for (;;) {
+        const now = Date.now()
+        for (const req of arriving()) if (!held.has(req)) held.set(req, { bytes: -1, at: now })
+        for (const [req, seen] of held) {
+          if (!open.has(req)) held.delete(req)
+          else if (!bodyArrived(req)) {
+            const bytes = req.socket?.bytesRead ?? 0
+            if (bytes !== seen.bytes) held.set(req, { bytes, at: now })
+          }
+        }
+        const going = [...held].filter(([req, seen]) => bodyArrived(req) || now - seen.at < stallMs)
+        if (!going.length || now >= deadline) return held.size
+        await new Promise((resolve) => setTimeout(resolve, Math.min(50, deadline - now)))
+      }
     },
     // Resolves when nothing is being answered, or after ms.
     idle(ms) {

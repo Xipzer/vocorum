@@ -97,6 +97,8 @@ const FILES = { id: true, attachments: true, extra: true, messageReference: true
 
 const DEBUG = Boolean(process.env['VOCORUM_DEBUG'])
 // A stop: how long requests in flight have to be answered, and sockets to answer their close frame.
+// A restart's last call (lastCall): how long uploads that are arriving get to finish, at most.
+export const LAST_CALL_MS = 60_000
 const DRAIN_MS = 2_000
 const GRACE_MS = 500
 
@@ -521,6 +523,17 @@ export class Hub {
     void timed('session states', () => this.sessions.warm())
   }
 
+  // Before a restart, called by what restarts the hub (setup.ts restartHub, POST /admin/last-call):
+  // the uploads being received get to finish, while everything else is served as before. A stop
+  // cuts a request after two seconds, which is enough for an answer and not for a video from a
+  // phone. Bounded: an upload that takes longer is cut by the stop, and its sender sends again.
+  async lastCall(withinMs = LAST_CALL_MS): Promise<{ waited_ms: number; left: number }> {
+    const started = Date.now()
+    const ms = Math.max(0, Math.min(withinMs, LAST_CALL_MS))
+    const left = (await Promise.all([this.twin.uploadsDone(ms), this.privateListener?.uploadsDone(ms) ?? 0])).reduce((sum, n) => sum + n, 0)
+    return { waited_ms: Date.now() - started, left }
+  }
+
   async stop() {
     // The doors first, so a restart drops nothing it had taken in: no new connections, requests in
     // flight get DRAIN_MS to be answered, and devices and bots get a close frame (GRACE_MS to answer
@@ -934,6 +947,10 @@ export class Hub {
     if (pathname === '/admin/reload' && req.method === 'POST') {
       await this.reload()
       return sendJson(res, 200, { ok: true })
+    }
+    if (pathname === '/admin/last-call' && req.method === 'POST') {
+      const { within_ms } = await readJson<{ within_ms?: unknown }>(req).catch(() => ({ within_ms: undefined }))
+      return sendJson(res, 200, await this.lastCall(typeof within_ms === 'number' && Number.isFinite(within_ms) ? within_ms : undefined))
     }
     // Memory and CPU of this process, for the resource budget (vocorum doctor, tests).
     if (pathname === '/admin/stats' && req.method === 'GET') {

@@ -1,0 +1,184 @@
+// A hub is restarted many times a day (each update switches it). An upload that was arriving when
+// the restart came was cut: the person read "Can't reach the hub" and the file was gone (19 Dec,
+// a screen recording). The switch now makes a last call first (setup.ts restartHub → lastCall):
+// the hub goes on serving while the uploads it is receiving finish, for a bounded time, and only
+// then is it stopped. Its stop itself keeps its two seconds (stop.test.ts).
+
+import fs from 'node:fs'
+import http from 'node:http'
+import http2 from 'node:http2'
+import net from 'node:net'
+import { afterEach, expect, test } from 'vitest'
+import { trackRequests } from 'discord-digital-twin/src'
+import { lastCall } from '../src/setup.ts'
+import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// A request whose body arrives a piece at a time, for `forMs`, then whole (or never: stall()).
+async function slowBody(port: number, head: string, size: number, forMs: number) {
+  const socket = net.connect(port, '127.0.0.1')
+  await new Promise((resolve) => socket.once('connect', resolve))
+  let answer = ''
+  socket.on('data', (chunk) => (answer += String(chunk)))
+  socket.on('error', () => {})
+  const ended = new Promise<string>((resolve) => socket.once('close', () => resolve(answer)))
+  socket.write(`${head}Content-Length: ${size}\r\nConnection: close\r\n\r\n`)
+  let sent = 0
+  let stalled = false
+  const pieces = Math.max(1, Math.floor(forMs / 100))
+  const piece = Math.floor((size - 1) / pieces)
+  const timer = setInterval(() => {
+    if (stalled) return
+    const n = sent + piece >= size - 1 || --left <= 0 ? size - sent : piece
+    socket.write(Buffer.alloc(n, 0x61))
+    if ((sent += n) >= size) clearInterval(timer)
+  }, 100)
+  let left = pieces
+  return { ended, sent: () => sent, stall: () => (stalled = true), end: () => (clearInterval(timer), socket.destroy()) }
+}
+
+const servers: http.Server[] = []
+afterEach(() => {
+  for (const server of servers.splice(0)) server.closeAllConnections(), server.close()
+})
+// A plain server that reads each body and answers with its length; GET /wait never answers.
+async function plainServer() {
+  const server = http.createServer((req, res) => {
+    if (req.url === '/wait') return
+    let size = 0
+    req.on('data', (chunk: Buffer) => (size += chunk.length)).on('end', () => res.end(String(size)))
+  })
+  servers.push(server)
+  const requests = trackRequests(server)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return { requests, port: (server.address() as net.AddressInfo).port }
+}
+
+test('the last call waits for a body that is arriving, and for its answer; not for a request that only waits', async () => {
+  const { requests, port } = await plainServer()
+  // Nothing in flight: at once.
+  let started = Date.now()
+  expect(await requests.uploadsDone(5_000)).toBe(0)
+  expect(Date.now() - started).toBeLessThan(200)
+  // A long poll, a stream: no body is arriving. Not an upload.
+  const poll = net.connect(port, '127.0.0.1')
+  poll.on('error', () => {})
+  poll.write('GET /wait HTTP/1.1\r\nHost: x\r\n\r\n')
+  await sleep(150)
+  expect(requests.active).toBe(1)
+  expect(requests.uploads).toBe(0)
+  started = Date.now()
+  expect(await requests.uploadsDone(5_000)).toBe(0)
+  expect(Date.now() - started).toBeLessThan(200)
+  // A body on its way: waited for until it is answered.
+  const upload = await slowBody(port, 'POST /file HTTP/1.1\r\nHost: x\r\n', 40_000, 1_200)
+  await sleep(150)
+  expect(requests.uploads).toBe(1)
+  started = Date.now()
+  expect(await requests.uploadsDone(10_000)).toBe(0)
+  expect(Date.now() - started).toBeGreaterThan(700)
+  expect(await upload.ended).toMatch(/^HTTP\/1\.1 200 [\s\S]*40000$/)
+  poll.destroy()
+})
+
+test('the last call is bounded, and gives up early on a body that stopped arriving', async () => {
+  const { requests, port } = await plainServer()
+  // Still arriving when the time is up: the caller goes on, and is told one is left.
+  const long = await slowBody(port, 'POST /file HTTP/1.1\r\nHost: x\r\n', 400_000, 20_000)
+  await sleep(150)
+  let started = Date.now()
+  expect(await requests.uploadsDone(600)).toBe(1)
+  expect(Date.now() - started).toBeLessThan(1_500)
+  long.end()
+  await sleep(100)
+  // A phone that went away mid-upload sends nothing more: not waited for the whole time.
+  const gone = await slowBody(port, 'POST /file HTTP/1.1\r\nHost: x\r\n', 400_000, 20_000)
+  await sleep(250)
+  gone.stall()
+  started = Date.now()
+  expect(await requests.uploadsDone(10_000, 500)).toBe(1)
+  expect(Date.now() - started).toBeLessThan(2_500)
+  gone.end()
+})
+
+// The apps speak HTTP/2 to the hub's own listener. There a request nobody reads never says it is
+// complete, so a download or a waiting request must not pass for an upload.
+test('over HTTP/2 too: a body arriving is waited for, a request that only waits is not', async () => {
+  const server = http2.createServer()
+  server.on('request', (req, res) => {
+    if (req.url === '/wait') return
+    let size = 0
+    req.on('data', (chunk: Buffer) => (size += chunk.length)).on('end', () => res.end(String(size)))
+  })
+  const requests = trackRequests(server as unknown as http.Server)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const client = http2.connect(`http://127.0.0.1:${(server.address() as net.AddressInfo).port}`)
+  client.on('error', () => {})
+  try {
+    const poll = client.request({ ':path': '/wait' })
+    poll.on('error', () => {})
+    poll.end()
+    await sleep(150)
+    expect(requests.active).toBe(1)
+    expect(requests.uploads).toBe(0)
+    const upload = client.request({ ':path': '/file', ':method': 'POST' })
+    let answer = ''
+    upload.on('data', (chunk) => (answer += String(chunk)))
+    const answered = new Promise((resolve) => upload.once('close', resolve))
+    upload.write(Buffer.alloc(1_000, 0x61))
+    await sleep(150)
+    expect(requests.uploads).toBe(1)
+    setTimeout(() => upload.end(Buffer.alloc(1_000, 0x61)), 700)
+    const started = Date.now()
+    expect(await requests.uploadsDone(10_000)).toBe(0)
+    expect(Date.now() - started).toBeGreaterThan(500)
+    await answered
+    expect(answer).toBe('2000')
+    expect(requests.uploads).toBe(0)
+  } finally {
+    client.destroy()
+    server.close()
+  }
+})
+
+test('a restart makes its last call first: the upload in flight is finished, the hub serves meanwhile, then stops', async () => {
+  const t = await startTestHub()
+  try {
+    const owner = await pairedDevice(t.hub, 'owner-phone')
+    const config = { ...t.config, port: t.hub.port }
+    const head = `POST /client/uploads HTTP/1.1\r\nHost: 127.0.0.1:${t.hub.port}\r\nOrigin: ${owner.origin}\r\nCookie: ${owner.cookie}\r\nTailscale-User-Login: ${LOGIN}\r\nContent-Type: video/mp4\r\nX-Filename: screen-recording.mp4\r\n`
+    // Longer than the two seconds a stop waits for a request in flight.
+    const upload = await slowBody(t.hub.port, head, 300_000, 3_500)
+    await sleep(200)
+    // What restartHub does before it has the hub stopped.
+    const called = lastCall(t.paths, config)
+    await sleep(300)
+    // Still serving while it waits.
+    expect((await owner.fetch('/client/state')).status).toBe(200)
+    const call = await called
+    await t.hub.stop()
+    // Answered whole, not cut.
+    const answer = await upload.ended
+    expect(answer).toMatch(/^HTTP\/1\.1 200 /)
+    expect(JSON.parse(/\{.*\}/.exec(answer)![0])).toMatchObject({ filename: 'screen-recording.mp4', size: 300_000 })
+    expect(call).toMatchObject({ left: 0 })
+    expect(call!.waited_ms).toBeGreaterThan(2_000)
+  } finally {
+    fs.rmSync(t.paths.root, { recursive: true, force: true })
+  }
+}, 30_000)
+
+test('with no upload in flight the last call costs nothing, and a hub that is not there is no error', async () => {
+  const t = await startTestHub()
+  try {
+    const config = { ...t.config, port: t.hub.port }
+    const started = Date.now()
+    expect(await lastCall(t.paths, config)).toMatchObject({ left: 0 })
+    expect(Date.now() - started).toBeLessThan(500)
+    await t.hub.stop()
+    expect(await lastCall(t.paths, config)).toBeNull()
+  } finally {
+    fs.rmSync(t.paths.root, { recursive: true, force: true })
+  }
+})
