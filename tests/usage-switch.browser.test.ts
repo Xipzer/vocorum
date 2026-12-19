@@ -139,3 +139,48 @@ test.skipIf(!ready)('phone: when the one in use runs out, a usable one saved the
     await p.context().close()
   }
 }, 90_000)
+
+// A key is paid by use: it is never the one-tap suggestion, and wherever one is picked (a machine's list, a
+// card's Make active) it says so and asks first, naming the machine.
+test.skipIf(!ready)('phone: an API key is never suggested, says it is pay per use, and asks before it is made active', async () => {
+  const now = Date.now()
+  // Beta's Claude login is at its limit and no other login is saved there: only keys are left for it.
+  const beta = usageAccounts(now).beta.filter((a) => a.id !== 'claude:blake').map((a) => (a.id === 'claude:avery' ? { ...a, status: 'limited', until: now + 50 * 3_600_000 } : a))
+  expect((await seeded.report('beta', beta)).status).toBe(200)
+  const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { touch: true, ios: true })
+  try {
+    const asked = await machinesAnswer(p)
+    await usage(p)
+    await row(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).waitFor()
+    expect(await panel(p).locator('.db-switch').allInnerTexts()).toEqual([])
+
+    // The machine's list: each key says what it is; picking one asks first.
+    await row(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).tap()
+    await p.locator('.sheet-layer', { hasText: 'Anthropic on beta' }).waitFor()
+    const list = await items(p)
+    expect(list.map((i) => [i.name, i.sub.startsWith('API key, pay per use')])).toEqual([['Anthropic', true], ['avery@example.test', false], ['Anthropic 5', true]])
+    await p.locator('.sheet-layer [role=menuitemradio]', { hasText: /^Anthropic(?! 5)/ }).tap()
+    const question = p.locator('.sheet-layer', { hasText: 'Use Anthropic on beta?' })
+    await question.waitFor()
+    expect(await question.innerText()).toContain('API key, pay per use')
+    expect(asked).toEqual([])
+    await question.locator('.sheet-item', { hasText: 'Use this API key on beta' }).tap()
+    await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/anthropic:key:rqaa/activate', body: { machines: ['beta'] } }])
+
+    // The key's own card: Make active says what it is and asks the same.
+    await p.locator('.sheet-layer').waitFor({ state: 'detached' })
+    const card = panel(p).locator('.db-acct', { has: p.locator('.db-acct-kind', { hasText: '...RQAA' }) })
+    await card.getByRole('button', { name: /^More for / }).tap()
+    const make = p.locator('.sheet-layer .sheet-item', { hasText: 'Make active' })
+    await make.waitFor()
+    expect(await make.innerText()).toContain('API key, pay per use')
+    await make.tap()
+    await p.locator('.sheet-layer', { hasText: 'Use Anthropic on beta?' }).waitFor()
+    expect(asked.length).toBe(1)
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Use this API key on beta' }).tap()
+    await expect.poll(() => asked.length).toBe(2)
+  } finally {
+    await seeded.report('beta', usageAccounts(Date.now()).beta)
+    await p.context().close()
+  }
+}, 90_000)

@@ -225,7 +225,8 @@ export type Slot = {
   using: PlanAccount[]
   /** Everything that machine has for the provider, by `byUse` there. */
   choices: PlanAccount[]
-  /** What is in use cannot be used now and this, saved there, can. */
+  /** What is in use cannot be used now and this login, saved there, can. Never a key: a key is paid by
+   *  use, and the suggestion is one tap. */
   switchTo: PlanAccount | null
 }
 /** Each machine, per provider, with the one in use, the others to switch to and the one to offer. */
@@ -240,7 +241,7 @@ export function slots(accounts: PlanAccount[]): Array<{ machine: string; slots: 
         const choices = byUse(here.filter((a) => makerOfAccount(a) === maker), machine)
         const using = choices.filter((a) => activeOn(a).includes(machine))
         const stuck = using.length > 0 && !using.some(usable)
-        return { maker, active: using[0] ?? null, using, choices, switchTo: stuck ? (choices.find((a) => usable(a) && !using.includes(a)) ?? null) : null }
+        return { maker, active: using[0] ?? null, using, choices, switchTo: stuck ? (choices.find((a) => a.kind === 'plan' && usable(a) && !using.includes(a)) ?? null) : null }
       }),
     }
   })

@@ -41,7 +41,7 @@ export function outcome(a: PlanAccount, action: Action, results: Result[]): stri
 
 // What happened is said on the row itself (`say`): the Dashboard has no chat to show a notice in.
 type Say = (text: string) => void
-export function run(a: PlanAccount, action: Action, machines: string[], say: Say) {
+function run(a: PlanAccount, action: Action, machines: string[], say: Say) {
   void accountAction(a, action, machines).then(
     (results) => say(outcome(a, action, results)),
     (error: Error) => say(error.message),
@@ -50,6 +50,22 @@ export function run(a: PlanAccount, action: Action, machines: string[], say: Say
 
 // The masked hint where it says more than the name (a login shown by its email is that email).
 const hint = (a: PlanAccount) => (a.hint && a.hint !== a.name ? a.hint : '')
+
+/** What a key is, wherever one can be picked: the provider bills it by use, which a plan login is not. */
+export const PAID_KEY = 'API key, pay per use'
+// Making an account the one in use. A key costs money by use, so it is never done in one tap: it asks
+// first, says what it is and names the machines.
+export function activate(a: PlanAccount, machines: string[], at: SheetAt | undefined, ask: (spec: SheetSpec) => void, say: Say) {
+  if (a.kind !== 'key') return run(a, 'activate', machines, say)
+  const where = machines.join(', ')
+  ask({
+    at,
+    title: `Use ${a.name} on ${where}?`,
+    subtitle: `${[PAID_KEY, hint(a)].filter(Boolean).join(' · ')}. Agents on ${where} will run on this key, and its provider bills what they use`,
+    confirm: true,
+    groups: [[{ label: `Use this API key on ${where}`, icon: 'key', run: () => run(a, 'activate', machines, say) }]],
+  })
+}
 
 // Signing out or removing asks first, and names where: every machine, or one of them.
 export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, say: Say): SheetSpec {
@@ -77,15 +93,14 @@ export function accountMenu(a: PlanAccount, at: SheetAt | undefined, ask: (spec:
   const page = a.kind === 'key' ? keyPage(a) : null
   const usable = a.status !== 'login'
   const off = a.machines.filter((m) => !activeOn(a).includes(m))
-  const activate: SheetAction[] = !usable ? []
-    : a.machines.length === 1 ? off.map(() => ({ label: 'Make active', icon: 'check', run: () => run(a, 'activate', a.machines, say) }))
-    : off.map((m) => ({ label: `Make active on ${m}`, icon: 'check', run: () => run(a, 'activate', [m], say) }))
+  const making: SheetAction[] = !usable ? []
+    : off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${m}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : undefined, run: () => activate(a, [m], at, ask, say) }))
   return {
     at,
     title: a.name,
     subtitle: [hint(a), a.machines.join(', ')].filter(Boolean).join(' · ') || undefined,
     groups: ([
-      activate,
+      making,
       a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${a.machines.join(' or ')}`, disabled: true, run: () => {} }] : [],
       [
         { label: a.kind === 'key' ? 'Remove key' : a.status === 'login' ? 'Remove login' : 'Sign out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: () => ask(confirmSpec(a, at, say)) },

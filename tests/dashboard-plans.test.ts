@@ -64,7 +64,8 @@ test('each machine, per provider: the one in use, and what else is saved there t
   const spent = { ...avery, status: 'limited' as const, until: 50 * H }
   const beta = slots([out, pro, spent, blake, spare, free]).find((m) => m.machine === 'beta')!.slots[0]!
   expect([beta.active?.id, beta.switchTo?.id]).toEqual(['avery', 'blake'])
-  expect(slots([out, pro, spent, { ...blake, machines: ['alpha'] }, spare, free]).find((m) => m.machine === 'beta')!.slots[0]!.switchTo?.id).toBe('Anthropic')
+  // No other login saved there, only a usable key: a key is paid by use, so it is never the suggestion.
+  expect(slots([out, pro, spent, { ...blake, machines: ['alpha'] }, spare, free]).find((m) => m.machine === 'beta')!.slots[0]!.switchTo).toBeNull()
   // Gamma has nothing else saved for it: nothing to suggest.
   expect(slots([spent]).find((m) => m.machine === 'gamma')!.slots[0]!.switchTo).toBeNull()
 })

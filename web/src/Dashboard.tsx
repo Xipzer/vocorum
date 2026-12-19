@@ -19,7 +19,7 @@ import { store, useMachineName, useStore } from './store.ts'
 import { activeText, byUse, kindLine, makerTitle, named, share, shortName, slots, stateOf, stateText, moment, tightest, title, usable, usedLeft, resets, type PlanAccount, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { CountBadge } from './CountBadge.tsx'
-import { accountMenu, PLAN_ACCOUNT_FEATURE, run } from './account-actions.ts'
+import { accountMenu, activate as makeActive, PAID_KEY, PLAN_ACCOUNT_FEATURE } from './account-actions.ts'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { clockSeconds } from './text.ts'
 
@@ -240,7 +240,7 @@ function stateWords(a: PlanAccount, now: number) {
 function brief(a: PlanAccount & Spend, now: number) {
   const t = tightest(a)
   const room = a.kind === 'key' ? (a.spend?.month !== undefined ? `${money(a.spend.month)} this month` : '') : t && Number.isFinite(t.used) ? `${t.label} ${Math.round(share(t))}%` : ''
-  return [kindLine(a), stateWords(a, now), room].filter(Boolean).join(' · ')
+  return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now), room].filter(Boolean).join(' · ')
 }
 
 // Its own actions, for the hub's owner where the machines can do them.
@@ -334,7 +334,8 @@ function ActiveLines({ accounts, now }: { accounts: (PlanAccount & Spend)[]; now
   const [said, setSaid] = useSaid<{ machine: string; text: string }>()
   const lines = slots(accounts)
   if (!lines.some((l) => l.slots.some((s) => s.active))) return null
-  const activate = (a: PlanAccount, machine: string) => run({ ...a, name: title(a) }, 'activate', [machine], (text) => setSaid({ machine, text }))
+  // A key asks first (account-actions.ts activate); a login is made active at once.
+  const activate = (a: PlanAccount, machine: string, at?: SheetAt) => makeActive({ ...a, name: title(a) }, [machine], at, setMenu, (text) => setSaid({ machine, text }))
   const pick = (machine: string, s: Slot, el: HTMLElement) => setMenu({
     at: below(el, 'start'),
     title: `${makerTitle(s.maker)} on ${machine}`,
@@ -346,7 +347,7 @@ function ActiveLines({ accounts, now }: { accounts: (PlanAccount & Spend)[]; now
       art: <ProviderMark model={{ id: c.provider.toLowerCase(), provider: c.provider.toLowerCase() }} size={18} />,
       sub: brief(c, now),
       disabled: c.status === 'login',
-      run: () => { if (!s.using.includes(c)) activate(c, machine) },
+      run: () => { if (!s.using.includes(c)) activate(c, machine, below(el, 'start')) },
     }))],
   })
   return (
