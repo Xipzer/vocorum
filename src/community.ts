@@ -229,6 +229,18 @@ export class Community {
     return new Set(users.map((u) => u.id).filter((id) => !joined.has(id) && id !== this.hub.options.config.ownerUserId))
   }
 
+  // Of those, the people a machine's mirror brought from Discord: members of a guild a machine mirrors
+  // (not the hub's own, not the Admin server). The hub has no Discord presence for them, so they are
+  // "on Discord", never "offline" (X057).
+  async onDiscord(pending: Set<string>): Promise<Set<string>> {
+    if (!pending.size) return new Set()
+    const own = new Set([this.hub.options.config.guildId, this.hub.options.config.adminGuildId].filter(Boolean))
+    const mirrored = [...new Set([...(await this.hub.store.botGuilds()).values()].flat())].filter((id) => !own.has(id))
+    if (!mirrored.length) return new Set()
+    const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: mirrored }, userId: { in: [...pending] } }, select: { userId: true } })
+    return new Set(members.map((m) => m.userId))
+  }
+
   // A code for someone who has not joined yet, from the owner's own device (never the CLI's
   // admin API, so an agent cannot get one). Earlier unused codes of theirs stop working.
   async welcome(v: Viewer, userId: string) {

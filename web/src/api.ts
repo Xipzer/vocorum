@@ -8,7 +8,7 @@ import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
-export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean }
+export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean; /** Pending, and brought from Discord by a mirror: their presence is not known here. */ discord?: boolean }
 export type Attachment = { id: string; filename: string; size: number; url: string; proxy_url?: string; content_type?: string; duration_secs?: number; waveform?: string; width?: number | null; height?: number | null; flags?: number; description?: string; spoiler?: boolean; missing?: boolean }
 export type EmbedMedia = { url: string; proxy_url?: string; width?: number; height?: number }
 export type Embed = {
@@ -129,7 +129,7 @@ export type Command = { id: string; name: string; description: string; options: 
 // invisible: only ever your own presence; others see you offline.
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible' | 'offline'
 // activity: what a bot is doing now, from its custom status ("Thinking", "Searching the web").
-export type Presence = { user_id: string; status: PresenceStatus; custom_status?: CustomStatus; activity?: string | null; devices?: Array<{ id: string; name: string; channel_id: string | null; visible: boolean }>; machines?: Array<{ machine: string; online: boolean; activity?: string | null }> }
+export type Presence = { user_id: string; status: PresenceStatus; /** On Discord, as a machine's bot sees it (X057); missing: offline there or not known. `status` stays Vocorum's own. */ discord_status?: 'online' | 'idle' | 'dnd'; custom_status?: CustomStatus; activity?: string | null; devices?: Array<{ id: string; name: string; channel_id: string | null; visible: boolean }>; machines?: Array<{ machine: string; online: boolean; activity?: string | null }> }
 export type NotifyLevel = 'all' | 'mentions' | 'nothing'
 export type NotifySetting = { level: NotifyLevel | null; muted_until: number | null }
 // hide_muted: guilds whose muted channels leave the sidebar (Discord's hide_muted_channels).

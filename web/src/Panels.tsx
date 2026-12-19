@@ -19,7 +19,7 @@ import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { profileSheet, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { api, ApiError, call, type Bookmark, type Channel, type Presence, type HubRequest, type HubState, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
+import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { Replicas } from './Replicas.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
@@ -2871,9 +2871,16 @@ const memberOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric:
 export const memberName = (r: MemberRow, machineName: (machine: string) => string) => (r.machine ? machineName(r.machine.machine) : (r.user.global_name ?? r.user.username))
 export function memberRows(state: HubState, channel: Channel | undefined, presence: Record<string, Presence>, participants?: ReadonlySet<string>) {
   const rows = withMachines(state, peopleIn(state, channel).filter(u => !participants || participants.has(u.id)), presence, Boolean(participants))
-  const status = (id: string) => (id === state.me.id ? ownStatus(state, presence[id]) : (presence[id]?.status ?? 'offline'))
-  const isOn = (r: MemberRow) => (r.machine ? r.machine.online : !['offline', 'invisible'].includes(status(r.user.id)))
-  return { rows, isOn }
+  const status = (u: HubState['users'][number]) => shownStatus(state, u, presence)
+  // Someone only on Discord whose Discord status no machine reports: not online, and not offline either (X057).
+  const onDiscord = (r: MemberRow) => !r.machine && r.user.discord === true && !presence[r.user.id]?.discord_status
+  const isOn = (r: MemberRow) => (r.machine ? r.machine.online : !onDiscord(r) && !['offline', 'invisible'].includes(status(r.user)))
+  return { rows, isOn, onDiscord }
+}
+/** The status a person's dot shows: their own here, or for someone only on Discord their Discord one. */
+export function shownStatus(state: HubState, u: HubState['users'][number], presence: Record<string, Presence>): PresenceStatus {
+  if (u.id === state.me.id) return ownStatus(state, presence[u.id])
+  return (u.discord ? presence[u.id]?.discord_status : undefined) ?? presence[u.id]?.status ?? 'offline'
 }
 /** These people as rows: a shared bot as each of its machines, a machine's own bot only as its machine. */
 export function withMachines(state: HubState, people: HubState['users'], presence: Record<string, Presence>, participants = false): MemberRow[] {
@@ -2985,7 +2992,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   const notesOf = (u: (typeof state.users)[number]) => {
     const p = presence[u.id]
     const notes: string[] = []
-    if (u.pending) notes.push('Not yet on Vocorum')
+    if (u.pending) notes.push(u.discord ? 'On Discord' : 'Not yet on Vocorum')
     const custom = !u.bot && liveCustom(u.id === state.me.id ? state.user_status?.custom_status : p?.custom_status)
     if (custom && !isTyping(u.id)) notes.push(custom.text)
     if (isTyping(u.id)) notes.push(u.bot ? 'working here' : 'typing here')
@@ -2998,13 +3005,15 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     return notes
   }
   const row = (u: (typeof state.users)[number]) => {
-    const st = status(u.id)
+    const st = shownStatus(state, u, presence)
     const notes = notesOf(u)
+    // Only on Discord: their Discord dot when a machine reports it, else none (the hub does not know it).
+    const known = u.discord !== true || presence[u.id]?.discord_status !== undefined
     return (
-      <button key={u.id} className={`member${st === 'offline' || st === 'invisible' ? ' away' : ''}${opened === u.id ? ' open' : ''}`} onClick={(e) => profile(e, u.id, { user: u })}>
+      <button key={u.id} className={`member${known && (st === 'offline' || st === 'invisible') ? ' away' : ''}${opened === u.id ? ' open' : ''}`} onClick={(e) => profile(e, u.id, { user: u })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={u.global_name ?? u.username} size="panel" version={u.avatar} />
-          <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />
+          {known && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
         </span>
         <span className="member-name">
           <span className="member-line">
@@ -3021,7 +3030,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       </button>
     )
   }
-  const { rows, isOn } = memberRows(state, here, presence, thread ? participants! : undefined)
+  const { rows, isOn, onDiscord } = memberRows(state, here, presence, thread ? participants! : undefined)
   if (opened && !rows.some(row => row.key === opened)) {
     setOpened(null)
     setSheet(null)
@@ -3057,7 +3066,8 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       </button>
     )
   }
-  const offline = rows.filter((r) => !isOn(r))
+  const discord = rows.filter(onDiscord)
+  const offline = rows.filter((r) => !isOn(r) && !onDiscord(r))
   // As Discord: a role shown separately heads the online people whose highest such role it is;
   // everyone else online follows under Online. Machines stay with Online.
   // As Discord's: a channel's list crowns the server's owner and, as a page, opens with Invite
@@ -3097,6 +3107,14 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
           </div>
         )}
         {online.length > 0 && group(online)}
+        {discord.length > 0 && (
+          <>
+            <div className="panel-section">
+              On Discord — <span className="num">{discord.length}</span>
+            </div>
+            {group(discord)}
+          </>
+        )}
         {offline.length > 0 && (
           <>
             <div className="panel-section">

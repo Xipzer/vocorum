@@ -682,6 +682,7 @@ export class ClientApi {
     const roles = await this.prisma.role.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } }, orderBy: [{ position: 'desc' }, { id: 'asc' }] })
     const profiles = await this.hub.store.profiles()
     const pending = await this.hub.community.pending()
+    const onDiscord = await this.hub.community.onDiscord(pending)
     const guildCommands = Object.fromEntries(await Promise.all(guilds.map(async (g) => [g.id, await this.hub.twin.getRegisteredCommands({ guildId: g.id })] as const)))
     const primary = guilds.find((g) => g.id === config.guildId) ?? guilds[0]
     const visible = new Set(view.listed.keys())
@@ -729,7 +730,8 @@ export class ClientApi {
       threads: threads.map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) })),
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // pending: never had a device (imported from Discord, or invited and not joined yet).
-      users: users.map((u) => ({ ...userToAPI(u), color: profiles[u.id]?.color ?? null, ...(pending.has(u.id) && { pending: true }) })),
+      // discord: pending and brought from Discord by a machine's mirror; their presence is not known here.
+      users: users.map((u) => ({ ...userToAPI(u), color: profiles[u.id]?.color ?? null, ...(pending.has(u.id) && { pending: true }), ...(onDiscord.has(u.id) && { discord: true }) })),
       // Per guild: roles (highest first) and members with their roles.
       roles: Object.fromEntries(guilds.map((g) => [g.id, roles.filter((r) => r.guildId === g.id).map(roleToAPI)])),
       // The agents' bot only where a machine's agent is (not in a server of friends).

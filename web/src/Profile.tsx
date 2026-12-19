@@ -83,7 +83,8 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       ]
     : (p?.devices ?? []).map((d) => ({ id: d.id, dot: d.visible ? 'online' : 'idle', text: `${d.name}${d.visible ? '' : ' (away)'} · ${where(d.channel_id)}` }))
   const statusText = pending ? 'Status unavailable' : STATUS_TEXT[status]
-  const presence = user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText
+  const onDiscord = user.discord ? p?.discord_status : undefined
+  const presence = user.discord ? `${onDiscord ? `${STATUS_TEXT[onDiscord]} on` : 'On'} Discord, not yet on Vocorum` : user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText
   // Discord's Roles: what the person holds in the server the card was opened in.
   const roles = machine ? [] : rolesOf(state, channelId ? store.channel(channelId) : undefined, user.id)
   const guildId = channelId ? store.guildOf(channelId) : state.guild.id
@@ -120,7 +121,8 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       {self && <DrawerClose onClick={() => finish(() => {})} />}
       <div className="profile-avatar">
         <Avatar id={user.id} name={name} size="panel" version={user.avatar} machine={machine} immediate />
-        <i className={`presence ${pending ? 'unknown' : status}`} role="img" aria-label={statusText} />
+        {onDiscord ? <i className={`presence ${onDiscord}`} role="img" aria-label={`${STATUS_TEXT[onDiscord]} on Discord`} />
+          : !user.discord && <i className={`presence ${pending ? 'unknown' : status}`} role="img" aria-label={statusText} />}
       </div>
       {self && (
         <button className="profile-bubble" onClick={() => finish(self.onCustom)}>
