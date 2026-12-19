@@ -27,6 +27,20 @@ button.member {
   padding: 0 12px;
   border-radius: 0;
 }
+/* A thread's empty roster: a line where its rows would be, starting where the "Thread members" head's
+   words do; in a card it is one row high, its words where a row's picture starts. */
+.member-empty {
+  margin: 0;
+  padding: 0 8px;
+  font: var(--fw-regular) var(--fs-body) / 20px var(--font);
+  color: var(--text-muted);
+}
+.member-card > .member-empty {
+  display: flex;
+  align-items: center;
+  min-height: var(--sheet-row-h);
+  padding: 0 12px;
+}
 .member-card > button.member + button.member::before {
   content: '';
   position: absolute;

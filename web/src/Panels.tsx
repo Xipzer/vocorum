@@ -2948,8 +2948,14 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     <Panel title="Members" icon="members" kind="members" onClose={onClose}>
       <div className="panel-body">
         <div className="panel-section">Thread members</div>
-        <div className="panel-empty">{left || participants ? 'Member list unavailable' : 'Loading members…'}</div>
-        <div className="member-note">{state.device.name} · here</div>
+        {/* Most threads: one he has not joined shows no roster. The line stands where the rows would, in their card. */}
+        {cards ? (
+          <div className="member-card">
+            <p className="member-empty">{left || participants ? 'Member list unavailable' : 'Loading members…'}</p>
+          </div>
+        ) : (
+          <p className="member-empty">{left || participants ? 'Member list unavailable' : 'Loading members…'}</p>
+        )}
       </div>
     </Panel>
   )
