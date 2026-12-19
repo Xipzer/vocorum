@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { shownText } from './helpers.ts'
 
 let f: Fold
 
@@ -18,7 +19,7 @@ test.skipIf(!behaviour)('phone: Edit channel is a small link in the link colour,
     await f.go(p, `#/c/${f.demo.website.id}`)
     const link = p.locator('.channel-start .start-edit')
     await link.waitFor()
-    expect(await link.innerText()).toBe('Edit channel')
+    expect(await shownText(link)).toBe('Edit channel')
     const got = await link.evaluate((el) => {
       const s = getComputedStyle(el), a = getComputedStyle(el, '::after'), root = getComputedStyle(document.documentElement)
       const probe = document.createElement('span'); probe.style.color = root.getPropertyValue('--link'); document.body.append(probe)
