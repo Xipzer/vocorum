@@ -403,7 +403,28 @@ export function forgetScrolls(kept: Map<string, number>) {
   for (const key of [...kept.keys()]) if (key.startsWith('scroll:')) kept.delete(key)
 }
 
-export function useLook({ output, positions, v, ctx, onV, onJump }: { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void }) {
+// A file's versions, stepped through: also over a version still covered, which has no other tool.
+export function Versions({ output, v, onV }: { output: Output; v: number; onV: (v: number) => void }) {
+  const n = output.versions.length
+  if (n < 2) return null
+  return (
+    <span className="look-versions" role="group" aria-label="Versions">
+      <button className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
+        <Icon name="chevron" size={16} className="flip" />
+      </button>
+      <span className="num">
+        v{output.versions[Math.min(v, n - 1)]!.v ?? v + 1}/{output.versions.at(-1)?.v ?? n}
+      </span>
+      <button className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
+        <Icon name="chevron" size={16} />
+      </button>
+    </span>
+  )
+}
+
+// `covered`: a version he has not asked to see (a spoiler still covered). It is never drawn beside or
+// behind the one shown: not compared with, not in the enlarged pictures.
+export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; covered?: (a: Attachment) => boolean }) {
   const version = output.versions[Math.min(v, output.versions.length - 1)]!
   const { attachment, message } = version
   const url = attachment.url
@@ -413,7 +434,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump }: { output: Ou
   // A PDF between two pictures is not a gallery entry. Keep the original
   // order while enlarged, updating links without retargeting an index.
   const enlarge = (file: Attachment) => {
-    const ids = output.versions.filter(x => kindOf(x.attachment) === 'image').map(x => x.attachment.id)
+    const ids = output.versions.filter(x => kindOf(x.attachment) === 'image' && !covered?.(x.attachment)).map(x => x.attachment.id)
     setViewer({ ids, start: ids.indexOf(file.id) })
   }
   const pictures = useMemo(() => {
@@ -426,8 +447,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump }: { output: Ou
   const text = useText(textKinds.includes(output.kind) ? url : null)
   const ext = attachment.filename.split('.').pop()?.toLowerCase() ?? ''
   const rows = useMemo(() => text == null ? null : output.kind === 'table' ? parseCsv(text, ext === 'tsv' ? '\t' : ',') : ext === 'json' ? jsonRows(text) : null, [text, ext, output.kind])
-  const prev = v > 0 && kindOf(output.versions[v - 1]!.attachment) === 'image' ? output.versions[v - 1]! : null
-  const n = output.versions.length
+  const prev = v > 0 && kindOf(output.versions[v - 1]!.attachment) === 'image' && !covered?.(output.versions[v - 1]!.attachment) ? output.versions[v - 1]! : null
   // A document's scroll and a video's time come back when he returns to the file (positions).
   const scroller = useRef<HTMLDivElement>(null)
   const scrollKey = `scroll:${attachment.id}:${source ? 'source' : 'shown'}`
@@ -461,19 +481,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump }: { output: Ou
   }, [url, attachment.id, output.kind, positions])
   const tools = (
     <>
-      {n > 1 && (
-        <span className="look-versions" role="group" aria-label="Versions">
-          <button className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
-            <Icon name="chevron" size={16} className="flip" />
-          </button>
-          <span className="num">
-            v{version.v ?? v + 1}/{output.versions.at(-1)?.v ?? n}
-          </span>
-          <button className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
-            <Icon name="chevron" size={16} />
-          </button>
-        </span>
-      )}
+      <Versions output={output} v={v} onV={onV} />
       {output.kind === 'image' && prev && (
         <button className="icon-button" aria-pressed={compare} onClick={() => setCompare(!compare)} aria-label="Compare with the previous version" title="Compare with the previous version">
           <Icon name="sidebar" size={20} />

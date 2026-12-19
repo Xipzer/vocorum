@@ -2,7 +2,10 @@
    embeds, forwards, stickers, polls, reply and command lines, system rows and the jump bars.
    Discord's geometry, our colours. */
 
-.message-body {
+/* A card's colours, wherever a message's card is drawn: in a message, and in the Workspace's pane for
+   the cover of a file not yet asked for (.spoiler-file). */
+.message-body,
+.wsp-body.look-spoiler {
   --card-bg: var(--card-surface, color-mix(in srgb, var(--backdrop, var(--bg-2)), #fff 4%));
   --card-line: var(--card-surface-line, color-mix(in srgb, var(--backdrop, var(--bg-2)), #fff 8%));
 }

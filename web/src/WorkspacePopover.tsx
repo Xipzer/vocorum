@@ -16,14 +16,15 @@ import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
 import type { MarkdownContext } from './markdown.tsx'
-import { bytes } from './Media.tsx'
+import { bytes, SpoilerCover } from './Media.tsx'
+import { isSpoiler } from './spoiler-file.ts'
 import { drawn, listen } from './perf.ts'
 import { below, Sheet, swallowRelease, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, useStore } from './store.ts'
 import { displayName } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
-import { agoAt, forgetScrolls, kindOf, stem, useLook, useOutputs, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
+import { agoAt, forgetScrolls, kindOf, stem, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
 import { usePage } from './WorkspacePage.tsx'
 import { siteState, useSite } from './WorkspaceSite.tsx'
 import { seen, setShowing, unseen, useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
@@ -159,6 +160,18 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     ],
     [outputs, published],
   )
+  // The spoilered files he has asked to see, while this Workspace is open. One not asked for is
+  // covered and not named: an item is called by its newest version; while that is covered, by the
+  // version shown if he may see that one; else it is Spoiler. Asking for one version names no other.
+  const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set())
+  const covered = (a: Attachment) => isSpoiler(a) && !asked.has(a.id)
+  const called = (i: Item, at?: number) => {
+    const o = i.hub ? undefined : i.output
+    if (!o || o.name === BOARD) return i.title
+    if (!covered(o.versions.at(-1)!.attachment)) return o.name
+    const here = at === undefined ? undefined : o.versions[at]?.attachment
+    return here && !covered(here) ? here.filename.replace(/^SPOILER_/, '') : i.title
+  }
   const address = useAddress()
   const want = parse(address)
   // The asked-for item, else the newest. An attachment ("Open in Workspace") names its file.
@@ -261,7 +274,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       if (i.hub?.site) return `${who} · ${siteState(i.hub.site)}`
       return `${who} · ${agoAt(i.hub ? Date.parse(i.hub.updated_at) : last!.at)}${n > 1 ? ` · v${n}` : ''}${i.hub && unseen(i.hub) ? ' · new' : ''}`
     }
-    const row = (i: Item) => ({ label: i.title, sub: meta(i), icon: ICONS[kindOfItem(i)], radio: true, checked: i.id === item?.id, run: () => show(i) })
+    const row = (i: Item) => ({ label: called(i, i.id === item?.id ? v : undefined), sub: meta(i), icon: ICONS[kindOfItem(i)], radio: true, checked: i.id === item?.id, run: () => show(i) })
     const mine = items.filter((i) => i.hub)
     const files = items.filter((i) => !i.hub)
     return {
@@ -396,8 +409,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     <div className="wsp-grab-area">
       {phone && <div className="wsp-grab" aria-hidden="true" />}
       <header className="panel-head wsp-head" onDoubleClick={(e) => { if (phone || (e.target as Element).closest('button, a')) return; grow(mode === 'panel' ? 'cover' : 'panel') }}>
-        <button className="wsp-title" onClick={(e) => openMenu(e.currentTarget)} aria-haspopup="menu" aria-label={`${item?.title ?? 'Workspace'}: the thread's files`} disabled={!items.length && !more}>
-          <span className="look-name">{item?.title ?? 'Workspace'}</span>
+        <button className="wsp-title" onClick={(e) => openMenu(e.currentTarget)} aria-haspopup="menu" aria-label={`${item ? called(item, v) : 'Workspace'}: the thread's files`} disabled={!items.length && !more}>
+          <span className="look-name">{item ? called(item, v) : 'Workspace'}</span>
           <Icon name="down" size={16} />
           {item && !item.hub?.site && <span className="ws-meta num wsp-meta">{bytes(item.output ? item.output.versions[v]!.attachment.size : item.hub!.versions[v]!.size)} · {agoAt(item.output ? item.output.versions[v]!.at : Date.parse(item.hub!.versions[v]!.at))}</span>}
         </button>
@@ -428,7 +441,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       {!phone && mode === 'panel' && <div className="wsp-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Workspace" {...resize} />}
       {item ? (
         item.output ? (
-          <Frame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} />
+          <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
           <SiteFrame key={item.id} item={item.hub!} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
         ) : (
@@ -449,10 +462,28 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   )
 })
 
-// One item: its viewer's tools in the header, its body below. Keyed by item, so its source and
-// compare switches start afresh with each.
-function Frame({ output, positions, v, ctx, onV, onJump, head }: { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; head: (tools: ReactNode) => ReactNode }) {
-  const look = useLook({ output, positions, v, ctx, onV, onJump })
+// A file sent as a spoiler is covered here as it is in the chat (Media.tsx SpoilerCover), until he
+// asks for it: the Workspace opens on the thread's newest file by itself, and that is no asking.
+// Covered, its viewer is not there at all, so nothing of the file is drawn, linked or fetched, and the
+// header keeps only the way to its other versions. Each version is asked for by itself.
+type FrameProps = { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; head: (tools: ReactNode) => ReactNode; covered: (a: Attachment) => boolean }
+function FileFrame({ onAsk, ...frame }: FrameProps & { onAsk: (a: Attachment) => void }) {
+  const file = frame.output.versions[Math.min(frame.v, frame.output.versions.length - 1)]!.attachment
+  if (!frame.covered(file)) return <Frame {...frame} />
+  return (
+    <>
+      {frame.head(<Versions output={frame.output} v={frame.v} onV={frame.onV} />)}
+      <div className="wsp-body look-spoiler">
+        <SpoilerCover key={file.id} spoiler onReveal={() => onAsk(file)}>{null}</SpoilerCover>
+      </div>
+    </>
+  )
+}
+
+// One item: its viewer's tools in the header, its body below. Its source and compare switches start
+// afresh with each item.
+function Frame({ output, positions, v, ctx, onV, onJump, head, covered }: FrameProps) {
+  const look = useLook({ output, positions, v, ctx, onV, onJump, covered })
   return (
     <>
       {head(look.tools)}

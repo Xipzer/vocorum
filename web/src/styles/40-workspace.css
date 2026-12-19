@@ -511,6 +511,12 @@ svg.flip {
   display: flex;
   flex-direction: column;
 }
+/* A spoilered file not yet asked for: its cover (media.css .spoiler-file), alone in the pane. */
+.wsp-body.look-spoiler {
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
 .wsp-body > .look-body {
   display: flex;
   flex-direction: column;
