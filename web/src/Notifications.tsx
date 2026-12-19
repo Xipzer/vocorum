@@ -21,6 +21,13 @@ export function shortAgo(at: number | string, now = Date.now()) {
   return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
+/** As Discord's Messages list: shortAgo for a month, then months (2mo) and years (1y). */
+export function listAgo(at: number, now = Date.now()) {
+  const days = (now - at) / 86_400_000
+  if (days < 30) return shortAgo(at, now)
+  return days < 365 ? `${Math.floor(days / 30)}mo` : `${Math.floor(days / 365)}y`
+}
+
 export type NotificationProps = {
   /** A stable key of what it is about (a mention's message id), for a place to come back to. */
   id: string

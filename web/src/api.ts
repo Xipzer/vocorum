@@ -85,7 +85,9 @@ export type Message = {
 }
 // A channel as the hub sends it: with the id of its newest message, which the store keeps apart
 // from the channel (store.lasts, useLast, useLasts), since it moves with every message anywhere.
-export type ChannelIn = Channel & { last_message_id?: string | null; last_author_id?: string }
+// A direct message's newest message, for the Messages list's line under the name (dms.ts lastMessage).
+export type DmPreview = { id: string; author_id: string; content: string; attachments: number }
+export type ChannelIn = Channel & { last_message_id?: string | null; last_author_id?: string; last_message?: DmPreview | null }
 export type Channel = {
   id: string
   type: number
@@ -459,7 +461,7 @@ export const api = {
   remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'reminder', ...body } }),
   forget: (id: string) => call('/client/schedules/' + id, { method: 'DELETE' }),
   snooze: (id: string, at: number) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at } }),
-  dms: () => call<{ channels: Channel[] }>('/client/dms'),
+  dms: () => call<{ channels: ChannelIn[] }>('/client/dms'),
   openDm: (to: { recipient_id: string } | { machine: string }) => call<Channel>('/client/dms', { method: 'POST', json: to }),
   markUnread: (channelId: string, messageId: string, viewer?: string) => call('/client/read', { method: 'PUT', json: { unread: { [channelId]: messageId }, viewer } }),
   setOutput: (channelId: string, output: boolean | null) => call(`/client/channels/${channelId}/output`, output === null ? { method: 'DELETE' } : { method: 'PUT', json: { output } }),

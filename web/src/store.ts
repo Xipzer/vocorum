@@ -20,7 +20,7 @@ import { forkToOpen, receiveQueue } from './queue.ts'
 import { leave as leaveCall } from './voice.ts'
 import { deliveryOf, forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
-import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept,
 // or while the chat was closed and it opened from the page the device kept. Never left for the
@@ -478,6 +478,21 @@ class Store {
   }
   onLast = (channelId: string, listener: () => void) => this.newest.on(channelId, listener)
   onLasts = this.newest.onAll
+  // Each direct message's newest message, for its row in the Messages list (useDmPreview).
+  private previews = new Keyed<DmPreview>(() => this.applying > 0)
+  onPreview = (channelId: string, listener: () => void) => this.previews.on(channelId, listener)
+  preview = (channelId: string) => this.previews.all[channelId]
+  // The newest went: the one before it is the hub's to say. A message heard meanwhile wins.
+  private previewGone(channelId: string, ids: readonly string[]) {
+    const shown = this.previews.all[channelId]
+    if (!shown || !ids.includes(shown.id)) return
+    this.previews.set(channelId, null)
+    const viewer = this.viewerGuard()
+    void api.dms().then(({ channels }) => {
+      const c = channels.find((x) => x.id === channelId)
+      if (viewer() && !this.previews.all[channelId] && c?.last_message) this.previews.set(channelId, c.last_message)
+    }, () => {})
+  }
   // Everyone's presence: it moves whenever anyone's status or activity does. Read it with
   // usePresence (one person), usePresences (a list of people) or store.presences.
   private present = new Keyed<Presence>(() => this.applying > 0)
@@ -545,8 +560,10 @@ class Store {
     // Each channel's newest message id is kept apart from the channel (see `lasts`).
     const lasts: Record<string, string> = {}
     const writers: Record<string, string> = {}
+    const previews: Record<string, DmPreview> = {}
     const apart = (list: ChannelIn[]): Channel[] =>
-      list.map(({ last_message_id, last_author_id, ...c }) => {
+      list.map(({ last_message_id, last_author_id, last_message, ...c }) => {
+        if (last_message) previews[c.id] = last_message
         if (last_message_id) lasts[c.id] = last_message_id
         if (last_message_id && last_author_id) writers[c.id] = last_author_id
         return c
@@ -643,6 +660,7 @@ class Store {
       this.snapshots++
       this.newest.replace(lasts)
       this.writers.replace(writers)
+      this.previews.replace(previews)
       this.present.replace(presence ?? {})
       // Navigation replaces the subscription when the viewer changes. Its
       // first greeting must be its own, not the former viewer's.
@@ -1998,7 +2016,10 @@ class Store {
   private upsertChannel(heard: ChannelIn) {
     const state = this.data.state
     if (!state) return
-    const { last_message_id, last_author_id, ...channel } = heard
+    const { last_message_id, last_author_id, last_message, ...channel } = heard
+    // The hub's newest at its answer; a message heard since is newer, and stays.
+    const shown = this.previews.all[channel.id]
+    if (last_message !== undefined && (!shown || (last_message && !snowflakeGt(shown.id, last_message.id)))) this.previews.set(channel.id, last_message)
     if ('last_message_id' in heard) {
       if (last_message_id !== this.lasts[channel.id] || last_author_id) this.writers.set(channel.id, last_message_id ? last_author_id : null)
       this.newest.set(channel.id, last_message_id || null)
@@ -2067,6 +2088,7 @@ class Store {
       }
       this.newest.tell()
       this.writers.tell()
+      this.previews.tell()
       this.present.tell()
       const later = [...this.later]
       this.later.clear()
@@ -2223,6 +2245,8 @@ class Store {
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
         this.receiveMessage(message)
         if (news) this.bumpLastMessage(message.channel_id, message.id, message.author.id)
+        if (news && isDm(this.channel(message.channel_id)) && snowflakeGt(message.id, this.previews.all[message.channel_id]?.id))
+          this.previews.set(message.channel_id, { id: message.id, author_id: message.author.id, content: message.content ?? '', attachments: message.attachments?.length ?? 0 })
         if (news && this.readers.get(message.channel_id)?.()) this.markSeen(message.channel_id, message.id)
         const typing = this.data.typing[message.channel_id]
         if (typing?.[message.author.id]) {
@@ -2244,6 +2268,7 @@ class Store {
             else this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
           }
           this.patchMessages(d.channel_id, replace)
+          if (this.previews.all[d.channel_id]?.id === d.id) this.previews.set(d.channel_id, { ...this.previews.all[d.channel_id]!, content: d.content ?? '', attachments: d.attachments?.length ?? 0 })
           if (this.isBookmarked(d.id)) this.editBookmarks(`text:${d.id}`, (list) => list.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
           // A thread starter is shown inside its thread too.
           for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === d.channel_id && this.data.messages[thread.id]?.list.some(m => m.id === d.id)) this.patchMessages(thread.id, replace)
@@ -2259,6 +2284,7 @@ class Store {
       case 'MESSAGE_DELETE':
         if (!replay && this.stateLoads.size) this.duringStateLoad(t, d)
         if (!replay) this.removeMessages(d.channel_id, [d.id])
+        this.previewGone(d.channel_id, [d.id])
         if (this.lasts[d.channel_id] === d.id) {
           this.writers.set(d.channel_id, d.last_author_id)
           if ('last_message_id' in d) this.newest.set(d.channel_id, d.last_message_id)
@@ -2266,6 +2292,7 @@ class Store {
         break
       case 'MESSAGE_DELETE_BULK':
         this.removeMessages(d.channel_id, d.ids)
+        this.previewGone(d.channel_id, d.ids)
         break
       case 'MESSAGE_REACTION_ADD':
       case 'MESSAGE_REACTION_REMOVE': {
@@ -3015,6 +3042,10 @@ export function useLast(channelId: string | null | undefined): string | undefine
 }
 // Every channel's newest message id, for a list that orders or marks its rows by them: it is
 // drawn again for each message anywhere, so a part that shows one channel uses useLast.
+export function useDmPreview(channelId: string): DmPreview | undefined {
+  const subscribe = useCallback((listener: () => void) => store.onPreview(channelId, listener), [channelId])
+  return useSyncExternalStore(subscribe, () => store.preview(channelId))
+}
 export function useLasts(): Record<string, string> {
   return useSyncExternalStore(store.onLasts, () => store.lasts)
 }

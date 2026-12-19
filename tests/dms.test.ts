@@ -182,3 +182,21 @@ test('a muted direct message does not notify', async () => {
   await sam.json('/client/notifications/' + dm.id, { method: 'PUT', json: { muted_until: null } })
   expect((await pushes(send)).filter((p) => p.userId === samId)).toEqual([{ userId: samId, kind: 'mention', channel: dm.id }])
 })
+
+// The Messages list on a phone shows each DM's newest message under the name, as Discord's iPhone
+// list does (DM-001): the hub gives it with the channel, the newest still there (a deleted one gives
+// way to the one before), cut to a line's worth, and only to the two sides.
+test('a DM carries its newest message for the list: who, what, how many files', async () => {
+  const dm = await sam.json('/client/dms', { method: 'POST', json: { user_id: robinId } })
+  const first = await sam.json(`/client/channels/${dm.id}/messages`, { method: 'POST', json: { content: `**The latch** is ordered ${'x'.repeat(400)}` } })
+  const last = await robin.json(`/client/channels/${dm.id}/messages`, { method: 'POST', json: { content: 'Thanks, I will fit it Monday.' } })
+  const shown = async (device: TestDevice) => ((await device.json('/client/state')).private_channels as Array<{ id: string; last_message?: unknown }>).find((c) => c.id === dm.id)?.last_message
+  expect(await shown(sam)).toEqual({ id: last.id, author_id: robinId, content: 'Thanks, I will fit it Monday.', attachments: 0 })
+  expect((await sam.json('/client/dms')).channels.find((c: { id: string }) => c.id === dm.id).last_message.id).toBe(last.id)
+  expect((await robin.fetch(`/client/channels/${dm.id}/messages/${last.id}`, { method: 'DELETE' })).status).toBe(204)
+  const before = (await shown(robin)) as { id: string; author_id: string; content: string }
+  expect(before).toMatchObject({ id: first.id, author_id: samId, attachments: 0 })
+  expect(before.content.startsWith('**The latch** is ordered x')).toBe(true)
+  expect(before.content.length).toBe(200)
+  expect((await owner.json('/client/state')).private_channels.find((c: { id: string }) => c.id === dm.id)).toBeUndefined()
+})

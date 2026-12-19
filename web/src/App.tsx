@@ -35,7 +35,7 @@ import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
-import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
+import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -84,6 +84,7 @@ import { TalkCall } from './Talk.tsx'
 import { useCallChannel } from './voice.ts'
 import { plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
+import { listAgo } from './Notifications.tsx'
 import { useLinkedList } from './linked-list.ts'
 import { drawn, handling, listen, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
@@ -2488,6 +2489,25 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
   return <button {...rest} {...press} {...pin?.props} />
 }
 
+// How long ago a DM's newest message came, as Discord's list says it (8h, 10d, 2mo).
+function DmAgo({ channelId }: { channelId: string }) {
+  const last = useDmPreview(channelId)?.id
+  if (!last) return null
+  const at = snowflakeTime(last)
+  return <time className="dm-ago num" dateTime={new Date(at).toISOString()}>{listAgo(at)}</time>
+}
+
+// Who said what last: "You: …", or their name; a message of only files says how many.
+function DmLastLine({ channelId, me }: { channelId: string; me: string }) {
+  const last = useDmPreview(channelId)
+  const users = useStore((d) => d.state?.users)
+  if (!last) return null
+  const name = (id: string) => { const u = users && userById(users, id); return u ? displayName(u) : null }
+  const text = plain(last.content, name) || (last.attachments ? `${last.attachments} ${last.attachments === 1 ? 'file' : 'files'}` : '')
+  if (!text) return null
+  return <span className="dm-last"><E>{`${last.author_id === me ? 'You' : (name(last.author_id) ?? 'Someone')}: ${text}`}</E></span>
+}
+
 function DmList({ state, current, onOpen, searchState }: { state: HubState; current: string | null; onOpen: (id: string) => void; searchState: ReturnType<typeof useListSearch> }) {
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
@@ -2526,30 +2546,54 @@ function DmList({ state, current, onOpen, searchState }: { state: HubState; curr
     })
   const dmPin = pins.forList(dms.map(({ c }) => c))
   const start = (at: SheetAt) => setSheet(newDmSheet(state, at, onOpen))
-  // A phone's page is "Messages", as Discord's; a desktop's list keeps its name.
-  const phone = useMediaQuery(PHONE)
+  // A phone's and a touch iPad's page is "Messages", as Discord's (2130/010, ipad/005); a desktop's
+  // list keeps its name.
+  const touch = !useDesktop()
+  // Their head is Discord's iOS one (2130/010, ipad/005): Search, Add Friends and New Message under the
+  // title; Search puts the field in their place until Cancel. Add Friends invites a person (Members).
+  const [finding, setFinding] = useState(false)
+  const searching = !touch || finding || query !== ''
+  const inviter = (state.guilds ?? []).some((g) => canInvite(g.id))
   return (
     <>
-      <div className="side-head">
+      <div className={`side-head${touch ? ' dm-phone-head' : ''}`}>
         <div className="side-title static">
           <span className="side-title-pill">
-            <span>{phone ? 'Messages' : 'Direct messages'}</span>
+            <span>{touch ? 'Messages' : 'Direct messages'}</span>
           </span>
         </div>
-        <label className="search">
-          <Icon name="search" size={18} />
-          <input {...composition} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
-        </label>
+        {searching ? (
+          <div className="dm-search-row">
+            <label className="search">
+              <Icon name="search" size={18} />
+              <input {...composition} autoFocus={touch && finding} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
+            </label>
+            {touch && <button className="dm-cancel" onClick={() => { setQuery(''); setFinding(false) }}>Cancel</button>}
+          </div>
+        ) : (
+          <div className="dm-actions">
+            <button className="icon-button side-tool field-box dm-find" onClick={() => setFinding(true)} aria-label="Find a conversation" title="Find a conversation">
+              <Icon name="search" size={20} />
+            </button>
+            {inviter && <button className="field-box dm-add" onClick={() => sessionActions.settings?.('members')}>
+              <Icon name="invite" size={18} />
+              Add Friends
+            </button>}
+            <button className="icon-button side-tool dm-start" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New message" title="New message">
+              <Icon name="plus" size={20} />
+            </button>
+          </div>
+        )}
       </div>
       <div className="channel-list dm-list" ref={listRef}>
         <div className="category">
-          <div className="category-name static dm-head">
+          {!touch && <div className="category-name static dm-head">
             Direct messages
             <button className="icon-button dm-new" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New message" title="New message">
               <Icon name="plus" size={16} />
               <i className="reach" aria-hidden="true" />
             </button>
-          </div>
+          </div>}
           {dms.map(({ c, user, name }) => {
             const open = c.id === current && !(c.id in held)
             const unread = !open && snowflakeGt(lasts[c.id], seen[c.id])
@@ -2561,9 +2605,21 @@ function DmList({ state, current, onOpen, searchState }: { state: HubState; curr
                   <DmAvatar channel={c} size="panel" />
                   <i className={`presence ${status}`} />
                 </span>
-                <span className="channel-name"><E>{name}</E></span>
+                {touch ? (
+                  // Discord's iPhone row: the name and how long ago, then who said what last.
+                  <span className="dm-text">
+                    <span className="dm-line">
+                      <span className="channel-name"><E>{name}</E></span>
+                      {(c.machine || user?.bot) && <BotTag />}
+                      <DmAgo channelId={c.id} />
+                    </span>
+                    <DmLastLine channelId={c.id} me={me} />
+                  </span>
+                ) : <>
+                  <span className="channel-name"><E>{name}</E></span>
+                  {(c.machine || user?.bot) && <BotTag />}
+                </>}
                 {pins.rank.has(c.id) && <PinMark />}
-                {(c.machine || user?.bot) && <BotTag />}
                 <DraftMark channelId={c.id} />
                 {count > 0 && <span className="badge num">{count > 99 ? '99+' : count}</span>}
               </DmRow>

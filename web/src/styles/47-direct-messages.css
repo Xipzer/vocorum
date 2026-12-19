@@ -20,6 +20,80 @@
 .side-title.static {
   cursor: default;
 }
+/* A phone's Messages head, as Discord's iPhone one (2130/010): under the title a 32 square Search,
+   Add Friends filling the row, and New Message on its accent square; Search swaps them for the
+   field and Cancel. The squares are the list's own (.side-tool, phone-list.css). */
+.dm-actions,
+.dm-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--phone-gap);
+}
+.dm-search-row .search {
+  flex: 1;
+  min-width: 0;
+}
+.dm-add {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: var(--phone-tool);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  font: 600 14px/18px var(--font);
+  color: var(--text-strong);
+}
+/* Like the squares, it answers a 44pt touch. */
+.dm-add::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 22px) 0;
+}
+.side-tool.dm-start {
+  background: var(--accent);
+  color: var(--accent-ink, #fff);
+}
+.dm-cancel {
+  flex: none;
+  padding: 0 4px;
+  min-height: 44px;
+  font: 500 16px/20px var(--font);
+  color: var(--text-strong);
+}
+/* A phone's row, as Discord's: the name and how long ago, then who said what last, muted. */
+.dm-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dm-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dm-ago {
+  flex: none;
+  margin-left: auto;
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+}
+.dm-last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+}
+.dm-list .channel.dm-row:has(.dm-text) {
+  height: 48px;
+  margin-bottom: 5px;
+}
 /* Discord's DM rows: 42 tall, a 32 avatar with its status, the name at 16 (regular on a computer). */
 .dm-list .channel.dm-row {
   height: 42px;

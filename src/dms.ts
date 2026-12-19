@@ -16,6 +16,8 @@ import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
 
 const NO_BOTS: ReadonlySet<string> = new Set()
+// A list line shows far less; the rest stays in the chat.
+const PREVIEW_MAX = 200
 
 export type DirectChannel = { id: string; users: [string, string]; machine: string | null; createdAt: number }
 
@@ -70,7 +72,17 @@ export class DirectMessages {
   async toAPI(dm: DirectChannel, viewerId: string) {
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: dm.id } })
     const others = await this.hub.twin.prisma.user.findMany({ where: { id: { in: dm.users.filter((id) => id !== viewerId) } } })
-    return { ...(channel ? channelToAPI(channel) : { id: dm.id, type: ChannelType.DM }), type: ChannelType.DM, recipients: others.map((u) => userToAPI(u)), ...(dm.machine && { machine: dm.machine, note: this.closedNote(dm.id) }) }
+    return { ...(channel ? channelToAPI(channel) : { id: dm.id, type: ChannelType.DM }), type: ChannelType.DM, recipients: others.map((u) => userToAPI(u)), last_message: await this.lastMessage(dm.id), ...(dm.machine && { machine: dm.machine, note: this.closedNote(dm.id) }) }
+  }
+
+  // The newest message still there, for the Messages list's line under the name (as Discord's iPhone
+  // list): who sent it, its words cut to a line's worth, and how many files it carries.
+  private async lastMessage(channelId: string) {
+    const row = await this.hub.twin.prisma.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true, authorId: true, content: true, attachments: true } })
+    if (!row) return null
+    let files = 0
+    try { files = (JSON.parse(row.attachments) as unknown[]).length } catch {}
+    return { id: row.id, author_id: row.authorId, content: [...row.content].slice(0, PREVIEW_MAX).join(''), attachments: files }
   }
 
   // Opens (or returns) the DM with a person who shares a server, or with a machine the viewer can see.

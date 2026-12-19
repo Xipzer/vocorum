@@ -56,8 +56,9 @@ test.skipIf(!ready)('phone: the channel page tabs, the Inbox head and the + of D
     await inbox.waitFor({ state: 'detached' })
 
     await p.getByRole('button', { name: 'Direct messages' }).first().tap()
-    await p.locator('.dm-new').waitFor()
-    every44(await reach(p, '.dm-new'))
+    // New message is now in Discord's Messages head, beside Search and Add Friends (dm-list-rows): all three answer 44pt.
+    await p.locator('.dm-actions .dm-start').waitFor()
+    every44(await reach(p, '.dm-actions button'))
   } finally { await p.context().close() }
 }, 60_000)
 
