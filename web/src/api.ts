@@ -291,6 +291,15 @@ const UPLOAD_PIECE = 8 * 1024 * 1024
 
 import { currentInput, writer } from './input-owner.ts'
 
+// The hub has just answered a request of this page: who waits for the hub hears it (a file that could
+// not go up, draft.ts). The connection's own return is heard elsewhere (the `online` event, the events
+// socket); this is for a hub that never left the socket and now answers again.
+const answered = new Set<() => void>()
+export function onAnswered(listener: () => void) {
+  answered.add(listener)
+  return () => void answered.delete(listener)
+}
+
 export async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const owner = writer()
   const headers = new Headers(init.headers)
@@ -316,6 +325,7 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
   const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(() => {
     throw new ApiError(0, "Can't reach the hub. Check the connection and try again.")
   })
+  if (response.ok) for (const heard of answered) heard()
   return answer<T>(response.status, response.ok, await response.text())
 }
 

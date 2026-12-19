@@ -153,8 +153,13 @@ export function createDraftFiles(deps: {
   // A file waiting for the hub: the send that waits on it is handed its next upload, and a timer
   // tries again in case the connection's return goes unnoticed (a hub restart behind a live link).
   const later = new Map<string, (next: Promise<Attachment | null>) => void>()
-  const timers = new Map<string, { timer: ReturnType<typeof setTimeout>; tries: number }>()
+  // The timer's own tries come AGAIN_MS apart (`tries`: how many of its waits have begun). Between two
+  // of them an answer from the hub may bring ONE try early (`answered`). On the page's own clock:
+  // `at`, when the last try ended; `due`, when the timer's own next try is. `hurried`: this wait has
+  // had its early try (set, on its way or failed); `early`: the try on its way is that one.
+  const timers = new Map<string, { timer: ReturnType<typeof setTimeout>; tries: number; at: number; due: number; hurried: boolean; early: boolean }>()
   const AGAIN_MS = [3_000, 10_000, 30_000]
+  const again = (draft: string, key: string, wait: number) => setTimeout(() => { if (list(draft).find((x) => x.key === key)?.waiting) start(draft, key) }, wait)
   const settle = (key: string) => {
     later.get(key)?.(Promise.resolve(null))
     later.delete(key)
@@ -250,7 +255,8 @@ export function createDraftFiles(deps: {
     const u = list(draft).find((x) => x.key === key)
     if (!u) return
     halt(key)
-    clearTimeout(timers.get(key)?.timer)
+    const waited = timers.get(key)
+    if (waited) { clearTimeout(waited.timer); waited.early = false }
     patch(draft, key, { attachment: undefined, error: undefined, waiting: undefined, retryAt: undefined, progress: u.library ? 0 : undefined })
     const release = deps.hold?.()
     const sent = reporter(draft, key, () => jobs.get(key) === job)
@@ -270,10 +276,14 @@ export function createDraftFiles(deps: {
         if (deps.unreached?.(e)) {
           // Not failed: it waits, and goes again when the hub can be reached. A send waiting on
           // this upload waits on the next one.
-          const tries = timers.get(key)?.tries ?? 0
-          const wait = AGAIN_MS[Math.min(tries, AGAIN_MS.length - 1)]!
+          const was = timers.get(key), now = performance.now()
+          // A try an answer brought early has failed too: the timer's own next try stays where it was
+          // (and never sooner than the first wait after this one), and no answer brings another before
+          // it. Any other miss begins the timer's next wait.
+          const tries = was?.early ? was.tries : (was?.tries ?? 0) + 1
+          const wait = was?.early ? Math.max(AGAIN_MS[0]!, was.due - now) : AGAIN_MS[Math.min(tries - 1, AGAIN_MS.length - 1)]!
           patch(draft, key, { waiting: true, retryAt: Date.now() + wait, progress: undefined })
-          timers.set(key, { tries: tries + 1, timer: setTimeout(() => { if (list(draft).find((x) => x.key === key)?.waiting) start(draft, key) }, wait) })
+          timers.set(key, { tries, at: now, due: now + wait, hurried: Boolean(was?.early), early: false, timer: again(draft, key, wait) })
           return new Promise<Promise<Attachment | null>>((resolve) => later.set(key, resolve)).then((next) => next)
         }
         timers.delete(key)
@@ -415,6 +425,29 @@ export function createDraftFiles(deps: {
     /** The hub can be reached again: every file waiting for it goes now. */
     resume() {
       for (const [draft, files] of drafts) for (const u of files) if (u.waiting) start(draft, u.key)
+    },
+    /** The hub has just answered something else of this page's: a file waiting for it need not sit
+     *  out its timer (30 s from the third miss on). One try is brought early in each of the timer's
+     *  waits: AGAIN_MS[0] after the last try, or now if that is past. If that try fails too, the timer's
+     *  own next try stands and further answers bring nothing before it: a hub that answers everything
+     *  else and refuses uploads is sent the file twice in 30 s at most, not at every answer. */
+    answered() {
+      for (const [draft, files] of drafts) for (const u of files) {
+        const wait = u.waiting ? timers.get(u.key) : undefined
+        if (!wait || wait.hurried) continue
+        const now = performance.now(), left = Math.max(0, AGAIN_MS[0]! - (now - wait.at))
+        // The timer's own try is no later than that: nothing to bring forward.
+        if (now + left >= wait.due) continue
+        wait.hurried = true
+        clearTimeout(wait.timer)
+        wait.timer = setTimeout(() => {
+          if (!list(draft).find((x) => x.key === u.key)?.waiting) return
+          start(draft, u.key)
+          const going = timers.get(u.key)
+          if (going) going.early = true
+        }, left)
+        patch(draft, u.key, { retryAt: Date.now() + left })
+      }
     },
     /** A send the hub refused: its files go back into the box they were sent from, already up. */
     putBack(draft: string, files: DraftFile[]) {

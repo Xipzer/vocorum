@@ -83,14 +83,16 @@ function Card({ state, message, onOpen, onClose, onSheet }: { state: HubState; m
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const left = useRef(SHOWN_MS)
-  // The countdown, paused while held.
+  // The countdown, paused while held. What is left of it is counted on the page's own clock
+  // (performance.now): counted on the wall clock, a clock set forward while the banner showed (a
+  // network time correction) used it all up, and the banner went the moment a pause ended.
   useEffect(() => {
     if (paused) return
-    const began = Date.now()
+    const began = performance.now()
     const timer = setTimeout(onClose, left.current)
     return () => {
       clearTimeout(timer)
-      left.current -= Date.now() - began
+      left.current -= performance.now() - began
     }
   }, [paused])
 

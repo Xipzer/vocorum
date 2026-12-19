@@ -28,7 +28,7 @@ import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { below, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
-import { api, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
+import { api, onAnswered, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { Lightbox } from './Media.tsx'
 import { SendMark } from './SendMark.tsx'
@@ -611,6 +611,8 @@ const draftFiles = createDraftFiles({
 
 // The hub can be reached again: files that waited for it go up now.
 if (typeof window !== 'undefined') outbox.onBack(() => draftFiles.resume())
+// The hub never left, and has just answered something else: a waiting file goes without its long wait.
+if (typeof window !== 'undefined') onAnswered(() => draftFiles.answered())
 
 // Both a fresh send and a restored one must still own each tile and its
 // uploaded bytes at commit. Later picks belong to the next message.

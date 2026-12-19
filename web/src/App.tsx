@@ -737,7 +737,7 @@ type Stacked = { under: () => HTMLElement | null; back: (under: HTMLElement) => 
 function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, stacked: { current: Stacked | null }) {
   useEffect(() => {
     if (!enabled || !isPhone()) return
-    let start: { x: number; y: number; t: number } | null = null
+    let start: { x: number; y: number } | null = null
     let mode: 'back' | 'panel' | null = null
     let side: HTMLElement | null = null
     let behind: HTMLElement | null = null
@@ -765,7 +765,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
       const pushed = at?.matches('.side-panel:not(.members-panel, .with-action, .dashboard-panel, .popout)') && panelShut.has(at)
       if (e.touches.length !== 1 || skip(e.target) || (at && !pushed) || (listed && !pushed)) return void (start = null)
       past = false
-      start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, t: Date.now() }
+      start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY }
       fling.start(start.x, e.timeStamp)
       side = at instanceof HTMLElement ? at : null
       mode = pushed ? 'panel' : null

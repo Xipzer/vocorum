@@ -45,7 +45,7 @@ function png(width: number, height: number, [r, g, b]: [number, number, number])
 }
 const hue = (i: number): [number, number, number] => { const h = (i * 47) % 360, f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (0.5 - 0.35 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }; return [f(0), f(8), f(4)] }
 
-type Shell = { picked: number; pickSome: unknown[]; running: number; most: number; statused?: number; access: string; answer: string; asked: number; managed: number; settings: number; listed: number; shared: number; gone: string[]; fail: Record<string, string>; held: boolean; release: () => void; uploads: Array<{ id: string; filename: string; token: string; state: string }>; cancelled: string[] }
+type Shell = { picked: number; pickSome: unknown[]; running: number; most: number; statused?: number; access: string; answer: string; asked: number; managed: number; settings: number; listed: number; shared: number; gone: string[]; fail: Record<string, string | { status?: number; message: string }>; held: boolean; release: () => void; uploads: Array<{ id: string; filename: string; token: string; state: string }>; cancelled: string[] }
 declare global {
   interface Window { __shell: Shell; overlapAudio: { streams: MediaStream[]; chunks: Blob[] } }
 }
@@ -996,11 +996,13 @@ test.skipIf(!ready)('full photo drawer: a cancelled hold keeps the draft and a s
     const page = await open(context, id, 'Choose a way')
     await overlayOn(page)
     const sent: string[] = []
+    let answered = 0
     await page.route(`**/client/channels/${id}/messages`, async r => {
       if (r.request().method() !== 'POST') return r.fallback()
       const { delivery, ...body } = r.request().postDataJSON()
       sent.push(delivery)
       await r.fulfill({ response: await r.fetch({ postData: JSON.stringify(body) }) })
+      answered++
     })
     await plus(page).tap()
     await page.locator('.attach-tile[aria-pressed]').first().tap()
@@ -1037,6 +1039,10 @@ test.skipIf(!ready)('full photo drawer: a cancelled hold keeps the draft and a s
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await expect.poll(() => sent).toEqual(['queue'])
     expect(await shellState(page, s => s.uploads.length)).toBe(1)
+    // The send is answered before the page goes. Closed with the hub's answer still on its way through
+    // the stub above, the run ended with an unhandled "route.fulfill: Fetch response has been disposed"
+    // (seen at a machine load of 25, 19 Dec).
+    await expect.poll(() => answered).toBe(1)
   } finally { await context.close() }
 }, 35_000)
 
@@ -1214,8 +1220,12 @@ test.skipIf(!ready)('the iPhone app: a photo that could not reach the hub waits 
     await expect.poll(() => photos.count()).toBe(60)
     await photos.nth(0).tap()
     await expect.poll(() => thumbs.count()).toBe(1)
-    for (const said of ["Can't reach the hub. Check the connection and try again.", 'The hub closed the connection.', 'The hub answered 503.']) {
-      await page.evaluate((said) => { window.__shell.fail['P000-L0-001'] = said }, said)
+    // The fourth and fifth are the shell's other ways of saying a status in words (lib.rs, hub.rs): no
+    // full stop, and the status with its name. The last two are a shell that says it in fields.
+    for (const refusal of ["Can't reach the hub. Check the connection and try again.", 'The hub closed the connection.', 'The hub answered 503.', 'The hub answered 503', 'The hub answered 503 Service Unavailable',
+      { status: 503, message: 'The hub is busy.' }, { status: 0, message: 'No way to the hub.' }]) {
+      const said = typeof refusal === 'string' ? refusal : JSON.stringify(refusal)
+      await page.evaluate((refusal) => { window.__shell.fail['P000-L0-001'] = refusal }, refusal)
       await page.locator('.composer .send').tap()
       // Waiting, not failed: no reason under the row, no red Retry, and the Send still waits on it.
       await expect.poll(() => thumbs.first().getAttribute('class'), { message: said, timeout: 4000 }).toContain('waiting')
@@ -1241,6 +1251,53 @@ test.skipIf(!ready)('the iPhone app: a photo that could not reach the hub waits 
     await page.locator('.composer .send').tap()
     await expect.poll(() => page.locator('.upload-reasons li').allInnerTexts()).toEqual(['IMG_4150.jpg: The hub answered 500.'])
     expect(await thumbs.first().getAttribute('class')).toContain('failed')
+  } finally { await context.close() }
+}, 120_000)
+
+// A hub that never left the page's socket and turned only the upload away (its checks answering 503
+// while it restarts a part of itself): the page heard no connection come back, so the file sat out its
+// timer, 10 s after the second miss and 30 s from the third on. Any answer the hub gives this page
+// says it is there: the file goes 3 s after its last try, not at the end of the long wait.
+test.skipIf(!ready)('the iPhone app: a waiting photo goes when the hub next answers the page, not at the end of its timer', async () => {
+  const id = await thread('Half back')
+  const elsewhere = await thread('Elsewhere')
+  const context = await phone({ width: 390, height: 844 }, true)
+  const page = await open(context, id, 'Half back')
+  try {
+    const photos = page.locator('.attach-grid > li > .attach-tile:not(.camera):not(.more)')
+    const thumbs = page.locator('.footer > .upload-row > .upload-thumb')
+    await plus(page).tap()
+    await expect.poll(() => photos.count()).toBe(60)
+    await photos.nth(0).tap()
+    await expect.poll(() => thumbs.count()).toBe(1)
+    // The hub turns the upload away twice, then takes it. Told and timed inside the page, on its own
+    // clock: `second` is when the second try had failed, `third` when the third was started. (A try
+    // that has ended reads 'cancelled' once the next starts: the page drops it by its token.)
+    type Tries = { second: number; third: number }
+    await page.evaluate(() => {
+      const shell = window.__shell, times = ((window as unknown as { tries: Tries }).tries = { second: 0, third: 0 })
+      shell.fail['P000-L0-001'] = 'The hub answered 503.'
+      const timer = setInterval(() => {
+        const mine = shell.uploads.filter((u) => u.id === 'P000-L0-001')
+        if (!times.second && mine.length === 2 && mine[1]!.state === 'failed') { times.second = performance.now(); delete shell.fail['P000-L0-001'] }
+        if (mine.length === 3) { times.third = performance.now(); clearInterval(timer) }
+      }, 20)
+    })
+    await page.locator('.composer .send').tap()
+    const times = () => page.evaluate(() => (window as unknown as { tries: Tries }).tries)
+    const tries = () => shellState(page, (s) => s.uploads.filter((u) => u.id === 'P000-L0-001').map((u) => u.state))
+    // Two misses: the first try, and the one its 3 s timer made. The next is 10 s away.
+    await expect.poll(async () => (await times()).second > 0, { timeout: 8000 }).toBe(true)
+    await expect.poll(() => thumbs.first().getAttribute('class')).toContain('waiting')
+    // The hub answers the page something else: another chat is opened.
+    await page.evaluate((id) => { location.hash = `#/c/${id}` }, elsewhere)
+    await page.getByRole('textbox', { name: /^Message "?Elsewhere/ }).waitFor()
+    // It goes 3 s after its last try: not at once, and well inside the 10 s. The message is sent with it.
+    await expect.poll(async () => { const all = await tries(); return [all.length, all.at(-1)] }, { message: 'went again on the hub\'s answer', timeout: 6000 }).toEqual([3, 'done'])
+    const { second, third } = await times()
+    expect(third - second, 'from the second miss to the third try, ms').toBeGreaterThan(2500)
+    expect(third - second, 'from the second miss to the third try, ms').toBeLessThan(6500)
+    await expect.poll(() => owner.json(`/client/channels/${id}/messages?limit=1`).then((r: { messages: Array<{ attachments: unknown[] }> }) => r.messages[0]!.attachments.length), { timeout: 8000 }).toBe(1)
   } finally { await context.close() }
 }, 60_000)
 
@@ -1276,6 +1333,13 @@ test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one re
     await page.evaluate(() => { window.__shell.fail['P001-L0-001'] = '' })
     await page.getByRole('button', { name: 'Retry uploading IMG_4149.jpg' }).tap()
     await expect.poll(() => page.locator('.upload-reasons li').allInnerTexts()).toEqual(['IMG_4149.jpg: Upload failed'])
+    // A shell that says it in fields: a status that will not pass by itself, and no status at all, are
+    // refusals too, with its words.
+    for (const refusal of [{ status: 413, message: 'Too large for this hub.' }, { message: 'This photo is not on this device.' }]) {
+      await page.evaluate((refusal) => { window.__shell.fail['P001-L0-001'] = refusal }, refusal)
+      await page.getByRole('button', { name: 'Retry uploading IMG_4149.jpg' }).tap()
+      await expect.poll(() => page.locator('.upload-reasons li').allInnerTexts(), { message: refusal.message }).toEqual([`IMG_4149.jpg: ${refusal.message}`])
+    }
     await page.getByRole('button', { name: 'Remove IMG_4149.jpg' }).tap()
     await expect.poll(() => thumbs.count()).toBe(1)
 

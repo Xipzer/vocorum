@@ -1,6 +1,6 @@
 // The message box's files per chat: kept while switching chats, written for a reload with their
 // bytes up to a cap and the hub's upload id, back after one, and gone once sent or removed.
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { createDraftFiles, DRAFT_KEPT_MAX, FILE_KEPT_MAX, type Fetched, type KeptFile } from '../web/src/draft.ts'
 import type { Attachment } from '../web/src/api.ts'
 
@@ -249,4 +249,79 @@ test('repeated retry callbacks cannot supersede a live attempt or replace either
   expect(s.files.list(draft).map(u => u.attachment)).toEqual([accepted, retried])
   expect(s.hub.get(accepted!.id)).toBe(source)
   expect(s.hub.get(retried!.id)).toBe(ordinary)
+})
+
+// A file that could not reach the hub waits, and a timer tries it again: 3 s after the first miss, 10 s
+// after the second, then every 30 s. An answer the hub gives this page meanwhile (`answered`) brings ONE
+// try early in each of those waits, never sooner than 3 s after the try before it. Time here is made
+// up: `tries` is when each upload was started, in ms from the first.
+function unreachable() {
+  vi.useFakeTimers({ now: 1_000_000, toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] })
+  const began = performance.now()
+  const tries: number[] = []
+  let takes = false
+  const files = createDraftFiles({
+    upload: async (file, filename) => {
+      tries.push(Math.round(performance.now() - began))
+      if (!takes) throw new Error('unreached')
+      return { id: '1', filename, size: file.size, url: `/attachments/1/${filename}` }
+    },
+    fetchBack: async () => null,
+    keep: { load: async () => undefined, save: async () => {} },
+    unreached: (e) => e instanceof Error && e.message === 'unreached',
+  })
+  return { files, tries, takesUploads: () => { takes = true } }
+}
+
+test('a hub that answers the page and refuses uploads is sent a waiting file five times in 35 s, not at every answer', async () => {
+  const s = unreachable()
+  try {
+    s.files.add('draft:a', [png('shot.png')])
+    // The hub answers something else of this page's every second, from half a second in, for 35 s.
+    await vi.advanceTimersByTimeAsync(500)
+    for (let at = 500; at < 35_000; at += 1000) {
+      s.files.answered()
+      await vi.advanceTimersByTimeAsync(1000)
+    }
+    // The timer's own tries at 0, 3 s and 13 s (its next is at 43 s). One more in the 10 s wait and one
+    // in the 30 s wait, each 3 s after the try before it; the answers after those bring nothing.
+    expect(s.tries).toEqual([0, 3000, 6000, 13_000, 16_000])
+    expect(s.files.list('draft:a')[0]).toMatchObject({ waiting: true })
+  } finally { vi.useRealTimers() }
+})
+
+test('with no answer the timer goes as it did; the first answer after a silence sends the file at once', async () => {
+  const s = unreachable()
+  try {
+    s.files.add('draft:a', [png('shot.png')])
+    await vi.advanceTimersByTimeAsync(80_000)
+    expect(s.tries).toEqual([0, 3000, 13_000, 43_000, 73_000])
+    // 20 s into the 30 s wait the hub takes uploads again and answers something else: it goes now.
+    await vi.advanceTimersByTimeAsync(13_000)
+    s.takesUploads()
+    s.files.answered()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.tries).toEqual([0, 3000, 13_000, 43_000, 73_000, 93_000])
+    expect(s.files.list('draft:a')[0]).toMatchObject({ attachment: { id: '1' } })
+    expect(s.files.list('draft:a')[0]!.waiting).toBeFalsy()
+  } finally { vi.useRealTimers() }
+})
+
+test('a try an answer brings just before the timer\'s own puts the timer\'s own 3 s after it, not at once', async () => {
+  const s = unreachable()
+  try {
+    s.files.add('draft:a', [png('shot.png')])
+    // The second miss is at 3 s and the timer's own next try at 13 s. An answer at 11 s: a try now.
+    await vi.advanceTimersByTimeAsync(11_000)
+    s.files.answered()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.tries).toEqual([0, 3000, 11_000])
+    // It failed: the timer's own comes 3 s after it (14 s, not 13 s), further answers bring nothing
+    // before it, and the wait after it is the timer's next (30 s), in which an answer counts again.
+    for (let at = 11_000; at < 40_000; at += 1000) {
+      s.files.answered()
+      await vi.advanceTimersByTimeAsync(1000)
+    }
+    expect(s.tries).toEqual([0, 3000, 11_000, 14_000, 17_000])
+  } finally { vi.useRealTimers() }
 })

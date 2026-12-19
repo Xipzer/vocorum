@@ -80,8 +80,20 @@ const photos = (list: unknown) => (Array.isArray(list) ? list.map(photo).filter(
 // again by itself where a page's upload would (draft.ts `unreached`), not a failure to retry by hand:
 // his 65 s screen recording, cut by the hub's restart, 19 Dec.
 const UNREACHED = /^(Can't reach the hub\b|The hub closed the connection\b)/i
-const ANSWERED = /^The hub answered (\d{3})\.$/
+// The shell says a status three ways: "The hub answered 503." (photos.rs), "The hub answered 503"
+// (lib.rs) and "The hub answered 503 Service Unavailable" (hub.rs, reached through the upload's
+// checks before it starts). All three are that status; only the first was read as one, so the other
+// two showed as a refusal with a red Retry.
+const ANSWERED = /^the hub answered (\d{3})\b/i
+// A shell that says it in fields rejects with `{ status?, message }` instead: 0 when the hub was not
+// reached or the connection went, the hub's status when it refused, none when there is nothing to
+// send again. Nothing is read out of its words then.
 export function uploadFailure(e: unknown): Error {
+  if (e && typeof e === 'object' && !(e instanceof Error)) {
+    const { status, message } = e as { status?: unknown; message?: unknown }
+    const said = typeof message === 'string' && message.trim() ? message.trim() : 'Upload failed'
+    return typeof status === 'number' && Number.isInteger(status) && (status === 0 || (status >= 100 && status <= 599)) ? new ApiError(status, said) : new Error(said)
+  }
   const text = typeof e === 'string' && e.trim() ? e.trim() : e instanceof Error && e.message ? e.message : 'Upload failed'
   if (UNREACHED.test(text)) return new ApiError(0, text)
   const status = ANSWERED.exec(text)
