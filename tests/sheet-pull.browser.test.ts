@@ -4,8 +4,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { CDPSession, Page } from 'playwright-core'
+import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { finger, holdUntil, type Finger } from './touch-kit.ts'
 
 let f: Fold
 let note: string, select: string
@@ -29,19 +30,19 @@ const sheets = (p: Page) => p.evaluate(() => [...document.querySelectorAll<HTMLE
 type Case = 'select-hold' | 'pull-select' | 'action-down' | 'action-up' | 'action-cancel' | 'picker-mid' | 'over-pull' | 'over-backdrop' | 'over-cancel' | 'field' | 'confirm-pull'
 const CASES: Case[] = ['action-down', 'action-up', 'action-cancel', 'picker-mid', 'over-pull', 'over-backdrop', 'over-cancel', 'field', 'confirm-pull', 'select-hold', 'pull-select']
 
-async function hold(cdp: CDPSession, p: Page, x: number, y: number) {
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-  await p.waitForTimeout(650)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-}
+// A long press on a message: held until its sheet opens, then let go.
+const hold = (hand: Finger, p: Page, x: number, y: number) => holdUntil(hand, { x, y }, p.locator('.sheet-layer .sheet'))
 
 async function run(theme: string, c: Case) {
   const p = await f.page('phone', { theme }, { touch: true, ios: true })
   const posts: string[] = []
   p.on('request', r => { if (r.method() !== 'GET' && !r.url().endsWith('/client/telemetry')) posts.push(`${r.method()} ${new URL(r.url()).pathname}`) })
   const cdp = await p.context().newCDPSession(p)
+  // Every stroke on the finger's own clock, so how fast it moved is what it reads, under any load.
+  const hand = await finger(p, { cdp })
   try {
-    p.setDefaultTimeout(4000)
+    // When to give up, not how fast it must be: a starved page answers late and is still right.
+    p.setDefaultTimeout(15_000)
     await p.emulateMedia({ reducedMotion: theme === 'dark' ? 'no-preference' : 'reduce' })
     const chat = c.startsWith('over') || c.includes('select') ? f.demo.kimaki.id : f.demo.website.id
     await f.go(p, `#/c/${chat}`)
@@ -53,11 +54,11 @@ async function run(theme: string, c: Case) {
       const row = p.locator(`#m-${note} .content, #m-${note}`).first()
       await row.waitFor()
       const b = (await row.boundingBox())!
-      await hold(cdp, p, b.x + 40, b.y + b.height / 2)
+      await hold(hand, p, b.x + 40, b.y + b.height / 2)
       await p.locator('.sheet-layer .sheet-item').first().waitFor()
       await settled(p)
       if (c === 'confirm-pull') {
-        await p.locator('.sheet-layer .sheet-item', { hasText: /^Delete Message$/ }).tap().catch(async () => { await p.locator('.sheet-layer .sheet-item', { hasText: 'Delete' }).first().tap() })
+        await p.locator('.sheet-layer .sheet-item', { hasText: /^Delete Message$/ }).tap({ timeout: 4000 }).catch(async () => { await p.locator('.sheet-layer .sheet-item', { hasText: 'Delete' }).first().tap() })
         await p.locator('.sheet.confirm').waitFor()
         await settled(p)
         const btn = (await p.locator('.sheet.confirm .sheet-item, .sheet.confirm button').first().boundingBox())!
@@ -73,9 +74,10 @@ async function run(theme: string, c: Case) {
       await sheet.waitFor(); await settled(p)
       // Drawn up to its whole height, then its list scrolled part way.
       const box = (await sheet.boundingBox())!
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 160, y: box.y + 200 }] })
-      for (let i = 1; i <= 9; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 160, y: box.y + 200 - 60 * i }] })
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      // A flick up: a frame between moves, let go at once.
+      await hand.down(box.y + 200, 160)
+      for (let i = 1; i <= 9; i++) await hand.move(box.y + 200 - 60 * i, 160, { quick: true })
+      await hand.up({ quick: true })
       await settled(p); await p.waitForTimeout(300)
       await sheet.getByRole('listbox').evaluate(el => { el.scrollTop = 160 })
       await frame(p)
@@ -112,7 +114,9 @@ async function run(theme: string, c: Case) {
       const row = p.locator(`#m-${note}`)
       await row.waitFor()
       const rb = (await row.boundingBox())!
-      await hold(cdp, p, rb.x + 40, rb.y + rb.height / 2)
+      await hold(hand, p, rb.x + 40, rb.y + rb.height / 2)
+      // Once the sheet stands still: a tap aimed at it while it still rises lands on the row below.
+      await settled(p)
       await p.locator('.sheet-layer [aria-label="Add reaction"], .sheet-layer [aria-label="Add Reaction"]').first().tap()
       const field = p.locator('input[aria-label="Search emoji"]').first()
       await field.waitFor(); await settled(p)
@@ -132,14 +136,31 @@ async function run(theme: string, c: Case) {
     const state = async () => ({ sheets: await sheets(p), scroll: list && await list.count() ? await list.evaluate(el => Math.round(el.scrollTop), null, { timeout: 500 }).catch(() => null) : null })
     const initial = await state()
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', dy: number) =>
-      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x: start.x, y: start.y + dy }] })
+      type === 'touchStart' ? hand.down(start.y + dy, start.x) : type === 'touchMove' ? hand.move(start.y + dy, start.x) : type === 'touchEnd' ? hand.up() : hand.cancel()
     // What a long press on words does natively: a selection of them, while the finger is down.
     const choose = async () => { await p.evaluate(() => { const s = getSelection()!; s.removeAllRanges(); s.addRange((window as unknown as { words: Range }).words) }); await frame(p) }
     const track: Array<{ dy: number } & Awaited<ReturnType<typeof state>>> = []
-    const glide = async (to: number[]) => { for (const dy of to) { await touch('touchMove', dy); await frame(p); track.push({ dy, ...await state() }) } }
+    // A slow, steady stroke, each step read once the page has had it. While a list scrolls natively,
+    // Chromium holds back a move that comes within 200 ms of the last one it gave the page (by the
+    // events' own times; which one that was went by when the scroll began, so by the machine). A step
+    // every 250 ms on the finger's clock always reaches the page, however fast or slowly it is sent.
+    // A move still inside the touch slop (15 px) is never given, nor any while a selection of words
+    // holds the touch.
+    await p.evaluate(() => {
+      const w = window as unknown as { moved?: number }
+      document.addEventListener('touchmove', (e) => { w.moved = Math.round(e.touches[0]!.clientY) }, { capture: true, passive: true })
+    })
+    const glide = async (to: number[]) => {
+      for (const dy of to) {
+        await hand.move(start.y + dy, start.x, { quick: true, ms: 250 })
+        if (Math.abs(dy) > 15 && c !== 'select-hold') await p.waitForFunction((y) => (window as unknown as { moved?: number }).moved === y, Math.round(start.y + dy))
+        await frame(p)
+        track.push({ dy, ...await state() })
+      }
+    }
     const down = [8, 17, 24, 40, 80, 140, 200, 260, 320]
     await touch('touchStart', 0)
-    if (c === 'over-backdrop') { await p.waitForTimeout(60); await touch('touchEnd', 0) }
+    if (c === 'over-backdrop') { hand.rest(60); await touch('touchEnd', 0) }
     else {
       if (c === 'action-up') await glide([-8, -17, -40, -80, -160, -240])
       else if (c === 'picker-mid') await glide([...down, 200, 120])
@@ -169,7 +190,11 @@ async function run(theme: string, c: Case) {
       expect(top(after)!).toBeLessThan(first.at(-1)! - 200)
     } else if (c === 'action-cancel' || c === 'over-cancel') expect(after.sheets).toEqual(first)
     else if (c === 'picker-mid') {
-      expect(at(200)[0]).toEqual([0, 0])
+      // The list, 160 down, takes the first 160 of the travel and the sheet the rest, by one rule all the
+      // way: 40 at 200 (as at 200 on the way back), 100 at 260. It read 0 here only while Chromium had
+      // not given the page that move (during a native scroll it holds touchmoves back, see glide), which
+      // went by how fast the machine was, not by the app. glide waits for each move to reach the page.
+      expect(at(200)[0]).toEqual([40, 0])
       expect(at(260)[0]).toEqual([100, 0])
       expect(at(120).at(-1)).toEqual([0, 40])
     } else if (c === 'over-pull' || c === 'pull-select') {
