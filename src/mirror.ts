@@ -696,6 +696,11 @@ export class Mirror {
     }
     if (pathname === '/hub/mirror/machine-bot' && method === 'PUT') return this.machineBot(machine, await readJson(req))
     if (pathname === '/hub/mirror/routines' && method === 'PUT') return this.hub.routines.put(machine, req)
+    // Who is online on Discord, from the machine's Discord bot (presence.ts fromDiscord).
+    if (pathname === '/hub/mirror/presences' && method === 'PUT') {
+      const body = await readJson(req)
+      return this.hub.presence.fromDiscord(machine, await this.ownGuild(machine, typeof body['guild_id'] === 'string' ? body['guild_id'] : null), body)
+    }
     if (pathname === '/hub/mirror/thread-copies' && method === 'PUT') return this.threadCopies(machine, await readJson(req))
     if ((params = match('/hub/mirror/channels/:id', pathname)) && method === 'PUT') {
       // ?known=1: only a channel or thread the hub already has (a rename passed on from Discord must

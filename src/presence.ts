@@ -7,6 +7,7 @@
 // Invisible shows as offline to everyone else; Online keeps the idle that devices report.
 // Bots get the same presence, invisible as offline, in PRESENCE_UPDATE.
 
+import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import type { ChosenStatus, CustomStatus } from './store.ts'
 
@@ -22,7 +23,15 @@ export type UserPresence = {
   machines?: Array<{ machine: string; online: boolean; activity: string | null; activity_at?: number }>
   // A bot's custom status (op 3), the newest among the machines shown; null when cleared.
   activity?: string | null
+  // Their status on Discord, from the machines' Discord bots (PUT /hub/mirror/presences). Kept apart
+  // from `status`, which is Vocorum's own. Missing: offline on Discord, or not known.
+  discord_status?: DiscordStatus
 }
+
+export type DiscordStatus = 'online' | 'idle' | 'dnd'
+const DISCORD_STATUSES = new Set(['online', 'idle', 'dnd', 'offline'])
+// The most present of a person's statuses on several machines' guild lists.
+const RANK: Record<DiscordStatus, number> = { online: 3, dnd: 2, idle: 1 }
 
 // The newest activity among these machines.
 function newestActivity(machines: NonNullable<UserPresence['machines']>) {
@@ -39,8 +48,53 @@ export class Presence {
   private bots: Array<{ machine: string; token: string; userId: string | null }> = []
   private chosen = new Map<string, { status: ChosenStatus; customStatus: CustomStatus | null; at: number }>()
   private expiry: NodeJS.Timeout | null = null
+  // Discord status per machine and guild it came from ("machine guild"), per person.
+  private discordLists = new Map<string, Map<string, DiscordStatus>>()
 
   constructor(private readonly hub: Hub) {}
+
+  // PUT /hub/mirror/presences from a machine's bot, for a guild the hub has and the machine is in.
+  // whole: the guild's full list (everyone missing is offline there); else only these changed.
+  async fromDiscord(machine: string, guildId: string, body: Record<string, unknown>) {
+    const list = body['presences']
+    if (!Array.isArray(list) || list.length > 25_000) throw new HttpError(400, 'presences must be a list of at most 25000')
+    const aliases = this.hub.mirror.aliases()
+    const given = new Map<string, DiscordStatus | 'offline'>()
+    for (const [i, item] of list.entries()) {
+      const o = item as Record<string, unknown> | null
+      const userId = o?.['user_id'], status = o?.['status']
+      if (typeof userId !== 'string' || !/^\d{1,20}$/.test(userId) || typeof status !== 'string' || !DISCORD_STATUSES.has(status)) throw new HttpError(400, `presences[${i}] needs user_id and status (online, idle, dnd or offline)`)
+      given.set(aliases[userId] ?? userId, status as DiscordStatus | 'offline')
+    }
+    // Only people of that guild here: nobody is brought into being, and no other guild is spoken for.
+    const members = new Set((await this.hub.twin.prisma.guildMember.findMany({ where: { guildId, userId: { in: [...given.keys()] }, user: { bot: false } }, select: { userId: true } })).map((m) => m.userId))
+    const key = `${machine} ${guildId}`
+    const kept = body['whole'] === true ? new Map<string, DiscordStatus>() : new Map(this.discordLists.get(key))
+    for (const [userId, status] of given) {
+      if (!members.has(userId)) continue
+      if (status === 'offline') kept.delete(userId)
+      else kept.set(userId, status)
+    }
+    if (kept.size) this.discordLists.set(key, kept)
+    else this.discordLists.delete(key)
+    this.changed()
+    return { people: kept.size }
+  }
+
+  // Only what machines connected now say: one whose bot went away no longer knows (the gateway
+  // connection watch calls changed(), so its people drop at once).
+  private discordStatuses(connected: ReadonlySet<string>): Map<string, DiscordStatus> {
+    const live = new Set(this.bots.filter((b) => connected.has(b.token)).map((b) => b.machine))
+    const out = new Map<string, DiscordStatus>()
+    for (const [key, list] of this.discordLists) {
+      if (!live.has(key.slice(0, key.indexOf(' ')))) {
+        this.discordLists.delete(key)
+        continue
+      }
+      for (const [userId, status] of list) if (!out.has(userId) || RANK[status] > RANK[out.get(userId)!]) out.set(userId, status)
+    }
+    return out
+  }
 
   async start() {
     for (const [userId, p] of Object.entries(await this.hub.store.profiles())) this.chosen.set(userId, { status: p.status, customStatus: p.customStatus, at: Date.now() })
@@ -116,6 +170,12 @@ export class Presence {
       byUser.set(userId, [...(byUser.get(userId) ?? []), { machine: b.machine, online: connected.has(b.token), activity: activity?.text ?? null, ...(activity && { activity_at: activity.at }) }])
     }
     for (const [userId, machines] of byUser) out.set(userId, { user_id: userId, status: machines.some((m) => m.online) ? 'online' : 'offline', machines, activity: newestActivity(machines) })
+    for (const [userId, status] of this.discordStatuses(connected)) {
+      const entry = out.get(userId)
+      if (entry?.machines) continue
+      if (entry) entry.discord_status = status
+      else out.set(userId, { user_id: userId, status: 'offline', discord_status: status })
+    }
     return out
   }
 
@@ -130,7 +190,7 @@ export class Presence {
     if (presence.user_id === viewer) return presence
     const profile = profiles[presence.user_id]
     if (presence.status === 'invisible' || (profile && !profile.showPresence)) return { user_id: presence.user_id, status: 'offline' }
-    if (profile && !profile.showActivity) return { user_id: presence.user_id, status: presence.status, ...(presence.custom_status && { custom_status: presence.custom_status }) }
+    if (profile && !profile.showActivity) return { user_id: presence.user_id, status: presence.status, ...(presence.custom_status && { custom_status: presence.custom_status }), ...(presence.discord_status && { discord_status: presence.discord_status }) }
     const visible = await this.hub.access.listedChannels(viewer)
     return { ...presence, devices: presence.devices?.map((d) => ({ ...d, channel_id: d.channel_id && visible.has(d.channel_id) ? d.channel_id : null })) }
   }
@@ -181,7 +241,8 @@ export class Presence {
         if (shaped && JSON.stringify(shaped) !== JSON.stringify(await this.shape(before, viewer, { [id]: beforePrivacy }))) shapes.set(viewer, shaped)
       }
       if (shapes.size) this.hub.events.send('PRESENCE_UPDATE', presence, { shape: (viewer) => shapes.get(viewer) ?? null })
-      if (!presence.machines) await this.toBots(presence, !privacy.showPresence)
+      // Bots are told Vocorum's own presence only: a person known only from Discord is not new to them.
+      if (!presence.machines && (presence.devices || this.lastBots.has(id))) await this.toBots(presence, !privacy.showPresence)
     }
   }
 
