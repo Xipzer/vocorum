@@ -10,7 +10,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder, type Message, type ThreadChannel } from 'discord.js'
 import type { CDPSession, Page } from 'playwright-core'
-import { behaviour, ready, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let work: ThreadChannel
@@ -110,8 +110,11 @@ test.skipIf(!behaviour)('desktop: opens only on his click, as a Panel over the c
   const labels = await p.locator('.sheet-item .sheet-item-text').allTextContents()
   expect(labels.join('|')).toMatch(/report\.md.*hero-2\.png.*row-counts\.csv.*release-notes\.pdf/)
   await menuItem(p, 'row-counts.csv').click()
-  await pop(p).getByRole('table').waitFor()
-  expect(await pop(p).locator('tbody tr').count()).toBe(30)
+  // The CSV's own table, by a heading only it has: the report shown until now has a table too, so
+  // "a table" is there before the choice has been drawn, and the rows were then counted in between
+  // (none, once in WebKit on a busy machine). The count is waited for, as the file is read after.
+  await pop(p).getByRole('columnheader', { name: 'old rows' }).waitFor()
+  await expect.poll(() => pop(p).locator('tbody tr').count()).toBe(30)
   await expect.poll(() => hashOf(p)).toBe(`#/c/${work.id}?w=row-counts.csv@1`)
   // Back in the menu returns to the file before.
   await pop(p).locator('.wsp-title').click()
@@ -240,7 +243,9 @@ async function touchDrag(cdp: CDPSession, x: number, from: number, to: number, m
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: at(steps) + 0.004 })
 }
 
-test.skipIf(!behaviour)('phone: a bottom sheet at 40%, 90% and full, following the finger', async () => {
+// Chromium only: the finger is the browser's own touch input with each event's time given
+// (Input.dispatchTouchEvent over a CDP session, which WebKit does not have), as workspace-pull's is.
+test.skipIf(!behaviour || engine !== 'chromium')('phone: a bottom sheet at 40%, 90% and full, following the finger', async () => {
   const p = await f.page('phone')
   await openThread(p)
   await p.locator(`#m-${sent.md!.id}`).getByRole('button', { name: 'Open in Workspace' }).click()
