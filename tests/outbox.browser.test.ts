@@ -515,6 +515,69 @@ test.skipIf(!ready)('sent with no connection: shown at once, kept through a relo
   } finally { await ctx.close() }
 }, 60_000)
 
+// A chat this device kept (message-cache.ts) is drawn from its kept page as the app starts, before
+// the hub has answered. What waits to go stands under it from then: it was drawn only when the hub's
+// page of messages had come, so with the hub out of reach on that start his messages were not on the
+// screen at all, and with a slow hub not until it answered.
+test.skipIf(!ready)('a start from the kept page shows what waits to go at once: the hub out of reach, then slow, then back', async () => {
+  const { ctx, page, owner } = await open('outbox-kept')
+  try {
+    // The page is kept a moment after the chat shows.
+    await expect.poll(() => page.evaluate(() => new Promise<number>((resolve) => {
+      const r = indexedDB.open('vocorum-messages')
+      r.onsuccess = () => {
+        const db = r.result
+        if (!db.objectStoreNames.contains('pages')) { db.close(); return resolve(0) }
+        const c = db.transaction('pages').objectStore('pages').count()
+        c.onsuccess = () => { db.close(); resolve(c.result) }
+        c.onerror = () => { db.close(); resolve(-1) }
+      }
+      r.onerror = () => resolve(-1)
+    })), { timeout: 8000 }).toBeGreaterThan(0)
+    await ctx.setOffline(true)
+    await write(page, 'zz-kept first')
+    await write(page, 'zz-kept second')
+    await expect.poll(() => sending(page)).toEqual(['zz-kept first', 'zz-kept second'])
+
+    // From here the hub takes no send, and its page of messages is the test's to give.
+    await sends(page, (route) => route.abort('internetdisconnected'))
+    let hub: 'away' | 'slow' | 'back' = 'away', asked = 0, release = () => {}
+    const held = new Promise<void>((done) => { release = done })
+    await page.route((url) => /\/client\/channels\/[^/]+\/messages$/.test(url.pathname), async (route) => {
+      if (route.request().method() !== 'GET' || hub === 'back') return route.fallback()
+      asked++
+      if (hub === 'away') return route.abort('internetdisconnected')
+      await held
+      await route.fallback()
+    })
+    await ctx.setOffline(false)
+
+    // The hub's page does not come at all: the kept page, and under it both, still sending, in order.
+    await page.reload()
+    await page.locator('.messages .message').first().waitFor()
+    await expect.poll(() => sending(page)).toEqual(['zz-kept first', 'zz-kept second'])
+    expect(asked, 'the hub was asked for its page').toBeGreaterThan(0)
+
+    // The hub's page is late: they are there before it.
+    hub = 'slow'
+    asked = 0
+    await page.reload()
+    await page.locator('.messages .message').first().waitFor()
+    await expect.poll(() => sending(page)).toEqual(['zz-kept first', 'zz-kept second'])
+    await expect.poll(() => asked, { message: 'the hub was asked for its page, and has not answered' }).toBeGreaterThan(0)
+
+    // It answers, and takes sends again: they go, in order, once each, and take their rows' places.
+    hub = 'back'
+    release()
+    await page.unroute('**/client/channels/*/messages')
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect.poll(() => onHub(owner, 'zz-kept'), { timeout: 15_000 }).toEqual(['zz-kept first', 'zz-kept second'])
+    await expect.poll(() => sending(page)).toEqual([])
+    expect(await shown(page, 'zz-kept')).toEqual(['zz-kept first', 'zz-kept second'])
+    expect(await pending(page)).toEqual([])
+  } finally { await ctx.close() }
+}, 60_000)
+
 // The send arrives but its answer and its live copy are lost, as when the connection drops
 // right after it. A history read can still confirm the message before the first retry.
 async function lose(page: Page, mark: string, via: 'retry' | 'history' | 'older' = 'retry') {

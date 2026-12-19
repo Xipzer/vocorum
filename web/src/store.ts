@@ -1246,6 +1246,10 @@ class Store {
       const kept = keptPage(channelId)
       if (kept?.length && !this.data.messages[channelId]) {
         this.setMessages(channelId, { list: kept, hasMore: true, loading: false, staleFrom: kept.at(-1)!.id, kept: true })
+        // What he wrote and has not gone yet is on this device too: it stands under the kept page from
+        // the start, not from the hub's answer (drawn only then, a slow hub showed the chat without
+        // it, and a hub out of reach never showed it). The catch-up keeps local rows where they are.
+        this.showWaiting(channelId)
         return this.loadMessages(channelId, { refresh: true, inPlace: true })
       }
     }
