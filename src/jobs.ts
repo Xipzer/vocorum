@@ -78,7 +78,9 @@ const staleMs = (entry: Open) => {
   return Math.min(DEFAULT_STALE_S * 1000, Math.max(MIN_STALE_S * 1000, PACE_TIMES * Math.max(...entry.gaps)))
 }
 
-// set: the job chose its stale_after_s. gaps: ms between its last few reports.
+// set: the job chose its stale_after_s. gaps: ms between its last few reports. heard: when its last
+// report came, on the monotonic clock, as the gaps are: the wait for a job's next word is a wait,
+// and a wall clock set forward (a time sync) must not read as silence.
 type Open = { job: Job; botAt: number | null; heard: number; set: boolean; gaps: number[] }
 type Pace = { sent: number; state: JobState; timer: NodeJS.Timeout | null }
 
@@ -114,7 +116,7 @@ export class Jobs {
     this.started = true
     for (const statement of SCHEMA) await this.db.execute(statement)
     if (!(await this.db.execute('PRAGMA table_info(jobs)')).rows.some((r) => r['name'] === 'stale_set')) await this.db.execute('ALTER TABLE jobs ADD COLUMN stale_set INTEGER NOT NULL DEFAULT 0')
-    const now = Date.now()
+    const now = performance.now()
     const rows = await this.db.execute('SELECT json, bot_at, stale_set FROM jobs WHERE ended = 0')
     for (const r of rows.rows) {
       const job = JSON.parse(String(r['json'])) as Job
@@ -142,8 +144,8 @@ export class Jobs {
     this.pace.clear()
   }
 
-  // now: a later time, for tests.
-  async sweep(now = Date.now()) {
+  // now: a later time on the monotonic clock, for tests.
+  async sweep(now = performance.now()) {
     for (const [k, entry] of this.open) {
       if (entry.job.state !== 'running' || now - entry.heard < staleMs(entry)) continue
       await this.serial(entry.job.thread_id, async () => {
@@ -349,7 +351,9 @@ export class Jobs {
     const messageId = body['message_id'] === undefined ? undefined : body['message_id'] === null ? null : typeof body['message_id'] === 'string' && /^\d{1,20}$/.test(body['message_id']) ? body['message_id'] : bad('message_id is a message id')
     const at = body['at'] === undefined || body['at'] === null ? null : Number.isSafeInteger(body['at']) && (body['at'] as number) >= 0 ? (body['at'] as number) : bad('at is a time in ms')
 
+    // now: the stamp that is stored and shown. tick: the same moment on the monotonic clock, for the stall watch.
     const now = Date.now()
+    const tick = performance.now()
     let entry = this.open.get(k)
     const run = body['run_id']
     const capable = body['cancellable']
@@ -391,7 +395,7 @@ export class Jobs {
       const anotherCard = stored?.message_id && messageId && stored.message_id !== messageId
       if (stored && !run && ended(state) && !anotherCard) {
         const job: Job = { ...stored, state, label: label ?? stored.label, value: value === undefined ? stored.value : value, max: max === undefined ? stored.max : max, unit: unit === undefined ? stored.unit : unit, detail: detail === undefined ? stored.detail : detail, error: error === undefined ? stored.error : error, message_id: messageId === undefined ? stored.message_id : messageId, updated_at: now }
-        await this.save({ job, botAt: at ?? measured, heard: now, set: false, gaps: [] })
+        await this.save({ job, botAt: at ?? measured, heard: tick, set: false, gaps: [] })
         this.tell(job)
         return { job }
       }
@@ -402,12 +406,12 @@ export class Jobs {
       entry = {
         job: { id, thread_id: thread, machine, label: (label ?? stored?.label)!, state: 'running', value: null, max: null, unit: null, detail: null, error: null, message_id: null, stale_after_s: DEFAULT_STALE_S, started_at: now, updated_at: now, ended_at: null },
         botAt: measured,
-        heard: now,
+        heard: tick,
         set: false,
         gaps: [],
       }
     } else {
-      entry = { ...entry, gaps: [...entry.gaps, now - entry.heard].slice(-PACE_GAPS) }
+      entry = { ...entry, gaps: [...entry.gaps, tick - entry.heard].slice(-PACE_GAPS) }
     }
     const before = entry.job
     entry.job = {
@@ -431,7 +435,7 @@ export class Jobs {
     else if (before.cancel?.state === 'requested' && capable === false) throw new HttpError(409, 'Report a cancellation outcome first')
     entry.botAt = at ?? entry.botAt
     entry.set ||= staleAfter !== undefined
-    entry.heard = now
+    entry.heard = tick
     await this.save(entry, previous)
     if (ended(state)) this.open.delete(k)
     else this.open.set(k, entry)

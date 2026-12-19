@@ -643,9 +643,10 @@ async function seed(f: Fold) {
   await media.send({ content: 'Files', files: [new AttachmentBuilder(tone(), { name: 'voice-note.wav' }), new AttachmentBuilder(Buffer.from(code), { name: 'loader.ts' }), new AttachmentBuilder(Buffer.alloc(48_213, 7), { name: 'release-build.zip' })] })
   await (await media.send('Fixed the tipo in that last note')).edit('Fixed the typo in that last note')
   // The two jobs still running report at NOW, the moment every page is held at: "updated 0 s ago", always.
+  // They take a day to go stale: the hub's stall watch counts real time, which the held clock does not stop.
   at(0)
-  await job('models', { value: 33.2 })
-  await job('build', { detail: 'linking' })
+  await job('models', { value: 33.2, stale_after_s: 86_400 })
+  await job('build', { detail: 'linking', stale_after_s: 86_400 })
 
   // Unread, and a mention: never opened by any scene, so they stay as they are.
   at(2 * HOUR)

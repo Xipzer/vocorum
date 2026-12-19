@@ -155,9 +155,9 @@ test('progress keeps its pace of an event a second when the wall clock is set fo
 test('the hub calls a job stalled when nothing came for stale_after_s, and running again at the next word', async () => {
   const thread = await session('stall')
   await put(thread.id, 'copy', { label: 'Copy', value: 1, max: 10, stale_after_s: 30 })
-  await t.hub.jobs.sweep(Date.now() + 29_000)
+  await t.hub.jobs.sweep(performance.now() + 29_000)
   expect((await jobs(thread.id))[0]!.state).toBe('running')
-  await t.hub.jobs.sweep(Date.now() + 31_000)
+  await t.hub.jobs.sweep(performance.now() + 31_000)
   await waitFor(() => events(thread.id).at(-1)?.job?.state === 'stalled')
   expect((await jobs(thread.id))[0]).toMatchObject({ state: 'stalled', value: 1 })
   expect(((await (await put(thread.id, 'copy', { value: 2 })).json()) as { job: Job }).job.state).toBe('running')
@@ -169,18 +169,21 @@ test('the hub calls a job stalled when nothing came for stale_after_s, and runni
 
 test('a job that sets no stale_after_s is called stalled after three of its longest recent gaps, from 10 s up to 120 s', async () => {
   const thread = await session('pace')
-  // The hub's clock moves only when the test says, so the gaps between reports are exact.
-  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+  // The stall watch counts on the monotonic clock. Here that clock moves only when the test says,
+  // and from a whole millisecond: that clock reads in fractions, and sums of fractions round, so a
+  // gap of 30 s could measure a hair over and the job read stalled a second late.
+  let tick = Math.floor(performance.now())
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => tick)
   try {
     const state = async (id: string) => (await jobs(thread.id)).find((j) => j.id === id)!.state
     // Reports the job's PUTs `gaps` seconds apart, then says when it is first called stalled.
     const stalledAfter = async (id: string, gaps: number[], first: Record<string, unknown> = {}) => {
       expect((await put(thread.id, id, { label: id, value: 0, ...first })).status).toBe(200)
       for (const [i, gap] of gaps.entries()) {
-        vi.setSystemTime(Date.now() + gap * 1000)
+        tick += gap * 1000
         expect((await put(thread.id, id, { value: i + 1 })).status).toBe(200)
       }
-      const last = Date.now()
+      const last = tick
       let s = 1
       for (; s <= 400; s++) {
         await t.hub.jobs.sweep(last + s * 1000)
@@ -201,12 +204,27 @@ test('a job that sets no stale_after_s is called stalled after three of its long
     expect((await jobs(thread.id)).find((j) => j.id === 'every-2s')!.stale_after_s).toBe(120)
 
     // A stalled job that reports again is running again.
-    vi.setSystemTime(Date.now() + 15_000)
+    tick += 15_000
     expect(((await (await put(thread.id, 'every-2s', { value: 9 })).json()) as { job: Job }).job.state).toBe('running')
     expect(await state('every-2s')).toBe('running')
     for (const id of ['every-2s', 'every-30s', 'uneven', 'settled', 'slow', 'single', 'explicit']) await put(thread.id, id, { state: 'done' })
   } finally {
-    vi.useRealTimers()
+    clock.mockRestore()
+  }
+})
+
+// A time sync that sets the wall clock forward is not silence (clock-step.test.ts).
+test('a job is not called stalled because the wall clock was set forward', async () => {
+  const thread = await session('stall watch through a clock step')
+  await put(thread.id, 'copy', { label: 'Copy', value: 1, stale_after_s: 10 })
+  const back = wallClockForward(11_000)
+  try {
+    // The watch's own look, at this moment.
+    await t.hub.jobs.sweep()
+    expect((await jobs(thread.id))[0]!.state).toBe('running')
+  } finally {
+    back()
+    await put(thread.id, 'copy', { state: 'done' })
   }
 })
 
@@ -217,9 +235,9 @@ test('a job outlives a hub restart, and the wait for its next word starts then',
   await reborn.start()
   try {
     expect((await reborn.read(thread.id)).jobs).toEqual([job])
-    await reborn.sweep(Date.now() + 9_000)
+    await reborn.sweep(performance.now() + 9_000)
     expect((await reborn.read(thread.id)).jobs[0]!.state).toBe('running')
-    await reborn.sweep(Date.now() + 11_000)
+    await reborn.sweep(performance.now() + 11_000)
     expect((await reborn.read(thread.id)).jobs[0]!.state).toBe('stalled')
   } finally {
     reborn.stop()
@@ -412,7 +430,7 @@ test('a lost request response is recovered by the runner, and neither stale prog
   await waitFor(() => events(id).some(e => e.job?.cancel?.id === job!.cancel!.id))
   expect((await put(id, 'task', { ...opted, cancellable: false, at: 11 })).status).toBe(409)
   await put(id, 'task', { ...opted, at: 12, value: 5 })
-  await t.hub.jobs.sweep(Date.now() + 130_000)
+  await t.hub.jobs.sweep(performance.now() + 130_000)
   expect(await pending()).toMatchObject([{ state: 'stalled', value: 5, cancel: job!.cancel }])
   await put(id, 'task', { run_id: firstRun, at: 13, state: 'done' })
   expect(await pending()).toEqual([])
