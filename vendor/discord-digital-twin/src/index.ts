@@ -736,10 +736,11 @@ export class DigitalDiscord {
   }
 
   // A user changes their profile (display name, avatar hash): GUILD_MEMBER_UPDATE in each guild.
-  async simulateUserUpdate({ userId, globalName, avatar }: { userId: string; globalName?: string | null; avatar?: string | null }): Promise<void> {
+  async simulateUserUpdate({ userId, globalName, avatar }: { userId: string; globalName?: string | null; avatar?: string | null }): Promise<APIUser> {
     const user = await this.prisma.user.update({ where: { id: userId }, data: { ...(globalName !== undefined && { globalName }), ...(avatar !== undefined && { avatar }) } })
     const members = await this.prisma.guildMember.findMany({ where: { userId } })
     for (const member of members) this.server?.gateway.broadcast(GatewayDispatchEvents.GuildMemberUpdate, { ...memberToAPI({ ...member, user }), guild_id: member.guildId })
+    return userToAPI(user)
   }
 
   // A user's status changes: PRESENCE_UPDATE in each of their guilds, to bots with the

@@ -2330,7 +2330,9 @@ export function createServer({
     if (guilds === null) return null
     // Read-only, like rest_proxy.rs is_client_authorized_for_route.
     if (scope.kind === 'allowed-without-guild') {
-      return req.method === 'GET' ? null : Response.json({ error: 'REST route is outside the authorized guild scope' }, { status: 403 })
+      // A client with its own user may change that user (PATCH /users/@me); the shared bot is every client's.
+      const self = req.method === 'PATCH' && /^\/(?:api\/)?v10\/users\/(?:@|%40)me$/i.test(new URL(req.url ?? '/', 'http://localhost').pathname) && clientUser?.(token)
+      return req.method === 'GET' || self ? null : Response.json({ error: 'REST route is outside the authorized guild scope' }, { status: 403 })
     }
     if (scope.kind === 'denied') return Response.json({ error: 'REST route is outside the authorized guild scope' }, { status: 403 })
     if (scope.kind === 'guild') {

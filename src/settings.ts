@@ -204,6 +204,26 @@ export class Settings {
     return this.hub.guilds.find((g) => g.id === id)
   }
 
+  // PATCH /users/@me from a machine bot with its own user: its picture, as a data URI or null
+  // (Discord's body). The file and hash are kept as for a person's own picture.
+  async setBotAvatar(userId: string, body: Record<string, unknown>) {
+    if (Object.keys(body).some((k) => k !== 'avatar') || !('avatar' in body)) throw new HttpError(400, 'Only avatar can be changed')
+    const avatar = body['avatar']
+    let data: Buffer | null = null
+    if (avatar !== null) {
+      const m = typeof avatar === 'string' ? /^data:image\/[a-z+.-]+;base64,([A-Za-z0-9+/=\s]+)$/.exec(avatar) : null
+      if (!m) throw new HttpError(400, 'avatar must be a data:image/...;base64 URI or null')
+      data = Buffer.from(m[1]!, 'base64')
+      if (data.length > IMAGE_LIMIT || !imageType(data)) throw new HttpError(400, 'Send a PNG, JPEG, GIF or WebP image of at most 4 MB')
+    }
+    const file = this.mediaFile('avatar', userId)
+    if (data) writeImage(file, data)
+    else fs.rmSync(file, { force: true })
+    const user = await this.hub.twin.simulateUserUpdate({ userId, avatar: data && crypto.createHash('sha256').update(data).digest('hex').slice(0, 32) })
+    this.hub.events.send('USER_UPDATE', await this.profile(userId), { users: await this.hub.access.peers(userId) })
+    return user
+  }
+
   // The avatar of a user mirrored from Discord (its Discord avatar bytes). The user's hash was
   // set when the user was mirrored, often before the bytes came: the people who see them are told
   // the user changed, so a window that asked too early and got nothing asks again.

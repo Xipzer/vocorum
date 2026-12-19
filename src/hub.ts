@@ -260,6 +260,17 @@ export class Hub {
         interactionMessageWrite: (input, write) => this.boards.viaInteraction(input.clients && [...input.clients].map((key) => this.activeBotTokens.get(key)), input, write),
         // The board writer's partial updates: PUT /api/v10/channels/{thread}/board/blocks/{id}.
         apiRoute: async ({ clientKey, authorId, method, pathname, body }) => {
+          // A machine bot with its own user sets its picture (discord.js client.user.setAvatar).
+          if (method === 'PATCH' && /^\/api\/v10\/users\/(?:@|%40)me$/i.test(pathname)) {
+            if (this.botUsers.get(clientKey) !== authorId) return Response.json({ message: 'Only a machine bot with its own user can change it', code: 50001 }, { status: 403 })
+            try {
+              return Response.json(await this.settings.setBotAvatar(authorId, JSON.parse((await body(8 * 1024 * 1024)).toString('utf8') || '{}')))
+            } catch (error) {
+              if (error instanceof HttpError) return Response.json({ message: error.message, code: 50035 }, { status: error.status })
+              if (error instanceof SyntaxError) return Response.json({ message: 'Invalid JSON', code: 50109 }, { status: 400 })
+              throw error
+            }
+          }
           const m = /^\/api\/v10\/channels\/(\d{1,20})\/board\/blocks\/([^/]{1,64})$/.exec(pathname)
           if (!m) return null
           if (method !== 'PUT') return Response.json({ message: '405: Method Not Allowed', code: 0 }, { status: 405 })
