@@ -84,7 +84,10 @@ for (const theme of shots ? ['vocorum','dark'] : ['vocorum']) for (const size of
       for (const step of ['live','reload']) {
         if (step === 'reload') { await p.reload(); await row.waitFor() }
         await settle(p); await shot(p,`deleted-${step}`)
-        expect.soft(await preview.innerText()).toBe('Original message was deleted')
+        // Waited for, not read once: until the lookup of the original has answered the preview says
+        // "Click to see the original message", and a read at that moment took those words for the end.
+        // Trimmed: WebKit ends the preview's text with a line break at the desktop width.
+        await expect.poll(async () => (await preview.innerText()).trim()).toBe('Original message was deleted')
         expect(await row.innerText()).toContain('Reply survives')
         expect(await row.innerText()).not.toContain('Words to remove')
         expect(await row.locator('.message-time').getAttribute('title')).toBe(stamp)
@@ -95,7 +98,7 @@ for (const theme of shots ? ['vocorum','dark'] : ['vocorum']) for (const size of
         await f.go(next, `#/c/${t.id}`)
         const unobserved = next.locator(`#m-${reply.id} .reply-preview`)
         await unobserved.waitFor(); await shot(next,'unknown')
-        expect.soft(await unobserved.innerText()).toBe('Original message unavailable')
+        await expect.poll(async () => (await unobserved.innerText()).trim()).toBe('Original message unavailable')
       } finally { await next.context().close() }
     } finally { await p.context().close() }
   })
