@@ -4,7 +4,7 @@ import path from 'node:path'
 import { once } from 'node:events'
 import { Client, ChannelType, GatewayIntentBits, type TextChannel } from 'discord.js'
 import WebSocket from 'ws'
-import { beforeAll, afterAll, expect, test, vi } from 'vitest'
+import { beforeAll, afterAll, expect, onTestFinished, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
 import { Hub } from '../src/hub.ts'
 import { BOARD_FILE } from '../src/workspace-board.ts'
@@ -692,26 +692,33 @@ test('actions: 2 in the header puts the version in the custom_id; the click is s
 test('a choice waits for the bot: acknowledged it stands, unacknowledged in 3 s it is released and a late acknowledgement is refused', async () => {
   const th = await parent.threads.create({ name: 'action-ack' }), id = th.id
   await th.send({ content: 'Board updated', files: [file(liveBoard(1))] })
-  let mode: 'slow' | 'silent' | 'prompt' = 'slow'
-  const ignored: import('discord.js').ButtonInteraction[] = []
+  let mode: 'held' | 'silent' | 'prompt' = 'held'
+  const held: import('discord.js').ButtonInteraction[] = [], ignored: import('discord.js').ButtonInteraction[] = []
   const onClick = (i: import('discord.js').Interaction) => {
     if (!i.isButton() || i.channelId !== id) return
-    if (mode === 'silent') ignored.push(i)
-    else if (mode === 'slow') setTimeout(() => void i.deferUpdate(), 1000)
+    if (mode === 'held') held.push(i)
+    else if (mode === 'silent') ignored.push(i)
     else void i.deferUpdate()
   }
   bot.on('interactionCreate', onClick)
+  // The hub counts Discord's 3 s on Date. Where the bot does answer, Date stands still for the click, so a
+  // busy machine cannot run the 3 s out before the answer is in: the order of events decides, not their speed.
+  const answered = async <T>(click: () => Promise<T>) => { vi.useFakeTimers({ toFake: ['Date'] }); try { return await click() } finally { vi.useRealTimers() } }
+  onTestFinished(() => { vi.useRealTimers() })
   try {
     const act = (body: unknown, device = member) => device.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: body })
     const latest = async () => (await view(id)).board.versions.at(-1) as { choices: unknown[]; pending?: Array<{ block: string; option: string; user_id: string; state: string }> }
-    // Acknowledged after a second: it waits, nobody else can choose meanwhile, then it stands.
-    const slow = act({ v: 1, block: 'ask', option: 'yes' })
-    await waitFor(async () => (await latest()).pending?.[0]?.state === 'waiting')
-    expect((await latest()).pending).toEqual([{ block: 'ask', option: 'yes', user_id: memberId, at: expect.any(String), state: 'waiting' }])
-    const meanwhile = await act({ v: 1, block: 'ask', option: 'no' }, owner)
-    expect(meanwhile.status).toBe(409); expect(await meanwhile.json()).toEqual({ error: 'Waiting for the agent', reason: 'waiting' })
-    const stood = await slow
-    expect(stood.status).toBe(200); expect(await stood.json()).toMatchObject({ acknowledged: true, custom_id: 'board:ask:yes' })
+    // Acknowledged late: it waits, nobody else can choose meanwhile, then it stands.
+    await answered(async () => {
+      const slow = act({ v: 1, block: 'ask', option: 'yes' })
+      const waiting = await waitFor(async () => { const pending = (await latest()).pending; return pending?.[0]?.state === 'waiting' ? pending : undefined })
+      expect(waiting).toEqual([{ block: 'ask', option: 'yes', user_id: memberId, at: expect.any(String), state: 'waiting' }])
+      const meanwhile = await act({ v: 1, block: 'ask', option: 'no' }, owner)
+      expect(meanwhile.status).toBe(409); expect(await meanwhile.json()).toEqual({ error: 'Waiting for the agent', reason: 'waiting' })
+      await waitFor(() => held.length === 1); await held[0]!.deferUpdate()
+      const stood = await slow
+      expect(stood.status).toBe(200); expect(await stood.json()).toMatchObject({ acknowledged: true, custom_id: 'board:ask:yes' })
+    })
     expect(await latest()).toMatchObject({ choices: [{ block: 'ask', option: 'yes', user_id: memberId }] }); expect((await latest()).pending).toBeUndefined()
     // Never acknowledged: after Discord's 3 s the choice is released and shown as failed.
     expect((await publish(id, liveBoard(2), (await view(id)).board.message_id)).status).toBe(200)
@@ -722,15 +729,16 @@ test('a choice waits for the bot: acknowledged it stands, unacknowledged in 3 s 
     expect(silent.status).toBe(200); expect(await silent.json()).toMatchObject({ acknowledged: false, released: true, custom_id: 'board:ask:no' })
     expect(await latest()).toMatchObject({ choices: [], pending: [{ block: 'ask', option: 'no', user_id: memberId, state: 'failed' }] })
     // Too late: the bot's acknowledgement is refused as Discord does (Unknown interaction), and changes nothing.
+    await waitFor(() => ignored.length === 1)
     await expect(ignored[0]!.deferUpdate()).rejects.toMatchObject({ code: 10062 })
     expect((await latest()).choices).toEqual([])
-    // The failure shows for a few seconds, then the block is as before the click.
-    const failedAt = Date.now()
+    // The failure shows for a few seconds, then the block is as before the click. Counted from the click
+    // (the 3 s of waiting, then the showing), so a slow machine only adds to it.
     await waitFor(async () => (await latest()).pending === undefined)
-    expect(Date.now() - failedAt).toBeGreaterThan(ACTION_FAILED_MS - 4000)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(3000 + ACTION_FAILED_MS - 1000)
     // Released: anyone may choose again, and an acknowledged choice stands.
     mode = 'prompt'
-    const again = await act({ v: 2, block: 'ask', option: 'yes' }, owner)
+    const again = await answered(() => act({ v: 2, block: 'ask', option: 'yes' }, owner))
     expect(await again.json()).toMatchObject({ acknowledged: true })
     expect(await latest()).toMatchObject({ choices: [{ block: 'ask', option: 'yes', user_id: t.config.ownerUserId }] })
     expect((await latest()).pending).toBeUndefined()
