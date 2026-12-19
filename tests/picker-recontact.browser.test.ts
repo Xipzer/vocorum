@@ -6,6 +6,7 @@ import path from 'node:path'
 import { build } from 'esbuild'
 import { chromium, type Browser, type CDPSession, type Page } from 'playwright-core'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { finger as hand, springAt, type Finger } from './touch-kit.ts'
 
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) && fs.readdirSync(cache).sort().reverse()
@@ -13,7 +14,7 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cach
 const check = test.runIf(!!executablePath)
 const proof = process.env['PICKER_PROOF'], url = 'http://127.0.0.1:9876/'
 type Kind = 'photo' | 'emoji'
-let browser: Browser, script: string, css: string, p: Page, client: CDPSession, errors: string[]
+let browser: Browser, script: string, css: string, p: Page, client: CDPSession, tip: Finger, errors: string[]
 beforeAll(async () => {
   if (!executablePath) return
   const resolveDir = path.resolve(import.meta.dirname, '../web/src')
@@ -96,7 +97,8 @@ async function open(kind: Kind, theme: string, keyboard = false) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: 'no-preference' })
   p = await ctx.newPage()
-  p.setDefaultTimeout(3000)
+  // When to give up, not how fast it must be: a starved page answers late and is still right.
+  p.setDefaultTimeout(15_000)
   p.on('pageerror', e => errors.push(e.message))
   await p.routeWebSocket('**/*', ws => ws.close())
   await p.route('**/*', r => {
@@ -111,6 +113,8 @@ async function open(kind: Kind, theme: string, keyboard = false) {
   await p.addStyleTag({ url: '/picker.css' })
   await p.addScriptTag({ url: '/picker.js' })
   client = await ctx.newCDPSession(p)
+  // Every stroke on the finger's own clock: a flick reads as a flick, a rest as a rest, under any load.
+  tip = await hand(p, { cdp: client })
   await p.evaluate(keyboard => {
     document.addEventListener('touchstart', e => {
       const target = e.target as Element, sheet = target.closest('.attach-sheet')
@@ -128,11 +132,12 @@ async function open(kind: Kind, theme: string, keyboard = false) {
   await p.locator(kind === 'photo' ? '.attach-tile[aria-pressed]' : '.emoji-scroll').first().waitFor()
   if (!keyboard) await settled()
 }
-const lift = () => client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+const lift = (quick = false) => tip.up({ quick })
 async function finger(y: number, x = 5) {
-  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-  return async (dy: number, dx = 0) => {
-    await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] })
+  await tip.down(y, x)
+  // `quick`: a flick's move, one frame after the last event, however late it is sent.
+  return async (dy: number, dx = 0, quick = false) => {
+    await tip.move(y + dy, x + dx, { quick })
     // A native scroll can be composited before its move reaches the grid listener.
     await p.waitForFunction(y => document.body.dataset.y === String(y), y + dy)
     await frame()
@@ -143,7 +148,7 @@ async function finger(y: number, x = 5) {
 async function full() {
   const half = await capture(), move = await finger(Math.round(half.top + 118))
   await move(-half.limit + 12)
-  await p.waitForTimeout(130)
+  tip.rest(130) // let go at rest
   await lift()
   await settled()
   const rest = await capture()
@@ -159,8 +164,11 @@ async function sendPhoto() {
   const rest = await capture(), y = Math.round(rest.top + 250)
   const touch = await finger(y)
   await touch(136)
-  await p.waitForTimeout(130)
+  tip.rest(130) // let go at rest
+  // The next contact finds the return 140 ms in, however late it comes; and no sooner than it did.
+  const spring = await springAt(p, '.attach-sheet', 140)
   await lift()
+  await spring()
   await p.waitForTimeout(140)
   const again = await finger(y)
   await p.waitForTimeout(360)
@@ -176,7 +184,7 @@ async function sendPhoto() {
   return { rest, held, moved, reversed, sink }
 }
 
-const cancelTouch = () => client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+const cancelTouch = () => tip.cancel()
 const pickerState = () => p.evaluate(() => {
   const el = document.querySelector('.attach-sheet')
   return { top: el?.getBoundingClientRect().top ?? null, held: !!el?.classList.contains('held'),
@@ -216,7 +224,7 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
       const returning = mode === 'return' || mode === 'caught'
       const pulled = await move(returning ? -134 : 82)
       if (returning) {
-        await p.waitForTimeout(130)
+        tip.rest(130) // let go at rest
         await lift()
         await p.waitForTimeout(120)
         if (mode === 'caught') await finger(y)
@@ -307,14 +315,15 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
       if (stop === 'cancel') await cancelTouch()
       else {
         if (stop === 'second') {
-          await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [
-            { id: 0, x: 168, y: y + dy }, { id: 1, x: 232, y: y + dy },
-          ] })
+          await tip.down([{ id: 0, x: 168, y: y + dy }, { id: 1, x: 232, y: y + dy }])
           expect(await p.evaluate(() => document.body.dataset.second)).toBe('yes')
         } else await p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
         await lift() // A later lift must not finish the interrupted drag again.
       }
+      // Long enough for a wrong second ending to begin; then read once the drawer stands still, however
+      // late a starved page started its return.
       await p.waitForTimeout(550)
+      await settled()
       const after = await pickerState()
       // If an interruption closed the photo grid, inspect the selection after reopening it.
       if (kind === 'photo' && after.top === null) {
@@ -339,8 +348,8 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     await open(kind, theme)
     const half = await pickerState(), raised = await full()
     const collapse = await finger(Math.round(raised.top + 144))
-    await collapse(124)
-    await lift()
+    await collapse(124, 0, true)
+    await lift(true) // a flick down: let go on the next frame
     await settled()
     const lowered = await pickerState()
     expect(lowered.top).toBe(half.top)
@@ -366,8 +375,11 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     if (caughtReturn) {
       const first = await finger(y)
       await first(-134)
-      await p.waitForTimeout(130)
+      tip.rest(130) // let go at rest
+      // The next contact finds the return 140 ms in, however late it comes; and no sooner than it did.
+      const spring = await springAt(p, '.attach-sheet', 140)
       await lift()
+      await spring()
       await p.waitForTimeout(140)
       const next = await finger(y)
       caught = await next(128)
@@ -394,15 +406,18 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     const rest = await capture(), y = Math.round(rest.top + 118)
     const move = await finger(y)
     const pulled = await move(-134)
-    await p.waitForTimeout(130)
+    tip.rest(130) // let go at rest
+    // The next contact finds the return 140 ms in, however late it comes; and no sooner than it did.
+    const spring = await springAt(p, '.attach-sheet', 140)
     await lift()
     // Recontact partway through the 440 ms return and hold past its deadline,
     // before a photo's separate long-press preview would be due.
+    await spring()
     await p.waitForTimeout(140)
     const next = await finger(y)
     await p.waitForTimeout(360)
     const held = await capture(), first = await next(-38), reversed = await next(22)
-    await p.waitForTimeout(130)
+    tip.rest(130) // let go at rest
     await lift()
     await settled()
     const after = await capture()
@@ -420,13 +435,16 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     if (kind === 'photo') await p.locator('.attach-tile[aria-pressed]').first().tap()
     const rest = await full(), y = Math.round(rest.top + 250)
     const move = await finger(y), pulled = await move(138)
-    await p.waitForTimeout(130)
+    tip.rest(130) // let go at rest
+    // The next contact finds the return 140 ms in, however late it comes; and no sooner than it did.
+    const spring = await springAt(p, '.attach-sheet', 140)
     await lift()
+    await spring()
     await p.waitForTimeout(140)
     const next = await finger(y)
     await p.waitForTimeout(360)
     const held = await capture(), first = await next(36), reversed = await next(-18)
-    await p.waitForTimeout(130)
+    tip.rest(130) // let go at rest
     await lift()
     await settled()
     const after = await capture()
@@ -448,7 +466,7 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     const move = await finger(Math.round(rest.top + 250))
     await move(48)
     const crossed = await move(174), reversed = await move(46)
-    await p.waitForTimeout(130)
+    tip.rest(130) // let go at rest
     await lift()
     await settled()
     const after = await capture()
@@ -463,8 +481,11 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     const rest = await capture(), y = Math.round(rest.top + 135)
     const move = await finger(y)
     await move(-130)
-    await p.waitForTimeout(130)
+    tip.rest(130) // let go at rest
+    // The next contact finds the return 140 ms in, however late it comes; and no sooner than it did.
+    const spring = await springAt(p, '.attach-sheet', 140)
     await lift()
+    await spring()
     await p.waitForTimeout(140)
     const next = await finger(y, 194)
     await next(2, -108)
@@ -485,7 +506,7 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     const next = await finger(Math.round(entering.top + 114))
     await p.waitForTimeout(380)
     const held = await capture(), moved = await next(-50)
-    await p.waitForTimeout(130)
+    tip.rest(130) // let go at rest
     await lift()
     await settled()
     const rest = await capture()

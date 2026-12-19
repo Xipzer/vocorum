@@ -17,10 +17,15 @@ type Points = Point | Point[]
  *  for that long before its next event, without a real wait: a release at rest. */
 export async function finger(p: Page, { x = 0, step = 16, cdp }: { x?: number; step?: number; cdp?: CDPSession } = {}) {
   const session = cdp ?? await p.context().newCDPSession(p)
+  // The finger's own times, in ms on a clock nobody sets (performance.now()). The browser reads an
+  // event's `timestamp` against the wall clock as it stands when the event arrives: an event dated T
+  // happened (now - T) ago. So a time is put on the wall clock only as it is sent, by its age, and a
+  // wall clock stepped in the middle of a stroke (a time sync) changes nothing: dated on the wall clock
+  // itself, the events after the step read as seconds before or after the ones before it.
   let at = 0, last: Point[] = [{ x, y: 0 }]
-  const stamp = (ms: number, quick: boolean) => { at = quick ? at + ms / 1000 : Math.max(at + ms / 1000, Date.now() / 1000) }
+  const stamp = (ms: number, quick: boolean) => { at = quick ? at + ms : Math.max(at + ms, performance.now()) }
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: Point[]) =>
-    session.send('Input.dispatchTouchEvent', { type, touchPoints: points, timestamp: at })
+    session.send('Input.dispatchTouchEvent', { type, touchPoints: points, timestamp: (Date.now() - (performance.now() - at)) / 1000 })
   const list = (y: number | Points, px?: number): Point[] =>
     typeof y === 'number' ? [{ x: px ?? last[0]!.x, y }] : Array.isArray(y) ? y : [y]
   return {
@@ -43,17 +48,17 @@ export async function finger(p: Page, { x = 0, step = 16, cdp }: { x?: number; s
       return send('touchCancel', [])
     },
     /** Held still for `ms`: the next event comes that long after the last, or later. */
-    rest(ms: number) { at += ms / 1000 },
+    rest(ms: number) { at += ms },
   }
 }
 export type Finger = Awaited<ReturnType<typeof finger>>
 
 // The page's side of the waits below, typed here as far as they use it: this file is also checked
 // without the DOM's types. (Functions, not source text: the hub's page allows no eval.)
-type Anim = { playState: string; effect: { getComputedTiming(): { endTime?: number | null } } | null; transitionProperty?: string; currentTime: number | null; pause(): void }
+type Anim = { playState: string; effect: { getComputedTiming(): { endTime?: number | null } } | null; transitionProperty?: string; currentTime: number | null; pause(): void; play(): void }
 type PageWindow = {
   requestAnimationFrame(f: () => void): number
-  document: { getAnimations(): Anim[]; querySelector(s: string): { getAnimations(o?: { subtree: boolean }): Anim[] } | null }
+  document: { getAnimations(): Anim[]; querySelector(s: string): { getAnimations(o?: { subtree: boolean }): Anim[] } | null; addEventListener(t: string, f: () => void, o: object): void }
 }
 
 /** Two painted frames: what a step changed has been laid out and drawn. */
@@ -74,9 +79,10 @@ export const settle = (p: Page, selector?: string) =>
   }, selector ?? null, { polling: 'raf' })
 
 /** Arms `selector` before it is let go: the spring it is let go into (a transition of its own) is
- *  stopped `ms` into its run, as a frame `ms` after the lift would show it, so what a finger coming
- *  down then catches is the same however slowly the machine got there. Catching it (or anything else
- *  that ends the transition) takes it from there. Resolves the returned wait once it is stopped. */
+ *  stopped `ms` into its run and waits there for the next finger. As that finger comes down the spring
+ *  runs on from there, so the page is exactly as a finger landing `ms` after the lift finds it, however
+ *  slowly the machine got there: caught, it is caught there; not caught, it goes on to its end in its
+ *  own time, as it would have. Resolves the returned wait once the spring is stopped. */
 export async function springAt(p: Page, selector: string, ms: number) {
   const key = `spring${Math.random().toString(36).slice(2)}`
   await p.evaluate(({ s, ms, key }) => {
@@ -87,7 +93,10 @@ export async function springAt(p: Page, selector: string, ms: number) {
     const stop = new AbortController()
     el.addEventListener('transitionrun', (e) => {
       if (e.target !== el) return
-      for (const a of el.getAnimations()) if (a.transitionProperty !== undefined && a.playState === 'running') { a.pause(); a.currentTime = ms }
+      const held = el.getAnimations().filter((a) => a.transitionProperty !== undefined && a.playState === 'running')
+      for (const a of held) { a.pause(); a.currentTime = ms }
+      // Before anything of the page's hears that touch (capture, from the document).
+      w.document.addEventListener('touchstart', () => { for (const a of held) if (a.playState === 'paused') a.play() }, { capture: true, once: true })
       w[key] = true
       stop.abort()
     }, { signal: stop.signal })

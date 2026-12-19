@@ -210,6 +210,43 @@ export async function keepBrowsersOffline() {
   }
 }
 
+// A failure that comes with load is proven without loading the machine: SLOW_PAGE=8 slows the main
+// thread of every Chromium page a test opens eight times (CDP's CPU throttling), as a starved machine
+// slows the page while the test's own commands still arrive on time. The unchanged test must fail
+// that way, and the fixed one pass at 8 and at 20, run alone:
+//   SLOW_PAGE=8 node_modules/.bin/vitest run --maxWorkers=1 tests/<file>
+// Never with busy loops beside the run: those starve every other run on the machine as well.
+export async function slowPages(rate = Number(process.env['SLOW_PAGE'])) {
+  if (!(rate > 1)) return
+  const { chromium } = await import('playwright-core')
+  const type = Object.getPrototypeOf(chromium) as { launch: typeof chromium.launch; slowed?: true }
+  if (type.slowed) return
+  type.slowed = true
+  const launch = type.launch
+  type.launch = async function (this: typeof chromium, options) {
+    const browser = await launch.call(this, options)
+    const proto = Object.getPrototypeOf(browser) as { newContext: typeof browser.newContext; slowed?: true }
+    if (proto.slowed) return browser
+    proto.slowed = true
+    const newContext = proto.newContext
+    proto.newContext = async function (this: typeof browser, contextOptions) {
+      const context = await newContext.call(this, contextOptions)
+      const pages = Object.getPrototypeOf(context) as { newPage: BrowserContext['newPage']; slowed?: true }
+      if (pages.slowed) return context
+      pages.slowed = true
+      const newPage = pages.newPage
+      pages.newPage = async function (this: BrowserContext) {
+        const page = await newPage.call(this)
+        // Only Chromium has the throttle; another engine's pages are as they were.
+        if (this.browser()?.browserType().name() === 'chromium') await (await this.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate })
+        return page
+      }
+      return context
+    }
+    return browser
+  }
+}
+
 // A hub in a test is reached as Tailscale Serve would put it: every request carries the device's
 // Tailscale login (the tests give it with extraHTTPHeaders). Chromium sends no extra headers with an
 // audio worklet's module script, so on a hub that checks the login /voice-worklet.js was refused and
