@@ -98,7 +98,9 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 // The chat's foot is lifted by a transform in the app, even at rest, so it is a layer of its own
 // there: what opens from the box is painted with the foot, however high it is numbered. In a
 // browser the + drawer (30) lies over an iPad's channel list (6); in the app the list cut it off.
-test.skipIf(!behaviour)('in the iPad app, the + drawer lies over the channel list, from edge to edge', async () => {
+// Since 09fa9b79 the drawer keeps to the chat's column, so it must still be on top there, and the
+// list beside it stays uncovered.
+test.skipIf(!behaviour)('in the iPad app, the + drawer lies over the chat across its column, and the channel list stays uncovered', async () => {
   const size = { width: 1376, height: 1032 }
   const p = await f.page(size, {}, { touch: true, ios: [...IOS_APP_FEATURES, 'photos', 'photos-pick'] })
   await p.addInitScript(PHOTOS)
@@ -108,13 +110,18 @@ test.skipIf(!behaviour)('in the iPad app, the + drawer lies over the channel lis
     await p.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
     await p.getByRole('button', { name: 'Add to message' }).tap()
     await p.locator('.attach-sheet.grid .attach-grid li').first().waitFor()
-    // A point in the channel list's part of the screen, a little way down the drawer.
+    // Across the chat's column, as the box is (09fa9b79): a point a little way down the drawer is the
+    // drawer, and a point in the channel list at that height is still the list.
     const at = () => p.evaluate(() => {
-      const list = document.querySelector('.app > .sidebar')!.getBoundingClientRect(), drawer = document.querySelector('.attach-sheet')!.getBoundingClientRect()
-      const x = 40, y = Math.round(drawer.top) + 60
-      return { across: [Math.round(drawer.left), Math.round(drawer.width)], inList: x > list.left && x < list.right && y > list.top && y < Math.min(list.bottom, innerHeight), drawer: Boolean(document.elementFromPoint(x, y)?.closest('.attach-sheet')) }
+      const list = document.querySelector('.app > .sidebar')!.getBoundingClientRect(), chat = document.querySelector('section.chat')!.getBoundingClientRect()
+      const drawer = document.querySelector('.attach-sheet')!.getBoundingClientRect(), y = Math.round(drawer.top) + 60
+      return {
+        across: [Math.round(drawer.left) - Math.round(chat.left), Math.round(drawer.width) - Math.round(chat.width)],
+        drawer: Boolean(document.elementFromPoint(drawer.left + drawer.width / 2, y)?.closest('.attach-sheet')),
+        list: Boolean(document.elementFromPoint(list.left + 40, y)?.closest('.sidebar')),
+      }
     })
-    await expect.poll(at).toEqual({ across: [0, size.width], inList: true, drawer: true })
+    await expect.poll(at).toEqual({ across: [0, 0], drawer: true, list: true })
   } finally { await p.context().close() }
 }, 60_000)
 
