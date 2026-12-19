@@ -57,10 +57,12 @@ test.skipIf(!behaviour)('the rail keeps the servers; Agents, Machines and Inbox 
   await p.locator('.agents-button').waitFor()
   const names = await order(p)
   expect(names).toEqual(['Direct messages', '|', f.hub.options.config.guildName, 'Friends'])
-  // The counts stay on the icons: three need him (the demo's own question and two more), a
-  // mention in each server.
+  // The counts stay on the icons, each thing once, where it belongs (lesser point 2, 19 Dec): the
+  // three agents that need him (the demo's own question and two more) on the robot, and on the bell
+  // the mention in each server only (it counted the three agents again, 5).
   await expect.poll(() => p.locator('.agents-button .count-badge').textContent()).toBe('3')
-  await expect.poll(() => p.locator('.inbox-button .count-badge').textContent()).toBe('5')
+  await expect.poll(() => p.locator('.inbox-button .count-badge').textContent()).toBe('2')
+  expect(await p.locator('.inbox-button').getAttribute('aria-label')).toBe('Inbox: 2 waiting for you')
   expect(await p.locator('.agents-button').getAttribute('aria-label')).toBe('Agents: 3 need you')
   expect(await p.locator('.user-panel > .scheduled-button, .user-panel > .services-button').count()).toBe(0)
   // Gone from the channel list, which now starts with the server's own rows.

@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold, type Size } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 
 let f: Fold
 const shots = process.env['SYSTEM_PAIRS']
@@ -44,6 +45,9 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
   async function scene(patches: object[], thread = true, reduce = false) {
     const { id, rows } = channels[Number(thread)]!
     const p = await f.page(size, { theme, ...(reduce && { 'reduce-motion': 'on' }) }, { touch, ios: touch, windows: !touch })
+    // WebKit sends no Secure cookie on a plain localhost socket: the hub's live updates (a renamed
+    // author, a sticker arriving) reach it through the shared bridge, as its sibling files do.
+    if (engine === 'webkit') await pairedEvents(f, p)
     const messages: object[] = [], reads: string[] = [], writes: string[] = [], errors: string[] = []
     p.on('pageerror', e => errors.push(e.name))
     await p.route('**/stickers/**', r => {

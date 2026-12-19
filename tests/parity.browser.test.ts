@@ -108,7 +108,10 @@ test.skipIf(!ready)('the app icon and tab title follow the same inbox count with
     Object.assign(navigator, { setAppBadge: async (n: number) => void w.badges.push(n), clearAppBadge: async () => void w.badges.push(null) })
   })
   const last = () => p.evaluate(() => (window as unknown as { badges: Array<number | null> }).badges.at(-1))
-  const inbox = () => p.locator('.inbox-button').evaluate(button => Number(button.querySelector('.num')?.textContent ?? 0))
+  // The icon counts each thing once, as the user panel does (lesser point 2, 19 Dec): the bell's
+  // count and the robot's (agents waiting on him) together.
+  const icon = (kind: string) => p.locator(`.${kind}-button`).evaluate(button => Number(button.querySelector('.num')?.textContent ?? 0))
+  const inbox = async () => (await icon('inbox')) + (await icon('agents'))
   // Opening the channel reads its previous mentions only when history is
   // visible. Both counts can agree on the old total before that happens.
   await p.locator('.messages .message').last().waitFor()
@@ -120,6 +123,16 @@ test.skipIf(!ready)('the app icon and tab title follow the same inbox count with
   await expect.poll(last, { timeout: 15_000 }).toBe(before + 1)
   expect(await inbox()).toBe(before + 1)
   await expect.poll(() => p.title()).toBe(`(${before + 1}) ${place}`)
+  // A waiting agent taken off the Inbox is still on the robot, so still on the icon and in the title.
+  const robot = await icon('agents')
+  expect(robot).toBeGreaterThan(0)
+  await p.locator('.inbox-button').click()
+  await p.locator('.inbox-panel .alert-dismiss').first().click()
+  await expect.poll(() => p.locator('.inbox-panel .alert-dismiss').count()).toBe(0)
+  expect(await icon('agents')).toBe(robot)
+  await p.waitForTimeout(300)
+  expect(await last()).toBe(await inbox())
+  expect(await p.title()).toBe(`(${await inbox()}) ${place}`)
   await p.context().close()
 }, 45_000)
 

@@ -501,13 +501,19 @@ function SystemLight({ status }: { status: PresenceStatus }) {
   )
 }
 
-// Everything waiting on you across every server, as one count.
+// Everything waiting on you across every server. Each waiting thing is counted on one badge, where it
+// belongs (lesser point 2, 19 Dec): an agent waiting on you (a question, an approval) on the robot
+// (useWaiting, as its badge counts it), and on the bell what people sent you, requests, reminders due
+// and failed runs. `all`, the app's icon and the tab's title, is the two badges' sum, from the same
+// counts the badges show, so it says what they say even after the Inbox or Agents lets one go.
 function useInboxCount() {
   const mentions = useStore((d) => mentionTotal(d.mentions))
   const alerts = useInboxAlerts()
   const requests = useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length)
   const due = useStore((d) => (d.reminders ?? []).filter((r) => r.due).length)
-  return mentions + alerts.count + requests + due
+  const robot = useWaiting().length
+  const bell = mentions + alerts.count - alerts.waits + requests + due
+  return { all: bell + robot, bell }
 }
 
 // The same count on the installed app's icon, where the platform has app badges.
@@ -531,9 +537,9 @@ function PanelMark({ kind, label, icon, onOpen, children }: { kind: string; labe
   )
 }
 
-// The inbox bell: everything waiting on him.
+// The inbox bell: what is waiting on him, but for the agents (the robot's).
 function InboxButton({ desktop = false }: { desktop?: boolean }) {
-  const count = useInboxCount()
+  const count = useInboxCount().bell
   if (desktop) return (
     <button className="icon-button inbox-button" title="Inbox" aria-label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onClick={() => sessionActions.inbox?.()}>
       <Icon name="inbox" size={20} />
@@ -3502,7 +3508,7 @@ function Main() {
   }
   const chatId = channel && ![2, 4, 15].includes(channel.type) ? channel.id : null
 
-  const inboxCount = useInboxCount()
+  const inboxCount = useInboxCount().all
   useAppBadge(inboxCount)
 
   // Where you are, for the desktop app's title bar and the browser tab (Discord's "#general | Server").

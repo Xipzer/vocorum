@@ -63,7 +63,9 @@ export function useInboxAlerts() {
   const sections = extra.map(e => ({ ...e, rows: e.rows.filter(visible) }))
   const keys = [...alerts, ...sections.flatMap(e => e.rows)].map(row => row.identity)
   const other = extensions.reduce((sum, e) => sum + (e.useInboxAlerts ? 0 : e.useInboxCount?.() ?? 0), 0)
-  return { needs: alerts, sections, keys, count: keys.length + other, viewer, digests, supported: !!snapshot && !failed,
+  // Of those, the agents waiting on him (a question, an approval): the robot's to count, not the bell's.
+  const waits = alerts.filter(a => a.session.state === 'waiting').length
+  return { needs: alerts, sections, keys, count: keys.length + other, waits, viewer, digests, supported: !!snapshot && !failed,
     loading: !failed && hidden.size > 0 && identities.some(key => !digests.has(key)), failed }
 }
 

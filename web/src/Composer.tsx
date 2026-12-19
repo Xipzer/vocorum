@@ -2256,6 +2256,10 @@ export function Composer({
                 onBlur={() => setBar(null)}
                 onFocus={() => {
                   trackCaret()
+                  // WebKit (Safari, the Mac app, an iPad) puts a field's kept selection back only after
+                  // its focus handlers, and says nothing: read here, it was empty, so a selection kept
+                  // across a dialog came back with no Formatting bar.
+                  requestAnimationFrame(trackCaret)
                   // The keyboard takes the sheet's place back.
                   yieldAdding()
                 }}

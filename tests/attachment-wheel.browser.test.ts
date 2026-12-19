@@ -17,8 +17,11 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 1280, 2000]) 
     const errors: string[] = [], uploads: string[] = []
     p.on('pageerror', e => errors.push(e.message))
     await p.route('**/client/uploads', async r => {
-      const data = r.request().postDataBuffer()!
-      const name = ready.find(f => f.buffer.equals(data))?.name ?? 'unknown'
+      // Named by its header: Playwright's WebKit gives no post data for a Blob body (the browser
+      // sends it; the Mac app sends the bytes, api.ts upload), so the bytes cannot name it there.
+      const data = r.request().postDataBuffer() ?? Buffer.alloc(0)
+      const name = decodeURIComponent(r.request().headers()['x-filename'] ?? '') || 'unknown'
+      if (data.length && !ready.find(f => f.name === name)?.buffer.equals(data)) errors.push(`bytes of ${name} changed`)
       uploads.push(name)
       return r.fulfill({ json: { id: String(500 + uploads.length), filename: name, size: data.length, url: '/fixture/' + name } })
     })
@@ -55,11 +58,17 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 1280, 2000]) 
       const max = await strip.evaluate(el => el.scrollWidth - el.clientWidth)
       expect(max).toBeGreaterThan(120)
       const pos = (await strip.boundingBox())!
-      await p.mouse.move(pos.x + 42, pos.y + pos.height / 2)
-      await p.mouse.wheel(0, 96); await frames(); await frames()
-      const forward = await left()
-      await to(120); await p.mouse.wheel(0, -80); await frames(); await frames()
-      const reverse = await left()
+      // A phone has no wheel, and Playwright's mobile WebKit sends none: there the strip's own
+      // wheel events (probe) stand for it, and Chromium's finger drag below for the phone.
+      const wheel = !(small && engine === 'webkit')
+      let forward = 1, reverse = 0
+      if (wheel) {
+        await p.mouse.move(pos.x + 42, pos.y + pos.height / 2)
+        await p.mouse.wheel(0, 96); await frames(); await frames()
+        forward = await left()
+        await to(120); await p.mouse.wheel(0, -80); await frames(); await frames()
+        reverse = await left()
+      }
       const save = async (stage: string, values: object) => {
         if (!proof) return
         const key = path.join(proof, `${stage}-${theme}-${width}`)
@@ -83,8 +92,10 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 1280, 2000]) 
       for (const extra of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { deltaZ: 1 }, { deltaX: 48 }, { cancelable: false }]) {
         expect(await probe({ deltaY: 32, ...extra })).toEqual({ used: false, moved: 0 })
       }
-      await p.mouse.wheel(94, 0)
-      await expect.poll(left).toBeGreaterThan(0)
+      if (wheel) {
+        await p.mouse.wheel(94, 0)
+        await expect.poll(left).toBeGreaterThan(0)
+      }
       if (small && engine === 'chromium') {
         await to(0)
         const c = await p.context().newCDPSession(p), y = pos.y + pos.height / 2
