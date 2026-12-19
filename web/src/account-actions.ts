@@ -24,9 +24,11 @@ export const keyPage = (a: Pick<PlanAccount, 'provider'>) => KEY_PAGES[a.provide
 
 const WHY: Record<string, string> = { timeout: 'did not answer', offline: 'is offline', unsupported: 'cannot do this yet', gone: 'no longer has it' }
 
-export async function accountAction(a: PlanAccount, action: Action, machines: string[]): Promise<Result[]> {
+// `confirmedPaid`: the person said yes to a key that is billed by use. The hub makes no key active
+// without it (src/plan-usage.ts), so only the question below may pass it.
+export async function accountAction(a: PlanAccount, action: Action, machines: string[], confirmedPaid = false): Promise<Result[]> {
   const path = `/client/usage/plans/${encodeURIComponent(a.id)}${action === 'activate' ? '/activate' : ''}`
-  const { results } = await call<{ results: Result[] }>(path, { method: action === 'activate' ? 'POST' : 'DELETE', json: { machines } })
+  const { results } = await call<{ results: Result[] }>(path, { method: action === 'activate' ? 'POST' : 'DELETE', json: { machines, ...(confirmedPaid && { confirmed_paid: true }) } })
   return results
 }
 
@@ -41,8 +43,8 @@ export function outcome(a: PlanAccount, action: Action, results: Result[]): stri
 
 // What happened is said on the row itself (`say`): the Dashboard has no chat to show a notice in.
 type Say = (text: string) => void
-function run(a: PlanAccount, action: Action, machines: string[], say: Say) {
-  void accountAction(a, action, machines).then(
+function run(a: PlanAccount, action: Action, machines: string[], say: Say, confirmedPaid = false) {
+  void accountAction(a, action, machines, confirmedPaid).then(
     (results) => say(outcome(a, action, results)),
     (error: Error) => say(error.message),
   )
@@ -63,7 +65,7 @@ export function activate(a: PlanAccount, machines: string[], at: SheetAt | undef
     title: `Use ${a.name} on ${where}?`,
     subtitle: `${[PAID_KEY, hint(a)].filter(Boolean).join(' · ')}. Agents on ${where} will run on this key, and its provider bills what they use`,
     confirm: true,
-    groups: [[{ label: `Use this API key on ${where}`, icon: 'key', run: () => run(a, 'activate', machines, say) }]],
+    groups: [[{ label: `Use this API key on ${where}`, icon: 'key', run: () => run(a, 'activate', machines, say, true) }]],
   })
 }
 

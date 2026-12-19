@@ -16,6 +16,8 @@ import { maskSecrets } from './workspace-board.ts'
 export const PLAN_USAGE_FEATURE = 'plan-usage'
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
 const ACTIONS = ['activate', 'remove'] as const
+// What a page from before the app asked first shows when it tries its one-tap switch to a key.
+const PAID_UNCONFIRMED = 'Reload or reopen the app to switch to an API key'
 type Action = (typeof ACTIONS)[number]
 // One deadline for every machine asked: a bot that has not answered by then is "timeout".
 const ACTION_MS = 15_000
@@ -229,6 +231,9 @@ export class PlanUsage {
   // POST /client/usage/plans/<id>/activate, DELETE /client/usage/plans/<id> {machines?}: <id> is a line's
   // id from read(). Each machine is asked by its own id for that account; the answer has one result per
   // machine. The caller checks the viewer is the hub's owner.
+  // A key is billed by use, so making one active also needs `confirmed_paid: true`: the app sends it
+  // only from the question it asks first. Held here and not only in the app, because a page from
+  // before the app asked still has its one-tap switch; it is refused, and shows the reason.
   async handleClient(req: http.IncomingMessage, pathname: string, userId: string): Promise<{ results: ActionResult[] } | undefined> {
     const activate = match('/client/usage/plans/:id/activate', pathname)
     const remove = match('/client/usage/plans/:id', pathname)
@@ -248,8 +253,10 @@ export class PlanUsage {
         lines.set(lineOf(reported), entry)
       }
     }
-    const holders = [...lines.values()].find((entry) => entry.newest.id === id)?.holders
-    if (!holders) throw new HttpError(404, 'No account has that id')
+    const line = [...lines.values()].find((entry) => entry.newest.id === id)
+    const holders = line?.holders
+    if (!line || !holders) throw new HttpError(404, 'No account has that id')
+    if (action === 'activate' && line.newest.kind === 'key' && body['confirmed_paid'] !== true) throw new HttpError(409, PAID_UNCONFIRMED)
     const asked = body['machines'] === undefined || body['machines'] === null ? [...holders.keys()]
       : Array.isArray(body['machines']) && body['machines'].length > 0 && body['machines'].every((m) => typeof m === 'string') ? [...new Set((body['machines'] as string[]).map((m) => m.toLowerCase()))]
       : bad('machines must be a list of machine names')

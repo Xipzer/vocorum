@@ -66,6 +66,12 @@ the account the one each machine's sessions run on; `remove` signs a login out o
 those machines only. Nothing is revoked at the provider: a removed key still works until it is
 revoked on the provider's own keys page.
 
+A key (`kind: key`) is billed by use, so `activate` on a key line also needs `"confirmed_paid": true`
+in the body: the app sends it only from the question it asks first ("Use this API key on …?").
+Without it the hub answers 409 `{"error": "Reload or reopen the app to switch to an API key"}` and asks no
+machine anything, so a page from before the app asked cannot switch to a key in one tap. A login
+needs no such word, and `remove` is unchanged.
+
 The answer is one result per machine, by name:
 
 ```json

@@ -93,6 +93,30 @@ test('unknown lines, machines without the account and answers for someone else a
   answers.delete('claude:desk-own')
 })
 
+// batch530 U2 (money): a key is billed by use, so the app asks before it makes one active. The hub
+// must hold that line too: a page from before the app asked first still has its one-tap switch.
+test('a pay-per-use key is made active only when the request says the person confirmed it', async () => {
+  const key = { provider: 'Anthropic', kind: 'key', name: 'Agents key', hint: 'sk-…4f2a', status: 'ok', limits: [] }
+  expect((await botCall(desk, '/hub/usage/plans', 'PUT', { accounts: [{ ...login, id: 'claude:desk-own', read_at: 5000, active: true }, { ...key, id: 'anthropic:key:4f2a', read_at: 7000, active: false }] })).status).toBe(200)
+  const before = asked.length
+  // As a page from before the confirm sends it, and with anything that is not the plain yes.
+  for (const body of [undefined, { machines: ['desk'] }, { machines: ['desk'], confirmed_paid: 'true' }, { machines: ['desk'], confirmed_paid: 1 }, { machines: ['desk'], confirmed_paid: false }]) {
+    const refused = await act('anthropic:key:4f2a', 'activate', body)
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'Reload or reopen the app to switch to an API key' })
+  }
+  // No machine was asked anything.
+  expect(asked.length).toBe(before)
+  // The confirm of the app as it is now.
+  expect(await (await act('anthropic:key:4f2a', 'activate', { machines: ['desk'], confirmed_paid: true })).json()).toEqual({ results: [{ machine: 'desk', ok: true }] })
+  expect(asked.slice(before)).toEqual([{ request: expect.any(String), account: 'anthropic:key:4f2a', action: 'activate' }])
+  // A login costs nothing more: as before, with or without the word. Removing a key asks nothing new.
+  expect(await (await act('claude:someone@example.com', 'activate', { machines: ['desk'] })).json()).toEqual({ results: [{ machine: 'desk', ok: true }] })
+  expect(await (await act('claude:someone@example.com', 'activate', { machines: ['desk'], confirmed_paid: true })).json()).toEqual({ results: [{ machine: 'desk', ok: true }] })
+  expect(await (await act('anthropic:key:4f2a', 'remove', { machines: ['desk'] })).json()).toEqual({ results: [{ machine: 'desk', ok: true }] })
+  expect((await botCall(desk, '/hub/usage/plans', 'PUT', { accounts: [{ ...login, id: 'claude:desk-own', read_at: 5000, active: true }] })).status).toBe(200)
+})
+
 test('a bot that never answers is "timeout" after the one deadline', async () => {
   answers.set('claude:desk-own', null)
   const started = Date.now()
