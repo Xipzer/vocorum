@@ -1342,6 +1342,10 @@ class Store {
       const now = this.data.messages[channelId]
       const list = now?.list ?? current?.list ?? []
       this.setMessages(channelId, { ...now, list, hasMore: firstPage ? false : current?.hasMore ?? false, loading: false, initialPending: undefined, initialFailed: firstPage || (!older && !list.length) })
+      // What waits to go is on this device, and stands in the chat though the hub's messages could not
+      // be read: a start with no kept page (none for this chat, or read too late to be drawn) and the
+      // hub out of reach said "Could not load messages" and showed nothing he had written.
+      if (!older) this.showWaiting(channelId)
       if (!older && now?.staleFrom) this.catchUpFailed(channelId)
       throw error
     } finally {

@@ -578,6 +578,37 @@ test.skipIf(!ready)('a start from the kept page shows what waits to go at once: 
   } finally { await ctx.close() }
 }, 60_000)
 
+// The same with no kept page to draw (this device kept none for the chat, or read it too late): the
+// chat says its messages could not be loaded, and what waits to go stands under that all the same. It
+// was drawn only by a read that succeeded.
+test.skipIf(!ready)('a start with no kept page and the hub out of reach still shows what waits to go', async () => {
+  const { ctx, page, owner } = await open('outbox-unkept')
+  try {
+    await ctx.setOffline(true)
+    await write(page, 'zz-bare first')
+    await write(page, 'zz-bare second')
+    await expect.poll(() => sending(page)).toEqual(['zz-bare first', 'zz-bare second'])
+    // The hub takes no send and gives no page of messages, and the next start finds nothing kept.
+    await sends(page, (route) => route.abort('internetdisconnected'))
+    let away = true
+    await page.route((url) => /\/client\/channels\/[^/]+\/messages$/.test(url.pathname), (route) => (away && route.request().method() === 'GET' ? route.abort('internetdisconnected') : route.fallback()))
+    await page.addInitScript(() => { indexedDB.deleteDatabase('vocorum-messages') })
+    await ctx.setOffline(false)
+    await page.reload()
+    await page.getByRole('button', { name: 'Could not load messages. Try again' }).waitFor()
+    await expect.poll(() => sending(page)).toEqual(['zz-bare first', 'zz-bare second'])
+
+    // The hub is back: they go, in order, once each, and take their rows' places.
+    away = false
+    await page.unroute('**/client/channels/*/messages')
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect.poll(() => onHub(owner, 'zz-bare'), { timeout: 15_000 }).toEqual(['zz-bare first', 'zz-bare second'])
+    await expect.poll(() => sending(page)).toEqual([])
+    expect(await shown(page, 'zz-bare')).toEqual(['zz-bare first', 'zz-bare second'])
+    expect(await pending(page)).toEqual([])
+  } finally { await ctx.close() }
+}, 60_000)
+
 // The send arrives but its answer and its live copy are lost, as when the connection drops
 // right after it. A history read can still confirm the message before the first retry.
 async function lose(page: Page, mark: string, via: 'retry' | 'history' | 'older' = 'retry') {
