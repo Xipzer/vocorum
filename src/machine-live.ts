@@ -43,14 +43,7 @@ export class MachineLive {
   }
 
   private dispatch(machine: string | null, t: string, d: Record<string, unknown>, feature: string) {
-    let sent = 0
-    for (const [token, m] of this.hub.botTokens) {
-      const name = m.toLowerCase()
-      if (machine && name !== machine) continue
-      if (!this.hub.queues.hasFeature(name, feature)) continue
-      sent += this.hub.twin.sendToGatewayToken(token, t, d)
-    }
-    return sent
+    return this.hub.queues.dispatch(machine, t, d, feature)
   }
 
   // A look at the Dashboard: sampling on, and off again 30 s after the last one.

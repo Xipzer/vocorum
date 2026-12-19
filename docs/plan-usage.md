@@ -46,6 +46,48 @@ masked, never whole.
 that reported it), the numbers of the machine that read them last, and `threads` as `{id, name,
 working}` for threads the hub has. A refusal one machine met stands for the account until that
 machine reports again or its `until` has passed (not every machine tracks refusals); `active` is
-true when any machine runs sessions on it. Other people get 403. `USAGE_PLANS` is sent to the owner's
+true when any machine runs sessions on it, and `active_on` names those machines. Other people get 403. `USAGE_PLANS` is sent to the owner's
 devices when a machine reports. Reports are kept over a hub restart; a machine whose bot was removed
 no longer counts.
+
+## Actions (the hub's owner)
+
+`GET /client/state` lists `plan-account` in `features` on a hub that has this.
+
+```http
+POST /client/usage/plans/<id>/activate     {"machines": ["desk"]}
+DELETE /client/usage/plans/<id>            {"machines": ["desk", "laptop"]}
+```
+
+`<id>` is a line's `id` from `GET /client/usage/plans`, URL-encoded (ids hold `:` and `@`).
+`machines` is optional: without it every machine on the line is asked; a machine named that does
+not have the account is a 400, an unknown id a 404, anyone but the owner a 403. `activate` makes
+the account the one each machine's sessions run on; `remove` signs a login out or removes a key on
+those machines only. Nothing is revoked at the provider: a removed key still works until it is
+revoked on the provider's own keys page.
+
+The answer is one result per machine, by name:
+
+```json
+{"results": [{"machine": "desk", "ok": true}, {"machine": "laptop", "ok": false, "error": "unsupported"}]}
+```
+
+`error` is `unsupported` (its bot does not do this yet), `offline` (its bot is not connected),
+`timeout` (no answer within 15 s, the one deadline for all of them), `gone` (the machine no longer
+has the account), or the bot's own words. Each action is written to the hub's log (who, line, action,
+results).
+
+### The machine's hub bot
+
+A bot that says `plan-account` in its hello is sent `PLAN_ACCOUNT {request, account, action}` on the
+gateway, where `account` is the id that machine reported for the account. It acts, reports its
+accounts again (`PUT /hub/usage/plans`, so the owner's devices get `USAGE_PLANS` with the change),
+then answers:
+
+```http
+PUT /hub/usage/plans/actions/<request>
+{"ok": false, "error": "gone"}
+```
+
+Only the machine that was asked can answer, once. Removing an account that is already gone is `ok`;
+making one active that is gone is `gone`. The error passes the secret masker.

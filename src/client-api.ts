@@ -39,7 +39,7 @@ import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
 import { SEARCH_MEDIA_FEATURE } from './search.ts'
-import { PLAN_USAGE_FEATURE } from './plan-usage.ts'
+import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 
 const INTERACTION_WAIT_MS = 3000
 // Code in a message, fenced or inline: a mention inside it is text.
@@ -457,6 +457,11 @@ export class ClientApi {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees plans and keys')
       return send(200, await this.hub.planUsage.read())
     }
+    if (pathname.startsWith('/client/usage/plans/')) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes plans and keys')
+      const acted = await this.hub.planUsage.handleClient(req, pathname, v.userId)
+      if (acted !== undefined) return send(200, acted)
+    }
     // The hub machine's services are the hub owner's alone.
     if (pathname.startsWith('/client/services') && !this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner manages services')
     if (method === 'GET' && pathname === '/client/services') return send(200, { available: await this.hub.sessions.services.available, services: this.hub.sessions.services.list(), replicas: await readReplicaStatus(this.hub.options.paths.root) })
@@ -707,7 +712,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, 'suppress-embeds', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE] : [])],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, 'suppress-embeds', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.

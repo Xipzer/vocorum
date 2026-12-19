@@ -24,6 +24,7 @@ import { botTokenKey } from './store.ts'
 import { maskSecrets } from './workspace-board.ts'
 import { JOB_CANCEL_FEATURE, JOBS_FEATURE } from './jobs.ts'
 import { LOG_FEATURE, STATS_FEATURE } from './machine-live.ts'
+import { PLAN_ACCOUNT_FEATURE } from './plan-usage.ts'
 import { TERMINAL_FEATURE } from './terminal.ts'
 import { LIVE_FEATURE } from './live-runs.ts'
 import { ACTIVITY_FEATURE } from './thread-activity.ts'
@@ -188,6 +189,23 @@ export class AgentQueues {
   /** The bot of this machine said this feature in its hello on its current connection. */
   hasFeature(machine: string | null | undefined, feature: string) {
     return Boolean(machine && this.hellos.get(machine.toLowerCase())?.features.has(feature))
+  }
+
+  /** The bot of this machine is connected (said hello on its current connection). */
+  connected(machine: string) {
+    return this.hellos.has(machine.toLowerCase())
+  }
+
+  /** Sends a gateway event to the bots that said `feature` (one machine's, or every machine's). How many got it. */
+  dispatch(machine: string | null, t: string, d: Record<string, unknown>, feature: string) {
+    let sent = 0
+    for (const [token, m] of this.hub.botTokens) {
+      const name = m.toLowerCase()
+      if (machine && name !== machine.toLowerCase()) continue
+      if (!this.hasFeature(name, feature)) continue
+      sent += this.hub.twin.sendToGatewayToken(token, t, d)
+    }
+    return sent
   }
 
   jobCancelRequested(machine: string, id: string) {
@@ -364,7 +382,7 @@ export class AgentQueues {
     const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined
     if (!activityEpoch) this.hub.sessions.activity.forget(machine, true)
     const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
-    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
+    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
   }
 
   // The owner's Discord ids, each with the hub user it stands for and that user's name now.

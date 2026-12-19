@@ -2,14 +2,24 @@
 // used, as its provider last said. A machine's hub bot reports the accounts it runs on (it holds the
 // logins; the hub never sees a token), the hub keeps the last report of each machine, and the hub's
 // owner reads them as one list: an account used on several machines is one line.
+// The owner can make an account the one in use, or remove it, on the machines that have it: the hub
+// asks each machine's bot (PLAN_ACCOUNT {request, account, action}, by its own id for the account)
+// and the bot answers PUT /hub/usage/plans/actions/<request> {ok, error?} after reporting again.
 
+import crypto from 'node:crypto'
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
-import { readJson } from './http.ts'
+import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { maskSecrets } from './workspace-board.ts'
 
 export const PLAN_USAGE_FEATURE = 'plan-usage'
+export const PLAN_ACCOUNT_FEATURE = 'plan-account'
+const ACTIONS = ['activate', 'remove'] as const
+type Action = (typeof ACTIONS)[number]
+// One deadline for every machine asked: a bot that has not answered by then is "timeout".
+const ACTION_MS = 15_000
+export type ActionResult = { machine: string; ok: boolean; error?: string }
 const STATUSES = ['ok', 'limited', 'credit', 'login', 'unreachable'] as const
 const KINDS = ['plan', 'key'] as const
 
@@ -25,6 +35,8 @@ export type PlanAccount = {
   /** Sessions run on it now. */
   active?: boolean
   machines: string[]
+  /** The machines whose sessions run on it now (each machine's own report). */
+  active_on?: string[]
   status: (typeof STATUSES)[number]
   since?: number
   until?: number | null
@@ -125,8 +137,13 @@ function account(v: unknown): Reported {
   }
 }
 
+// One line per account: by its login where the machines say it (each machine has its own id for the
+// same login), else by id.
+const lineOf = (a: Reported) => (a.account ? `${a.provider}\0${a.kind}\0${a.account.toLowerCase()}` : a.id)
+
 export class PlanUsage {
   private reports = new Map<string, Reported[]>()
+  private actions = new Map<string, { machine: string; done: (answer: { ok: boolean; error?: string }) => void }>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -138,6 +155,16 @@ export class PlanUsage {
   // PUT /hub/usage/plans {accounts}: everything this machine runs on now. It replaces the
   // machine's last report, so an account it no longer has is gone from it.
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
+    let params: Record<string, string> | null
+    if ((params = match('/hub/usage/plans/actions/:request', pathname)) && req.method === 'PUT') {
+      const waiting = this.actions.get(params['request']!)
+      if (!waiting || waiting.machine !== machine.toLowerCase()) throw new HttpError(404, 'No account action was asked for under that id')
+      const body = await readJson(req)
+      if (typeof body['ok'] !== 'boolean') bad('ok must be true or false')
+      const error = body['ok'] ? undefined : optional(body['error'], (x) => text(x, 'error').slice(0, 200)) ?? 'failed'
+      waiting.done({ ok: body['ok'] as boolean, ...(error && { error }) })
+      return {}
+    }
     if (pathname !== '/hub/usage/plans' || req.method !== 'PUT') throw new HttpError(404, 'Not found')
     const body = await readJson(req)
     const accounts = (Array.isArray(body['accounts']) ? body['accounts'] : bad('accounts must be a list')).map(account)
@@ -151,18 +178,20 @@ export class PlanUsage {
 
   // One list for the owner: an account several machines run on is one line with all of them, its
   // numbers from the machine that read them last. Only machines that still have a bot are counted.
+  // Each machine that still has a bot, by its own spelling ("Studio", "Mac"); reports are kept by the lower-cased name.
+  private async machines() {
+    return new Map((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => [b.machine.toLowerCase(), b.machine]))
+  }
+
   async read(): Promise<{ accounts: PlanAccount[] }> {
-    // Each machine by its own spelling ("Studio", "Mac"); reports are kept by the lower-cased name.
-    const active = new Map((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => [b.machine.toLowerCase(), b.machine]))
-    // One line per account: by its login where the machines say it (each machine has its own id
-    // for the same login), else by id.
-    const key = (a: Reported) => (a.account ? `${a.provider}\0${a.kind}\0${a.account.toLowerCase()}` : a.id)
-    const merged = new Map<string, { newest: Reported; refused: Reported | null; active: boolean; machines: Set<string>; threads: Map<string, boolean | undefined> }>()
+    const active = await this.machines()
+    const key = lineOf
+    const merged = new Map<string, { newest: Reported; refused: Reported | null; active: boolean; machines: Set<string>; activeOn: Set<string>; threads: Map<string, boolean | undefined> }>()
     const now = Date.now()
     for (const [machine, accounts] of this.reports) {
       if (!active.has(machine)) continue
       for (const reported of accounts) {
-        const entry = merged.get(key(reported)) ?? { newest: reported, refused: null, active: false, machines: new Set<string>(), threads: new Map<string, boolean | undefined>() }
+        const entry = merged.get(key(reported)) ?? { newest: reported, refused: null, active: false, machines: new Set<string>(), activeOn: new Set<string>(), threads: new Map<string, boolean | undefined>() }
         if (reported.read_at > entry.newest.read_at) entry.newest = reported
         // A refusal is the account's, whichever machine met it (not every machine tracks them):
         // it stands until that machine says otherwise or its time has passed.
@@ -170,13 +199,14 @@ export class PlanUsage {
         if (stands && (!entry.refused || reported.read_at > entry.refused.read_at)) entry.refused = reported
         entry.active ||= reported.active === true
         entry.machines.add(machine)
+        if (reported.active === true) entry.activeOn.add(machine)
         for (const thread of reported.threads) entry.threads.set(thread.id, thread.working ?? entry.threads.get(thread.id))
         merged.set(key(reported), entry)
       }
     }
     const ids = [...new Set([...merged.values()].flatMap((entry) => [...entry.threads.keys()]))]
     const names = new Map(ids.length ? (await this.hub.twin.prisma.channel.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((c) => [c.id, c.name ?? '']) : [])
-    const accounts = [...merged.values()].map(({ newest, refused, active: used, machines, threads }): PlanAccount => {
+    const accounts = [...merged.values()].map(({ newest, refused, active: used, machines, activeOn, threads }): PlanAccount => {
       const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, ...rest } = newest
       // No refusal stands: usable, also when the newest report is a refusal whose time has passed.
       const state: Pick<Reported, 'status' | 'since' | 'until' | 'limited_by'> = refused ?? (newest.status === 'ok' ? newest : { status: 'ok' })
@@ -188,10 +218,61 @@ export class PlanUsage {
         ...(state.limited_by && { limited_by: state.limited_by }),
         ...((used || newest.active !== undefined) && { active: used }),
         machines: [...machines].map((m) => active.get(m) ?? m).sort((a, b) => a.localeCompare(b)),
+        ...((used || newest.active !== undefined) && { active_on: [...activeOn].map((m) => active.get(m) ?? m).sort((a, b) => a.localeCompare(b)) }),
         // Threads the hub still has; working as the bot said, else as the hub sees the thread.
         threads: [...threads].flatMap(([id, working]) => (names.has(id) ? [{ id, name: names.get(id)!, working: working ?? this.hub.sessions.summaryOf(id)?.state === 'busy' }] : [])),
       }
     })
     return { accounts }
+  }
+
+  // POST /client/usage/plans/<id>/activate, DELETE /client/usage/plans/<id> {machines?}: <id> is a line's
+  // id from read(). Each machine is asked by its own id for that account; the answer has one result per
+  // machine. The caller checks the viewer is the hub's owner.
+  async handleClient(req: http.IncomingMessage, pathname: string, userId: string): Promise<{ results: ActionResult[] } | undefined> {
+    const activate = match('/client/usage/plans/:id/activate', pathname)
+    const remove = match('/client/usage/plans/:id', pathname)
+    const action: Action | null = activate && req.method === 'POST' ? 'activate' : remove && req.method === 'DELETE' ? 'remove' : null
+    if (!action) return undefined
+    const id = decodeURIComponent((activate ?? remove)!['id']!)
+    const body = await readJson(req).catch(() => ({}) as Record<string, unknown>)
+    const active = await this.machines()
+    // The line as read() makes it, named by its newest report's id; each machine on it with its own id.
+    const lines = new Map<string, { newest: Reported; holders: Map<string, string> }>()
+    for (const [machine, accounts] of this.reports) {
+      if (!active.has(machine)) continue
+      for (const reported of accounts) {
+        const entry = lines.get(lineOf(reported)) ?? { newest: reported, holders: new Map<string, string>() }
+        if (reported.read_at > entry.newest.read_at) entry.newest = reported
+        entry.holders.set(machine, reported.id)
+        lines.set(lineOf(reported), entry)
+      }
+    }
+    const holders = [...lines.values()].find((entry) => entry.newest.id === id)?.holders
+    if (!holders) throw new HttpError(404, 'No account has that id')
+    const asked = body['machines'] === undefined || body['machines'] === null ? [...holders.keys()]
+      : Array.isArray(body['machines']) && body['machines'].length > 0 && body['machines'].every((m) => typeof m === 'string') ? [...new Set((body['machines'] as string[]).map((m) => m.toLowerCase()))]
+      : bad('machines must be a list of machine names')
+    const strangers = asked.filter((m) => !holders.has(m))
+    if (strangers.length) bad(`${strangers.map((m) => active.get(m) ?? m).join(', ')} does not have this account`)
+    const results = await Promise.all(asked.sort().map((machine) => this.ask(machine, holders.get(machine)!, action).then((answer): ActionResult => ({ machine: active.get(machine) ?? machine, ...answer }))))
+    console.log(`[usage] ${userId} ${action} ${id} on ${results.map((r) => `${r.machine}: ${r.ok ? 'ok' : r.error}`).join(', ')}`)
+    return { results }
+  }
+
+  private ask(machine: string, account: string, action: Action): Promise<{ ok: boolean; error?: string }> {
+    if (!this.hub.queues.hasFeature(machine, PLAN_ACCOUNT_FEATURE)) {
+      return Promise.resolve({ ok: false, error: this.hub.queues.connected(machine) ? 'unsupported' : 'offline' })
+    }
+    const request = crypto.randomBytes(9).toString('base64url')
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => (this.actions.delete(request), resolve({ ok: false, error: 'timeout' })), ACTION_MS)
+      this.actions.set(request, { machine, done: (answer) => (clearTimeout(timer), this.actions.delete(request), resolve(answer)) })
+      if (this.hub.queues.dispatch(machine, 'PLAN_ACCOUNT', { request, account, action }, PLAN_ACCOUNT_FEATURE) === 0) {
+        clearTimeout(timer)
+        this.actions.delete(request)
+        resolve({ ok: false, error: 'offline' })
+      }
+    })
   }
 }
