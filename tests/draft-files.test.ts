@@ -325,3 +325,99 @@ test('a try an answer brings just before the timer\'s own puts the timer\'s own 
     expect(s.tries).toEqual([0, 3000, 11_000, 14_000, 17_000])
   } finally { vi.useRealTimers() }
 })
+
+// The same, with uploads that stay on their way until the test ends them: `fail` as a hub that could
+// not be reached, `finish` as a hub that took the file. `running`: a file's uploads not yet ended.
+function onTheirWay() {
+  vi.useFakeTimers({ now: 1_000_000, toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] })
+  const began = performance.now()
+  type Try = { name: string; at: number; ended: boolean; fail: () => void; finish: () => void }
+  const tries: Try[] = []
+  const files = createDraftFiles({
+    upload: (file, filename) =>
+      new Promise<Attachment>((resolve, reject) => {
+        const id = String(tries.length + 1)
+        const one: Try = {
+          name: filename, at: Math.round(performance.now() - began), ended: false,
+          fail: () => { one.ended = true; reject(new Error('unreached')) },
+          finish: () => { one.ended = true; resolve({ id, filename, size: file.size, url: `/attachments/${id}/${filename}` }) },
+        }
+        tries.push(one)
+      }),
+    fetchBack: async () => null,
+    keep: { load: async () => undefined, save: async () => {} },
+    unreached: (e) => e instanceof Error && e.message === 'unreached',
+  })
+  const of = (name: string) => tries.filter((t) => t.name === name)
+  return { files, of, at: (name: string) => of(name).map((t) => t.at), running: (name: string) => of(name).filter((t) => !t.ended).length }
+}
+// The hub answers something else of this page's every second for `ms`, the first answer now.
+const answering = async (files: { answered(): void }, ms: number) => {
+  for (let at = 0; at < ms; at += 1000) {
+    files.answered()
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+}
+
+test('a try still on its way is the only one: no answer and no timer starts another beside it, the timer\'s own or the early one', async () => {
+  const s = onTheirWay()
+  try {
+    s.files.add('draft:a', [png('shot.png')])
+    s.of('shot.png')[0]!.fail()
+    await vi.advanceTimersByTimeAsync(3000)
+    // The timer's own try, at 3 s, stays on its way for 5 s while the hub answers every second.
+    expect(s.at('shot.png')).toEqual([0, 3000])
+    await answering(s.files, 5000)
+    expect([s.at('shot.png'), s.running('shot.png')]).toEqual([[0, 3000], 1])
+    // It fails at 8 s: the timer's next is at 18 s. An answer at 16 s brings the early try, at once.
+    s.of('shot.png')[1]!.fail()
+    await vi.advanceTimersByTimeAsync(8000)
+    s.files.answered()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([s.at('shot.png'), s.running('shot.png')]).toEqual([[0, 3000, 16_000], 1])
+    // The early try stays on its way past the timer's own time (18 s), to 30 s, the hub answering all
+    // the while: the timer starts nothing beside it, and no answer does.
+    await answering(s.files, 14_000)
+    expect([s.at('shot.png'), s.running('shot.png')]).toEqual([[0, 3000, 16_000], 1])
+    expect(s.files.list('draft:a')[0]!.waiting).toBeFalsy()
+    // It fails at 30 s: the timer's own comes 3 s after it, and no answer brings one sooner.
+    s.of('shot.png')[2]!.fail()
+    await answering(s.files, 3000)
+    expect([s.at('shot.png'), s.running('shot.png')]).toEqual([[0, 3000, 16_000, 33_000], 1])
+    // That one is taken: the file is up, once, and nothing follows.
+    s.of('shot.png')[3]!.finish()
+    await answering(s.files, 40_000)
+    expect([s.at('shot.png'), s.running('shot.png')]).toEqual([[0, 3000, 16_000, 33_000], 0])
+    expect(s.files.list('draft:a')[0]).toMatchObject({ attachment: { id: '4' } })
+    expect(s.files.list('draft:a')[0]!.waiting).toBeFalsy()
+  } finally { vi.useRealTimers() }
+})
+
+test('two waiting files and one answer: each has its one early try, 3 s after its own last try, and its own timer after', async () => {
+  const s = onTheirWay()
+  try {
+    s.files.add('draft:a', [png('first.png'), png('second.png')])
+    // The first misses at 0 and at 3 s; the second, slower, at 2 s and at 5 s. Both then wait 10 s.
+    s.of('first.png')[0]!.fail()
+    await vi.advanceTimersByTimeAsync(2000)
+    s.of('second.png')[0]!.fail()
+    await vi.advanceTimersByTimeAsync(1000)
+    s.of('first.png')[1]!.fail()
+    await vi.advanceTimersByTimeAsync(2000)
+    s.of('second.png')[1]!.fail()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect([s.at('first.png'), s.at('second.png')]).toEqual([[0, 3000], [0, 5000]])
+    // One answer, at 6 s: the first goes now (3 s since its miss), the second at 8 s (3 s after its own).
+    s.files.answered()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([s.at('first.png'), s.at('second.png')]).toEqual([[0, 3000, 6000], [0, 5000]])
+    s.of('first.png')[2]!.fail()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect([s.at('first.png'), s.at('second.png')]).toEqual([[0, 3000, 6000], [0, 5000, 8000]])
+    s.of('second.png')[2]!.fail()
+    // More answers bring neither a second early try; each timer's own stays where it was (13 s, 15 s).
+    await answering(s.files, 8000)
+    expect([s.at('first.png'), s.at('second.png')]).toEqual([[0, 3000, 6000, 13_000], [0, 5000, 8000, 15_000]])
+    expect([s.running('first.png'), s.running('second.png')]).toEqual([1, 1])
+  } finally { vi.useRealTimers() }
+})
