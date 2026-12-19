@@ -4,7 +4,8 @@
 // edge dragged to resize, the width kept per kind on this device), Cover (over the chat)
 // and Full screen (the window; Escape steps back down). A phone has a bottom sheet at
 // 40%, 90% or the full height. It opens only from his click: the header's Workspace button or
-// "Open in Workspace" on a file. The address holds the item (`?w=<item>@<v>`).
+// "Open in Workspace" on a file. The address holds the item (`?w=<item>@<v>`), or, while the file
+// is a spoiler he has not asked to see, only its attachment (`?w=a:<id>`), which does not name it.
 // What it lists: the pages and documents the thread's agent published (workspace-items.ts),
 // then the files posted in the thread. A page is shown live in a frame (WorkspacePage.tsx).
 
@@ -172,6 +173,15 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     const here = at === undefined ? undefined : o.versions[at]?.attachment
     return here && !covered(here) ? here.filename.replace(/^SPOILER_/, '') : i.title
   }
+  // The address of an item's version. An item is named there by its newest version's file (itemId),
+  // so while that one is covered the address does not name it: it is the shown file's own, by its
+  // attachment (`a:<id>`, as "Open in Workspace" writes it), in the address bar and in every step of
+  // the history. A link from such an address opens covered for whoever has it.
+  const addressOf = (i: Item, at: number) => {
+    const o = i.hub ? undefined : i.output
+    const here = o?.versions[at]?.attachment
+    return o && here && o.name !== BOARD && covered(o.versions.at(-1)!.attachment) ? `a:${here.id}` : `${i.id}@${versionAt(i, at)}`
+  }
   const address = useAddress()
   const want = parse(address)
   // The asked-for item, else the newest. An attachment ("Open in Workspace") names its file.
@@ -195,17 +205,18 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   // The address names what is shown, so a reload or a shared link comes back to it.
   useEffect(() => {
     if (!item) return
-    const value = `${item.id}@${versionAt(item, v)}`
+    const value = addressOf(item, v)
     if (address !== value) setWorkspaceItem(channelId, value, false)
-  }, [item, v, address, channelId])
-  const show = (next: Item, nv = versionsOf(next) - 1, push = true) => setWorkspaceItem(channelId, `${next.id}@${versionAt(next, nv)}`, push && next.id !== item?.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item, v, address, channelId, asked])
+  const show = (next: Item, nv = versionsOf(next) - 1, push = true) => setWorkspaceItem(channelId, addressOf(next, nv), push && next.id !== item?.id)
   // On the newest version when a newer one arrives: that one is shown. On an older one he chose, he stays.
   const latest = item ? newest(item) : 0
   const was = useRef<{ id: string; latest: number } | null>(null)
   useEffect(() => {
     const before = was.current
     was.current = item ? { id: item.id, latest } : null
-    if (item && before?.id === item.id && latest > before.latest && versionAt(item, v) === before.latest) setWorkspaceItem(channelId, `${item.id}@${latest}`, false)
+    if (item && before?.id === item.id && latest > before.latest && versionAt(item, v) === before.latest) setWorkspaceItem(channelId, addressOf(item, versionsOf(item) - 1), false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item?.id, latest])
   // The hub keeps the newest version of an agent's item he has looked at, and an agent asking

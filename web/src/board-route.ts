@@ -24,7 +24,8 @@ export function boardForLocation(account: string) {
   return localStorage.getItem(key(account, id)) === 'open' ? id : null
 }
 
-// The Workspace's item in the address: `?w=<item>@<v>` (v from 1), `?w=` for its newest item.
+// The Workspace's item in the address: `?w=<item>@<v>` (v from 1), `?w=` for its newest item, or
+// `?w=a:<attachment>` for one file by its attachment ("Open in Workspace", and a covered spoiler).
 // An old board link (`?p=board`) shows the board's document.
 export function workspaceItem(): string | null {
   const r = route()
