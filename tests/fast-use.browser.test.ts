@@ -12,14 +12,27 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { waitFor } from './helpers.ts'
 import { appKeyboard, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { kimakiModel } from './kimaki-model-bot.ts'
 
 let f: Fold
 let talkBot: { clientId: string; secret: string }
 const said: Array<{ channel: string; content: string }> = []
+const starts: Array<{ prompt: string | null; model: string | null }> = []
 
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
+  await kimakiModel(f.demo)
+  const guild = f.demo.kimaki.guild
+  const kept = [...(await guild.commands.fetch()).values()].filter((c) => c.name !== 'new-session').map((c) => ({ name: c.name, description: c.description, options: c.options as never }))
+  await guild.commands.set([...kept, { name: 'new-session', description: 'Start a new session', options: [
+    { name: 'prompt', description: 'Prompt', type: 3 }, { name: 'model', description: 'Model', type: 3, autocomplete: true }, { name: 'variant', description: 'Level', type: 3, autocomplete: true },
+  ] }])
+  f.demo.bot.on('interactionCreate', async (i) => {
+    if (!i.isChatInputCommand() || i.commandName !== 'new-session') return
+    starts.push({ prompt: i.options.getString('prompt'), model: i.options.getString('model') })
+    await i.reply({ content: 'Session started.' })
+  })
   f.demo.bot.on('messageCreate', (m: Message) => { if (!m.author.bot) said.push({ channel: m.channelId, content: m.content }) })
   // A Talk bot, so a thread can be talked to (Talk.tsx): its circle and call screen are a surface too.
   talkBot = await f.hub.store.addBot('talk')
@@ -160,6 +173,30 @@ for (const mode of ['phone', 'desktop'] as const) {
     expect.soft(cards, `${mode}: /pins taken three times opens one thing`).toBeLessThanOrEqual(1)
     await p.keyboard.press('Escape')
     await settled(p, errors, `${mode} slash`)
+    await p.context().close()
+  }, 90_000)
+
+  test.skipIf(!behaviour)(`${mode}: the model pill tapped fast opens one picker, and a picked start sent twice starts one thread`, async () => {
+    const { p, tap, errors } = await open(mode, `#/c/${f.demo.kimaki.id}`)
+    const pill = '.new-thread-model .model-pill'
+    await p.locator(pill).waitFor()
+    for (let i = 0; i < 5; i++) { await tap(pill); await p.waitForTimeout(30) }
+    await p.waitForTimeout(600)
+    const layers = await p.locator('.sheet-layer').count()
+    expect.soft(layers, `${mode}: pill x5 left ${layers} pickers`).toBeLessThanOrEqual(1)
+    if (!layers) await tap(pill)
+    await p.getByRole('menuitem', { name: /^Google/ }).first().click()
+    await p.getByRole('menuitemradio', { name: /Gemini 4 Pro/ }).first().click()
+    await expect.poll(() => p.locator(pill).innerText()).toContain('Gemini 4 Pro')
+    const text = `${mode} fast start ${Date.now()}`
+    const box = p.locator('.composer textarea').first()
+    await box.fill(text)
+    for (let i = 0; i < 4; i++) await box.press('Enter')
+    await expect.poll(() => starts.filter((s) => s.prompt === text).length, { timeout: 8000 }).toBeGreaterThanOrEqual(1)
+    await p.waitForTimeout(1500)
+    expect.soft(starts.filter((s) => s.prompt === text).length, `${mode}: started ${starts.filter((s) => s.prompt === text).length} threads`).toBe(1)
+    expect.soft(count(text), `${mode}: and no plain message as well`).toBe(0)
+    await settled(p, errors, `${mode} model pill`)
     await p.context().close()
   }, 90_000)
 
