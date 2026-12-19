@@ -73,6 +73,9 @@ export class DiscordVoiceServer {
   onAudio: ((frame: { guildId: string; channelId: string; userId: string; opus: Buffer }) => void) | null = null
   // Whether a client may join this channel: false refuses the join (no voice server is sent).
   admit: ((join: { guildId: string; channelId: string; userId: string }) => boolean) | null = null
+  // Which gateway clients are told who is in this channel (VOICE_STATE_UPDATE, GUILD_CREATE
+  // voice_states): null tells everyone in the guild.
+  audience: ((channelId: string) => ReadonlySet<string> | null) | null = null
   private live = new Map<string, LiveSender>()
   certificate = ''
   private grants = new Map<string, VoiceGrant>()

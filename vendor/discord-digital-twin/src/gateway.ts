@@ -443,9 +443,17 @@ export class DiscordGateway {
       suppress: false,
       request_to_speak_timestamp: null,
     }
+    // A leave is told to those who were told of the channel it leaves.
+    const room = channelId ?? this.voiceStates.get(key)?.channel_id ?? null
     if (channelId) this.voiceStates.set(key, state)
     else this.voiceStates.delete(key)
-    this.broadcast(GatewayDispatchEvents.VoiceStateUpdate, state)
+    this.broadcast(GatewayDispatchEvents.VoiceStateUpdate, state, (room && this.voice?.audience?.(room)) || undefined)
+  }
+
+  // Whether this client may be told who is in that voice channel.
+  private hearsVoice(channelId: string | null, token: string | null): boolean {
+    const only = channelId ? this.voice?.audience?.(channelId) : null
+    return !only || (token !== null && only.has(token))
   }
 
   // Gateway op 4 from the bot session.
@@ -739,7 +747,7 @@ export class DiscordGateway {
         unavailable: false,
         member_count: guild.members.length,
         voice_states: [...this.voiceStates.values()]
-          .filter((voiceState) => voiceState.guild_id === guild.id)
+          .filter((voiceState) => voiceState.guild_id === guild.id && this.hearsVoice(voiceState.channel_id, client.token))
           .map(({ guild_id: _guildId, ...voiceState }) => voiceState),
         members: guild.members,
         // Like Discord: channels without threads, and only the active (unarchived) threads.

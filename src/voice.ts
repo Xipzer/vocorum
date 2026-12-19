@@ -73,6 +73,13 @@ export class VoiceRooms {
 
   constructor(private readonly hub: Hub) {}
 
+  // The gateway connections of the Talk bot (the machine named "talk", as live-runs.ts answers it).
+  private talkTokens(): ReadonlySet<string> {
+    const tokens = new Set<string>()
+    for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === 'talk') tokens.add(token)
+    return tokens
+  }
+
   /** The person whose talk room this is, or undefined when it is not one. */
   talkOwner(channelId: string): string | undefined {
     return this.talkRooms.get(channelId)?.userId
@@ -94,8 +101,11 @@ export class VoiceRooms {
       fs.renameSync(`${file}.tmp`, file)
       voice.record = false
       voice.onAudio = (frame) => this.relay(frame.userId, frame.guildId, frame.channelId, frame.opus, { fromBot: true })
-      // Into a talk room comes the Talk bot only, and only while its person is in it.
-      voice.admit = ({ channelId, userId }) => !this.talkRooms.has(channelId) || userId === this.talkBot
+      // Into a talk room comes the Talk bot only, and only while its person is in it; the Talk bot
+      // goes into nothing else (a voice channel, a thread whose room is closed).
+      voice.admit = ({ channelId, userId }) => (userId === this.talkBot ? this.talkRooms.has(channelId) : !this.talkRooms.has(channelId))
+      // Who is in a talk room is told to the Talk bot only, not to every bot on the hub.
+      voice.audience = (channelId) => (this.talkRooms.has(channelId) ? this.talkTokens() : null)
     }
     // Someone who lost access to a voice channel (removed, role taken) leaves it when access
     // changes. The timer is a backstop for a change that reached the database another way.
@@ -187,11 +197,22 @@ export class VoiceRooms {
     }
     c.encoder?.delete()
     c.encoder = null
+    // He is out before his room closes, so that leaving is told only to whom the room was.
+    if (this.byUser.get(c.userId) === c) {
+      this.byUser.delete(c.userId)
+      this.setSpeaking(c.userId, c.channelId, false)
+      void this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId: null }).catch(() => {})
+    }
     if (c.talk) this.closeTalk(c)
-    if (this.byUser.get(c.userId) !== c) return
-    this.byUser.delete(c.userId)
-    this.setSpeaking(c.userId, c.channelId, false)
-    void this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId: null }).catch(() => {})
+  }
+
+  // A device signed out (Hub.disconnectDevice): its voice and talk connections end with it.
+  disconnectDevice(deviceId: string) {
+    for (const c of [...this.connections]) {
+      if (c.deviceId !== deviceId) continue
+      this.leave(c)
+      c.ws.close(4001, 'Device revoked')
+    }
   }
 
   // His talk room opens: a bot already sitting in that thread (none is let in while it is closed,
@@ -208,10 +229,11 @@ export class VoiceRooms {
     const now = this.byUser.get(c.userId)
     if (now && now.talk && now.channelId === c.channelId && this.connections.has(now)) return
     if (this.talkRooms.get(c.channelId)?.userId !== c.userId) return
-    this.talkRooms.delete(c.channelId)
+    // The bot is put out while the room still is one, so only the Talk bot is told.
     for (const s of this.hub.twin.voiceStates()) {
       if (s.channel_id === c.channelId && s.user_id !== c.userId && s.guild_id) this.putOut(s.guild_id, s.user_id)
     }
+    this.talkRooms.delete(c.channelId)
   }
 
   private putOut(guildId: string, userId: string) {
@@ -343,6 +365,11 @@ export class VoiceRooms {
       do {
         this.changedAgain = false
         for (const c of [...this.connections]) {
+          const device = await this.hub.store.getDevice(c.deviceId)
+          if (!device || device.revokedAt) {
+            if (this.connections.has(c)) this.disconnectDevice(c.deviceId)
+            continue
+          }
           if (!(await this.hub.access.can(c.userId, c.channelId, c.talk ? P.VIEW_CHANNEL : P.CONNECT))) {
             this.leave(c)
             c.ws.close(4003, c.talk ? 'No longer allowed in this thread' : 'No longer allowed in this voice channel')

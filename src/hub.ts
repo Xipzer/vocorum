@@ -566,7 +566,7 @@ export class Hub {
     await this.refreshLogins()
     this.access.invalidate()
     const devices = await this.store.listDevices()
-    for (const device of devices) if (device.revokedAt) this.events.disconnectDevice(device.id)
+    for (const device of devices) if (device.revokedAt) this.disconnectDevice(device.id)
   }
 
   // After a guild is renamed or gets an icon from the app.
@@ -1002,6 +1002,12 @@ export class Hub {
     return invite
   }
 
+  // A signed-out device: every socket it has open ends (events, voice and talk rooms).
+  disconnectDevice(deviceId: string) {
+    this.events.disconnectDevice(deviceId)
+    this.voice.disconnectDevice(deviceId)
+  }
+
   // CLI: signs every device of the person out and takes them out of every guild. Their messages stay.
   private async removePerson(name: string) {
     const user = await this.twin.prisma.user.findFirst({ where: { OR: [{ id: name }, { username: name }], bot: false } })
@@ -1009,7 +1015,7 @@ export class Hub {
     if (user.id === this.options.config.ownerUserId) throw new HttpError(400, 'The owner cannot be removed')
     for (const device of (await this.store.listDevices()).filter((d) => !d.revokedAt && this.userOf(d) === user.id)) {
       await this.store.revokeDevice(device.id)
-      this.events.disconnectDevice(device.id)
+      this.disconnectDevice(device.id)
     }
     for (const member of await this.twin.prisma.guildMember.findMany({ where: { userId: user.id } })) await this.twin.removeGuildMember({ guildId: member.guildId, userId: user.id })
     await this.store.setProfile(user.id, { tailscaleLogin: null })

@@ -261,7 +261,7 @@ export class Settings {
   private async revokeDevice(id: string, v: Viewer) {
     const device = await this.ownDevice(v, id)
     await this.hub.store.revokeDevice(device.id)
-    this.hub.events.disconnectDevice(device.id)
+    this.hub.disconnectDevice(device.id)
     return { revoked: device.id, signed_out: device.id === v.device.id }
   }
 

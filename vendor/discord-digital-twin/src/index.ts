@@ -253,6 +253,13 @@ type DigitalDiscordInteractionEvent = {
   values?: string[]
 }
 
+// A message's extra fields (JSON) without these keys; null when nothing is left.
+function withoutKeys(extra: string, keys: string[]): string | null {
+  const fields = JSON.parse(extra) as Record<string, unknown>
+  for (const key of keys) delete fields[key]
+  return Object.keys(fields).length ? JSON.stringify(fields) : null
+}
+
 function compareSnowflakeDesc(a: string, b: string): number {
   try {
     const aSnowflake = BigInt(a)
@@ -1131,6 +1138,7 @@ export class DigitalDiscord {
     mentionEveryone,
     mentionRoles,
     checkEdit,
+    forget,
   }: {
     messageId: string
     channelId: string
@@ -1140,6 +1148,8 @@ export class DigitalDiscord {
     mentionRoles?: string[]
     /** Check the original and the caller's current grant inside the write. */
     checkEdit?: (original: { channelId: string; authorId: string; content: string; editedTimestamp: Date | null } | null) => void
+    /** Keys of the message's extra fields that no longer hold once its words change. */
+    forget?: string[]
   }): Promise<APIMessage> {
     if (!this.server) {
       throw new Error('Server not started')
@@ -1151,9 +1161,10 @@ export class DigitalDiscord {
       if (existing.channelId !== channelId) throw new Error(`Message ${messageId} is not in channel ${channelId}`)
       // Consecutive edits in one clock tick still need distinct revisions.
       const editedTimestamp = new Date(Math.max(Date.now(), (existing.editedTimestamp?.getTime() ?? 0) + 1))
+      const extra = forget?.length && content !== existing.content && existing.extra ? withoutKeys(existing.extra, forget) : undefined
       const updated = await tx.message.update({
         where: { id: messageId },
-        data: { content, editedTimestamp, ...(mentionEveryone !== undefined && { mentionEveryone }), ...(mentionRoles !== undefined && { mentionRoles: JSON.stringify(mentionRoles) }) },
+        data: { content, editedTimestamp, ...(extra !== undefined && { extra }), ...(mentionEveryone !== undefined && { mentionEveryone }), ...(mentionRoles !== undefined && { mentionRoles: JSON.stringify(mentionRoles) }) },
       })
       checkEdit?.(existing)
       return updated

@@ -1353,6 +1353,8 @@ export class ClientApi {
       channelId: message.channelId, messageId, content,
       mentionEveryone: await this.mentionsEveryone(v, channel, content),
       mentionRoles: await this.mentionedRoles(v, channel, content),
+      // Said aloud (talk-post.ts) is about the words he said: other words typed over them are not.
+      forget: ['talk'],
       // The message or grant can change while the mention checks run. A
       // legacy client without a stamp still has to match our initial read.
       checkEdit: current => {
