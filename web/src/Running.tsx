@@ -37,6 +37,8 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
   const dismiss = <button className="icon-button" aria-label="Dismiss" title="Hide this row without stopping the run" onClick={() => onDismiss(s)}>
     <Icon name="close" size={16} />
   </button>
+  // On touch the clock stands straight after the title, in the row's own line (running.css); a desktop keeps it at the row's end, where its tools come.
+  const clock = <span className="ov-age num">{elapsed !== null ? age(0, elapsed) : ''}</span>
   const body = (
     <>
       <button className="run-pick" role="checkbox" aria-label={`Select ${title}`} aria-checked={selected} onClick={() => toggle([s])}>
@@ -44,6 +46,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
       </button>
       <button className="ov-main" {...(desktop ? press : {})} onClick={() => selecting ? toggle([s]) : onOpen(s.id)}>
         <span className="ov-title">{title}</span>
+        {!desktop && clock}
         <span className="ov-line">{s.lastStep ? names(s.lastStep) : 'Working'}</span>
       </button>
       <div className="run-model">
@@ -52,7 +55,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
         </button>
         {model && <><span>·</span><button aria-label={`Change reasoning for ${title}`} title="Change reasoning" disabled={busy} onClick={e => act('Reasoning', [s], e.currentTarget)}>{levelName(model.effort)}</button></>}
       </div>
-      <span className="ov-age num">{elapsed !== null ? age(0, elapsed) : ''}</span>
+      {desktop && clock}
       {!selecting && <div className="run-tools">
         <StopButton runs={[s]} act={act} busy={busy} icon={desktop} />
         {desktop && dismiss}

@@ -90,3 +90,16 @@
 .run-touch .run-tools { display: flex; grid-area: 2/3; opacity: 1; pointer-events: auto; }
 .run-touch .run-tools [aria-label="Stop"]:enabled { color: color-mix(in srgb, var(--danger-text) 80%, var(--text-strong)); }
 .run-touch .run-tools button { min-width: 44px; min-height: 44px; font-weight: 600; }
+/* On touch a row's time stands straight after its header's words, on the same line, never at the row's
+   far edge or beside its buttons (Xipz, 19 Dec 20:08: the Inbox's age after its title of 6 Dec and a
+   phone's Waiting rows of 13 Dec, now every row of ours with a header and a time): an Agents or
+   Dashboard row (Waiting, Failed, Done, Running) here, a queued message in send-way.css. The header
+   takes the room its words need, the time its own width, and what is left stays empty after it; the
+   place (project, machine) is a line of its own under them, so a short title is not held apart from
+   its time by a longer place. */
+.ov-item:not(.run-row) > .ov-hold .ov-main { grid-template-columns: 20px minmax(0, max-content) max-content minmax(0, 1fr); gap: 0 8px; }
+.ov-hold .ov-main > .ov-where { grid-column: 2 / -1; display: block; margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.ov-hold .ov-main > .ov-age { line-height: 20px; }
+.run-touch .ov-main { grid-area: 1/2/2/-1; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); column-gap: 8px; }
+.run-touch .ov-main > .ov-age { grid-area: 1/2; }
+.run-touch .ov-main > .ov-line { grid-column: 1 / -1; }

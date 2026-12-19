@@ -83,15 +83,18 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
   const dismiss = <button className="icon-button ov-dismiss" onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
     <Icon name="close" size={16} />
   </button>
+  // On touch the place is a line of its own under the title, so the time stands straight after the title's words (running.css).
+  const where = <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
   const body = (
     <>
       <button className="ov-main" onClick={() => onOpen(session.id)}>
         <i className={`st ${session.state}`} />
         <span className="ov-title">
           {title}
-          <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
+          {desktop && where}
         </span>
         <span className="ov-age num">{age(session.since, now)}</span>
+        {!desktop && where}
       </button>
       {desktop && dismiss}
       {line && <div className="ov-line">{line}</div>}

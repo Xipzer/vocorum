@@ -339,7 +339,6 @@
    merged item's parts, whose one-line rows then ran past the panel and scrolled it sideways. */
 :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-line { flex-wrap: wrap; row-gap: 0; font-size: 15px; line-height: 20px; }
 :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-line > .queue-who { max-width: 60%; }
-.wait-panel[data-phone] .queue-line > .queue-ago { margin-left: auto; }
 :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-line > .queue-text { order: 5; flex: 0 0 100%; color: var(--text-muted); }
 :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-why, :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-note { font-size: 13px; line-height: 18px; }
 /* The actions stand beside the head row's words, in the middle of their height. */
