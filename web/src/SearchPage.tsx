@@ -16,7 +16,7 @@ import { Icon } from './icons.tsx'
 import { SwipeRow } from './SwipeRow.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
-import { Empty, memberName, Panel, revealTab, Snippet, useWhere, when, withMachines, type Jump } from './Panels.tsx'
+import { Empty, memberName, Panel, revealTab, Snippet, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { byId, DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
@@ -84,6 +84,19 @@ function active(iso: number) {
 type ResultPlace = { id: string; y: number; top: number; focused: boolean; parked?: boolean; restored?: number; through?: number; loaded?: number }
 // A phone jump unmounts Search. Keep only the intent and coordinates for
 // one return to this route and grant. Re-read the results, never the excerpt.
+// One row for each author: a bot with more than one machine row becomes the bot itself.
+function byAuthor(rows: MemberRow[]): MemberRow[] {
+  const count = new Map<string, number>()
+  for (const r of rows) count.set(r.user.id, (count.get(r.user.id) ?? 0) + 1)
+  const seen = new Set<string>()
+  return rows.flatMap((r) => {
+    if ((count.get(r.user.id) ?? 0) < 2) return [r]
+    if (seen.has(r.user.id)) return []
+    seen.add(r.user.id)
+    return [{ key: r.user.id, user: r.user }]
+  })
+}
+
 let returnSearch: { from: string; scope: SearchScope; access?: number; q: string; tab: Tab; sort: SearchOrder; inChannel: string | null; at: ResultPlace } | undefined
 store.onViewerChange(() => { returnSearch = undefined })
 
@@ -172,9 +185,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const matchedThreads = tab === 'threads' ? threads.filter(t => matchesTitle(t, text.toLowerCase())) : []
   const like = (s: string) => !text || s.toLowerCase().includes(text.toLowerCase())
   // Each person under the name every list gives them: a machine's own bot is that machine (memberName).
+  // A pick filters by author (from:), so a bot shared by several machines is one row under its own
+  // name: a row per machine would search every machine's messages under one machine's name.
   const presence = usePresences()
   const machineName = useMachineName()
-  const matchedPeople = (state ? withMachines(state, people, presence) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
+  const matchedPeople = (state ? byAuthor(withMachines(state, people, presence)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
 
   // The place stays separate from the words: multiple explicit in: terms mean
   // any of those channels. Older hubs only understand the in: form.
