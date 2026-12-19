@@ -25,8 +25,9 @@ const SEQ = /^([1-9][0-9]{0,15})\.json$/
 const BUNDLE_STATUSES = new Set(['loaded', 'refused', 'fell-back'])
 // ... and about itself (page.rs, reports.rs): the page's process ended and the page was loaded again, came
 // back, or was left after too many tries; another of the web view's processes failed (WebView2: GPU,
-// utility, the browser itself); the system warned that memory is short.
-const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning'])
+// utility, the browser itself); the system warned that memory is short; an unattended app update has
+// waited a day because the device key cannot be read (updates.rs).
+const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'update-waits'])
 const COMMIT = /^[0-9a-f]{40}$/
 // Each device's last reports: a memory warning must still be there after the next `loaded`.
 const KEPT = 20

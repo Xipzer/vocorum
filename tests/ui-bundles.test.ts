@@ -96,6 +96,27 @@ test('devices report what they run; a refusal is kept for the owner', async () =
   expect(seen.reports).toEqual([expect.objectContaining({ name: 'owner-laptop', seq: 3, status: 'refused', reason: 'signature does not match' })])
 })
 
+test('the shell reports an app update that waits on the device key: kept with the device and logged, like its other reports', async () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const tablet = await pairedDevice(t.hub, 'tablet')
+  try {
+    const sent = await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'update-waits', reason: 'device key not readable for 26 h; update 0.2.90 waits', ago: 120 } })
+    expect(sent.status).toBe(200)
+    const seen = (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'tablet')
+    expect(seen).toEqual([expect.objectContaining({ name: 'tablet', status: 'update-waits', reason: 'device key not readable for 26 h; update 0.2.90 waits', seq: null })])
+    expect(Date.now() - seen[0].at).toBeGreaterThanOrEqual(120_000)
+    expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] tablet: update-waits: device key not readable for 26 h; update 0.2.90 waits (120 s ago)')
+    // It says nothing about which UI the device loaded.
+    expect((await tablet.json('/client/devices')).devices.find((d: { name: string }) => d.name === 'tablet').loaded).toBeUndefined()
+    // A word the hub does not know is still refused, and the refusal names this one among those it takes.
+    const unknown = await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'update-sleeps' } })
+    expect(unknown.status).toBe(400)
+    expect(((await unknown.json()) as { error: string }).error).toContain('update-waits')
+  } finally {
+    warned.mockRestore()
+  }
+})
+
 test('the shell reports a lost page and a memory warning; the reason is kept as plain words, 20 a device, for the owner alone', async () => {
   const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const phone = await pairedDevice(t.hub, 'phone')
