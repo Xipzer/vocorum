@@ -2,6 +2,7 @@
 // hub's plain lines, a one-line preview in the app. One rule for all of them, as Discord reads it:
 //
 //   ||words||            ─▶ "Spoiler" (over lines too; whatever it holds, code or a mention, goes)
+//   x|| a ||y            ─▶ "x Spoiler y" (a space at the spoiler's own edge still parts the words)
 //   \|\|words\|\|        ─▶ as written (an escaped mark opens nothing)
 //   `||words||`, ```…``` ─▶ as written (code is literal), unless the spoiler opened before the code
 //   ||never closed       ─▶ as written
@@ -35,7 +36,7 @@ export function hideSpoilers(text: string, word: string | (() => string) = SPOIL
       const close = text.indexOf('||', i + 3)
       // No closing mark from here on: none for any later opening either.
       if (close < 0) break
-      out += text.slice(from, i) + put()
+      out += `${text.slice(from, i)}${/\s/.test(text[i + 2]!) ? ' ' : ''}${put()}${/\s/.test(text[close - 1]!) ? ' ' : ''}`
       i = from = close + 2
     } else i++
   }

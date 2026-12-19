@@ -29,6 +29,16 @@ test('a spoiler becomes the word Spoiler; code and an escaped mark stay as writt
   ]
   for (const [text, shown] of cases) expect(hideSpoilers(text), text).toBe(shown)
   expect(hideSpoilers('||a|| b', () => '#')).toBe('# b')
+  // A space at the spoiler's own edge still parts the words beside it.
+  expect(hideSpoilers('||a ||b|| c||')).toBe('Spoiler b Spoiler')
+  expect(hideSpoilers('x||\nhidden\n||y')).toBe('x Spoiler y')
+  expect(hideSpoilers('x|| a ||y', () => '#')).toBe('x # y')
+  // The app's one-line previews call the same function: its cases hold here as they are.
+  expect(hideSpoilers('||two\nlines|| and ||more||')).toBe('Spoiler and Spoiler')
+  expect(hideSpoilers('`a || b || c` and ```\n||x||\n``` stay')).toBe('`a || b || c` and ```\n||x||\n``` stay')
+  expect(hideSpoilers('\\||not one\\||')).toBe('\\||not one\\||')
+  expect(hideSpoilers('an open ||bar alone')).toBe('an open ||bar alone')
+  expect(hideSpoilers('``a ||x|| b``')).toBe('``a ||x|| b``')
 })
 
 test('the hub\'s plain lines hide a spoiler instead of only dropping its bars', () => {
