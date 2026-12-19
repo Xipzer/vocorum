@@ -40,6 +40,7 @@ import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
 import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
+import { useHubRestarting } from './hub-away.ts'
 import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, settleKeyboard, softwareReturn } from './keyboard.ts'
@@ -112,6 +113,7 @@ function attachmentWheel(row: HTMLUListElement | null) {
 function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: Upload; onSpoiler: () => void; onEdit: () => void; onRemove: () => void; onRetry: () => void }) {
   const busy = uploading(upload)
   const up = useJustUp(busy, Boolean(upload.attachment))
+  const restarting = useHubRestarting()
   // A library item's picture is the library's thumbnail, a still for a video too.
   const kind = upload.library ? 'image' : fileKind(upload)
   return (
@@ -121,7 +123,7 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
           // Not failed: the hub could not be reached, and it goes up by itself when it can.
           <div className="upload-waiting" role="status">
             <Icon name="clock" size={24} />
-            <span>Waiting for connection</span>
+            <span>{restarting ? 'The hub is restarting' : 'Waiting for connection'}</span>
             <RetryIn at={upload.retryAt} />
             <button className="button" onClick={onRetry}>
               Retry
@@ -229,13 +231,14 @@ function useLeaving(uploads: Upload[], revoked: ReadonlySet<string>) {
 function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: Upload; leaving?: boolean; onOpen: (from: DOMRect) => void; onRetry: () => void; onRemove: () => void }) {
   const busy = uploading(upload)
   const up = useJustUp(busy, Boolean(upload.attachment))
+  const restarting = useHubRestarting()
   const kind = fileKind(upload)
   const seen = upload.preview && (kind === 'image' || kind === 'video')
   // A library item's picture is the library's thumbnail, a still for a video too.
   const still = upload.preview && (kind === 'image' || upload.library)
   return (
     <li data-key={upload.key} inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
-      <button className="upload-thumb-open" aria-label={upload.error ? `Retry uploading ${upload.name}` : upload.waiting ? `${upload.name} is waiting for connection. Retry now` : `${upload.name}: attachment options`} aria-haspopup={upload.error || upload.waiting ? undefined : 'menu'} onClick={upload.error || upload.waiting ? onRetry : (e) => onOpen(e.currentTarget.getBoundingClientRect())} onContextMenu={(e) => { e.preventDefault(); onOpen(e.currentTarget.getBoundingClientRect()) }}>
+      <button className="upload-thumb-open" aria-label={upload.error ? `Retry uploading ${upload.name}` : upload.waiting ? `${upload.name} is waiting for ${restarting ? 'the hub, which is restarting' : 'connection'}. Retry now` : `${upload.name}: attachment options`} aria-haspopup={upload.error || upload.waiting ? undefined : 'menu'} onClick={upload.error || upload.waiting ? onRetry : (e) => onOpen(e.currentTarget.getBoundingClientRect())} onContextMenu={(e) => { e.preventDefault(); onOpen(e.currentTarget.getBoundingClientRect()) }}>
         {still ? (
           <img src={upload.preview} alt={upload.description || upload.name} draggable={false} />
         ) : upload.preview && kind === 'video' ? (
@@ -716,6 +719,34 @@ export function Composer({
     }
     setText(t => side === 'before' ? (t ? `${words}\n${t}` : words) : (t.trim() ? `${t}\n${words}` : words))
   }
+  // A composition is over and its text is the draft's: at its own end, or (`missed`) at the first
+  // change the browser reports outside one when that end never came (the field or its keyboard went
+  // mid-composition). Left open, every later change went to the preview alone: the draft, Send and
+  // the box's height stayed as they were before it.
+  const endComposition = (el: HTMLTextAreaElement, data: string | null, missed = false) => {
+    const pending = composition.current
+    composition.current = null
+    delete el.dataset.composing
+    setPreedit(null)
+    beforeEdit.current = null
+    if (!pending || pending.key !== draftKey || textarea.current !== el) return
+    if (!data && !missed) {
+      replaced.current ??= pending.range
+      return
+    }
+    beforeEdit.current = pending.range
+    editText(el.value, value => {
+      const { before, after } = pending
+      if (!before && !after) return setText(value)
+      // Only an ordinary commit replaces the draft. A local
+      // command or cancellation leaves the recovered copy alone.
+      const { selectionStart, selectionEnd, selectionDirection } = el
+      const merged = before + value + after
+      setText(merged)
+      el.value = merged
+      el.setSelectionRange(selectionStart + before.length, selectionEnd + before.length, selectionDirection)
+    })
+  }
   const uploads = useDraftFiles(draftFiles, draftKey)
   useEffect(() => void draftFiles.restore(draftKey), [draftKey])
   const [command, setCommand] = useState<Listed | null>(null)
@@ -1191,7 +1222,12 @@ export function Composer({
   // A touch phone: the box, with what lies above it (the working line, the files), takes at most
   // 45% of the app's height, keyboard up or down, so the chat always shows above it and the box
   // never reaches the header. Past that the text scrolls inside the box, kept on the caret.
-  const touchPhone = phone && window.matchMedia('(pointer: coarse)').matches
+  // Asked as a query that is heard again when its answer changes: read once as the box was drawn, a
+  // late or changed answer left the box on the other layout's rules until something else drew it.
+  const touchPhone = useMediaQuery('(pointer: coarse)') && phone
+  // The box is as tall as what it shows: the draft, or a composition's preview of it. (Fitted to the
+  // draft alone, the box kept its height while a composition's text grew or went.)
+  const shown = preedit ?? text
   const fit = useRef((_typed?: boolean) => {})
   const previousText = useRef('')
   fit.current = (typed) => {
@@ -1200,8 +1236,8 @@ export function Composer({
     // Skip the measuring copy only for an append that still fits. Replacing a
     // selection can remove whole lines even when there are more characters.
     const previous = previousText.current
-    previousText.current = text
-    if (typed && text.length > previous.length && el.scrollHeight <= el.clientHeight && text.startsWith(previous)) return
+    previousText.current = shown
+    if (typed && shown.length > previous.length && el.scrollHeight <= el.clientHeight && shown.startsWith(previous)) return
     if (!phone) {
       // A desktop, as Discord's: the text is as tall as it is, and the box grows with it to half the
       // window, then scrolls as one (08-composer.css), keeping where it was and the caret in view.
@@ -1247,8 +1283,17 @@ export function Composer({
     const highest = footer?.querySelector(':scope > .upload-row') ? footer.getBoundingClientRect().top : box?.getBoundingClientRect().top
     if (box && header && highest !== undefined) box.style.setProperty('--above-box', `${Math.max(120, Math.floor(highest - header.getBoundingClientRect().bottom - 16))}px`)
   }
-  useLayoutEffect(() => fit.current(true), [text])
+  useLayoutEffect(() => fit.current(true), [shown])
   useLayoutEffect(() => fit.current(), [uploads.length, touchPhone, phone])
+  // The text is measured in the font it is drawn in: one that arrives after the box was fitted (a
+  // start with a kept draft, on a slow connection) wraps it anew, and the box is fitted again.
+  useEffect(() => {
+    const fonts = document.fonts
+    if (!fonts?.addEventListener) return
+    const again = () => fit.current()
+    fonts.addEventListener('loadingdone', again)
+    return () => fonts.removeEventListener('loadingdone', again)
+  }, [])
   // The chat can narrow without a keystroke (a panel opens or a tablet turns).
   // Ignore our own height writes. Touch phones already watch the whole footer.
   useEffect(() => {
@@ -2216,37 +2261,21 @@ export function Composer({
                   setBar(null)
                 }}
                 onCompositionEnd={e => {
-                  const pending = composition.current
-                  composition.current = null
-                  delete e.currentTarget.dataset.composing
-                  setPreedit(null)
-                  beforeEdit.current = null
-                  if (!pending || pending.key !== draftKey || textarea.current !== e.currentTarget) return
-                  if (!e.data) {
-                    replaced.current ??= pending.range
-                    return
-                  }
-                  beforeEdit.current = pending.range
-                  const el = e.currentTarget
-                  editText(el.value, value => {
-                    const { before, after } = pending
-                    if (!before && !after) return setText(value)
-                    // Only an ordinary commit replaces the draft. A local
-                    // command or cancellation leaves the recovered copy alone.
-                    const { selectionStart, selectionEnd, selectionDirection } = el
-                    const merged = before + value + after
-                    setText(merged)
-                    el.value = merged
-                    el.setSelectionRange(selectionStart + before.length, selectionEnd + before.length, selectionDirection)
-                  })
-                  trackCaret()
+                  const live = composition.current?.key === draftKey && textarea.current === e.currentTarget && Boolean(e.data)
+                  endComposition(e.currentTarget, e.data)
+                  if (live) trackCaret()
                 }}
                 rows={1}
                 value={preedit ?? text}
                 placeholder={fittedPlaceholder}
                 aria-label={modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder}
                 onChange={(e) => {
-                  if (composition.current) return setPreedit(e.target.value)
+                  if (composition.current) {
+                    // The browser says of each change whether a composition is going on.
+                    if ((e.nativeEvent as InputEvent).isComposing !== false) return setPreedit(e.target.value)
+                    endComposition(e.currentTarget, e.target.value, true)
+                    return trackCaret()
+                  }
                   editText(e.target.value)
                   if (e.target.value) forkTyped(channelId)
                   setCaret({ start: e.target.selectionStart, end: e.target.selectionEnd })

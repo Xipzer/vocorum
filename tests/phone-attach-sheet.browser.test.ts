@@ -1198,6 +1198,52 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`a cancelled librar
   } finally { await context.close() }
 })
 
+// His 65 s screen recording, 19 Dec 13:12: the hub restarted for an update with the file on its way.
+// The app's shell gives that as words ("Can't reach the hub…"), and the page took any words from the shell
+// for a refusal: a red Retry, nothing more by itself, and the Send waiting on it let go. A file the app
+// could not get to the hub waits, as a page's own upload does: it goes again by itself, the Send that
+// waits on it waits on, and the message goes with it. A reason of the hub's own is still a refusal.
+test.skipIf(!ready)('the iPhone app: a photo that could not reach the hub waits and goes again by itself, and the Send waiting on it sends', async () => {
+  const id = await thread('Restart')
+  const context = await phone({ width: 390, height: 844 }, true)
+  const page = await open(context, id, 'Restart')
+  try {
+    const photos = page.locator('.attach-grid > li > .attach-tile:not(.camera):not(.more)')
+    const thumbs = page.locator('.footer > .upload-row > .upload-thumb')
+    await plus(page).tap()
+    await expect.poll(() => photos.count()).toBe(60)
+    await photos.nth(0).tap()
+    await expect.poll(() => thumbs.count()).toBe(1)
+    for (const said of ["Can't reach the hub. Check the connection and try again.", 'The hub closed the connection.', 'The hub answered 503.']) {
+      await page.evaluate((said) => { window.__shell.fail['P000-L0-001'] = said }, said)
+      await page.locator('.composer .send').tap()
+      // Waiting, not failed: no reason under the row, no red Retry, and the Send still waits on it.
+      await expect.poll(() => thumbs.first().getAttribute('class'), { message: said, timeout: 4000 }).toContain('waiting')
+      expect.soft(await thumbs.first().getAttribute('class'), said).not.toContain('failed')
+      expect.soft(await page.locator('.upload-reasons li').count(), said).toBe(0)
+      expect.soft(await page.getByRole('button', { name: 'IMG_4150.jpg is waiting for connection. Retry now' }).count(), said).toBe(1)
+      // The hub is back: it goes again by itself (3 s at the latest), and the message is sent with it.
+      await page.evaluate(() => { delete window.__shell.fail['P000-L0-001'] })
+      await expect.poll(() => owner.json(`/client/channels/${id}/messages?limit=1`).then((r: { messages: Array<{ attachments: unknown[] }> }) => r.messages[0]!.attachments.length), { message: `${said}: sent by itself`, timeout: 8000 }).toBe(1)
+      await expect.poll(() => thumbs.count()).toBe(0)
+      // It went up twice: the one that could not reach the hub, and the one the page sent after it by itself.
+      const tries = await shellState(page, (s) => s.uploads.filter((u) => u.id === 'P000-L0-001').map((u) => u.state))
+      expect(tries.at(-1)).toBe('done')
+      expect(tries.length).toBeGreaterThanOrEqual(2)
+      // The next photo, for the next way of saying it.
+      await plus(page).tap().catch(() => {})
+      if (!(await photos.count())) await plus(page).tap()
+      await photos.nth(0).tap()
+      await expect.poll(() => thumbs.count()).toBe(1)
+    }
+    // A reason of the hub's own is a refusal, as before.
+    await page.evaluate(() => { window.__shell.fail['P000-L0-001'] = 'The hub answered 500.' })
+    await page.locator('.composer .send').tap()
+    await expect.poll(() => page.locator('.upload-reasons li').allInnerTexts()).toEqual(['IMG_4150.jpg: The hub answered 500.'])
+    expect(await thumbs.first().getAttribute('class')).toContain('failed')
+  } finally { await context.close() }
+}, 60_000)
+
 test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one removed on its way is cancelled, and a draft comes back by id after a relaunch', async () => {
   const viewport = { width: 390, height: 844 }
   const id = await thread('Later')

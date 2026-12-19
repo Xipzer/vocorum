@@ -8,7 +8,7 @@
 // A photo never enters the page. Its thumbnail is a small picture from the app's own origin,
 // and the shell sends the original from the library straight to the hub when asked.
 
-import type { Attachment } from './api.ts'
+import { ApiError, type Attachment } from './api.ts'
 import { appCan, appInfo, native } from './native.ts'
 
 export type PhotoAccess = 'undetermined' | 'granted' | 'limited' | 'denied'
@@ -73,8 +73,20 @@ function photo(raw: unknown): Photo | null {
   return { id: p.id, kind, width: size(p.width), height: size(p.height), created: size(p.created), name: typeof p.name === 'string' && p.name ? p.name : kind === 'video' ? 'video.mov' : 'photo.jpg', ...(duration && { durationSecs: duration }) }
 }
 const photos = (list: unknown) => (Array.isArray(list) ? list.map(photo).filter((p): p is Photo => p !== null) : [])
-// The shell rejects with the hub's own reason as text, or "cancelled".
-const reason = (e: unknown) => new Error(typeof e === 'string' && e.trim() ? e.trim() : e instanceof Error && e.message ? e.message : 'Upload failed')
+// The shell rejects with the hub's own reason as text, or "cancelled". Two of its answers are no
+// reason of the hub's: it could not reach the hub, or the connection went with the file on its way (no
+// network, the hub restarting for an update), and the hub answered with a status and no words. Those
+// are said as the page's own uploads say them (ApiError, 0 or the status), so the file waits and goes
+// again by itself where a page's upload would (draft.ts `unreached`), not a failure to retry by hand:
+// his 65 s screen recording, cut by the hub's restart, 19 Dec.
+const UNREACHED = /^(Can't reach the hub\b|The hub closed the connection\b)/i
+const ANSWERED = /^The hub answered (\d{3})\.$/
+export function uploadFailure(e: unknown): Error {
+  const text = typeof e === 'string' && e.trim() ? e.trim() : e instanceof Error && e.message ? e.message : 'Upload failed'
+  if (UNREACHED.test(text)) return new ApiError(0, text)
+  const status = ANSWERED.exec(text)
+  return status ? new ApiError(Number(status[1]), text) : new Error(text)
+}
 
 function library(features?: string[]): PhotoLibrary {
   const core = () => import('@tauri-apps/api/core')
@@ -106,7 +118,7 @@ function library(features?: string[]): PhotoLibrary {
         channel.onmessage = ({ sent, total }) => { if (total > 0) progress?.(Math.min(1, Math.max(0, sent / total))) }
         if (stopped) throw new Error(CANCELLED)
         return invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel })
-      })().catch((e: unknown) => { throw stopped ? new Error(CANCELLED) : reason(e) })
+      })().catch((e: unknown) => { throw stopped ? new Error(CANCELLED) : uploadFailure(e) })
       return {
         done,
         cancel: () => {

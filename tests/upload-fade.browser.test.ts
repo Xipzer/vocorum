@@ -1,5 +1,7 @@
-// Measure the rendered message through the space next to a pending image.
-// A gradient in computed style alone doesn't tell us where the chat is cut.
+// Measure the rendered message in the space next to a pending image: the files' row is a strip of
+// the box's own, and the chat ends above it (his iPhone, 19 Dec: the chat ran on behind the pictures
+// and faded there, and a message's words showed through and round them). Computed style alone
+// doesn't tell us where the chat is cut.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import fs from 'node:fs'
 import sharp from 'sharp'
@@ -21,7 +23,7 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 for (const theme of ['vocorum', 'dark']) for (const width of [320, 390]) {
-  test.skipIf(!behaviour)(`Image tray fades the chat behind the thumbnails, ${theme} ${width}`, async () => {
+  test.skipIf(!behaviour)(`Image tray is a strip of its own: the chat ends above the thumbnails, ${theme} ${width}`, async () => {
     const height = width === 320 ? 640 : 844, channel = f.demo.kimaki.id
     const p = await f.page({ width, height }, { theme }, { touch: true, ios: true })
     if (engine === 'webkit') await pairedEvents(f, p)
@@ -90,11 +92,10 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 390]) {
         expect.soft(await box.inputValue()).toBe(caption)
         const raw = contrast[0]!
         expect.soft(raw).toBeGreaterThan(190)
-        expect.soft(contrast[34]!).toBeGreaterThan(raw * 0.94)
-        expect.soft(contrast[60]!).toBeGreaterThan(raw * 0.25)
-        expect.soft(contrast[60]!).toBeLessThan(raw * 0.8)
-        expect.soft(contrast[90]!).toBeLessThan(raw * 0.05)
-        expect.soft(Math.max(...contrast.slice(1).map((n, i) => Math.abs(n - contrast[i]!)))).toBeLessThan(12)
+        // Whole up to the strip (its top is 6px above the pictures', where their remove marks reach), and
+        // none of it from there down: beside the pictures, and on to the box.
+        expect.soft(contrast[20]!).toBeGreaterThan(raw * 0.94)
+        for (const row of [30, 34, 60, 90]) expect.soft(contrast[row]!, `row ${row - 30} from the pictures' top`).toBeLessThan(raw * 0.05)
       }
       await appKeyboard(p, 0)
       await box.blur()

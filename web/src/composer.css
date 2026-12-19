@@ -237,7 +237,8 @@
   }
 }
 
-/* Phones: Discord's row of thumbnails, on the chat above the box (measured on iPhone). 60pt
+/* Phones: Discord's row of thumbnails, in a strip of the box's own above it (measured on iPhone;
+   the chat ends above the strip, never behind the pictures). 60pt
    squares with 16pt corners, 8pt apart, the first 20pt from the screen's edge and the row 11pt
    above the box. The remove mark is a 20pt disc 6pt above the corner and 2pt past it. The row
    scrolls sideways between the box's edges, 16pt in from the screen's, where Discord's clips its
@@ -599,16 +600,9 @@
     pointer-events: none;
     visibility: visible;
   }
-  /* Let the chat continue behind the thumbnails. Their top is 6px below the
-     old clip, so the last 48px of this 60px overlap fade from 6px inside
-     the image row. Matching padding keeps the last message above the tray.
-     Mask the chat alone so the pictures and their controls stay clear. */
-  .chat:has(> .chat-foot > .footer > .upload-row) > .chat-history {
-    --tray-overlap: 60px;
-    margin-bottom: calc(var(--kb-spacer, 0px) - var(--tray-overlap));
-    padding-bottom: calc(16px + var(--tray-overlap));
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
-  }
+  /* The files' row is the box's own strip: the chat ends above it, as it ends above the box (his
+     iPhone, 19 Dec: continued behind the pictures and faded there, a message's words showed
+     through and round them). The line between the row and the box has no chat behind it to fade. */
   .footer:has(> .upload-row) > .status-line::before {
     content: none;
   }
