@@ -1,12 +1,14 @@
 // A model's maker at a glance: a small mark in the maker's colour and a shape of its own, so
 // Anthropic, OpenAI, Google and the rest tell apart in a list without reading. Drawn here (simple
-// shapes, no logos copied); a provider not listed shows its first letter, a machine's own model a chip.
+// shapes, no logos copied). What has no maker's mark has one of three plain ones in the text colour, on
+// the same grid and stroke: a machine's own model a chip, a router (OpenRouter and the like) two crossing
+// arrows, any other endpoint (a custom one in opencode.json) a plug.
 // The colours are tokens (--maker-*, 01-tokens-base.css), given to each mark by its class
 // (67-thread-card-bulk.css): none is written here.
 
 import type { ThreadModel } from './api.ts'
 
-export type Maker = 'anthropic' | 'openai' | 'google' | 'xai' | 'mistral' | 'deepseek' | 'meta' | 'local' | 'other'
+export type Maker = 'anthropic' | 'openai' | 'google' | 'xai' | 'mistral' | 'deepseek' | 'meta' | 'local' | 'router' | 'custom'
 
 const BY_PROVIDER: Record<string, Maker> = {
   anthropic: 'anthropic', claude: 'anthropic',
@@ -17,11 +19,13 @@ const BY_PROVIDER: Record<string, Maker> = {
   deepseek: 'deepseek',
   meta: 'meta', llama: 'meta',
 }
+const ROUTERS = new Set(['openrouter', 'together', 'groq', 'fireworks'])
 
 /** Who made a model: by its provider id, else by its model id; a machine's own server is local. */
 export function makerOf(model: Pick<ThreadModel, 'id' | 'provider'>): Maker {
   const provider = model.provider?.toLowerCase() ?? ''
   if (BY_PROVIDER[provider]) return BY_PROVIDER[provider]
+  if (ROUTERS.has(provider)) return 'router'
   const id = model.id.toLowerCase()
   if (/^claude\b|^claude-/.test(id)) return 'anthropic'
   if (/^(gpt|o\d|chatgpt|codex)\b|^(gpt|o\d)-/.test(id)) return 'openai'
@@ -30,15 +34,15 @@ export function makerOf(model: Pick<ThreadModel, 'id' | 'provider'>): Maker {
   if (/^(mistral|codestral|devstral|magistral)/.test(id)) return 'mistral'
   if (/^deepseek/.test(id)) return 'deepseek'
   if (/^local-/.test(id) || /^(llama|mac|ollama|lmstudio|vllm|local)\b/.test(provider)) return 'local'
-  return 'other'
+  return 'custom'
 }
 
-const NAMES: Record<Maker, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI', mistral: 'Mistral', deepseek: 'DeepSeek', meta: 'Meta', local: 'This machine', other: '' }
+const NAMES: Record<Maker, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI', mistral: 'Mistral', deepseek: 'DeepSeek', meta: 'Meta', local: 'This machine', router: '', custom: '' }
 
 /** The maker as words, for a screen reader and a title. */
 export function makerName(model: Pick<ThreadModel, 'id' | 'provider'>) {
   const maker = makerOf(model)
-  return maker === 'other' || maker === 'local' ? (model.provider ?? NAMES[maker]) : NAMES[maker]
+  return NAMES[maker] && maker !== 'local' ? NAMES[maker] : (model.provider ?? NAMES[maker])
 }
 
 /** A model id as people write it: claude-opus-5-5 is Claude Opus 5.5, gpt-6.2-astra GPT-6.2 Astra. */
@@ -99,11 +103,20 @@ export function ProviderMark({ model, size = 16 }: { model: Pick<ThreadModel, 'i
           <path d="M6.5 1.8v2.2M9.5 1.8v2.2M6.5 12v2.2M9.5 12v2.2M1.8 6.5h2.2M1.8 9.5h2.2M12 6.5h2.2M12 9.5h2.2" strokeLinecap="round" />
         </g>
       )}
-      {maker === 'other' && (
-        <>
-          <rect x="1" y="1" width="14" height="14" rx="4" fill="currentColor" opacity="0.16" />
-          <text x="8" y="11.6" textAnchor="middle" fontSize="10" fontWeight="700" fill="currentColor">{(model.provider ?? model.id).charAt(0).toUpperCase()}</text>
-        </>
+      {maker === 'router' && (
+        // Two crossing arrows: a service that routes to many makers' models.
+        <g fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 4.5h3.2l5.6 7H14M2 11.5h3.2l5.6-7H14" />
+          <path d="M12 2.5l2 2-2 2M12 9.5l2 2-2 2" />
+        </g>
+      )}
+      {maker === 'custom' && (
+        // A plug: an endpoint of his own choosing.
+        <g fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6 1.8v3M10 1.8v3" />
+          <path d="M3.8 4.8h8.4v2.4a4.2 4.2 0 0 1-8.4 0Z" />
+          <path d="M8 11.4v2.8" />
+        </g>
       )}
     </svg>
   )

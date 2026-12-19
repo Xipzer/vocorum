@@ -1,0 +1,110 @@
+// The model a new thread starts on, picked above the box before its first message (Xipz, 19 Dec). In a
+// project channel each message starts a session; its bot's /model autocomplete lists the models, the
+// channel's own first. A changed choice belongs to that channel's draft for this viewer (kept across
+// reloads like the draft text) and goes with the message as /new-session's model and variant, when the
+// bot's /new-session takes them. Never a message first and a switch after: the session would already
+// have started on the channel's model.
+
+import { useSyncExternalStore } from 'react'
+import { api, type Channel } from './api.ts'
+import { inputOwner } from './input-owner.ts'
+import { store } from './store.ts'
+import { parseChoice, type ModelChoice } from './models.ts'
+
+export type NewThreadChoice = { model: string; variant?: string; /** As the bot's list names it. */ name?: string }
+
+const has = (channelId: string, command: string, option: string) =>
+  store.commandsFor(channelId).some((c) => c.name === command && c.options?.some((o) => o.name === option))
+
+/** A channel where a message starts a session whose bot names its models: not a thread, a DM or a voice room. */
+export function startsThreads(channel: Channel | null | undefined): boolean {
+  return channel?.type === 0 && has(channel.id, 'model', 'model')
+}
+
+/** The bot's /new-session takes a model for that session only (Hub's newsession-model, 19 Dec). */
+export const takesModel = (channelId: string) => has(channelId, 'new-session', 'model')
+
+// --- The choice, per viewer and channel, in localStorage like the draft text.
+
+const listeners = new Set<() => void>()
+const keyOf = (channelId: string) => {
+  const state = store.data.state
+  return state ? `new-thread-model:${inputOwner(state)}:${channelId}` : null
+}
+
+function read(channelId: string): NewThreadChoice | null {
+  const key = keyOf(channelId)
+  if (!key) return null
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null')
+    if (saved && typeof saved.model === 'string' && /^[\w.:-]+\/[\w.:/-]+$/.test(saved.model)) {
+      return { model: saved.model, ...(typeof saved.variant === 'string' && saved.variant !== 'none' && { variant: saved.variant }), ...(typeof saved.name === 'string' && { name: saved.name.slice(0, 120) }) }
+    }
+  } catch { /* Optional, like any kept draft. */ }
+  return null
+}
+
+let cache = new Map<string, NewThreadChoice | null>()
+store.onViewerChange(() => { cache = new Map(); for (const l of listeners) l() })
+
+export function choiceFor(channelId: string): NewThreadChoice | null {
+  if (!cache.has(channelId)) cache.set(channelId, read(channelId))
+  return cache.get(channelId)!
+}
+
+/** Set (or with null, drop) the channel's choice for the next thread. */
+export function setChoice(channelId: string, choice: NewThreadChoice | null) {
+  const key = keyOf(channelId)
+  if (!key) return
+  try {
+    if (choice) localStorage.setItem(key, JSON.stringify(choice))
+    else localStorage.removeItem(key)
+  } catch { /* unavailable: it lasts this page */ }
+  cache.set(channelId, choice)
+  for (const l of listeners) l()
+}
+
+export function useChoice(channelId: string): NewThreadChoice | null {
+  return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => choiceFor(channelId))
+}
+
+// --- The channel's model: the bot puts the model in use first in its list, unmarked.
+
+const defaults = new Map<string, Promise<ModelChoice | null>>()
+store.onViewerChange(() => defaults.clear())
+
+/** The model a new thread in this channel starts on with nothing picked: the bot's first choice. */
+export function channelModel(channelId: string): Promise<ModelChoice | null> {
+  const key = `${store.data.viewerVersion ?? 0}:${store.data.accessVersion ?? 0}:${channelId}`
+  const hit = defaults.get(key)
+  if (hit) return hit
+  const load = api.autocomplete(channelId, 'model', [{ name: 'model', type: 3, value: '' }], 'model')
+    .then((r) => { const first = r.choices.find((c) => /^[\w.:-]+\/[\w.:/-]+$/.test(String(c.value))); return first ? parseChoice(first) : null })
+  load.catch(() => defaults.delete(key))
+  defaults.set(key, load)
+  return load
+}
+
+/** The message names an agent (`/x-agent`): its agent's model comes before the channel's. */
+export const namesAgent = (text: string) => /(^|\s)\/[\w-]+-agent\b/.test(text)
+
+/** Start the thread with the picked model: /new-session prompt, model and variant. */
+export async function startWith(channelId: string, prompt: string, choice: NewThreadChoice) {
+  const options = [
+    { name: 'prompt', type: 3, value: prompt },
+    { name: 'model', type: 3, value: choice.model },
+    { name: 'variant', type: 3, value: choice.variant ?? 'none' },
+  ]
+  return api.command(channelId, 'new-session', options)
+}
+
+/** Make the picked model the channel's own (its /model, scope channel). Never the default action. */
+export async function makeChannelDefault(channelId: string, choice: NewThreadChoice) {
+  const result = await api.command(channelId, 'model', [
+    { name: 'model', type: 3, value: choice.model },
+    { name: 'variant', type: 3, value: choice.variant ?? 'none' },
+    { name: 'scope', type: 3, value: 'channel' },
+  ])
+  if (result && !result.acknowledged) throw new Error('The bot did not answer.')
+  defaults.clear()
+}

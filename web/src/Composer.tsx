@@ -24,6 +24,8 @@ import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
 import { popSheetMotion, sheetMotion } from './motion.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
+import { NewThreadModel } from './NewThreadModel.tsx'
+import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { below, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
 import { api, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
@@ -1003,6 +1005,7 @@ export function Composer({
   const [posting, setPosting] = useState<ReadonlySet<string> | null>(null)
   const phone = useMediaQuery(PHONE)
   const desktop = useDesktop()
+  const startsHere = useStore(() => startsThreads(store.channel(channelId)))
   const revokedPhotos = useRef(new Set<string>())
   const rowUploads = desktop ? NO_UPLOADS : uploads
   const thumbs = useLeaving(rowUploads, revokedPhotos.current)
@@ -1787,6 +1790,24 @@ export function Composer({
     ...(!retained && takesVoice ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
   ]
   // `way`: how this message reaches the thread's agent (Alt+Enter queues, Ctrl+Shift+Enter forks).
+  const startThread = async (body: string, choice: NewThreadChoice) => {
+    sending.current = true
+    const content = text, sentText = textRevision.current
+    try {
+      const prompt = await expandEmoji(body, guildId)
+      if (!sameViewer()) return
+      const result = await startWith(channelId, prompt, choice)
+      if (!sameViewer()) return
+      if (!result.acknowledged) return onError(`The bot did not acknowledge /new-session within 3 seconds. Check the channel before trying again. Ref ${result.interactionId}.`)
+      if (textRevision.current === sentText) setText((t) => (t === content ? '' : t))
+      setChoice(channelId, null)
+      onResult(result, 'new-session')
+    } catch (e) {
+      if (sameViewer()) onError(e instanceof Error ? e.message : String(e))
+    } finally {
+      sending.current = false
+    }
+  }
   const send = async (way?: Way) => {
     // A held Enter or another delivery gesture still belongs to the card,
     // not the underlying message (which may consist solely of attachments).
@@ -1811,6 +1832,9 @@ export function Composer({
     if (sending.current || fileSends.get(draftKey)?.generation === generation) return
     if (checkingPhotos.current && files.some(u => u.library)) return onError('Checking photo access. Try sending again.')
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
+    // A new thread on a picked model starts with it, as /new-session; never a message and a switch after.
+    const startModel = startsHere && !target && !files.length && !replyTo && takesModel(channelId) ? choiceFor(channelId) : null
+    if (startModel) return startThread(body, startModel)
     sending.current = true
     photoRequest.current = null
     const content = text
@@ -2012,6 +2036,10 @@ export function Composer({
         </ul>
       )}
       <div className="composer-box">
+        {startsHere && !target && (
+          <NewThreadModel channelId={channelId} agent={namesAgent(text)} openSheet={setSheet}
+            fixed={uploads.length || retained ? 'Attachments start with the channel’s model' : replyTo ? 'Replies start with the channel’s model' : null} />
+        )}
         {retained && (
           <div className="footer-line voice-recovery" role="group" aria-label="Voice recording">
             <div className="voice-recovery-copy">

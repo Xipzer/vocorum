@@ -108,7 +108,7 @@ export async function selectedModel(threadId: string): Promise<ThreadModel | und
   const choice = result.choices[0]!
   if (!('current_effort' in choice) || typeof choice.current_effort !== 'string' || !/^[\w.-]{1,40}$/.test(choice.current_effort)) return
   if (typeof choice.value !== 'string' || !/^[\w.:-]+\/[\w.:/-]+$/.test(choice.value)) return
-  const { id, provider } = parse(choice)
+  const { id, provider } = parseChoice(choice)
   return { id, provider, effort: choice.current_effort }
 }
 
@@ -136,7 +136,8 @@ export function choiceName(m: ModelChoice, list: ModelChoice[]) {
   return list.some(other => other.name === m.name && other.value !== m.value) ? `${m.name} (${m.value})` : m.name
 }
 
-function parse(choice: Offer): ModelChoice {
+/** A /model autocomplete choice ("Maker · Model", providerID/modelID) as a model. */
+export function parseChoice(choice: Offer): ModelChoice {
   const value = String(choice.value)
   const slash = value.indexOf('/')
   const [maker, ...rest] = choice.name.split(' · ')
@@ -150,7 +151,7 @@ export function modelsFor(threadId: string, query = ''): Promise<ModelChoice[]> 
     if (!valid()) throw new Error('Checking model access. Try again.')
     const r = await api.autocomplete(threadId, 'model', [{ name: 'model', type: 3, value: query }], 'model')
     if (!valid()) throw new Error('The catalogue changed. Open Model again.')
-    return orderModels(r.choices.map(parse), [])
+    return orderModels(r.choices.map(parseChoice), [])
   }
   if (query) return load()
   const key = catalogueKey(threadId)
