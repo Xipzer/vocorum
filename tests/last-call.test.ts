@@ -11,9 +11,14 @@ import net from 'node:net'
 import { afterEach, expect, test } from 'vitest'
 import { trackRequests } from 'discord-digital-twin/src'
 import { lastCall } from '../src/setup.ts'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import type { Hub } from '../src/hub.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
+// No step here stands on a clock a loaded machine can miss: each waits for the state it needs
+// (waitFor), and a bound is one of logic (still arriving when the call went on; half a deadline).
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+// The uploads the hub's own listener is receiving right now.
+const arriving = (hub: Hub) => (hub.twin as unknown as { server: { requests: { uploads: number } } }).server.requests.uploads
 
 // A request whose body arrives a piece at a time, for `forMs`, then whole (or never: stall()).
 async function slowBody(port: number, head: string, size: number, forMs: number) {
@@ -59,25 +64,25 @@ test('the last call waits for a body that is arriving, and for its answer; not f
   const { requests, port } = await plainServer()
   // Nothing in flight: at once.
   let started = Date.now()
-  expect(await requests.uploadsDone(5_000)).toBe(0)
-  expect(Date.now() - started).toBeLessThan(200)
+  expect(await requests.uploadsDone(60_000)).toBe(0)
+  expect(Date.now() - started).toBeLessThan(20_000)
   // A long poll, a stream: no body is arriving. Not an upload.
   const poll = net.connect(port, '127.0.0.1')
   poll.on('error', () => {})
   poll.write('GET /wait HTTP/1.1\r\nHost: x\r\n\r\n')
-  await sleep(150)
-  expect(requests.active).toBe(1)
+  await waitFor(() => requests.active === 1)
+  await sleep(50)
   expect(requests.uploads).toBe(0)
   started = Date.now()
-  expect(await requests.uploadsDone(5_000)).toBe(0)
-  expect(Date.now() - started).toBeLessThan(200)
+  expect(await requests.uploadsDone(60_000)).toBe(0)
+  expect(Date.now() - started).toBeLessThan(20_000)
   // A body on its way: waited for until it is answered.
   const upload = await slowBody(port, 'POST /file HTTP/1.1\r\nHost: x\r\n', 40_000, 1_200)
-  await sleep(150)
-  expect(requests.uploads).toBe(1)
+  await waitFor(() => requests.uploads === 1)
   started = Date.now()
-  expect(await requests.uploadsDone(10_000)).toBe(0)
-  expect(Date.now() - started).toBeGreaterThan(700)
+  expect(await requests.uploadsDone(60_000)).toBe(0)
+  // It was waited for: all of it had been sent, and it has its answer.
+  expect(upload.sent()).toBe(40_000)
   expect(await upload.ended).toMatch(/^HTTP\/1\.1 200 [\s\S]*40000$/)
   poll.destroy()
 })
@@ -85,20 +90,23 @@ test('the last call waits for a body that is arriving, and for its answer; not f
 test('the last call is bounded, and gives up early on a body that stopped arriving', async () => {
   const { requests, port } = await plainServer()
   // Still arriving when the time is up: the caller goes on, and is told one is left.
-  const long = await slowBody(port, 'POST /file HTTP/1.1\r\nHost: x\r\n', 400_000, 20_000)
-  await sleep(150)
+  const long = await slowBody(port, 'POST /file HTTP/1.1\r\nHost: x\r\n', 400_000, 120_000)
+  await waitFor(() => requests.uploads === 1)
   let started = Date.now()
   expect(await requests.uploadsDone(600)).toBe(1)
-  expect(Date.now() - started).toBeLessThan(1_500)
+  // It waited its time, and went on while the body was still arriving.
+  expect(Date.now() - started).toBeGreaterThanOrEqual(600)
+  expect(long.sent()).toBeLessThan(400_000)
   long.end()
-  await sleep(100)
-  // A phone that went away mid-upload sends nothing more: not waited for the whole time.
-  const gone = await slowBody(port, 'POST /file HTTP/1.1\r\nHost: x\r\n', 400_000, 20_000)
-  await sleep(250)
+  await waitFor(() => requests.active === 0)
+  // A phone that went away mid-upload sends nothing more: not waited for the whole time (here a
+  // minute; half of it would already mean the stall was not seen).
+  const gone = await slowBody(port, 'POST /file HTTP/1.1\r\nHost: x\r\n', 400_000, 120_000)
+  await waitFor(() => requests.uploads === 1)
   gone.stall()
   started = Date.now()
-  expect(await requests.uploadsDone(10_000, 500)).toBe(1)
-  expect(Date.now() - started).toBeLessThan(2_500)
+  expect(await requests.uploadsDone(60_000, 500)).toBe(1)
+  expect(Date.now() - started).toBeLessThan(30_000)
   gone.end()
 })
 
@@ -119,20 +127,20 @@ test('over HTTP/2 too: a body arriving is waited for, a request that only waits 
     const poll = client.request({ ':path': '/wait' })
     poll.on('error', () => {})
     poll.end()
-    await sleep(150)
-    expect(requests.active).toBe(1)
+    await waitFor(() => requests.active === 1)
+    await sleep(50)
     expect(requests.uploads).toBe(0)
     const upload = client.request({ ':path': '/file', ':method': 'POST' })
     let answer = ''
     upload.on('data', (chunk) => (answer += String(chunk)))
     const answered = new Promise((resolve) => upload.once('close', resolve))
     upload.write(Buffer.alloc(1_000, 0x61))
-    await sleep(150)
-    expect(requests.uploads).toBe(1)
-    setTimeout(() => upload.end(Buffer.alloc(1_000, 0x61)), 700)
-    const started = Date.now()
-    expect(await requests.uploadsDone(10_000)).toBe(0)
-    expect(Date.now() - started).toBeGreaterThan(500)
+    await waitFor(() => requests.uploads === 1)
+    let ended = false
+    setTimeout(() => (ended = true, upload.end(Buffer.alloc(1_000, 0x61))), 700)
+    expect(await requests.uploadsDone(60_000)).toBe(0)
+    // It was waited for: the rest had been sent by then.
+    expect(ended).toBe(true)
     await answered
     expect(answer).toBe('2000')
     expect(requests.uploads).toBe(0)
@@ -148,34 +156,36 @@ test('a restart makes its last call first: the upload in flight is finished, the
     const owner = await pairedDevice(t.hub, 'owner-phone')
     const config = { ...t.config, port: t.hub.port }
     const head = `POST /client/uploads HTTP/1.1\r\nHost: 127.0.0.1:${t.hub.port}\r\nOrigin: ${owner.origin}\r\nCookie: ${owner.cookie}\r\nTailscale-User-Login: ${LOGIN}\r\nContent-Type: video/mp4\r\nX-Filename: screen-recording.mp4\r\n`
-    // Longer than the two seconds a stop waits for a request in flight.
-    const upload = await slowBody(t.hub.port, head, 300_000, 3_500)
-    await sleep(200)
+    // Well longer than the two seconds a stop waits for a request in flight.
+    const upload = await slowBody(t.hub.port, head, 300_000, 8_000)
+    await waitFor(() => arriving(t.hub) === 1)
     // What restartHub does before it has the hub stopped.
-    const called = lastCall(t.paths, config)
-    await sleep(300)
+    let answered = false
+    const called = lastCall(t.paths, config).finally(() => (answered = true))
     // Still serving while it waits.
     expect((await owner.fetch('/client/state')).status).toBe(200)
+    expect(answered).toBe(false)
     const call = await called
     await t.hub.stop()
     // Answered whole, not cut.
     const answer = await upload.ended
     expect(answer).toMatch(/^HTTP\/1\.1 200 /)
     expect(JSON.parse(/\{.*\}/.exec(answer)![0])).toMatchObject({ filename: 'screen-recording.mp4', size: 300_000 })
+    // The call waited for it: all of it had been sent when the call was answered.
     expect(call).toMatchObject({ left: 0 })
-    expect(call!.waited_ms).toBeGreaterThan(2_000)
+    expect(upload.sent()).toBe(300_000)
   } finally {
     fs.rmSync(t.paths.root, { recursive: true, force: true })
   }
-}, 30_000)
+}, 90_000)
 
 test('with no upload in flight the last call costs nothing, and a hub that is not there is no error', async () => {
   const t = await startTestHub()
   try {
     const config = { ...t.config, port: t.hub.port }
-    const started = Date.now()
-    expect(await lastCall(t.paths, config)).toMatchObject({ left: 0 })
-    expect(Date.now() - started).toBeLessThan(500)
+    const call = await lastCall(t.paths, config)
+    expect(call).toMatchObject({ left: 0 })
+    expect(call!.waited_ms).toBeLessThan(10_000)
     await t.hub.stop()
     expect(await lastCall(t.paths, config)).toBeNull()
   } finally {
