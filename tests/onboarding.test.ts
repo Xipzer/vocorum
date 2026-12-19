@@ -213,6 +213,17 @@ test('kimaki setup: its own bot, data folder and lock port, token only in a 0600
   await expect(kimakiSetup(config(), hub.paths, { machine: 'desktop', guilds: [], kimaki: '/usr/bin/true', service: false, extraArgs: [] })).rejects.toThrow(/already has a hub bot/)
 })
 
+// batch420 C1: the hub gives the machine named "talk" the right to post as the person who spoke in a talk
+// room, and "admin" the Admin server. A Kimaki set up under either name would get those rights.
+test('kimaki setup refuses the reserved machine names talk and admin, and makes no bot for them', async () => {
+  const { kimakiSetup } = await import('../src/kimaki-setup.ts')
+  for (const machine of ['talk', 'admin']) {
+    await expect(kimakiSetup(config(), hub.paths, { machine, guilds: [], kimaki: '/usr/bin/true', service: false, extraArgs: [] })).rejects.toThrow(/reserved/)
+    expect((await hub.hub.store.listBots()).some((b) => b.machine === machine)).toBe(false)
+    expect(fs.existsSync(path.join(hub.paths.root, `${machine}.env`))).toBe(false)
+  }
+})
+
 test('kimaki setup never starts the hub Kimaki through the wrapper that pins the Discord data folder', async () => {
   const { resolveKimaki } = await import('../src/kimaki-setup.ts')
   const dir = fs.mkdtempSync(path.join(hub.paths.root, 'bin-'))

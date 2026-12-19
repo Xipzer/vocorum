@@ -11,6 +11,8 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { botEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { installAgentService, WINDOWS } from './platform.ts'
+import { ADMIN_MACHINE } from './admin.ts'
+import { TALK_MACHINE } from './talk-post.ts'
 
 const run = promisify(execFile)
 
@@ -44,6 +46,10 @@ export type KimakiOptions = { machine: string; guilds: string[]; kimaki?: string
 
 export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: KimakiOptions) {
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(options.machine)) throw new Error('Machine names are lower case letters, digits and dashes')
+  // These names carry rights of their own on the hub: "talk" posts as the person who spoke in a talk room
+  // (talk-post.ts), "admin" alone is in the Admin server (admin.ts). A Kimaki never takes them.
+  if (options.machine === TALK_MACHINE) throw new Error(`"${TALK_MACHINE}" is reserved for the Talk bot (vocorum bots add ${TALK_MACHINE}, then vocorum bots user ${TALK_MACHINE} Talk); choose another machine name`)
+  if (options.machine === ADMIN_MACHINE) throw new Error(`"${ADMIN_MACHINE}" is reserved for the Admin agent (vocorum admin setup); choose another machine name`)
   const kimaki = options.kimaki ?? (await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => ''))
   if (!kimaki) throw new Error('No kimaki command found. Kimaki is the agent bot that answers in your channels: install it with npm install -g kimaki@latest (https://kimaki.dev), then run this again. Or pass --kimaki <path to kimaki>.')
   // A Kimaki given as its cli.js runs on this node.
