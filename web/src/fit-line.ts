@@ -6,7 +6,8 @@ import { useLayoutEffect, useMemo, useState, type RefObject } from 'react'
 let pen: CanvasRenderingContext2D | null | undefined
 export function fitLine(text: string, room: number, font: string): string {
   pen ??= document.createElement('canvas').getContext('2d')
-  if (!pen || room <= 0) return text
+  // No room known (a field not laid out, or not on the page): the text as it is, never cut to nothing.
+  if (!pen || !(room > 0)) return text
   pen.font = font
   const fits = (t: string) => pen!.measureText(t).width <= room
   if (fits(text)) return text
@@ -22,16 +23,21 @@ export function fitLine(text: string, room: number, font: string): string {
 }
 
 /** `text` fitted to the inner width of the field, again whenever the field or its font changes; as
- *  it is where `on` is false (a computer's box keeps the whole name, cut by CSS where it can be). */
+ *  it is where `on` is false (a computer's box keeps the whole name, cut by CSS where it can be).
+ *  The field is whichever element the ref holds now: a box can put a new one in its row (the message box
+ *  does after a voice note), and the old one, off the page, has no width to fit to. */
 export function useFittedLine(text: string, field: RefObject<HTMLTextAreaElement | HTMLInputElement | null>, on = true): string {
   const [room, setRoom] = useState<{ width: number; font: string } | null>(null)
+  const [el, setEl] = useState<HTMLTextAreaElement | HTMLInputElement | null>(null)
+  useLayoutEffect(() => { if (field.current !== el) setEl(field.current) })
   useLayoutEffect(() => {
-    const el = field.current
     if (!el || !on) return setRoom(null)
     const measure = () => {
+      if (!el.isConnected) return
       const s = getComputedStyle(el)
       const width = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
       const font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`
+      if (!(width > 0)) return setRoom(null)
       setRoom((r) => (r && r.width === width && r.font === font ? r : { width, font }))
     }
     measure()
@@ -40,6 +46,6 @@ export function useFittedLine(text: string, field: RefObject<HTMLTextAreaElement
     let live = true
     void document.fonts?.ready.then(() => { if (live) { setRoom(null); measure() } })
     return () => { live = false; observer.disconnect() }
-  }, [field, on])
+  }, [el, on])
   return useMemo(() => (room ? fitLine(text, room.width, room.font) : text), [text, room])
 }
