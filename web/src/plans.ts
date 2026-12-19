@@ -28,6 +28,8 @@ export type PlanAccount = {
   account?: string
   /** Sessions run on it now. */
   active?: boolean
+  /** The machines whose agents use it now (each machine's own report), by the names in `machines`. */
+  active_on?: string[]
   machines: string[]
   /** What the provider last said: usable, refused for a limit, out of credit (known only once a
    *  call has failed for it), needing a new sign-in, or its token service not answering. */
@@ -195,6 +197,15 @@ export const title = (a: PlanAccount) => (a.kind === 'key' ? a.name : (a.account
 const COPY = / \(\d+\)$/
 /** The machines an account is saved on, when the list covers more than one: "Mac", "Mac, Studio". */
 export const device = (a: PlanAccount, all: PlanAccount[]) => (new Set(all.flatMap((b) => b.machines)).size > 1 ? a.machines.join(', ') : '')
+/** Each machine with the logins and keys its agents use now, machines by name. Without `active_on`
+ *  (an older hub) an account in use is placed only when it is saved on one machine. */
+export function inUse(accounts: PlanAccount[]): Array<{ machine: string; using: PlanAccount[] }> {
+  const machines = [...new Set(accounts.flatMap((a) => a.machines))].sort((a, b) => a.localeCompare(b))
+  const on = (a: PlanAccount) => a.active_on ?? (a.active && a.machines.length === 1 ? a.machines : [])
+  return machines.map((machine) => ({ machine, using: inOrder(accounts.filter((a) => on(a).includes(machine))) }))
+}
+/** An account in a few letters: a login's name before the @, a key's label. */
+export const shortName = (a: PlanAccount) => (a.kind === 'key' ? a.name : title(a).replace(/@.*$/, '').replace(COPY, ''))
 /** The name on its row in a list: without the store's "(2)" once its machine tells it from the same name. */
 export function named(a: PlanAccount, all: PlanAccount[]) {
   const name = title(a), bare = name.replace(COPY, '')

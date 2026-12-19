@@ -16,8 +16,11 @@ import { Replicas } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { store, useMachineName, useStore } from './store.ts'
-import { device, inOrder, kindLine, named, share, stateOf, stateText, moment, usedLeft, resets, type PlanAccount } from './plans.ts'
+import { device, inOrder, inUse, kindLine, named, share, shortName, stateOf, stateText, moment, title, usedLeft, resets, type PlanAccount } from './plans.ts'
+import { ProviderMark } from './providers.tsx'
 import { CountBadge } from './CountBadge.tsx'
+import { accountMenu, PLAN_ACCOUNT_FEATURE } from './account-actions.ts'
+import { Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { clockSeconds } from './text.ts'
 
 // Hubs that send each machine's numbers and Kimaki log (docs/terminal.md) list these in
@@ -225,6 +228,17 @@ const priority = (a: PlanAccount) => actionNeeded(a) ? 0 : a.status === 'limited
 
 function AccountRow({ a, all, now }: { a: PlanAccount & Spend; all: PlanAccount[]; now: number }) {
   const name = named(a, all), on = device(a, all)
+  // Its own actions, for the hub's owner where the machines can do them: a right click or More, a hold on touch.
+  const acts = useStore((d) => d.state?.hub_owner === true && d.state.features?.includes(PLAN_ACCOUNT_FEATURE) === true)
+  const [menu, setMenu] = useState<SheetSpec | null>(null)
+  const [said, setSaid] = useState<string | null>(null)
+  useEffect(() => {
+    if (!said) return
+    const timer = window.setTimeout(() => setSaid(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [said])
+  const open = (at: SheetAt) => setMenu(accountMenu({ ...a, name }, at, setMenu, setSaid))
+  const press = usePress(open)
   const st = actionNeeded(a) ? 'stopped' : priority(a) === 1 ? 'close' : 'ok'
   const model = a.limited_by?.model?.replace(/^claude-/i, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replaceAll('-', ' ').replace(/^./, c => c.toUpperCase())
   const status = a.status === 'ok' ? (st === 'close' ? 'Near limit' : '')
@@ -232,7 +246,7 @@ function AccountRow({ a, all, now }: { a: PlanAccount & Spend; all: PlanAccount[
     : a.status === 'unreachable' ? 'Not reachable'
     : `${model ? `${model} ` : ''}${a.until && a.until > now ? `${model ? 'back' : 'Back'} ${moment(a.until, now)}` : model ? 'limited' : 'Limited'}`
   return (
-    <li className={`db-acct ${st}`}>
+    <li className={`db-acct ${st}`} {...(acts ? press : {})}>
       <div className="db-acct-head">
         <span className="db-acct-mark" aria-hidden="true">
           <Icon name={a.kind === 'plan' ? 'user' : 'key'} size={14} />
@@ -242,11 +256,20 @@ function AccountRow({ a, all, now }: { a: PlanAccount & Spend; all: PlanAccount[
         </span>
         {on && <span className="db-acct-on" title={`Saved on ${on}`}>{on}</span>}
         {status && <span className={`db-acct-state ${st}`} title={stateText(a, now)}>{status}</span>}
+        {acts && (
+          <button className="icon-button db-acct-more" aria-label={`More for ${name}`} title="More" onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            open({ rect: r, align: 'end', measure: () => r })
+          }}>
+            <Icon name="more" size={16} />
+          </button>
+        )}
       </div>
       <div className="db-acct-kind">
         {kindLine(a)}
         {a.active && <span className="db-acct-active"> · in use</span>}
       </div>
+      {said && <div className="db-acct-said" role="status">{said}</div>}
       {a.kind === 'key' ? (
         a.spend?.month !== undefined ? (
           <div className={`db-limit ${a.spend_limit ? tone(pct(a.spend.month, a.spend_limit.month)) : 'ok'}`}>
@@ -276,7 +299,30 @@ function AccountRow({ a, all, now }: { a: PlanAccount & Spend; all: PlanAccount[
           )
         })
       )}
+      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
     </li>
+  )
+}
+
+// What each machine's agents run on now: the machine, then each login or key in use there by its
+// provider's mark and a short name (Xipz 16 and 19 Dec: which login belongs to which device).
+function InUse({ accounts }: { accounts: PlanAccount[] }) {
+  const rows = inUse(accounts)
+  if (!rows.some((r) => r.using.length)) return null
+  return (
+    <ul className="db-using" aria-label="In use on each machine">
+      {rows.map(({ machine, using }) => (
+        <li key={machine} className="db-using-row" aria-label={`${machine}: ${using.length ? using.map(title).join(', ') : 'nothing in use'}`}>
+          <span className="db-using-machine"><Icon name="monitor" size={12} />{machine}</span>
+          {using.length ? using.map((a) => (
+            <span key={a.id} className="db-using-acct" title={`${title(a)} · ${kindLine(a)}`}>
+              <ProviderMark model={{ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() }} size={12} />
+              <span className="db-using-name">{shortName(a)}</span>
+            </span>
+          )) : <span className="db-using-none">Nothing in use</span>}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -316,6 +362,7 @@ function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; n
         <Icon name="key" size={16} />
         Accounts <span className="num">{room} of {accounts.length} with room</span>
       </h3>
+      <InUse accounts={accounts} />
       <ul className="db-accts">
         {shown.map((a) => (
           <AccountRow key={a.id} a={a} all={accounts} now={now} />
