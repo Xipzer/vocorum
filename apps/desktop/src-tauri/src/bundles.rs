@@ -307,6 +307,7 @@ impl Bundles {
   /// The ready bundle, when it is taken as soon as it is stored: with no window (the app lives in the
   /// tray, or its window was closed) no page moves under the person, as at a start. Without this an
   /// app kept in the tray waits for a click to take each new UI, and opens on an old one.
+  #[cfg(desktop)]
   pub fn takes_at_once(&self, window_open: bool) -> Option<u64> {
     if window_open { None } else { self.saved.lock().unwrap().ready }
   }
