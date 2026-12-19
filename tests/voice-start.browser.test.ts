@@ -1,6 +1,8 @@
 // The real mic button, synthetic streams. Observe source PCM separately from the
 // encoder: a paint, the media 'start' event and the first container packet are
 // not evidence of the time at which input became available.
+// A closed microphone is asked for once the press has been drawn (recorder.ts): `asked` waits for
+// that request where a case needs one outstanding. A press that ends before its frame asks for none.
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -101,6 +103,7 @@ async function scene(ios: boolean, immediate = false) {
   const read = () => rig.evaluate(s => s.read())
   const grant = (i = 0) => rig.evaluate((s, k) => s.grant(k), i)
   const frame = () => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  const asked = (n = 1) => expect.poll(async () => (await read()).requests.length, { timeout: 2000 }).toBe(n)
   const save = async (name: string) => {
     await frame()
     const stats = await read(), dir = process.env['COLD_TRACE']
@@ -108,7 +111,7 @@ async function scene(ios: boolean, immediate = false) {
     expect(writes).toEqual([]); expect(errors).toEqual([])
     return stats
   }
-  return { p, mic, down, up, lock, read, grant, frame, save, rig, at, event }
+  return { p, mic, down, up, lock, read, grant, frame, save, rig, at, event, asked }
 }
 
 for (const ios of [true, false]) {
@@ -148,15 +151,17 @@ for (const ios of [true, false]) {
       await mic.waitFor({ timeout: 2000 }); await grant()
       const s = await save(end)
       if (end === 'tap') expect(s.up[0]! - s.down[0]!).toBeLessThan(300)
-      expect(s.requests).toHaveLength(1)
+      // Ended before its frame was drawn, the press asked for no microphone at all.
+      if (end === 'lift' || end === 'escape') expect(s.requests).toHaveLength(1)
+      else expect(s.requests.length).toBeLessThanOrEqual(1)
       expect(s.captures).toEqual([]); expect(s.live).toEqual([])
     } finally { await p.context().close() }
   })
 
   for (const edge of ['cancel', 'interrupt'] as const) test.skipIf(!enabled)(`a ${edge} before the grant callback wins, ${label}`, async () => {
-    const { p, down, up, rig, save } = await scene(ios)
+    const { p, down, up, rig, save, asked } = await scene(ios)
     try {
-      await down()
+      await down(); await asked()
       await rig.evaluate((s, how) => { s.grant(0); s[how]() }, edge)
       await up()
       const result = await save('same-turn-' + edge)
@@ -165,13 +170,13 @@ for (const ios of [true, false]) {
   })
 
   test.skipIf(!enabled)(`a cancelled waiting track closes before the next press, ${label}`, async () => {
-    const { p, down, up, rig, frame, read, save, mic, grant, lock } = await scene(ios)
+    const { p, down, up, rig, frame, read, save, mic, grant, lock, asked } = await scene(ios)
     try {
-      await down(); await rig.evaluate(s => s.mutedGrant()); await frame()
+      await down(); await asked(); await rig.evaluate(s => s.mutedGrant()); await frame()
       expect((await read()).live).toEqual([0])
       await rig.evaluate(s => s.cancel()); await up(); await mic.waitFor()
       const stopped = await read()
-      await down(); await lock(); await grant(1); await rig.evaluate(s => s.unmute())
+      await down(); await lock(); await asked(2); await grant(1); await rig.evaluate(s => s.unmute())
       const result = await save('cancel-muted')
       expect.soft(stopped.live).toEqual([])
       expect.soft(result.live).toEqual([1]); expect.soft(result.captures.map(c => c.index)).toEqual([1])
@@ -180,9 +185,9 @@ for (const ios of [true, false]) {
   })
 
   for (const oldFirst of [true, false]) test.skipIf(!enabled)(`a second press has an independent cold grant, ${oldFirst ? 'old first' : 'new first'}, ${label}`, async () => {
-    const { p, mic, down, up, lock, grant, frame, read, save } = await scene(ios)
+    const { p, mic, down, up, lock, grant, frame, read, save, asked } = await scene(ios)
     try {
-      await down(); await up(); await mic.waitFor(); await down(); await lock()
+      await down(); await asked(); await up(); await mic.waitFor(); await down(); await lock(); await asked(2)
       await grant(oldFirst ? 0 : 1); await frame()
       const midway = await read()
       await grant(oldFirst ? 1 : 0)

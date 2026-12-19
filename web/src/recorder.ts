@@ -16,11 +16,16 @@
 // one closed, so a hold straight after the bin or a send began recording 1.8 to 2.4 s late (film
 // of 12 Dec, item 109). A press while it is still open records at once. It closes when that moment
 // is over, when the microphone ends by itself, when the page is hidden and when the composer goes.
+//
+// A closed microphone is opened only once the press has been drawn: on his iPhone the system opens it
+// on the page's main thread, and asked for in the press's own task it held that frame (the bar) for
+// 750 ms, on every first hold after a pause (19 Dec, his device's stall log: one 753 ms frame, no
+// script). The device's log times each opening and each press to recording (mic-open, mic-live-*).
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import { layerOpen } from './layers.ts'
-import { mark } from './perf.ts'
+import { mark, timed } from './perf.ts'
 import type { Delivery } from './busy-contract.ts'
 import type { recordVoice } from './voiceDraft.ts'
 
@@ -74,6 +79,32 @@ const INTERRUPTED = 'Recording was interrupted.'
 /** How long the microphone stays open after a take, for the next press to record at once. */
 export const WARM_MS = 2500
 
+// After the next frame is drawn: a frame's callbacks run before it is drawn, a task queued from
+// them after.
+// The longest the page itself could not run while something was awaited (the system opening the
+// microphone on the page's thread): the widest gap between its own turns, until asked.
+function pageHeld() {
+  let last = performance.now(), most = 0, timer = 0
+  const turn = () => {
+    const now = performance.now()
+    most = Math.max(most, now - last)
+    last = now
+    timer = window.setTimeout(turn, 0)
+  }
+  timer = window.setTimeout(turn, 0)
+  return () => {
+    window.clearTimeout(timer)
+    return Math.max(most, performance.now() - last)
+  }
+}
+
+// A page that draws no frames (hidden) waits no longer than a frame or two.
+const drawn = () => new Promise<void>((resolve) => {
+  const go = () => { window.clearTimeout(late); resolve() }
+  const late = window.setTimeout(go, 50)
+  requestAnimationFrame(() => setTimeout(go, 0))
+})
+
 function pickMime() {
   for (const type of ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4']) if (MediaRecorder.isTypeSupported(type)) return type
   return ''
@@ -107,6 +138,8 @@ export class Recorder {
   // can end an empty attempt, never send the note that started under it.
   private armed: 'starting' | 'locked' | false = false
   private interruptedPress = false
+  // When the press of the take being started came, and whether its microphone had to be opened.
+  private pressed: { at: number; cold: boolean } | null = null
 
   private unbusy: (() => void) | null = null
 
@@ -279,6 +312,7 @@ export class Recorder {
     this.stopWaiting?.()
     this.stopWaiting = undefined
     this.attempt = null
+    this.pressed = null
     this.armed = false
     this.interruptedPress = false
     window.clearInterval(this.clock)
@@ -379,14 +413,24 @@ export class Recorder {
     const attempt = (this.attempt = {})
     this.hold = hold
     window.clearTimeout(this.cooling)
+    const warm = Boolean(this.mic && !this.mic.dead)
+    this.pressed = { at: performance.now(), cold: !warm }
     // A microphone still open from the last take records from the press itself.
     if (this.mic && !this.mic.dead) return this.whenLive(this.mic, attempt)
     this.show({ ...IDLE, phase: 'starting', held: !!hold })
     if (this.attempt !== attempt) return
+    // The press is drawn first (the bar, its dot): the opening may hold the main thread.
+    await drawn()
+    if (this.attempt !== attempt) return
     let stream: MediaStream
+    const asked = performance.now()
+    const busy = pageHeld()
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      timed('mic-open', performance.now() - asked, 0)
+      timed('mic-open-busy', busy(), 0)
     } catch (e) {
+      busy()
       if (this.attempt !== attempt) return
       this.stop('cancel')
       return this.unavailable(e)
@@ -422,6 +466,8 @@ export class Recorder {
 
   private begin(mic: Mic) {
     this.attempt = null
+    if (this.pressed) timed(this.pressed.cold ? 'mic-live-cold' : 'mic-live-warm', performance.now() - this.pressed.at, 0)
+    this.pressed = null
     const take: Take = (this.take = { mic, mime: pickMime(), chunks: [], events: this.events(), started: Date.now() })
     try {
       const media = (take.media = new MediaRecorder(mic.stream, take.mime ? { mimeType: take.mime } : undefined))
@@ -455,6 +501,7 @@ export class Recorder {
   private startMeter(take: Take) {
     const { mic } = take
     if (this.take !== take || mic.dead) return
+    const at = performance.now()
     try {
       const audio = (mic.audio = new AudioContext())
       mic.analyser = audio.createAnalyser()
@@ -462,6 +509,7 @@ export class Recorder {
       mic.source = audio.createMediaStreamSource(mic.stream)
       mic.source.connect(mic.analyser)
       void audio.resume().catch(() => {})
+      timed('mic-meter', performance.now() - at)
       this.show({ analyser: mic.analyser })
     } catch {
       mic.analyser = null
