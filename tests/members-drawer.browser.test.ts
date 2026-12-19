@@ -7,7 +7,8 @@
 
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, safeArea, startFold, stills, still, type Fold } from './fold-kit.ts'
+import { behaviour, ready, safeArea, startFold, stills, still, type Fold, engine } from './fold-kit.ts'
+import { shownText } from './helpers.ts'
 
 let f: Fold
 
@@ -42,7 +43,8 @@ async function openPage(p: Page) {
   await p.waitForTimeout(500)
 }
 
-test.skipIf(!behaviour)('phone, as the app: the chat\'s name opens its page as a drawer over the chat at its whole height; a member opens their profile over it; dragged down it goes', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: the chat\'s name opens its page as a drawer over the chat at its whole height; a member opens their profile over it; dragged down it goes', async () => {
   const p = await f.page(PHONE, {}, { touch: true, ios: true })
   try {
     await openPage(p)
@@ -64,7 +66,7 @@ test.skipIf(!behaviour)('phone, as the app: the chat\'s name opens its page as a
     expect(await sheet.locator('.panel-head button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))).toEqual(['Close panel', 'Search', 'Notifications', 'Edit channel', 'More options'])
     expect(await sheet.locator('.channel-page-name').innerText()).toBe('kimaki')
     expect(await sheet.getByRole('tab', { name: 'Members' }).getAttribute('aria-selected')).toBe('true')
-    expect(await sheet.locator('.panel-section').first().innerText()).toMatch(/^Online —\s+\d+$/)
+    expect(await shownText(sheet.locator('.panel-section').first())).toMatch(/^Online —\s+\d+$/)
     // A member's rows as the page's: 16pt in from the sides.
     const card = await rect(p, `${drawer} .member-card`)
     expect([card.left, PHONE.width - card.right]).toEqual([16, 16])
@@ -112,7 +114,8 @@ test.skipIf(!behaviour)('phone, as the app: Back closes the drawer, and the chat
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!behaviour)('phone, as the app: a pull down that starts on a member row takes the drawer away and opens no profile', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: a pull down that starts on a member row takes the drawer away and opens no profile', async () => {
   const p = await f.page(PHONE, {}, { touch: true, ios: true })
   try {
     await openPage(p)
@@ -125,7 +128,8 @@ test.skipIf(!behaviour)('phone, as the app: a pull down that starts on a member 
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone, as the app: a pull down and to the side moves the drawer down only; nothing slides sideways', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: a pull down and to the side moves the drawer down only; nothing slides sideways', async () => {
   const p = await f.page(PHONE, {}, { touch: true, ios: true })
   try {
     await openPage(p)

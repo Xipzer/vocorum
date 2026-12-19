@@ -167,7 +167,8 @@ const drag = async (p: Page, x: number, y: number, dy: number) => {
 }
 
 for (const [name, size] of [['phone', 'phone'], ['iPad', IPAD]] as const) {
-  test.skipIf(!behaviour || Boolean(stage))(`${name}, as the app: the bar stays at the screen's foot in every frame while the drawer is drawn up to full height and back down`, async () => {
+  // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+  test.skipIf(!behaviour || engine !== 'chromium' || Boolean(stage))(`${name}, as the app: the bar stays at the screen's foot in every frame while the drawer is drawn up to full height and back down`, async () => {
     const p = await app(size)
     try {
       const half = await open(p)
@@ -258,7 +259,8 @@ test.skipIf(!behaviour || Boolean(stage))('phone, as the app: the bar is drawn i
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!behaviour || Boolean(stage))('phone, as the app: a second finger during a drag, then both up, and the drawer settles at its half or full height', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium' || Boolean(stage))('phone, as the app: a second finger during a drag, then both up, and the drawer settles at its half or full height', async () => {
   const p = await app('phone')
   try {
     const half = await open(p)

@@ -2,7 +2,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../src/access.ts'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { ready, startFold, type Fold, watchSockets, signedContext } from './fold-kit.ts'
 import { pairedDevice, TestDevice } from './helpers.ts'
 
 // Two real viewers of one machine: the owner sees both sessions, the member one.
@@ -27,13 +27,12 @@ afterAll(async () => { if (f) await f.stop() })
 
 async function memberPage() {
   const ctx = await f.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': login } })
-  const cookie = member.cookie!, k = cookie.indexOf('=')
-  await ctx.addCookies([{ name: cookie.slice(0, k), value: cookie.slice(k + 1), url: member.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  await signedContext(ctx, member.cookie!, member.origin, login)
   await ctx.addInitScript(() => localStorage.setItem('timeFormat', '24'))
   const p = await ctx.newPage()
   p.setDefaultTimeout(10_000)
   const frames: { t: string; d: { id?: string } }[] = []
-  p.on('websocket', socket => socket.on('framereceived', ({ payload }) => { try { frames.push(JSON.parse(String(payload))) } catch {} }))
+  watchSockets(p, { received: payload => { try { frames.push(JSON.parse(payload)) } catch {} } })
   return { p, frames }
 }
 

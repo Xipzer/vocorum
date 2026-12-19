@@ -41,6 +41,9 @@ for (const remove of [false, true]) {
       await f.hub.search.flush()
       await p.goBack()
       await expect.poll(() => new URL(p.url()).hash).toBe(origin)
+      // Search is opened from the chat Back lands on: the address changes first, its chat as Back's
+      // slide ends (WebKit lands it later than Chromium).
+      await expect.poll(() => p.locator('.chat-header .chat-title').first().innerText()).toContain(f.demo.kimaki.name)
       await p.keyboard.press('Control+f')
       await field.waitFor()
       expect(await field.inputValue()).toBe(q)

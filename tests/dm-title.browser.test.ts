@@ -1,6 +1,7 @@
 // The direct messages page on a phone is titled "Messages", as Discord's; a desktop's list keeps
 // "Direct messages". FOLD_SHOTS takes the phone page in both themes.
 
+import { shownText } from './helpers.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
@@ -17,7 +18,7 @@ async function dms(size: 'phone' | 'desktop', theme: 'vocorum' | 'dark' = 'vocor
   await p.locator('.dm-list').waitFor()
   return p
 }
-const title = (p: Page) => p.locator('.side-title').innerText()
+const title = (p: Page) => shownText(p.locator('.side-title'))
 
 test.skipIf(!behaviour)('a phone titles the page Messages; a desktop keeps Direct messages', async () => {
   const phone = await dms('phone')

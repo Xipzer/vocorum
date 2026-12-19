@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, startFold, type Fold, engine } from './fold-kit.ts'
 
 let f: Fold
 // A folder for stills of the pulls (the report's strips), when given.
@@ -113,7 +113,8 @@ async function holdAndFlick(p: Page, x: number, y: number, dy: number, { hold = 
   return { ...during, pressed }
 }
 
-test.skipIf(!behaviour)('phone, as the app: held on a mute time and flicked down, the drawer follows the finger and goes, and the mute time never runs', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: held on a mute time and flicked down, the drawer follows the finger and goes, and the mute time never runs', async () => {
   const p = await app()
   try {
     const asked = muting(p)
@@ -149,7 +150,8 @@ test.skipIf(!behaviour)('phone, as the app: a tap on a mute time still mutes, an
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone, as the app: in a drawer whose list is scrolled, a finger drawn down from a row scrolls it back first; at its top the same move draws the drawer away', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: in a drawer whose list is scrolled, a finger drawn down from a row scrolls it back first; at its top the same move draws the drawer away', async () => {
   // A short screen (a phone on its side): the Notifications drawer is taller than it, and scrolls.
   // (400 high: its rows of one kind now share cards, so it is shorter than it was.)
   const p = await app({ width: 390, height: 400 })
@@ -181,7 +183,8 @@ test.skipIf(!behaviour)('phone, as the app: in a drawer whose list is scrolled, 
 // pull begun on "Only @mentions" or "Use channel default" never moved it, and the row stayed lit
 // all the while. Discord's follows every pull, springs back from one short of its line, goes past
 // it, and lights no row during a pull.
-test.skipIf(!behaviour)('phone, as the app: on a sheet of radio rows, a pull from a row follows the finger, springs back short of the line, goes past it, and never lights the row', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: on a sheet of radio rows, a pull from a row follows the finger, springs back short of the line, goes past it, and never lights the row', async () => {
   const p = await app()
   try {
     const asked = muting(p)
@@ -218,7 +221,8 @@ test.skipIf(!behaviour)('phone, as the app: on a sheet of radio rows, a pull fro
 // Devices' reader, row X109 (film 495.31 and 496.2 s): in the channel list a row under the finger
 // lit up as pressed while the list scrolled under it. Discord lights no row during a flick. A
 // touch that has become a scroll is a move, and a move presses nothing (gesture.ts, 27-states.css).
-test.skipIf(!behaviour)('phone, as the app: a row the finger lands on is not lit while the list scrolls under it', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: a row the finger lands on is not lit while the list scrolls under it', async () => {
   for (let i = 0; i < 24; i++) {
     const t = await f.demo.kimaki.threads.create({ name: `Scroll row ${i}` })
     await t.send(`Row ${i}.`)

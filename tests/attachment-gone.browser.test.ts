@@ -4,11 +4,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import WebSocket from 'ws'
 import type { Page } from 'playwright-core'
 import { P } from '../src/access.ts'
 import { LOGIN, TestDevice, pairedDevice } from './helpers.ts'
-import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold, signedContext } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
 
 let f: Fold
@@ -130,31 +129,13 @@ test.skipIf(!behaviour)('/invite follows a real member\'s permission: absent, th
   await f.hub.refreshLogins()
   const casey = new TestDevice(f.hub, { 'tailscale-user-login': login })
   await casey.pair(made.code)
-  const cookie = casey.cookie!, split = cookie.indexOf('=')
   const context = await f.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': login } })
-  if (engine === 'webkit') {
-    await context.route(url => url.protocol === 'http:', async route => {
-      const response = await route.fetch({ headers: { ...route.request().headers(), cookie } }).catch(() => null)
-      await (response ? route.fulfill({ response }) : route.abort()).catch(() => {})
-    })
-  }
-  await context.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: f.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  await signedContext(context, casey.cookie!, f.origin, login)
   const p = await context.newPage()
   p.setDefaultTimeout(10_000)
   const writes: string[] = []
   p.on('request', r => { if (r.method() !== 'GET' && /\/invites$/.test(new URL(r.url()).pathname)) writes.push(r.method()) })
   try {
-    if (engine === 'webkit') {
-      const url = `${f.origin.replace('http:', 'ws:')}/client/events`
-      await p.routeWebSocket(url, client => {
-        const server = new WebSocket(url, { headers: { cookie, origin: f.origin, 'tailscale-user-login': login } })
-        server.on('message', data => client.send(String(data)))
-        client.onMessage(frame => { if (server.readyState === WebSocket.OPEN) server.send(frame) })
-        client.onClose(() => server.close())
-        server.on('error', () => server.terminate())
-        server.on('close', () => void client.close())
-      })
-    }
     await p.goto(`${f.origin}/#/c/${f.demo.website.id}`)
     const box = p.locator('.composer textarea').first()
     await box.waitFor()

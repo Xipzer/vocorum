@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, MODES, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, MODES, ready, startFold, type Fold, engine } from './fold-kit.ts'
 
 let f: Fold
 
@@ -38,7 +38,8 @@ const openSettings = async (p: Page, threadId: string) => {
 }
 
 for (const [mode, app] of MODES)
-  test.skipIf(!behaviour)(`phone: one pull down on a thread's settings goes back to the chat; a light pull springs back (as ${mode})`, async () => {
+  // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+  test.skipIf(!behaviour || engine !== 'chromium')(`phone: one pull down on a thread's settings goes back to the chat; a light pull springs back (as ${mode})`, async () => {
     const thread = await f.demo.kimaki.threads.create({ name: `Pull test ${mode}` })
     const p = await f.page({ width: 440, height: 956 }, {}, { touch: true, ...app })
     try {
@@ -65,7 +66,8 @@ for (const [mode, app] of MODES)
   }, 60_000)
 
 for (const axis of ['back', 'down'] as const) for (const stop of ['interrupt', 'pause'] as const)
-  test.skipIf(!behaviour)(`phone: ${stop} during a ${axis} swipe keeps the current settings and allows a fresh gesture`, async () => {
+  // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+  test.skipIf(!behaviour || engine !== 'chromium')(`phone: ${stop} during a ${axis} swipe keeps the current settings and allows a fresh gesture`, async () => {
     const thread = await f.demo.kimaki.threads.create({ name: `Gestures ${axis} ${stop}` })
     const p = await f.page({ width: 440, height: 956 }, { theme: stop === 'pause' ? 'dark' : 'vocorum' }, { touch: true, ios: true })
     try {
@@ -102,7 +104,8 @@ for (const axis of ['back', 'down'] as const) for (const stop of ['interrupt', '
     } finally { await p.context().close() }
   }, 30_000)
 
-test.skipIf(!behaviour)('phone: a flick down from the list closes it at once', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone: a flick down from the list closes it at once', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Flick test' })
   const p = await f.page({ width: 440, height: 956 }, {}, { touch: true, ios: true })
   try {

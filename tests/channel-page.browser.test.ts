@@ -12,7 +12,7 @@ import { AttachmentBuilder } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
-import { rewriteState } from './helpers.ts'
+import { rewriteState, shownText, shownTexts } from './helpers.ts'
 
 let f: Fold
 let thread = ''
@@ -75,8 +75,8 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     // Its head: Back first, then Search, Notifications, Edit and More; no close at its end.
     expect(await page.locator('.panel-head button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))).toEqual(['Close panel', 'Search', 'Notifications', 'Edit channel', 'More options'])
     // What it is.
-    expect(await page.locator('.channel-page-name').innerText()).toBe('kimaki')
-    expect(await page.locator('.channel-page-kind').innerText()).toBe('Text Channel')
+    expect(await shownText(page.locator('.channel-page-name'))).toBe('kimaki')
+    expect(await shownText(page.locator('.channel-page-kind'))).toBe('Text Channel')
     expect(await page.locator('.channel-page-topic').innerText()).toContain('~/code/kimaki')
     await page.getByRole('button', { name: 'Show channel topic' }).tap()
     const topic = p.getByRole('dialog', { name: 'Channel topic' })
@@ -86,11 +86,11 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     expect(await page.isVisible()).toBe(true)
     // Its tabs, Discord's six, Members first: the member list itself, opening with Invite Members
     // (it goes to Settings, Members), then Discord's "Online — N", the server's owner crowned.
-    expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
+    expect(await shownTexts(page.getByRole('tab'))).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
     expect(await page.getByRole('tab', { name: 'Members' }).getAttribute('aria-selected')).toBe('true')
     await page.locator('.member').first().waitFor()
-    expect(await page.locator('.panel-body > *').first().innerText()).toBe('Invite Members')
-    expect(await page.locator('.panel-section').first().innerText()).toMatch(/^Online —\s+\d+$/)
+    expect(await shownText(page.locator('.panel-body > *').first())).toBe('Invite Members')
+    expect(await shownText(page.locator('.panel-section').first())).toMatch(/^Online —\s+\d+$/)
     expect(await page.locator('.member .owner-crown').count()).toBe(1)
     // As Discord's there: the Invite row and each member's row are 56pt, the members of a group in
     // one card 16pt from the page's sides with 12pt corners, the picture 12pt into it.
@@ -129,9 +129,9 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     await p.waitForTimeout(800)
     await p.locator('.chat-header .chat-title').tap()
     await page.waitFor()
-    expect(await page.locator('.channel-page-name').innerText()).toBe('Live deal board')
-    expect(await page.locator('.channel-page-kind').innerText()).toBe('Thread in #kimaki')
-    expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Members', 'Media', 'Pins', 'Links', 'Files'])
+    expect(await shownText(page.locator('.channel-page-name'))).toBe('Live deal board')
+    expect(await shownText(page.locator('.channel-page-kind'))).toBe('Thread in #kimaki')
+    expect(await shownTexts(page.getByRole('tab'))).toEqual(['Members', 'Media', 'Pins', 'Links', 'Files'])
     // A thread's members: no Invite Members row and no crown, as Discord's.
     await page.locator('.member').first().waitFor()
     expect(await page.locator('.member').count()).toBe((await f.hub.twin.prisma.threadMember.count({ where: { channelId: thread } })))

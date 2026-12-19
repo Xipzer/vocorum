@@ -15,9 +15,11 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { CDPSession, Page } from 'playwright-core'
-import { behaviour, ready, shots, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, shots, startFold, type Fold, engine } from './fold-kit.ts'
 
 let f: Fold
+// Every case holds the mic with a CDP touch, which only Chromium has: a WebKit run reports them as skipped.
+const fingers = behaviour && engine === 'chromium'
 
 beforeAll(async () => {
   if (!ready) return
@@ -183,7 +185,7 @@ const snap = (p: Page, name: string) => p.screenshot({ path: path.join(shots, `v
 // The first frame drawn after the finger came down, and the frames that follow it.
 const afterDown = (film: Film) => film.samples.filter((s) => s.t >= film.down)
 
-for (const ios of [true, false]) test.skipIf(!behaviour)(`phone ${ios ? 'app' : 'browser'} (X012): the lock stays clear of the last player`, async () => {
+for (const ios of [true, false]) test.skipIf(!fingers)(`phone ${ios ? 'app' : 'browser'} (X012): the lock stays clear of the last player`, async () => {
   const { p, touch, slide, at, notes, drop } = await phone(ios)
   try {
     if (!ios) await p.emulateMedia({ reducedMotion: 'reduce' })
@@ -246,7 +248,7 @@ const observeAudio = (p: Page) => p.evaluate(() => {
 for (const theme of ['vocorum', 'dark']) for (const ios of [true, false]) {
   const label = `${ios ? 'app' : 'browser'}-${theme}`
   const shots = process.env['HOLD_PROOF']
-  for (const width of [320, 440]) test.skipIf(!behaviour)(`stationary voice history and exposed controls ${label}-${width}`, async () => {
+  for (const width of [320, 440]) test.skipIf(!fingers)(`stationary voice history and exposed controls ${label}-${width}`, async () => {
     const { p, touch, slide, at } = await phone(ios, theme, width)
     try {
       const player = p.locator('.voice-message').last()
@@ -299,7 +301,7 @@ for (const theme of ['vocorum', 'dark']) for (const ios of [true, false]) {
     } finally { await p.context().close() }
   }, 25_000)
 
-  test.skipIf(!behaviour)(`a lift while muted cannot send on late unmute ${label}`, async () => {
+  test.skipIf(!fingers)(`a lift while muted cannot send on late unmute ${label}`, async () => {
     const { p, touch, notes } = await phone(ios, theme)
     try {
       await observeAudio(p)
@@ -325,7 +327,7 @@ for (const theme of ['vocorum', 'dark']) for (const ios of [true, false]) {
     } finally { await p.context().close() }
   })
 
-  test.skipIf(!behaviour)(`first samples and muted grant ${label}`, async () => {
+  test.skipIf(!fingers)(`first samples and muted grant ${label}`, async () => {
     const { p, touch, slide, at, notes } = await phone(ios, theme)
     try {
       await observeAudio(p)
@@ -380,7 +382,7 @@ for (const theme of ['vocorum', 'dark']) for (const ios of [true, false]) {
 }
 
 for (const theme of ['vocorum', 'dark']) {
-  test.skipIf(!behaviour)(`cold press retired on resume cannot start recording on a late grant ${theme}`, async () => {
+  test.skipIf(!fingers)(`cold press retired on resume cannot start recording on a late grant ${theme}`, async () => {
     const { p, touch, notes } = await phone(true, theme)
     try {
       const before = await notes()
@@ -408,7 +410,7 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { await p.context().close() }
   })
 
-  test.skipIf(!behaviour)(`an interrupted live hold keeps the original encoded tone without a late send ${theme}`, async () => {
+  test.skipIf(!fingers)(`an interrupted live hold keeps the original encoded tone without a late send ${theme}`, async () => {
     const { p, touch } = await phone(true, theme)
     try {
       const writes: string[] = []
@@ -452,7 +454,7 @@ for (const theme of ['vocorum', 'dark']) {
   })
 }
 
-test.skipIf(!behaviour)('a small decodable interrupted recording survives even if the first data arrives at stop', async ctx => {
+test.skipIf(!fingers)('a small decodable interrupted recording survives even if the first data arrives at stop', async ctx => {
   let clip: Buffer
   try {
     clip = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=740:sample_rate=48000', '-t', '0.32', '-c:a', 'libopus', '-b:a', '6k', '-threads', '1', '-f', 'webm', 'pipe:1'])
@@ -491,7 +493,7 @@ test.skipIf(!behaviour)('a small decodable interrupted recording survives even i
   } finally { await p.context().close() }
 })
 
-test.skipIf(!behaviour)('phone, as the app: the recording shows with the press, red dot and all, whether the microphone is ready or slow; never "Opening microphone"', async () => {
+test.skipIf(!fingers)('phone, as the app: the recording shows with the press, red dot and all, whether the microphone is ready or slow; never "Opening microphone"', async () => {
   const { p, touch, drop } = await phone()
   try {
     for (const slow of [false, true]) {
@@ -518,7 +520,7 @@ test.skipIf(!behaviour)('phone, as the app: the recording shows with the press, 
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!behaviour)('phone, as the app: a flick up to the lock and back follows the finger every frame, and the shut lock and Send\'s square are never left half faded', async () => {
+test.skipIf(!fingers)('phone, as the app: a flick up to the lock and back follows the finger every frame, and the shut lock and Send\'s square are never left half faded', async () => {
   const { p, at, touch, slide, drop } = await phone()
   try {
     await touch('touchStart')
@@ -555,7 +557,7 @@ test.skipIf(!behaviour)('phone, as the app: a flick up to the lock and back foll
   } finally { await p.context().close() }
 }, 120_000)
 
-for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`returning from voice fades only once, ${theme}`, async () => {
+for (const theme of ['vocorum', 'dark']) test.skipIf(!fingers)(`returning from voice fades only once, ${theme}`, async () => {
   const { p, touch, slide, at, notes } = await phone()
   try {
     await p.evaluate(value => { document.documentElement.dataset['theme'] = value }, theme)
@@ -602,7 +604,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`returning from
   } finally { await p.context().close() }
 }, 45_000)
 
-test.skipIf(!behaviour)('phone, as the app: however a hold ends, everything is back at rest, Send\'s square full and nothing left moving', async () => {
+test.skipIf(!fingers)('phone, as the app: however a hold ends, everything is back at rest, Send\'s square full and nothing left moving', async () => {
   const { p, at, touch, slide, notes } = await phone()
   try {
     // Every animation in the box once it should have settled, but for the red dot's blink.
@@ -641,7 +643,7 @@ test.skipIf(!behaviour)('phone, as the app: however a hold ends, everything is b
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!behaviour)('phone, as the app (item 109b): a tap only shows how, a hold of any length never ends in an error, a microphone that fails says so', async () => {
+test.skipIf(!fingers)('phone, as the app (item 109b): a tap only shows how, a hold of any length never ends in an error, a microphone that fails says so', async () => {
   const { p, touch, notes, errors } = await phone()
   try {
     const before = await notes()
@@ -701,7 +703,7 @@ test.skipIf(!behaviour)('phone, as the app (item 109b): a tap only shows how, a 
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!behaviour)('phone, as the app: a hold straight after the last take records from the press, on the microphone still open from it', async () => {
+test.skipIf(!fingers)('phone, as the app: a hold straight after the last take records from the press, on the microphone still open from it', async () => {
   const { p, at, touch, slide, drop } = await phone()
   try {
     await touch('touchStart')
@@ -725,7 +727,7 @@ test.skipIf(!behaviour)('phone, as the app: a hold straight after the last take 
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!behaviour)('phone, as the app: a sent note is in the chat at once, sending, before its recording has ended or been read; then one playable row and one send, under one nonce', async () => {
+test.skipIf(!fingers)('phone, as the app: a sent note is in the chat at once, sending, before its recording has ended or been read; then one playable row and one send, under one nonce', async () => {
   const { p, touch, notes } = await phone()
   try {
     const sends: Array<{ nonce?: string }> = []
@@ -786,7 +788,7 @@ test.skipIf(!behaviour)('phone, as the app: a sent note is in the chat at once, 
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!behaviour)('phone, as the app (X007): sliding to the bin, Send stays in its place, the timer stays, the bin turns red and the lock goes', async () => {
+test.skipIf(!fingers)('phone, as the app (X007): sliding to the bin, Send stays in its place, the timer stays, the bin turns red and the lock goes', async () => {
   const { p, at, touch, slide } = await phone()
   try {
     await touch('touchStart')
@@ -816,7 +818,7 @@ test.skipIf(!behaviour)('phone, as the app (X007): sliding to the bin, Send stay
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!behaviour)('phone, as the app (X008): lifted towards the lock, Send is drawn whole, never under the line above the box', async () => {
+test.skipIf(!fingers)('phone, as the app (X008): lifted towards the lock, Send is drawn whole, never under the line above the box', async () => {
   const { p, at, touch, slide, drop } = await phone()
   try {
     await touch('touchStart')

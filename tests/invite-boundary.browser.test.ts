@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { snowflake } from '../src/config.ts'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold, watchSockets } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
@@ -20,7 +20,7 @@ async function fixture(theme: string, phone = false) {
   const writes: string[] = [], messages: { content: string; delivery?: string }[] = []
   let leaked = false
   p.on('request', r => { if (/\/invite\b/i.test(r.postData() ?? '') || r.postData()?.includes(marker) || r.url().includes(marker)) leaked = true })
-  p.on('websocket', ws => ws.on('framesent', frame => { if (frame.payload.includes(marker)) leaked = true }))
+  watchSockets(p, { sent: payload => { if (payload.includes(marker)) leaked = true } })
   await p.route('**/*', async r => {
     const req = r.request(), url = new URL(req.url()), path = url.pathname
     if (url.origin !== f.origin) return r.abort()
@@ -32,8 +32,10 @@ async function fixture(theme: string, phone = false) {
       }
       return r.fallback()
     }
-    if (path === '/client/read' || path === '/client/telemetry') return r.fulfill({ json: {} })
-    if (path === '/client/uploads' && req.postDataBuffer()?.equals(Buffer.from('kept bytes'))) {
+    // The perf log is telemetry too: WebKit flushes it while these run.
+    if (path === '/client/read' || path === '/client/telemetry' || path === '/client/perf') return r.fulfill({ json: {} })
+    // By its bytes; by its name where WebKit gives no body for a Blob upload.
+    if (path === '/client/uploads' && (req.postDataBuffer()?.equals(Buffer.from('kept bytes')) ?? req.headers()['x-filename'] === 'kept.txt')) {
       writes.push('kept file')
       return r.fulfill({ json: { id: upload, filename: 'kept.txt', size: 10, content_type: 'text/plain', url: '/kept.txt' } })
     }
@@ -198,7 +200,8 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
   }, 20_000)
 
-  test.skipIf(!behaviour)(`/invite: native phone Back leaves an interrupted recording and unrelated draft (${theme})`, async () => {
+  // It stores the recording as a Blob in IndexedDB, which WebKit refuses in a private (test) window: a WebKit run reports this as skipped.
+  test.skipIf(!behaviour || engine !== 'chromium')(`/invite: native phone Back leaves an interrupted recording and unrelated draft (${theme})`, async () => {
     const { p, field, card, safe, id } = await fixture(theme, true)
     try {
       await p.evaluate(id => new Promise<void>((resolve, reject) => {

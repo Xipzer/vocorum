@@ -11,7 +11,7 @@ import { AttachmentBuilder, ChannelType, type TextChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { appKeyboard, behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold, type Size } from './fold-kit.ts'
-import { rewriteState } from './helpers.ts'
+import { rewriteState, shownText, shownTexts } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -57,7 +57,7 @@ inBoth('from a server: full screen, the field focused and named for the server, 
   expect(await p.locator('.tokens, .token').count()).toBe(0)
   // Suggested: the channels with something in them, each saying when.
   await p.locator('.search-head', { hasText: 'Suggested' }).waitFor()
-  expect(await p.locator('.search-place').first().innerText()).toMatch(/\n?Active today$/)
+  expect(await shownText(p.locator('.search-place').first())).toMatch(/\n?Active today$/)
   await p.context().close()
 }, 90_000)
 
@@ -69,7 +69,7 @@ inBoth('Recent: a search is kept on this device, individual removal, and Clear a
   await field(p).fill('heron')
   await field(p).press('Enter')
   await field(p).fill('')
-  expect(await p.locator('.search-recent-text').allInnerTexts()).toEqual(['heron', 'flamingo'])
+  expect(await shownTexts(p.locator('.search-recent-text'))).toEqual(['heron', 'flamingo'])
   expect(await p.evaluate(key => localStorage.getItem(key), await historyKey(p))).toBe('["heron","flamingo"]')
   // Picking one searches it again.
   await p.locator('.search-recent-text', { hasText: 'flamingo' }).click()
@@ -80,10 +80,10 @@ inBoth('Recent: a search is kept on this device, individual removal, and Clear a
   if (await reveal.isVisible()) {
     expect(await p.getByRole('button', { name: 'Remove heron' }).count()).toBe(0)
     await reveal.click()
-    expect(await p.locator('.search-recent-text').allInnerTexts()).toEqual(['heron', 'flamingo'])
+    expect(await shownTexts(p.locator('.search-recent-text'))).toEqual(['heron', 'flamingo'])
   }
   await p.getByRole('button', { name: 'Remove heron' }).click()
-  expect(await p.locator('.search-recent-text').allInnerTexts()).toEqual(['flamingo'])
+  expect(await shownTexts(p.locator('.search-recent-text'))).toEqual(['flamingo'])
   await p.getByRole('button', { name: 'Clear all' }).click()
   expect(await p.locator('.search-recent').count()).toBe(0)
   expect(await p.evaluate(key => localStorage.getItem(key), await historyKey(p))).toBe('[]')
@@ -242,7 +242,8 @@ inBoth('filters: typing from:, in: or has: suggests values; the options button s
   await field(p).fill('')
   await p.getByRole('button', { name: 'Search options' }).click()
   await p.locator('.sheet').getByText('Pinned').click()
-  expect(await field(p).inputValue()).toBe('pinned:true ')
+  // The choice runs once the sheet's Back has landed, which WebKit takes a turn longer to do.
+  await expect.poll(() => field(p).inputValue()).toBe('pinned:true ')
   // A failed search says why and offers Retry, which asks again.
   let fail = true
   await p.route('**/client/search?*', (r) => (fail ? r.fulfill({ status: 500, body: 'Index busy' }) : r.continue()))

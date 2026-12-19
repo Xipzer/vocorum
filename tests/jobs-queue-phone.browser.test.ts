@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
-import { appKeyboard, MODES, ready, safeArea, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, MODES, ready, safeArea, shots, stage, startFold, type Fold, engine } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 
 let f: Fold
@@ -27,7 +27,8 @@ async function swipe(p: Page, list: Locator, gutter = false) {
 }
 
 for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320, 568]] as const) {
-  test.skipIf(!ready)(`${width}pt, ${mode}: jobs and queued prompts fit together and both scroll by touch`, async () => {
+  // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+  test.skipIf(!ready || engine !== 'chromium')(`${width}pt, ${mode}: jobs and queued prompts fit together and both scroll by touch`, async () => {
     const thread = await f.demo.kimaki.threads.create({ name: `Check reports ${width} ${mode}` })
     const send = async (route: string, body: unknown, method = 'PUT') => {
       const r = await fetch(`${f.origin}/hub/${route}`, { method, headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })

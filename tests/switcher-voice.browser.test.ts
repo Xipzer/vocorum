@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { ready, startFold } from './fold-kit.ts'
+import { ready, startFold, watchSockets } from './fold-kit.ts'
 
 test.skipIf(!ready)('same-name text and voice choices stay distinct; Enter previews without joining', async () => {
   const f = await startFold()
@@ -11,7 +11,7 @@ test.skipIf(!ready)('same-name text and voice choices stay distinct; Enter previ
     await text.threads.create({ name: 'Willow notes' })
     const p = await f.page('desktop')
     let joined = false
-    p.on('websocket', ws => { if (new URL(ws.url()).pathname === '/client/voice') joined = true })
+    watchSockets(p, { opened: url => { if (new URL(url).pathname === '/client/voice') joined = true } })
     await p.addInitScript(() => {
       Object.defineProperty(navigator, 'mediaDevices', { value: {
         enumerateDevices: async () => [],

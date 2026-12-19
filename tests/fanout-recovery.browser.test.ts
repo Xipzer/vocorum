@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { ready, startFold, type Fold, watchSockets, signedContext } from './fold-kit.ts'
 import { pairedDevice, TestDevice } from './helpers.ts'
 
 let f: Fold, owner: TestDevice, peer: TestDevice, user: string
@@ -25,13 +25,12 @@ afterAll(async () => { if (f) await f.stop() })
 
 async function open(channel: string, name: string) {
   const ctx = await f.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': login } })
-  const cookie = peer.cookie!, k = cookie.indexOf('=')
-  await ctx.addCookies([{ name: cookie.slice(0, k), value: cookie.slice(k + 1), url: peer.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  await signedContext(ctx, peer.cookie!, peer.origin, login)
   const p = await ctx.newPage()
   p.setDefaultTimeout(5000)
   const frames: { t: string; d: { id?: string; message?: { id: string } } }[] = []
   const reads: string[] = []
-  p.on('websocket', socket => socket.on('framereceived', ({ payload }) => frames.push(JSON.parse(String(payload)))))
+  watchSockets(p, { received: payload => frames.push(JSON.parse(payload)) })
   p.on('response', response => { if (response.ok()) reads.push(new URL(response.url()).pathname) })
   await f.go(p, `#/c/${channel}`)
   await p.locator('.messages .message', { hasText: name }).waitFor()

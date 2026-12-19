@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { shownText } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -38,7 +39,7 @@ test.skipIf(!behaviour)('Unreads lists the chats he has not read with their newe
   const website = chats(p).filter({ hasText: '#website' })
   await website.locator('.cm-row').first().waitFor()
   // Newest first, at most three lines each.
-  expect(await website.locator('.cm-text').first().innerText()).toBe('Lighthouse score went from 71 to 94.')
+  expect(await shownText(website.locator('.cm-text').first())).toBe('Lighthouse score went from 71 to 94.')
   expect(await website.locator('.cm-row').count()).toBeLessThanOrEqual(3)
   const before = await chats(p).count()
   expect(before).toBe(2)

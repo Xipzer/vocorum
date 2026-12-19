@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { api, ApiError, type HubState } from '../web/src/api.ts'
 import { store } from '../web/src/store.ts'
-import { ready, startFold } from './fold-kit.ts'
+import { ready, startFold, watchSockets } from './fold-kit.ts'
 import { HttpError } from '../src/auth.ts'
 
 const saved = store.data
@@ -204,11 +204,11 @@ test.skipIf(!ready)('an idle independent session receives a committed drag even 
     const frames: string[][] = []
     const devices = new Set<string>()
     for (const p of [writer, idle]) {
-      p.on('websocket', ws => ws.on('framereceived', ({ payload }) => {
-        const { t, d } = JSON.parse(String(payload))
+      watchSockets(p, { received: payload => {
+        const { t, d } = JSON.parse(payload)
         if (t === 'HELLO') devices.add(d.deviceId)
         if (p === idle && t === 'FAVOURITES_UPDATE') frames.push(d.favourites)
-      }))
+      } })
       await f.go(p, `#/c/${c.id}`)
       await p.locator(`.sidebar [data-nav="${a.id}"] .channel-pin`).waitFor()
     }

@@ -1,5 +1,7 @@
 // Every browser test file: Chromium cut off from the internet, and a test that asked for an outside
-// address fails, naming it (keepBrowsersOffline in helpers.ts).
+// address fails, naming it (keepBrowsersOffline in helpers.ts). Its hubs are reached as Tailscale
+// Serve puts them, and a call whose microphone could not start (its worklet script refused) fails
+// the test (serveLikeTailscale).
 import { afterAll, afterEach, beforeAll, expect } from 'vitest'
 
 // Hubs in tests never fetch a link preview from the internet (link-previews.ts).
@@ -8,17 +10,22 @@ process.env['VOCORUM_PREVIEW_FETCH'] = 'off'
 process.env['VOCORUM_SYSTEMCTL'] ??= '/bin/false'
 
 let take: (() => string[]) | undefined
+let refusedWorklets: (() => string[]) | undefined
 
 beforeAll(async () => {
   if (!expect.getState().testPath?.includes('.browser.')) return
   const helpers = await import('./helpers.ts')
   await helpers.keepBrowsersOffline()
   take = helpers.takeOutside
+  await helpers.serveLikeTailscale()
+  refusedWorklets = helpers.takeRefusedWorklets
 })
 
 const check = () => {
   const urls = [...new Set(take?.() ?? [])]
   if (urls.length) throw new Error(`Asked for outside addresses (blocked; stub them or declare them with expectOutside):\n${urls.join('\n')}`)
+  const worklets = refusedWorklets?.() ?? []
+  if (worklets.length) throw new Error(`A call's microphone could not start: the hub refused its audio worklet, so it went listen-only:\n${worklets.join('\n')}`)
 }
 afterEach(check)
 afterAll(check)

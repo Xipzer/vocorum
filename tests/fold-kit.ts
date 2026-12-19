@@ -6,8 +6,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
+import { chromium, type Browser, type BrowserContext, type Locator, type Page, type Route, type WebSocketRoute } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
+import WebSocket from 'ws'
 import { Hub } from '../src/hub.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
@@ -95,6 +96,144 @@ export async function safeArea(p: Page, insets: { top?: number; bottom?: number;
 export const overlayOn = (p: Page) => p.waitForFunction("'kbOverlay' in document.documentElement.dataset")
 
 /** `args`: extra switches for the browser (a display with no frame-rate cap, say). */
+// WebKit: a test's own routes carry the session too. The kit's context route adds it to the app's
+// requests, but a page's route answers first, and its continue() or fetch() would go out without it
+// (the sign-in page, a write refused). Here continue() hands the request on to the kit's route
+// (fallback, with the same overrides), and fetch() carries the session itself. Added after the kit's
+// own routes, so those are as they were.
+// A socket to the hub, for a WebKit window: the hub's end opened with the session (see carrySession),
+// shaped as Playwright's WebSocketRoute.connectToServer() is, so a test's own socket route works as on
+// Chromium. Frames go straight through unless a side has its own onMessage; watchSockets hears them.
+type Frame = string | Buffer
+function hubSocket(client: WebSocketRoute, cookie: string, origin: string, context: BrowserContext, login = LOGIN) {
+  const server = new WebSocket(client.url(), { headers: { cookie, origin, 'tailscale-user-login': login } })
+  const watchers = () => contextWatchers.get(context) ?? []
+  let fromClient: ((frame: Frame) => void) | null = null, fromServer: ((frame: Frame) => void) | null = null
+  let clientClosed: ((code?: number, reason?: string) => void) | null = null, serverClosed: ((code?: number, reason?: string) => void) | null = null
+  const early: Frame[] = []
+  const toServer = (frame: Frame) => { if (server.readyState === WebSocket.OPEN) server.send(frame); else if (server.readyState === WebSocket.CONNECTING) early.push(frame) }
+  server.on('open', () => { for (const frame of early.splice(0)) server.send(frame) })
+  server.on('message', (data, binary) => {
+    const frame = binary ? (data as Buffer) : String(data)
+    for (const w of watchers()) w.received?.(String(frame), client.url())
+    if (fromServer) fromServer(frame)
+    else client.send(frame)
+  })
+  client.onMessage((frame) => {
+    for (const w of watchers()) w.sent?.(String(frame), client.url())
+    if (fromClient) fromClient(frame)
+    else toServer(frame)
+  })
+  client.onClose((code, reason) => { if (clientClosed) clientClosed(code, reason); else server.close() })
+  server.on('error', () => server.terminate())
+  server.on('close', (code, reason) => { if (serverClosed) serverClosed(code, String(reason)); else void client.close().catch(() => {}) })
+  for (const w of watchers()) w.opened?.(client.url())
+  return {
+    client: { onMessage: (handler: (frame: Frame) => void) => { fromClient = handler }, onClose: (handler: (code?: number, reason?: string) => void) => { clientClosed = handler } },
+    server: {
+      url: () => client.url(),
+      send: toServer,
+      onMessage: (handler: (frame: Frame) => void) => { fromServer = handler },
+      onClose: (handler: (code?: number, reason?: string) => void) => { serverClosed = handler },
+      close: async () => { server.close() },
+    },
+  }
+}
+
+// What a test hears on a window's sockets to the hub: opened, frames sent and received. On Chromium
+// Playwright's page events; on WebKit, where the kit routes those sockets (and Playwright then reports
+// none), the kit's own end. One way for every test that watches the app's sockets.
+type SocketWatch = { opened?: (url: string) => void; sent?: (payload: string, url: string) => void; received?: (payload: string, url: string) => void }
+const contextWatchers = new WeakMap<BrowserContext, SocketWatch[]>()
+export function watchSockets(page: Page, watch: SocketWatch) {
+  if (engine !== 'webkit') {
+    page.on('websocket', (ws) => {
+      watch.opened?.(ws.url())
+      ws.on('framesent', ({ payload }) => watch.sent?.(String(payload), ws.url()))
+      ws.on('framereceived', ({ payload }) => watch.received?.(String(payload), ws.url()))
+    })
+    return
+  }
+  const all = contextWatchers.get(page.context()) ?? []
+  all.push(watch)
+  contextWatchers.set(page.context(), all)
+}
+
+const carried = new WeakSet<Page | BrowserContext>()
+function carrySession(target: Page | BrowserContext, cookie: string, origin: string, login = LOGIN) {
+  if (carried.has(target)) return
+  carried.add(target)
+  type Handler = Parameters<Page['route']>[1]
+  const wrapped = new WeakMap<Handler, Handler>()
+  const session = (route: Route) => new Proxy(route, {
+    get(r, key) {
+      if (key === 'continue') return (options?: Parameters<Route['fallback']>[0]) => r.fallback(options)
+      if (key === 'fetch') return (options: Parameters<Route['fetch']>[0] = {}) => r.fetch({ ...options, headers: { ...(options.headers ?? r.request().headers()), cookie } })
+      const value = Reflect.get(r, key, r)
+      return typeof value === 'function' ? value.bind(r) : value
+    },
+  })
+  const route = target.route.bind(target) as unknown as Page['route']
+  const unroute = target.unroute.bind(target) as unknown as Page['unroute']
+  const routeWebSocket = target.routeWebSocket.bind(target) as unknown as Page['routeWebSocket']
+  Object.assign(target, {
+    // A route for a few requests (`times`) answers those, then hands the rest on to the session route
+    // itself: when Playwright retires it, WebKit can send a request already on its way to the hub
+    // without the session ("Route is already handled" for the session route, then 401).
+    route: (url: Parameters<Page['route']>[0], handler: Handler, options?: Parameters<Page['route']>[2]) => {
+      let left = options?.times ?? Infinity
+      const own = wrapped.get(handler) ?? ((r: Route, request: Parameters<Handler>[1]) => left-- > 0 ? handler(session(r), request) : r.fallback())
+      wrapped.set(handler, own)
+      return route(url, own, options && { ...options, times: undefined })
+    },
+    unroute: (url: Parameters<Page['unroute']>[0], handler?: Handler) => unroute(url, handler && (wrapped.get(handler) ?? handler)),
+    // A test's own socket route: its connectToServer() reaches the hub with the session, as hubSocket does.
+    routeWebSocket: (url: Parameters<Page['routeWebSocket']>[0], handler: Parameters<Page['routeWebSocket']>[1]) => routeWebSocket(url, (ws) => {
+      let ends: ReturnType<typeof hubSocket> | null = null
+      let heard: ((frame: Frame) => void) | null = null, closed: ((code?: number, reason?: string) => void) | null = null
+      return handler(new Proxy(ws, {
+        get(r, key) {
+          if (key === 'connectToServer') return () => {
+            if (!ends) {
+              ends = hubSocket(r, cookie, origin, 'context' in target ? target.context() : target, login)
+              if (heard) ends.client.onMessage(heard)
+              if (closed) ends.client.onClose(closed)
+            }
+            return ends.server
+          }
+          if (key === 'onMessage') return (h: (frame: Frame) => void) => { heard = h; if (ends) ends.client.onMessage(h); else r.onMessage(h) }
+          if (key === 'onClose') return (h: (code?: number, reason?: string) => void) => { closed = h; if (ends) ends.client.onClose(h); else r.onClose(h) }
+          const value = Reflect.get(r, key, r)
+          return typeof value === 'function' ? value.bind(r) : value
+        },
+      }) as WebSocketRoute)
+    }),
+  })
+}
+
+// Signs a window in with a paired device's session cookie (its device paired as `login`), as the kit's own
+// windows are: for a test that opens its own context on the kit's browser (another person, a second
+// device). On WebKit, which keeps the Secure cookie off plain http, the session rides on its requests,
+// its sockets to the hub and its own routes, and on every page it opens.
+export async function signedContext(context: BrowserContext, cookie: string, origin: string, login = LOGIN) {
+  if (engine === 'webkit') {
+    // A page or window closed while its request was on its way has nothing left to answer: that
+    // request is dropped quietly, not raised as an error of whichever test runs next.
+    await context.route((url) => url.protocol === 'http:', async (route) => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), cookie } }).catch(() => null)
+      await (response ? route.fulfill({ response }) : route.abort()).catch(() => {})
+    })
+    // The hub's sockets, which no http route sees: the hub does the real upgrade with the session. (A
+    // test's own socket route, on the page, answers first where it is used; see carrySession.)
+    await context.routeWebSocket((url) => url.origin === origin.replace('http:', 'ws:'), (client) => void hubSocket(client, cookie, origin, context, login))
+    carrySession(context, cookie, origin, login)
+    for (const page of context.pages()) carrySession(page, cookie, origin, login)
+    context.on('page', (page) => carrySession(page, cookie, origin, login))
+  }
+  const i = cookie.indexOf('=')
+  await context.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+}
+
 export async function startFold({ args = [], classicScrollbars = false }: { args?: string[]; classicScrollbars?: boolean } = {}) {
   const t = await startTestHub()
   await t.hub.stop()
@@ -136,21 +275,14 @@ export async function startFold({ args = [], classicScrollbars = false }: { args
     if (windows) await context.addInitScript(WINDOWS_APP)
     const features = ios === true ? IOS_APP_FEATURES : ios || []
     // WebKit keeps a Secure cookie off plain http, localhost too: there the session rides on each request instead.
-    if (engine === 'webkit')
-      await context.route((url) => url.protocol === 'http:', async (route) => {
-        // A page or window closed while its request was on its way has nothing left to answer: that
-        // request is dropped quietly, not raised as an error of whichever test runs next.
-        const response = await route.fetch({ headers: { ...route.request().headers(), cookie } }).catch(() => null)
-        await (response ? route.fulfill({ response }) : route.abort()).catch(() => {})
-      })
-    // After the one above: the route added last answers first, so the app's own info is not fetched from the hub.
+    await signedContext(context, cookie, origin)
+    // After the session's routes: the route added last answers first, so the app's own info is not fetched from the hub.
     if (ios) await iosApp(context, origin, device, features)
-    const i = cookie.indexOf('=')
-    await context.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
     // Times read in 24-hour, whatever the test machine's language, as the tests' expectations are written; a test of
     // the time format gives its own (timeFormat 'auto', '12' or '24').
     await context.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) localStorage.setItem(k, v) }, { timeFormat: '24', ...storage })
     const p = await context.newPage()
+    if (engine === 'webkit') carrySession(p, cookie, origin)
     p.setDefaultTimeout(10_000)
     if (features.includes('keyboard-overlay')) overlay.add(p)
     return p

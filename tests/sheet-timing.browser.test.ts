@@ -8,7 +8,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, startFold, type Fold, engine } from './fold-kit.ts'
 
 let f: Fold
 
@@ -62,7 +62,8 @@ async function openMessageSheet(p: Page) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 }
 
-test.skipIf(!behaviour)('phone, as the app: the message sheet comes up as fast as Discord\'s, and goes all the way down before it is taken away', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: the message sheet comes up as fast as Discord\'s, and goes all the way down before it is taken away', async () => {
   const p = await f.page('phone', {}, { touch: true, ios: true })
   // On his phone the sheet moves: its motion is what is measured here.
   await p.emulateMedia({ reducedMotion: 'no-preference' })

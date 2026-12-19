@@ -14,7 +14,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { CDPSession, Page } from 'playwright-core'
-import { behaviour, ready, startFold, webDir, type Fold } from './fold-kit.ts'
+import { behaviour, ready, startFold, webDir, type Fold, engine } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 import { measure } from './page-fit.ts'
 
@@ -275,7 +275,8 @@ for (const size of PHONES) for (const mode of MODES) {
       for (const el of seen.out) wrong.push(`${name}: crosses a side of the screen: ${el}`)
       for (const el of seen.sideways) wrong.push(`${name}: slides sideways: ${el}`)
       if (seen.pinchable.length) wrong.push(`${name}: two fingers would zoom the page from: ${seen.pinchable.join(', ')}`)
-      const scale = await spread(p)
+      // Two real fingers are a CDP touch, which only Chromium has; WebKit still checks every width and the pinch-zoom rules above.
+      const scale = engine === 'chromium' ? await spread(p) : 1
       if (scale !== 1) wrong.push(`${name}: two fingers zoomed the page to ${scale.toFixed(2)}`)
       walked++
     }
@@ -284,7 +285,8 @@ for (const size of PHONES) for (const mode of MODES) {
     await p.context().close()
   }, 240_000)
 
-  test.skipIf(!behaviour)(`${size.width}pt, ${mode}: one finger reaches every search tab without moving or zooming the page`, async () => {
+  // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+  test.skipIf(!behaviour || engine !== 'chromium')(`${size.width}pt, ${mode}: one finger reaches every search tab without moving or zooming the page`, async () => {
     const p = await phone(size, mode)
     try {
       await search(p)
@@ -296,7 +298,8 @@ for (const size of PHONES) for (const mode of MODES) {
   }, 60_000)
 }
 
-for (const mode of MODES) test.skipIf(!behaviour)(`${mode}: the root refuses the zoom by itself, and one finger still scrolls: a chat up and down, a strip sideways`, async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+for (const mode of MODES) test.skipIf(!behaviour || engine !== 'chromium')(`${mode}: the root refuses the zoom by itself, and one finger still scrolls: a chat up and down, a strip sideways`, async () => {
   const p = await phone(PHONES[0]!, mode)
   await f.go(p, `#/c/${wide.id}`)
   await p.locator('.message pre').first().waitFor()

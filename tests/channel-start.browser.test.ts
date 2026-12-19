@@ -12,7 +12,7 @@ import { generateSnowflake } from 'discord-digital-twin/src'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
-import { rewriteState } from './helpers.ts'
+import { rewriteState, shownTexts } from './helpers.ts'
 
 const VIEW = 1n << 10n
 let f: Fold
@@ -121,7 +121,7 @@ test.skipIf(!behaviour)("a private channel's start on a computer: Discord's size
   expect(faces.map((m) => m.name)).toEqual([expect.any(String), 'Rowan'])
   for (const m of faces) expect(m.size).toBe(24)
   expect(faces[1]!.left - faces[0]!.left).toBe(18)
-  const pill = await start.locator('.start-who-role').evaluate((el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return { text: (el as HTMLElement).innerText, height: r.height, left: r.left, radius: s.borderTopLeftRadius, font: `${s.fontSize} ${s.fontWeight}`, dot: getComputedStyle(el.querySelector('i')!).backgroundColor } })
+  const pill = await start.locator('.start-who-role').evaluate((el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return { text: (el as HTMLElement).innerText.trim() /* WebKit ends a block in a newline */, height: r.height, left: r.left, radius: s.borderTopLeftRadius, font: `${s.fontSize} ${s.fontWeight}`, dot: getComputedStyle(el.querySelector('i')!).backgroundColor } })
   expect(pill).toMatchObject({ text: 'Night crew', height: 26, radius: '6px', font: '12px 500', dot: 'rgb(230, 126, 34)' })
   near(pill.left - (faces[1]!.left + 24), 12, 'pictures to pill')
   expect(await start.locator('.start-who-more').count()).toBe(0)
@@ -153,10 +153,10 @@ test.skipIf(!behaviour)('a private channel shows the invited bot and its managed
     expect(await faces.count()).toBe(2)
     expect(await faces.last().getAttribute('aria-label')).toBe('Courier')
     const pills = row.locator('.start-who-role')
-    expect(await pills.allInnerTexts()).toEqual(['Release bot'])
+    expect(await shownTexts(pills)).toEqual(['Release bot'])
     expect(await pills.locator('i').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 0, 0)')
     await open(p, both)
-    expect(await pills.allInnerTexts()).toEqual(['Release bot', 'Night crew'])
+    expect(await shownTexts(pills)).toEqual(['Release bot', 'Night crew'])
   } finally { await p.context().close() }
 }, 60_000)
 

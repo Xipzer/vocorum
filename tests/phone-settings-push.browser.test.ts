@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { ready, startFold, type Fold, engine } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -98,7 +98,8 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('a finger from the left edge takes a section off as Back does: it follows the finger, short of a third it springs back (SET0088)', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!ready || engine !== 'chromium')('a finger from the left edge takes a section off as Back does: it follows the finger, short of a third it springs back (SET0088)', async () => {
   const p = await open('no-preference')
   await p.locator('.settings-phone-row', { hasText: 'Appearance' }).first().tap()
   await p.locator(page).waitFor()
@@ -157,7 +158,8 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { await p.context().close() }
   }, 30_000)
 
-  test.skipIf(!ready)(`Settings return: pull from a section follows motion and keeps the profile, ${theme}`, async () => {
+  // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+  test.skipIf(!ready || engine !== 'chromium')(`Settings return: pull from a section follows motion and keeps the profile, ${theme}`, async () => {
     const reduce = theme === 'dark'
     const p = await open(reduce ? 'reduce' : 'no-preference', theme)
     try {
@@ -211,7 +213,8 @@ test.skipIf(!ready)('Settings return: header Back dismisses the nested invitatio
   } finally { await p.context().close() }
 }, 20_000)
 
-test.skipIf(!ready)('Settings return: reduced motion keeps a partial pull stationary', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!ready || engine !== 'chromium')('Settings return: reduced motion keeps a partial pull stationary', async () => {
   const p = await open('reduce', 'dark')
   try {
     const layer = p.locator('.settings-layer')

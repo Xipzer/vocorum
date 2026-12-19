@@ -2,7 +2,7 @@
 // Settings"; a long press elsewhere on the bar is the status menu (nav-batch4). NAV0200.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, shots, stage, startFold, type Fold, engine, watchSockets } from './fold-kit.ts'
 
 let f: Fold
 
@@ -51,7 +51,8 @@ test.skipIf(!behaviour)('tablet settings keep the wide Keybinds selection across
 })
 
 for (const theme of ['vocorum', 'dark']) {
-  test.skipIf(!ready)(`a held status picker follows a later choice, ${theme}`, async () => {
+  // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+  test.skipIf(!ready || engine !== 'chromium')(`a held status picker follows a later choice, ${theme}`, async () => {
     const p = await f.page('phone', { theme }, { ios: true })
     try {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -161,6 +162,8 @@ test.skipIf(!ready)('reconnect and server switch keep the current device and sta
     try {
       let restored = false
       const socket = Promise.withResolvers<() => Promise<void>>()
+      let hellos = 0
+      watchSockets(p, { received: frame => { if (JSON.parse(frame).t === 'HELLO') hellos++ } })
       await p.routeWebSocket('**/client/events', ws => {
         ws.connectToServer()
         socket.resolve(() => ws.close())
@@ -176,6 +179,10 @@ test.skipIf(!ready)('reconnect and server switch keep the current device and sta
       await expect.poll(() => line.innerText()).toBe('Desk')
       restored = true
       await (await socket.promise)()
+      // Back on a new socket (the hub has greeted it) before the status is sent: the first socket's own
+      // state read can already say Studio (it may land after the flag), and an event sent between the
+      // two sockets is lost.
+      await expect.poll(() => hellos).toBe(2)
       await expect.poll(() => line.innerText()).toBe('Studio')
       await p.getByRole('navigation', { name: 'Servers' }).getByRole('button', { name: /Garden/ }).click()
       await p.locator('.chat-title', { hasText: 'general' }).waitFor()
@@ -252,7 +259,8 @@ for (const phone of [true, false]) for (const theme of ['vocorum', 'dark']) {
   })
 }
 
-test.skipIf(!behaviour)('phone: a long press on his avatar in the user panel opens Settings, not his status or his card', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone: a long press on his avatar in the user panel opens Settings, not his status or his card', async () => {
   const p = await f.page('phone')
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)

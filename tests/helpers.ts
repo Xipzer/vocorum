@@ -208,6 +208,40 @@ export async function keepBrowsersOffline() {
   }
 }
 
+// A hub in a test is reached as Tailscale Serve would put it: every request carries the device's
+// Tailscale login (the tests give it with extraHTTPHeaders). Chromium sends no extra headers with an
+// audio worklet's module script, so on a hub that checks the login /voice-worklet.js was refused and
+// capture fell to listen-only without a word. Here such a request gets the login that the same
+// device (its cookie) sent with its other requests, as Serve would add it. A worklet script a hub
+// still refuses is kept for the test to fail on (takeRefusedWorklets).
+const loginOf = new Map<string, string>()
+const refused: string[] = []
+export async function serveLikeTailscale() {
+  const http = await import('node:http')
+  const proto = http.Server.prototype as { emit: (event: string, ...args: unknown[]) => boolean; likeServe?: true }
+  if (proto.likeServe) return
+  proto.likeServe = true
+  const emit = proto.emit
+  proto.emit = function (this: unknown, event: string, ...args: unknown[]) {
+    if (event === 'request') {
+      const [req, res] = args as [import('node:http').IncomingMessage, import('node:http').ServerResponse]
+      const cookie = req.headers.cookie
+      const login = req.headers['tailscale-user-login']
+      if (cookie && typeof login === 'string') loginOf.set(cookie, login)
+      if (req.url?.split('?')[0] === '/voice-worklet.js') {
+        if (login === undefined && cookie && loginOf.has(cookie)) req.headers['tailscale-user-login'] = loginOf.get(cookie)!
+        res.once('finish', () => { if (res.statusCode >= 400) refused.push(`${req.headers.host}${req.url} ${res.statusCode}`) })
+      }
+    }
+    return emit.call(this, event, ...args)
+  }
+}
+
+// Worklet scripts a hub refused since the last call (each one a call that went listen-only); clears.
+export function takeRefusedWorklets(): string[] {
+  return refused.splice(0)
+}
+
 // The outside addresses asked for since the last call that the test did not declare; clears both.
 export function takeOutside(): string[] {
   const unexpected = outside.filter((url) => !expected.some((e) => (typeof e === 'string' ? url.startsWith(e) : e.test(url))))
@@ -215,3 +249,8 @@ export function takeOutside(): string[] {
   expected = []
   return unexpected
 }
+
+// The text a block shows, as a person reads it. WebKit's innerText ends a block in a newline that
+// Chromium's does not; this reads both the same.
+export const shownText = async (target: Locator) => (await target.innerText()).trim()
+export const shownTexts = async (targets: Locator) => (await targets.allInnerTexts()).map((t) => t.trim())

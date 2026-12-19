@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { appKeyboard, behaviour, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, behaviour, startFold, type Fold, engine } from './fold-kit.ts'
 
 let f: Fold
 let n = 0
@@ -187,4 +187,5 @@ async function journey(theme: string, place: Place, entry: Entry) {
 }
 
 for (const theme of (process.env['ENTRY_THEMES'] ?? 'vocorum').split(',')) for (const place of ['end', 'moved'] as const) for (const entry of (process.env['ENTRY_CASES'] ?? 'stay,row,notify,notify-panel,notify-message,message,resume,cold,cold-message').split(',') as Entry[])
-  test.skipIf(!behaviour)(`${theme} ${place} ${entry}`, async () => { await journey(theme, place, entry) }, 90_000)
+  // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+  test.skipIf(!behaviour || engine !== 'chromium')(`${theme} ${place} ${entry}`, async () => { await journey(theme, place, entry) }, 90_000)

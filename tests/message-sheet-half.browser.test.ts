@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, startFold, type Fold, engine } from './fold-kit.ts'
 
 let f: Fold
 
@@ -38,7 +38,8 @@ const drag = async (t: Touch, p: Page, x: number, from: number, to: number) => {
   await p.waitForTimeout(450)
 }
 
-test.skipIf(!behaviour)('phone: the message sheet opens with its top 40% down the screen and the chat in view above; a drag up from a row shows the rest and presses nothing', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone: the message sheet opens with its top 40% down the screen and the chat in view above; a drag up from a row shows the rest and presses nothing', async () => {
   const p = await f.page('phone')
   try {
     const t = await openSheet(p)
@@ -62,7 +63,8 @@ test.skipIf(!behaviour)('phone: the message sheet opens with its top 40% down th
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: at half height a tap on a row is its action, and a drag down puts the sheet away', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone: at half height a tap on a row is its action, and a drag down puts the sheet away', async () => {
   const p = await f.page('phone')
   try {
     let t = await openSheet(p)
@@ -76,7 +78,8 @@ test.skipIf(!behaviour)('phone: at half height a tap on a row is its action, and
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: a row below the screen that takes the focus draws the sheet up', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone: a row below the screen that takes the focus draws the sheet up', async () => {
   const p = await f.page('phone')
   try {
     await openSheet(p)
@@ -88,7 +91,8 @@ test.skipIf(!behaviour)('phone: a row below the screen that takes the focus draw
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone, motion allowed: the sheet comes up over the height it shows, and only transform, translate and opacity move it', async () => {
+// The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
+test.skipIf(!behaviour || engine !== 'chromium')('phone, motion allowed: the sheet comes up over the height it shows, and only transform, translate and opacity move it', async () => {
   const p = await f.page('phone')
   try {
     await p.emulateMedia({ reducedMotion: 'no-preference' })

@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { shownTexts } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -34,14 +35,19 @@ test.skipIf(!behaviour)('Server settings (a full-screen layer): a page with sect
     const layer = await serverSettings(p)
     // The first page with more than one heading.
     let found = false
+    // all() does not wait: the nav is drawn first, and each page is the current one before its headings are counted.
+    await layer.locator('.settings-nav-item').first().waitFor()
     for (const item of await layer.locator('.settings-nav-item').all()) {
       await item.click()
+      await expect.poll(() => item.getAttribute('aria-current')).not.toBeNull()
       if (await layer.locator('.settings-content .settings-heading').count() > 1) { found = true; break }
     }
     expect(found).toBe(true)
     const sub = layer.locator('.settings-subnav')
     await sub.waitFor()
-    expect(await sub.locator('.settings-subnav-item').allInnerTexts()).toEqual(await layer.locator('.settings-content .settings-heading').allInnerTexts())
+    // Polled: the subnav comes in as the page does, and its labels read empty until it is shown.
+    const headings = await shownTexts(layer.locator('.settings-content .settings-heading'))
+    await expect.poll(() => shownTexts(sub.locator('.settings-subnav-item'))).toEqual(headings)
     await sub.locator('.settings-subnav-item').last().click()
     expect(await sub.locator('.settings-subnav-item').last().getAttribute('aria-current')).toBe('location')
   } finally {
@@ -54,7 +60,6 @@ for (const theme of ['vocorum', 'dark'] as const)
     const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})
     try {
       const layer = await userSettings(p, 'Appearance')
-      await layer.locator('.settings-content .settings-heading').first().waitFor()
       await still(p, `settings-nav-top-${theme}`)
       // The second shot: the last section, by its nav row where there is one, else by scrolling.
       const rows = layer.locator('.settings-subnav-item')

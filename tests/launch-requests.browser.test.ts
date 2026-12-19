@@ -10,7 +10,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { TextChannel } from 'discord.js'
-import { ready, shots, startFold, type Fold, type Size } from './fold-kit.ts'
+import { ready, shots, startFold, type Fold, type Size, watchSockets } from './fold-kit.ts'
 import { LOGIN, waitFor } from './helpers.ts'
 
 let f: Fold
@@ -74,10 +74,14 @@ function watch(p: Page) {
     row.end = now()
     row.status = r.status()
   })
-  p.on('websocket', (ws) => {
-    const row: Row = { what: `WS ${new URL(ws.url()).pathname}`, start: now() }
-    rows.push(row)
-    ws.on('framereceived', () => void (row.end ??= now()))
+  const open = new Map<string, Row>()
+  watchSockets(p, {
+    opened: (url) => {
+      const row: Row = { what: `WS ${new URL(url).pathname}`, start: now() }
+      rows.push(row)
+      open.set(url, row)
+    },
+    received: (_, url) => { const row = open.get(url); if (row) row.end ??= now() },
   })
   const named = (what: string) => rows.filter((r) => r.what === what)
   return {

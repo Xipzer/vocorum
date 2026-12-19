@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../src/access.ts'
 import { snowflake } from '../src/config.ts'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, startFold, type Fold, watchSockets } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
@@ -24,7 +24,7 @@ async function fixture(phone = false, thread = false, dm = false) {
   let joined = false, joinedAt = since.recipient
   let leaked = false, wrongBody = false
   p.on('request', r => { if (r.url().includes(marker) || r.postData()?.includes(marker)) leaked = true })
-  p.on('websocket', s => s.on('framesent', frame => { if (frame.payload.includes(marker)) leaked = true }))
+  watchSockets(p, { sent: payload => { if (payload.includes(marker)) leaked = true } })
   p.on('console', entry => { if (entry.text().includes(marker)) leaked = true })
   await p.addInitScript(() => {
     const record = async () => { document.body.dataset.shared = 'true' }
