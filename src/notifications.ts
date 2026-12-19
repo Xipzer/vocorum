@@ -8,6 +8,7 @@ import { getMessageVisibleText } from 'discord-digital-twin/src'
 import type { Hub } from './hub.ts'
 import { isPushEndpoint, loadVapidKeys, sendPush, type PushTarget, type VapidKeys } from './push.ts'
 import type { SessionSummary } from './sessions.ts'
+import { hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting } from './store.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
@@ -190,7 +191,8 @@ export class Notifications {
       const you = new RegExp(`<@!?${userId}>`, 'g')
       const mention = direct || message.mention_everyone || byRole.has(userId) || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
       if (!mention && ![0, 19].includes(message.type ?? 0)) continue
-      const body = clip(text.replace(you, '@you').replace(/\s+/g, ' ').trim() || '(attachment)', 180)
+      // A lock screen shows the body to whoever holds the phone: a spoiler's words are not in it.
+      const body = clip(hideSpoilers(text).replace(you, '@you').replace(/\s+/g, ' ').trim() || '(attachment)', 180)
       await this.deliver(userId, where, { kind: mention ? 'mention' : 'message', title: direct ? author : `${author} in #${where.name}`, body, message_id: message.id })
     }
   }

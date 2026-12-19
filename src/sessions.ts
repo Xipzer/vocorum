@@ -10,6 +10,7 @@ import { ThreadActivity } from './thread-activity.ts'
 import { threadModel, type ThreadModel } from './thread-model.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
+import { hideSpoilers } from './spoiler-text.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
@@ -73,9 +74,9 @@ const BUSY_TTL = 60 * 60_000
 // Only the first PLAIN_MAX characters are read: a message has no size limit here, and the
 // link and emphasis patterns take the square of its length on a long run of [ or *a.
 export const PLAIN_MAX = 16_000
+// A spoiler's words are hidden, not only its bars removed (spoiler-text.ts).
 export function plainText(text: string): string {
-  return text
-    .slice(0, PLAIN_MAX)
+  return hideSpoilers(text.slice(0, PLAIN_MAX))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
     .replace(/^\s{0,3}(#{1,3}|-#|>{1,3}|[-*]|\d+\.)\s+/gm, '')
