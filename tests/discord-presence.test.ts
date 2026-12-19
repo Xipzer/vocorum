@@ -64,3 +64,13 @@ test('only a machine in that guild speaks for it, with a valid list; its bot goi
   await bot.destroy()
   await waitFor(async () => ((await presenceOf(samId))?.discord_status === undefined ? true : undefined), { timeout: 15_000 })
 })
+
+// batch430 P2: Discord often sends a presence's user as {id} only, so the machine's bot cannot always tell
+// a bot from a person and passes the status on. The hub takes it only for people: a bot member's is dropped.
+test('a status sent for a bot member of the guild is not taken', async () => {
+  const botId = t.config.botUserId
+  expect(await t.hub.twin.prisma.guildMember.findFirst({ where: { guildId: t.config.guildId, userId: botId } })).not.toBeNull()
+  const answer = await put({ guild_id: t.config.guildId, whole: false, presences: [{ user_id: botId, status: 'online' }] })
+  expect(await answer.json()).toEqual({ people: 0 })
+  expect((await presenceOf(botId))?.discord_status).toBeUndefined()
+})
