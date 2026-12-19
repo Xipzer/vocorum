@@ -127,21 +127,49 @@ struct Refusal {
   again: std::time::Instant,
 }
 
-/// The session the hub gave this app, and when to ask for the next one.
+/// The session the hub gave this app, and when to ask for the next one: a time of day on this
+/// device's clock (milliseconds since 1970), which each use compares with the clock. Not a wait
+/// counted from the sign-in: the clock a wait is counted on stops while a laptop or phone sleeps (and
+/// runs slow on some virtual machines), so the wait ended after the session had.
 #[derive(Clone)]
 struct Session {
   token: String,
-  renew: Option<std::time::Instant>,
+  // The clock at the sign-in, and when to ask again (none: the hub named no end).
+  issued: i64,
+  renew: Option<i64>,
 }
 
-/// How long after a sign-in the app asks for a new session, from the end the hub named (`expires_at`,
-/// milliseconds since 1970) and this device's clock: a little before the end, so no request is ever
-/// sent with a session that has just run out (the hub's sessions last 12 h; a request in the seconds
-/// after their end was answered 401, and a route that cannot repeat itself lost its turn). None when
-/// the clocks disagree so far that the end is not ahead: such a device finds out by the 401.
-fn renew_after(expires_at: i64, now: i64) -> Option<Duration> {
-  let life = u64::try_from(expires_at.checked_sub(now)?).ok().filter(|ms| *ms > 0)?;
-  Some(Duration::from_millis(life - (life / 10).min(5 * 60_000)))
+impl Session {
+  fn signed_in(token: String, expires_at: Option<i64>, now: i64) -> Self {
+    Session { token, issued: now, renew: expires_at.and_then(|end| renew_at(end, now)) }
+  }
+
+  /// Whether to ask for the next session now. Also when the clock reads earlier than it did at the
+  /// sign-in: it was set back, and a renewal time then far ahead must not come to mean never.
+  fn due(&self, now: i64) -> bool {
+    self.renew.is_some_and(|at| now >= at || now < self.issued)
+  }
+
+  // After a renewal that failed: asked again a minute on, by the clock as it reads now.
+  fn retry(&mut self, now: i64) {
+    self.issued = now;
+    self.renew = Some(now + 60_000);
+  }
+}
+
+// This device's clock, in milliseconds since 1970.
+fn clock_ms() -> i64 {
+  std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// When the app asks for a new session, from the end the hub named (`expires_at`, milliseconds since
+/// 1970) and this device's clock: a little before the end, so no request is ever sent with a session
+/// that has just run out (the hub's sessions last 12 h; a request in the seconds after their end was
+/// answered 401, and a route that cannot repeat itself lost its turn). None when the clocks disagree
+/// so far that the end is not ahead: such a device finds out by the 401.
+fn renew_at(expires_at: i64, now: i64) -> Option<i64> {
+  let life = expires_at.checked_sub(now).filter(|ms| *ms > 0)?;
+  Some(expires_at - (life / 10).min(5 * 60_000))
 }
 
 /// Whether the hub's answer on the status route says the token sent is not a session (any more).
@@ -274,7 +302,7 @@ impl Hub {
   // that fails leaves the held one in use: it may still be good, and the hub says when it is not.
   pub async fn token(&self) -> Result<String, HubError> {
     let mut guard = self.token.lock().await;
-    let held = guard.as_ref().map(|s| (s.token.clone(), s.renew.is_some_and(|at| std::time::Instant::now() >= at)));
+    let held = guard.as_ref().map(|s| (s.token.clone(), s.due(clock_ms())));
     match held {
       Some((token, false)) => Ok(token),
       Some((token, true)) => match self.sign_in().await {
@@ -286,7 +314,7 @@ impl Hub {
         Err(_) => {
           // Not asked again at every request: at the next one a minute on.
           if let Some(session) = guard.as_mut() {
-            session.renew = Some(std::time::Instant::now() + Duration::from_secs(60));
+            session.retry(clock_ms());
           }
           Ok(token)
         }
@@ -465,9 +493,7 @@ impl Hub {
     let login: Login = self
       .post_json("/client/auth/app/login", &serde_json::json!({ "challengeId": challenge.challenge_id, "keyId": self.config.key_id, "signature": signature }))
       .await?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-    let renew = login.expires_at.and_then(|end| renew_after(end, now)).map(|wait| std::time::Instant::now() + wait);
-    Ok(Session { token: login.token, renew })
+    Ok(Session::signed_in(login.token, login.expires_at, clock_ms()))
   }
 
   async fn post_json<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T, HubError> {
@@ -574,8 +600,7 @@ fn utc(secs: u64) -> String {
 
 #[cfg(test)]
 mod session_tests {
-  use super::{renew_after, session_ended};
-  use std::time::Duration;
+  use super::{renew_at, session_ended, Session};
 
   #[test]
   fn the_status_route_says_an_ended_session_in_its_body_not_by_401() {
@@ -591,13 +616,46 @@ mod session_tests {
   fn a_session_is_renewed_a_little_before_the_hub_ends_it() {
     let hour = 3_600_000;
     // The hub's 12 h: asked again five minutes before the end.
-    assert_eq!(renew_after(12 * hour, 0), Some(Duration::from_secs(12 * 3600 - 300)));
+    assert_eq!(renew_at(12 * hour, 0), Some(12 * hour - 300_000));
     // A short one: at nine tenths of its life.
-    assert_eq!(renew_after(1_000_000 + 600_000, 1_000_000), Some(Duration::from_secs(540)));
+    assert_eq!(renew_at(1_000_000 + 600_000, 1_000_000), Some(1_000_000 + 540_000));
     // An end that is not ahead by this device's clock: no early renewal, the 401 says so.
-    assert_eq!(renew_after(1_000, 1_000), None);
-    assert_eq!(renew_after(1_000, 9_000), None);
+    assert_eq!(renew_at(1_000, 1_000), None);
+    assert_eq!(renew_at(1_000, 9_000), None);
   }
+
+  #[test]
+  fn a_device_that_slept_through_the_renewal_time_renews_at_its_next_use() {
+    let hour = 3_600_000;
+    let signed_in = 1_700_000_000_000;
+    let session = Session::signed_in(String::new(), Some(signed_in + 12 * hour), signed_in);
+    assert!(!session.due(signed_in + 11 * hour));
+    // Thirteen hours on by the clock, however little of that the device was awake: this test takes
+    // no time to run, as a device asleep counts none.
+    assert!(session.due(signed_in + 13 * hour));
+    // A hub that names no end: never early, the 401 says when.
+    assert!(!Session::signed_in(String::new(), None, signed_in).due(signed_in + 13 * hour));
+  }
+
+  #[test]
+  fn a_clock_set_back_does_not_put_the_renewal_off_for_ever() {
+    let (hour, day) = (3_600_000, 24 * 3_600_000);
+    let signed_in = 1_700_000_000_000;
+    let mut session = Session::signed_in(String::new(), Some(signed_in + 12 * hour), signed_in);
+    // Set back a month: the renewal time is a month ahead, and the session ends in 12 h all the same.
+    let now = signed_in - 30 * day;
+    assert!(session.due(now));
+    // The sign-in that follows counts from the clock as it reads then.
+    let again = Session::signed_in(String::new(), Some(now + 12 * hour), now);
+    assert!(!again.due(now + hour));
+    assert!(again.due(now + 12 * hour));
+    // A renewal that failed is not asked at every request after it, also with the clock set back:
+    // a minute on.
+    session.retry(now);
+    assert!(!session.due(now + 59_000));
+    assert!(session.due(now + 60_000));
+  }
+
 }
 
 #[cfg(test)]
