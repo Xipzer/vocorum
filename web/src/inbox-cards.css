@@ -109,6 +109,9 @@ html[data-desktop] .side-panel.inbox-panel.popout {
    how long ago 17 from the end, the quote under it behind a 3 bar, its words 12 in (16/22, as a message), clamped to ten
    lines, 30 between rows. Recent Activity heads the list in the muted 15. */
 .panel-body.notifications { padding: 0; }
+/* Its title is a screen's, Discord's 20 bold (size-phone-discord.md: "Messages", "Notifications"), as the
+   Inbox's on an iPad already is (26-review-pass.css). */
+.inbox-panel .panel-head .panel-title { font: 700 20px/24px var(--font); }
 .notifications .notif-section { margin: 0; padding: 18px 24px 4px; font: 600 15px/20px var(--font); color: var(--text-muted); }
 .notif-open { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 17px; row-gap: 8px; padding: 15px 17px 15px 24px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .notif-open:focus-visible { outline-offset: -2px; }

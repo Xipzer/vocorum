@@ -7,8 +7,8 @@
 // user changed (their picture arrived) asks again.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { dmName, dmUser, userById, useStore } from './store.ts'
-import type { Channel, HubState } from './api.ts'
+import { dmName, dmUser, usePresence, userById, useStore } from './store.ts'
+import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
 
 // Pictures the hub said are not there (404), or that would not load however often they were asked
@@ -188,6 +188,21 @@ export function machineIcon(icons: Record<string, { avatar: string | null; guild
 }
 
 // The picture for a direct message: the person's avatar, or the machine's bot picture.
+// A direct message's status, one rule for its row in the list and its header: a machine's DM is its
+// machine online or not, a person's is their presence.
+export function dmStatus(channel: Channel, user: User | undefined, machines: ReadonlyArray<{ name: string; online: boolean | null }>, presence: Presence | undefined) {
+  if (channel.machine) return machines.find((m) => m.name.toLowerCase() === channel.machine!.toLowerCase())?.online === false ? 'offline' : 'online'
+  return user ? (presence?.status ?? 'offline') : 'offline'
+}
+
+export function DmPresence({ channel }: { channel: Channel }) {
+  const me = useStore((d) => d.state?.me.id ?? '')
+  const user = dmUser(channel, me)
+  const presence = usePresence(channel.machine ? null : user?.id)
+  const machines = useStore((d) => d.machines)
+  return <i className={`presence ${dmStatus(channel, user, machines, presence)}`} />
+}
+
 export function DmAvatar({ channel, size }: { channel: Channel; size: 'inline' | 'panel' }) {
   const state = useStore((d) => d.state)
   const me = state?.me.id ?? ''

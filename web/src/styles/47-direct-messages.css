@@ -104,10 +104,41 @@
   display: grid;
   flex: none;
 }
+/* The status reaches past the picture: room for it in the header's clipped row, and Discord's 8 to the name. */
+.title-avatar {
+  position: relative;
+  margin-block: 5px;
+  margin-right: 4px;
+}
 .title-avatar .avatar {
   width: 24px;
   height: 24px;
   font-size: 12px;
+}
+/* The person's status on their picture, as on their row in the list (.dm-avatar). */
+.title-avatar .presence {
+  --ring: var(--bg-2);
+  right: -2px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px var(--ring);
+}
+/* An iPhone's DM header: Discord's picture is 32 (his crawl 2130/021). */
+@media (max-width: 767px) {
+  .title-avatar {
+    margin-right: 6px;
+  }
+  .title-avatar .avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 14px;
+  }
+  .title-avatar .presence {
+    width: 10px;
+    height: 10px;
+    box-shadow: 0 0 0 3px var(--ring);
+  }
 }
 .snackbar.ok > svg {
   color: var(--ok);

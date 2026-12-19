@@ -7,7 +7,7 @@ import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, ApiError, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
-import { Avatar, DmAvatar } from './Avatar.tsx'
+import { Avatar, DmAvatar, DmPresence } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { wasTitle } from './thread-names.ts'
 import { profileSheet } from './Profile.tsx'
@@ -2974,6 +2974,7 @@ export function Chat({
                 {dm ? (
                   <span className="title-avatar">
                     <DmAvatar channel={channel} size="inline" />
+                    <DmPresence channel={channel} />
                   </span>
                 ) : (
                   <Icon name={isThread ? 'threadCrumb' : channelIcon(channel)} size={isThread ? 20 : 18} className="title-icon" />

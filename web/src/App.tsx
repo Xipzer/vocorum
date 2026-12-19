@@ -16,7 +16,7 @@ import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { api, connectEvents, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
-import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
+import { Avatar, DmAvatar, dmStatus, machineIcon } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
 import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, waitKey, type DashboardView } from './Dashboard.tsx'
@@ -2554,7 +2554,7 @@ function DmList({ state, current, onOpen, searchState }: { state: HubState; curr
             const open = c.id === current && !(c.id in held)
             const unread = !open && snowflakeGt(lasts[c.id], seen[c.id])
             const count = open ? 0 : (mentions[c.id] ?? 0)
-            const status = c.machine ? (machines.find((m) => m.name.toLowerCase() === c.machine!.toLowerCase())?.online === false ? 'offline' : 'online') : user ? (presences[user.id]?.status ?? 'offline') : 'offline'
+            const status = dmStatus(c, user, machines, user ? presences[user.id] : undefined)
             return (
               <DmRow key={c.id} channel={c} user={user} name={name} pin={dmPin(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
                 <span className="dm-avatar">
