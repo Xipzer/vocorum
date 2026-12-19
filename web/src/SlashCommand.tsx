@@ -129,6 +129,33 @@ export function CommandPicker({ rows, pick, onPick, onChoose, appOf, app }: { ro
     pointer.current = { x: e.clientX, y: e.clientY }
     if (was && (was.x !== e.clientX || was.y !== e.clientY)) onPick(index)
   }
+  // At rest the list ends on a whole row or heading, never one cut by the apps under it: it takes the
+  // room the card gives it down to the last row that fits there whole, and scrolls to the rest.
+  useLayoutEffect(() => {
+    const el = list.current
+    if (!el) return
+    const fit = () => {
+      el.style.maxHeight = ''
+      const room = el.clientHeight
+      if (el.scrollHeight <= room + 1) return
+      let end = 0
+      for (const row of el.children) {
+        const bottom = (row as HTMLElement).offsetTop + (row as HTMLElement).offsetHeight
+        if (bottom > room + 0.5) break
+        end = bottom
+      }
+      if (end > 0) el.style.maxHeight = `${end}px`
+    }
+    fit()
+    const viewport = window.visualViewport
+    window.addEventListener('resize', fit)
+    viewport?.addEventListener('resize', fit)
+    return () => {
+      window.removeEventListener('resize', fit)
+      viewport?.removeEventListener('resize', fit)
+    }
+  }, [rows])
+  // After the list has its height: the marked row in view of it.
   useLayoutEffect(() => {
     revealChoice(list.current?.querySelector<HTMLElement>('[aria-selected=true]'))
   }, [pick, rows.length])

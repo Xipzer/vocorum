@@ -195,6 +195,26 @@ test.skipIf(!ready)('desktop: Enter takes the best match, and one with no option
   await p.context().close()
 }, 60_000)
 
+// At rest the list ends on a whole row: none half under the apps along its foot (Theme Chrome sweep,
+// phone portrait, "/ search" cut by the V and W tabs). It still scrolls to the rest.
+for (const phone of [true, false]) test.skipIf(!ready)(`${phone ? 'phone' : 'desktop'}: the list ends on a whole row, none cut by the apps under it`, async () => {
+  const p = await open(phone)
+  await p.locator('.composer textarea').first().fill('/')
+  const list = p.getByRole('listbox', { name: 'Commands' })
+  await list.getByRole('option').first().waitFor()
+  const cut = () => list.evaluate((el) => {
+    const end = el.getBoundingClientRect().bottom
+    const rows = [...el.children].map((r) => r.getBoundingClientRect()).filter((r) => r.top < end - 0.5)
+    return { scrolls: el.scrollHeight > el.clientHeight + 1, cut: rows.filter((r) => r.bottom > end + 0.5).length, shown: rows.length }
+  })
+  await expect.poll(async () => (await cut()).cut).toBe(0)
+  const at = await cut()
+  expect(at.scrolls).toBe(true)
+  expect(at.shown).toBeGreaterThan(2)
+  if (shots) await p.screenshot({ path: path.join(shots, `slash-list-end-${phone ? 'phone' : 'desktop'}.png`) })
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('phone: the rows fit the width, keep the app name and stay a finger high', async () => {
   const p = await open(true)
   const input = p.locator('.composer textarea').first()
