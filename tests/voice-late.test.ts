@@ -40,6 +40,8 @@ beforeAll(async () => {
     window: { __TAURI_INTERNALS__: {} },
     localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
     location: { protocol: 'https:', host: 'app.local' },
+    // The page the call runs in: voice.ts resumes the call's audio when it is shown again or touched.
+    document: { visibilityState: 'visible', addEventListener: () => undefined, removeEventListener: () => undefined },
     AudioContext: FakeAudioContext,
     Audio: class {
       srcObject: unknown = null

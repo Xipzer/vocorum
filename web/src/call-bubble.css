@@ -117,6 +117,12 @@
   color: var(--text);
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
   -webkit-tap-highlight-color: transparent;
+  /* A held mic is a hold to talk: no pan, selection or callout takes the press away (as the call
+     screen's controls, talk.css). */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   opacity: 0;
   visibility: hidden;
   transform: translateX(calc(var(--dir) * (var(--i) * var(--fan) + 34px))) scale(0.4);

@@ -6,16 +6,18 @@
 // mute (held: talk while held), the speaker, the thread and Stop; a second tap opens the call screen, a
 // voice room's stage for a thread: the figure, what it heard and what it says, and a large Stop.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { Channel, HubState, Message } from './api.ts'
 import { avatarSrc } from './Avatar.tsx'
-import { CallBubble } from './CallBubble.tsx'
+import { CallBubble, useHoldPress } from './CallBubble.tsx'
 import type { CallBubbleAction, CallBubbleSpec } from './extensions.tsx'
 import { Icon } from './icons.tsx'
+import { useBackEntry, useModal } from './layers.ts'
 import { store, useStore } from './store.ts'
 import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
-import { join, leave, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
+import { endedTalk, holdTalk, join, leave, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
 
 const NONE: Message[] = []
 
@@ -34,7 +36,7 @@ export function TalkButton({ channel }: { channel: Channel }) {
     <button
       className={`icon-button talk-button${on ? ' on' : ''}`}
       aria-pressed={Boolean(on)}
-      aria-label={on ? 'Stop talking' : `Talk to ${name}`}
+      aria-label={`Talk to ${name}`}
       title={on ? 'Stop talking' : 'Talk: say it, hear the reply'}
       onClick={() => {
         if (on) return leave()
@@ -51,29 +53,20 @@ export function TalkButton({ channel }: { channel: Channel }) {
 const initial = (name: string) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#2e2e35"/><text x="24" y="31" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="600" fill="#dbdee1">${(name.trim()[0] ?? '?').toUpperCase().replace(/[<&>]/g, '')}</text></svg>`)}`
 
-// Hold to talk while muted: the microphone is on while the mic button is held, and off again after.
-// Kept here, not in the button: the button is drawn again (unmuted) while it is held.
-let holding = false
-function holdToTalk(voice: VoiceUi) {
-  return {
-    down: () => {
-      if (voice.mute && !voice.listenOnly) {
-        holding = true
-        setMute(false)
-      }
-    },
-    up: () => {
-      if (holding) setMute(true)
-      holding = false
-    },
-  }
-}
+// Hold to talk while muted (voice.ts holdTalk): on while the mic is held, off again when let go.
+const holdToTalk = { down: () => holdTalk(true), up: () => holdTalk(false) }
 
+// The thread's newest message as a talk began: captions are this talk's turns only.
+let began: { id: string; after: string | null } | null = null
 function useTalkCall(state: HubState) {
   const voice = useVoice()
   const id = voice.talk && voice.status !== 'idle' ? voice.channelId : null
   const messages = useStore((d) => (id ? d.messages[id]?.list : undefined) ?? NONE)
-  if (!id) return null
+  if (id && began?.id !== id) began = { id, after: messages.at(-1)?.id ?? null }
+  if (!id) {
+    began = null
+    return null
+  }
   const thread = state.threads.find((c) => c.id === id) ?? state.channels.find((c) => c.id === id)
   const name = thread?.name ?? 'Thread'
   const botId = state.talk ?? null
@@ -87,6 +80,7 @@ function useTalkCall(state: HubState) {
     mute: voice.mute,
     deaf: voice.deaf,
     listenOnly: voice.listenOnly,
+    after: began?.after,
   })
   const agent = view.agentId ? state.users.find((u) => u.id === view.agentId) : undefined
   // As its messages name it.
@@ -99,7 +93,7 @@ type Call = NonNullable<ReturnType<typeof useTalkCall>>
 
 function micAction(voice: VoiceUi): CallBubbleAction {
   const off = voice.mute || voice.listenOnly
-  return { label: off ? 'Unmute (hold to talk)' : 'Mute', icon: off ? 'mic-off' : 'mic', tone: off ? 'off' : undefined, disabled: voice.listenOnly, run: () => setMute(!voice.mute), hold: holdToTalk(voice) }
+  return { label: off ? 'Unmute (hold to talk)' : 'Mute', icon: off ? 'mic-off' : 'mic', tone: off ? 'off' : undefined, disabled: voice.listenOnly, run: () => setMute(!voice.mute), hold: holdToTalk }
 }
 function speakerAction(voice: VoiceUi): CallBubbleAction {
   return { label: voice.deaf ? 'Turn the speaker on' : 'Turn the speaker off', icon: voice.deaf ? 'headphones-off' : 'speaker', tone: voice.deaf ? 'off' : undefined, run: () => setDeaf(!voice.deaf) }
@@ -115,8 +109,16 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
   const id = call?.id ?? null
   // A new talk starts as the circle.
   useEffect(() => setFull(false), [id])
-  if (!call) return null
-  if (full) return <TalkScreen call={call} onClose={() => setFull(false)} onThread={() => { setFull(false); onOpen(call.id) }} />
+  // Minimised, focus goes back to the circle's face, which opened the screen.
+  const back = useRef(false)
+  useLayoutEffect(() => {
+    if (full || !back.current) return
+    back.current = false
+    const active = document.activeElement
+    if (!active || active === document.body) document.querySelector<HTMLElement>('.call-bubble-face')?.focus({ preventScroll: true })
+  }, [full])
+  if (!call) return <TalkEnded />
+  if (full) return <TalkScreen call={call} onClose={() => { back.current = true; setFull(false) }} onThread={() => { setFull(false); onOpen(call.id) }} />
   const spec: CallBubbleSpec = {
     image: call.face,
     label: call.name,
@@ -136,20 +138,41 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
   return <CallBubble key={call.id} spec={spec} onOpen={() => setFull(true)} />
 }
 
-// The call screen: a voice room's stage, for a thread.
+// Why the talk ended, when the hub or the network ended it: until he dismisses it or calls again.
+function TalkEnded() {
+  const why = useVoice().talkEnded
+  if (!why) return null
+  return createPortal(
+    <div className="talk-ended">
+      <div className="snackbar" role="alert">
+        <Icon name="error" size={18} />
+        <span>{why}</span>
+        <button className="icon-button" onClick={dismissEnded} aria-label="Dismiss">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+const dismissEnded = () => endedTalk(null)
+
+// The call screen: a voice room's stage, for a thread. A modal layer like any other: Escape and Back
+// minimise it, focus comes in (Minimise) and goes back to the circle, and the app behind takes no
+// focus, touch or reading while it is open.
 function TalkScreen({ call, onClose, onThread }: { call: Call; onClose: () => void; onThread: () => void }) {
   const { view, voice } = call
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [onClose])
+  const root = useRef<HTMLDivElement>(null)
+  const first = useRef<HTMLButtonElement>(null)
+  useModal(root, onClose, { hold: true })
+  useBackEntry(true, onClose)
+  useLayoutEffect(() => first.current?.focus({ preventScroll: true }), [])
   const mic = micAction(voice)
   const speaker = speakerAction(voice)
-  return (
-    <div className="talk-screen" role="dialog" aria-modal="true" aria-label={`Talking to ${call.name}`} data-swipe="off">
+  return createPortal(
+    <div ref={root} className="talk-screen" role="dialog" aria-modal="true" aria-label={`Talking to ${call.name}`} data-swipe="off">
       <div className="talk-screen-top">
-        <button className="icon-button" onClick={onClose} aria-label="Minimise" title="Minimise">
+        <button ref={first} className="icon-button" onClick={onClose} aria-label="Minimise" title="Minimise">
           <Icon name="down" />
         </button>
         <span className="talk-screen-title">{call.name}</span>
@@ -159,11 +182,13 @@ function TalkScreen({ call, onClose, onThread }: { call: Call; onClose: () => vo
       </div>
       <div className="talk-stage figure-tone" data-phase={view.phase}>
         <VoiceFigure phase={view.phase} voiceOf={call.botId} steps={view.steps} face={<img className="voice-figure-face" src={call.face} alt="" />} />
-        <div className="talk-stage-state" role="status">
+        <div className="talk-stage-state">
           <b>{view.label}</b>
           {view.sub && <span>{view.sub}</span>}
         </div>
+        {voice.error && <p className="talk-error" role="alert">{voice.error}</p>}
         <Words view={view} agent={call.agentName} />
+        <Spoken view={view} agent={call.agentName} />
       </div>
       <div className="talk-screen-controls">
         <HoldButton action={mic} />
@@ -173,7 +198,22 @@ function TalkScreen({ call, onClose, onThread }: { call: Call; onClose: () => vo
           Stop
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
+  )
+}
+
+// For a screen reader: the call's lasting states once each (not its every breath: Listening and
+// Hearing you come and go with each pause), and each turn once it is whole: what it heard, then the
+// reply when it has ended. The captions themselves are read in place, not spoken again as they grow.
+const STEADY = new Set(['Connecting', 'Muted', 'Speaker off', 'No microphone'])
+function Spoken({ view, agent }: { view: TalkView; agent: string }) {
+  const turn = view.said && view.ended ? `${agent}: ${view.said}` : view.heard ? `You: ${view.heard}` : ''
+  return (
+    <>
+      <p className="visually-hidden" aria-live="polite">{STEADY.has(view.label) ? `${view.label}${view.sub ? `. ${view.sub}` : ''}` : ''}</p>
+      <p className="visually-hidden" aria-live="polite">{turn}</p>
+    </>
   )
 }
 
@@ -181,7 +221,7 @@ function Words({ view, agent }: { view: TalkView; agent: string }) {
   if (!view.heard && !view.said) return <div className="talk-stage-words" />
   return (
     <div className="talk-stage-words">
-      <div className="figure-words" inert>
+      <div className="figure-words">
         <b>You</b>
         <Tail>{view.heard ?? ''}</Tail>
         <b>{agent}</b>
@@ -193,31 +233,16 @@ function Words({ view, agent }: { view: TalkView; agent: string }) {
 
 // A round control on the call screen; with `hold`, a press held is a hold (talk while held).
 function HoldButton({ action }: { action: CallBubbleAction }) {
-  const [held, setHeld] = useState<{ timer: number; holding: boolean } | null>(null)
-  const end = (h = held) => {
-    if (!h) return
-    window.clearTimeout(h.timer)
-    if (h.holding) action.hold?.up()
-    setHeld(null)
-  }
+  const press = useHoldPress(action.hold)
   return (
     <button
-      className={`talk-screen-control${action.tone ? ` ${action.tone}` : ''}${held?.holding ? ' holding' : ''}`}
+      className={`talk-screen-control${action.tone ? ` ${action.tone}` : ''}${press.holding ? ' holding' : ''}`}
       disabled={action.disabled}
       aria-label={action.label}
       title={action.label}
-      onPointerDown={action.hold ? () => {
-        const h = { timer: 0, holding: false }
-        h.timer = window.setTimeout(() => { h.holding = true; action.hold!.down(); setHeld({ ...h }) }, 300)
-        setHeld(h)
-      } : undefined}
-      onPointerUp={action.hold ? (e) => { if (held?.holding) { e.currentTarget.dataset['held'] = '' } end() } : undefined}
-      onPointerCancel={action.hold ? () => end() : undefined}
+      onPointerDown={press.onPointerDown}
       onClick={(e) => {
-        if (e.currentTarget.dataset['held'] !== undefined) {
-          delete e.currentTarget.dataset['held']
-          return
-        }
+        if (press.pressed(e)) return
         action.run()
       }}
     >

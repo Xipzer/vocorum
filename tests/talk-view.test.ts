@@ -40,3 +40,15 @@ test('the call state comes first: connecting, its voice, his voice; then muted, 
 test('the words are plain: no markdown marks or list bullets', () => {
   expect(agentWords('**Question:** pick `one`\n- first\n2. second').text).toBe('Question: pick one\nfirst\nsecond')
 })
+
+test('captions are this talk\'s: his turns from before it began are not heard again, and another bot is not the answer', () => {
+  const old = msg(ME, 'From the last talk.', { talk: true })
+  const answer = msg(AGENT, 'Old answer.\n-# *main ⋅ 1s ⋅ 1% ⋅ m ⋅ build*')
+  const after = answer.id
+  expect(talkView({ ...base, messages: [old, answer], after })).toMatchObject({ heard: null, said: null })
+  const now = msg(ME, 'And now?', { talk: true })
+  const reply = msg(AGENT, 'Now this.')
+  const other = msg('400', 'Another bot says this.')
+  const end = msg(AGENT, '-# *main ⋅ 1s ⋅ 1% ⋅ m ⋅ build*')
+  expect(talkView({ ...base, messages: [old, answer, now, reply, other, end], after })).toMatchObject({ heard: 'And now?', said: 'Now this.', ended: true, agentId: AGENT })
+})

@@ -5,6 +5,10 @@
 // the speaker, the thread and Stop; a second tap opens the call screen; it is dragged to a side and
 // stays there. Stop closes the room.
 // A channel has no button, nor does a hub without a Talk bot. The microphone is Chromium's fake device.
+// Then what can go wrong with it (batch470): a hold past the fan's fold or let go elsewhere, a call
+// screen closed under a hold, the screen as a layer (focus, Back, the app behind), what a screen
+// reader hears, a talk the hub or another device ends, a drag the browser takes back, the lock
+// screen's pause, and captions of an earlier talk.
 // Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
 //
 // TALK_SHOTS a folder for stills: <view>-<stage>.png (off, bubble, fanned, screen)
@@ -65,6 +69,11 @@ async function open(view: 'phone' | 'desktop') {
     w.locks = 0
     w.released = 0
     Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { w.locks++; return { release: async () => { w.released++ } } } } })
+    // The lock screen's buttons, to press as the system would.
+    const handlers: Record<string, MediaSessionActionHandler | null> = {}
+    ;(window as unknown as { media: typeof handlers }).media = handlers
+    const set = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession)
+    navigator.mediaSession.setActionHandler = (action, handler) => { handlers[action] = handler; set(action, handler) }
   })
   const page = await context.newPage()
   page.setDefaultTimeout(15_000)
@@ -79,6 +88,19 @@ async function open(view: 'phone' | 'desktop') {
 }
 
 const me = async () => hub.options.config.ownerUserId
+const stored = (page: import('playwright-core').Page) => page.evaluate(() => localStorage.getItem('voice:mute'))
+
+// Talk to the demo thread from its header: the circle, once the hub has the room.
+async function talkTo(page: import('playwright-core').Page) {
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
+  await page.locator('.message').last().waitFor()
+  await page.getByRole('button', { name: `Talk to ${demo.thread.name}` }).click()
+  const bubble = page.getByRole('group', { name: `${demo.thread.name} call` })
+  const face = bubble.locator('.call-bubble-face')
+  await face.waitFor()
+  await waitFor(() => (hub.voice.talkOwner(demo.thread.id) ? true : undefined))
+  return { bubble, face, actions: bubble.locator('.call-bubble-actions button') }
+}
 
 for (const view of ['desktop', 'phone'] as const) {
   test.skipIf(!ready)(`${view}: a thread is talked to from its header; Stop closes the room`, async () => {
@@ -97,7 +119,8 @@ for (const view of ['desktop', 'phone'] as const) {
     const bubble = page.getByRole('group', { name: `${demo.thread.name} call` })
     const face = bubble.locator('.call-bubble-face')
     await face.waitFor()
-    expect(await page.getByRole('button', { name: 'Stop talking' }).first().getAttribute('aria-pressed')).toBe('true')
+    // One name, on and off: pressed says which.
+    expect(await page.getByRole('button', { name: `Talk to ${demo.thread.name}` }).getAttribute('aria-pressed')).toBe('true')
     // The hub has his talk room (a thread opens only as one: talk=1).
     const userId = await me()
     await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === userId ? true : undefined))
@@ -177,23 +200,208 @@ test.skipIf(!ready)('his spoken turn is marked, and the call screen captions it 
   const turn = page.locator('.message', { hasText: 'What is left before the release?' }).last()
   await turn.waitFor()
   expect(await turn.getByRole('img', { name: 'Said aloud' }).count()).toBe(1)
+  // A second turn straight after keeps its mark too (a talk turn is never folded into the one before).
+  const again = await fetch(`${hub.localUrl}/hub/talk/messages`, { method: 'POST', headers: { authorization: `Bot ${talkBot.clientId}:${talkBot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id: demo.thread.id, user_id: hub.options.config.ownerUserId, content: 'And who signs it off?', nonce: 'turn-2' }) })
+  expect(again.status).toBe(200)
+  const second = page.locator('.message', { hasText: 'And who signs it off?' }).last()
+  await second.waitFor()
+  expect.soft(await second.getByRole('img', { name: 'Said aloud' }).count(), 'second turn marked').toBe(1)
+  // The demo agent's quick acknowledgements of both turns are in before its real answer.
+  await page.locator('.message', { hasText: 'Got it: What is left before the release?' }).last().waitFor()
+  await page.locator('.message', { hasText: 'Got it: And who signs it off?' }).last().waitFor()
   // A typed message has no mark.
   expect(await page.locator('.message', { hasText: 'Fix the footer that goes missing' }).getByRole('img', { name: 'Said aloud' }).count()).toBe(0)
   await face.click()
   await face.click()
   const screen = page.locator('.talk-screen')
   await screen.waitFor()
-  expect(await screen.locator('.figure-words').textContent()).toContain('What is left before the release?')
+  expect(await screen.locator('.figure-words').textContent()).toContain('And who signs it off?')
+  // The captions are read in place (not inert), and the state line is not announced at every change.
+  expect.soft(await screen.locator('.figure-words').getAttribute('inert'), 'captions inert').toBeNull()
+  expect.soft(await screen.locator('.talk-stage-state').getAttribute('role'), 'state line live').toBeNull()
   if (shots) await page.screenshot({ path: path.join(shots, 'phone-thinking.png') })
   await demo.thread.send('-# ┣ shell _Read the release notes_')
   await demo.thread.send('Two things are left. The notes need a last read, and the iPad build has to pass its check.\n```sh\npnpm release\n```\nThen it can go out.')
   await demo.thread.send('-# *main ⋅ 14s ⋅ 4% ⋅ claude-opus-5-5 ⋅ build*')
   await screen.locator('.talk-said', { hasText: 'iPad build' }).waitFor()
-  expect(await screen.locator('.talk-said').last().textContent()).toBe('Two things are left. The notes need a last read, and the iPad build has to pass its check.\nCode omitted.\nThen it can go out.')
+  expect(await screen.locator('.talk-said').last().textContent()).toMatch(/(^|\n)Two things are left. The notes need a last read, and the iPad build has to pass its check.\nCode omitted.\nThen it can go out.$/)
   if (shots) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, 'phone-captions.png') }) }
+  await screen.getByRole('button', { name: 'Stop', exact: true }).click()
+  await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
+  // The next talk starts with no captions: the last talk's turn is not heard again.
+  const next = await talkTo(page)
+  await next.face.click()
+  await expect.poll(() => next.bubble.getAttribute('data-open')).toBe('true')
+  await next.face.click()
+  await screen.waitFor()
+  expect(await screen.locator('.figure-words').count()).toBe(0)
   await screen.getByRole('button', { name: 'Stop', exact: true }).click()
   await context.close()
 }, 90_000)
+
+test.skipIf(!ready)('desktop: a hold on the circle\'s mic past the fold: the fan stays out, letting go anywhere mutes again, and the hold is never kept', async () => {
+  const { context, page } = await open('desktop')
+  const { bubble, face, actions } = await talkTo(page)
+  const mic = actions.nth(0)
+  await face.click()
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+  await mic.click()
+  await expect.poll(() => mic.getAttribute('aria-label')).toBe('Unmute (hold to talk)')
+  expect(await stored(page)).toBe('1')
+  const box = (await mic.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await expect.poll(() => mic.getAttribute('aria-label')).toBe('Mute')
+  expect.soft(await stored(page), 'stored while held').toBe('1')
+  // Held past the fan's three idle seconds: it stays out under the finger.
+  await page.waitForTimeout(3600)
+  expect.soft(await bubble.getAttribute('data-open'), 'fan while held').toBe('true')
+  // Let go off the button: the mic is off again.
+  await page.mouse.move(box.x - 300, box.y + 200)
+  await page.mouse.up()
+  await expect.poll(() => mic.getAttribute('aria-label'), { timeout: 3000 }).toBe('Unmute (hold to talk)')
+  expect(await stored(page)).toBe('1')
+  // A hold the window loses (another window comes to the front): over too.
+  if ((await bubble.getAttribute('data-open')) !== 'true') await face.click()
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await expect.poll(() => mic.getAttribute('aria-label')).toBe('Mute')
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await expect.poll(() => mic.getAttribute('aria-label'), { timeout: 3000 }).toBe('Unmute (hold to talk)')
+  await page.mouse.up()
+  // The lock screen's pause mutes; it does not end the talk.
+  if ((await bubble.getAttribute('data-open')) !== 'true') await face.click()
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+  await mic.click()
+  await expect.poll(() => stored(page)).toBe('0')
+  await page.evaluate(() => (window as unknown as { media: Record<string, (() => void) | null> }).media['pause']?.())
+  await page.waitForTimeout(300)
+  expect.soft(await face.count(), 'talk on after pause').toBe(1)
+  expect.soft(await stored(page), 'muted by pause').toBe('1')
+  // The fan, with the keyboard on one of its buttons, does not fold away under it.
+  await face.focus()
+  if ((await bubble.getAttribute('data-open')) === 'true') await page.keyboard.press('Escape')
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe(null)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+  await page.keyboard.press('Tab')
+  await page.waitForTimeout(3600)
+  expect.soft(await bubble.getAttribute('data-open'), 'fan under keyboard focus').toBe('true')
+  await leaveTalk(page)
+  await context.close()
+}, 90_000)
+
+test.skipIf(!ready)('phone: the call screen is a layer: focus in and back, Back minimises, the app behind is inert; closed under a hold, the mic is off again', async () => {
+  const { context, page } = await open('phone')
+  const { bubble, face, actions } = await talkTo(page)
+  // The fan's buttons are held as the call screen's are: no pan or callout takes the press.
+  expect.soft(await actions.nth(0).evaluate((b) => getComputedStyle(b).touchAction), 'fan touch-action').toBe('none')
+  const opened = async () => {
+    if ((await bubble.getAttribute('data-open')) !== 'true') await face.click()
+    await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+    await face.click()
+    const screen = page.getByRole('dialog', { name: `Talking to ${demo.thread.name}` })
+    await screen.waitFor()
+    return screen
+  }
+  await face.click()
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+  await actions.nth(0).click()
+  await expect.poll(() => actions.nth(0).getAttribute('aria-label')).toBe('Unmute (hold to talk)')
+  let screen = await opened()
+  const url = page.url()
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.talk-screen'))), { timeout: 2000 }).toBe(true)
+  expect.soft(await page.locator('#root').getAttribute('inert'), 'app behind inert').toBe('')
+  // Back minimises it, and the page stays where it was; focus is on the circle again.
+  await page.goBack()
+  await face.waitFor({ timeout: 3000 })
+  expect(page.url()).toBe(url)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('call-bubble-face')), { timeout: 2000 }).toBe(true)
+  expect(await page.locator('#root').getAttribute('inert')).toBeNull()
+  // Held on the call screen, then the screen goes (Escape) before he lets go: the mic is off again.
+  screen = await opened()
+  const mic = screen.locator('.talk-screen-control').first()
+  const box = (await mic.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await expect.poll(() => mic.getAttribute('aria-label')).toBe('Mute')
+  expect.soft(await stored(page), 'stored while held').toBe('1')
+  await page.keyboard.press('Escape')
+  await face.waitFor()
+  await page.mouse.up()
+  await face.click()
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+  await expect.poll(() => actions.nth(0).getAttribute('aria-label'), { timeout: 2000 }).toBe('Unmute (hold to talk)')
+  // A press that the screen's closing cuts short before it was a hold: still muted after.
+  screen = await opened()
+  const box2 = (await screen.locator('.talk-screen-control').first().boundingBox())!
+  await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2)
+  await page.mouse.down()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(600)
+  await page.mouse.up()
+  expect(await stored(page)).toBe('1')
+  if ((await bubble.getAttribute('data-open')) !== 'true') await face.click()
+  await expect.poll(() => actions.nth(0).getAttribute('aria-label'), { timeout: 2000 }).toBe('Unmute (hold to talk)')
+  // A drag the browser takes back: the next tap still fans out.
+  if ((await bubble.getAttribute('data-open')) === 'true') await page.mouse.click(5, 400)
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe(null)
+  const at = (await face.boundingBox())!
+  const cdp = await context.newCDPSession(page)
+  const point = (x: number, y: number) => [{ x, y, id: 1 }]
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(at.x + 32, at.y + 32) })
+  for (let i = 1; i <= 4; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(at.x + 32 - i * 10, at.y + 32) })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+  await page.waitForTimeout(500)
+  await face.tap()
+  await expect.poll(() => bubble.getAttribute('data-open'), { message: 'tap after a cancelled drag', timeout: 2000 }).toBe('true')
+  await leaveTalk(page)
+  await context.close()
+}, 90_000)
+
+test.skipIf(!ready)('a talk the hub or another device ends says why, in the thread\'s words, until dismissed', async () => {
+  // Another device of his starts a talk in the same thread: this one ends.
+  const { context, page } = await open('phone')
+  const { face } = await talkTo(page)
+  const other = await open('desktop')
+  await talkTo(other.page)
+  await expect.poll(() => face.count()).toBe(0)
+  const alert = page.locator('.talk-ended [role=alert]')
+  await expect.poll(() => alert.textContent().catch(() => null), { message: 'ended by another device', timeout: 3000 }).toContain('another device')
+  await other.page.locator('.chat-header .talk-button').click()
+  await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
+  await other.context.close()
+  await context.close()
+  // The hub ends it with its own reason (access to the thread taken), then a dropped connection.
+  for (const [code, reason, says] of [[4003, 'No longer allowed in this thread', 'No longer allowed in this thread. The talk ended.'], [1011, '', 'The connection to the hub was lost']] as const) {
+    const { context, page } = await open('phone')
+    let route: import('playwright-core').WebSocketRoute | undefined
+    await context.routeWebSocket(/\/client\/voice/, (ws) => { route = ws })
+    await visit(page, `${origin}/#/c/${demo.thread.id}`)
+    await page.locator('.message').last().waitFor()
+    await page.getByRole('button', { name: `Talk to ${demo.thread.name}` }).click()
+    await page.locator('.call-bubble-face').waitFor()
+    await expect.poll(() => Boolean(route)).toBe(true)
+    await page.waitForTimeout(300)
+    await route!.close({ code, reason })
+    await expect.poll(() => page.locator('.call-bubble-face').count()).toBe(0)
+    const shown = page.locator('.talk-ended [role=alert]')
+    await expect.poll(() => shown.textContent().catch(() => null), { message: `closed ${code}`, timeout: 3000 }).toContain(says)
+    if (await shown.count()) {
+      await shown.getByRole('button', { name: 'Dismiss' }).click()
+      expect(await shown.count()).toBe(0)
+    }
+    await context.close()
+  }
+}, 120_000)
+
+async function leaveTalk(page: import('playwright-core').Page) {
+  const bubble = page.getByRole('group', { name: `${demo.thread.name} call` })
+  if ((await bubble.getAttribute('data-open')) !== 'true') await bubble.locator('.call-bubble-face').click()
+  await bubble.getByRole('button', { name: 'Stop talking' }).click()
+  await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
+}
 
 test.skipIf(!ready)('no Talk bot, no Talk', async () => {
   await hub.store.revokeBot('talk')

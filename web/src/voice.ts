@@ -25,9 +25,13 @@ export type VoiceUi = {
   since: number | null
   // A talk room: the call is with a thread's agent (the hub's Talk bot), not a voice channel.
   talk: boolean
+  // Why the last talk ended, when the hub or the network ended it and not he (Talk.tsx shows it until
+  // he dismisses it or starts another call).
+  talkEnded: string | null
 }
 
-const saved = (key: string, fallback: string) => localStorage.getItem(`voice:${key}`) ?? fallback
+// Read where there is a page (the store, which ends a call on an account change, is also loaded in Node).
+const saved = (key: string, fallback: string) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(`voice:${key}`)) ?? fallback
 let ui: VoiceUi = {
   channelId: null,
   status: 'idle',
@@ -40,6 +44,7 @@ let ui: VoiceUi = {
   listenOnly: false,
   since: null,
   talk: false,
+  talkEnded: null,
 }
 const listeners = new Set<() => void>()
 let releaseCall: (() => void) | undefined
@@ -66,6 +71,8 @@ type Session = {
   ctx: AudioContext
   mix: GainNode
   player: HTMLAudioElement
+  // Ends what keeps the audio running (wakeAudio) when the call's output stops.
+  audio: AbortController
   stream: MediaStream | null
   retrying?: boolean
   inputWatch?: AbortController
@@ -79,12 +86,22 @@ type Session = {
 }
 let session: Session | null = null
 // A permission prompt can outlive a leave and rejoin, even to the same room.
-type Output = Pick<Session, 'ctx' | 'player'>
+type Output = Pick<Session, 'ctx' | 'player' | 'audio'>
 let pending: Output | null = null
 // Why the hub ended the call.
 const CLOSED: Record<number, string> = {
   4000: 'You joined voice on another device or channel, so this one left.',
   4003: 'You no longer have access to this voice channel.',
+}
+// Why a talk ended, in a thread's words: the hub's own reason where it gave one.
+function talkClosed(e: CloseEvent, opened: boolean): string | null {
+  if (e.code === 1000) return null
+  if (e.code === 4000) return 'You started a call or a talk on another device, so this talk ended.'
+  if (e.reason) return `${e.reason.replace(/\.$/, '')}. The talk ended.`
+  if (e.code === 4003) return 'You no longer have access to this thread, so the talk ended.'
+  // Refused before it opened (someone else is talking in the thread) or never reached.
+  if (!opened) return 'The talk could not start. Someone may already be talking in this thread, or the hub could not be reached.'
+  return 'The connection to the hub was lost, so the talk ended. Press Talk to start again.'
 }
 
 function sendState() {
@@ -111,7 +128,25 @@ export const playoutStats = (): Record<string, PlayoutStats> =>
 let mic = 0
 export const micLevel = () => (session?.capture && !ui.mute && !ui.listenOnly ? mic : 0)
 
+// Hold to talk while muted: the microphone is on while the mic is held, and off again when it is let
+// go (wherever, and also when the call or the page goes first). A hold is never kept: muted stays
+// this device's choice (voice:mute), for this call and the next.
+let held = false
+export function holdTalk(down: boolean) {
+  if (down) {
+    if (!ui.mute || ui.listenOnly || held || ui.status === 'idle') return
+    held = true
+    set({ mute: false })
+  } else {
+    if (!held) return
+    held = false
+    set({ mute: true })
+  }
+  sendState()
+}
+
 export function setMute(mute: boolean) {
+  held = false
   localStorage.setItem('voice:mute', mute ? '1' : '0')
   // Unmuting while deafened undeafens too, as in Discord.
   set({ mute, ...(!mute && ui.deaf && { deaf: false }) })
@@ -176,7 +211,8 @@ function captureFailed(s: Session) {
   sendState() // If still connecting, onopen sends the same effective mute.
 }
 
-function stopOutput({ player, ctx }: Output) {
+function stopOutput({ player, ctx, audio }: Output) {
+  audio.abort()
   player.pause()
   const output = player.srcObject
   if (output && 'getTracks' in output) output.getTracks().forEach(track => track.stop())
@@ -195,7 +231,10 @@ export function leave() {
     for (const p of s.peers.values()) if (p.decoder?.state !== 'closed') p.decoder?.close()
     stopOutput(s)
   }
-  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, talk: false })
+  // A hold the call ends first: muted again, as he left it.
+  const mute = held || ui.mute
+  held = false
+  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, talk: false, mute })
   background(null)
 }
 
@@ -220,7 +259,9 @@ function background(title: string | null) {
   }
   if (media && typeof MediaMetadata !== 'undefined') {
     media.metadata = new MediaMetadata({ title, artist: 'Talking in Vocorum' })
-    for (const action of ['stop', 'pause'] as const) try { media.setActionHandler(action, () => leave()) } catch { /* not offered */ }
+    // Stop ends the talk. Pause (a headset's press, some interruptions) only mutes: it is easily sent.
+    try { media.setActionHandler('stop', () => leave()) } catch { /* not offered */ }
+    try { media.setActionHandler('pause', () => setMute(true)) } catch { /* not offered */ }
   }
   const request = () => navigator.wakeLock?.request('screen').catch(() => null) ?? Promise.resolve(null)
   const w = { lock: request(), visible: () => { if (document.visibilityState === 'visible' && wake === w) w.lock = request() } }
@@ -275,10 +316,12 @@ async function retryInput(s: Session, id?: string) {
 export async function join(channelId: string, meId: string, talk?: { title: string }) {
   if (ui.channelId === channelId && ui.status !== 'idle') return
   leave()
-  set({ channelId, status: 'connecting', error: null, talk: Boolean(talk) })
+  set({ channelId, status: 'connecting', error: null, talk: Boolean(talk), talkEnded: null })
   if (talk) background(talk.title)
   // Must start inside the click: iPhone only plays audio started by a tap.
   const ctx = new AudioContext({ sampleRate: 48000 })
+  const audio = new AbortController()
+  wakeAudio(ctx, audio.signal)
   const mix = ctx.createGain()
   mix.gain.value = ui.deaf ? 0 : 1
   const out = ctx.createMediaStreamDestination()
@@ -288,7 +331,7 @@ export async function join(channelId: string, meId: string, talk?: { title: stri
   void player.play().catch(() => {})
   if (ui.output) void (player as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(ui.output).catch(() => {})
 
-  const attempt: Output = { ctx, player }
+  const attempt: Output = { ctx, player, audio }
   pending = attempt
   let stream: MediaStream | null = null
   try {
@@ -310,12 +353,14 @@ export async function join(channelId: string, meId: string, talk?: { title: stri
     ws = native ? nativeVoiceSocket(query) : new WebSocket(`${proto}//${location.host}/client/voice?${query}`)
   } catch {
     stream?.getTracks().forEach((t) => t.stop())
-    stopOutput({ ctx, player })
-    set({ channelId: null, status: 'idle', error: 'Could not reach the hub for voice. Join again to retry.' })
+    stopOutput(attempt)
+    background(null)
+    const why = 'Could not reach the hub for voice. Join again to retry.'
+    set({ channelId: null, status: 'idle', talk: false, ...(talk ? { talkEnded: why } : { error: why }) })
     return
   }
   ws.binaryType = 'arraybuffer'
-  const s: Session = { ws, ctx, mix, player, stream, source: null, capture: null, encoder: null, peers: new Map(), timestamp: 0, quietFrames: 0, meId }
+  const s: Session = { ws, ctx, mix, player, audio, stream, source: null, capture: null, encoder: null, peers: new Map(), timestamp: 0, quietFrames: 0, meId }
   session = s
 
   ws.onopen = () => {
@@ -325,8 +370,10 @@ export async function join(channelId: string, meId: string, talk?: { title: stri
   }
   ws.onclose = (e) => {
     if (session !== s) return
+    const opened = ui.status === 'connected'
     leave()
-    set({ error: CLOSED[e.code] ?? (e.code === 1000 ? null : e.reason || 'Voice disconnected. Join again to reconnect.') })
+    if (talk) set({ talkEnded: talkClosed(e, opened) })
+    else set({ error: CLOSED[e.code] ?? (e.code === 1000 ? null : e.reason || 'Voice disconnected. Join again to reconnect.') })
   }
   ws.onmessage = (e) => {
     if (session !== s) return
@@ -345,6 +392,23 @@ export async function join(channelId: string, meId: string, talk?: { title: stri
   if (stream) {
     try { await startCapture(s, stream) } catch { if (s.stream === stream) captureFailed(s) }
   }
+}
+
+// The call's audio stops when the system takes it (iOS: a phone call, Siri, another app's sound, the
+// app put away): the context is suspended or interrupted, and nothing is heard or sent while the call
+// still says Listening. It is resumed as soon as the page may: at once, when the page is shown again,
+// and at his next touch (iOS lets audio start again only from one).
+function wakeAudio(ctx: AudioContext, signal: AbortSignal) {
+  const resume = () => {
+    // Only a context the system has stopped ('interrupted' is Safari's own state for it).
+    const state: string = ctx.state
+    if (signal.aborted || (state !== 'suspended' && state !== 'interrupted')) return
+    if (document.visibilityState === 'visible') void ctx.resume().catch(() => {})
+  }
+  // The context is the call's own: its handler property, not a listener added to it.
+  ctx.onstatechange = resume
+  document.addEventListener('visibilitychange', resume, { signal })
+  document.addEventListener('pointerdown', resume, { signal, capture: true })
 }
 
 async function startCapture(s: Session, stream: MediaStream) {
@@ -441,3 +505,6 @@ function play(s: Session, peer: Peer, audio: AudioData) {
 function schedule(s: Session, peer: Peer, samples: Float32Array<ArrayBuffer>) {
   playFrame(s.ctx, peer.playout, peer.out, samples)
 }
+
+/** Dismiss why the last talk ended (Talk.tsx). */
+export const endedTalk = (why: null) => set({ talkEnded: why })

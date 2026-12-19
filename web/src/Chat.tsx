@@ -1374,7 +1374,7 @@ const MessageItem = memo(function MessageItem({
           </span>
         </div>
       )}
-      {compact && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}{message.talk && <TalkMark />}</span>}
+      {compact && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
       <div className="message-body">
         {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, message.author.bot ? botName : null)} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
@@ -1809,7 +1809,8 @@ const when = (iso: string) => {
 type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[]; head: boolean } | { kind: 'retries'; id: string; messages: Message[]; head: boolean } | { kind: 'day'; id: string; label: string; count?: number }
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
-const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && new Date(message.timestamp).getTime() - new Date(prev.timestamp).getTime() < 7 * 60_000)
+// A turn said aloud (talk) keeps its head, where its mark is shown.
+const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && new Date(message.timestamp).getTime() - new Date(prev.timestamp).getTime() < 7 * 60_000)
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.

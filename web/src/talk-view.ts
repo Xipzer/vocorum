@@ -7,7 +7,7 @@ import type { FigurePhase } from './VoiceFigure.tsx'
 import { isToolLine } from './steps.ts'
 import { plain } from './text.ts'
 
-export type TalkView = { phase: FigurePhase; label: string; sub: string | null; heard: string | null; said: string | null; steps: number; agentId: string | null; agentName: string | null }
+export type TalkView = { phase: FigurePhase; label: string; sub: string | null; heard: string | null; said: string | null; ended: boolean; steps: number; agentId: string | null; agentName: string | null }
 
 export type TalkInput = {
   messages: Message[]
@@ -19,7 +19,11 @@ export type TalkInput = {
   mute: boolean
   deaf: boolean
   listenOnly: boolean
+  // The thread's newest message when this talk began: his turns before it were another talk's.
+  after?: string | null
 }
+
+const newer = (a: string, b: string) => (a.length !== b.length ? a.length > b.length : a > b)
 
 // The run's end: Kimaki's footer, "-# *main ⋅ 2m 30s ⋅ 31% ⋅ model ⋅ agent*".
 const FOOTER = /^-#\s*\*[^*]*⋅[^*]*\*\s*$/
@@ -46,15 +50,16 @@ export function agentWords(content: string): { text: string; steps: number; ende
 }
 
 export function talkView(i: TalkInput): TalkView {
-  const at = i.messages.findLastIndex((m) => m.author.id === i.meId && m.talk)
+  const at = i.messages.findLastIndex((m) => m.author.id === i.meId && m.talk && (!i.after || newer(m.id, i.after)))
   const heard = at >= 0 ? i.messages[at]!.content : null
   let said = ''
   let steps = 0
   let ended = false
   let agentId: string | null = null
-  // Before his first turn there is nothing to caption.
+  // Before his first turn there is nothing to caption. The answer is the first agent's to reply: another
+  // bot in the thread is not its voice.
   for (const m of at < 0 ? [] : i.messages.slice(at + 1)) {
-    if (!m.author.bot || m.author.id === i.botId) continue
+    if (!m.author.bot || m.author.id === i.botId || (agentId && m.author.id !== agentId)) continue
     agentId = m.author.id
     const w = agentWords(m.content)
     steps += w.steps
@@ -62,7 +67,7 @@ export function talkView(i: TalkInput): TalkView {
     if (w.text) said = said ? `${said}\n${w.text}` : w.text
   }
   const agent = (agentId ? i.messages.findLast((m) => m.author.id === agentId) : i.messages.findLast((m) => m.author.bot && m.author.id !== i.botId))?.author
-  const base = { heard, said: said || null, steps, agentId: agent?.id ?? null, agentName: agent ? (agent.global_name ?? agent.username) : null }
+  const base = { heard, said: said || null, ended, steps, agentId: agent?.id ?? null, agentName: agent ? (agent.global_name ?? agent.username) : null }
   const waiting = heard !== null && !ended
   if (i.connecting) return { ...base, phase: 'offline', label: 'Connecting', sub: null }
   if (i.botSpeaking) return { ...base, phase: 'speaking', label: 'Speaking', sub: i.deaf ? 'Your speaker is off' : null }

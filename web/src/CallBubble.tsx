@@ -7,7 +7,7 @@
 // is the room's voice, read every frame and drawn with transform and opacity only. A call may bring
 // its own buttons (a thread's talk: mute or hold to talk, speaker, open the thread, stop).
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { CallBubbleAction, CallBubbleSpec } from './extensions.tsx'
 import { Icon } from './icons.tsx'
 import { leave, setDeaf, setMute, useVoice } from './voice.ts'
@@ -210,7 +210,8 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
       if (!d || e.pointerId !== d.id) return
       drag.current = null
       if (!d.moved) return
-      dragged.current = true
+      // A drag the browser took back is followed by no click: the next tap is a tap.
+      dragged.current = e.type !== 'pointercancel'
       delete el.dataset['dragging']
       const a = d.trail[0]!
       const b = d.trail[d.trail.length - 1]!
@@ -277,19 +278,46 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
     return () => cancelAnimationFrame(raf)
   }, [])
 
-  // Out: folded after a few idle seconds, or by a tap anywhere else.
+  // Out: folded after a few idle seconds, or by a tap anywhere else. Never under a held button (a hold
+  // to talk), and not while one of its buttons has the keyboard's or a screen reader's focus; folded,
+  // focus goes back to the face and is not lost.
+  const [holding, setHolding] = useState(false)
   useEffect(() => {
-    if (!open) return
-    const timer = window.setTimeout(() => setOpen(false), IDLE_MS)
+    if (!open || holding) return
+    const el = node.current
+    const fan = el?.querySelector('.call-bubble-actions')
+    const attended = () => {
+      const a = document.activeElement
+      return Boolean(a && fan?.contains(a) && a.matches(':focus-visible'))
+    }
+    const fold = () => {
+      if (el?.querySelector('.call-bubble-actions')?.contains(document.activeElement)) el.querySelector<HTMLElement>('.call-bubble-face')?.focus({ preventScroll: true })
+      setOpen(false)
+    }
+    let timer = 0
+    const arm = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => (attended() ? arm() : fold()), IDLE_MS)
+    }
+    arm()
     const away = (e: Event) => {
-      if (!node.current?.contains(e.target as Node)) setOpen(false)
+      if (!el?.contains(e.target as Node)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      fold()
     }
     document.addEventListener('pointerdown', away, true)
+    el?.addEventListener('focusin', arm)
+    el?.addEventListener('keydown', key)
     return () => {
       window.clearTimeout(timer)
       document.removeEventListener('pointerdown', away, true)
+      el?.removeEventListener('focusin', arm)
+      el?.removeEventListener('keydown', key)
     }
-  }, [open, poke])
+  }, [open, poke, holding])
 
   const tap = () => {
     if (dragged.current) {
@@ -329,26 +357,80 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
           )}
         </button>
         <div className="call-bubble-actions">
-          {actions.map((a, i) => <BubbleButton key={i} index={i} action={a} act={act} />)}
+          {actions.map((a, i) => <BubbleButton key={i} index={i} action={a} act={act} onHolding={setHolding} />)}
         </div>
       </div>
     </div>
   )
 }
 
-// One fanned-out button. With `hold`, a press held past HOLD_MS is a hold (down, then up when let
-// go) and not a click.
-function BubbleButton({ index, action, act }: { index: number; action: CallBubbleAction; act: (f: () => void) => () => void }) {
-  const held = useRef<{ timer: number; holding: boolean } | null>(null)
-  const hold = action.hold
-  const end = () => {
+/**
+ * A press held past HOLD_MS is a hold (`hold.down`, then `hold.up`), not a click: the bubble's fan and
+ * the call screen share it. Letting go ends it wherever the pointer is (off the button, over a fold),
+ * and so does the pointer being taken away, the window losing focus, the page being put away and the
+ * button going. `pressed` says whether a click is the end of a hold (then not a click).
+ */
+export function useHoldPress(hold: CallBubbleAction['hold'], onHolding?: (on: boolean) => void) {
+  const live = useRef({ hold, onHolding })
+  live.current = { hold, onHolding }
+  const held = useRef<{ timer: number; holding: boolean; off: AbortController } | null>(null)
+  const [holding, setHolding] = useState(false)
+  // True if a hold was ended (not a press let go before it became one).
+  const end = useCallback(() => {
     const h = held.current
     held.current = null
-    if (!h) return
+    if (!h) return false
     window.clearTimeout(h.timer)
-    if (h.holding) hold?.up()
+    h.off.abort()
+    if (!h.holding) return false
+    live.current.hold?.up()
+    setHolding(false)
+    live.current.onHolding?.(false)
+    return true
+  }, [])
+  useEffect(() => () => void end(), [end])
+  const down = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return
+    end()
+    const el = e.currentTarget
+    delete el.dataset['held']
+    try { el.setPointerCapture(e.pointerId) } catch { /* the pointer is already gone */ }
+    const off = new AbortController()
+    const h = { timer: 0, holding: false, off }
+    h.timer = window.setTimeout(() => {
+      if (held.current !== h) return
+      h.holding = true
+      live.current.hold?.down()
+      setHolding(true)
+      live.current.onHolding?.(true)
+    }, HOLD_MS)
+    held.current = h
+    const id = e.pointerId
+    // The click that may follow is the end of the hold, not a press.
+    const over = () => { if (end()) el.dataset['held'] = '' }
+    const up = (ev: PointerEvent) => { if (ev.pointerId === id && held.current === h) over() }
+    const options = { signal: off.signal, capture: true }
+    window.addEventListener('pointerup', up, options)
+    window.addEventListener('pointercancel', up, options)
+    el.addEventListener('lostpointercapture', up, { signal: off.signal })
+    // The window's own blur (another window, an app switch), not an element's on its way through.
+    window.addEventListener('blur', (ev) => { if (ev.target === window) over() }, { signal: off.signal })
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') over() }, { signal: off.signal })
   }
-  useEffect(() => end, [])
+  // A pointer's click (detail > 0) that ends a hold is not a press; a key's click always is.
+  const pressed = (e: ReactMouseEvent<HTMLElement>) => {
+    const b = e.currentTarget
+    const mark = b.dataset['held'] !== undefined
+    delete b.dataset['held']
+    return mark && e.detail > 0
+  }
+  return { holding, onPointerDown: hold ? down : undefined, pressed }
+}
+
+// One fanned-out button. With `hold`, a press held past HOLD_MS is a hold (down, then up when let
+// go) and not a click.
+function BubbleButton({ index, action, act, onHolding }: { index: number; action: CallBubbleAction; act: (f: () => void) => () => void; onHolding: (on: boolean) => void }) {
+  const press = useHoldPress(action.hold, onHolding)
   return (
     <button
       style={{ '--i': index } as CSSProperties}
@@ -356,20 +438,9 @@ function BubbleButton({ index, action, act }: { index: number; action: CallBubbl
       disabled={action.disabled}
       aria-label={action.label}
       title={action.label}
-      onPointerDown={hold ? () => {
-        end()
-        const h = { timer: 0, holding: false }
-        h.timer = window.setTimeout(() => { h.holding = true; hold.down() }, HOLD_MS)
-        held.current = h
-      } : undefined}
-      onPointerUp={hold ? (e) => { if (held.current?.holding) { e.preventDefault(); end(); (e.currentTarget as HTMLElement).dataset['held'] = '' } else end() } : undefined}
-      onPointerCancel={hold ? end : undefined}
+      onPointerDown={press.onPointerDown}
       onClick={(e) => {
-        const b = e.currentTarget as HTMLElement
-        if (b.dataset['held'] !== undefined) {
-          delete b.dataset['held']
-          return
-        }
+        if (press.pressed(e)) return
         act(action.run)()
       }}
     >

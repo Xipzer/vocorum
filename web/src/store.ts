@@ -17,6 +17,7 @@ import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../
 import { activitySummary } from './activity.ts'
 import { displayName, machineLabel } from './text.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
+import { leave as leaveCall } from './voice.ts'
 import { deliveryOf, forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
 import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
@@ -607,6 +608,9 @@ class Store {
     this.batch(() => {
       if (handoff) {
         this.accountEpoch++
+        // A call (a voice channel, a thread's talk) is the viewer's who joined it: it ends with him,
+        // and the microphone with it.
+        leaveCall()
         forgetMissingImages()
         this.inboxLoads.clear()
         this.saves.clear()
