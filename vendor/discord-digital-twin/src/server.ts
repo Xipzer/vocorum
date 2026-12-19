@@ -361,9 +361,12 @@ export interface ServerComponents {
   port: number
 }
 
+// timestamp: when it came, as a wall time (what a caller compares its own Date.now() with).
+// tick: the same moment on the monotonic clock, for waits (a wall clock set forward is not quiet).
 export type TypingEventRecord = {
   channelId: string
   timestamp: number
+  tick: number
 }
 
 // REST route scope of gateway-proxy, ported 1:1 from
@@ -1301,6 +1304,7 @@ export function createServer({
         typingEvents.push({
           channelId: params.channel_id,
           timestamp: Date.now(),
+          tick: performance.now(),
         })
         const channel = await prisma.channel.findUnique({ where: { id: params.channel_id } })
         gateway.notifyObservers(GatewayDispatchEvents.TypingStart, {

@@ -46,6 +46,7 @@ export type VoiceStream = {
   opusPackets: Buffer[]
   // Last Speaking flag from the client.
   speaking: boolean
+  // When the last frame came, on the monotonic clock.
   lastPacketAt: number
 }
 
@@ -353,7 +354,7 @@ export class DiscordVoiceServer {
     const stream = this.currentStream(connection)
     if (!opus || !stream) return
     if (this.record) stream.opusPackets.push(opus)
-    stream.lastPacketAt = Date.now()
+    stream.lastPacketAt = performance.now()
     this.onAudio?.({ guildId: stream.guildId, channelId: stream.channelId, userId: stream.userId, opus })
   }
 }

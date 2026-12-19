@@ -63,6 +63,8 @@ import {
   isoTimestamp,
 } from './serializers.js'
 
+// The waits below count their time on the monotonic clock: the wall clock can be set forward under
+// a test (a time sync), which would take that much off every one of them.
 const MAX_VITEST_WAIT_TIMEOUT_MS = 10_000
 
 function normalizeWaitTimeout(timeout: number): number {
@@ -439,10 +441,10 @@ export class DigitalDiscord {
     timeout = 10000,
   }: { channelId?: string; userId?: string; timeout?: number } = {}): Promise<VoiceStream> {
     const effectiveTimeout = normalizeWaitTimeout(timeout)
-    const start = Date.now()
-    while (Date.now() - start < effectiveTimeout) {
+    const start = performance.now()
+    while (performance.now() - start < effectiveTimeout) {
       const stream = this.getVoiceStreams({ channelId, userId }).find((candidate) => {
-        return !candidate.speaking && candidate.opusPackets.length > 0 && Date.now() - candidate.lastPacketAt > 200
+        return !candidate.speaking && candidate.opusPackets.length > 0 && performance.now() - candidate.lastPacketAt > 200
       })
       if (stream) return stream
       await new Promise((resolve) => setTimeout(resolve, 50))
@@ -1553,8 +1555,8 @@ export class DigitalDiscord {
       },
     })
     const effectiveTimeout = normalizeWaitTimeout(timeout)
-    const start = Date.now()
-    while (Date.now() - start < effectiveTimeout) {
+    const start = performance.now()
+    while (performance.now() - start < effectiveTimeout) {
       const response = await this.prisma.interactionResponse.findUnique({
         where: { interactionId: id },
       })
@@ -2138,8 +2140,8 @@ export class ChannelScope {
     afterTimestamp?: number
   } = {}): Promise<DigitalDiscordTypingEvent> {
     const effectiveTimeout = normalizeWaitTimeout(timeout)
-    const start = Date.now()
-    while (Date.now() - start < effectiveTimeout) {
+    const start = performance.now()
+    while (performance.now() - start < effectiveTimeout) {
       const event = this.getTypingEvents().find((entry) => {
         return entry.timestamp > afterTimestamp
       })
@@ -2165,21 +2167,25 @@ export class ChannelScope {
     afterTimestamp?: number
   } = {}): Promise<void> {
     const effectiveTimeout = normalizeWaitTimeout(timeout)
-    const start = Date.now()
-    const baselineTimestamp = afterTimestamp ?? start
-    while (Date.now() - start < effectiveTimeout) {
-      const latestTypingTimestamp = this.getTypingEvents()
+    const start = performance.now()
+    // Which events count is said in wall time, as the caller's stamp is. How long it has been
+    // quiet is counted on the monotonic clock: with no event since, from the baseline (this call,
+    // or as long ago as the caller's stamp is at this moment).
+    const baselineTimestamp = afterTimestamp ?? Date.now()
+    const baselineTick = start - Math.max(0, Date.now() - baselineTimestamp)
+    while (performance.now() - start < effectiveTimeout) {
+      const latestTypingTick = this.getTypingEvents()
         .filter((entry) => {
           return entry.timestamp >= baselineTimestamp
         })
         .map((entry) => {
-          return entry.timestamp
+          return entry.tick
         })
         .sort((a, b) => {
           return b - a
-        })[0] ?? baselineTimestamp
+        })[0] ?? baselineTick
 
-      if (Date.now() - latestTypingTimestamp >= idleMs) {
+      if (performance.now() - latestTypingTick >= idleMs) {
         return
       }
 
@@ -2236,8 +2242,8 @@ export class ChannelScope {
     predicate?: DigitalDiscordMessagePredicate
   } = {}): Promise<APIMessage> {
     const effectiveTimeout = normalizeWaitTimeout(timeout)
-    const start = Date.now()
-    while (Date.now() - start < effectiveTimeout) {
+    const start = performance.now()
+    while (performance.now() - start < effectiveTimeout) {
       const messages = await this.getMessages()
       const matchedMessage = [...messages]
         .reverse()
@@ -2276,8 +2282,8 @@ export class ChannelScope {
     predicate?: DigitalDiscordThreadPredicate
   } = {}): Promise<APIChannel> {
     const effectiveTimeout = normalizeWaitTimeout(timeout)
-    const start = Date.now()
-    while (Date.now() - start < effectiveTimeout) {
+    const start = performance.now()
+    while (performance.now() - start < effectiveTimeout) {
       const threads = await this.getThreads()
       const matchedThreads = predicate
         ? threads.filter((thread) => {
@@ -2330,8 +2336,8 @@ export class ChannelScope {
     acknowledged: boolean
   }> {
     const effectiveTimeout = normalizeWaitTimeout(timeout)
-    const start = Date.now()
-    while (Date.now() - start < effectiveTimeout) {
+    const start = performance.now()
+    while (performance.now() - start < effectiveTimeout) {
       const response =
         await this.discord.prisma.interactionResponse.findUnique({
           where: { interactionId },

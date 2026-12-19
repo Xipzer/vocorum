@@ -184,6 +184,48 @@ describe('messages and reactions', () => {
     })
   })
 
+  // A time sync can set the wall clock forward under a test. The waits count on the monotonic
+  // clock, so that is neither time gone by nor quiet.
+  const wallClockForward = (ms: number) => {
+    const real = Date.now
+    Date.now = () => real.call(Date) + ms
+    return () => {
+      Date.now = real
+    }
+  }
+
+  test('a wait keeps its whole time when the wall clock is set forward', async () => {
+    const ch = discord.channel(channelId)
+    const started = performance.now()
+    const refused = expect(ch.waitForMessage({ timeout: 1000, predicate: () => false })).rejects.toThrow('Timed out waiting for message')
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    const back = wallClockForward(2000)
+    try {
+      await refused
+      expect(performance.now() - started).toBeGreaterThanOrEqual(1000)
+    } finally {
+      back()
+    }
+  })
+
+  test('typing that stopped a moment ago is not quiet because the wall clock was set forward', async () => {
+    const guild = client.guilds.cache.first()!
+    const channel = guild.channels.cache.find((c) => c.name === 'general') as TextChannel
+    const ch = discord.channel(channelId)
+    ch.clearTypingEvents()
+    const before = Date.now()
+    await channel.sendTyping()
+    const typing = await ch.waitForTypingEvent({ timeout: 1000, afterTimestamp: before - 1 })
+    const seen = performance.now()
+    const back = wallClockForward(2000)
+    try {
+      await ch.waitForTypingToStop({ timeout: 3000, idleMs: 1000, afterTimestamp: typing.timestamp })
+      expect(performance.now() - seen).toBeGreaterThanOrEqual(900)
+    } finally {
+      back()
+    }
+  })
+
   test('message edit updates content and edited_timestamp', async () => {
     const guild = client.guilds.cache.first()!
     const channel = guild.channels.cache.find(
