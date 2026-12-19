@@ -282,11 +282,10 @@ export class ClientApi {
       const unknown = () => new HttpError(404, 'Unknown thread')
       if (!THREAD_TYPES.has(thread.type) || !thread.guildId || !view.listed.has(id)) throw unknown()
       const rows = await this.prisma.threadMember.findMany({ where: { channelId: id }, select: { userId: true } })
-      // Being able to discover a public thread does not make you a participant.
+      // As on Discord, everyone who may read the thread sees who is in it, joined or not (19 Dec: only
+      // those who joined did, so nine in ten threads showed no list). Reading it is checked above.
       // Project only identities already in this server, never profiles or devices.
-      const members = rows.some(row => row.userId === v.userId)
-        ? await this.prisma.guildMember.findMany({ where: { guildId: thread.guildId, userId: { in: rows.map(row => row.userId) } }, select: { userId: true } })
-        : []
+      const members = await this.prisma.guildMember.findMany({ where: { guildId: thread.guildId, userId: { in: rows.map(row => row.userId) } }, select: { userId: true } })
       // A parent permission change need not delete the thread membership row.
       // Apply the same current read requirement to each projected participant.
       const ids: string[] = []

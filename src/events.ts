@@ -403,16 +403,13 @@ export class ClientEvents {
       const id = data.id
       for (const added of data.added_members ?? []) if (added.user_id) await this.hub.api.threadRejoined(added.user_id, { id, guildId: data.guild_id })
       // Never relay the gateway's member IDs, counts or join/leave direction.
-      // Only connected participants who can read the roster need a refresh.
+      // Everyone connected who may read the thread reads its roster (client-api.ts), so needs a refresh.
       if (this.sockets.size) {
-        const connected = [...new Set([...this.sockets.values()].map(c => c.userId))]
-        const members = await this.hub.twin.prisma.threadMember.findMany({ where: { channelId: id, userId: { in: connected } }, select: { userId: true } })
-        const users = new Set(members.map(m => m.userId))
+        const users = new Set([...this.sockets.values()].map(c => c.userId))
         this.send('THREAD_ROSTER_CHANGED', { id }, { channelId: id, users, shape: async userId => {
           const view = await this.hub.access.view(userId)
           if (!((view.listed.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY)) return null
-          const member = await this.hub.twin.prisma.threadMember.findUnique({ where: { channelId_userId: { channelId: id, userId } }, select: { userId: true } })
-          return member && this.hub.access.isCurrent(view) ? { id } : null
+          return this.hub.access.isCurrent(view) ? { id } : null
         } })
       }
       return

@@ -701,6 +701,8 @@ test.skipIf(!ready)('bell and members: mute a thread from the bell; the member l
   await page.locator('.icon-button.muted-bell').waitFor({ state: 'detached' })
   const header = page.locator('.app > .chat > .chat-header')
   const before = (await header.boundingBox())!
+  // His own row says where this device is: a thread's roster lists him once he has joined it.
+  expect(await page.evaluate((id) => fetch(`/client/channels/${id}/thread-members/@me`, { method: 'PUT' }).then((r) => r.status), demo.thread.id)).toBe(204)
   await page.getByRole('button', { name: 'Members', exact: true }).click()
   await page.locator('.member-note', { hasText: 'chromium · here' }).waitFor()
   await page.screenshot({ path: path.join(shots, 'members-panel.png') })

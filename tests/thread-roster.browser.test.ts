@@ -43,7 +43,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('thread 
     const projection = `/client/channels/${id}/thread-members`
     const read = async (viewer: TestDevice) => (await viewer.json<{ user_ids: string[] }>(projection)).user_ids.sort()
     expect(await read(me.device)).toEqual(joined)
-    expect(await other.device.json(projection)).toEqual({ user_ids: [] })
+    // Never joined, may read it: the same list (thread-roster-readers.test.ts).
+    expect(await read(other.device)).toEqual(joined)
     expect((await me.device.fetch(`/client/channels/${parent}/thread-members`)).status).toBe(404)
     const tab = async (device: TestDevice, login: string) => {
       const context = await browser.newContext({ viewport: { width: 1500, height: 900 }, serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': login }, reducedMotion: 'reduce' })
@@ -92,7 +93,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('thread 
     await side.click({ button: 'right' })
     await p.getByRole('menuitem', { name: 'Leave thread' }).click()
     await expect.poll(ids).toEqual([t.config.ownerUserId])
-    expect(await read(me.device)).toEqual([])
+    // He left but may still read it: he sees who is in it, as on Discord.
+    expect(await read(me.device)).toEqual([t.config.ownerUserId])
     expect(await read(owner)).toEqual([t.config.ownerUserId])
     await side.waitFor({ state: 'detached' })
     await visit(parent)
@@ -110,8 +112,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('thread 
     await side.click()
     await check()
 
-    // Leave both readers open. The third viewer can see this public channel,
-    // but must not receive a roster signal, a count, or a member identity.
+    // Leave both readers open. The third viewer can read this public thread without joining it: it is
+    // told the roster changed (it may read the list), but never a count or a member identity.
     const watch = async (device: TestDevice, login: string) => {
       const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: device.origin, cookie: device.cookie!, 'tailscale-user-login': login } })
       sockets.push(ws)
@@ -156,7 +158,10 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('thread 
     const changes = authorised.filter(f => f.t === 'THREAD_ROSTER_CHANGED')
     expect(changes.length).toBeGreaterThanOrEqual(4)
     expect(changes.every(f => JSON.stringify(f.d) === JSON.stringify({ id }))).toBe(true)
-    expect(outsider.filter(f => /THREAD_(MEMBER|ROSTER)/.test(f.t))).toEqual([])
+    expect(outsider.filter(f => /THREAD_MEMBER/.test(f.t))).toEqual([])
+    const told = outsider.filter(f => f.t === 'THREAD_ROSTER_CHANGED')
+    expect(told.length).toBeGreaterThanOrEqual(4)
+    expect(told.every(f => JSON.stringify(f.d) === JSON.stringify({ id }))).toBe(true)
 
     // A third person joins and leaves while both panels remain mounted.
     const both = async (labels: string[]) => {
