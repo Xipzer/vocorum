@@ -1,0 +1,131 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Icon, type IconName } from './icons.tsx'
+import { below, HoldsLayers, Sheet, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { parkOnList } from './live-rows.ts'
+import { useDesktop } from './viewport.ts'
+
+/** One of a row's actions. `confirm`: the question it asks before it runs. */
+export type RowAction = {
+  id: string
+  label: string
+  /** Its accessible name on a desktop's button, when the label alone does not say what it acts on. */
+  name?: string
+  icon?: IconName
+  tone?: 'destructive' | 'accent' | 'neutral'
+  /** Given the row, to place a menu or sheet it opens. */
+  run: (row: HTMLElement) => void
+  disabled?: boolean
+  /** Why it cannot run now (its title). */
+  why?: string
+  confirm?: { title: string; label: string }
+}
+
+type HoldRowProps = {
+  children: ReactNode
+  actions: ReadonlyArray<RowAction | false | null | undefined> | false | null | undefined
+  /** What the row is, for a screen reader ("mention from Ana, 21:29"). */
+  label: string
+  /** The menu's title on touch (the label when not given). */
+  title?: string
+  /** Phones: no title over the menu, the row being in view (Discord's Notifications). */
+  headless?: boolean
+  disabled?: boolean
+  className?: string
+}
+
+// The menu of a row's actions: what goes on in a group, what takes something away in its own
+// group under it, in red, as Discord's and iOS's context menus.
+function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, pick: (a: RowAction) => void): SheetSpec {
+  const item = (a: RowAction): SheetAction => ({ label: a.label, icon: a.icon, red: a.tone === 'destructive', disabled: a.disabled, run: () => pick(a) })
+  const groups = [list.filter(a => a.tone !== 'destructive').map(item), list.filter(a => a.tone === 'destructive').map(item)].filter(g => g.length > 0)
+  return { at, title, headless, plain: true, groups }
+}
+
+// A row with actions. On touch a hold on the row (anywhere on it but a field) lights it and
+// opens its actions in the shared menu sheet, with a haptic, as a message does (usePress); the
+// row draws none of them itself, and a tap still does what the row does. A keyboard or VoiceOver
+// opens the same menu from the row's hidden Actions button. On a desktop the actions stand beside
+// the row as buttons, each drawn once, with a question in place when one asks first. A disabled
+// row (one being edited, a selection under way) has no actions on touch.
+export function HoldRow({ children, actions, label, title, headless = false, disabled, className }: HoldRowProps) {
+  const desktop = useDesktop()
+  const list = (actions || []).filter((a): a is RowAction => Boolean(a))
+  const hold = !desktop && !disabled && list.length > 0
+  const row = useRef<HTMLDivElement>(null)
+  // The menu open on touch: where, and the action whose question it asks, if one. What it offers is
+  // read from the row's actions as they are now (one in flight turns off), never kept from when it opened.
+  const [opened, setOpened] = useState<{ at: SheetAt; asking?: string } | null>(null)
+  // A desktop's question, asked in place of the row's buttons: the action's id, read live the same way.
+  const [askingId, setAskingId] = useState<string | undefined>(undefined)
+  const asking = askingId ? list.find(a => a.id === askingId && a.confirm) : undefined
+  // A press that began before the question showed cannot answer it: the pointer that asked may
+  // still be over where its answer now stands.
+  const pressed = useRef(0), askedAt = useRef(0)
+  const fresh = (e: { detail: number }) => !e.detail || pressed.current > askedAt.current
+
+  const run = (a: RowAction) => { if (!a.disabled && row.current) a.run(row.current) }
+  const open = (at: SheetAt) => setOpened({ at })
+  const asked = opened?.asking ? list.find(a => a.id === opened.asking && a.confirm) : undefined
+  // A question is asked once the menu has gone, at the same place; one whose action has left the row goes with it.
+  const sheet: SheetSpec | null = !opened ? null
+    : asked?.confirm ? { at: opened.at, title: asked.confirm.title, confirm: true, groups: [[{ label: asked.confirm.label, icon: asked.icon, red: asked.tone === 'destructive', disabled: asked.disabled, run: () => run(asked) }]] }
+      : opened.asking ? null
+        : menu(list, title ?? label, headless, opened.at, a => { if (a.confirm) setOpened({ at: opened.at, asking: a.id }); else run(a) })
+  // A row that can no longer be held (disabled, no actions left, a desktop now) lets go of its menu, and
+  // one no longer on a desktop of its question: neither comes back, as it was, when the row does.
+  useLayoutEffect(() => { if (!hold || (opened?.asking && !asked)) setOpened(null) }, [hold, opened, asked])
+  useLayoutEffect(() => { if (!desktop || disabled || (askingId && !asking)) setAskingId(undefined) }, [desktop, disabled, askingId, asking])
+  const press = usePress(open, undefined, { within: true })
+  // A row drawn anew while its menu, or its own Actions button, had the focus (a live update: the
+  // request answered elsewhere, the queue reordered): the focus goes to its list, as a row control's
+  // does (liveRows), never to the page. The menu is not in the list, so the list cannot see it go.
+  const menuOpen = useRef(false)
+  menuOpen.current = Boolean(sheet)
+  useLayoutEffect(() => {
+    const el = row.current
+    return () => {
+      const active = document.activeElement
+      const list = el?.closest<HTMLElement>('[data-live-rows]')
+      if (!list || !active || !(el?.contains(active) || (menuOpen.current && active.closest('.sheet-layer')))) return
+      queueMicrotask(() => parkOnList(list))
+    }
+  }, [])
+  const choose = (a: RowAction) => {
+    if (a.disabled) return
+    if (a.confirm && askingId !== a.id) {
+      askedAt.current = performance.now()
+      return setAskingId(a.id)
+    }
+    setAskingId(undefined)
+    run(a)
+  }
+
+  const name = `hold-row${className ? ` ${className}` : ''}`
+  if (!hold) return <div ref={row} className={name} onPointerDownCapture={() => { pressed.current = performance.now() }}>
+    <div className="hold-row-content">{children}</div>
+    {desktop && list.length > 0 && <div className="hold-row-inline" role="group" aria-label={asking?.confirm?.title ?? label}>
+      {asking?.confirm ? <>
+        <span className="hold-row-question">{asking.confirm.title}</span>
+        <button type="button" className="button small" onClick={e => fresh(e) && setAskingId(undefined)}>Cancel</button>
+        <button type="button" className="button small danger-fill" onClick={e => fresh(e) && choose(asking)}>{asking.confirm.label}</button>
+      </> : list.map(a => (
+        <button key={a.id} type="button" className={`icon-button${a.tone === 'destructive' ? ' danger' : ''}`} data-action={a.id} disabled={a.disabled}
+          aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={() => choose(a)}>
+          {a.icon ? <Icon name={a.icon} size={18} /> : a.label}
+        </button>
+      ))}
+    </div>}
+  </div>
+
+  // The menu is the screen's, never the row's: a row may sit in something that clips or fades what
+  // it holds (the wait panel's clip-path, a faded old mention's opacity), so it is drawn over the
+  // whole screen, and beside the row so its taps are not the row's.
+  return <><div ref={row} className={name} data-hold="" {...press}>
+    <div className="hold-row-content">{children}</div>
+    {/* A keyboard's or VoiceOver's way to the menu a hold opens. Drawn only when focused (hold-row.css). */}
+    <button type="button" className="hold-row-a11y visually-hidden" aria-label={`Actions for ${label}`} aria-haspopup="menu" aria-expanded={Boolean(sheet)}
+      onClick={e => { e.stopPropagation(); if (row.current) open(below(row.current)) }}><Icon name="more" size={20} /></button>
+  </div>
+  {sheet && <HoldsLayers.Provider value><Sheet spec={sheet} onClose={() => setOpened(null)} /></HoldsLayers.Provider>}
+  </>
+}

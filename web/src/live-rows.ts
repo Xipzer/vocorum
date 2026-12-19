@@ -1,9 +1,10 @@
 import type { FocusEvent, TouchEvent } from 'react'
 import { handling, listen } from './perf.ts'
 
-// A control in a sliding row of this list: liveRows owns its focus when it goes.
+// A control in a hold row of this list: liveRows owns its focus when it goes. (The menu a hold opens
+// is drawn over the screen, out of the list: HoldRow hands its focus back itself, parkOnList.)
 export const rowControl = (action: EventTarget, list: Element): action is HTMLElement =>
-  action instanceof HTMLElement && Boolean(action.closest('.swipe-row[data-slide]')) && list.contains(action)
+  action instanceof HTMLElement && Boolean(action.closest('.hold-row[data-hold]')) && list.contains(action)
 
 // Focus a row's action held, gone with it: the list takes it, unless something else already did.
 export function parkOnList(list: HTMLElement) {
@@ -21,6 +22,7 @@ export function parkOnList(list: HTMLElement) {
 // The list survives a live update; individual actions may not. Don't move
 // focus to an action on a different item (Enter could already be down).
 export const liveRows = {
+  'data-live-rows': '',
   onFocusCapture(e: FocusEvent<HTMLElement>) {
     const action = e.target, list = e.currentTarget
     if (!rowControl(action, list)) return
@@ -42,7 +44,7 @@ export const liveRows = {
   },
   onTouchStartCapture: handling('touchstart', (e: TouchEvent<HTMLElement>) => {
     const target = e.target
-    if (!(target instanceof Element) || !target.closest('.swipe-row[data-slide]') || !e.currentTarget.contains(target)) return
+    if (!(target instanceof Element) || !target.closest('.hold-row[data-hold]') || !e.currentTarget.contains(target)) return
     // The original node still receives touchend after removal. Cancel only
     // that lift's compatibility click before it can hit a replacement.
     const stop = new AbortController()

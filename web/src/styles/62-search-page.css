@@ -115,8 +115,7 @@
   gap: var(--r-inline);
   border-radius: var(--r-control);
 }
-.search-recent .swipe-row-content { display: flex; }
-.search-recent[data-slide] .swipe-row-actions button { min-width: 48px; min-height: 44px; }
+.search-recent .hold-row-content { display: flex; }
 .search-recent-text,
 .search-place {
   flex: 1;

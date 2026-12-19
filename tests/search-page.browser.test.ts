@@ -12,6 +12,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { appKeyboard, behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold, type Size } from './fold-kit.ts'
 import { rewriteState, shownText, shownTexts } from './helpers.ts'
+import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -76,14 +77,16 @@ inBoth('Recent: a search is kept on this device, individual removal, and Clear a
   expect(await field(p).inputValue()).toBe('flamingo')
   await p.locator('.result', { hasText: 'flamingo' }).first().waitFor()
   await field(p).fill('')
-  const reveal = p.getByRole('button', { name: 'Actions for heron' })
-  if (await reveal.isVisible()) {
-    expect(await p.getByRole('button', { name: 'Remove heron' }).count()).toBe(0)
-    await reveal.click()
-    expect(await shownTexts(p.locator('.search-recent-text'))).toEqual(['heron', 'flamingo'])
-  }
-  await p.getByRole('button', { name: 'Remove heron' }).click()
-  expect(await shownTexts(p.locator('.search-recent-text'))).toEqual(['flamingo'])
+  // On touch the row draws no Remove: a hold on it offers Remove From Recent, and searches nothing.
+  expect(await p.getByRole('button', { name: 'Remove heron' }).count()).toBe(0)
+  await holdRow(p.locator('.search-recent', { hasText: 'heron' }))
+  const remove = p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remove From Recent', exact: true })
+  await remove.waitFor()
+  expect(await shownTexts(p.locator('.search-recent-text'))).toEqual(['heron', 'flamingo'])
+  expect(await field(p).inputValue()).toBe('')
+  await remove.click()
+  // A menu's choice runs once the Back that closes the menu has landed (Sheet.tsx), a moment later.
+  await expect.poll(() => shownTexts(p.locator('.search-recent-text'))).toEqual(['flamingo'])
   await p.getByRole('button', { name: 'Clear all' }).click()
   expect(await p.locator('.search-recent').count()).toBe(0)
   expect(await p.evaluate(key => localStorage.getItem(key), await historyKey(p))).toBe('[]')

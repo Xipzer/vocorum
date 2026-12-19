@@ -6,6 +6,7 @@ import path from 'node:path'
 import { chromium, type BrowserContext, type WebSocketRoute } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, webDir } from './fold-kit.ts'
+import { holdRow } from './hold-in-view.ts'
 
 const ready = behaviour && engine === 'chromium'
 const origin = 'http://127.0.0.1:9876', permissions = '1099511627775'
@@ -96,8 +97,9 @@ async function client(ctx: BrowserContext, theme: string) {
     if (p.viewportSize()!.width < 768) {
       await count.click()
       const item = p.locator('.wait-panel .queue-row').first()
-      await item.locator('.swipe-row-toggle').click()
-      await item.getByRole('button', { name: 'Edit', exact: true }).click()
+      // A phone's Edit is in the menu a hold on the row opens.
+      await holdRow(item.locator('.hold-row'))
+      await p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Edit', exact: true }).click()
     } else await msg.press('e')
     expect(await edit.inputValue()).toBe(original.content)
     await edit.fill(value)

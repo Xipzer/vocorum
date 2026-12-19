@@ -25,6 +25,7 @@ import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, type TestDevice
 import { Hub } from '../src/hub.ts'
 import { BLOCK_BYTES, CAPS, parseBlock } from '../src/board-blocks.ts'
 import type { Route } from 'playwright-core'
+import { holdRow } from './hold-in-view.ts'
 
 // The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
 const OLD_BOARD_HIDDEN = true
@@ -33,6 +34,7 @@ const stage = (process.env['BUSY_SHOTS'] ?? 'after') as 'before' | 'after' | 'tw
 const dist = process.env['BUSY_DIST'] || path.resolve(import.meta.dirname, '../web/dist')
 const older = process.env['BUSY_OLDER'] === '1'
 const shots = process.env['HUB_SCREENSHOTS']
+const menu = (page: Page) => page.locator('.sheet[role=menu]')
 
 function findChromium(): string | undefined {
   if (process.env['PLAYWRIGHT_CHROMIUM']) return process.env['PLAYWRIGHT_CHROMIUM']
@@ -1055,11 +1057,10 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (phone) {
         // The box's own edges, as every layer docked above it (it stood 4pt right of them).
         expect([listBox.x, listBox.right]).toEqual([footer.x, footer.right])
-        // Behind the row's reveal (Actions, or a swipe), each a finger's size or more: the tiles are 60 wide.
-        for (const b of await row('When the migration').locator('.queue-actions button').all()) {
-          const { width, height } = await box(b)
-          expect(width >= 44 && height >= 44, `${width} x ${height}`).toBe(true)
-        }
+        // A hold on the row opens its actions in the menu: the row draws none of them, and it is a finger's height or more.
+        expect(await row('When the migration').locator('.queue-actions button').count()).toBe(0)
+        expect(await row('When the migration').getByRole('button', { name: /^(Move first|Remove|Retry|Delete)$/i }).count()).toBe(0)
+        expect((await box(row('When the migration').locator('.hold-row'))).height).toBeGreaterThanOrEqual(44)
       } else {
         expect(listBox.width).toBe(Math.min(560, footer.width))
         expect(await row('Rebase onto').locator('.queue-actions').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
@@ -1166,10 +1167,14 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await page.waitForTimeout(350)
       expect(await list.locator('.queue-stale').innerText()).toBe('Last reported 14:02. The machine is offline.')
       if (!phone) await row('Rebase onto').hover()
-      else if (!older) await row('Rebase onto').getByRole('button', { name: /^Actions for queued message/ }).click()
-      const remove = row('Rebase onto').getByRole('button', { name: phone && !older ? 'Delete' : 'Remove', exact: true })
-      expect(await remove.getAttribute('aria-disabled')).toBe('true')
-      expect((await remove.getAttribute('title')) ?? (await remove.getAttribute('data-tip'))).toBe('Last reported 14:02. The machine is offline.')
+      else if (!older) await holdRow(row('Rebase onto').locator('.hold-row'))
+      // On touch Delete is in the menu a hold opens, and asks nothing first: its press is answered on the row.
+      const remove = phone && !older ? menu(page).getByRole('menuitem', { name: 'Delete', exact: true }) : row('Rebase onto').getByRole('button', { name: 'Remove', exact: true })
+      if (phone && !older) await remove.waitFor()
+      else {
+        expect(await remove.getAttribute('aria-disabled')).toBe('true')
+        expect((await remove.getAttribute('title')) ?? (await remove.getAttribute('data-tip'))).toBe('Last reported 14:02. The machine is offline.')
+      }
       // Not vouched for, with no reason given: one neutral sentence.
       await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: true })
       await expect.poll(() => list.locator('.queue-stale').innerText()).toBe('Last reported 14:02. The machine is not reporting now.')
@@ -1179,6 +1184,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await remove.dispatchEvent('click')
       await page.waitForTimeout(300)
       expect(asked).toBe(0)
+      if (phone && !older) expect(await page.locator('.sheet.confirm').count()).toBe(0)
       expect(await list.locator('.queue-row').count()).toBe(4)
       // The press is answered on its row: why not now (item 25). A build from before has no answer.
       if (!older) expect(await row('Rebase onto').locator('.queue-note').innerText()).toBe('Not now. Last reported 14:02. The machine is offline.')
@@ -1284,9 +1290,14 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       }
       expect(await merged.locator('.queue-main[role="button"]').count()).toBe(0)
       if (!phone) await merged.hover()
-      else if (!older) await merged.getByRole('button', { name: /^Actions for queued message/ }).click()
-      // Touch reveals Delete, which asks first (jobs-queue-phone); a desktop row keeps its Remove icon.
-      expect(await merged.getByRole('button', { name: phone && !older ? 'Delete' : 'Remove', exact: true }).count()).toBe(1)
+      else if (!older) await holdRow(merged.locator('.hold-row').first())
+      // A hold offers Delete in the menu, which asks first (jobs-queue-phone); a desktop row keeps its Remove icon.
+      if (phone && !older) {
+        expect(await menu(page).getByRole('menuitem', { name: 'Delete', exact: true }).count()).toBe(1)
+        expect(await merged.getByRole('button', { name: /^(Delete|Remove)$/ }).count()).toBe(0)
+        await page.keyboard.press('Escape')
+        await expect.poll(() => menu(page).count()).toBe(0)
+      } else expect(await merged.getByRole('button', { name: 'Remove', exact: true }).count()).toBe(1)
       await page.mouse.move(0, 0)
       await still(page, `merge-merged-${view}`)
       if (shots) {

@@ -13,7 +13,7 @@ import { can, P } from './perms.ts'
 import { Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
-import { SwipeRow } from './SwipeRow.tsx'
+import { HoldRow } from './HoldRow.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
 import { Empty, memberName, Panel, revealTab, Snippet, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
@@ -708,11 +708,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                   </button>
                 </div>
                 {recent.map((s) => (
-                  <SwipeRow key={s} className="search-recent" label={s} actions={
-                    <button type="button" className="icon-button danger" onClick={() => forget(s)} aria-label={`Remove ${s}`} title="Remove">
-                      <Icon name="close" size={16} />
-                    </button>
-                  }>
+                  <HoldRow key={s} className="search-recent" label={s} title={s} actions={[{ id: 'remove', label: 'Remove From Recent', name: `Remove ${s}`, icon: 'close', tone: 'destructive', run: () => forget(s) }]}>
                   <button className="search-recent-text" onClick={e => {
                     const el = body.current
                     if (el) recalled.current = { value: s, y: e.currentTarget.getBoundingClientRect().top - el.getBoundingClientRect().top, guildId }
@@ -723,7 +719,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                       <Icon name="clock" size={18} />
                       <span>{s}</span>
                     </button>
-                  </SwipeRow>
+                  </HoldRow>
                 ))}
               </>
             )}

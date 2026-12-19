@@ -452,7 +452,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     // A confirmation may open its successor in this very click. Even with
     // reduced motion, let that commit take its entry before spending Back.
     const go = () => queueMicrotask(() => {
-      if (!ended.current) entry.isTop() ? history.back() : end()
+      if (!ended.current) entry.isTop() ? entry.back() : end()
     })
     // A confirmation leaves as Discord's confirm dialog does (desktop, motion allowed); the
     // keys and focus are back with what is under it as it starts to.
@@ -732,7 +732,11 @@ export function swallowRelease() {
 
 const LIGHT_MS = 230
 
-export function usePress(onPress: (at: { x: number; y: number }) => void, lifetime?: () => AbortSignal) {
+// A press `within` a row (HoldRow) is held anywhere on it, its buttons and links included, but not
+// in what keeps a finger for itself: a field, a player, a drag handle, or a press of its own.
+const OWN_TOUCH = 'input, textarea, select, video[controls], audio[controls], [contenteditable="true"], [data-swipe="off"], [data-drag-handle], [draggable="true"]'
+
+export function usePress(onPress: (at: { x: number; y: number }) => void, lifetime?: () => AbortSignal, { within = false }: { within?: boolean } = {}) {
   // The wait for the hold (gesture.ts longPress), and what calls it off.
   const waiting = useRef<(() => void) | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -756,8 +760,14 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
       if (e.pointerType === 'mouse') return
       // A sheet or picker opened from here is portaled out, but React still passes its presses up to here.
       if (!e.currentTarget.contains(e.target as Node)) return
-      const inner = (e.target as HTMLElement).closest('button, a, input, textarea, select, video[controls], audio[controls], [contenteditable="true"]')
-      if (inner && inner !== e.currentTarget) return
+      const target = e.target as HTMLElement
+      if (within) {
+        const own = target.closest(`${OWN_TOUCH}, [data-press]`)
+        if (own && own !== e.currentTarget && e.currentTarget.contains(own)) return
+      } else {
+        const inner = target.closest('button, a, input, textarea, select, video[controls], audio[controls], [contenteditable="true"]')
+        if (inner && inner !== e.currentTarget) return
+      }
       // A second finger on the same thing: a pinch, which the arbiter ends the wait for as well.
       if (start.current) return cancel()
       const at = (start.current = { x: e.clientX, y: e.clientY })
@@ -802,6 +812,11 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
     onPointerUp: cancel,
     onPointerCancel: cancel,
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      // Within a row, what keeps its own touch keeps its own menu too (a field's, a player's).
+      if (within) {
+        const own = (e.target as HTMLElement).closest?.(`${OWN_TOUCH}, [data-press]`)
+        if (own && own !== e.currentTarget && e.currentTarget.contains(own)) return
+      }
       e.preventDefault()
       if (fired.current && lastInput !== 'key') return
       cancel()

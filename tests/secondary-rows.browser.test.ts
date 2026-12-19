@@ -3,6 +3,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
+import { dragRow, holdRow } from './hold-in-view.ts'
 
 let f: Fold, note: string
 beforeAll(async () => {
@@ -62,36 +63,36 @@ async function fits(row: Locator, selector: string) {
   }, selector)).toBe(true)
 }
 
+// On touch the row draws none of its actions: a drag across moves nothing and opens nothing, a hold
+// opens them in the menu, and the row's hidden Actions button opens the same menu from the keyboard.
+const face = (row: Locator) => row.locator('xpath=descendant-or-self::*[@data-hold]').first()
+const menu = (p: Page) => p.locator('.sheet[role=menu]')
 async function disclose(p: Page, row: Locator, name: string, labels: string) {
-  const toggle = row.getByRole('button', { name: /^Actions for / }), action = row.getByRole('button', { name, exact: true })
+  const toggle = row.getByRole('button', { name: /^Actions for / }), action = menu(p).getByRole('menuitem', { name, exact: true })
   await fits(row, labels)
-  expect(await action.count()).toBe(0)
-  await hit(toggle)
-  if (engine === 'chromium') {
-    const c = await p.context().newCDPSession(p)
-    const b = (await row.boundingBox())!
-    const drag = async (steps: number[]) => {
-      const point = (dx: number) => ({ x: b.x + b.width / 2 + dx, y: b.y + b.height / 2 })
-      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(0)] })
-      for (const dx of steps) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(dx)] })
-      await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    }
-    await drag([-26, -78, -3])
-    expect(await toggle.getAttribute('aria-expanded')).toBe('false')
-    await drag([-26, -78])
-    await c.detach()
-    expect(await toggle.getAttribute('aria-expanded')).toBe('true')
-    await fits(row, labels)
-    await hit(action)
-    await p.keyboard.press('Alt+ArrowLeft')
-    expect(await toggle.getAttribute('aria-expanded')).toBe('false')
-  }
+  expect(await row.getByRole('button', { name, exact: true }).count()).toBe(0)
+  await hit(face(row))
+  await dragRow(face(row), -110)
+  await p.waitForTimeout(250)
+  expect(await toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(await menu(p).count()).toBe(0)
+  await holdRow(face(row))
+  await menu(p).waitFor()
+  expect(await toggle.getAttribute('aria-expanded')).toBe('true')
+  await fits(row, labels)
+  await hit(action)
+  await p.keyboard.press('Alt+ArrowLeft')
+  await expect.poll(() => menu(p).count()).toBe(0)
+  expect(await toggle.getAttribute('aria-expanded')).toBe('false')
   await toggle.focus()
   await p.keyboard.press('Enter')
-  await p.keyboard.press('Tab')
+  await menu(p).waitFor()
+  // The sheet may start on its only item or before it.
+  if (!await action.evaluate(el => el === document.activeElement)) await p.keyboard.press('ArrowDown')
   expect(await action.evaluate(el => el === document.activeElement)).toBe(true)
   await hit(action)
   await p.keyboard.press('Escape')
+  await expect.poll(() => menu(p).count()).toBe(0)
   expect(await toggle.evaluate(el => el === document.activeElement)).toBe(true)
 }
 
@@ -121,21 +122,21 @@ for (const theme of ['vocorum', 'dark']) {
       await panel.locator('.panel-head').getByRole('button', { name: 'Bookmarks', exact: true }).tap()
       const saved = panel.locator('.reminder-row')
       await fits(saved, 'time,.reminder-where')
-      await saved.getByRole('button', { name: /^Actions for bookmark/ }).tap()
-      for (const name of ['Remind me', 'Remove bookmark']) await hit(saved.getByRole('button', { name, exact: true }))
+      await holdRow(face(saved))
+      for (const name of ['Remind Me', 'Remove Bookmark']) await hit(menu(p).getByRole('menuitem', { name, exact: true }))
       await p.keyboard.press('Escape')
       await panel.locator('.panel-back').first().tap()
       const row = panel.locator('.notif', { hasText: 'Review the archive notes' }).filter({ hasText: 'mentioned you in' })
       await fits(row, '.notif-line,.notif-ago')
-      expect(await row.locator('button').count()).toBe(0)
-      const face = row.locator('.notif-open'), b = (await face.boundingBox())!
+      expect(await row.locator('button:not(.hold-row-a11y)').count()).toBe(0)
+      const open = row.locator('.notif-open'), b = (await open.boundingBox())!
       if (engine === 'chromium') {
         const c = await p.context().newCDPSession(p)
         await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + 20 }] })
         await p.waitForTimeout(700)
         await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         await c.detach()
-      } else await face.dispatchEvent('contextmenu')
+      } else await open.dispatchEvent('contextmenu')
       for (const name of ['Remove Notification', /^Mark (As Read|Unread)$/]) await hit(p.locator('.sheet-layer .sheet-item', { hasText: name }))
       await p.keyboard.press('Escape')
       await fits(row, '.notif-line,.notif-ago')
@@ -155,11 +156,12 @@ for (const theme of ['vocorum', 'dark']) {
       }, names)
       const list = p.getByRole('list', { name: 'Attachments' }), rows = list.getByRole('listitem')
       await fits(rows.last(), 'span[title]')
-      await disclose(p, rows.first(), `Remove ${names[0]}`, 'span[title]')
+      await disclose(p, rows.first(), 'Remove Attachment', 'span[title]')
       expect(await rows.count()).toBe(2)
-      await rows.first().getByRole('button', { name: /^Actions for/ }).tap()
-      await rows.first().getByRole('button', { name: `Remove ${names[0]}` }).tap()
-      expect(await rows.allTextContents()).toEqual([names[1]])
+      await holdRow(face(rows.first()))
+      await menu(p).getByRole('menuitem', { name: 'Remove Attachment', exact: true }).tap()
+      // A menu's choice runs once the Back that closes the menu has landed (Sheet.tsx), a moment later.
+      await expect.poll(() => rows.allTextContents()).toEqual([names[1]])
       expect(await p.locator('.share-message textarea').inputValue()).toBe('Keep this caption')
       expect(calls).toEqual([])
     } finally { await p.context().close() }

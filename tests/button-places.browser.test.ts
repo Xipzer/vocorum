@@ -205,8 +205,8 @@ test.skipIf(!behaviour)('a phone: the Overview\'s "Open to answer" is one line o
   const link = p.locator('.ov-open').first()
   await link.waitFor()
   const b = (await boxes(link))[0]!
-  // Measure the line of text, not the touch padding around it. A larger
-  // target must not intercept the adjacent Actions control.
+  // Measure the line of text, not the touch padding around it. The row draws
+  // no Actions control beside it to intercept: a hold on the row opens them.
   const lines = await link.evaluate(el => {
     const range = document.createRange()
     range.selectNodeContents(el.firstChild!)
@@ -216,10 +216,8 @@ test.skipIf(!behaviour)('a phone: the Overview\'s "Open to answer" is one line o
   expect(lines[0]).toBeGreaterThan(0)
   expect(lines[0]).toBeLessThanOrEqual(18)
   const actions = link.locator('xpath=ancestor::*[contains(@class,"ov-item")]').getByRole('button', { name: /^Actions for/ })
-  expect(await actions.evaluate(el => {
-    const r = el.getBoundingClientRect()
-    return [-21, 0, 21].every(y => el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2 + y)))
-  })).toBe(true)
+  expect(await actions.evaluate(el => { const r = el.getBoundingClientRect(); return r.width <= 1 && r.height <= 1 })).toBe(true)
+  expect(await link.evaluate(el => Boolean(el.closest('.hold-row[data-hold]')))).toBe(true)
   // Check the centre column through the full target, including any extension.
   const reach = await link.evaluate((el, [x, top, bottom]) => {
     const middle = (top! + bottom!) / 2

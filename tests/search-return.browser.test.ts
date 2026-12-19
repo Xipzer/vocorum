@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { engine, ready, startFold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
+import { holdRow } from './hold-in-view.ts'
 
 test.skipIf(!ready)('recall is editable immediately; removing one recent or clearing all leaves the field usable', async () => {
   const f = await startFold()
@@ -23,10 +24,12 @@ test.skipIf(!ready)('recall is editable immediately; removing one recent or clea
     await field.press('Enter')
     await field.fill('')
     const button = (name: string) => p.getByRole('button', { name, exact: true })
-    const toggle = button('Actions for Compost')
-    if (await toggle.isVisible()) await toggle.tap()
-    await button('Remove Compost').tap()
-    expect(await rows.locator('span').allTextContents()).toEqual(['Clover beds', 'Clover'])
+    // A phone's Remove is in the menu a hold on the recent search opens.
+    expect(await button('Remove Compost').count()).toBe(0)
+    await holdRow(p.locator('.search-recent', { hasText: 'Compost' }))
+    await p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remove From Recent', exact: true }).tap()
+    // A menu's choice runs once the Back that closes the menu has landed (Sheet.tsx), a moment later.
+    await expect.poll(() => rows.locator('span').allTextContents()).toEqual(['Clover beds', 'Clover'])
     expect.soft(await focused()).toBe(true)
     await button('Clear all').tap()
     expect(await rows.count()).toBe(0)

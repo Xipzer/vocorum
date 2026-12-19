@@ -1,0 +1,22 @@
+/* A row with actions (HoldRow.tsx). On touch a hold opens them in the menu sheet; on a desktop they
+   stand beside the row as buttons. */
+.hold-row { display: flex; align-items: center; min-width: 0; }
+.hold-row-content { flex: 1; min-width: 0; }
+:where(.hold-row-content) { display: flex; align-items: center; }
+.hold-row-inline { display: flex; flex: none; align-items: center; gap: 2px; }
+.hold-row-inline .hold-row-question { padding: 0 8px; color: var(--text-muted); }
+/* A finger held on the row: it lights, as a held message does (05-messages.css), from 230 ms of
+   the hold until the finger lifts (usePress), on at once. */
+.hold-row[data-hold] { position: relative; border-radius: var(--r-control); }
+.hold-row[data-pressing] { background-color: color-mix(in srgb, var(--fill-row-hover) 45%, transparent); }
+.hold-row-a11y { position: absolute; inset: 0 auto auto 0; padding: 0; border: 0; }
+/* Its Actions button, a keyboard's and VoiceOver's way to that menu, is drawn when a keyboard reaches it:
+   44 px at the row's end, over what is there (as SwipeRow's toggle stood), never a stop that cannot be seen.
+   Drawn only: a finger's tap still lands on what it covers (a pin's Jump), as keys work it by its focus. */
+.hold-row-a11y:focus-visible {
+  inset: 50% 4px auto auto; width: 44px; height: 44px; transform: translateY(-50%); clip-path: none; overflow: visible;
+  display: grid; place-items: center; z-index: 1; border-radius: var(--r-control); background: var(--bg-4); color: var(--text-strong);
+  outline-offset: 0; pointer-events: none;
+}
+.hold-row-a11y:not(:focus-visible) > * { display: none; }
+.hold-row :focus-visible { outline-offset: -2px; }

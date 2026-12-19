@@ -56,7 +56,7 @@ for (const width of [390, 430])
           sentence: /mentioned you in .+ - #website:$/.test(el.querySelector('.notif-line')!.textContent!.trim()),
           ago: /^(now|\d+[mhd])$/.test(el.querySelector('.notif-ago')!.textContent!),
           agoRight: Math.round(box.right - el.querySelector('.notif-ago')!.getBoundingClientRect().right),
-          buttons: el.querySelectorAll('button').length,
+          buttons: el.querySelectorAll('button:not(.hold-row-a11y)').length,
           lines: Math.round(q.height / parseFloat(getComputedStyle(quote.querySelector('.markdown') ?? quote).lineHeight)),
           clamped: quote.scrollHeight > quote.clientHeight,
           rendered: quote.querySelector('strong') !== null && !quote.textContent!.includes('**'),
@@ -125,7 +125,7 @@ for (const [width, height] of [[820, 1180], [1180, 820]] as const)
       expect(await page.locator('.panel-head .panel-title').innerText()).toBe('Notifications')
       expect(await page.locator('.panel-head').getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Bookmarks', 'Reminders', 'More'])
       expect(await page.getByRole('tablist').count()).toBe(0)
-      expect(await page.locator('.notif', { hasText: 'the release notes are ready' }).locator('button').count()).toBe(0)
+      expect(await page.locator('.notif', { hasText: 'the release notes are ready' }).locator('button:not(.hold-row-a11y)').count()).toBe(0)
       // Bookmarks pushes inside the popover; its back arrow comes back to Notifications.
       await page.getByRole('button', { name: 'Bookmarks' }).tap()
       await expect.poll(() => page.locator('.panel-head .panel-title').innerText()).toBe('Bookmarks')

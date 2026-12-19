@@ -4,7 +4,7 @@
 
 import { isMac } from './columns.ts'
 import { Running } from './Running.tsx'
-import { SwipeRow } from './SwipeRow.tsx'
+import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { runKey } from './run-actions.tsx'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -80,8 +80,8 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
     }
   }
   const title = names(session.title)
-  const dismiss = <button className={desktop ? 'icon-button ov-dismiss' : 'ov-rail-dismiss'} onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
-    {desktop ? <Icon name="close" size={16} /> : 'Dismiss'}
+  const dismiss = <button className="icon-button ov-dismiss" onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
+    <Icon name="close" size={16} />
   </button>
   const body = (
     <>
@@ -114,7 +114,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
     </>
   )
   return <div className={`ov-item${fading ? ' arriving' : ''}`}>
-    {desktop ? body : <SwipeRow key={requestKey(session)} className="ov-swipe" label={title} actions={!busy && dismiss}>{body}</SwipeRow>}
+    {desktop ? body : <HoldRow key={requestKey(session)} className="ov-hold" label={title} title={title} actions={!busy && [{ id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', run: () => onDismiss(session) }]}>{body}</HoldRow>}
   </div>
 })
 

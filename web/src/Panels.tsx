@@ -12,7 +12,7 @@ import { useScheduledCancellation } from './scheduled-cancel.ts'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
 import { below, measured, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { drawerPull } from './gesture.ts'
-import { SwipeRow } from './SwipeRow.tsx'
+import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { liveRows, rowControl } from './live-rows.ts'
 import { openSiteInWorkspace } from './board-route.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
@@ -463,13 +463,13 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
           const author = shownAuthor(state, channelId, m.author)
-          const unpin = canUnpin && <button className="icon-button" aria-label="Unpin" title="Unpin"
-            onClick={() => void whenHubAnswers(() => api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.say)}>
+          const unpinIt = () => void whenHubAnswers(() => api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.say)
+          const unpin = canUnpin && <button className="icon-button" aria-label="Unpin" title="Unpin" onClick={unpinIt}>
             <Icon name="close" size={16} />
           </button>
           return <div key={m.id} className="pin">
             <div className="result-head">
-              <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} actions={!desktop && unpin}>
+              <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} title="Pinned Message" held={[canUnpin && { id: 'unpin', label: 'Unpin', icon: 'pin', tone: 'destructive', run: unpinIt }]}>
                 <Avatar id={m.author.id} name={author} size="inline" />
                 <span className="pin-by">
                   <b style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{author}</b>
@@ -692,14 +692,14 @@ function mentionMenu(m: Mention, unread: boolean, at: SheetAt, jump: () => void,
   }
 }
 
-// Keep desktop's inline columns and hover actions. On touch the main target stays
-// on the face, and the same secondary buttons are reached by swipe or Actions.
-// A channel or schedule can outlive the action that was revealed. Retire the
-// old controls (including keyboard focus) when their target changes.
-function NotificationRow({ label, target, actions, children }: { label: string; target?: string; actions: ReactNode; children: ReactNode }) {
+// A desktop keeps its inline columns and hover actions (`desk`). On touch the row's own tap stays
+// on the row and its other actions (`held`) open in the menu a hold on it brings, drawn nowhere
+// else. A channel or schedule can outlive the action that was shown: the row's controls (and
+// keyboard focus) are retired when their target changes.
+function NotificationRow({ label, title, target, desk, held, children }: { label: string; title?: string; target?: string; desk?: ReactNode; held?: ReadonlyArray<RowAction | false | null | undefined>; children: ReactNode }) {
   const desktop = useDesktop()
-  return desktop || !actions ? <>{children}{actions}</> : (
-    <SwipeRow key={target} className="notification-swipe" label={label} actions={actions}>{children}</SwipeRow>
+  return desktop || !held?.some(Boolean) ? <>{children}{desktop && desk}</> : (
+    <HoldRow key={target} className="notification-hold" label={label} title={title} actions={held}>{children}</HoldRow>
   )
 }
 
@@ -717,6 +717,8 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
   const jump = () => onJump(m.channel.id, m.message.id)
   const [menu, setMenu] = useState<SheetSpec | null>(null)
   const showMenu = (at: SheetAt) => setMenu(mentionMenu(m, unread, at, jump, onDismiss && (() => onDismiss([m]))))
+  // A desktop's right click; on touch the row's hold (HoldRow) opens the same actions.
+  const desktop = useDesktop()
   const press = usePress(showMenu)
   const author = shownAuthor(state, m.channel.id, m.message.author)
   const actions = (
@@ -736,8 +738,14 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
       showMenu({ x: e.clientX, y: e.clientY })
     }}>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
-      <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} actions={actions}>
-        <button className="mention-open" {...press} onClick={jump}>
+      <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
+        unread
+          ? { id: 'read', label: 'Mark As Read', icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
+          : { id: 'unread', label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(m.channel.id, m.message.id) },
+        { id: 'jump', label: 'Jump', icon: 'arrowDown', run: jump },
+        onDismiss && { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', why: 'It leaves Mentions for good', run: () => onDismiss([m]) },
+      ]}>
+        <button className="mention-open" {...(desktop ? press : {})} onClick={jump}>
           <span className="ov-main">
             <i className={`st ${unread ? 'waiting' : 'idle'}`} />
             <span className="ov-title">
@@ -808,9 +816,13 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
     </span>
   )
   return (
-    <div data-mention={m.message.id} className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`} onContextMenu={(e) => (e.preventDefault(), setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))))}>
+    <div data-mention={m.message.id} className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`} onContextMenu={(e) => { if (e.defaultPrevented) return; e.preventDefault(); setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))) }}>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
-      <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} actions={actions}>
+      <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
+        fresh && { id: 'read', label: 'Mark As Read', icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) },
+        { id: 'jump', label: 'Jump', icon: 'arrowDown', run: () => jump(m) },
+        onDismiss && { id: 'dismiss', label: fold.rest.length ? `Dismiss ${fold.rest.length + 1}` : 'Dismiss', icon: 'close', tone: 'destructive', run: () => onDismiss(mentionsOf([fold])) },
+      ]}>
         <button className="cm-main" aria-expanded={open} onClick={() => setOpen(!open)}>
           <i className={`cm-dot${fresh ? ' on' : ''}`} aria-label={failed ? 'Failed' : fresh ? 'Unread' : undefined} />
           <b className="cm-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</b>
@@ -856,7 +868,9 @@ function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: 
   return (
     <section className="cm-group" aria-label={where(channel)}>
       <header className={`cm-group-head${onDismiss ? ' can-dismiss' : ''}`}>
-        <NotificationRow label={`mentions in ${where(channel)}`} target={items.map(m => m.message.id).join(',')} actions={dismiss}>
+        <NotificationRow label={`mentions in ${where(channel)}`} title={where(channel)} target={items.map(m => m.message.id).join(',')} desk={dismiss} held={[
+          onDismiss && { id: 'dismiss', label: 'Dismiss All', icon: 'close', tone: 'destructive', run: () => onDismiss(items) },
+        ]}>
           <span className="cm-where">
             <span className="cm-place">{isDm(channel) ? `@${dmName(store.channel(channel.id) ?? (channel as Channel), store.data.state?.me.id ?? '')}` : where(channel)}</span>
             {server && <span className="cm-server">{server}</span>}
@@ -1168,7 +1182,10 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
   return (
     <section className="cm-group unread-chat inbox-card" aria-label={where(found)}>
       <header className="cm-group-head">
-        <NotificationRow target={readTo} label={where(found)} actions={actions}>
+        <NotificationRow target={readTo} label={where(found)} desk={actions} held={[
+          state && { id: 'bell', label: 'Notifications', icon: 'bell', run: (at) => setMenu(bellSheet(state, channel, below(at), store.notice, setMenu)) },
+          { id: 'read', label: 'Mark As Read', icon: 'check', run: () => store.markSeen(channel.id, readTo) },
+        ]}>
           <button className="inbox-place" onClick={() => onJump(channel.id, first)}>
           <span className="inbox-server">{guild?.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : server?.slice(0, 1)}</span>
           {desktop && <Icon name="chevron" size={12} />}
@@ -1186,6 +1203,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
       {!collapsed && messages.map((m, i) => (
         <div key={m.id} data-mention={mentions ? m.id : undefined} className={`cm-row aged${mentions ? ' mention-row' : ''}${!mentions || unread?.(mentions[i]!) ? ' unread' : ''}`}
           onContextMenu={mentions ? e => {
+            if (e.defaultPrevented) return
             e.preventDefault()
             const item = mentions[i]!
             setMenu(mentionMenu(item, !!unread?.(item), { x: e.clientX, y: e.clientY }, () => onJump(channel.id, m.id), onDismiss && (() => onDismiss([item]))))
@@ -1316,10 +1334,12 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     if (!alerts.supported) return <Fragment key={identity}>{content}</Fragment>
     const action = <button type="button" className="icon-button alert-dismiss" disabled={marking || !alerts.digests.has(identity)}
       aria-label={`Dismiss ${title} from Inbox`} title="Dismiss from Inbox" onClick={() => void mark([identity])}>
-      <Icon name="close" size={18} />{!desktop && <span>Dismiss</span>}
+      <Icon name="close" size={18} />
     </button>
     return <div className="inbox-alert" key={`${alerts.viewer}:${identity}`}>
-      <NotificationRow label={title} actions={action}>{content}</NotificationRow>
+      <NotificationRow label={title} desk={action} held={[
+        { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', disabled: marking || !alerts.digests.has(identity), run: () => void mark([identity]) },
+      ]}>{content}</NotificationRow>
     </div>
   }
   const unreadCount = list?.filter(unread).length ?? 0
@@ -1537,7 +1557,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     return u ? (u.global_name ?? u.username) : null
   }
   const ctx: MarkdownContext = { userName: nameOf, channelName: (id) => state?.channels.find((c) => c.id === id)?.name ?? null, openMessage: onJump }
-  const remove = (identity: string) => alerts.supported ? [{ label: 'Remove Notification', icon: 'trash' as const, run: () => void mark([identity]), disabled: marking || !alerts.digests.has(identity) }] : []
+  const remove = (identity: string): RowAction[] => alerts.supported ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => void mark([identity]), disabled: marking || !alerts.digests.has(identity) }] : []
   const activity = page && tab === 'you' ? [
     ...needs.map(({ session: s, identity }) => {
       const who = s.machine ? machineName(s.machine) : 'An agent'
@@ -1546,25 +1566,25 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       return { at: Date.parse(s.since) || 0, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={`session:${s.id}`} who={who}
         avatar={<Avatar id={(state && machineBotId(state, s.machine)) ?? s.id} name={who} size="panel" machine={s.machine} />}
         did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} onOpen={() => onOpen(s.id)}
-        actions={() => [remove(identity), [{ label: 'Open', icon: 'chat' as const, run: () => onOpen(s.id) }]].filter(g => g.length)}>
+        actions={[...remove(identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) }]}>
         {s.ask?.text ? <Markdown text={s.ask.text} ctx={ctx} /> : s.error}
       </NotificationItem> }
     }),
     ...(visible ?? []).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} onJump={() => jumpFromCard(m.channel.id, m.message.id)}
-      extra={() => [
+      extra={[
         // Undone from the Undo line, as an agent's alert is: a slip costs nothing (Discord has no Undo).
-        ...(canDismiss ? [[{ label: 'Remove Notification', icon: 'trash' as const, run: () => {
+        ...(canDismiss ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => {
           dismiss([m], true)
           setFeedback({ viewer: alerts.viewer, text: 'Notification removed', undo: () => { setFeedback(null); source.restore([m]) } })
-        } }]] : []),
-        [unread(m)
-          ? { label: 'Mark As Read', icon: 'check' as const, run: () => store.markSeen(m.channel.id, m.message.id) }
-          : { label: 'Mark Unread', icon: 'eye' as const, run: () => store.markUnread(m.channel.id, m.message.id) }],
+        } } satisfies RowAction] : []),
+        unread(m)
+          ? { id: 'read', label: 'Mark As Read', icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
+          : { id: 'unread', label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(m.channel.id, m.message.id) },
       ]} /> })),
   ].sort((a, b) => b.at - a.at).map(a => a.node).concat(alerts.sections.flatMap(section => section.rows.map(a => (
     <NotificationItem key={`x:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="bolt" size={24} /></span>}
       did={a.failed ? 'failed' : 'needs you'} where={a.title} onOpen={() => onOpen(`x:${section.id}`)}
-      actions={() => [remove(a.identity), [{ label: 'Open', icon: 'chat' as const, run: () => onOpen(`x:${section.id}`) }]].filter(g => g.length)}>
+      actions={[...remove(a.identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(`x:${section.id}`) }]}>
       {a.text}
     </NotificationItem>
   )))) : []
@@ -1761,26 +1781,31 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   const state = useStore((d) => d.state)
   // A bot is named as the chat names it: by its machine.
   const name = authorName(state?.machine_bots, b.message.author, machineOf(state, store.channel(b.channel.id) ?? ({ ...b.channel, name: b.channel.name ?? undefined } as Channel)))
+  // Its row above reads the message's words at once: the bookmark has them, the chat may not be loaded.
+  const remindSet = (r: Reminder) => {
+    store.upsertReminder({ ...r, message: r.message ?? { content: b.message.content, author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null } } })
+    store.notice(`Reminder set for ${remindTime(r.at)}.`)
+  }
+  const removeBookmark = () => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(e.message) })
   const actions = (
     <>
       {/* Remind me: a reminder about this message, as the message's own menu makes. */}
       {reminders && (
-        <button className="icon-button reminder-cancel" onClick={(e) => current() && setSheet(remindSheet(below(e.currentTarget), { channelId: b.channel.id, messageId: b.message.id, current }, setError, (r) => {
-          // Its row above reads the message's words at once: the bookmark has them, the chat may not be loaded.
-          store.upsertReminder({ ...r, message: r.message ?? { content: b.message.content, author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null } } })
-          store.notice(`Reminder set for ${remindTime(r.at)}.`)
-        }))} aria-label="Remind me" title="Remind me">
+        <button className="icon-button reminder-cancel" onClick={(e) => current() && setSheet(remindSheet(below(e.currentTarget), { channelId: b.channel.id, messageId: b.message.id, current }, setError, remindSet))} aria-label="Remind me" title="Remind me">
           <Icon name="clock" size={16} />
         </button>
       )}
-      <button className="icon-button reminder-cancel" onClick={() => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(e.message) })} aria-label="Remove bookmark" title="Remove bookmark">
+      <button className="icon-button reminder-cancel" onClick={removeBookmark} aria-label="Remove bookmark" title="Remove bookmark">
         <Icon name="close" size={16} />
       </button>
     </>
   )
   return (
     <div ref={row} className="reminder-row">
-      <NotificationRow label={`bookmark from ${name}, ${when(b.message.timestamp)}`} actions={actions}>
+      <NotificationRow label={`bookmark from ${name}, ${when(b.message.timestamp)}`} title="Bookmark" desk={actions} held={[
+        reminders && { id: 'remind', label: 'Remind Me', icon: 'clock', run: (at) => current() && setSheet(remindSheet(below(at), { channelId: b.channel.id, messageId: b.message.id, current }, setError, remindSet)) },
+        { id: 'remove', label: 'Remove Bookmark', icon: 'bookmark', tone: 'destructive', run: removeBookmark },
+      ]}>
         <button className="reminder-main" onClick={() => current() && onJump(b.channel.id, b.message.id)}>
           <span className="reminder-text">
             <b>{name}: </b>
@@ -1823,7 +1848,9 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   )
   return (
     <div ref={row} className={`reminder-row${due ? ' due' : ''}`} data-edge={due ? 'info' : undefined}>
-      <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindTime(r.at)} in ${where}`} actions={cancel}>
+      <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindTime(r.at)} in ${where}`} title="Reminder" desk={cancel} held={[
+        !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', run: done },
+      ]}>
         <button className="reminder-main" disabled={!channel} onClick={go}>
           {text && <span className="reminder-text">{message?.author && !r.note ? <b>{authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel))}: </b> : null}{fullText ? text : text.slice(0, 140)}</span>}
           <span className="reminder-when num">
@@ -1880,11 +1907,13 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
         )}
         {list.map((s) => (
           <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-edge={s.status === 'failed' ? 'failed' : undefined}>
-            <NotificationRow target={JSON.stringify([s.channel_id, s.next_at, s.cron, s.status, s.content])} label={`scheduled message in ${where(s.channel_id)}`} actions={
+            <NotificationRow target={JSON.stringify([s.channel_id, s.next_at, s.cron, s.status, s.content])} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled Message" desk={
               <button className="icon-button reminder-cancel" disabled={cancellation.busy(s)} onClick={() => void cancellation.cancel(s)} aria-label="Cancel scheduled message" title="Cancel">
                 <Icon name="close" size={16} />
               </button>
-            }>
+            } held={[
+              { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', disabled: cancellation.busy(s), run: () => void cancellation.cancel(s) },
+            ]}>
               <button className="reminder-main" disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
                 <span className="reminder-when num">
                   <Icon name={s.cron ? 'repeat' : 'clock'} size={14} />

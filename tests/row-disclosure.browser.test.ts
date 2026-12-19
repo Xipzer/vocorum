@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 import { pairedEvents } from './paired-events.ts'
+import { holdRow } from './hold-in-view.ts'
 
 let f: Fold, thread: string, seq = 0
 const day = 86_400_000
@@ -39,8 +40,13 @@ async function enlarge(p: Page) {
   await p.addStyleTag({ content: `:is(.agents-panel,.inbox-panel,.wait-panel) :is(.ov-title,.ov-line,.ov-age,.ov-open,.ov-choices button,.ov-rail-dismiss,.run-tools button,.inbox-title,.cm-author,.title-age,.reminder-text,.reminder-when,.reminder-where,.reminder-actions button,.queue-who,.queue-label,.queue-text,.queue-ago,.queue-why) {font-size:24px !important;line-height:1.2 !important}` })
   await p.evaluate(() => document.fonts.ready.then(() => {}))
 }
+// On touch a row's actions are in the menu a hold on it opens; its hidden Actions button opens the
+// same menu for a keyboard or VoiceOver, and says whether it is open.
 const trigger = (row: Locator) => row.getByRole('button', { name: /^Actions for / })
 const expanded = (row: Locator) => trigger(row).getAttribute('aria-expanded')
+const face = (row: Locator) => row.locator('.hold-row[data-hold]').first()
+const menu = (p: Page) => p.locator('.sheet[role=menu]')
+const item = (p: Page, name: string) => menu(p).getByRole('menuitem', { name, exact: true })
 async function hit(button: Locator, centre = true) {
   // The box can be 44px but clipped by the list or covered by a neighbour.
   if (centre) await button.evaluate(b => b.scrollIntoView({ block: 'center' }))
@@ -61,39 +67,31 @@ async function fits(row: Locator, selector: string) {
 }
 
 async function gestures(p: Page, row: Locator) {
-  if (engine !== 'chromium') return
-  const c = await p.context().newCDPSession(p)
-  try {
-    const drag = async (deltas: number[], cancel = false) => {
-      await trigger(row).evaluate(el => el.scrollIntoView({ block: 'center' }))
-      const b = (await row.boundingBox())!, t = (await trigger(row).boundingBox())!
-      const x = b.x + b.width * (deltas[0]! < 0 ? 0.65 : 0.3), y = t.y + t.height / 2
-      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-      for (const dx of deltas) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y }] })
-      await c.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] })
-    }
-    await drag([-30, -95, -5])
-    expect(await expanded(row)).toBe('false')
-    await drag([-30, -95], true)
-    expect(await expanded(row)).toBe('false')
-    await drag([-30, -95])
-    expect(await expanded(row)).toBe('true')
-    expect.soft(await hit(row.locator('.swipe-row-actions button').last(), false)).toBe(true)
-    await drag([35, 90, 5])
-    expect(await expanded(row)).toBe('true')
-    await drag([35, 90])
-    expect(await expanded(row)).toBe('false')
-  } finally { await c.detach() }
+  // A hold opens the menu, its last action whole to a finger, and Escape puts it away. (A drag
+  // across a row is the page's now, a Back or a drawer's close: hold-rows checks it moves nothing.)
+  await face(row).evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await holdRow(face(row))
+  await menu(p).waitFor()
+  expect(await expanded(row)).toBe('true')
+  expect.soft(await hit(menu(p).getByRole('menuitem').last(), false)).toBe(true)
+  await p.keyboard.press('Escape')
+  await expect.poll(() => menu(p).count()).toBe(0)
+  expect(await expanded(row)).toBe('false')
 }
 
-async function focusAction(p: Page, row: Locator, name: string, tabs = 1) {
-  const action = row.getByRole('button', { name, exact: true })
-  expect(await action.count()).toBe(0)
+// The row draws none of its actions; from its Actions button Enter opens the menu, and the arrow
+// keys reach the action.
+async function focusAction(p: Page, row: Locator, name: string, steps = 1) {
+  expect(await row.getByRole('button', { name, exact: true }).count()).toBe(0)
+  const action = item(p, name)
   await trigger(row).focus()
   await p.keyboard.press('Enter')
-  for (let i = 0; i < tabs; i++) await p.keyboard.press('Tab')
+  await menu(p).waitFor()
+  // The sheet may start on its first item or before it: the action is `steps` down at most.
+  for (let i = 0; i < steps && !await action.evaluate(el => document.activeElement === el); i++) await p.keyboard.press('ArrowDown')
   expect(await action.evaluate(el => document.activeElement === el)).toBe(true)
   expect(await hit(action)).toBe(true)
+  return action
 }
 
 async function listFocus(p: Page, list: Locator) {
@@ -132,24 +130,26 @@ for (const theme of ['vocorum', 'dark']) {
       const panel = p.locator('.agents-panel'), row = panel.locator('.ov-item')
       await focusAction(p, row, 'Dismiss')
       await p.keyboard.press('Alt+ArrowLeft')
+      await expect.poll(() => menu(p).count()).toBe(0)
       expect(await expanded(row)).toBe('false')
       expect(await trigger(row).evaluate(el => el === document.activeElement)).toBe(true)
-      await focusAction(p, row, 'Dismiss')
-      const dismiss = row.getByRole('button', { name: 'Dismiss' })
+      const dismiss = await focusAction(p, row, 'Dismiss')
       const b = (await dismiss.boundingBox())!, point = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
       const c = engine === 'chromium' ? await p.context().newCDPSession(p) : null
       if (c) await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
       else { await p.mouse.move(point.x, point.y); await p.mouse.down() }
       f.hub.events.send('SESSION_STATE', { ...request, ask: { ...ask, messageId: '101', text: 'Photo 2' } }, { channelId: id })
       await row.getByText('Photo 2').waitFor()
+      // The menu went with the request it was opened on; the finger's lift presses nothing.
+      await expect.poll(() => menu(p).count()).toBe(0)
       const approve = row.getByRole('button', { name: 'Approve' })
-      expect(await approve.evaluate((el, pt) => el.contains(document.elementFromPoint(pt.x, pt.y)), point)).toBe(true)
       if (c) {
         await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         await c.detach()
       } else await p.mouse.up()
       await listFocus(p, panel.locator('.panel-body'))
       expect(calls).toEqual([])
+      expect(await row.getByText('Photo 2').count()).toBe(1)
       await approve.tap()
       await row.getByText(/bot didn't answer/).waitFor()
       expect(calls).toEqual(['101'])
@@ -177,15 +177,17 @@ for (const theme of ['vocorum', 'dark']) {
       const row = panel.locator('.ov-item', { hasText: waiting.title }), other = panel.locator('.ov-item', { hasText: open.title })
       await row.waitFor()
       expect.soft(await fits(row, '.ov-title,.ov-age,.ov-choices button')).toBe(true)
-      expect.soft(await hit(trigger(other))).toBe(true)
+      expect.soft(await hit(face(other))).toBe(true)
       expect.soft(await hit(other.locator('.ov-open'))).toBe(true)
       await gestures(p, row)
       await focusAction(p, row, 'Dismiss')
       expect.soft(await fits(row, '.ov-title,.ov-age,.ov-choices button')).toBe(true)
-      expect.soft(await hit(row.getByRole('button', { name: 'Hold' }))).toBe(true)
       await p.keyboard.press('Escape')
+      await expect.poll(() => menu(p).count()).toBe(0)
       expect(await trigger(row).evaluate(e => document.activeElement === e)).toBe(true)
-      await trigger(row).tap()
+      expect.soft(await hit(row.getByRole('button', { name: 'Hold' }))).toBe(true)
+      await holdRow(face(row))
+      await menu(p).waitFor()
       f.hub.events.send('SESSION_STATE', { ...waiting, ask: { ...ask, text: 'Another question', messageId: '603' } }, { channelId: waiting.id })
       await row.getByText('Another question').waitFor()
       expect(await expanded(row)).toBe('false')
@@ -193,12 +195,16 @@ for (const theme of ['vocorum', 'dark']) {
       const run = panel.locator('.run-touch')
       await run.waitFor()
       expect(await fits(run, '.ov-title,.ov-age')).toBe(true)
-      await trigger(run).tap()
+      // Stop stays on the row; a hold offers Select and Dismiss.
+      await holdRow(face(run))
+      expect((await menu(p).getByRole('menuitem').allInnerTexts()).map(t => t.trim())).toEqual(['Select', 'Dismiss'])
       expect.soft(await fits(run, '.ov-title,.ov-age')).toBe(true)
+      await p.keyboard.press('Escape')
+      await expect.poll(() => menu(p).count()).toBe(0)
       expect(await hit(run.getByRole('button', { name: 'Stop', exact: true }))).toBe(true)
       await panel.getByRole('tab', { name: 'Scheduled' }).tap()
       const schedule = panel.locator('.reminder-row.scheduled')
-      await focusAction(p, schedule, 'Cancel scheduled message')
+      await focusAction(p, schedule, 'Cancel Message')
       f.hub.events.send('SCHEDULE_UPDATE', { ...scheduled, content: 'Send a fresh preview' })
       await schedule.getByText('Send a fresh preview').waitFor()
       expect.soft(await expanded(schedule)).toBe('false')
@@ -236,7 +242,7 @@ for (const theme of ['vocorum', 'dark']) {
       expect.soft(await fits(row, 'time,.reminder-where')).toBe(true)
       await gestures(p, row)
       expect(deletes).toBe(0)
-      await focusAction(p, row, 'Cancel reminder')
+      await focusAction(p, row, 'Cancel Reminder')
       expect.soft(await fits(row, 'time,.reminder-where,.reminder-text')).toBe(true)
       f.hub.events.send('SCHEDULE_UPDATE', { ...reminder, next_at: now + 2 * day })
       await row.locator(`time[datetime="${new Date(now + 2 * day).toISOString()}"]`).waitFor()
@@ -262,6 +268,12 @@ for (const theme of ['vocorum', 'dark']) {
       await sheet.waitFor({ state: 'detached' })
       await listFocus(p, panel.locator('.panel-body'))
       expect(await fits(card, '.notif-line,.notif-ago')).toBe(true)
+      // A hold's Cancel Reminder runs, once, on the reminder it was held on.
+      await panel.locator('.panel-head').getByRole('button', { name: 'Reminders' }).tap()
+      await row.waitFor()
+      await holdRow(row.locator('xpath=descendant-or-self::*[@data-hold]').first())
+      await item(p, 'Cancel Reminder').tap()
+      await expect.poll(() => deletes).toBe(1)
     } finally { await p.context().close() }
   }, 45_000)
 
@@ -279,7 +291,7 @@ for (const theme of ['vocorum', 'dark']) {
       const rows = p.locator('.wait-panel[data-open] .queue-row'), bad = rows.nth(1)
       await bad.waitFor()
       expect(await fits(rows.first(), '.queue-ago,.queue-label')).toBe(true)
-      expect.soft(await hit(trigger(bad))).toBe(true)
+      expect.soft(await hit(face(bad))).toBe(true)
       await gestures(p, bad)
       expect(calls).toEqual([])
       await focusAction(p, bad, 'Delete', 2)
@@ -291,10 +303,10 @@ for (const theme of ['vocorum', 'dark']) {
       await p.keyboard.press('Enter')
       const list = p.locator('.wait-panel[data-open] .queue-rows')
       await listFocus(p, list)
-      await trigger(bad).tap()
+      await holdRow(face(bad))
       expect(calls).toEqual([])
       expect(await expanded(bad)).toBe('true')
-      await bad.getByRole('button', { name: 'Retry' }).focus()
+      await item(p, 'Retry').focus()
       await report([replacement, first])
       await rows.first().getByText('New drawing').waitFor()
       expect(await expanded(rows.first())).toBe('false')
@@ -305,8 +317,8 @@ for (const theme of ['vocorum', 'dark']) {
       expect(p.url()).toBe(url)
       expect(calls).toEqual([])
       await p.locator('.send-strip .strip-count').tap()
-      await trigger(rows.first()).tap()
-      const retry = rows.first().getByRole('button', { name: 'Retry' })
+      await holdRow(face(rows.first()))
+      const retry = item(p, 'Retry')
       expect(await hit(retry)).toBe(true)
       await retry.tap()
       await rows.first().getByText(/Already started/).waitFor()

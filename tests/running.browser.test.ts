@@ -2,6 +2,8 @@
 // changes the setting he picked, even for a selection with different models and levels.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-kit.ts'
+import { shownText, shownTexts } from './helpers.ts'
 import { kimakiModel, MODELS, seedThreads } from './kimaki-model-bot.ts'
 import { threadModel } from '../src/thread-model.ts'
 
@@ -56,7 +58,7 @@ check('a held Running row and its choices follow the same run through a switch, 
     const model = row.getByRole('button', { name: /^Change model/ })
     const reasoning = row.getByRole('button', { name: /^Change reasoning/ })
     await row.hover()
-    expect(await model.innerText()).toBe('Claude Opus 5.5')
+    expect(await shownText(model)).toBe('Claude Opus 5.5')
     const switched = threadModel(['-# *main ⋅ 1m 12s ⋅ 14% ⋅ claude-opus-5-5#high*', '-# Switched model to GPT-6.3 Astra (max)', '-# ┣ read _notes_'])!
     const next = { ...run, model: { ...switched, provider: switched.provider, effort: switched.effort! }, lastStep: 'Checking the latest build' }
     sessions[0] = next
@@ -70,8 +72,8 @@ check('a held Running row and its choices follow the same run through a switch, 
         await list.screenshot({ path: `${shots}/running-${stage}-${theme}.png`, animations: 'disabled' })
       }
     }
-    await expect.poll(() => model.innerText(), { timeout: 2000 }).toBe('GPT-6.3 Astra')
-    expect(await reasoning.innerText()).toBe('Max')
+    await expect.poll(() => shownText(model), { timeout: 2000 }).toBe('GPT-6.3 Astra')
+    expect(await shownText(reasoning)).toBe('Max')
     expect(await row.innerText()).toContain(next.lastStep)
     await model.click()
     await p.getByRole('menuitemradio', { name: 'GPT-6.3 Astra', checked: true }).waitFor()
@@ -82,7 +84,7 @@ check('a held Running row and its choices follow the same run through a switch, 
     await p.keyboard.press('Escape')
     await p.reload()
     await row.waitFor()
-    expect(await model.innerText()).toBe('GPT-6.3 Astra')
+    expect(await shownText(model)).toBe('GPT-6.3 Astra')
     expect(calls).toHaveLength(0)
   } finally { routes.clear(); lookups.length = 0; await p.context().close() }
 }, 60_000)
@@ -93,7 +95,7 @@ check('group actions preserve each model or level; Stop addresses only selected 
     const group = list.getByRole('checkbox', { name: 'Select library group' })
     const select = async () => { await group.click(); await list.getByText('2 selected').waitFor() }
     await select()
-    expect(await list.locator('.run-bar').getByRole('button').allInnerTexts()).toEqual(['Model', 'Reasoning', 'Stop'])
+    expect(await shownTexts(list.locator('.run-bar').getByRole('button'))).toEqual(['Model', 'Reasoning', 'Stop'])
     await list.getByRole('button', { name: 'Change reasoning', exact: true }).click()
     await p.getByRole('menuitemradio', { name: 'High' }).waitFor()
     expect(await p.getByRole('menuitemradio', { name: 'Max' }).count()).toBe(0)
@@ -122,22 +124,37 @@ check('group actions preserve each model or level; Stop addresses only selected 
   } finally { await p.context().close() }
 }, 60_000)
 
-check('in the phone app a hold selects a run and Stop only aborts the selected runs', async () => {
+// A run's row on touch, as every row with actions (Xipz, 19 Dec: no swipe trays, a long press opens the
+// row's full set, one hold menu per row): a hold opens its menu, which has what its tray had (Dismiss)
+// and Select, which starts a selection with that run. A hold by itself selects nothing. The other way
+// in stays in view at the section's head: Select, then a tap on each run.
+check('in the phone app a hold opens a run\'s menu, Select starts a selection with it, and Stop only aborts the selected runs', async () => {
   const { p, list, calls } = await dashboard(true)
   try {
     const row = list.locator('.ov-main').first()
     await row.scrollIntoViewIfNeeded()
-    const box = (await row.boundingBox())!
-    const cdp = await p.context().newCDPSession(p)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 30, y: box.y + 12 }] })
+    await holdRow(row)
+    const menu = p.locator('.sheet[role=menu]')
+    await menu.waitFor()
+    expect(await shownTexts(menu.getByRole('menuitem'))).toEqual(['Select', 'Dismiss'])
+    expect(await list.getByText(/\d+ selected/).count()).toBe(0)
+    await menu.getByRole('menuitem', { name: 'Select', exact: true }).tap()
     await list.getByText('1 selected').waitFor()
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await list.getByText('Build app').tap()
     await list.getByText('2 selected').waitFor()
-    expect(await list.locator('.run-bar').getByRole('button').allInnerTexts()).toEqual(['Model', 'Reasoning', 'Stop'])
+    expect(await shownTexts(list.locator('.run-bar').getByRole('button'))).toEqual(['Model', 'Reasoning', 'Stop'])
     expect(calls).toEqual([])
     await list.getByRole('button', { name: 'Stop', exact: true }).tap()
     await expect.poll(() => calls.length).toBe(2)
     expect(calls).toEqual(expect.arrayContaining([ids[0], ids[2]].map(channelId => ({ channelId, name: 'abort' }))))
+    // Stopped, the selection is over. From the head's Select: nothing chosen yet, then a tap chooses.
+    await list.getByText(/\d+ selected/).waitFor({ state: 'detached' })
+    await list.getByRole('button', { name: 'Select', exact: true }).tap()
+    await list.getByText('0 selected').waitFor()
+    await list.getByText('Read docs').tap()
+    await list.getByText('1 selected').waitFor()
+    await list.getByRole('button', { name: 'Cancel', exact: true }).tap()
+    await list.getByText(/\d+ selected/).waitFor({ state: 'detached' })
+    expect(calls).toHaveLength(2)
   } finally { await p.context().close() }
 }, 60_000)

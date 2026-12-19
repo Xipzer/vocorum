@@ -9,7 +9,7 @@ import { elapsedRun } from './run-clock.ts'
 import { below, Sheet, usePress, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { store, useMachineName, useStore } from './store.ts'
-import { SwipeRow } from './SwipeRow.tsx'
+import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 
 type Props = {
@@ -34,15 +34,15 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
   const title = names(s.title)
   const model = s.model
   const desktop = useDesktop()
-  const dismiss = <button className={desktop ? 'icon-button' : 'ov-rail-dismiss'} aria-label="Dismiss" title="Hide this row without stopping the run" onClick={() => onDismiss(s)}>
-    {desktop ? <Icon name="close" size={16} /> : 'Dismiss'}
+  const dismiss = <button className="icon-button" aria-label="Dismiss" title="Hide this row without stopping the run" onClick={() => onDismiss(s)}>
+    <Icon name="close" size={16} />
   </button>
   const body = (
     <>
       <button className="run-pick" role="checkbox" aria-label={`Select ${title}`} aria-checked={selected} onClick={() => toggle([s])}>
         <i className="st busy" /><span className="run-box">{selected && <Icon name="tick" size={14} />}</span>
       </button>
-      <button className="ov-main" {...press} onClick={() => selecting ? toggle([s]) : onOpen(s.id)}>
+      <button className="ov-main" {...(desktop ? press : {})} onClick={() => selecting ? toggle([s]) : onOpen(s.id)}>
         <span className="ov-title">{title}</span>
         <span className="ov-line">{s.lastStep ? names(s.lastStep) : 'Working'}</span>
       </button>
@@ -63,7 +63,11 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
   const row = `ov-item run-row${fade ? ' arriving' : ''}`
   if (desktop) return <div className={row} data-selected={selected}>{body}</div>
   return <div className={`${row} run-touch`} data-selected={selected}>
-    <SwipeRow className="ov-swipe" label={title} actions={!selecting && dismiss} disabled={selecting}>{body}</SwipeRow>
+    {/* A hold opens the run's menu: Select starts a selection with it (Stop and the model stay on the row). */}
+    <HoldRow className="ov-hold" label={title} title={title} actions={!selecting && [
+      { id: 'select', label: 'Select', icon: 'tick', run: () => toggle([s]) },
+      { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', why: 'Hide this row without stopping the run', run: () => onDismiss(s) },
+    ]} disabled={selecting}>{body}</HoldRow>
   </div>
 })
 

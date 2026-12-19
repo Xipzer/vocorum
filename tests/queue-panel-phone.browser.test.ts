@@ -10,8 +10,9 @@ import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, engine, MODES, ready, shots, stage, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
-import { pairedDevice, waitFor } from './helpers.ts'
+import { pairedDevice, shownText, waitFor } from './helpers.ts'
 import { pairedEvents } from './paired-events.ts'
+import { holdRow } from './hold-in-view.ts'
 
 const MIN = 60_000
 const PHONE = { width: 440, height: 956 }
@@ -141,14 +142,12 @@ inBoth('phone 440: a merged item of 19 long messages ellipsises inside the panel
       }))
       expect.soft(texts.filter((t) => !(t.ellipsis && t.cut && t.inRow && t.inPanel)), state).toEqual([])
 
-      // The compact alternative: a finger's size, in its own column, over no text.
-      const remove = await box(p, '.wait-panel .swipe-row-toggle')
-      expect.soft(Math.min(remove.width, remove.height)).toBeGreaterThanOrEqual(44)
-      const words = await boxes(p, '.wait-panel :is(.queue-line > *, .queue-part, .queue-parts-more, .queue-why, .queue-note)')
-      expect.soft(words.filter((w) => meet(remove, w)), state).toEqual([])
+      // No compact control over the text: a hold on the row opens its actions, and the row is a finger's height or more.
+      expect.soft(await item.getByRole('button', { name: /^(Delete|Remove|Move first|Retry|Edit)$/i }).count(), state).toBe(0)
+      const held = await box(p, '.wait-panel .queue-top.hold-row')
+      expect.soft(held.height).toBeGreaterThanOrEqual(44)
       const line = await box(p, '.wait-panel .queue-line')
-      expect.soft(remove.x).toBeGreaterThanOrEqual(line.right - 0.5)
-      expect.soft(remove.y < line.bottom && remove.bottom > line.y).toBe(true)
+      expect.soft(line.x >= held.x - 0.5 && line.right <= held.right + 0.5 && line.y >= held.y - 0.5 && line.bottom <= held.bottom + 0.5).toBe(true)
 
       // At most half of what is above the message box, under the header, the chat's last message
       // still showing above it; the rows scroll in the panel and the switch row is its foot.
@@ -226,11 +225,13 @@ for (const [name, size, touch] of [['a desktop 1440', { width: 1440, height: 900
       const at = await room(p)
       expect(at.panel.top).toBeGreaterThanOrEqual(at.header)
       expect(at.foot.bottom).toBeLessThanOrEqual(at.panel.bottom)
-      // The inline action under a pointer, or the compact disclosure under a finger.
-      if (!touch) await p.locator('.wait-panel .queue-row').hover()
-      const remove = await box(p, touch ? '.wait-panel .swipe-row-toggle' : '.wait-panel .queue-actions button[aria-label="Remove"]')
-      const words = await boxes(p, '.wait-panel :is(.queue-line > *, .queue-part, .queue-parts-more)')
-      expect(words.filter((w) => meet(remove, w))).toEqual([])
+      // The inline action under a pointer, over no words; under a finger none at all (a hold opens them).
+      if (!touch) {
+        await p.locator('.wait-panel .queue-row').hover()
+        const remove = await box(p, '.wait-panel .queue-actions button[aria-label="Remove"]')
+        const words = await boxes(p, '.wait-panel :is(.queue-line > *, .queue-part, .queue-parts-more)')
+        expect(words.filter((w) => meet(remove, w))).toEqual([])
+      } else expect(await p.locator('.wait-panel .queue-row').getByRole('button', { name: /^(Delete|Remove|Move first|Retry|Edit)$/i }).count()).toBe(0)
     } finally {
       await p.context().close()
     }
@@ -256,8 +257,11 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834, 1440]) {
       const panel = p.locator('.wait-panel[data-open]')
       const rows = panel.locator('.queue-row')
       const second = rows.nth(1), bad = rows.nth(2)
-      const toggle = (r: Locator) => r.locator('.swipe-row-toggle')
+      const toggle = (r: Locator) => r.getByRole('button', { name: /^Actions for queued message/ })
       const shown = (r: Locator) => toggle(r).getAttribute('aria-expanded')
+      const menu = p.locator('.sheet[role=menu]:not(.confirm)')
+      const offers = async () => (await menu.getByRole('menuitem').allInnerTexts()).map(t => t.trim())
+      const close = async () => { await p.keyboard.press('Escape'); await expect.poll(() => menu.count()).toBe(0) }
       const write = p.locator('.composer textarea').first()
       await write.fill('Kept while checking the queue')
       await write.blur()
@@ -275,48 +279,36 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834, 1440]) {
       if (stage === 'before') { await shot('actions'); return }
       expect(await sideways(p)).toEqual(fitsAcross)
       expect(await second.getByRole('button', { name: 'Delete' }).count()).toBe(0)
-      if (engine === 'chromium') {
-        const c = await p.context().newCDPSession(p)
-        const swipe = async (r: Locator, dx: number, dy = 0, cancel = false) => {
-          // An expanded neighbour can leave only the top of this row visible.
-          // Its unclipped midpoint can be on the Merge switch row instead.
-          const { x, y, hit } = await r.evaluate((el, right) => {
-            const b = el.getBoundingClientRect(), list = el.closest('.queue-rows')!.getBoundingClientRect()
-            const x = b.x + b.width * (right ? 0.3 : 0.68)
-            const y = (Math.max(b.top, list.top) + Math.min(b.bottom, list.bottom)) / 2
-            return { x, y, hit: el.contains(document.elementFromPoint(x, y)) }
-          }, dx > 0)
-          expect(hit).toBe(true)
-          await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{x,y}] })
-          for (const d of [0.4, 0.75, 1]) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + d * dx, y: y + d * dy }] })
-          await c.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] })
-        }
-        await swipe(second, -90, 0, true)
-        expect(await shown(second)).toBe('false')
-        await swipe(second, -125)
-        expect(await shown(second)).toBe('true')
-        await shot('actions')
-        await swipe(second, 94)
-        expect(await shown(second)).toBe('false')
-        await swipe(second, -110)
-        await swipe(bad, -130)
-        expect(await shown(second)).toBe('false')
-        expect(await shown(bad)).toBe('true')
-        await shot('failed')
-        await panel.locator('.queue-title').tap()
-        expect(await shown(bad)).toBe('false')
-        expect(calls).toEqual([])
-      }
+      // A hold opens the row's menu. (A drag across a row is the page's now, a swipe to the members
+      // or Back: hold-rows checks it moves nothing on the row.)
+      await holdRow(second.locator('.hold-row'))
+      await menu.waitFor()
+      expect(await shown(second)).toBe('true')
+      expect(await offers()).toEqual(['Move First', 'Delete'])
+      await shot('actions')
+      await close()
+      expect(await shown(second)).toBe('false')
+      await holdRow(bad.locator('.hold-row'))
+      await menu.waitFor()
+      expect(await offers()).toEqual(['Retry', 'Delete'])
+      await shot('failed')
+      await close()
+      expect(calls).toEqual([])
+      // The labelled alternative to a hold, from the keyboard: the same menu, and Escape gives the focus back.
       await toggle(second).focus()
       await p.keyboard.press('Enter')
-      await p.keyboard.press('Tab')
-      expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Move first')
+      await menu.waitFor()
+      // The arrow keys reach Move First (the sheet may start on its first item or before it).
+      const focused = () => p.evaluate(() => document.activeElement?.closest('.sheet[role=menu]') ? document.activeElement.textContent?.trim() : null)
+      for (let i = 0; i < 3 && await focused() !== 'Move First'; i++) await p.keyboard.press('ArrowDown')
+      expect(await focused()).toBe('Move First')
       await p.keyboard.press('Escape')
+      await expect.poll(() => menu.count()).toBe(0)
       expect(await shown(second)).toBe('false')
       expect(await toggle(second).evaluate(el => el === document.activeElement)).toBe(true)
-      await toggle(bad).tap()
-      const retry = bad.getByRole('button', { name: 'Retry' })
-      expect(await retry.locator('span').first().boundingBox()).toMatchObject({ width: 50, height: 50 })
+      await holdRow(bad.locator('.hold-row'))
+      const retry = menu.getByRole('menuitem', { name: 'Retry', exact: true })
+      expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(44)
       expect(calls).toEqual([])
       await retry.tap()
       await bad.getByText(/Already started/).waitFor()
@@ -354,54 +346,31 @@ for (const theme of ['dark', 'vocorum']) {
       const panel = p.locator('.wait-panel[data-open]')
       const row = panel.locator('.queue-row').first()
       const toggle = row.getByRole('button', { name: /^Actions for queued message 1/ })
-      const edit = row.getByRole('button', { name: 'Edit', exact: true })
-      const remove = row.getByRole('button', { name: 'Delete', exact: true })
-      const confirm = row.getByRole('group', { name: 'Delete from queue?' })
+      const menu = p.locator('.sheet[role=menu]:not(.confirm)')
+      const edit = menu.getByRole('menuitem', { name: 'Edit', exact: true })
+      const remove = menu.getByRole('menuitem', { name: 'Delete', exact: true })
+      const confirm = p.locator('.sheet.confirm')
       const shot = async (step: string) => {
         if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${shots}/waiting-${theme}-${step}.png` })
       }
       await row.getByText('Check the garden plan').waitFor()
-      expect(await edit.count()).toBe(0)
-      expect(await remove.count()).toBe(0)
+      expect(await row.getByRole('button', { name: /^(Edit|Delete)$/ }).count()).toBe(0)
       expect(await panel.locator('.queue-row').nth(1).locator('.queue-actions').getByText('Edit').count()).toBe(0)
-      if (engine === 'chromium') {
-        const client = await p.context().newCDPSession(p)
-        const face = row.locator('.swipe-row-face')
-        const start = (await face.boundingBox())!
-        const at = (dx: number) => [{ x: start.x + 240 - dx, y: start.y + start.height / 2 }]
-        await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
-        for (const dx of [32, 74, 180]) {
-          await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(dx) })
-          await expect.poll(async () => Math.round(start.x - (await face.boundingBox())!.x)).toBe(Math.min(dx, 120))
-          expect(await remove.count()).toBe(0)
-        }
-        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await client.detach()
-        await edit.waitFor()
-        expect(calls).toEqual([])
-        await row.locator('.queue-main').tap()
-        await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('false')
-      }
-      await toggle.tap()
+      // A hold reveals Edit, and Delete in its own group under it.
+      await holdRow(row.locator('.hold-row'))
       await edit.waitFor()
-      expect(await remove.count()).toBe(1)
-      expect((await remove.boundingBox())!.x - (await edit.boundingBox())!.x).toBe(60)
-      expect(await edit.locator('span').first().boundingBox()).toMatchObject({ width: 50, height: 50 })
-      expect(await remove.locator('span').first().boundingBox()).toMatchObject({ width: 50, height: 50 })
-      for (const button of [edit, remove]) {
-        expect(await button.evaluate(el => {
-          const r = el.getBoundingClientRect(), row = el.closest('.queue-top')!.getBoundingClientRect()
-          return r.top >= row.top && r.bottom <= row.bottom && [r.top + 3, r.bottom - 3].every(y => el.contains(document.elementFromPoint(r.x + r.width / 2, y)))
-        })).toBe(true)
-      }
+      expect(calls).toEqual([])
+      expect(await menu.locator('.sheet-group').evaluateAll(gs => gs.map(g => [...g.querySelectorAll('[role=menuitem]')].map(i => (i as HTMLElement).innerText.trim())))).toEqual([['Edit'], ['Delete']])
+      for (const item of [edit, remove]) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44)
       await shot('shown')
       await remove.tap()
-      await confirm.waitFor()
+      await confirm.getByRole('menuitem', { name: 'Delete', exact: true }).waitFor()
       await shot('confirm')
-      const cancel = confirm.getByRole('button', { name: 'Cancel' })
-      expect(await cancel.evaluate(el => el === document.activeElement)).toBe(true)
-      await cancel.press('Enter')
-      expect(await remove.evaluate(el => el === document.activeElement)).toBe(true)
+      // Put away, the question sends nothing.
+      await p.keyboard.press('Escape')
+      await confirm.waitFor({ state: 'detached' })
+      expect(calls).toEqual([])
+      await holdRow(row.locator('.hold-row'))
       await remove.tap()
       await confirm.waitFor()
       await report([next, ...plain(now)])
@@ -410,18 +379,20 @@ for (const theme of ['dark', 'vocorum']) {
       expect(await toggle.getAttribute('aria-expanded')).toBe('false')
       await p.keyboard.press('Enter')
       expect(calls).toEqual([])
-      await toggle.tap()
-      await edit.tap()
+      // From the keyboard, Edit opens the exact source.
+      await toggle.focus()
+      await p.keyboard.press('Enter')
+      await edit.click()
       const editor = p.locator(`#m-${two.id} .edit-box textarea`)
       await editor.waitFor()
       expect(await editor.inputValue()).toBe('Check the planting dates')
       expect(await p.locator(`#m-${one.id} .edit-box`).count()).toBe(0)
       await editor.press('Escape')
       await p.locator('.strip-count').tap()
-      await toggle.tap()
+      await holdRow(row.locator('.hold-row'))
       await remove.tap()
       expect(calls).toEqual([])
-      await confirm.getByRole('button', { name: 'Delete' }).tap()
+      await confirm.getByRole('menuitem', { name: 'Delete', exact: true }).tap()
       await expect.poll(() => calls).toEqual([{ item: 'choice', action: 'remove' }])
     } finally { await p.context().close(); await report([merged(Date.now())]) }
   }, 35_000)
@@ -444,7 +415,8 @@ test.skipIf(!behaviour || engine !== 'chromium')('a diagonal vertical pan scroll
     await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await c.detach()
     await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(20)
-    expect(await list.locator('.queue-top[data-open]').count()).toBe(0)
+    expect(await p.locator('.sheet').count()).toBe(0)
+    expect(await list.locator('.hold-row[data-pressing]').count()).toBe(0)
     expect(calls).toEqual([])
   } finally { await p.context().close(); await report([merged(Date.now())]) }
 }, 30_000)
@@ -588,13 +560,13 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a jo
     await panel.getByText('Merging, waiting for the agent…').waitFor()
     expect(await merge.getAttribute('aria-disabled')).toBe('true')
     expect((await fromBot(job, 'PUT', { state: 'done', value: 3 })).status).toBe(200)
-    await expect.poll(() => count.innerText()).toBe('19 waiting')
+    await expect.poll(() => shownText(count)).toBe('19 waiting')
     expect(await panel.locator('.waiting-jobs').count()).toBe(0)
     expect(await panel.locator('.queue-merge-note').innerText()).toContain('Merging')
     await snapshot('pending')
     release()
     await panel.getByText('19 messages as one').waitFor()
-    await expect.poll(() => count.innerText()).toBe('1 waiting')
+    await expect.poll(() => shownText(count)).toBe('1 waiting')
     await panel.getByRole('button', { name: '16 more' }).tap()
     expect(await panel.locator('.queue-part .queue-text').allTextContents()).toEqual(input.map(part => part.text))
     expect(await sideways(p)).toEqual(fitsAcross)

@@ -4,6 +4,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
+import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 60_000)
@@ -53,10 +54,13 @@ async function fixture(theme: string, hold?: 'upload' | 'post', statuses: number
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap()
     await dialog.waitFor({ state: 'detached' })
   }
+  // A phone's Remove is in the menu a hold on the attachment opens.
+  const menu = p.locator('.sheet[role=menu]')
   const remove = async (i: number) => {
-    const row = rows.nth(i)
-    await row.locator('.swipe-row-toggle').tap()
-    return row.getByRole('button', { name: 'Remove notes.txt' })
+    await holdRow(rows.nth(i).locator('.hold-row'))
+    const item = menu.getByRole('menuitem', { name: 'Remove Attachment', exact: true })
+    await item.waitFor()
+    return item
   }
   const finish = async () => {
     const response = p.waitForResponse(hold === 'post' ? '**/client/channels/*/messages' : '**/client/uploads')
@@ -69,7 +73,7 @@ async function fixture(theme: string, hold?: 'upload' | 'post', statuses: number
     await p.unrouteAll({ behavior: 'wait' })
     await p.context().close()
   }
-  return { p, dialog, rows, uploads, posts, choose, send, cancel, remove, finish, close }
+  return { p, dialog, rows, menu, uploads, posts, choose, send, cancel, remove, finish, close }
 }
 
 for (const theme of ['vocorum', 'dark']) {
@@ -161,7 +165,8 @@ for (const theme of ['vocorum', 'dark']) {
       await x.dialog.locator('.share-error').waitFor()
       const saved = (await meta(p)).attempt
       expect(saved.indices).toEqual([0, 2])
-      expect(await x.rows.locator('.swipe-row-toggle').count()).toBe(0)
+      expect(await x.rows.getByRole('button', { name: /^Actions for/ }).count()).toBe(0)
+      expect(await x.rows.locator('.hold-row[data-hold]').count()).toBe(0)
       expect(await x.dialog.locator('textarea').evaluate((el: HTMLTextAreaElement) => el.readOnly)).toBe(true)
       // A private WebKit context can drop its memory-only Cache Storage when
       // the last document goes away. Keep an inert origin document during
@@ -235,7 +240,7 @@ for (const theme of ['vocorum', 'dark']) {
       } else await p.mouse.up()
       await frame(p)
       expect(await x.rows.count()).toBe(change === 'file' ? 1 : 2)
-      expect(await x.rows.locator('[data-open]').count()).toBe(0)
+      expect(await x.menu.count()).toBe(0)
       expect(x.uploads).toEqual([])
       await x.choose('website')
       await x.send()

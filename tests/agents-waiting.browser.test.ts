@@ -1,7 +1,8 @@
 import path from 'node:path'
 import type { Locator } from 'playwright-core'
 import { expect, test } from 'vitest'
-import { engine, ready, shots, stage, startFold } from './fold-kit.ts'
+import { ready, shots, stage, startFold } from './fold-kit.ts'
+import { holdRow } from './hold-in-view.ts'
 
 for (const size of ['desktop', 'phone'] as const) {
   test.skipIf(!ready)(`${size}: Agents opens on visible requests and follows dismissal, answers and fresh requests`, async () => {
@@ -46,21 +47,15 @@ for (const size of ['desktop', 'phone'] as const) {
       }
       await counts(2)
       const review = panel.locator('.ov-item', { hasText: 'Review the cover' })
-      if (phone && engine === 'webkit') {
-        await review.getByRole('button', { name: 'Actions for Review the cover' }).tap()
-      } else if (phone) {
-        // Swiping over the question reveals Dismiss without opening or answering it.
+      if (phone) {
+        // A hold on the question offers Dismiss without opening or answering it; the row draws no Dismiss itself.
         expect(await review.getByRole('button', { name: 'Dismiss' }).count()).toBe(0)
-        const cdp = await p.context().newCDPSession(p)
-        const box = (await review.locator('.ov-main').boundingBox())!
-        const point = (dx: number) => ({ x: box.x + box.width - 40 - dx, y: box.y + 10 })
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(0)] })
-        for (const dx of [20, 50, 80, 110]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(dx)] })
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await review.getByRole('button', { name: 'Dismiss' }).waitFor()
+        await holdRow(review)
+        const dismiss = p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Dismiss', exact: true })
+        await dismiss.waitFor()
         await counts(2)
-      }
-      await press(review.getByRole('button', { name: 'Dismiss' }))
+        await dismiss.tap()
+      } else await press(review.getByRole('button', { name: 'Dismiss' }))
       await counts(1)
       await p.reload()
       await p.locator('.app').waitFor()

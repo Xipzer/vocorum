@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { appKeyboard, MODES, ready, safeArea, shots, stage, startFold, type Fold, engine } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
+import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -72,16 +73,18 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       expect(await lists.count()).toBe(2)
       expect((await measure()).every(([client, scroll]) => client! >= scroll!)).toBe(true)
       expect(await reachable(toggle)).toBe(true)
-      const actions = panel.locator('.swipe-row-toggle')
-      expect(await reachable(actions)).toBe(true)
-      await actions.tap()
-      const remove = panel.getByRole('button', { name: 'Delete', exact: true })
+      // A hold on the queued row opens its menu; Delete there asks first, and a tap beside the question keeps it.
+      const row = panel.locator('.queue-row .hold-row').first()
+      expect(await reachable(row)).toBe(true)
+      await holdRow(row)
+      const remove = p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Delete', exact: true })
       await expect.poll(() => reachable(remove)).toBe(true)
       await remove.tap()
-      const confirm = panel.getByRole('group', { name: 'Delete from queue?' })
-      await confirm.getByRole('button', { name: 'Cancel' }).tap()
+      const confirm = p.locator('.sheet.confirm')
+      await confirm.getByRole('menuitem', { name: 'Delete', exact: true }).waitFor()
+      await p.locator('.sheet-layer').tap({ position: { x: 20, y: 20 } })
+      await confirm.waitFor({ state: 'detached' })
       expect(await count.innerText()).toBe('1 job · 1 waiting')
-      await actions.tap()
       for (let i = 2; i <= 16; i++) await job(i)
       await queue(16)
       await count.filter({ hasText: '16 jobs · 16 waiting' }).waitFor()

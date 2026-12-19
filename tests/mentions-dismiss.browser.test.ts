@@ -158,7 +158,8 @@ test.skipIf(!behaviour)('a phone: reveal a mention’s actions without dismissin
   await f.go(p, '#/inbox')
   const line = p.locator('.inbox-panel .notif', { hasText: 'The build box is back' }).filter({ hasText: 'mentioned you in' })
   await line.waitFor()
-  expect(await line.locator('button').count()).toBe(0)
+  // Drawn on the row: nothing. Its hidden Actions is a keyboard's and VoiceOver's way to the hold's menu (HoldRow).
+  expect(await line.locator('button:not(.hold-row-a11y)').count()).toBe(0)
   const face = line.locator('.notif-open')
   const hold = async () => {
     await face.evaluate(el => el.scrollIntoView({ block: 'center' }))

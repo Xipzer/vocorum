@@ -86,6 +86,10 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
 // (Not the inert attribute: it has the whole app styled and laid out again as it changes, 40 to
 // 50 ms on a long list, in the frame the sheet opens. A dialog and settings, which also take the
 // app from the keyboard and from reading, hold it with holdApp.)
+/** A press on a layer over the page (a sheet, a modal, a dialog), which may be drawn far from what
+ *  opened it (HoldRow's menu is over the whole screen): never "somewhere else" to what lies under it. */
+export const onLayer = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('.modal-layer, .sheet-layer, [role=dialog]'))
+
 const behind = (e: Event) => {
   const layer = top()
   const surface = layer && !layer.late ? layer.surface?.() : null
@@ -403,8 +407,13 @@ export function useBackEntry(open: boolean, onBack: () => void, /** What it is (
   const id = place ? `place:${place}` : made
   const run = useRef(onBack)
   run.current = onBack
+  // Its entry already on its way back (back()): what closes it next must not take another step. A
+  // sheet whose owner goes in the tick its confirmed action runs (a queue row drawn anew by that
+  // very action) was stepped back twice, past the app's first page.
+  const stepped = useRef(false)
   useEffect(() => {
     if (!open) return
+    stepped.current = false
     let url = location.href, live = true
     backOpen.add(id)
     const onPop = () => {
@@ -429,13 +438,18 @@ export function useBackEntry(open: boolean, onBack: () => void, /** What it is (
       // not when a layer opened as this closed already has the top: that entry stays and is
       // stepped over later.
       queueMicrotask(() => {
-        if (backOpen.has(id)) return
-        if (entryLayers().at(-1) === id && location.href === url) travel(false)
+        if (backOpen.has(id) || stepped.current) return
+        if (entryLayers().at(-1) === id && location.href === url) { stepped.current = true; travel(false) }
       })
     }
   }, [open, id])
   return {
     isTop: () => entryLayers().at(-1) === id,
-    back: () => (entryLayers().at(-1) === id ? travel(false) : run.current()),
+    back: () => {
+      if (entryLayers().at(-1) !== id) return run.current()
+      if (stepped.current) return
+      stepped.current = true
+      travel(false)
+    },
   }
 }

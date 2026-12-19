@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator } from 'playwright-core'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
@@ -81,14 +82,16 @@ for (const size of ['desktop','phone'] as const) for (const theme of ['vocorum',
       if (stage) await p.screenshot({ path: `${shots}/${stage}-${size}-${theme}-reminders.png`, animations: 'disabled' })
       expect.soft(await panel.getByText('Review tomorrow').count()).toBe(0)
       expect.soft(await panel.getByText('Latest choice').count()).toBe(1)
+      // A phone's bookmark offers Remove Bookmark in the menu a hold on it opens.
       if (size === 'desktop') await panel.getByRole('tab', { name: 'Bookmarks' }).click()
       else {
         await p.goBack()
         await panel.locator('.panel-head').getByRole('button', { name: 'Bookmarks' }).click()
-        await panel.getByRole('button', { name: /^Actions for bookmark/ }).tap()
+        await holdRow(panel.locator('.reminder-row', { has: p.getByRole('button', { name: /^Actions for bookmark/ }) }))
       }
       const sent = p.waitForRequest('**/client/bookmarks/*/92')
-      await panel.getByRole('button', { name: 'Remove bookmark' }).click()
+      if (size === 'desktop') await panel.getByRole('button', { name: 'Remove bookmark' }).click()
+      else await p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remove Bookmark', exact: true }).tap()
       await sent
       f.hub.events.send('SAVED_MESSAGE_CREATE', { ...saved, message: { ...saved.message, content: 'Updated bookmark' } })
       await panel.getByText('Updated bookmark', { exact: false }).waitFor()

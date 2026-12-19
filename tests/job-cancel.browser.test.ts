@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90000)
@@ -49,12 +50,14 @@ for (const mode of ['desktop', 'phone', 'phone-app', 'tablet', 'tablet-app']) {
       await p.locator('.strip-count').click()
       await list.waitFor()
       await capture('list', list)
+      // On touch the row draws no Cancel: a hold on it opens Cancel Job in the menu, and neither sends nor opens the job.
       if (touch) {
-        await list.getByRole('button', { name: 'Actions for Review files' }).tap()
+        expect(await list.getByRole('button', { name: 'Cancel Review files' }).count()).toBe(0)
+        await holdRow(list.locator('.job-row').first())
         expect(requests).toHaveLength(0)
         expect(await list.locator('.job-line').getAttribute('aria-expanded')).toBe('false')
       }
-      const stop = list.getByRole('button', { name: 'Cancel Review files' })
+      const stop = touch ? p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Cancel Job', exact: true }) : list.getByRole('button', { name: 'Cancel Review files' })
       await stop.waitFor()
       if (touch) expect((await stop.boundingBox())!.height).toBeGreaterThanOrEqual(44)
       const response = p.waitForResponse(`**${x.path}`)

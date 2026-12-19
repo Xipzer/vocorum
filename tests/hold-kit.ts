@@ -1,0 +1,56 @@
+// A finger on a row, the same in Chromium and WebKit: the page's own touch and pointer events, as
+// iOS sends them (WebKit makes its touches the old way, as lists). A hold rests the finger, a drag
+// moves it sideways; `during` runs while the finger is still down.
+import type { Locator } from 'playwright-core'
+
+type Finger = { hold?: number; dx?: number; from?: number }
+
+const finger = (row: Locator, { hold = 0, dx = 0, from = 60 }: Finger, phase: 'down' | 'up') => row.evaluate(async (r, { hold, dx, from, phase }) => {
+  const w = window as unknown as { __finger?: { target: Element; x: number; y: number } }
+  const doc = document as unknown as { createTouch?: (...a: unknown[]) => Touch; createTouchList?: (...t: Touch[]) => TouchList }
+  const old = (() => { try { new Touch({ identifier: 1, target: r, clientX: 0, clientY: 0 }); return false } catch { return true } })()
+  const touch = (target: Element, cx: number, y: number) => old ? doc.createTouch!(window, target, 1, cx, y, cx, y) : new Touch({ identifier: 1, target, clientX: cx, clientY: y })
+  const list = (t: Touch[]) => (old ? doc.createTouchList!(...t) : t) as unknown as Touch[]
+  const fire = (target: Element, type: string, t: Touch[], c: Touch[]) => target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: list(t), targetTouches: list(t), changedTouches: list(c) }))
+  const point = (target: Element, type: string, x: number, y: number) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 31, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y }))
+  if (phase === 'down') {
+    const b = r.getBoundingClientRect(), x = b.left + Math.min(from, b.width / 2), y = b.top + Math.min(b.height / 2, 22)
+    const target = document.elementFromPoint(x, y)!
+    w.__finger = { target, x, y }
+    point(target, 'pointerdown', x, y)
+    fire(target, 'touchstart', [touch(target, x, y)], [touch(target, x, y)])
+    let at = x
+    for (let i = 1; dx && i <= 10; i++) {
+      await new Promise(res => setTimeout(res, 20))
+      at = x + (dx * i) / 10
+      point(target, 'pointermove', at, y)
+      fire(target, 'touchmove', [touch(target, at, y)], [touch(target, at, y)])
+    }
+    w.__finger.x = at
+    if (hold) await new Promise(res => setTimeout(res, hold))
+    return
+  }
+  const { target, x, y } = w.__finger!
+  point(target, 'pointerup', x, y)
+  fire(target, 'touchend', [], [touch(target, x, y)])
+  delete w.__finger
+}, { hold, dx, from, phase })
+
+/** A finger held still on the row for `ms` (a hold is 500 ms); `during` runs 350 ms in (lit,
+ *  before the menu comes) and `held` once the hold has fired, both before it lifts. */
+export async function holdRow(row: Locator, { ms = 700, during, held }: { ms?: number; during?: () => Promise<void>; held?: () => Promise<void> } = {}) {
+  const p = row.page()
+  await finger(row, {}, 'down')
+  const t0 = Date.now()
+  await p.waitForTimeout(350)
+  if (during) await during()
+  await p.waitForTimeout(Math.max(0, ms - (Date.now() - t0)))
+  if (held) await held()
+  await finger(row, {}, 'up')
+}
+
+/** A finger drawn sideways across the row by `dx`, then lifted. */
+export async function dragRow(row: Locator, dx: number) {
+  await finger(row, { dx, from: 200 }, 'down')
+  await finger(row, {}, 'up')
+}

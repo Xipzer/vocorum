@@ -17,12 +17,12 @@ import { live, type Job } from './jobs.ts'
 import { motionAt, settleAtOnce } from './motion.ts'
 import { queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
 import { Switch } from './Switch.tsx'
-import { SwipeRow } from './SwipeRow.tsx'
+import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { liveRows } from './live-rows.ts'
 import { ago } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { explain } from './Tooltip.tsx'
-import { useLayer } from './layers.ts'
+import { onLayer, useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useStore } from './store.ts'
 import { clock, plain } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
@@ -234,17 +234,8 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdi
       growth.current = was && Math.abs(to - was.to) < 0.5 ? run(was.from, was.to, time) : Math.abs(to - from) < 0.5 ? null : run(from, to, 0)
       if (!want.current) growth.current?.anim.pause()
     }
-    const watch = new MutationObserver(changes => {
-      ease()
-      // The exposed controls can be below the scroll edge on a short phone.
-      // Bring just the new rail into view, without moving keyboard focus.
-      for (const { attributeName, target } of changes) {
-        if (attributeName === 'data-open' && target instanceof Element && target.matches('.queue-top[data-open]')) {
-          target.querySelector('.swipe-row-actions')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-        }
-      }
-    })
-    watch.observe(el, { childList: true, subtree: true, characterData: true, attributeFilter: ['data-open'] })
+    const watch = new MutationObserver(ease)
+    watch.observe(el, { childList: true, subtree: true, characterData: true })
     return () => {
       watch.disconnect()
       growth.current?.anim.cancel()
@@ -272,7 +263,8 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdi
   // A press anywhere else puts it away, as a menu.
   useEffect(() => {
     if (!open) return
-    const away = (e: PointerEvent) => { if (e.target instanceof Node && !panel.current?.contains(e.target) && !countButton.current?.contains(e.target)) setOpen(false) }
+    // A row's menu (HoldRow) is drawn over the whole screen, out of the panel: a press on it is the panel's.
+    const away = (e: PointerEvent) => { if (e.target instanceof Node && !panel.current?.contains(e.target) && !countButton.current?.contains(e.target) && !onLayer(e.target)) setOpen(false) }
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
   }, [open])
@@ -330,37 +322,6 @@ type RowNote = { kind: 'waiting' | 'failed' | 'started'; text: string; item: Que
 const DONE: Record<QueueAction, string> = { remove: 'removed', first: 'moved', retry: 'sent again' }
 // How long "Already started" stays on a row that has in fact left the queue.
 const STARTED_MS = 4000
-
-// off: as on a desktop row, a press is answered on the row (why not now) and nothing is sent.
-// held: nothing can be pressed while access is checked again.
-function QueueReveal({ edit, extra, run, off, held, why }: {
-  edit?: () => void; extra?: 'first' | 'retry'; run: (action: QueueAction) => void; off: boolean; held: boolean; why?: string
-}) {
-  const [asking, ask] = useState(false)
-  const cancel = useRef<HTMLButtonElement>(null), remove = useRef<HTMLButtonElement>(null)
-  const returning = useRef(false)
-  useLayoutEffect(() => {
-    if (asking) cancel.current?.focus({ preventScroll: true })
-    else if (returning.current) remove.current?.focus({ preventScroll: true })
-    returning.current = false
-  }, [asking])
-  if (asking) return (
-    <span className="queue-confirm" role="group" aria-label="Delete from queue?">
-      <span>Delete from queue?</span>
-      <button type="button" ref={cancel} onClick={() => { returning.current = true; ask(false) }}>Cancel</button>
-      <button type="button" className="danger" disabled={held} onClick={() => { ask(false); run('remove') }}>Delete</button>
-    </span>
-  )
-  return (
-    <span className="queue-actions">
-      {extra && <button type="button" aria-label={extra === 'first' ? 'Move first' : 'Retry'} title={why} aria-disabled={off || undefined} disabled={held} onClick={() => run(extra)}>
-        <span><Icon name={extra === 'first' ? 'moveFirst' : 'retry'} size={22} /></span>{extra === 'first' ? 'Move first' : 'Retry'}
-      </button>}
-      {edit && <button type="button" disabled={off || held} onClick={edit}><span><Icon name="pencil" size={22} /></span>Edit</button>}
-      <button type="button" ref={remove} className="danger" title={why} aria-disabled={off || undefined} disabled={held} onClick={() => (off ? run('remove') : ask(true))}><span><Icon name="trash" size={22} /></span>Delete</button>
-    </span>
-  )
-}
 
 function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: string; width?: number; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void; phone: boolean }) {
   const queue = useThreadQueue(channelId, true)
@@ -518,25 +479,23 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
           const source = item.messageId && messages?.find(m => m.id === item.messageId)
           const edit = source && onEdit && !item.parts?.length && source.author.id === me && source.content && !source.local && !source.pending
             ? () => onEdit(source.id) : undefined
-          const actions = !gone && (!desktop ? (
-            <QueueReveal off={off} held={pending} why={why} edit={edit} extra={item.undelivered ? 'retry' : i > 0 ? 'first' : undefined} run={action => void act(item, action)} />
-          ) : (
+          // On touch, in the menu a hold on the row opens. off: as on a desktop row, a press is answered
+          // on the row (why not now) and nothing is sent. held: nothing can be pressed while access is checked again.
+          const extra = item.undelivered ? 'retry' : i > 0 ? 'first' : undefined
+          const held: RowAction[] = gone ? [] : [
+            ...(extra ? [{ id: extra, label: extra === 'first' ? 'Move First' : 'Retry', icon: extra === 'first' ? 'moveFirst' as const : 'retry' as const, tone: 'accent' as const, why, disabled: pending, run: () => void act(item, extra) }] : []),
+            ...(edit ? [{ id: 'edit', label: 'Edit', icon: 'pencil' as const, disabled: off || pending, run: edit }] : []),
+            { id: 'remove', label: 'Delete', icon: 'trash', tone: 'destructive', why, disabled: pending, ...(!off && { confirm: { title: 'Delete from queue?', label: 'Delete' } }), run: () => void act(item, 'remove') },
+          ]
+          const actions = !gone && desktop && (
             <span className="queue-actions">
               {item.undelivered
                 ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" size={18} /></button>
                 : i > 0 && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" size={18} /></button>}
               <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => void act(item, 'remove')}><Icon name="trash" size={18} /></button>
             </span>
-          ))
-          return (
-            <li key={item.id} className="queue-item">
-              {i === divider && <div className="queue-divider" role="presentation"><span>From agents · after yours</span></div>}
-              <div className="queue-row" data-undelivered={item.undelivered ? '' : undefined} data-note={n?.kind}>
-                <span className="queue-pos num" aria-hidden="true">{i + 1}</span>
-                <div className="queue-cell">
-                  {/* The report can reuse an item id or move it to another slot.
-                      Don't let a revealed button silently take the new revision. */}
-                  <SwipeRow key={!desktop ? JSON.stringify([channelId, me, access, queue?.revision, i, item, off, pending]) : undefined} reveal className="queue-top" label={`queued message ${i + 1} from ${who}`} actions={actions}>
+          )
+          const main = (
                     <div className="queue-main" {...(jump && { role: 'button', tabIndex: 0, title: 'Jump to this message', onClick: jump, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump() } } })}>
                       <span className="queue-line">
                         <span className="queue-who">{who}</span>
@@ -549,7 +508,17 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
                       {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
                       {n && <span className={`queue-note${n.kind === 'waiting' ? ' shimmer' : ''}`} role="status">{n.text}</span>}
                     </div>
-                  </SwipeRow>
+          )
+          return (
+            <li key={item.id} className="queue-item">
+              {i === divider && <div className="queue-divider" role="presentation"><span>From agents · after yours</span></div>}
+              <div className="queue-row" data-undelivered={item.undelivered ? '' : undefined} data-note={n?.kind}>
+                <span className="queue-pos num" aria-hidden="true">{i + 1}</span>
+                <div className="queue-cell">
+                  {/* The report can reuse an item id or move it to another slot.
+                      Don't let an open menu silently take the new revision. */}
+                  {desktop ? <div className="queue-top">{main}{actions}</div>
+                    : <HoldRow key={JSON.stringify([channelId, me, access, queue?.revision, i, item, off, pending])} className="queue-top" label={`queued message ${i + 1} from ${who}`} title="Queued Message" actions={held}>{main}</HoldRow>}
                   {item.parts && item.parts.length > 0 && <QueueParts parts={item.parts} me={me} />}
                 </div>
               </div>

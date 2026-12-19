@@ -60,7 +60,7 @@
 .job-row, .job-cancel { display: flex; align-items: center; min-width: 0; }
 .job-cancel { justify-content: flex-end; gap: var(--r-inline); }
 .job-row .job-cancel { flex: none; max-width: 40%; flex-direction: column; }
-.job-row > .swipe-row { flex: 1; }
+.job-row > .hold-row { flex: 1; }
 .job-target { flex: 1; min-width: 0; position: relative; }
 /* Jump is a quiet word on the row, not a pill: it takes colour only under the pointer or focus. */
 .job-jump {
@@ -90,7 +90,6 @@
   .job-jump { min-width: 44px; min-height: 44px; }
   .job-entry:has(> .job-line[aria-expanded="false"]) + .job-jump { display: none; }
 }
-.job-row .swipe-row-actions .job-cancel { max-width: none; }
 .job-cancel .job-error { overflow-wrap: anywhere; }
 .job-stop {
   padding-inline: var(--control-pad);

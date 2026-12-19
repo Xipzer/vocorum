@@ -35,17 +35,13 @@
   & .result.thread-row { width: 100%; }
   & > .result.thread-row { padding-right: 48px; }
   & > .alert-dismiss { position: absolute; right: 8px; top: 8px; }
-  & .notification-swipe .alert-dismiss { width: auto; padding: 0 12px; gap: 6px; font: 500 14px/20px var(--font); }
 }
 
-/* Touch rows share one reveal button. Reserve the intrinsic width of the
-   timestamp (and repeat count), rather than overlaying a fixed 64px slot. */
-.notification-swipe {
+/* Touch rows: their actions stand behind them (HoldRow). The timestamp (and repeat count)
+   keeps its own width. */
+.notification-hold {
   flex: 1;
   grid-column: 1 / -1;
-  & :is(.mention-actions, .cm-actions) { position: static; visibility: visible; }
-  & .swipe-row-actions button { min-width: 44px; min-height: 44px; }
-  & .swipe-row-actions .cm-act { display: grid; }
   & :is(.mention-open, .cm-main, .reminder-main, .inbox-place) { width: 100%; min-height: 44px; }
   & .ov-main { grid-template-columns: 16px minmax(0, 1fr); }
   & .mention-by { display: flex; align-items: baseline; }
@@ -59,11 +55,11 @@
 }
 .pin-by { display: contents; }
 html:not([data-desktop]) {
-  & .pin .swipe-row-content { display: flex; align-items: center; gap: 8px; }
+  & .pin .hold-row-content { display: flex; align-items: center; gap: 8px; }
   & .pin-by { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; }
   & .pin-by .num { flex: none; max-width: 100%; white-space: normal; }
   & .pin-actions button, & .mentions-page .cm-group-head button { min-width: 44px; min-height: 44px; }
-  & .mentions-page .cm-group-head .swipe-row-content { display: flex; align-items: center; }
+  & .mentions-page .cm-group-head .hold-row-content { display: flex; align-items: center; }
   & .mentions-page .cm-group-head .cm-where { flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; row-gap: 2px; }
   & .mentions-page .cm-group-head .cm-server { max-width: 100%; }
   & .inbox-card .inbox-by { min-width: 0; }
@@ -116,7 +112,10 @@ html[data-desktop] .side-panel.inbox-panel.popout {
 .notifications .notif-section { margin: 0; padding: 18px 24px 4px; font: 600 15px/20px var(--font); color: var(--text-muted); }
 .notif-open { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 17px; row-gap: 8px; padding: 15px 17px 15px 24px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .notif-open:focus-visible { outline-offset: -2px; }
-.notif-open[data-pressing] { background: var(--fill-hover); }
+/* The row is a HoldRow: what is held lights edge to edge, as Discord's list. */
+.notif > .hold-row[data-hold] { border-radius: 0; }
+.notif > .hold-row > .hold-row-content { display: block; }
+.notif > .hold-row[data-pressing] { background: var(--fill-hover); }
 .notif-avatar { grid-row: 1 / span 2; width: 48px; height: 48px; }
 .notif-avatar .avatar.panel { width: 48px; height: 48px; font-size: 20px; }
 .notif-glyph { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--bg-4); color: var(--text-strong); }

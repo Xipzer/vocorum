@@ -1,6 +1,6 @@
-// Fresh phone documents: real PanelFrame, Sheet, SwipeRow and browser history, synthetic mentions.
+// Fresh phone documents: real PanelFrame, Sheet, HoldRow and browser history, synthetic mentions.
 // A phone's Inbox is Discord's Notifications page (19 Dec): its rows are `.notif-open`, with no buttons or
-// swipe on them; a hold (or the menu key) opens the row's sheet, Remove Notification first.
+// swipe on them; a hold (or the menu key) opens the row's menu, Remove Notification first.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -106,7 +106,7 @@ async function open(theme: string, menu: 'Notifications' | 'Mention') {
   await settled()
   if (menu === 'Notifications') await p.getByRole('button', { name: 'More', exact: true }).tap()
   else await row.dispatchEvent('contextmenu', { clientX: 152, clientY: 200 })
-  const item = p.locator('.inbox-panel .sheet-layer.phone .sheet-item').first()
+  const item = p.locator('.sheet-layer.phone .sheet-item').first()
   await item.waitFor()
   await settled()
   expect(await item.innerText()).toMatch(menu === 'Notifications' ? /Show Role Mentions/ : /Remove Notification/)

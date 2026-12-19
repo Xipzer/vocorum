@@ -2278,7 +2278,7 @@ test.skipIf(!ready)('thread cards: the meta line starts under the name, in the c
   await page.keyboard.press('Escape')
 }, 30_000)
 
-test.skipIf(!ready)('overview on a phone: disclosing Dismiss keeps the age visible and readable', async () => {
+test.skipIf(!ready)('overview on a phone: the row\'s Actions menu offers Dismiss and leaves the age visible and readable', async () => {
   const { ownerUserId } = hub.options.config
   const ask = await demo.kimaki.threads.create({ name: 'Pick the release train' })
   await ask.send(`<@${ownerUserId}> **Question:** Beta first, or straight to stable?`)
@@ -2289,8 +2289,8 @@ test.skipIf(!ready)('overview on a phone: disclosing Dismiss keeps the age visib
     const item = p.locator('.ov-item', { hasText: 'Pick the release train' })
     const age = item.locator('.ov-age')
     const actions = item.getByRole('button', { name: 'Actions for Pick the release train' })
-    const dismiss = item.getByRole('button', { name: 'Dismiss', exact: true })
-    await actions.scrollIntoViewIfNeeded()
+    const dismiss = p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Dismiss', exact: true })
+    await item.scrollIntoViewIfNeeded()
     const readable = () => age.evaluate(el => {
       const r = el.getBoundingClientRect()
       return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
@@ -2298,25 +2298,27 @@ test.skipIf(!ready)('overview on a phone: disclosing Dismiss keeps the age visib
     expect(await age.innerText()).toBe('now')
     await expect.poll(readable).toBe(true)
     expect(await actions.getAttribute('aria-expanded')).toBe('false')
-    expect(await dismiss.count()).toBe(0)
-    // The labelled alternative to swiping must also work from the keyboard.
-    await actions.press('Enter')
+    // The row draws no Dismiss: a hold opens it in the menu.
+    expect(await item.getByRole('button', { name: 'Dismiss', exact: true }).count()).toBe(0)
+    const before = await age.boundingBox()
+    // The labelled alternative to a hold must also work from the keyboard.
+    await actions.focus()
+    await p.keyboard.press('Enter')
     await dismiss.click({ trial: true })
     expect(await actions.getAttribute('aria-expanded')).toBe('true')
-    expect(await dismiss.evaluate(el => getComputedStyle(el).opacity)).toBe('1')
-    const action = (await dismiss.boundingBox())!
-    // The rail may sit beside or below the words. It must clear the age
-    // in either layout and leave the title fully in view.
-    await expect.poll(() => age.evaluate((el, button) => {
-      const date = el.getBoundingClientRect()
-      return Math.max(button.x - date.right, button.y - date.bottom)
-    }, action)).toBeGreaterThanOrEqual(4)
+    // The row stays as it was under the menu: the age where it stood, the title fully in view.
+    expect(await age.boundingBox()).toEqual(before)
     expect(await item.locator('.ov-title').evaluate(el => {
       const b = el.getBoundingClientRect()
       return b.left >= 0 && b.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1
     })).toBe(true)
     expect(await age.innerText()).toBe('now')
-    expect(await readable()).toBe(true)
+    // Put away, the age is as readable as before it opened, and the focus is back on Actions.
+    await p.keyboard.press('Escape')
+    await dismiss.waitFor({ state: 'detached' })
+    await expect.poll(readable).toBe(true)
+    await expect.poll(() => actions.evaluate(el => el === document.activeElement)).toBe(true)
+    await p.keyboard.press('Enter')
     await dismiss.tap()
     await item.waitFor({ state: 'detached' })
   } finally { await ctx.close() }

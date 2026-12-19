@@ -152,7 +152,8 @@ inBoth('on touch the mention keeps its time clear of the row\'s end; a hold reve
   await p.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)))
   const [row, time] = await Promise.all([mention.boundingBox(), mention.locator('.notif-ago').boundingBox()])
   expect(time!.x + time!.width).toBeLessThanOrEqual(row!.x + row!.width - 12)
-  expect(await mention.locator('button').count()).toBe(0)
+  // Drawn on the row: nothing. Its hidden Actions is a keyboard's and VoiceOver's way to the hold's menu (HoldRow).
+  expect(await mention.locator('button:not(.hold-row-a11y)').count()).toBe(0)
   const face = mention.locator('.notif-open'), b = (await face.boundingBox())!
   if (engine === 'chromium') {
     const c = await p.context().newCDPSession(p)

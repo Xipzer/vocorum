@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.ts'
 import { useDestinations } from './destinations.ts'
 import { Dialog } from './Dialog.tsx'
-import { SwipeRow } from './SwipeRow.tsx'
+import { HoldRow } from './HoldRow.tsx'
 import { liveRows } from './live-rows.ts'
 import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
@@ -189,7 +189,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
                   <Icon name="close" size={14} />
                 </button>
                 return <li key={shared.files.indexOf(f)} className="share-file" aria-label={f.name}>
-                  {desktop ? <>{name}{remove}</> : <SwipeRow className="share-attachment" label={`attachment ${i + 1}, ${f.name}`} actions={!frozen && remove}>{name}</SwipeRow>}
+                  {desktop ? <>{name}{remove}</> : <HoldRow className="share-attachment" label={`attachment ${i + 1}, ${f.name}`} title={f.name} actions={!frozen && [{ id: 'remove', label: 'Remove Attachment', name: `Remove ${f.name}`, icon: 'close', tone: 'destructive', run: () => setFiles(list => list.filter(file => file !== f)) }]}>{name}</HoldRow>}
                 </li>
               })}
           </ul>

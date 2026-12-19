@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() })
@@ -85,8 +86,11 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', '
         await head('Bookmarks').click()
       }
       const first = row('First save')
-      if (size === 'phone') await first.getByRole('button', { name: /^Actions for bookmark/ }).tap()
-      await first.getByRole('button', { name: 'Remind me' }).click()
+      // A phone's Remind Me is in the menu a hold on the bookmark opens.
+      if (size === 'phone') {
+        await holdRow(first)
+        await p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remind Me', exact: true }).click()
+      } else await first.getByRole('button', { name: 'Remind me' }).click()
       const choice = p.getByRole('menuitem', { name: /In 20 minutes/ })
       await choice.waitFor()
       f.hub.events.send('SAVED_MESSAGE_CREATE', saved('862', 'Updated save'))

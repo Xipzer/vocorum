@@ -1,7 +1,7 @@
 // Live progress in history and the Waiting panel. Terminal outcomes stay in history.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
-import { SwipeRow } from './SwipeRow.tsx'
+import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { amount, hasCancelStatus, part, useJobCancel, type Job, type Progress } from './jobs.ts'
 import { clock } from './text.ts'
@@ -80,10 +80,10 @@ function CancelJob({ job, children }: { job: Job; children?: ReactNode }) {
       aria-label={`${pending ? 'Cancellation requested for' : 'Cancel'} ${job.label}${online ? '' : ' (offline)'}`}
       onClick={send}>{pending ? 'Cancelling…' : online ? 'Cancel' : 'Offline'}</button>}
   </div>
-  // Only an available list action goes behind a swipe. Keep the history
+  // Only an available list action goes in the menu a hold opens. Keep the history
   // card, progress of a cancellation and any refusal or retry in plain view.
   if (children && !desktop && online && !pending && !error) {
-    return <SwipeRow key={job.thread_id} label={job.label} actions={control}>{children}</SwipeRow>
+    return <HoldRow key={job.thread_id} className="job-hold" label={job.label} title={job.label} actions={[{ id: 'cancel', label: 'Cancel Job', name: `Cancel ${job.label}`, icon: 'stop', tone: 'destructive', run: send }]}>{children}</HoldRow>
   }
   return <>{children}{control}</>
 }

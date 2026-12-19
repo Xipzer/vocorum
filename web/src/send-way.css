@@ -287,63 +287,10 @@
 .queue-auto-sub.shimmer { justify-self: start; }
 .queue-auto-sub.failed { color: var(--danger-text); }
 .queue-row[data-note='started'] .queue-line { opacity: 0.6; }
-.queue-top:not([data-slide]) > .swipe-row-actions { display: contents; }
-.queue-top[data-slide] { align-items: center; gap: 0; }
-.queue-top[data-reveal] {
-  min-height: 76px;
-  touch-action: pan-y;
-  /* The trailing edge tracks the finger. Keep the sender and the start of
-     the message legible, including in a narrow split view. */
-  & .swipe-row-content { padding-inline-start: var(--swipe-offset); }
-  & .queue-line { flex-wrap: wrap; row-gap: 0; }
-  & .queue-line > :is(.queue-label, .queue-ago) { max-width: 100%; overflow-wrap: anywhere; }
-  & .queue-line > .queue-text { flex-basis: 100%; order: 5; }
-  & > .swipe-row-actions { background: none; height: 76px; margin-block: auto; }
-  & .queue-actions { gap: 0; padding: 0; }
-  & .queue-actions button {
-    display: grid;
-    justify-items: center;
-    align-content: center;
-    gap: 3px;
-    width: 60px;
-    flex: none;
-    padding: 0;
-    font: 500 12px/16px var(--font);
-    color: var(--text);
-    white-space: nowrap;
-  }
-  /* Fan the actions out from the trailing edge. Keep their hit boxes
-     inside the row even at rest and while reversing the gesture. */
-  & .queue-actions button:nth-last-child(2) { transform: translateX(max(0px, calc(60px - var(--swipe-offset) / 2))); }
-  & .queue-actions button:nth-last-child(3) { transform: translateX(max(0px, calc(120px - var(--swipe-offset) * 2 / 3))); }
-  @media (prefers-reduced-motion: no-preference) {
-    &:not([data-dragging]) .queue-actions button { transition: transform var(--t-fast) ease-out; }
-    &:not([data-dragging]) .swipe-row-content { transition: padding-inline-start var(--t-fast) ease-out; }
-  }
-  & .queue-actions button > span {
-    display: grid;
-    place-items: center;
-    width: 50px;
-    height: 50px;
-    border-radius: 50%;
-    background: var(--accent);
-    color: var(--accent-ink);
-  }
-  & .queue-actions .danger > span { background: var(--danger); color: white; }
-  & .queue-actions button:active > span { filter: brightness(.86); }
-  & .queue-actions button:is(:disabled, [aria-disabled]) { opacity: var(--disabled-opacity); }
-  & .queue-confirm {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: center;
-    text-align: center;
-    width: 156px;
-    font: 500 13px/18px var(--font);
-  }
-  & .queue-confirm > span { grid-column: 1 / -1; }
-  & .queue-confirm button { height: 44px; font-weight: 600; color: var(--text); }
-  & .queue-confirm .danger { color: var(--danger-text); }
-}
+.queue-top:not([data-hold]) { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.queue-top[data-hold] .queue-line { flex-wrap: wrap; row-gap: 0; }
+.queue-top[data-hold] .queue-line > :is(.queue-label, .queue-ago) { max-width: 100%; overflow-wrap: anywhere; }
+.queue-top[data-hold] .queue-line > .queue-text { flex-basis: 100%; order: 5; }
 .queue-actions { flex: none; display: flex; gap: 2px; padding-top: 4px; }
 .queue-actions .icon-button { width: 28px; height: 28px; border-radius: 6px; }
 .queue-actions .icon-button.danger:not([aria-disabled]) { color: var(--danger); }
@@ -354,8 +301,8 @@
 }
 /* A pointer shows a row's actions on hover and on focus; its age gives them the room. */
 @media (hover: hover) and (pointer: fine) {
-  .queue-row:not(:hover, :focus-within) .queue-top:not([data-slide]) .queue-actions { position: absolute; opacity: 0; pointer-events: none; }
-  .queue-row:is(:hover, :focus-within) .queue-top:not([data-slide]) .queue-line > .queue-ago { display: none; }
+  .queue-row:not(:hover, :focus-within) .queue-top:not([data-hold]) .queue-actions { position: absolute; opacity: 0; pointer-events: none; }
+  .queue-row:is(:hover, :focus-within) .queue-top:not([data-hold]) .queue-line > .queue-ago { display: none; }
 }
 /* Not delivered: the red edge every accented card has (card-edges.css). */
 .queue-row[data-undelivered] { border: 1px solid var(--line-strong); padding-left: 16px; }

@@ -391,7 +391,11 @@ test.skipIf(!behaviour)('phone: who and when, then the first line; nothing runs 
   expect(box!.x + box!.width - (text!.x + text!.width)).toBeLessThanOrEqual(24)
   expect(time!.x).toBeGreaterThanOrEqual(author!.x + author!.width)
   expect(time!.y).toBeLessThan(text!.y)
-  expect(await rows.locator('button').count()).toBe(0)
+  // No button is drawn on a row: each has only its Actions for a keyboard or VoiceOver, drawn nowhere (HoldRow).
+  const actions = rows.getByRole('button', { name: /^Actions for/ })
+  expect(await rows.locator('button').count()).toBe(await actions.count())
+  expect(await actions.count()).toBe(await rows.count())
+  expect(await actions.evaluateAll(all => all.every(el => { const r = el.getBoundingClientRect(); return r.width <= 1 && r.height <= 1 }))).toBe(true)
   expect(await p.locator('.inbox-panel .panel-body').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
   await p.context().close()
 }, 60_000)
