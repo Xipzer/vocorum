@@ -534,10 +534,17 @@ function useMentions(guildId?: string, channelId?: string) {
   }
   const listed = useRef(mentions)
   useLayoutEffect(() => { listed.current = mentions }, [mentions])
-  // The listing, its retry and any outstanding Undo belong to this grant.
-  // Clear them before painting, even after a previous retry or restore.
+  // The listing is his, for this place: another person or place starts from none, before painting.
+  // A new grant for him (a reconnect) reads it again with the rows kept, as Discord's inbox does,
+  // so a list being read again is never blanked to Loading nor drawn anew under his finger.
+  const viewer = useStore(d => d.viewerVersion)
   useLayoutEffect(() => {
     setMentions(null)
+    setError(null)
+  }, [viewer, guildId, channelId])
+  // Its retry and any outstanding Undo belong to this grant.
+  // Clear them before painting, even after a previous retry or restore.
+  useLayoutEffect(() => {
     setError(null)
     writes.current = Promise.resolve()
     targets.current.clear()
