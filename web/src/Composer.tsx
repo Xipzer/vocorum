@@ -2030,8 +2030,6 @@ export function Composer({
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => recorder.lift(e),
     onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => recorder.drop(e),
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-    // A held key presses the button again and again: once is enough.
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault() },
   }
   const discardVoice = (at: SheetAt) =>
     setSheet({

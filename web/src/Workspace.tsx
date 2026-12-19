@@ -408,7 +408,7 @@ export function Versions({ output, v, onV }: { output: Output; v: number; onV: (
   const n = output.versions.length
   if (n < 2) return null
   return (
-    <span className="look-versions" role="group" aria-label="Versions">
+    <span className="look-versions" role="group" aria-label="Versions" data-key-repeat="">
       <button className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
         <Icon name="chevron" size={16} className="flip" />
       </button>

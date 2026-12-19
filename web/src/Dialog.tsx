@@ -16,9 +16,9 @@ import { leave, motion } from './text.ts'
 import { isPhone } from './viewport.ts'
 
 const contain = (e: SyntheticEvent) => e.stopPropagation()
-// The app's own chords (Ctrl+K, Ctrl+/) still pass: they open and close dialogs. A held Enter or Space
-// presses nothing in a dialog (own-press.ts): the key that opened it, still down when the focus is in
-// its first field, never sends the form as it stands, and no button of it is pressed again and again.
+// The app's own chords (Ctrl+K, Ctrl+/) still pass: they open and close dialogs. A held Enter sends no
+// form (own-press.ts): the key that opened the dialog, still down when the focus is in its first field,
+// never sends it as it stands. (Its buttons, as every control, take no repeat at all.)
 const containKey = (e: React.KeyboardEvent) => { pressOnce(e); if (!(e.ctrlKey || e.metaKey)) e.stopPropagation() }
 const contained = { onKeyDown: containKey, onWheel: contain, onTouchStart: contain, onTouchMove: contain, onPointerDown: contain, onClick: contain, onContextMenu: contain }
 

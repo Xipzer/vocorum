@@ -479,10 +479,11 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       </div>
       {items.length > 1 && (
         <>
-          <button className="lightbox-nav prev" onClick={(e) => (stop(e), step(-1))} aria-label="Previous" title="Previous">
+          {/* Held, a key steps on through the pictures (own-press.ts). */}
+          <button className="lightbox-nav prev" data-key-repeat="" onClick={(e) => (stop(e), step(-1))} aria-label="Previous" title="Previous">
             <Icon name="back" size={24} />
           </button>
-          <button className="lightbox-nav next" onClick={(e) => (stop(e), step(1))} aria-label="Next" title="Next">
+          <button className="lightbox-nav next" data-key-repeat="" onClick={(e) => (stop(e), step(1))} aria-label="Next" title="Next">
             <Icon name="chevron" size={24} />
           </button>
         </>

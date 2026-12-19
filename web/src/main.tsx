@@ -2,6 +2,7 @@ import { Component, Profiler, StrictMode, useEffect, type ReactNode } from 'reac
 import { createRoot } from 'react-dom/client'
 import './motion.ts'
 import './stylesheets.ts'
+import './own-press.ts'
 import { App } from './App.tsx'
 import { call } from './api.ts'
 import { applyDisplay, savedDisplay } from './display.ts'

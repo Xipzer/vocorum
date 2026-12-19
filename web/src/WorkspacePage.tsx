@@ -302,7 +302,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
   const tools = (
     <>
       {n > 1 && (
-        <span className="look-versions" role="group" aria-label="Versions">
+        <span className="look-versions" role="group" aria-label="Versions" data-key-repeat="">
           <button className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
             <Icon name="chevron" size={16} className="flip" />
           </button>

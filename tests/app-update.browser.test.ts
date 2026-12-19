@@ -83,6 +83,24 @@ check('a waiting update shows in the title bar, and a failed install leaves the 
   waiting = '9.9.9'
 })
 
+check('the key that opens the update dialog, held, does not restart the app to update', async () => {
+  const page = await open(false)
+  const button = page.getByRole('button', { name: 'Version 9.9.9 is ready. Restart to update.', exact: true })
+  await button.waitFor()
+  await button.focus()
+  // Enter held: the dialog opens with the keyboard on Restart to update, and the repeats do not press it.
+  await page.keyboard.down('Enter')
+  const restart = page.getByRole('dialog', { name: 'Vocorum updates', exact: true }).getByRole('button', { name: 'Restart to update', exact: true })
+  await restart.waitFor()
+  await expect.poll(() => restart.evaluate((el) => el === document.activeElement)).toBe(true)
+  for (let i = 0; i < 8; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(40) }
+  await page.keyboard.up('Enter')
+  expect(await installs(page)).toEqual([])
+  // A new press on it installs.
+  await page.keyboard.press('Enter')
+  await expect.poll(() => installs(page)).toHaveLength(1)
+})
+
 check('with automatic updates on, a waiting update installs after five minutes untouched, never sooner', async () => {
   const page = await open(true, (p) => p.clock.install())
   await page.getByRole('button', { name: 'Version 9.9.9 is ready. Restart to update.', exact: true }).waitFor()

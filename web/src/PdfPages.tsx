@@ -165,7 +165,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
         ))}
       </div>
       {count > 1 && (
-        <div className="pdf-pager" role="group" aria-label="Pages">
+        <div className="pdf-pager" role="group" aria-label="Pages" data-key-repeat="">
           <button type="button" className="icon-button" disabled={at <= 1} onClick={() => go(at - 1)} aria-label="Previous page" title="Previous page">
             <Icon name="chevron" size={16} className="up" />
           </button>

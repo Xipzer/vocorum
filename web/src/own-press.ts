@@ -1,30 +1,58 @@
 // A key presses what it went down on, once. Two things a held Enter or Space would otherwise do:
 // - repeat: a button under a held Enter is clicked again for every repeat the keyboard sends, so one
-//   long press armed and then confirmed, or opened a question and then answered it;
+//   long press armed and then confirmed, opened a question and then answered it, or sent a choice
+//   again each time the answer came back;
 // - land elsewhere: the key that opened a menu, a question or a dialog is still down when the focus
 //   has moved into it, and what it then reaches is pressed by a key that began on another control.
-// `pressOnce` (onKeyDown, on a control or on what holds controls) refuses the first, `strayPress`
-// (in onClick) names the second. Typing is left alone: a held Enter in a text box of several lines is
-// new lines, and a held Space in any field is spaces.
+//
+// The rule is one listener, for the whole app: a repeated Enter or Space on a control (a button, a
+// link, a menu item, a tab, a summary) does nothing. No click, and no handler below the window hears
+// it. Typing is left alone: a field or an editable text keeps every repeat, and so is a Space held on a
+// link, which presses nothing and scrolls the page. A control that is meant
+// to step while the key is held (the next picture, the next page) says so with `data-key-repeat`, on
+// itself or on its group.
+//
+// Two things the listener cannot see are named for the places that need them: `pressOnce` (a held
+// Enter in a field of a form sends the form: a dialog passes its keys through it) and `strayPress`
+// (a click made by a key whose press began on another control: a sheet's items ask it). That one
+// needs no repeat: a browser sends an Enter's click to what has the focus after its key-down was
+// handled, so a key-down that opens a sheet and moves the focus into it would press the sheet's item.
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
-
-// What the Enter or Space now held went down on.
-let pressOn: EventTarget | null = null
-if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) pressOn = e.target }, true)
-  // After the click a Space sends as it comes up.
-  window.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') window.setTimeout(() => (pressOn = null), 0) }, true)
-  window.addEventListener('blur', () => (pressOn = null))
-}
 
 const LINES = 'textarea, [contenteditable]:not([contenteditable="false"])'
 const FIELD = `input:not([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]), select, ${LINES}`
+const CONTROL = 'button, a[href], area[href], summary, input[type=button], input[type=submit], input[type=reset], [role=button], [role=link], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab]'
+// Space never presses a link: on one it scrolls the page, and held it goes on scrolling.
+const LINK = 'a[href], area[href], [role=link]'
+const REPEATS = '[data-key-repeat]'
 
-/** For onKeyDown: a repeated Enter or Space presses nothing (no click, no form sent). */
+// What the Enter or Space now held went down on, and when a key event of it was last heard. A click a
+// key makes comes with its key event, so a press older than STRAY_MS made no click of now: one whose
+// key-up never reached the page (an input method or a system sheet took it) stops counting then, and
+// does not refuse what an assistive technology presses later (a click with no key and no pointer).
+const STRAY_MS = 1000
+let pressOn: EventTarget | null = null, pressAt = 0
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    pressAt = performance.now()
+    if (!e.repeat) return void (pressOn = e.target)
+    if (!(e.target instanceof Element) || e.target.closest(FIELD) || e.target.closest(REPEATS)) return
+    const control = e.target.closest(CONTROL)
+    if (!control || (e.key === ' ' && control.matches(LINK))) return
+    e.preventDefault()
+    e.stopPropagation()
+  }, true)
+  // After the click a Space sends as it comes up.
+  window.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') { pressAt = performance.now(); window.setTimeout(() => (pressOn = null), 0) } }, true)
+  window.addEventListener('blur', () => (pressOn = null))
+}
+
+/** For onKeyDown of what holds a form: a repeated Enter in a field of one line sends nothing (a text of several lines keeps its new lines, and every field its spaces). */
 export function pressOnce(e: ReactKeyboardEvent | KeyboardEvent) {
   if (!e.repeat || !(e.target instanceof Element)) return
   if (e.key === 'Enter' ? !e.target.closest(LINES) : e.key === ' ' && !e.target.closest(FIELD)) e.preventDefault()
 }
 
 /** In onClick: whether the click is a key's (no pointer made it) whose press began on another control. */
-export const strayPress = (e: ReactMouseEvent | MouseEvent) => e.detail === 0 && pressOn !== null && pressOn !== e.currentTarget
+export const strayPress = (e: ReactMouseEvent | MouseEvent) => e.detail === 0 && pressOn !== null && pressOn !== e.currentTarget && performance.now() - pressAt < STRAY_MS

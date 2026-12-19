@@ -7,7 +7,7 @@ import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
 import { leave } from './text.ts'
-import { pressOnce, strayPress } from './own-press.ts'
+import { strayPress } from './own-press.ts'
 import { Switch } from './Switch.tsx'
 import { DESKTOP, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
 import { sheetOpens } from './keyboard.ts'
@@ -494,9 +494,6 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         aria-expanded={more ? fly?.label === action.label : undefined}
         data-more={more ? action.label : undefined}
         data-costly={action.costly ? '' : undefined}
-        // An item answers only a key press that began on it, once (own-press.ts): the key that opened the
-        // sheet, held or still down, never presses what the sheet holds.
-        onKeyDown={pressOnce}
         disabled={action.disabled}
         onPointerEnter={isPhone ? undefined : (e) => {
           if (e.pointerType !== 'mouse') return
@@ -505,6 +502,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           else if (fly) flyTimer.current = window.setTimeout(() => setPath(open => open.slice(0, depth)), 150)
         }}
         onClick={(e) => {
+          // An item answers only a key press that began on it (own-press.ts): the key that opened the
+          // sheet, still down, never presses what the sheet holds. A held key repeats on no control.
           if (strayPress(e)) return
           if (more && openFly(action, e.currentTarget, lastInput === 'key', depth)) return
           finish(action.run, action.duringTap)
