@@ -1075,7 +1075,12 @@ class Store {
       const staleFrom = m.staleFrom ?? m.list.findLast((x) => !x.local)?.id
       return [id, staleFrom === m.staleFrom ? m : { ...m, staleFrom }]
     }))
-    this.set({ online, sessions, messages, eventsClosed: true, presencePending: true, accessVersion: (this.data.accessVersion ?? 0) + 1 })
+    // Access may have changed unseen from the moment live events stop, so what was asked before then
+    // is not trusted (accessVersion), and open server menus close. A try that fails while there are
+    // none (still connecting, or a retry while out of reach) changes nothing: counted, it closed an
+    // open menu at every try (batch390 N1). The next connection's catch-up reads access again.
+    const lost = this.data.online
+    this.set({ online, sessions, messages, eventsClosed: true, presencePending: true, ...(lost && { accessVersion: (this.data.accessVersion ?? 0) + 1 }) })
     // No catch-up is tried while the hub is out of reach: the next connection starts one.
     for (const tries of this.catchUps.values()) {
       window.clearTimeout(tries.retry)

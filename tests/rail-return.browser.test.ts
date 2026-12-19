@@ -126,7 +126,8 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       const { read } = await fixtures(p)
       const header = p.locator('.side-title')
-      const name = await header.innerText()
+      // WebKit and Chromium end a block's innerText differently: the name is its text.
+      const name = (await header.innerText()).trim()
       const target = p.locator('.rail button[aria-label^="Garden"]')
       for (const [button, title, expected] of [
         [target, 'Garden', { '204': '800204', '207': '800207' }],
