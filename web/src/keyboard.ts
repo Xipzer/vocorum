@@ -107,12 +107,15 @@ export const FIELD = 'textarea, input:not([type=button]):not([type=checkbox]):no
 // how far the keyboard is going (what open sheets were last given, as a move set off).
 let sheetRest = 0
 let sheetUp = 0
-// When a field last let go of a keyboard that was up (0: a field has it again, or it stayed up).
+// When a field last let go of a keyboard that was up (0: a field has it again).
 let fieldLeft = 0
-// A blur takes the keyboard down, and the app says so a few frames later. One that did not after all
-// (the app still shows it up this long after, and has said nothing): what set off or opened for its
-// going is put back over it.
-const STAYED_MS = 600
+// A blur takes the keyboard down, and the app says so a few frames later, or much later when its
+// bridge is busy. Until it does, what set off or opened for the keyboard's going stays where that
+// put it. Only a field taking the focus again says the keyboard stayed (the app says nothing then:
+// nothing moved), and puts it all back over the keyboard at once. Time says nothing: a sheet, and
+// the box, put back over the keyboard after 600 ms of silence rose and then fell with a slow
+// announcement. (The app's own view of the keyboard cannot be asked here: where it lies over the
+// page WebKit is deaf to it, Keyboard.swift, so the visual viewport never shows it.)
 /** A field has let go of the keyboard and the app has not yet said what the keyboard did: it says
  *  so a few frames later, and until then still shows it up. */
 export const keyboardLeft = () => fieldLeft > 0 && (Number(document.documentElement.dataset['kbAt']) || 0) < fieldLeft && px('--kb-height') > 0
@@ -281,21 +284,22 @@ export function installKeyboardOverlay() {
     dock()
   }
   // A field focused while the keyboard is up (the next field of a form): the keyboard does not move.
+  // One focused while the page took the keyboard for going (a field had let go, or the box had set
+  // off ahead of its own blur) and the app still shows it up: it stayed. The box goes back up, and
+  // every open sheet goes over it.
   const focused = (e: FocusEvent) => {
-    if (e.target instanceof Element && e.target.matches(FIELD)) fieldLeft = 0
+    if (e.target instanceof Element && e.target.matches(FIELD)) {
+      fieldLeft = 0
+      if (!keyboard && root.dataset['kb'] === 'open' && px('--kb-height') > 0) go()
+      else if (keyboard > 0) sheets(keyboard)
+    }
     if (keyboard > 0) room(true)
   }
   // A field let go while its keyboard was up, to no other field (a frame may hold one of its own).
   const left = (e: FocusEvent) => {
     const to = e.relatedTarget
     if (!(keyboard > 0 && e.target instanceof Element && e.target.matches(FIELD)) || (to instanceof Element && to.matches(`${FIELD}, iframe`))) return
-    const at = (fieldLeft = Date.now())
-    window.setTimeout(() => {
-      if (fieldLeft !== at || !keyboardLeft()) return
-      // The keyboard stayed: a sheet opened meanwhile from the screen's edge goes over it.
-      fieldLeft = 0
-      sheets(keyboard)
-    }, STAYED_MS)
+    fieldLeft = Date.now()
   }
   // A sheet open over the chat rises with the keyboard (composer.css): its layer is given the height.
   const sheets = (height: number) => {
@@ -425,9 +429,9 @@ export function installKeyboardOverlay() {
     follow = go
     lead = () => {
       if (!keyboard || stand || yielding || root.dataset['kb'] !== 'open') return false
+      // (A focus that moves on to another field before the blur keeps the keyboard: `focused`
+      // brings the box back.)
       go(true)
-      // A blur that did not take the keyboard down after all: the box goes back up.
-      window.setTimeout(() => { if (!keyboard && px('--kb-height') > 0) go() }, STAYED_MS)
       return true
     }
     watch.observe(root, { attributes: true, attributeFilter: ['style', 'data-kb', 'data-kb-moving'] })

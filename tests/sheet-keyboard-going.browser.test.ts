@@ -13,6 +13,9 @@
 // The keyboard is the app's, standing in: it goes a few frames after the field lets go, on its own
 // clock, as his does. Both ways a tap can leave the focus: with the box until the page lets go (an
 // iPhone's buttons take no focus), and gone already when the sheet opens.
+// And what says the keyboard stayed after a field let go of it: a field taking the focus again, never
+// time. The app's word that it went can come late (a busy bridge): put back over the keyboard after
+// 600 ms of silence, the sheet (and the box) rose 336 px and fell again when the word came.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { appKeyboard, behaviour, overlayOn, startFold, type Fold } from './fold-kit.ts'
@@ -35,14 +38,15 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const KEYBOARD = 336
-type Frame = { top: number; lift: number; layer: [number, number]; inFoot: boolean }
+type Frame = { at: number; top: number; lift: number; layer: [number, number]; inFoot: boolean }
 type Focus = 'kept' | 'gone'
 // What the page keeps for this file, read through a cast of its own: no name is added to every test's Window.
 type Going = { sheetFilm: Frame[]; keyboardSaid: number }
 
 // The chat as the app shows it with the keyboard up over a draft, and what stands in for the phone:
 // where a tap leaves the focus, and the keyboard going down once no field has it.
-async function typing(channel: string, focus: Focus) {
+// `says`: how long after the last field lets go the app says the keyboard went (null: it never does).
+async function typing(channel: string, focus: Focus, says: number | null = focus === 'kept' ? 50 : 120) {
   const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { ios: true, touch: true })
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   await f.go(p, `#/c/${channel}`)
@@ -53,7 +57,7 @@ async function typing(channel: string, focus: Focus) {
   await appKeyboard(p, KEYBOARD)
   await expect.poll(() => p.locator('.chat-foot').first().evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBeGreaterThan(KEYBOARD - 40)
   await box.fill('A draft, half typed')
-  await p.evaluate((focus) => {
+  await p.evaluate(({ focus, says }) => {
     const field = (el: Element | null) => Boolean(el?.matches('textarea, input'))
     // An iPhone's button takes no focus: the box keeps it until the page lets go. Or the focus has
     // left the box by the time anything opens (a control that takes it).
@@ -62,7 +66,7 @@ async function typing(channel: string, focus: Focus) {
     // The keyboard goes down some frames after the last field lets go, and the app says so then.
     const page = window as unknown as Going
     page.keyboardSaid = 0
-    addEventListener('focusout', () => setTimeout(() => {
+    if (says !== null) addEventListener('focusout', () => setTimeout(() => {
       if (field(document.activeElement) || page.keyboardSaid) return
       const r = document.documentElement
       r.dataset['kbAt'] = String(Date.now())
@@ -72,7 +76,7 @@ async function typing(channel: string, focus: Focus) {
       r.dataset['kb'] = 'closed'
       window.dispatchEvent(new Event('vocorum:viewport'))
       page.keyboardSaid = performance.now()
-    }, focus === 'kept' ? 50 : 120), true)
+    }, says), true)
     // Every frame the newest sheet is drawn in.
     page.sheetFilm = []
     const frame = () => {
@@ -81,12 +85,12 @@ async function typing(channel: string, focus: Focus) {
       if (layer && sheet) {
         const l = layer.getBoundingClientRect()
         const lifted = getComputedStyle(layer).translate
-        page.sheetFilm.push({ top: sheet.getBoundingClientRect().top, lift: lifted === 'none' ? 0 : -(parseFloat(lifted.split(' ')[1] ?? '0') || 0), layer: [Math.round(l.top), Math.round(l.height)], inFoot: Boolean(layer.closest('.chat-foot')) })
+        page.sheetFilm.push({ at: performance.now(), top: sheet.getBoundingClientRect().top, lift: lifted === 'none' ? 0 : -(parseFloat(lifted.split(' ')[1] ?? '0') || 0), layer: [Math.round(l.top), Math.round(l.height)], inFoot: Boolean(layer.closest('.chat-foot')) })
       }
       requestAnimationFrame(frame)
     }
     requestAnimationFrame(frame)
-  }, focus)
+  }, { focus, says })
   return p
 }
 
@@ -191,3 +195,50 @@ test.skipIf(!behaviour)('as the app: a sheet opened while a field keeps the keyb
     await expect.poll(lifted).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+// The app's word comes late: 900 ms after the box let go. Until then nothing says the keyboard stayed,
+// and the sheet keeps the place it opened in.
+for (const focus of ['kept', 'gone'] as const) {
+  test.skipIf(!behaviour)(`as the app, typing: a sheet opened as the keyboard goes is not put back over it while the app's word is late (focus ${focus})`, async () => {
+    const p = await typing(f.demo.kimaki.id, focus, 900)
+    try {
+      await p.locator('.new-thread-model button.model-pill').tap()
+      await p.locator('.sheet-layer.phone .sheet').last().waitFor()
+      await expect.poll(() => p.evaluate(() => (window as unknown as Going).keyboardSaid > 0), { message: 'the app said the keyboard went', timeout: 5000 }).toBe(true)
+      await p.waitForTimeout(500)
+      const film = await p.evaluate(() => (window as unknown as Going).sheetFilm)
+      expect(film.length).toBeGreaterThan(5)
+      expect.soft(Math.max(...film.map((x) => x.lift)), 'most the sheet stood lifted over the keyboard that was going').toBeLessThan(1)
+      // The box behind it did not come back up either.
+      expect.soft(Math.round(p.viewportSize()!.height - (await p.locator('.composer-box').first().evaluate((el) => el.getBoundingClientRect().bottom))), 'the box at rest at the screen\'s foot').toBeLessThan(60)
+      expect(Math.round(p.viewportSize()!.height - (await p.locator('.sheet-layer.phone .sheet').last().evaluate((el) => el.getBoundingClientRect().bottom)))).toBe(0)
+    } finally { await p.context().close() }
+  }, 60_000)
+
+  // The keyboard stays after all: a field takes the focus (one in the sheet, under the finger) before
+  // the app has said anything, and it never does, as nothing moved. The sheet goes over the keyboard at
+  // once. (After the box had let go by itself it stayed under the keyboard for good; led by the page,
+  // it came up only once 600 ms had passed.)
+  test.skipIf(!behaviour)(`as the app, typing: a field that takes the focus again keeps the keyboard, and the open sheet goes over it at once (focus ${focus})`, async () => {
+    const p = await typing(f.demo.kimaki.id, focus, null)
+    try {
+      await p.locator('.new-thread-model button.model-pill').tap()
+      const sheet = p.locator('.sheet-layer.phone .sheet').last()
+      await sheet.waitFor()
+      const focused = await sheet.evaluate((el) => {
+        const field = Object.assign(document.createElement('input'), { className: 'probe-field' })
+        field.style.cssText = 'position: absolute; top: 0; left: 0; width: 40px; height: 20px; opacity: 0.01'
+        el.prepend(field)
+        field.focus({ preventScroll: true })
+        return performance.now()
+      })
+      await p.waitForTimeout(900)
+      const film = await p.evaluate(() => (window as unknown as Going).sheetFilm)
+      const over = film.find((x) => x.at >= focused && Math.round(x.lift) === 336)
+      expect(over, `the sheet over the keyboard (lift at the end ${Math.round(film.at(-1)!.lift)})`).toBeTruthy()
+      expect.soft(Math.round(over!.at - focused), 'how long after the field took the focus').toBeLessThan(350)
+      expect(Math.round(film.at(-1)!.lift)).toBe(KEYBOARD)
+      expect(await p.evaluate(() => document.activeElement?.className)).toBe('probe-field')
+    } finally { await p.context().close() }
+  }, 60_000)
+}

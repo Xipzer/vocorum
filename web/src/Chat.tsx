@@ -6,6 +6,7 @@ import { motionAt } from './motion.ts'
 import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { api, ApiError, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
 import { Avatar, DmAvatar, DmPresence } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
@@ -72,9 +73,9 @@ import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
 import { isFailure, isRetryOnly, resumeParts, waitLine } from './resume.ts'
 import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
-import { dragKeyboardDown, isDesktop, isPhone } from './viewport.ts'
+import { dragKeyboardDown, isDesktop, isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
-import { layerOpen } from './layers.ts'
+import { layerOpen, useLayerOpen } from './layers.ts'
 import { barCount, barHeight, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
@@ -2080,6 +2081,16 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
 // The fade's height above the line over the message box (08-composer.css, --fade-above).
 const UNDER_PX = 54
 
+// The chat's snackbar (an error, a notice) stands over the foot. On a phone, while a sheet, dialog or
+// viewer is open over the app, it is drawn at the body instead, at the screen's head over that layer:
+// in the foot it lay under the layer's dim and behind the sheet, its Dismiss out of reach.
+function Snackbar({ ok, children }: { ok?: boolean; children: ReactNode }) {
+  const phone = useMediaQuery(PHONE)
+  const over = useLayerOpen() && phone
+  const bar = <div className={`snackbar${ok ? ' ok' : ''}${over ? ' over-layer' : ''}`} role={ok ? 'status' : 'alert'}>{children}</div>
+  return over ? createPortal(bar, document.body) : bar
+}
+
 export function Chat({
   channel,
   state,
@@ -3286,20 +3297,20 @@ export function Chat({
         {output || note ? (
           <div className="output-bar">
             {toast ? (
-              <div className="snackbar" role="alert">
+              <Snackbar>
                 <Icon name="error" size={18} />
                 <span>{toast}</span>
                 <button className="icon-button" onClick={() => setToast(null)} aria-label="Dismiss">
                   <Icon name="close" size={16} />
                 </button>
-              </div>
+              </Snackbar>
             ) : (
               notice && (
-                <div className="snackbar ok" role="status">
+                <Snackbar ok>
                   <Icon name="check" size={18} />
                   <span>{notice}</span>
                   {noticeAction && <button className="link-button snackbar-action" onClick={() => { noticeAction.run(); store.notice('') }}>{noticeAction.label}</button>}
-                </div>
+                </Snackbar>
               )
             )}
             <span>{note ?? 'Output only. Agents post here; there is nothing to reply to.'}</span>
@@ -3317,13 +3328,13 @@ export function Chat({
         ) : channel.thread_metadata?.archived ? (
           <div className="archived-bar">
             {toast && (
-              <div className="snackbar" role="alert">
+              <Snackbar>
                 <Icon name="error" size={18} />
                 <span>{toast}</span>
                 <button className="icon-button" onClick={() => setToast(null)} aria-label="Dismiss">
                   <Icon name="close" size={16} />
                 </button>
-              </div>
+              </Snackbar>
             )}
             This session is archived.
             {/* The hub's rule: the thread's starter, or Manage Threads. */}
@@ -3338,20 +3349,20 @@ export function Chat({
             if (event.target instanceof HTMLTextAreaElement && !heldAt && follow.state === 'end' && document.hasFocus()) setCaughtUp(true)
           }}>
             {toast ? (
-              <div className="snackbar" role="alert">
+              <Snackbar>
                 <Icon name="error" size={18} />
                 <span>{toast}</span>
                 <button className="icon-button" onClick={() => setToast(null)} aria-label="Dismiss">
                   <Icon name="close" size={16} />
                 </button>
-              </div>
+              </Snackbar>
             ) : (
               notice && (
-                <div className="snackbar ok" role="status">
+                <Snackbar ok>
                   <Icon name="check" size={18} />
                   <span>{notice}</span>
                   {noticeAction && <button className="link-button snackbar-action" onClick={() => { noticeAction.run(); store.notice('') }}>{noticeAction.label}</button>}
-                </div>
+                </Snackbar>
               )
             )}
             <FooterStatus key={channel.id} channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} />

@@ -262,19 +262,26 @@ test.skipIf(!ready)('overlay: the move is dated from the app\'s announcement, an
   // begins, so scrolled up as it is here, none of it shows under or beside the box.
   expect(await page.evaluate(() => { const s = getComputedStyle(document.querySelector('.chat-history')!); return [s.marginBottom, s.paddingBottom] })).toEqual([`${LIFT}px`, '16px'])
   expect(await page.evaluate(() => Math.round(document.querySelector('.app .chat > .chat-history')!.getBoundingClientRect().bottom - document.querySelector('.app .chat > .chat-foot > .footer')!.getBoundingClientRect().top))).toBeLessThanOrEqual(0)
-  // A sheet opened with the keyboard still up lies above it, and comes down with it.
-  // The channel's page is a whole-height drawer on a phone (members-drawer.browser.test.ts): its
-  // layer rises with the keyboard, which this test holds up, so its More is pressed where it is.
+  // A sheet open over the chat follows the keyboard as the app says it moves.
+  // The box let go as the channel's page opened (a whole-height drawer on a phone,
+  // members-drawer.browser.test.ts; its More is pressed where it is), so the keyboard is going: the
+  // sheet opens at the screen's foot, and stays there though this test still holds the keyboard up and
+  // has not said it went. Only a field taking the focus says a keyboard stayed, never time
+  // (sheet-keyboard-going.browser.test.ts, where a sheet under a field that keeps the keyboard is too).
   await page.locator('.chat-header .chat-title').tap()
   await page.getByRole('button', { name: 'More options' }).evaluate((el) => (el as HTMLElement).click())
   const sheet = page.locator('.sheet-layer.phone > .sheet:not(.panel-sheet)')
   await sheet.waitFor()
   await settle(page)
+  await page.waitForTimeout(700)
+  expect(await sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(SCREEN.height)
+  await overlay(page, false)
+  await expect.poll(() => sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(SCREEN.height)
+  // A keyboard that comes up under the open sheet (the app says so) lifts it, and takes it down again.
+  await overlay(page, true)
   await expect.poll(() => sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD)
   await overlay(page, false)
   await expect.poll(() => sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(SCREEN.height)
-  await overlay(page, true)
-  await expect.poll(() => sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD)
   await page.context().close()
 }, 90_000)
 

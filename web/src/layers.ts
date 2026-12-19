@@ -2,7 +2,8 @@
 // image viewer, the emoji picker, settings, a popout. One window listener gives Escape, and
 // the other keys a layer asks for, to the top layer only.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { softKeyboardUp } from './keyboard.ts'
 import { dropKeyboard } from './viewport.ts'
 import { seize } from './gesture.ts'
 import { listen } from './perf.ts'
@@ -32,6 +33,12 @@ const top = () => stack.findLast((l) => !l.late) ?? stack.at(-1)
 
 /** A menu, dialog, viewer or picker is open over the app (side panels and popouts do not count). */
 export const layerOpen = () => stack.some((l) => !l.late)
+// Told as a layer opens or goes, for what is drawn differently under one (useLayerOpen).
+const watchers = new Set<() => void>()
+const tell = () => watchers.forEach((heard) => heard())
+const watch = (heard: () => void) => { watchers.add(heard); return () => void watchers.delete(heard) }
+/** `layerOpen`, kept in step: for what is drawn inside the app and would lie under a layer over it. */
+export const useLayerOpen = () => useSyncExternalStore(watch, layerOpen, () => false)
 
 export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: () => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined; /** It becomes a card or stops being one (a rotation): in its place on the stack. */ setCard: (card: Card | undefined) => void }
 
@@ -51,6 +58,7 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
   }
   if (!over?.length) stack.push(entry)
   restack()
+  tell()
   // A phone's keyboard goes down under a menu, sheet, dialog, settings or panel.
   dropKeyboard()
   // Opened under a finger (a long press, a hold): the rest of that touch is not the app's.
@@ -65,6 +73,7 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
       entry.card?.el()?.removeAttribute('data-under')
       restack()
       uncover?.()
+      tell()
     },
     opener: () => entry.opener,
     setCard: (card) => {
@@ -242,6 +251,21 @@ export function focusNow(): HTMLElement | null {
   const active = document.activeElement as HTMLElement | null
   return marked(active && active !== document.body ? active : last?.isConnected ? last : active)
 }
+// On an iPhone and an iPad a tap moves no focus (a button takes none): what opens a layer there is
+// not what has the focus as it opens, which is still the field he was typing in. The control last
+// pressed, until the focus moves or a key is pressed (from then the focus says what opens a layer).
+let pressed: HTMLElement | null = null
+const TEXT = 'input, textarea, [contenteditable]'
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', (e) => { pressed = e.target instanceof Element ? e.target.closest<HTMLElement>('button, a[href], [role=button], [tabindex]') : null }, true)
+  document.addEventListener('focusin', () => { pressed = null }, true)
+  document.addEventListener('keydown', () => { pressed = null }, true)
+}
+/** How focus comes back from a layer opened now, where its opener is a text field on a touch screen
+ *  (focusBack). `pressed`: the control pressed to open it. `typing`: an on-screen keyboard is up for
+ *  the field; with none (a hardware keyboard types into it) the field takes the focus back. */
+export type Back = { pressed: HTMLElement | null; typing: boolean }
+export const backNow = (): Back => ({ pressed: pressed?.isConnected && !pressed.matches(TEXT) ? marked(pressed) : null, typing: softKeyboardUp() })
 
 // What an opener is, beyond its node: a list or a header drawn again while a layer is open (a row
 // that moved to another group, a bar redrawn at a new size) makes a new node for the same control.
@@ -276,15 +300,22 @@ export function openerNow(opener: HTMLElement): HTMLElement | null {
   return outer ? openerNow(outer) : null
 }
 /** Focus goes back to what opened a layer as it goes: one rule for every layer that took focus
- *  (a modal, the search field). `root`: the layer, while it is still in the page. */
-export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null) {
+ *  (a modal, the search field). `root`: the layer, while it is still in the page. `back`: what was
+ *  noted as it opened (backNow). */
+export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null, back?: Back) {
   const active = document.activeElement
   // Only when focus was left in the layer (or nowhere): a close that already moved it keeps its choice.
   if (active && active !== document.body && !root?.contains(active)) return
   opener = opener && openerNow(opener)
   if (!opener) return
-  // A phone keeps its keyboard down: focus does not go back into a text field by itself.
-  if (coarse() && opener.matches('input, textarea, [contenteditable]')) return
+  // A touch screen keeps its keyboard down: focus does not go back into a text field by itself where
+  // that would bring the on-screen keyboard up again. It goes to the control that was pressed to open
+  // the layer (it stayed nowhere: on the page's body, from where a key or a reader starts at the top).
+  // A field a hardware keyboard was typing into (no on-screen keyboard was up for it) takes it back.
+  if (coarse() && opener.matches(TEXT) && (back?.typing ?? true)) {
+    opener = back?.pressed ? openerNow(back.pressed) : null
+    if (!opener) return
+  }
   opener.focus({ preventScroll: true })
 }
 
@@ -360,6 +391,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
  *  outside it, where it is not under the finger, is refused. */
 export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null>; /** A phone card (see Card): it stacks over another. */ card?: Card | null; /** See vacated. */ place?: string } = {}) {
   const [opener] = useState(() => (options.opener ? marked(options.opener) : focusNow()))
+  const [back] = useState(backNow)
   const letGo = useRef<(() => void) | null>(null)
   const layer = useLayer(true, escape, {
     key: (e) => {
@@ -385,7 +417,7 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
       if (card) modalOpeners.delete(card)
       if (done) return
       done = true
-      focusBack(first, root.current)
+      focusBack(first, root.current, back)
     })
     return release
     // eslint-disable-next-line react-hooks/exhaustive-deps

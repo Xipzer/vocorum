@@ -409,6 +409,16 @@
   color: var(--text);
   z-index: 25;
 }
+/* Over a layer on a phone (Chat.tsx Snackbar): at the screen's head, above the sheet, dialog or viewer
+   open over the app (the picture viewer's menus are 211), under the drop notice (300). */
+.snackbar.over-layer {
+  position: fixed;
+  top: calc(max(var(--window-top, 0px), env(safe-area-inset-top)) + 8px);
+  right: 16px;
+  bottom: auto;
+  left: 16px;
+  z-index: 250;
+}
 .snackbar > svg {
   color: var(--danger);
   flex: none;

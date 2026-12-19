@@ -1577,6 +1577,10 @@ test.skipIf(!full)('the schedule dialog asks the same for a message scheduled in
     const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/client/schedules'))
     await dialog.getByRole('button', { name: 'Schedule' }).click()
     expect((await posted).postDataJSON()).toMatchObject({ kind: 'message', delivery: 'queue' })
+    // The dialog goes once the hub has answered and takes its history entry back with it, a step that
+    // lands a moment later: an address sent from outside while it is on its way is undone by it.
+    await dialog.waitFor({ state: 'detached' })
+    await page.waitForFunction(() => !history.state?.layers?.length)
     // A thread that cannot queue is not asked.
     await go(page, 'legacy')
     await page.locator('.composer textarea').fill('Rerun it')
