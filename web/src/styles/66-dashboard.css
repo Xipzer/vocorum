@@ -59,6 +59,11 @@
 .db-machine-acts .button.db-small { background: none; padding: 0 10px 0 0; color: var(--text-muted); }
 @media (hover: hover) { .db-machine-acts .button.db-small:hover:not(:disabled) { background: none; color: var(--text-strong); } }
 .button.db-small[aria-pressed='true'] { color: var(--text-strong); }
+/* A machine's Log and Terminal under a finger: 44pt tall round the same button, however tall it is drawn. */
+@media (pointer: coarse) {
+  .button.db-small { position: relative; }
+  .button.db-small::before { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; }
+}
 .db-quiet { margin: 0; font: 400 12px/16px var(--font); color: var(--text-faint); }
 
 /* Two columns: agents, and the accounts and the log. */
