@@ -84,12 +84,14 @@ export async function pairedDevice(hub: Hub, name = 'phone') {
   return device
 }
 
+// Its time is counted on the monotonic clock: the wall clock can be set forward under a test (a
+// time sync), which would take that much off every wait.
 export async function waitFor<T>(fn: () => T | Promise<T>, { timeout = 10_000 } = {}): Promise<NonNullable<T>> {
-  const deadline = Date.now() + timeout
+  const deadline = performance.now() + timeout
   for (;;) {
     const value = await fn()
     if (value) return value as NonNullable<T>
-    if (Date.now() > deadline) throw new Error('waitFor timed out')
+    if (performance.now() > deadline) throw new Error('waitFor timed out')
     await new Promise((resolve) => setTimeout(resolve, 30))
   }
 }

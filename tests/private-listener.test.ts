@@ -292,9 +292,10 @@ test('stopping does not wait for devices still connected over the private listen
   keepAlive.on('error', () => {})
   keepAlive.write('{')
   await new Promise((r) => setTimeout(r, 50))
-  const started = Date.now()
+  // On the monotonic clock: a time sync can set the wall clock forward under a test.
+  const started = performance.now()
   await hub.stop()
-  expect(Date.now() - started).toBeLessThan(2000)
+  expect(performance.now() - started).toBeLessThan(2000)
   const restored = initHub(t.paths, {})
   hub = new Hub({ paths: t.paths, config: restored, port: 0, webDir: `${t.paths.root}/web` })
   await hub.start()

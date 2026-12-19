@@ -166,9 +166,10 @@ test('stopping the hub does not wait for open connections', async () => {
   await new Promise((resolve) => socket.once('connect', resolve))
   socket.write('POST /client/read HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{')
   await new Promise((r) => setTimeout(r, 50))
-  const started = Date.now()
+  // On the monotonic clock: a time sync can set the wall clock forward under a test.
+  const started = performance.now()
   await local.cleanup()
-  expect(Date.now() - started).toBeLessThan(2000)
+  expect(performance.now() - started).toBeLessThan(2000)
   socket.destroy()
 })
 

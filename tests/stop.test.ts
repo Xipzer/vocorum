@@ -43,10 +43,11 @@ test('a stop answers the request that was in flight and tells each device it is 
     expect(await request.ended).toMatch(/^HTTP\/1\.1 200 [\s\S]*"mode":"notify"/)
     // 1001, going away: a clean close, with the reason.
     expect(await closed).toEqual({ code: 1001, reason: 'hub restarting' })
-    // With nothing left in flight the stop does not sit out its two seconds.
-    const started = Date.now()
+    // With nothing left in flight the stop does not sit out its two seconds. (Counted on the
+    // monotonic clock, here and below: a time sync can set the wall clock forward under a test.)
+    const started = performance.now()
     await stopped
-    expect(Date.now() - started).toBeLessThan(1_500)
+    expect(performance.now() - started).toBeLessThan(1_500)
   } finally {
     fs.rmSync(t.paths.root, { recursive: true, force: true })
   }
@@ -57,9 +58,9 @@ test('a request that never ends holds a stop for two seconds, no longer', async 
   try {
     const owner = await pairedDevice(t.hub, 'owner-laptop')
     const request = await halfSent(t.hub.port, owner)
-    const started = Date.now()
+    const started = performance.now()
     await t.hub.stop()
-    const took = Date.now() - started
+    const took = performance.now() - started
     // It waited for the request, and gave up on it: well inside the five seconds after which the
     // command that runs the hub exits anyway (the bound is loose for a loaded machine).
     expect(took).toBeGreaterThanOrEqual(1_900)

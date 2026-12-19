@@ -333,12 +333,12 @@ test('a deferral still thinking when the hub starts is known again, for as long 
     await t.hub.twin.prisma.interactionResponse.updateMany({ where: { type: 5, messageId: { not: null } }, data: { createdAt: made } })
     await t.hub.twin.prisma.message.update({ where: { id: (await stored())!.messageId! }, data: { timestamp: made } })
     const brief = await started(life)
-    const briefAt = Date.now()
+    const briefAt = performance.now()
     restarted.push(await started(), brief)
     expect(restarted.map((notes) => notes.unanswered)).toEqual([others + 1, others + 1, 1])
     // The token's time counts from the deferral, not from the start: gone long before 60 s from the start have passed.
     await waitFor(() => brief.unanswered === 0, { timeout: left + 15_000 })
-    expect(Date.now() - briefAt).toBeLessThan(life / 2)
+    expect(performance.now() - briefAt).toBeLessThan(life / 2)
     await deferred[0]!.editReply('answered after the restart')
     await waitFor(() => restarted[1]!.unanswered === others, { timeout: 15_000 })
     // Answered: nothing to know of at the next start.
