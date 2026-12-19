@@ -51,13 +51,15 @@ const panel = (p: Page) => p.locator('.service-detail')
 test.skipIf(!behaviour)('a timer reads how often it runs and why its last run failed; Run now and Pause schedule; one row per run of new versions', async () => {
   const p = await open()
   const line = panel(p).locator('.status-row')
-  expect(await line.innerText()).toBe(`Runs every 2 hours · last run failed 24 min ago: ${REASON}`)
+  // The line as read: WebKit ends it with a line break (the reason is a block of its own).
+  const said = async () => (await line.innerText()).trim()
+  expect(await said()).toBe(`Runs every 2 hours · last run failed 24 min ago: ${REASON}`)
   expect(await line.getAttribute('class')).toContain('bad')
   expect(await panel(p).innerText()).not.toContain('since')
   expect(await panel(p).locator('dt').allTextContents()).toEqual(['Next run', 'Boot'])
   expect(await panel(p).locator('.service-actions button').allTextContents()).toEqual(['Run now', 'Pause schedule'])
   // History: one row per run's versions, the run's first commit to its last.
-  const rows = await panel(p).locator('.history li').allInnerTexts()
+  const rows = (await panel(p).locator('.history li').allInnerTexts()).map((r) => r.trim())
   expect(rows.filter((r) => r.includes('new versions'))).toEqual([expect.stringMatching(/4 new versions · 5e6f7a8 → 9c0d1e2$/), expect.stringMatching(/4 new versions · 1a2b3c4 → 5e6f7a8$/)])
   // A failed run says why, once; an older hub's record (systemd's word) says only Failed.
   expect(rows.filter((r) => r.includes('Failed'))).toEqual([expect.stringMatching(new RegExp(`Failed: ${REASON}$`)), expect.stringMatching(/Failed$/)])
@@ -65,16 +67,16 @@ test.skipIf(!behaviour)('a timer reads how often it runs and why its last run fa
   // Run now starts the job once; the schedule stays.
   await panel(p).getByRole('button', { name: 'Run now' }).click()
   await p.locator('.sheet').getByRole('menuitem', { name: 'Run now' }).click()
-  await expect.poll(() => line.innerText()).toBe('Runs every 2 hours · running now')
+  await expect.poll(said).toBe('Runs every 2 hours · running now')
   expect(await panel(p).getByRole('button', { name: 'Running' }).isDisabled()).toBe(true)
   // Pause stops the timer, not the job, and the page says the schedule is paused; Resume starts it.
   await panel(p).getByRole('button', { name: 'Pause schedule' }).click()
   await p.locator('.sheet').getByRole('menuitem', { name: 'Pause schedule' }).click()
-  await expect.poll(() => line.innerText()).toBe('Schedule paused · running now')
+  await expect.poll(said).toBe('Schedule paused · running now')
   expect(await panel(p).locator('dd').first().innerText()).toBe('paused')
   await panel(p).getByRole('button', { name: 'Resume schedule' }).click()
   await p.locator('.sheet').getByRole('menuitem', { name: 'Resume schedule' }).click()
-  await expect.poll(() => line.innerText()).toBe('Runs every 2 hours · running now')
+  await expect.poll(said).toBe('Runs every 2 hours · running now')
   fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, 'utf8')), units: units() }))
   await f.hub.sessions.services.poll()
   await p.context().close()
