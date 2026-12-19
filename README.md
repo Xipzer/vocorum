@@ -7,7 +7,7 @@ Vocorum runs on your computer. Bots written for Discord (discord.js, for example
 with them from an app on your phone and computers. Nothing goes through Discord
 or any other company.
 
-![A coding session in Vocorum](docs/images/thread.png)
+![Vocorum in Discord's Dark theme and in its own theme, split by a diagonal](docs/images/hero.png)
 
 > **Early preview.** Expect rough edges and breaking changes. Known issues:
 >
@@ -33,6 +33,9 @@ or any other company.
 - Updates in the app: what changed, then one click, or automatic.
 - One small program with its data in one folder. No Docker, no database server.
 
+<p>
+  <img src="docs/images/flow.gif" width="100%" alt="Asking an agent, answering its question with one click, and seeing it finish">
+</p>
 <p>
   <img src="docs/images/overview.png" width="49%" alt="Overview: what needs you">
   <img src="docs/images/question.png" width="49%" alt="A bot asks a question with buttons">
