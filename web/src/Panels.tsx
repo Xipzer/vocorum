@@ -2488,6 +2488,8 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
             label: words(verb, target).label,
             icon: verb === 'stop' ? (service?.kind === 'timer' ? 'pause' : 'stop') : verb === 'start' ? 'play' : 'unarchive',
             red: verb === 'stop' && service?.kind !== 'timer',
+            // It acts on the hub's machine (the hub itself among its services): never under the keyboard as it opens.
+            costly: true,
             run: () => {
               setBusy(true)
               setError(null)

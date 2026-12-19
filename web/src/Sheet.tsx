@@ -21,7 +21,7 @@ import { keepPlace } from './sheet-place.ts'
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
-export type SheetAction = { label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money (an API key billed by use): its sheet never opens with the keyboard on it, and it takes only a key press that began on it, never a held or repeated one. */ costly?: boolean }
+export type SheetAction = { label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
@@ -43,8 +43,9 @@ export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect:
 // Whether the last input was a key or a pointer, to decide where focus goes when a menu opens.
 export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u'
 let lastInput: 'key' | 'pointer' = 'pointer'
-// What the Enter or Space now held went down on: a costly action answers only a press that began on it,
-// so a second Enter after the one that opened its question, or a held one, is not its answer.
+// What the Enter or Space now held went down on. An item of a menu or a question answers only a key
+// press that began on it: the key that opened the sheet, held or still down, never presses what the
+// sheet holds (its first item, or the answer to a question the same key asked).
 let pressOn: EventTarget | null = null
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', (e) => {
@@ -366,7 +367,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       if (spec.card) onceLetGo(() => (typed ? panel.current : start ?? panel.current)?.focus({ preventScroll: true }))
       return
     }
-    // A question that spends money starts on the sheet itself, with nothing to press under the keyboard.
+    // A sheet with a costly action starts on the sheet itself, with nothing to press under the keyboard.
     if (panel.current?.querySelector('[data-costly]')) return panel.current.focus({ preventScroll: true })
     const current = panel.current?.querySelector<HTMLElement>('[aria-selected=true]')
     const first = panel.current?.querySelector<HTMLElement>('.sheet-item:not(:disabled), .choice-cancel')
@@ -500,7 +501,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         aria-expanded={more ? fly?.label === action.label : undefined}
         data-more={more ? action.label : undefined}
         data-costly={action.costly ? '' : undefined}
-        onKeyDown={action.costly ? (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault() } : undefined}
+        onKeyDown={(e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault() }}
         disabled={action.disabled}
         onPointerEnter={isPhone ? undefined : (e) => {
           if (e.pointerType !== 'mouse') return
@@ -509,9 +510,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           else if (fly) flyTimer.current = window.setTimeout(() => setPath(open => open.slice(0, depth)), 150)
         }}
         onClick={(e) => {
+          // A click made by a key (no pointer: detail 0) whose press began elsewhere is not this item's.
+          if (e.detail === 0 && pressOn && pressOn !== e.currentTarget) return
           if (more && openFly(action, e.currentTarget, lastInput === 'key', depth)) return
-          // A click made by a key (no pointer: detail 0) whose press began elsewhere is not this action's.
-          if (action.costly && e.detail === 0 && pressOn && pressOn !== e.currentTarget) return
           finish(action.run, action.duringTap)
         }}
       >

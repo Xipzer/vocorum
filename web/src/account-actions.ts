@@ -69,7 +69,8 @@ export function activate(a: PlanAccount, machines: string[], at: SheetAt | undef
   })
 }
 
-// Signing out or removing asks first, and names where: every machine, or one of them.
+// Signing out or removing asks first, and names where: every machine, or one of them. It is undone only
+// at each machine (kimaki login), so its answers are costly (Sheet.tsx): never under the keyboard as it opens.
 export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, say: Say): SheetSpec {
   const verb = a.kind === 'key' || a.status === 'login' ? 'Remove' : 'Sign out'
   const working = a.threads.filter((t) => t.working).length
@@ -82,10 +83,10 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, say: Say): 
   ].filter(Boolean)
   const where: SheetAction[] = a.machines.length > 1
     ? [
-        { label: `${verb} on all ${a.machines.length} machines`, icon: 'trash', red: true, run: () => run(a, 'remove', a.machines, say) },
-        ...a.machines.map((m): SheetAction => ({ label: `Only on ${m}`, icon: 'monitor', red: true, run: () => run(a, 'remove', [m], say) })),
+        { label: `${verb} on all ${a.machines.length} machines`, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines, say) },
+        ...a.machines.map((m): SheetAction => ({ label: `Only on ${m}`, icon: 'monitor', red: true, costly: true, run: () => run(a, 'remove', [m], say) })),
       ]
-    : [{ label: verb, icon: 'trash', red: true, run: () => run(a, 'remove', a.machines, say) }]
+    : [{ label: verb, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines, say) }]
   return { at, title: verb === 'Remove' ? `Remove ${a.name}?` : `Sign out of ${a.name}?`, subtitle: notes.join('. ') || undefined, confirm: true, groups: [where] }
 }
 

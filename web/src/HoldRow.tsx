@@ -18,6 +18,8 @@ export type RowAction = {
   /** Why it cannot run now (its title). */
   why?: string
   confirm?: { title: string; label: string }
+  /** As a sheet item's `costly` (Sheet.tsx): the menu, or the question, never opens with the keyboard on it. */
+  costly?: true
   /** One of the row's most used: on touch it is also a button on the row (the first two so marked). */
   quick?: true
 }
@@ -41,7 +43,7 @@ const QUICK = 2
 // The menu of a row's actions: what goes on in a group, what takes something away in its own
 // group under it, in red, as Discord's and iOS's context menus.
 function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, pick: (a: RowAction) => void): SheetSpec {
-  const item = (a: RowAction): SheetAction => ({ label: a.label, icon: a.icon, red: a.tone === 'destructive', disabled: a.disabled, run: () => pick(a) })
+  const item = (a: RowAction): SheetAction => ({ label: a.label, icon: a.icon, red: a.tone === 'destructive', disabled: a.disabled, costly: a.costly, run: () => pick(a) })
   const groups = [list.filter(a => a.tone !== 'destructive').map(item), list.filter(a => a.tone === 'destructive').map(item)].filter(g => g.length > 0)
   return { at, title, headless, plain: true, groups }
 }
@@ -75,7 +77,7 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
   const asked = opened?.asking ? list.find(a => a.id === opened.asking && a.confirm) : undefined
   // A question is asked once the menu has gone, at the same place; one whose action has left the row goes with it.
   const sheet: SheetSpec | null = !opened ? null
-    : asked?.confirm ? { at: opened.at, title: asked.confirm.title, confirm: true, groups: [[{ label: asked.confirm.label, icon: asked.icon, red: asked.tone === 'destructive', disabled: asked.disabled, run: () => run(asked) }]] }
+    : asked?.confirm ? { at: opened.at, title: asked.confirm.title, confirm: true, groups: [[{ label: asked.confirm.label, icon: asked.icon, red: asked.tone === 'destructive', disabled: asked.disabled, costly: asked.costly, run: () => run(asked) }]] }
       : opened.asking ? null
         : menu(list, title ?? label, headless, opened.at, a => { if (a.confirm) setOpened({ at: opened.at, asking: a.id }); else run(a) })
   // A row that can no longer be held (disabled, no actions left, a desktop now) lets go of its menu, and

@@ -83,7 +83,7 @@ function CancelJob({ job, children }: { job: Job; children?: ReactNode }) {
   // Only an available list action goes in the menu a hold opens. Keep the history
   // card, progress of a cancellation and any refusal or retry in plain view.
   if (children && !desktop && online && !pending && !error) {
-    return <HoldRow key={job.thread_id} className="job-hold" label={job.label} title={job.label} actions={[{ id: 'cancel', label: 'Cancel Job', name: `Cancel ${job.label}`, icon: 'stop', tone: 'destructive', run: send }]}>{children}</HoldRow>
+    return <HoldRow key={job.thread_id} className="job-hold" label={job.label} title={job.label} actions={[{ id: 'cancel', label: 'Cancel Job', name: `Cancel ${job.label}`, icon: 'stop', tone: 'destructive', costly: true, run: send }]}>{children}</HoldRow>
   }
   return <>{children}{control}</>
 }
