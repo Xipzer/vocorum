@@ -61,11 +61,13 @@ test('a bot cannot read a DM message (or its file) by forwarding it into its own
   const form = new FormData()
   form.append('file', new Blob(['secret-bytes-in-dm'], { type: 'text/plain' }), 'secret.txt')
   const up = await sam.json('/client/uploads', { method: 'POST', body: form })
-  const secret = await sam.json(`/client/channels/${dm.id}/messages`, { method: 'POST', json: { content: 'the safe code is 4417', attachmentIds: [up.id] } })
+  // Words, not digits: the reply carries ids, and a random id can hold any short run of digits.
+  const secret = await sam.json(`/client/channels/${dm.id}/messages`, { method: 'POST', json: { content: 'the safe code is plum-kestrel-harbour', attachmentIds: [up.id] } })
+  expect(JSON.stringify(secret)).toContain('plum-kestrel-harbour')
   expect((await api(`/channels/${dm.id}/messages`)).status).toBe(403)
   const res = await api(`/channels/${general}/messages`, { method: 'POST', json: { content: 'fwd', message_reference: { type: 1, message_id: secret.id } } })
   const body = (await res.json()) as any
-  expect(JSON.stringify(body)).not.toContain('4417')
+  expect(JSON.stringify(body)).not.toContain('plum-kestrel-harbour')
   expect(body.message_snapshots).toBeUndefined()
   // A forward within its own server still works.
   const own = (await (await api(`/channels/${general}/messages`, { method: 'POST', json: { content: 'own words' } })).json()) as any
