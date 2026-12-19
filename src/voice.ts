@@ -78,6 +78,13 @@ export class VoiceRooms {
     return this.talkRooms.get(channelId)?.userId
   }
 
+  /** The person in this thread's talk room now and the device he talks from (talk-post.ts). */
+  talker(channelId: string): { userId: string; deviceId: string } | undefined {
+    const room = this.talkRooms.get(channelId)
+    const c = room && this.byUser.get(room.userId)
+    return c && c.talk && c.channelId === channelId && this.connections.has(c) ? { userId: c.userId, deviceId: c.deviceId } : undefined
+  }
+
   start() {
     const voice = this.hub.twin.voice
     if (voice) {

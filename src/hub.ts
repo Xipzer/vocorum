@@ -58,6 +58,7 @@ import { Routines } from './routines.ts'
 import { ThreadNames } from './thread-names.ts'
 import { WorkspaceItems } from './workspace-items.ts'
 import { PlanUsage } from './plan-usage.ts'
+import { postSpoken } from './talk-post.ts'
 import { extensions, type HubExtension, type HubExtensionFactory } from './extensions.ts'
 
 function parseJson<T>(raw: string | null | undefined): T | null {
@@ -796,6 +797,7 @@ export class Hub {
         if (pathname === '/hub/discord-copy' && req.method === 'GET') return sendJson(res, 200, this.discordCopy.current)
         if (pathname === '/hub/secrets' || pathname.startsWith('/hub/secrets/')) return sendJson(res, 200, await this.vault.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/usage/')) return sendJson(res, 200, await this.planUsage.handleBot(req, pathname, machine))
+        if (pathname === '/hub/talk/messages') return sendJson(res, 200, await postSpoken(this, req, machine))
         if (pathname.startsWith('/hub/services/')) return sendJson(res, 200, await this.sessions.services.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/delivery/')) return sendJson(res, 200, await this.inbox.handleBot(req, pathname, machine))
         if (pathname === '/hub/hello' || pathname === '/hub/activity' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))

@@ -1150,19 +1150,21 @@ export class ClientApi {
   // after a lost answer, a reload or a restart. The receipt is written with the message itself
   // (the twin's send-once.ts), so no stop of the hub leaves one without the other; the same send
   // twice at once is one send.
-  async postMessage(v: Viewer, channelId: string, body: Body): Promise<Awaited<ReturnType<ClientApi['post']>>> {
-    return (await this.submitMessage(v, channelId, body)).message
+  // spoken: the Talk bot posts what he said in the thread's talk room (talk-post.ts); the message is
+  // marked talk: true. Never taken from a body: a client cannot mark a typed message as spoken.
+  async postMessage(v: Viewer, channelId: string, body: Body, { spoken = false }: { spoken?: boolean } = {}): Promise<Awaited<ReturnType<ClientApi['post']>>> {
+    return (await this.submitMessage(v, channelId, body, spoken)).message
   }
 
-  private async submitMessage(v: Viewer, channelId: string, body: Body) {
+  private async submitMessage(v: Viewer, channelId: string, body: Body, spoken = false) {
     const nonce = nonceOf(body['nonce'])
-    if (nonce === null || body['enforce_nonce'] !== true) return { message: await this.post(v, channelId, body, nonce, false), replay: false }
+    if (nonce === null || body['enforce_nonce'] !== true) return { message: await this.post(v, channelId, body, nonce, false, spoken), replay: false }
     const key = { channelId, authorId: v.userId, nonce }
     let replay = true
     const message = await this.hub.twin.joinedSend(key, async () => {
       const earlier = await this.hub.twin.sentBefore(key)
       if (earlier) return this.sentBefore(v, channelId, earlier)
-      const message = await this.post(v, channelId, body, nonce, true).then(created => {
+      const message = await this.post(v, channelId, body, nonce, true, spoken).then(created => {
         replay = false
         return created
       }, (error) => {
@@ -1194,7 +1196,7 @@ export class ClientApi {
     return messageToAPI(row, author, channel.guildId ?? undefined)
   }
 
-  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean) {
+  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean, spoken = false) {
     const grant = this.hub.access.generation
     const channel = await this.channel(v, channelId)
     // A voice channel has its own chat, as on Discord; Send Messages decides, as in a text channel.
@@ -1253,7 +1255,7 @@ export class ClientApi {
       flags: (voice ? MessageFlags.IsVoiceMessage : 0) | (Number(body['flags']) & MessageFlags.SuppressNotifications),
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replyTo && { type: MessageType.Reply, messageReference: { message_id: replyTo, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
-      ...(delivery && { extra: { delivery } satisfies { delivery: Delivery } }),
+      ...((delivery || spoken) && { extra: { ...(delivery && { delivery } satisfies { delivery: Delivery }), ...(spoken && { talk: true }) } }),
       ...(nonce !== null && { nonce, once }),
     })
     return sent(message)

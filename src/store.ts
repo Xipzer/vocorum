@@ -44,6 +44,8 @@ const SCHEMA = [
   )`,
   // Channels and categories made on the hub (settings.ts createChannel): only these can be test fixtures.
   'CREATE TABLE IF NOT EXISTS hub_made (channel_id TEXT PRIMARY KEY, at INTEGER NOT NULL)',
+  // What the Talk bot posted as a person from his talk room (talk-post.ts): one row per message.
+  'CREATE TABLE IF NOT EXISTS talk_posts (message_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, machine TEXT NOT NULL, at INTEGER NOT NULL)',
   // Channels and threads the hub took from Discord (mirrored or imported): never a test fixture (fixtures.ts).
   'CREATE TABLE IF NOT EXISTS mirrored_channels (channel_id TEXT PRIMARY KEY)',
   // A picture per machine (its bot's avatar, its Discord server icon); files in media/.
