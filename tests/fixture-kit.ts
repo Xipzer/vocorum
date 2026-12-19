@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { build, type Plugin } from 'vite'
+import { afterAll } from 'vitest'
 
 const root = path.resolve(import.meta.dirname, '..')
 
@@ -55,11 +56,51 @@ const plugin: Plugin = {
   transform: (code, id) => (id.endsWith('/web/src/extensions.tsx') ? `${code}\nimport { fixture } from 'virtual:fixture'\nextensions.push(fixture as never)\n` : null),
 }
 
+// The fixture app's folder (27 MB) is this test file's own and goes with it: when the file ends, and
+// when its process exits or is told to end first. A run that is stopped (its time limit, or by hand)
+// gets no such chance: Vitest's watchdog kills its workers outright. So the folder's name carries the
+// process that made it, <prefix><pid>-<random>, and the next file to build one sweeps those whose
+// process is gone.
+const WEB_PREFIX = 'vocorum-fixture-web-'
+let made: string | null = null
+const remove = () => {
+  if (made) fs.rmSync(made, { recursive: true, force: true })
+  made = null
+}
+afterAll(remove)
+process.once('exit', remove)
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(signal, () => {
+  remove()
+  // Ended as it would have been without this listener.
+  if (!process.listenerCount(signal)) process.kill(process.pid, signal)
+})
+
+const alive = (pid: number) => {
+  try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
+}
+/** Removes the fixture folders in `tmp` that are nobody's: one whose process (in its name) is gone,
+ *  and one named before names carried a process once it is a day old. Returns the names removed. */
+export function sweepFixtureWebs(tmp = os.tmpdir(), now = Date.now()): string[] {
+  const gone: string[] = []
+  for (const name of fs.readdirSync(tmp)) {
+    if (!name.startsWith(WEB_PREFIX)) continue
+    const dir = path.join(tmp, name)
+    try {
+      const pid = Number(/^(\d+)-/.exec(name.slice(WEB_PREFIX.length))?.[1])
+      if (pid ? alive(pid) : now - fs.statSync(dir).mtimeMs < 86_400_000) continue
+      fs.rmSync(dir, { recursive: true, force: true })
+      gone.push(name)
+    } catch { /* Another run's sweep took it first. */ }
+  }
+  return gone
+}
+
 let built: Promise<string> | null = null
 // The fixture app's folder, built once per test file.
 export function fixtureWeb(): Promise<string> {
   built ??= (async () => {
-    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-fixture-web-'))
+    sweepFixtureWebs()
+    const outDir = made = fs.mkdtempSync(path.join(os.tmpdir(), `${WEB_PREFIX}${process.pid}-`))
     await build({ configFile: path.join(root, 'web/vite.config.ts'), logLevel: 'error', plugins: [plugin], build: { outDir, emptyOutDir: true } })
     return outDir
   })()
