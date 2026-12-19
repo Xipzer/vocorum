@@ -7,6 +7,7 @@ import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
 import { leave } from './text.ts'
+import { pressOnce, strayPress } from './own-press.ts'
 import { Switch } from './Switch.tsx'
 import { DESKTOP, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
 import { sheetOpens } from './keyboard.ts'
@@ -43,18 +44,10 @@ export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect:
 // Whether the last input was a key or a pointer, to decide where focus goes when a menu opens.
 export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u'
 let lastInput: 'key' | 'pointer' = 'pointer'
-// What the Enter or Space now held went down on. An item of a menu or a question answers only a key
-// press that began on it: the key that opened the sheet, held or still down, never presses what the
-// sheet holds (its first item, or the answer to a question the same key asked).
-let pressOn: EventTarget | null = null
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Tab' || e.key === 'Enter' || e.key === ' ' || e.key.startsWith('Arrow') || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || addShortcut(e)) lastInput = 'key'
-    if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) pressOn = e.target
   }, true)
-  // After the click a Space sends as it comes up.
-  window.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') window.setTimeout(() => (pressOn = null), 0) }, true)
-  window.addEventListener('blur', () => (pressOn = null))
   window.addEventListener('pointerdown', () => (lastInput = 'pointer'), true)
 }
 
@@ -501,7 +494,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         aria-expanded={more ? fly?.label === action.label : undefined}
         data-more={more ? action.label : undefined}
         data-costly={action.costly ? '' : undefined}
-        onKeyDown={(e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault() }}
+        // An item answers only a key press that began on it, once (own-press.ts): the key that opened the
+        // sheet, held or still down, never presses what the sheet holds.
+        onKeyDown={pressOnce}
         disabled={action.disabled}
         onPointerEnter={isPhone ? undefined : (e) => {
           if (e.pointerType !== 'mouse') return
@@ -510,8 +505,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           else if (fly) flyTimer.current = window.setTimeout(() => setPath(open => open.slice(0, depth)), 150)
         }}
         onClick={(e) => {
-          // A click made by a key (no pointer: detail 0) whose press began elsewhere is not this item's.
-          if (e.detail === 0 && pressOn && pressOn !== e.currentTarget) return
+          if (strayPress(e)) return
           if (more && openFly(action, e.currentTarget, lastInput === 'key', depth)) return
           finish(action.run, action.duringTap)
         }}

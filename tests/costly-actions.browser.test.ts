@@ -1,13 +1,14 @@
-// What a key may press in a menu or a question (Sheet.tsx). Two rules, each with its keyboard case here:
+// What a key may press in a menu or a question (Sheet.tsx, own-press.ts). Two rules, each with its keyboard case here:
 // 1. The key that opened a sheet never presses what the sheet holds: a held Enter on the button that opens a
 //    menu is not a press on the menu's first item, and the Enter that asks a question is not its answer.
 // 2. A sheet with a costly action (it spends money, or acts on a machine or an account in a way this app
 //    cannot take back) never opens with the keyboard on that action: it starts on its own card, and the
 //    action is pressed only once the keyboard was moved onto it.
 // A question whose answer stays inside the app (Delete message?) still takes a second Enter, as Discord's.
+import path from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { ready, shots, startFold, type Fold } from './fold-kit.ts'
 import { seedUsage } from './usage-fixture.ts'
 
 let f: Fold
@@ -102,11 +103,18 @@ test.skipIf(!ready)('a service: Restart asks, and its answer never opens under t
     await panel.locator('.service-row').first().click()
     const restart = p.locator('.service-actions').getByRole('button', { name: 'Restart', exact: true })
     await restart.waitFor()
+    // Its history is in, so the buttons stay where they are.
+    await p.locator('.service-detail').getByText('Nothing recorded yet.').waitFor()
     await restart.focus()
     await p.keyboard.press('Enter')
     const q = question(p, /^Restart sample/)
     await q.waitFor()
     await expect.poll(() => focus(p)).toEqual({ card: true, item: null })
+    // Asked by a key (no pointer, so no position of a click), the question sits by its button, not in the window's corner.
+    if (shots) await p.screenshot({ path: path.join(shots, 'service-question-by-key.png') })
+    const [from, card] = [await restart.boundingBox(), await q.locator('.sheet').boundingBox()]
+    const apart = Math.max(card!.y - (from!.y + from!.height), from!.y - (card!.y + card!.height))
+    expect({ under: apart >= 0 && apart <= 16, inLine: Math.abs(card!.x - from!.x) <= 16 }).toEqual({ under: true, inLine: true })
     await enterAgainAndHeld(p)
     expect(asked).toEqual([])
     await q.waitFor()

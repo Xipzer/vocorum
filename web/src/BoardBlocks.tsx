@@ -8,6 +8,7 @@ import { NEWEST_ONLY } from '../../src/briefing.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
 import { inline, type MarkdownContext } from './markdown.tsx'
+import { pressOnce, strayPress } from './own-press.ts'
 import { clock as clockTime } from './text.ts'
 
 export type BlockContext = {
@@ -136,7 +137,8 @@ function Body({ block, ctx }: { block: Block; ctx: BlockContext }) {
   }
 }
 
-// A choice goes to the agent as a button click; danger asks for a second click first. It waits
+// A choice goes to the agent as a button click; danger asks for a second click first, and a second
+// press: a held Enter is one (own-press.ts), so it arms the choice and does not then confirm it. It waits
 // for the agent to acknowledge it ("Waiting for the agent…"); acknowledged, the block says who
 // chose what and takes no more. Not acknowledged in time, it says so briefly and asks again.
 function Actions({ block, ctx }: { block: Extract<Block, { kind: 'actions' }>; ctx: BlockContext }) {
@@ -164,7 +166,7 @@ function Actions({ block, ctx }: { block: Extract<Block, { kind: 'actions' }>; c
       ? <div className="bb-chosen ws-meta" role="status">{ctx.md.userName(chosen.user_id) ?? 'Someone'} chose <b>{label(chosen.option)}</b> · {clockTime(chosen.at)}</div>
       : waiting
         ? <div className="bb-chosen bb-waiting ws-meta" role="status"><span className="shimmer">Waiting for the agent…</span> <b>{label(waiting)}</b></div>
-        : <div className="bb-actions-row">{block.options.map((o) => <button key={o.id} className={`button${o.style === 'danger' ? ' danger' : o.style === 'primary' ? ' primary' : ''}`} disabled={!usable} aria-pressed={armed === o.id || undefined} title={o.send} onClick={() => void run(o.id, o.style === 'danger')}>{armed === o.id ? `Confirm: ${o.label}` : o.label}</button>)}</div>}
+        : <div className="bb-actions-row">{block.options.map((o) => <button key={o.id} className={`button${o.style === 'danger' ? ' danger' : o.style === 'primary' ? ' primary' : ''}`} disabled={!usable} aria-pressed={armed === o.id || undefined} title={o.send} onKeyDown={pressOnce} onClick={(e) => { if (!strayPress(e)) void run(o.id, o.style === 'danger') }}>{armed === o.id ? `Confirm: ${o.label}` : o.label}</button>)}</div>}
     {!chosen && !block.id && <div className="ws-meta">This choice has no id, so the agent cannot receive it. Reply in the chat.</div>}
     {!chosen && block.id && !ctx.choose && <div className="ws-meta bb-older">An earlier version. {NEWEST_ONLY}.{ctx.openNewest && <> <button className="link-button" onClick={ctx.openNewest}>Open the newest</button></>}</div>}
     {!chosen && !waiting && failed && <div className="board-notice" role="status">{failed}</div>}

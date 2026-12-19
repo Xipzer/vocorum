@@ -2566,7 +2566,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
           ? { title: `Pause the schedule of ${short(unit)}?`, label: 'Pause schedule', subtitle: 'It does not run again until you resume it. A run in progress finishes.' }
           : { title: `Resume the schedule of ${short(unit)}?`, label: 'Resume schedule', subtitle: 'It runs on its schedule again.' }
       : { title: `${verb[0]!.toUpperCase()}${verb.slice(1)} ${short(unit)}?`, label: `${verb[0]!.toUpperCase()}${verb.slice(1)}`, subtitle: unit === 'vocorum.service' && verb !== 'start' ? 'This is the hub itself: the app reconnects when it is back.' : 'Runs systemctl --user on the hub machine.' }
-  const act = (verb: 'start' | 'stop' | 'restart', at: { x: number; y: number }, target = unit) =>
+  const act = (verb: 'start' | 'stop' | 'restart', at: SheetAt, target = unit) =>
     setSheet({
       at,
       title: words(verb, target).title,
@@ -2592,7 +2592,9 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
         ],
       ],
     })
-  const at = (e: React.MouseEvent) => ({ x: e.clientX, y: e.clientY })
+  // The question sits by the button that asked it, as every question a button asks: a click made by a
+  // key has no pointer position (the window's corner).
+  const at = (e: React.MouseEvent<HTMLElement>) => below(e.currentTarget, 'start')
   const live = service && ['running', 'starting', 'restarting', 'waiting'].includes(service.status)
   return (
     <Panel
