@@ -118,14 +118,15 @@ export async function restartHub(paths: HubPaths, repo: string, within = 30, las
     const [cmd, args] = manager === 'launchd' ? ['launchctl', ['kickstart', '-k', `gui/${process.getuid?.()}/${launchdLabel(unit)}`]] : ['systemctl', ['--user', 'restart', unit]]
     await new Promise<void>((resolve, reject) => execFile(cmd as string, args as string[], (error) => (error ? reject(new Error(`${cmd} failed: ${error.message}. Is the service installed? vocorum setup`)) : resolve())))
   }
-  const started = Date.now()
+  // The wait is counted on the monotonic clock: a wall clock set forward would end it early.
+  const started = performance.now()
   let latency: number | null | 'other' = null
-  while (Date.now() - started < within * 1000 && typeof latency !== 'number') {
+  while (performance.now() - started < within * 1000 && typeof latency !== 'number') {
     await new Promise((r) => setTimeout(r, 300))
     latency = await hubLatency(config, paths)
   }
   if (typeof latency !== 'number') throw new Error(`The hub did not come back within ${within} s. ${installed && manager === 'systemd' ? `journalctl --user -u ${unit} -n 50` : `See the end of ${path.join(paths.root, 'hub.log')}`}`)
-  return { unit, seconds: (Date.now() - started) / 1000 }
+  return { unit, seconds: Math.round(performance.now() - started) / 1000 }
 }
 
 export function rebootLine(paths: HubPaths, repo: string) {
@@ -151,8 +152,8 @@ async function freePort(address: string, start: number, avoid: number[] = []): P
 // Waits until a TCP port accepts connections (the private listener starts after loopback).
 async function listening(address: string, port: number, ms: number) {
   const net = await import('node:net')
-  const end = Date.now() + ms
-  while (Date.now() < end) {
+  const end = performance.now() + ms
+  while (performance.now() < end) {
     const ok = await new Promise<boolean>((resolve) => {
       const socket = net.connect({ host: address, port, timeout: 500 }, () => (socket.destroy(), resolve(true)))
       socket.once('error', () => resolve(false))

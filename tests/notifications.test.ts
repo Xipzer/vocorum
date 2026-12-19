@@ -9,7 +9,7 @@ import WebSocket from 'ws'
 import { Client, GatewayIntentBits, MessageFlags, type ChatInputCommandInteraction, type TextChannel } from 'discord.js'
 import { Notifications, effectiveSetting, shouldNotify, type PushPayload } from '../src/notifications.ts'
 import { encryptPayload, isPushEndpoint, vapidAuthorization } from '../src/push.ts'
-import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, wallClockForward, type TestDevice } from './helpers.ts'
 
 // --- a push service and a browser's subscription keys
 
@@ -267,6 +267,26 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await waitFor(async () => !(await phone.json('/client/notifications')).push_subscribed)
   gone = false
 }, 30_000)
+
+// A time sync that sets the wall clock forward is not three seconds gone by (clock-step.test.ts).
+test('a second mention at once does not buzz again when the wall clock is set forward', async () => {
+  // The case above ended with the subscription dropped.
+  await phone.json('/client/push', { method: 'PUT', json: { endpoint: `${pushBase}/sub/iphone`, keys: { p256dh: browser.p256dh, auth: browser.auth } } })
+  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  received.length = 0
+  await general.send(`<@${t.config.ownerUserId}> the first of two`)
+  expect((await waitFor(() => received.shift())).payload.body).toBe('@you the first of two')
+  const back = wallClockForward(3500)
+  try {
+    await general.send(`<@${t.config.ownerUserId}> the second, a moment later`)
+    await new Promise((r) => setTimeout(r, 300))
+    await t.hub.notifications.flush()
+    expect(received).toEqual([])
+  } finally {
+    back()
+    await phone.fetch('/client/push', { method: 'DELETE' })
+  }
+})
 
 test('a deferral is forgotten when its reply is deleted or its token expires unanswered', async () => {
   const notes = new Notifications(t.hub, `${t.paths.vapid}.ttl`, { thinkingTtlMs: 1500 })

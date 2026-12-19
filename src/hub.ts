@@ -529,10 +529,10 @@ export class Hub {
   // cuts a request after two seconds, which is enough for an answer and not for a video from a
   // phone. Bounded: an upload that takes longer is cut by the stop, and its sender sends again.
   async lastCall(withinMs = LAST_CALL_MS): Promise<{ waited_ms: number; left: number }> {
-    const started = Date.now()
+    const started = performance.now()
     const ms = Math.max(0, Math.min(withinMs, LAST_CALL_MS))
     const left = (await Promise.all([this.twin.uploadsDone(ms), this.privateListener?.uploadsDone(ms) ?? 0])).reduce((sum, n) => sum + n, 0)
-    return { waited_ms: Date.now() - started, left }
+    return { waited_ms: Math.round(performance.now() - started), left }
   }
 
   async stop() {

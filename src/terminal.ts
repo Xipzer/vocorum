@@ -306,10 +306,10 @@ export class Terminal {
     this.sessions.set(s.id, s)
     this.toBot(s, 'TERMINAL_OPEN', { cols, rows })
     const ready = await new Promise<boolean>((resolve) => {
-      const started = Date.now()
+      const started = performance.now()
       const check = () => {
         if (s.ready) return resolve(true)
-        if (s.ended || Date.now() - started > READY_MS) return resolve(false)
+        if (s.ended || performance.now() - started > READY_MS) return resolve(false)
         setTimeout(check, 50)
       }
       check()

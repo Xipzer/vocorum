@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type CategoryChannel, type TextChannel, type ThreadChannel } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 type Frame = { t: string; d: { thread_id?: string; run?: string | null; seq?: number; reasoning?: { block: string; offset: number; text: string } | null; tools?: Array<{ id: string; status: string; progress: string | null }> } }
 const machine = 'fixture-runner'
@@ -275,6 +275,37 @@ test('typing notices go to the windows that show the channel, and one that start
     window.send(JSON.stringify({ op: 'focus', d: { channel_id: shown.id, visible: true, typing: [shown.id] } }))
     await new Promise((r) => setTimeout(r, 300))
     expect(typing(seen, shown.id)).toBe(1)
+  } finally {
+    window.close()
+  }
+})
+
+// A time sync that sets the wall clock forward is not ten seconds of silence (clock-step.test.ts).
+test('a typing notice lasts its ten seconds when the wall clock is set forward: a window that looks then is still told', async () => {
+  const thread = await session('typing through a clock step'), elsewhere = await session('shown meanwhile')
+  const seen: Array<{ t: string; d: { channel_id?: string; expires_in_ms?: number } }> = []
+  const window = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  window.on('message', (raw) => seen.push(JSON.parse(String(raw))))
+  const told = () => seen.find((f) => f.t === 'TYPING_START' && f.d.channel_id === thread.id)
+  // The hub has taken the typing in: the thread reads as at work.
+  const working = () => t.hub.sessions.list().find((s) => s.id === thread.id)?.activity?.working
+  try {
+    await waitFor(() => seen.some((f) => f.t === 'HELLO'))
+    // The window shows another thread, so it is not told of this typing as it happens.
+    window.send(JSON.stringify({ op: 'focus', d: { channel_id: elsewhere.id, visible: true, typing: [elsewhere.id] } }))
+    await waitFor(() => t.hub.events.reading(t.config.ownerUserId, elsewhere.id).size > 0)
+    await thread.sendTyping()
+    await waitFor(() => working() === true)
+    expect(told()).toBeUndefined()
+    // More than the notice's ten seconds, on the wall clock alone.
+    const back = wallClockForward(13_000)
+    try {
+      window.send(JSON.stringify({ op: 'focus', d: { channel_id: thread.id, visible: true, typing: [thread.id] } }))
+      await waitFor(told)
+      expect(told()!.d.expires_in_ms).toBeGreaterThan(5000)
+    } finally {
+      back()
+    }
   } finally {
     window.close()
   }

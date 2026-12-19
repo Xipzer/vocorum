@@ -256,3 +256,13 @@ export function takeOutside(): string[] {
 // Chromium's does not; this reads both the same.
 export const shownText = async (target: Locator) => (await target.innerText()).trim()
 export const shownTexts = async (targets: Locator) => (await targets.allInnerTexts()).map((t) => t.trim())
+
+// Sets the wall clock forward by `ms`, as a time sync does: Date.now() reads that much later until
+// the returned function is called. The monotonic clock (performance.now, timers) is not touched.
+export function wallClockForward(ms: number): () => void {
+  const real = Date.now
+  Date.now = () => real.call(Date) + ms
+  return () => {
+    Date.now = real
+  }
+}

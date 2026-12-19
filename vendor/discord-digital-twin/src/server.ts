@@ -313,12 +313,14 @@ export function trackRequests(server: { on(event: 'request', listener: (req: htt
       return arriving().length
     },
     async uploadsDone(ms, stallMs = UPLOAD_STALL_MS) {
-      const deadline = Date.now() + ms
+      // Both times are counted on the monotonic clock: the wall clock can be set forward at any
+      // moment (a time sync), which would end the wait early and call a live upload silent.
+      const deadline = performance.now() + ms
       // What this call waits for: each request of a known sender seen with its body arriving,
       // until it is answered. Its progress is the bytes it brought itself.
       const held = new Map<http.IncomingMessage, { bytes: number; at: number }>()
       for (;;) {
-        const now = Date.now()
+        const now = performance.now()
         for (const req of arriving()) if (!held.has(req)) held.set(req, { bytes: -1, at: now })
         for (const [req, seen] of held) {
           if (!open.has(req)) held.delete(req)

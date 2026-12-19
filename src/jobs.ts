@@ -183,18 +183,20 @@ export class Jobs {
   // newest last.
   private tell(job: Job, immediate = false) {
     const k = key(job.thread_id, job.id)
-    const p = this.pace.get(k) ?? { sent: 0, state: job.state, timer: null }
+    // `sent` is read from the monotonic clock (never sent: before all time), so a wall clock set
+    // forward does not let an event out early.
+    const p = this.pace.get(k) ?? { sent: Number.NEGATIVE_INFINITY, state: job.state, timer: null }
     this.pace.set(k, p)
     const send = () => {
       if (p.timer) clearTimeout(p.timer)
       p.timer = null
       const current = this.open.get(k)?.job ?? job
-      p.sent = Date.now()
+      p.sent = performance.now()
       p.state = current.state
       this.hub.events.send('THREAD_JOB', { thread_id: current.thread_id, job: current }, { channelId: current.thread_id })
       if (ended(current.state)) this.pace.delete(k)
     }
-    const wait = p.sent + EVENT_GAP_MS - Date.now()
+    const wait = p.sent + EVENT_GAP_MS - performance.now()
     if (immediate || job.state !== p.state || wait <= 0) return send()
     if (!p.timer) {
       p.timer = setTimeout(send, wait)

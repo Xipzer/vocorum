@@ -22,7 +22,7 @@ export class DiscordRest {
 
   async call<T = unknown>(method: string, path: string, body?: unknown, reason?: string): Promise<DiscordResult<T>> {
     for (let attempt = 0; attempt < 8; attempt++) {
-      const wait = this.globalUntil - Date.now()
+      const wait = this.globalUntil - performance.now()
       if (wait > 0) await sleep(wait)
       const headers: Record<string, string> = { authorization: `Bot ${this.token}`, 'user-agent': 'DiscordBot (https://github.com/vocorum, 1)' }
       if (body !== undefined) headers['content-type'] = 'application/json'
@@ -42,7 +42,7 @@ export class DiscordRest {
       } catch {}
       if (response.status === 429) {
         const retry = Number((data as { retry_after?: number } | null)?.retry_after ?? response.headers.get('retry-after') ?? 1)
-        if ((data as { global?: boolean } | null)?.global) this.globalUntil = Date.now() + retry * 1000
+        if ((data as { global?: boolean } | null)?.global) this.globalUntil = performance.now() + retry * 1000
         await sleep(retry * 1000 + 200)
         attempt--
         continue

@@ -7,7 +7,7 @@ import { ChannelType, Client, GatewayIntentBits, type CategoryChannel, type Text
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { Jobs, MAX_OPEN_PER_THREAD, type Job } from '../src/jobs.ts'
-import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 type Frame = { t: string; d: { thread_id?: string; job?: Job; id?: string; deleted?: boolean } }
 const machine = 'fixture-runner'
@@ -123,6 +123,33 @@ test('a job reaches the readers as it goes: made, progress with the newest last,
   expect(again.started_at).toBeGreaterThanOrEqual(done.job.ended_at!)
   expect((await put(thread.id, 'fetch', { state: 'failed', error: 'disk full' })).status).toBe(200)
   expect((await jobs(thread.id))[0]).toMatchObject({ state: 'failed', error: 'disk full' })
+})
+
+// A time sync that sets the wall clock forward is not a second gone by (clock-step.test.ts).
+test('progress keeps its pace of an event a second when the wall clock is set forward', async () => {
+  const thread = await session('pace through a clock step')
+  // When the hub sends this thread's job to the readers, on the monotonic clock.
+  const sent: number[] = []
+  const send = t.hub.events.send.bind(t.hub.events)
+  const spy = vi.spyOn(t.hub.events, 'send').mockImplementation((...args: Parameters<typeof send>) => {
+    if (args[0] === 'THREAD_JOB' && (args[1] as { thread_id?: string }).thread_id === thread.id) sent.push(performance.now())
+    return send(...args)
+  })
+  try {
+    expect((await put(thread.id, 'copy', { label: 'Copy', value: 1 })).status).toBe(200)
+    await waitFor(() => sent.length === 1)
+    const back = wallClockForward(2000)
+    try {
+      expect((await put(thread.id, 'copy', { value: 2 })).status).toBe(200)
+      await waitFor(() => sent.length === 2)
+    } finally {
+      back()
+    }
+    expect(sent[1]! - sent[0]!).toBeGreaterThanOrEqual(950)
+  } finally {
+    spy.mockRestore()
+    await put(thread.id, 'copy', { state: 'done' })
+  }
 })
 
 test('the hub calls a job stalled when nothing came for stale_after_s, and running again at the next word', async () => {

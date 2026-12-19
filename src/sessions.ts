@@ -259,6 +259,7 @@ export class Sessions {
   private models = new Map<string, ThreadModel | null>()
   // Thread -> the model an older line named (lookOlder), null once looked and none found.
   private older = new Map<string, ThreadModel | null>()
+  // Thread -> until when its bot is typing, on the monotonic clock (a short wait, not a stamp).
   private typing = new Map<string, number>()
   private timers = new Map<string, NodeJS.Timeout>()
   private unobserve: (() => void) | null = null
@@ -373,7 +374,7 @@ export class Sessions {
       const channelId: string | undefined = event.startsWith('THREAD_') || event.startsWith('CHANNEL_') ? data?.id : data?.channel_id
       if (!channelId) return
       if (event === 'TYPING_START') {
-        this.typing.set(channelId, Date.now() + TYPING_MS)
+        this.typing.set(channelId, performance.now() + TYPING_MS)
         clearTimeout(this.timers.get(channelId))
         this.timers.set(channelId, setTimeout(() => void this.recompute(channelId), TYPING_MS + 50).unref())
       }
@@ -449,7 +450,7 @@ export class Sessions {
     const workers = owner?.workers ?? false
     const working = owner ? workers || (owner.running && !owner.waiting) :
       !waiting && summary.state !== 'failed' && (summary.runStartedAt != null || this.hub.liveRuns.read(summary.id).run !== null ||
-        (this.typing.get(summary.id) ?? 0) > Date.now() || (summary.state === 'busy' && !!summary.lastStep && Date.parse(summary.since) + 18_000 > Date.now()))
+        (this.typing.get(summary.id) ?? 0) > performance.now() || (summary.state === 'busy' && !!summary.lastStep && Date.parse(summary.since) + 18_000 > Date.now()))
     const state = waiting ? 'waiting' : working ? 'busy' : owner && summary.state === 'busy' ? 'idle' : summary.state
     return { ...summary, state, runStartedAt: owner ? (owner.running ? owner.startedAt ?? null : null) : summary.runStartedAt,
       activity: { working, workers, source: owner ? 'agent' : 'signals' } }
@@ -558,7 +559,11 @@ export class Sessions {
     }))
     const parent = thread.parentId ? await this.prisma.channel.findUnique({ where: { id: thread.parentId } }) : null
     const category = parent?.parentId ? await this.prisma.channel.findUnique({ where: { id: parent.parentId } }) : null
-    const derived = deriveState(messages, config.ownerUserId, { typingUntil: this.typing.get(channelId) ?? 0 })
+    // deriveState counts in wall time, as the stamps of its messages do: the typing that is left
+    // (kept on the monotonic clock) is handed to it as a wall time.
+    const now = Date.now()
+    const typingLeft = (this.typing.get(channelId) ?? 0) - performance.now()
+    const derived = deriveState(messages, config.ownerUserId, { typingUntil: typingLeft > 0 ? now + typingLeft : 0, now })
     const model = this.modelOf(channelId, messages)
     // Its agent's posts, its category, the credential that posted here, or a queue report.
     const machine = this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '') : null) ?? this.registered(this.postedBy.get(channelId)) ?? this.registered(this.hub.queues.reporter(channelId))

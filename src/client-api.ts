@@ -1511,19 +1511,21 @@ export class ClientApi {
   // to open, a message update, a deferral) or {acknowledged: false}.
   // `by`: whose click, command or form this was. A bot that answers with a modal has opened it
   // for that person in that channel, and only then may they submit it.
+  // The seconds are counted on the monotonic clock, as every short wait of the hub is: the wall
+  // clock can be set forward at any moment (a time sync), and that must not take them from the bot.
   private async waitForAck(interactionId: string, trace: { channel: string; kind: string; command?: string }, by?: string): Promise<InteractionAnswer> {
-    const started = Date.now()
+    const started = performance.now()
     traceInteraction('dispatched', interactionId, trace)
     const deadline = started + INTERACTION_WAIT_MS
-    while (Date.now() < deadline) {
+    while (performance.now() < deadline) {
       const answer = await this.answered(interactionId, trace.channel, by)
       if (answer) {
-        traceInteraction('acknowledged', interactionId, { ...trace, responseType: answer.type, elapsedMs: Date.now() - started })
+        traceInteraction('acknowledged', interactionId, { ...trace, responseType: answer.type, elapsedMs: Math.round(performance.now() - started) })
         return answer
       }
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
-    traceInteraction('no-ack', interactionId, { ...trace, elapsedMs: Date.now() - started })
+    traceInteraction('no-ack', interactionId, { ...trace, elapsedMs: Math.round(performance.now() - started) })
     return { interactionId, acknowledged: false, type: null, data: null }
   }
 

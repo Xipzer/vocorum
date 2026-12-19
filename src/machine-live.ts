@@ -46,9 +46,10 @@ export class MachineLive {
     return this.hub.queues.dispatch(machine, t, d, feature)
   }
 
-  // A look at the Dashboard: sampling on, and off again 30 s after the last one.
+  // A look at the Dashboard: sampling on, and off again 30 s after the last one (the looks are
+  // timed on the monotonic clock).
   private watched() {
-    this.lastLook = Date.now()
+    this.lastLook = performance.now()
     if (!this.on || this.lastLook - this.lastSaid >= RESAY_MS) {
       this.on = true
       this.lastSaid = this.lastLook
@@ -61,7 +62,7 @@ export class MachineLive {
 
   private unwatched() {
     this.stopper = null
-    if (Date.now() - this.lastLook < WATCH_MS) return
+    if (performance.now() - this.lastLook < WATCH_MS) return
     this.on = false
     this.dispatch(null, 'MACHINE_STATS', { every_s: 0 }, STATS_FEATURE)
   }

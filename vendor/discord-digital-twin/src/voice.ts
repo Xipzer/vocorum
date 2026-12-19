@@ -303,8 +303,10 @@ export class DiscordVoiceServer {
   // One opus frame (20 ms) from a live sender to every client in that channel,
   // sent at once. After a pause the sender starts a new talk spurt (Speaking
   // again, new RTP sequence), as a real client does.
+  // The pause is measured on the monotonic clock: a wall clock set forward in the middle of a
+  // sentence is not a pause.
   sendFrame({ guildId, channelId, userId, opus }: { guildId: string; channelId: string; userId: string; opus: Buffer }): void {
-    const now = Date.now()
+    const now = performance.now()
     let sender = this.live.get(userId)
     if (!sender || now - sender.lastAt > 500) {
       sender = { ssrc: sender?.ssrc ?? this.userSsrcs.get(userId) ?? this.nextSsrc++, sequence: crypto.randomInt(0, 0xffff), timestamp: crypto.randomInt(0, 0xffffffff), lastAt: now, told: new WeakSet() }

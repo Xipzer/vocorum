@@ -220,8 +220,9 @@ export class Notifications {
     const key = `${userId}:${channelId}`
     const previous = this.lastPush.get(key)
     const rank = { message: 0, mention: 1, needs_you: 2, reminder: 2, security: 3 }
-    if (previous && Date.now() - previous.at < REPEAT_MS && rank[n.kind] <= rank[previous.kind]) return
-    const attempt = { at: Date.now(), kind: n.kind }
+    // On the monotonic clock: a wall clock set forward must not let the same thing buzz twice.
+    if (previous && performance.now() - previous.at < REPEAT_MS && rank[n.kind] <= rank[previous.kind]) return
+    const attempt = { at: performance.now(), kind: n.kind }
     this.lastPush.set(key, attempt)
     const payload: PushPayload = {
       ...n,

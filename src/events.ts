@@ -342,11 +342,12 @@ export class ClientEvents {
 
   // Who is typing where, for a window that starts to show a channel: a notice lasts ten seconds
   // (a message from the same person ends it), and a window is sent only its channels' notices.
+  // `at` is read from the monotonic clock: the ten seconds are not cut by a wall clock set forward.
   private typers = new Map<string, Map<string, { at: number; data: Data }>>()
   private noteTyping(data: Data) {
     const user = (data as { user_id?: string }).user_id
     if (!data.channel_id || !user) return
-    const now = Date.now()
+    const now = performance.now()
     if (this.typers.size > 200) for (const [channel, users] of this.typers) if ([...users.values()].every((u) => now - u.at > TYPING_MS)) this.typers.delete(channel)
     const users = this.typers.get(data.channel_id) ?? new Map()
     this.typers.set(data.channel_id, users.set(user, { at: now, data }))
@@ -354,12 +355,12 @@ export class ClientEvents {
   private async sendTyping(socket: WebSocket, connection: DeviceConnection, channel: string) {
     for (const [user, notice] of this.typers.get(channel) ?? []) {
       const { at, data } = notice
-      if (Date.now() - at > TYPING_MS) continue
+      if (performance.now() - at > TYPING_MS) continue
       const guildId = typeof data.guild_id === 'string' ? data.guild_id : undefined
       if (!(await this.visible(connection.userId, 'TYPING_START', data, guildId)) || !connection.typing?.has(channel) || socket.readyState !== socket.OPEN) return
-      if (this.typers.get(channel)?.get(user) !== notice || Date.now() - at >= TYPING_MS) continue
+      if (this.typers.get(channel)?.get(user) !== notice || performance.now() - at >= TYPING_MS) continue
       // With what is left of its ten seconds: the window shows it no longer than one that was there.
-      this.write(socket, this.hub.relativize(JSON.stringify({ t: 'TYPING_START', d: { ...data, expires_in_ms: TYPING_MS - (Date.now() - at) } })))
+      this.write(socket, this.hub.relativize(JSON.stringify({ t: 'TYPING_START', d: { ...data, expires_in_ms: Math.round(TYPING_MS - (performance.now() - at)) } })))
     }
   }
 
