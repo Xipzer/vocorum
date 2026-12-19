@@ -11,12 +11,15 @@ import { createPortal } from 'react-dom'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { completesSwipe, drawerPull } from './gesture.ts'
 import { tabbable, useBackEntry, useModal } from './layers.ts'
+import { pressOnce } from './own-press.ts'
 import { leave, motion } from './text.ts'
 import { isPhone } from './viewport.ts'
 
 const contain = (e: SyntheticEvent) => e.stopPropagation()
-// The app's own chords (Ctrl+K, Ctrl+/) still pass: they open and close dialogs.
-const containKey = (e: React.KeyboardEvent) => e.ctrlKey || e.metaKey || e.stopPropagation()
+// The app's own chords (Ctrl+K, Ctrl+/) still pass: they open and close dialogs. A held Enter or Space
+// presses nothing in a dialog (own-press.ts): the key that opened it, still down when the focus is in
+// its first field, never sends the form as it stands, and no button of it is pressed again and again.
+const containKey = (e: React.KeyboardEvent) => { pressOnce(e); if (!(e.ctrlKey || e.metaKey)) e.stopPropagation() }
 const contained = { onKeyDown: containKey, onWheel: contain, onTouchStart: contain, onTouchMove: contain, onPointerDown: contain, onClick: contain, onContextMenu: contain }
 
 type Part = ReactNode | ((close: () => void) => ReactNode)
