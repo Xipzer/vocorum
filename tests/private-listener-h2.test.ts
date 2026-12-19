@@ -11,7 +11,7 @@ import WebSocket from 'ws'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { SoftAuthenticator } from './authenticator.ts'
-import { startTestHub } from './helpers.ts'
+import { startTestHub, waitFor } from './helpers.ts'
 
 const NAME = 'hub.home.arpa'
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -131,13 +131,16 @@ test('a WebSocket still opens over HTTP/1.1', async () => {
   ws.close()
 })
 
+// Times here are read from the monotonic clock. The wall clock can be set forward under a running
+// test (a time sync does it), and the seconds it adds to a duration read as a drain that ran out.
+// No step waits on a timer either: each waits for the state it needs.
 test('a stop answers an HTTP/2 request in flight, then closes the connection', async () => {
   const s = connect()
-  const closed = new Promise<number>((resolve) => s.once('close', () => resolve(Date.now())))
+  const closed = new Promise<number>((resolve) => s.once('close', () => resolve(performance.now())))
   const idle = connect()
   await new Promise((resolve) => idle.once('connect', resolve))
   const idleClosed = new Promise<void>((resolve) => idle.once('close', () => resolve()))
-  const told = new Promise<number>((resolve) => idle.once('goaway', () => resolve(Date.now())))
+  const told = new Promise<number>((resolve) => idle.once('goaway', () => resolve(performance.now())))
   // The body arrives in two parts: the hub has the first and waits for the rest.
   const body = JSON.stringify({ code: await hub.store.createPairing('phone') })
   const stream = s.request({ ':method': 'POST', ':path': '/client/auth/register/options', ':authority': `${NAME}:${port()}`, origin: origin(), 'content-type': 'application/json' })
@@ -145,19 +148,22 @@ test('a stop answers an HTTP/2 request in flight, then closes the connection', a
   stream.on('response', (h) => (status = Number(h[':status'])))
   stream.setEncoding('utf8')
   stream.on('data', (c: string) => (text += c))
-  const answered = new Promise<number>((resolve) => stream.once('end', () => resolve(Date.now())))
+  const answered = new Promise<number>((resolve) => stream.once('end', () => resolve(performance.now())))
   stream.write(body.slice(0, 6))
-  await new Promise((r) => setTimeout(r, 150))
+  const inFlight = () => (hub.privateListener as unknown as { requests: Array<{ active: number }> }).requests.reduce((sum, r) => sum + r.active, 0)
+  await waitFor(() => inFlight() === 1)
 
-  const started = Date.now()
-  const stopped = hub.stop().then(() => Date.now())
-  await new Promise((r) => setTimeout(r, 200))
+  const started = performance.now()
+  const stopped = hub.stop().then(() => performance.now())
+  // The stop has begun and has said so to every connection; only now does the rest arrive.
+  await told
   stream.end(body.slice(6))
   expect(await answered).toBeGreaterThan(started)
   expect(status).toBe(200)
   expect(JSON.parse(text).options.rp.id).toBe(NAME)
   // Every connection is told at once that it takes no new requests; one with nothing in flight
-  // goes then, the busy one once it is answered.
+  // goes then, the busy one once it is answered: well inside the two seconds a stop gives a
+  // request, so it was the answer that let the stop go on.
   expect(await told).toBeLessThan(await answered)
   await idleClosed
   expect(await closed).toBeLessThan(started + 1_500)
