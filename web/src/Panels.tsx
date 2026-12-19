@@ -301,8 +301,8 @@ const InDrawer = createContext<(() => void) | null>(null)
 function PanelShield({ dashboard, close }: { dashboard?: boolean; close?: () => void }) {
   return <div className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => { e.stopPropagation(); close?.() }} />
 }
-export function PanelDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const spec: SheetSpec = { title, groups: [], cardClass: 'panel-sheet whole', card: (finish) => <InDrawer.Provider value={() => finish(() => {})}>{children}</InDrawer.Provider> }
+export function PanelDrawer({ title, place, onClose, children }: { title: string; /** See SheetSpec.place. */ place: string; onClose: () => void; children: ReactNode }) {
+  const spec: SheetSpec = { title, place, groups: [], cardClass: 'panel-sheet whole', card: (finish) => <InDrawer.Provider value={() => finish(() => {})}>{children}</InDrawer.Provider> }
   return <><PanelShield /><Sheet spec={spec} onClose={onClose} /></>
 }
 

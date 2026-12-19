@@ -7,8 +7,12 @@ import { dropKeyboard } from './viewport.ts'
 import { seize } from './gesture.ts'
 import { listen } from './perf.ts'
 
-type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null }
+type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
 const stack: Entry[] = []
+// A layer that is drawn as one thing on a phone and another beside a wider window (the channel's
+// page: a card, then a column) goes and comes back as he turns the phone. It comes back where it
+// was: under the layers that were over it as it went, while any of them is still open.
+const vacated = new Map<string, Entry[]>()
 
 /** A phone card: a sheet or page at the screen's height (a profile, a channel's page, Settings). */
 export type Card = { el: () => HTMLElement | null; /** Close it outright (not one page back). */ dismiss: () => void }
@@ -29,11 +33,14 @@ const top = () => stack.findLast((l) => !l.late) ?? stack.at(-1)
 /** A menu, dialog, viewer or picker is open over the app (side panels and popouts do not count). */
 export const layerOpen = () => stack.some((l) => !l.late)
 
-export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: () => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined }
+export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: () => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined; /** It becomes a card or stops being one (a rotation): in its place on the stack. */ setCard: (card: Card | undefined) => void }
 
-export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null } = {}): Layer {
-  const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface, card: options.card, opener: options.opener }
-  if (entry.card) {
+export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null; /** What it is, the same each time it is drawn (see vacated). */ place?: string } = {}): Layer {
+  const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface, card: options.card, opener: options.opener, place: options.place }
+  const over = options.place ? vacated.get(options.place)?.filter((l) => stack.includes(l)) : undefined
+  if (options.place) vacated.delete(options.place)
+  if (over?.length) stack.splice(Math.min(...over.map((l) => stack.indexOf(l))), 0, entry)
+  else if (entry.card) {
     const cards = stack.filter((l) => l.card && !l.leaving)
     const replaced = cards.length >= 2 ? cards.at(-1)! : null
     if (replaced) {
@@ -42,8 +49,8 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
       replaced.card!.dismiss()
     }
   }
-  stack.push(entry)
-  if (entry.card) restack()
+  if (!over?.length) stack.push(entry)
+  restack()
   // A phone's keyboard goes down under a menu, sheet, dialog, settings or panel.
   dropKeyboard()
   // Opened under a finger (a long press, a hold): the rest of that touch is not the app's.
@@ -53,14 +60,18 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
     top: () => top() === entry,
     close: () => {
       const at = stack.indexOf(entry)
+      if (at >= 0 && entry.place) vacated.set(entry.place, stack.slice(at + 1))
       if (at >= 0) stack.splice(at, 1)
-      if (entry.card) {
-        entry.card.el()?.removeAttribute('data-under')
-        restack()
-      }
+      entry.card?.el()?.removeAttribute('data-under')
+      restack()
       uncover?.()
     },
     opener: () => entry.opener,
+    setCard: (card) => {
+      if (!card) entry.card?.el()?.removeAttribute('data-under')
+      entry.card = card
+      restack()
+    },
   }
 }
 
@@ -246,27 +257,34 @@ export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null)
 }
 
 /** A layer for as long as `open`: Escape (and `key`) while it is the top one. */
-export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null } = {}) {
+export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null; place?: string } = {}) {
   const live = useRef({ escape, key: options.key, surface: options.surface, card: options.card })
-  live.current = { escape, key: options.key, surface: options.surface, card: options.card }
+  // A card that stops being one still names its element, for its step back to be undone.
+  live.current = { escape, key: options.key, surface: options.surface, card: options.card ?? (live.current.card && { ...live.current.card, dismiss: () => {} }) }
   const layer = useRef<Layer | null>(null)
   const late = Boolean(options.late)
   const modal = Boolean(options.surface)
   const card = Boolean(options.card)
+  const [asCard] = useState<Card>(() => ({ el: () => live.current.card?.el() ?? null, dismiss: () => live.current.card?.dismiss() }))
   useLayoutEffect(() => {
     if (!open) return
     const mine = (layer.current = openLayer(() => live.current.escape(), {
       key: (e) => live.current.key?.(e),
       late,
       surface: modal ? () => live.current.surface?.() ?? null : undefined,
-      card: card ? { el: () => live.current.card?.el() ?? null, dismiss: () => live.current.card?.dismiss() } : undefined,
+      card: card ? asCard : undefined,
       opener: options.opener,
+      place: options.place,
     }))
     return () => {
       mine.close()
       layer.current = null
     }
-  }, [open, late, modal, card])
+    // A layer that becomes a card or stops being one (a phone turned) keeps its place: it is not
+    // closed and opened again on top of the stack, above what was opened over it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, late, modal])
+  useLayoutEffect(() => layer.current?.setCard(card ? asCard : undefined), [card])
   return {
     top: () => Boolean(layer.current?.top()),
     /** Off the stack before it unmounts: a layer on its way out. */ drop: () => layer.current?.close(),
@@ -279,7 +297,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
  *  layer that animates out: from then the keys are no longer its own. `layer`: all that it
  *  draws, where `root` is only its card (the dim round a sheet is the sheet's too): a touch
  *  outside it, where it is not under the finger, is refused. */
-export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null>; /** A phone card (see Card): it stacks over another. */ card?: Card | null } = {}) {
+export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null>; /** A phone card (see Card): it stacks over another. */ card?: Card | null; /** See vacated. */ place?: string } = {}) {
   const [opener] = useState(() => (options.opener ? marked(options.opener) : focusNow()))
   const letGo = useRef<(() => void) | null>(null)
   const layer = useLayer(true, escape, {
@@ -290,6 +308,7 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
     surface: () => options.layer?.current ?? root.current,
     card: options.card,
     opener,
+    place: options.place,
   })
   const hold = Boolean(options.hold)
   useLayoutEffect(() => {
@@ -379,8 +398,9 @@ export function linkEntry() {
 export type BackEntry = { /** This layer's entry is the one on top (nothing opened over it since). */ isTop: () => boolean; /** Close as Back would: take its entry back if it is on top, else call onBack at once. */ back: () => void }
 
 /** While `open`, the layer has its history entry and `onBack` runs when Back leaves it. */
-export function useBackEntry(open: boolean, onBack: () => void): BackEntry {
-  const id = useId()
+export function useBackEntry(open: boolean, onBack: () => void, /** What it is (see vacated): drawn again, its entry is still its own. */ place?: string): BackEntry {
+  const made = useId()
+  const id = place ? `place:${place}` : made
   const run = useRef(onBack)
   run.current = onBack
   useEffect(() => {
@@ -393,7 +413,10 @@ export function useBackEntry(open: boolean, onBack: () => void): BackEntry {
     afterLanding(() => {
       if (!live) return
       url = location.href
-      if (entryLayers().at(-1) === LINK) history.replaceState({ ...history.state, layers: [...entryLayers().slice(0, -1), id] }, '')
+      // Drawn again while its entry is still listed (gone for a rotation, and what opened over it
+      // kept its entries on top): that entry is still its own, under theirs.
+      if (entryLayers().includes(id)) { /* its entry */ }
+      else if (entryLayers().at(-1) === LINK) history.replaceState({ ...history.state, layers: [...entryLayers().slice(0, -1), id] }, '')
       else if (entryLayers().at(-1) !== id) history.pushState({ ...history.state, layers: [...entryLayers(), id] }, '')
       note()
       window.addEventListener('popstate', onPop)

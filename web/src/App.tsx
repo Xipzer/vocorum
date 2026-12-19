@@ -3673,10 +3673,10 @@ function Main() {
         />
         )
         // A phone: the page is a drawer over the chat, as Discord's; an iPad keeps the whole screen.
-        return isPhone() ? <PanelDrawer key={`cpd${panel.channelId}`} title={plain(store.channel(panel.channelId)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
+        return isPhone() ? <PanelDrawer key={`cpd${panel.channelId}`} place={`cpd${panel.channelId}`} title={plain(store.channel(panel.channelId)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
       })()}
       {panel?.kind === 'members' && (panel.modal && isPhone()
-        ? <PanelDrawer key={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} /></PanelDrawer>
+        ? <PanelDrawer key={`md${panel.channelId}`} place={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} /></PanelDrawer>
         : <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />)}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
       {switcher === 'switcher' && <QuickSwitcher current={channel?.id ?? null} onOpen={open} onGuild={pickGuild} onClose={() => setSwitcher(null)} />}

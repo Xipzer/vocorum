@@ -81,3 +81,64 @@ test.skipIf(!ready)('phone: a third card takes the top one\'s place, and closing
     expect(await p.evaluate(() => (document.activeElement as HTMLElement | null)?.closest('.member-card') !== null)).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)
+
+// A rotation turns a card into a dialog and back (batch400 K1, K2). The stack keeps its order through
+// it: Settings stays the top layer, so Back closes it and not the card under it, and Back is not
+// counted twice; and a card that stopped being one leaves nothing stepped back under it.
+const rotate = async (p: Page, width: number, height: number) => { await p.setViewportSize({ width, height }); await p.waitForTimeout(400); await settled(p) }
+test.skipIf(!ready)('phone: three cards, rotated and back, still close from the top', async () => {
+  const p = await f.page('phone', { theme: 'dark' }, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.chat-header .chat-title').tap()
+    const page = p.locator('.sheet.panel-sheet')
+    await page.getByRole('tab', { name: 'Members' }).tap()
+    await page.locator('.member-card button.member').filter({ hasText: 'owner' }).first().tap()
+    const profile = p.locator('.sheet.profile-sheet')
+    await profile.waitFor()
+    await profile.getByRole('button', { name: 'Edit Profile' }).tap()
+    const settings = p.locator('.settings-layer.phone')
+    await settings.waitFor()
+    await profile.waitFor({ state: 'detached' })
+    await settled(p)
+    const entries = await p.evaluate(() => history.length)
+    await rotate(p, 844, 390)
+    await rotate(p, 390, 844)
+    await settings.waitFor()
+    expect((await under(p, '.sheet.panel-sheet')).under).toBe(true)
+    expect(await p.evaluate(() => history.length)).toBe(entries)
+    // Back (a section goes to its list first) until Settings closes: the channel's page is still there.
+    for (let i = 0; i < 2 && await settings.count(); i++) {
+      await p.evaluate(() => history.back())
+      await p.waitForTimeout(300)
+      await settled(p)
+    }
+    expect(await settings.count()).toBe(0)
+    expect(await page.count()).toBe(1)
+    expect((await under(p, '.sheet.panel-sheet')).under).toBe(false)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('phone: two cards, turned to landscape, leave the profile drawn as itself', async () => {
+  const p = await f.page('phone', { theme: 'dark' }, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.user-panel-me').tap()
+    const profile = p.locator('.sheet.self-sheet')
+    await profile.waitFor()
+    await p.locator('.profile-dock button').tap()
+    await p.locator('.settings-layer.phone').waitFor()
+    await settled(p)
+    await rotate(p, 844, 390)
+    const settings = p.locator('.settings-layer')
+    await p.keyboard.press('Escape')
+    await settings.waitFor({ state: 'detached' }).catch(async () => {
+      await p.keyboard.press('Escape')
+      await settings.waitFor({ state: 'detached' })
+    })
+    await settled(p)
+    expect(await profile.count()).toBe(1)
+    expect(await under(p, '.sheet.self-sheet')).toEqual({ under: false, scale: 'none', dim: 'none' })
+  } finally { await p.context().close() }
+}, 60_000)
