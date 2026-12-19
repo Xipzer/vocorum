@@ -181,3 +181,56 @@ test.skipIf(!ready)('phone: an API key is never suggested, says it is pay per us
     await p.context().close()
   }
 }, 90_000)
+
+// The question that spends money never opens with the keyboard on its paying action: a second Enter, or a
+// held one, does nothing. The action takes only a press that began on it.
+test.skipIf(!ready)('desktop keyboard: Enter twice, or held, never makes an API key active', async () => {
+  const now = Date.now()
+  const beta = usageAccounts(now).beta.filter((a) => a.id !== 'claude:blake').map((a) => (a.id === 'claude:avery' ? { ...a, status: 'limited', until: now + 50 * 3_600_000 } : a))
+  expect((await seeded.report('beta', beta)).status).toBe(200)
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    const asked = await machinesAnswer(p)
+    await f.go(p, '#/overview')
+    await p.locator('.machines-button').first().click()
+    await p.getByRole('tab', { name: 'Usage' }).click()
+    const chip = row(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' })
+    await chip.waitFor()
+    await chip.focus()
+    await p.keyboard.press('Enter')
+    // The list opens on its first choice, the usable key; Enter on it asks.
+    await expect.poll(() => p.evaluate(() => document.activeElement?.querySelector('.sheet-item-text')?.firstChild?.textContent)).toBe('Anthropic')
+    await p.keyboard.press('Enter')
+    const question = p.locator('.sheet-layer', { hasText: 'Use Anthropic on beta?' })
+    await question.waitFor()
+    const pay = question.locator('.sheet-item', { hasText: 'Use this API key on beta' })
+    await pay.waitFor()
+    const onPay = () => pay.evaluate((el) => el === document.activeElement)
+    await p.waitForTimeout(300)
+    expect(await onPay()).toBe(false)
+    // A second Enter, then a held one.
+    await p.keyboard.press('Enter')
+    await p.keyboard.down('Enter')
+    await p.keyboard.down('Enter')
+    await p.keyboard.down('Enter')
+    await p.waitForTimeout(300)
+    expect(asked).toEqual([])
+    await question.waitFor()
+    // Still held, the keyboard moves to the action: the held key's repeats are not a press on it.
+    await p.keyboard.press('ArrowDown')
+    expect(await onPay()).toBe(true)
+    await p.keyboard.down('Enter')
+    await p.keyboard.down('Enter')
+    await p.waitForTimeout(300)
+    expect(asked).toEqual([])
+    await p.keyboard.up('Enter')
+    await p.waitForTimeout(100)
+    expect(asked).toEqual([])
+    // A press that begins on it is the answer.
+    await p.keyboard.press('Enter')
+    await expect.poll(() => asked.map((a) => a.path)).toEqual(['/client/usage/plans/anthropic:key:rqaa/activate'])
+  } finally {
+    await seeded.report('beta', usageAccounts(Date.now()).beta)
+    await p.context().close()
+  }
+}, 90_000)

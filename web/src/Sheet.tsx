@@ -21,7 +21,7 @@ import { keepPlace } from './sheet-place.ts'
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
-export type SheetAction = { label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName }
+export type SheetAction = { label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money (an API key billed by use): its sheet never opens with the keyboard on it, and it takes only a key press that began on it, never a held or repeated one. */ costly?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
@@ -43,10 +43,17 @@ export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect:
 // Whether the last input was a key or a pointer, to decide where focus goes when a menu opens.
 export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u'
 let lastInput: 'key' | 'pointer' = 'pointer'
+// What the Enter or Space now held went down on: a costly action answers only a press that began on it,
+// so a second Enter after the one that opened its question, or a held one, is not its answer.
+let pressOn: EventTarget | null = null
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Tab' || e.key === 'Enter' || e.key === ' ' || e.key.startsWith('Arrow') || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || addShortcut(e)) lastInput = 'key'
+    if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) pressOn = e.target
   }, true)
+  // After the click a Space sends as it comes up.
+  window.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') window.setTimeout(() => (pressOn = null), 0) }, true)
+  window.addEventListener('blur', () => (pressOn = null))
   window.addEventListener('pointerdown', () => (lastInput = 'pointer'), true)
 }
 
@@ -359,6 +366,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       if (spec.card) onceLetGo(() => (typed ? panel.current : start ?? panel.current)?.focus({ preventScroll: true }))
       return
     }
+    // A question that spends money starts on the sheet itself, with nothing to press under the keyboard.
+    if (panel.current?.querySelector('[data-costly]')) return panel.current.focus({ preventScroll: true })
     const current = panel.current?.querySelector<HTMLElement>('[aria-selected=true]')
     const first = panel.current?.querySelector<HTMLElement>('.sheet-item:not(:disabled), .choice-cancel')
     ;(current ?? first ?? panel.current)?.focus({ preventScroll: true })
@@ -490,6 +499,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         aria-haspopup={more ? 'menu' : undefined}
         aria-expanded={more ? fly?.label === action.label : undefined}
         data-more={more ? action.label : undefined}
+        data-costly={action.costly ? '' : undefined}
+        onKeyDown={action.costly ? (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault() } : undefined}
         disabled={action.disabled}
         onPointerEnter={isPhone ? undefined : (e) => {
           if (e.pointerType !== 'mouse') return
@@ -499,6 +510,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         }}
         onClick={(e) => {
           if (more && openFly(action, e.currentTarget, lastInput === 'key', depth)) return
+          // A click made by a key (no pointer: detail 0) whose press began elsewhere is not this action's.
+          if (action.costly && e.detail === 0 && pressOn && pressOn !== e.currentTarget) return
           finish(action.run, action.duringTap)
         }}
       >
@@ -570,7 +583,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           if (from instanceof Element && from.scrollTop > 0 && (from === e.currentTarget || (picker && from.matches('.choice-options')))) setHalf(false)
         } : undefined)}
         className={`sheet${atHalf ? ` half${spec.half?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}`}
-        role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={picker || spec.card ? spec.title : undefined} tabIndex={picker || spec.card ? -1 : undefined}
+        role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={picker || spec.card ? spec.title : undefined} tabIndex={picker || spec.card || spec.groups.some((g) => g.some((a) => a.costly)) ? -1 : undefined}
         onPointerDownCapture={press}
         style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
         onPointerDown={(e) => {
