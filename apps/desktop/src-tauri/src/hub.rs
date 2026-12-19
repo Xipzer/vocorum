@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
-use crate::secrets;
+use crate::secrets::{self, Unreadable};
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::URL_SAFE_NO_PAD;
 const STD64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
@@ -116,6 +116,15 @@ pub struct Hub {
   pub transfers: reqwest::Client,
   dir: PathBuf,
   token: Mutex<Option<String>>,
+  /// The key store's refusal of the device key, while it lasts (read_key).
+  key_refusal: std::sync::Mutex<Option<Refusal>>,
+}
+
+#[derive(Clone)]
+struct Refusal {
+  why: String,
+  /// The store is not asked before this.
+  again: std::time::Instant,
 }
 
 #[derive(Debug)]
@@ -153,7 +162,7 @@ impl Hub {
     let tls = Arc::new(tls_config(&ca)?);
     let http = Self::client(&config, tls_config_for_requests(&ca)?)?.build().map_err(|e| e.to_string())?;
     let transfers = Self::client(&config, (*tls).clone())?.http1_only().build().map_err(|e| e.to_string())?;
-    Ok(Hub { config, tls, http, transfers, dir: dir.to_path_buf(), token: Mutex::new(None) })
+    Ok(Hub { config, tls, http, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None) })
   }
 
   // What both of the app's HTTP clients share; `tls` says which HTTP they offer the hub.
@@ -189,6 +198,7 @@ impl Hub {
   pub async fn fresh(&self) -> Result<Hub, String> {
     let hub = Hub::new(self.config.clone(), &self.dir)?;
     *hub.token.lock().await = self.token.lock().await.clone();
+    *hub.key_refusal.lock().unwrap_or_else(|e| e.into_inner()) = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Ok(hub)
   }
 
@@ -196,10 +206,45 @@ impl Hub {
     format!("{}{}", self.config.origin(), path_and_query)
   }
 
+  // The device key from its store. While the store refuses, it is asked once in KEY_RETRY and not at
+  // every try (the event socket alone tries every 15 s: 240 askings an hour on a locked Mac, and on
+  // Linux each one may raise the keyring's unlock prompt); in between the refusal is answered from
+  // memory. Said in the app's log once when the refusal begins and once when it ends: from the hub
+  // such a device is only silent, and that line says why.
+  fn read_key(&self) -> Result<Vec<u8>, Unreadable> {
+    let mut refusal = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    if let Some(held) = refusal.as_ref().filter(|r| !key_asked(Some(r.again), now)) {
+      return Err(Unreadable::Refused(held.why.clone()));
+    }
+    let read = secrets::get(&self.dir, &self.config.key_id);
+    let refused = match &read {
+      Err(Unreadable::Refused(why)) => Some(why.clone()),
+      _ => None,
+    };
+    if let Some(line) = key_note(refusal.is_some(), refused.as_deref()) {
+      note(&self.dir, &line);
+    }
+    *refusal = refused.map(|why| Refusal { why, again: now + KEY_RETRY });
+    read
+  }
+
+  /// He is back at the app: the key store is asked at the next try, not up to a minute later.
+  pub fn ask_key_again(&self) {
+    if let Some(held) = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+      held.again = std::time::Instant::now();
+    }
+  }
+
   fn signing_key(&self) -> Result<SigningKey, HubError> {
-    let secret = secrets::get(&self.dir, &self.config.key_id).map_err(HubError::Other)?;
+    let secret = self.read_key().map_err(|e| HubError::Other(e.message()))?;
     let bytes: [u8; 32] = secret.as_slice().try_into().map_err(|_| HubError::Other("The saved device key is damaged.".into()))?;
     Ok(SigningKey::from_bytes(&bytes))
+  }
+
+  /// Whether the key store refuses the device key now: a new process could not sign in.
+  pub fn key_refused(&self) -> bool {
+    holds_update(&self.read_key())
   }
 
   // A valid token, signing in first when there is none.
@@ -405,6 +450,108 @@ impl Hub {
       }
       return Ok(response);
     }
+  }
+}
+
+const KEY_RETRY: Duration = Duration::from_secs(60);
+
+/// Whether the key store is asked at this try: always, unless it refused and its minute is not over.
+fn key_asked(not_before: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+  not_before.is_none_or(|at| now >= at)
+}
+
+/// Whether what the key store answered holds back an update nobody asked for: only a refusal for
+/// now. A key that is absent or damaged does not: that app cannot sign in whatever it does, waiting
+/// would keep every later update from it, and an update may be its only cure.
+fn holds_update(read: &Result<Vec<u8>, Unreadable>) -> bool {
+  matches!(read, Err(Unreadable::Refused(_)))
+}
+
+/// What the app's log says when the key store changes its answer; nothing while it stays the same.
+fn key_note(was_refused: bool, refusal: Option<&str>) -> Option<String> {
+  match (was_refused, refusal) {
+    (false, Some(why)) => Some(format!("the device key cannot be read ({why}): signing in and unattended updates wait until it can")),
+    (true, None) => Some("the device key can be read again".into()),
+    _ => None,
+  }
+}
+
+const LOG_LIMIT: u64 = 64 * 1024;
+
+/// The app's own short log, `shell.log` beside the hub record: for what leaves no trace anywhere else
+/// (a windowed app's stderr goes nowhere on macOS and Windows). One line with its UTC time; past
+/// LOG_LIMIT the older half goes.
+pub fn note(dir: &Path, line: &str) {
+  eprintln!("[vocorum] {line}");
+  let file = dir.join("shell.log");
+  let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+  let mut text = std::fs::read_to_string(&file).unwrap_or_default();
+  if text.len() as u64 > LOG_LIMIT {
+    let from = text.len() / 2;
+    let from = text[from..].find('\n').map_or(text.len(), |i| from + i + 1);
+    text = text[from..].to_string();
+  }
+  text.push_str(&format!("{} {line}\n", utc(secs)));
+  let _ = std::fs::write(&file, text);
+}
+
+/// Seconds since 1970 as 2026-12-19T15:47:18Z (days to a date by Howard Hinnant's civil_from_days).
+fn utc(secs: u64) -> String {
+  let (days, rest) = ((secs / 86_400) as i64, secs % 86_400);
+  let z = days + 719_468;
+  let era = z.div_euclid(146_097);
+  let doe = z.rem_euclid(146_097);
+  let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  let mp = (5 * doy + 2) / 153;
+  let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+  let year = yoe + era * 400 + i64::from(month <= 2);
+  format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+#[cfg(test)]
+mod key_note_tests {
+  use super::{holds_update, key_asked, key_note, note, utc, Unreadable, KEY_RETRY};
+
+  #[test]
+  fn only_a_store_that_refuses_now_holds_an_update_nobody_asked_for() {
+    assert!(holds_update(&Err(Unreadable::Refused("In dark wake, no UI possible".into()))));
+    assert!(!holds_update(&Err(Unreadable::Gone("no matching entry".into()))));
+    assert!(!holds_update(&Ok(vec![0; 32])));
+  }
+
+  #[test]
+  fn a_refusing_store_is_asked_once_a_minute_not_at_every_try() {
+    let refused = std::time::Instant::now();
+    let again = Some(refused + KEY_RETRY);
+    assert!(!key_asked(again, refused + std::time::Duration::from_secs(15)));
+    assert!(!key_asked(again, refused + std::time::Duration::from_secs(45)));
+    assert!(key_asked(again, refused + std::time::Duration::from_secs(60)));
+    assert!(key_asked(None, refused));
+  }
+
+  #[test]
+  fn a_refusing_key_store_is_said_once_and_its_return_once() {
+    assert!(key_note(false, Some("In dark wake, no UI possible")).unwrap().contains("In dark wake"));
+    assert_eq!(key_note(true, Some("In dark wake, no UI possible")), None);
+    assert_eq!(key_note(true, None).as_deref(), Some("the device key can be read again"));
+    assert_eq!(key_note(false, None), None);
+  }
+
+  #[test]
+  fn the_log_keeps_lines_with_their_time_and_stays_small() {
+    assert_eq!(utc(1_797_695_238), "2026-12-19T15:47:18Z");
+    assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
+    let dir = std::env::temp_dir().join(format!("vocorum-note-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in 0..3000 {
+      note(&dir, &format!("line {n} with some words to make it longer than a few bytes"));
+    }
+    let text = std::fs::read_to_string(dir.join("shell.log")).unwrap();
+    assert!(text.len() as u64 <= super::LOG_LIMIT + 200);
+    assert!(text.ends_with("line 2999 with some words to make it longer than a few bytes\n"));
+    assert!(text.lines().all(|l| l.len() > 21 && l.as_bytes()[20] == b' ' && l.contains("Z line ")));
+    let _ = std::fs::remove_dir_all(&dir);
   }
 }
 

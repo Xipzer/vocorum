@@ -209,10 +209,27 @@ pub fn waiting(app: &AppHandle) -> Option<String> {
   app.state::<State>().update.lock().ok().and_then(|p| p.as_ref().map(|u| u.version.clone()))
 }
 
+// What an install nobody asked for answers while the key store refuses.
+const WAITS_FOR_KEY: &str = "The update waits until this device is unlocked.";
+
+/// Whether an install may restart the app now. The restart ends this process and the session it holds
+/// in memory, and the next process signs in again with the device key. Where the key store refuses
+/// just then, the app comes back unable to reach its hub: on a laptop that is locked with its lid
+/// closed, macOS gives nothing from the login keychain, and an app that updated itself there stayed
+/// cut off until someone unlocked it. So an install nobody asked for waits while the store refuses
+/// (not for a key that is absent or damaged: Hub::key_refused), and this process stays connected.
+/// One the person asked for goes ahead: they are at the device, and the key store is not asked.
+fn restart_keeps_hub(asked: bool, key_refused: impl FnOnce() -> bool) -> bool {
+  asked || !key_refused()
+}
+
 // Downloads the waiting update, installs it and restarts the app. `focus`: the person
 // asked for it, so the window comes back to the front. It returns only when the install
-// failed, and then the update keeps waiting, to try again.
+// failed or waits for the device key, and then the update keeps waiting, to try again.
 pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
+  if !restart_keeps_hub(focus, || app.state::<State>().hub().is_some_and(|hub| hub.key_refused())) {
+    return Err(WAITS_FOR_KEY.into());
+  }
   let Some(update) = app.state::<State>().update.lock().ok().and_then(|mut p| p.take()) else {
     return Err("No update is waiting. Check again.".into());
   };
@@ -241,8 +258,29 @@ pub fn install_in_background(app: &AppHandle, focus: bool) {
   let app = app.clone();
   tauri::async_runtime::spawn(async move {
     if let Err(message) = install(&app, focus).await {
+      // Not a failure to tell anyone of: the next check tries again.
+      if message == WAITS_FOR_KEY {
+        eprintln!("[vocorum] update waits: the key store does not give the device key now");
+        return;
+      }
       use tauri_plugin_notification::NotificationExt;
       let _ = app.notification().builder().title("Update didn't install").body(message).show();
     }
   });
+}
+
+#[cfg(test)]
+mod tests {
+  use super::restart_keeps_hub;
+
+  #[test]
+  fn an_install_nobody_asked_for_waits_while_the_key_store_refuses() {
+    assert!(!restart_keeps_hub(false, || true));
+    assert!(restart_keeps_hub(false, || false));
+  }
+
+  #[test]
+  fn an_install_the_person_asked_for_goes_ahead_and_does_not_ask_the_key_store() {
+    assert!(restart_keeps_hub(true, || panic!("the key store was asked")));
+  }
 }

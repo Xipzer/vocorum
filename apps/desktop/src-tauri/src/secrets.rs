@@ -55,19 +55,48 @@ pub fn put(dir: &Path, account: &str, secret: &[u8]) -> Result<(), String> {
   }
 }
 
-pub fn get(dir: &Path, account: &str) -> Result<Vec<u8>, String> {
-  if in_own_folder() {
-    return std::fs::read(fallback_file(dir, account)).map_err(|_| "This profile's device key is missing. Pair it again.".to_string());
+/// Why the device key could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unreadable {
+  /// The store is there and does not give the key now (locked, a Mac in dark wake, no prompt possible).
+  /// Nothing is wrong with the key: the store may give it later.
+  Refused(String),
+  /// There is no key to wait for: none saved, one the store cannot make sense of, or no store at all.
+  Gone(String),
+}
+
+impl Unreadable {
+  pub fn message(&self) -> String {
+    match self {
+      Unreadable::Refused(why) => format!("The system key store does not give the device key now: {why}"),
+      Unreadable::Gone(why) => format!("The device key is missing from the system keychain: {why}"),
+    }
   }
-  let native = native_store().and_then(|_| keyring_core::Entry::new(SERVICE, account).and_then(|e| e.get_secret()).map_err(|e| e.to_string()));
+}
+
+/// Whether a key store's error is a refusal for now, and not a missing or unusable entry.
+fn refuses(error: &keyring_core::Error) -> bool {
+  matches!(error, keyring_core::Error::NoStorageAccess(_) | keyring_core::Error::PlatformFailure(_))
+}
+
+pub fn get(dir: &Path, account: &str) -> Result<Vec<u8>, Unreadable> {
+  if in_own_folder() {
+    return std::fs::read(fallback_file(dir, account)).map_err(|_| Unreadable::Gone("this profile's device key file is not there. Pair it again.".into()));
+  }
+  let native = match native_store() {
+    Ok(()) => keyring_core::Entry::new(SERVICE, account)
+      .and_then(|e| e.get_secret())
+      .map_err(|e| if refuses(&e) { Unreadable::Refused(e.to_string()) } else { Unreadable::Gone(e.to_string()) }),
+    Err(error) => Err(Unreadable::Gone(error)),
+  };
   match native {
     Ok(secret) => Ok(secret),
     Err(error) => {
       let file = fallback_file(dir, account);
       if cfg!(target_os = "linux") && file.exists() {
-        return std::fs::read(file).map_err(|e| e.to_string());
+        return std::fs::read(file).map_err(|e| Unreadable::Gone(e.to_string()));
       }
-      Err(format!("The device key is missing from the system keychain: {error}"))
+      Err(error)
     }
   }
 }
@@ -104,6 +133,17 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+  #[test]
+  fn a_store_that_refuses_now_is_told_from_a_key_that_is_gone() {
+    let locked = || -> Box<dyn std::error::Error + Send + Sync> { Box::new(std::io::Error::other("In dark wake, no UI possible")) };
+    assert!(super::refuses(&keyring_core::Error::NoStorageAccess(locked())));
+    assert!(super::refuses(&keyring_core::Error::PlatformFailure(locked())));
+    assert!(!super::refuses(&keyring_core::Error::NoEntry));
+    assert!(!super::refuses(&keyring_core::Error::BadEncoding(vec![1, 2])));
+    assert!(super::Unreadable::Refused("x".into()).message().contains("does not give the device key now"));
+    assert!(super::Unreadable::Gone("x".into()).message().contains("missing"));
+  }
+
   #[test]
   fn private_files_are_owner_only() {
     let dir = std::env::temp_dir().join(format!("vocorum-secrets-test-{}", std::process::id()));

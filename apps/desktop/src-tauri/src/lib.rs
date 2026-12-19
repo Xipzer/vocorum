@@ -1179,7 +1179,13 @@ pub fn run() {
         updates::install_if_automatic(app);
       }
       // He is back at the app: a page that was left after it kept losing its process gets another try.
-      RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == MAIN => page::front(app),
+      // The key store, if it refused the device key (a locked Mac), is asked again at once.
+      RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == MAIN => {
+        if let Some(hub) = app.state::<State>().hub() {
+          hub.ask_key_again();
+        }
+        page::front(app)
+      }
       #[cfg(mobile)]
       RunEvent::WindowEvent { label, event: WindowEvent::Resumed, .. } if label == MAIN => page::front(app),
       RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
