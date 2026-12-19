@@ -24,6 +24,7 @@ import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { listen } from './perf.ts'
 import { onReconnect, useFailed } from './hub-away.ts'
+import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 
 const IS_VOICE = 1 << 13
 const SUPPRESS_EMBEDS = 1 << 2
@@ -1021,6 +1022,25 @@ function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoE
 export const archiveLink = (url: string) => /^(?:https?:)?\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/attachments\/\d+\/(\d+)\/([^/?#]+)/i.exec(url)
 export const unavailableFile = (a: Attachment) => a.missing || !a.url || Boolean(archiveLink(a.url))
 
+// A spoilered file that is no picture or video (a document, a text file, audio, one no longer
+// available; the Workspace's view of a file) is covered until he asks for it, as Discord's. Covered,
+// its children are not mounted: nothing of the file is drawn, named, read out or fetched (its name can
+// be the secret; a title, a download's name and a screen reader's label would all say it). A picture
+// and a video have their own covers over their own pixels (MediaCell, VideoPlayer).
+/** `spoiler`: whether it starts covered. `onReveal`: told once, as he asks. `className`: for a host
+ *  that sizes the cover itself. A new `key` covers it again (a message's files changed, a newer file). */
+export function SpoilerCover({ spoiler, onReveal, className, children }: { spoiler: boolean; onReveal?: () => void; className?: string; children: ReactNode }) {
+  const [shown, setShown] = useState(!spoiler)
+  if (shown) return <>{children}</>
+  return (
+    <button type="button" className={`spoiler-file${className ? ` ${className}` : ''}`} onClick={() => { setShown(true); onReveal?.() }} aria-label="Show spoiler">
+      <FileGlyph kind="file" />
+      <span className="spoiler-file-lines" aria-hidden="true" />
+      <span className="spoiler-pill">{SPOILER_WORD}</span>
+    </button>
+  )
+}
+
 function MissingFile({ a, caption = a.description, spoiler }: { a: Attachment; caption?: string; spoiler?: boolean }) {
   const kind = kindOf(a)
   const what = kind === 'image' ? 'Image' : kind === 'video' ? 'Video' : kind === 'audio' ? 'Audio' : 'File'
@@ -1042,7 +1062,7 @@ export function Attachments(props: AttachmentProps) {
   if (!props.attachments.length) return null
   const attachments: Attachment[] = [], gone: Attachment[] = []
   for (const a of props.attachments) (unavailableFile(a) ? gone : attachments).push(a)
-  const missing = gone.map(a => <MissingFile key={a.id} a={a} />)
+  const missing = gone.map(a => <SpoilerCover key={a.id} spoiler={isSpoiler(a)}><MissingFile a={a} /></SpoilerCover>)
   if (!attachments.length) return <div className="attachments">{missing}</div>
   return <AttachmentScope {...props} attachments={attachments} missing={missing} />
 }
@@ -1072,15 +1092,13 @@ function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, 
       {lone ? <VideoAttachment a={lone} onOpen={inline => setView({ items: [{ ...gallery[0]!, inline }], index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index, items) => setView({ items, index })} onWorkspace={(index) => workspaceRun(media[index]!)} {...(single && { single })} />}
       {attachments.map((a, i) => {
         const kind = kinds[i]
-        if (kind === 'audio') return voice && Voice ? <div key={a.id}>{Voice(a)}</div> : <AudioAttachment key={a.id} a={a} />
-        if (kind === 'text') return <TextAttachment key={`${a.id}:${a.size}`} a={a} ctx={ctx} />
-        if (kind === 'file')
-          return (
-            <div key={a.id} className="file-box">
-              <FileRow a={a} />
-            </div>
-          )
-        return null
+        if (kind === 'audio' && voice && Voice) return <div key={a.id}>{Voice(a)}</div>
+        const file = kind === 'audio' ? <AudioAttachment a={a} /> : kind === 'text' ? <TextAttachment key={a.size} a={a} ctx={ctx} /> : kind === 'file' ? (
+          <div className="file-box">
+            <FileRow a={a} />
+          </div>
+        ) : null
+        return file && <SpoilerCover key={a.id} spoiler={isSpoiler(a)}>{file}</SpoilerCover>
       })}
       {missing}
       {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current} onClose={() => setView(null)} posted={posted} />}
@@ -1114,7 +1132,7 @@ function GallerySet({ items }: { items: GalleryItem[] }) {
       ) : (
         live.length > 0 && <Mosaic items={live} spoilers={live.map((i) => Boolean(i.spoiler))} onOpen={(index, gallery) => setView({ items: gallery, index })} single={{ maxW: 600, maxH: 350 }} />
       )}
-      {items.map((i, n) => i.missing && <MissingFile key={n} a={i.missing} caption={i.alt} spoiler={i.spoiler} />)}
+      {items.map((i, n) => i.missing && <SpoilerCover key={n} spoiler={Boolean(i.spoiler) || isSpoiler(i.missing)}><MissingFile a={i.missing} caption={i.alt} spoiler={i.spoiler} /></SpoilerCover>)}
       {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current} onClose={() => setView(null)} />}
     </div>
   )

@@ -334,6 +334,44 @@
   inset: 0;
   cursor: pointer;
 }
+/* A spoilered file that is no picture or video, covered (Media.tsx SpoilerCover): a file's card with
+   nothing of the file on it, only that one is there, and the word. */
+.spoiler-file {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 432px;
+  max-width: 100%;
+  min-height: 74px;
+  padding: 17px;
+  border: 0;
+  border-radius: var(--r-control);
+  /* The host says its card's colours (.message-body, at the top); where one says nothing the cover
+     is a card all the same, as the tree's other cards outside a message. */
+  background: var(--card-bg, var(--bg-3));
+  box-shadow: inset 0 0 0 1px var(--card-line, var(--line-raised));
+  color: var(--text-faint);
+  text-align: start;
+  cursor: pointer;
+}
+.spoiler-file > svg,
+.spoiler-file-lines {
+  opacity: 0.35;
+  filter: blur(3px);
+}
+.spoiler-file-lines {
+  flex: 1;
+  height: 28px;
+  background:
+    linear-gradient(currentColor, currentColor) 0 2px / 58% 9px no-repeat,
+    linear-gradient(currentColor, currentColor) 0 19px / 22% 7px no-repeat;
+  border-radius: 4px;
+}
+.spoiler-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .spoiler-file:hover .spoiler-pill { background: rgb(0 0 0 / 0.85); }
+}
 
 /* Files: Discord's card, 432 wide, with a download button. */
 /* 17px: Discord's 16 plus the 1px rule it draws as a border; ours is an inner ring. */
