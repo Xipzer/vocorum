@@ -238,3 +238,28 @@
     transition: none;
   }
 }
+
+/* Swipe to reply (swipe-reply.ts): the row follows the finger leftward, the reply arrow standing
+   still at its end comes up with it and fills past the catch point; let go, the row springs back. */
+.message[data-reply] { translate: var(--reply-dx, 0px) 0; }
+.message[data-reply-return] { transition: translate 240ms cubic-bezier(0.2, 0.9, 0.3, 1.15); }
+.reply-swipe {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--reply-dx, 0px) + 12px);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: var(--fill-menu-hover);
+  opacity: var(--reply-on, 0);
+  scale: calc(0.6 + 0.4 * var(--reply-on, 0));
+  pointer-events: none;
+}
+.message[data-reply-armed] > .reply-swipe { color: #fff; background: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .message[data-reply-return] { transition: none; }
+}

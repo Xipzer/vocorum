@@ -712,18 +712,19 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
   }, [enabled, onClose])
 }
 
-// Phones: swipe right on a thread to pull the session list back over it, like iOS back; swipe
-// left to pull the member list in from the right as Discord's app does, and right on it to put it away.
+// Phones: swipe right on a thread to pull the session list back over it, like iOS back. Swiping left
+// on a chat opens nothing here: on a message it is that message's swipe to reply (swipe-reply.ts),
+// as Discord's; the member list comes only from the chat's header.
 // A panel with Back (Search, Pinned, ...) follows a swipe right off to the right, as iOS back does.
 // With the list open (`listed`) only a panel over it takes a swipe.
 // `stacked`: with chats on the stack (chat-stack.ts) the one before shows beneath instead of the
 // list, and letting go past the mark goes back to it.
 type Stacked = { under: () => HTMLElement | null; back: (under: HTMLElement) => void }
-function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, pull: { current: ((open: boolean) => void) | null }, stacked: { current: Stacked | null }) {
+function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, stacked: { current: Stacked | null }) {
   useEffect(() => {
     if (!enabled || !isPhone()) return
     let start: { x: number; y: number; t: number } | null = null
-    let mode: 'back' | 'members' | 'close' | 'panel' | null = null
+    let mode: 'back' | 'panel' | null = null
     let side: HTMLElement | null = null
     let behind: HTMLElement | null = null
     // Where a push still on its way in had got to when the finger took it over.
@@ -743,35 +744,17 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
     }
     const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.codeblock, pre, .sheet-layer, .overlay, .settings-layer, .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrolls(el)
     const panel = (el: EventTarget | null) => (el instanceof Element ? el.closest('.side-panel') : null)
-    // Where the member list and the chat beneath it are, written on the two themselves: a
-    // variable on the root is inherited, so every element of the page was styled again on each
-    // move of the finger. The list is not there yet on the first move (17-links-new-divider.css
-    // keeps it off screen until it is placed).
-    let pulled = 0
-    const setPull = (open: number | null) => {
-      const list = document.querySelector<HTMLElement>('.app > .members-panel')
-      const chat = document.querySelector<HTMLElement>('.app > .chat')
-      pulled = open === null ? 0 : list ? open : pulled
-      if (open === null) lower(list, chat)
-      else lift(list, chat)
-      if (list) list.style.transform = open === null ? '' : `translateX(${Math.round((1 - open) * window.innerWidth)}px)`
-      holdEdge(list, open === null ? null : 1 - open)
-      if (chat) {
-        chat.style.transform = open === null ? '' : `translateX(${open * -30}%)`
-        chat.style.filter = open === null ? '' : `brightness(${1 - 0.45 * open})`
-      }
-    }
     // Beneath a panel: the chat, or the list when it is open.
     const under = () => document.querySelector<HTMLElement>('.sidebar.open') ?? page()
     const down = (e: TouchEvent) => {
       const at = panel(e.target)
       const pushed = at?.matches('.side-panel:not(.members-panel, .with-action, .dashboard-panel, .popout)') && panelShut.has(at)
-      if (e.touches.length !== 1 || skip(e.target) || (at && !at.matches('.members-panel') && !pushed) || (listed && !pushed)) return void (start = null)
+      if (e.touches.length !== 1 || skip(e.target) || (at && !pushed) || (listed && !pushed)) return void (start = null)
       past = false
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, t: Date.now() }
       fling.start(start.x, e.timeStamp)
       side = at instanceof HTMLElement ? at : null
-      mode = pushed ? 'panel' : side ? 'close' : null
+      mode = pushed ? 'panel' : null
       dx = 0
       // The rest of this touch, to its end whatever ends it (gesture.ts).
       letGo = followTouch(e, { move, end: up })
@@ -782,27 +765,23 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       const x = cx - start.x
       const y = e.touches[0]!.clientY - start.y
       fling.add(cx, e.timeStamp)
-      if (!mode || ((mode === 'close' || mode === 'panel') && !dx)) {
+      if (!mode || (mode === 'panel' && !dx)) {
         if (Math.abs(y) > 10 && Math.abs(y) > Math.abs(x)) return void (start = null)
         if (Math.abs(x) < 12 || Math.abs(x) < Math.abs(y) * 1.5) return
-        if (mode === 'close' || mode === 'panel' ? x < 0 : x < 0 && !pull.current) return void (start = null)
+        // Leftward on a chat is a message's own (swipe to reply, swipe-reply.ts), never the member list.
+        if (x < 0) return void (start = null)
         // With the sideways scroller free, a swipe right on the chat is its own scroll (nav-scroll.ts).
         if (!mode && x > 0 && navScrolls() && !root.hasAttribute('data-nav-held')) return void (start = null)
-        mode ??= x > 0 ? 'back' : 'members'
+        mode ??= 'back'
         // The tap as the swipe passes its point is played mid-flight: the engine is woken now that
-        // this is a swipe (back, the members, a panel or the list closing), as a sheet's drag does.
+        // this is a swipe (back or a panel), as a sheet's drag does.
         prepareHaptic('light')
         still = motion() === 'auto'
         // A push still on its way in: the finger takes it from here.
         base = mode === 'back' ? (navStop() ?? 0) * window.innerWidth : 0
         behind = mode === 'back' && !still ? (stacked.current?.under() ?? null) : null
-        if ((mode === 'members' || mode === 'close') && !still) {
-          root.dataset['pull'] = ''
-          setPull(mode === 'close' ? 1 : 0)
-          if (mode === 'members') pull.current!(true)
-        }
       }
-      dx = mode === 'members' ? Math.min(-1, x) : Math.max(1, x + base)
+      dx = Math.max(1, x + base)
       e.preventDefault()
       // A light tap as the finger passes the point where letting go would go through, either way.
       const passed = Math.abs(dx) > window.innerWidth / 2
@@ -821,7 +800,6 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         }
         return
       }
-      if (mode !== 'back') return setPull(mode === 'close' ? Math.max(0, 1 - dx / window.innerWidth) : Math.min(1, -dx / window.innerWidth))
       const el = behind ?? nav()
       const top = page()
       if (el && top) {
@@ -862,29 +840,6 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         }, () => {})
         return
       }
-      if (was === 'members' || was === 'close') {
-        // The list settles open past half its width or on a fling, as Discord's.
-        const open = was === 'members' ? -dx > window.innerWidth / 2 || speed < -0.5 : !(dx > window.innerWidth / 2 || speed > 0.5)
-        if (still) return void (open !== (was === 'close') && pull.current?.(open))
-        root.dataset['pull'] = 'settle'
-        const settle = () => {
-          const from = pulled
-          setPull(open ? 1 : 0)
-          // Its shadow goes with it, on the same curve (the list's transition, 17-links-new-divider.css).
-          const list = document.querySelector('.app > .members-panel')
-          if (list) castEdge(list, 1 - from, open ? 0 : 1, { duration: navMs(), easing: getComputedStyle(root).getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' })
-          window.setTimeout(() => {
-            delete root.dataset['pull']
-            setPull(null)
-            if (!open) pull.current?.(false)
-          }, navMs() + 20)
-        }
-        // A fling can be over before the list it opens has been drawn: it comes in from off
-        // screen once it has.
-        if (was === 'members' && !document.querySelector('.app > .members-panel')) requestAnimationFrame(() => requestAnimationFrame(settle))
-        else settle()
-        return
-      }
       const done = dx > window.innerWidth * 0.3 || speed > 0.5
       if (still) return done ? onOpen() : undefined
       const el = behind ?? nav()
@@ -922,7 +877,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       letGo?.()
       up({ timeStamp: performance.now() })
     }
-  }, [enabled, listed, onOpen, pull])
+  }, [enabled, listed, onOpen])
 }
 
 // Activity colours the gutter. Unread still brightens the title and both are announced.
@@ -2955,8 +2910,7 @@ function Main() {
       navigate(to)
     },
   }
-  const membersSwipe = useRef<((open: boolean) => void) | null>(null)
-  usePhoneSwipes(!linkSheet && !modal, drawer, openDrawer, membersSwipe, stacked)
+  usePhoneSwipes(!linkSheet && !modal, drawer, openDrawer, stacked)
   const closeDrawer = useCallback(() => {
     opening.current++
     listed.current = false
@@ -3485,7 +3439,6 @@ function Main() {
     setDrawer(false)
   }
   const chatId = channel && ![2, 4, 15].includes(channel.type) ? channel.id : null
-  membersSwipe.current = chatId && (!panel || (panel.kind === 'members' && panel.channelId === chatId)) ? (on) => setPanel(on ? { kind: 'members', channelId: chatId } : null) : null
 
   const inboxCount = useInboxCount()
   useAppBadge(inboxCount)

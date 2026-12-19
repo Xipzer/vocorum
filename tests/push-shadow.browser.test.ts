@@ -1,5 +1,5 @@
 // Phones, as the app: a layer that slides over another (a chat over the list, a panel over the
-// chat, the member list) casts a shadow from its edge, and that shadow belongs to it. Filmed
+// chat) casts a shadow from its edge, and that shadow belongs to it. Filmed
 // frame by frame (every animation frame, read in the page) while it leaves: in no frame is the
 // shadow stronger than what is left of the layer on the screen allows, and once the layer has
 // gone off the screen there is no shadow at all. On his iPhone the chat's shadow stayed on the
@@ -112,7 +112,7 @@ const lastNote = async (p: Page) => {
 const atList = (p: Page) => p.waitForFunction(() => document.querySelector('.sidebar.open') && document.documentElement.dataset['stack'] === undefined)
 
 for (const theme of ['vocorum', 'dark'] as const)
-  test.skipIf(!behaviour)(`phone, as the app (${theme}): a chat, a panel and the member list take their edge shadow away with them, in every frame`, async () => {
+  test.skipIf(!behaviour)(`phone, as the app (${theme}): a chat and a panel take their edge shadow away with them, in every frame`, async () => {
     const p = await phone(theme === 'dark' ? { theme: 'dark' } : {})
     try {
       const W = await p.evaluate(() => innerWidth)
@@ -143,15 +143,6 @@ for (const theme of ['vocorum', 'dark'] as const)
       await off.to([200, 500])
       report.push(...faults(await film(p, async () => { await off.to([260, 500], { steps: 2, ms: 30 }); await off.lift(); await p.locator('.side-panel').waitFor({ state: 'detached' }) }), W).map((s) => `panel swipe: ${s}`))
       await p.waitForTimeout(400)
-      // The member list: drawn in from the right, then put away by a swipe right.
-      const pull = await finger(p, [340, y])
-      await pull.to([60, y])
-      await pull.lift()
-      await p.waitForFunction(() => document.documentElement.dataset['pull'] === undefined && document.querySelector('.app > .members-panel'))
-      await p.waitForTimeout(300)
-      const shut = await finger(p, [60, y])
-      await shut.to([260, y])
-      report.push(...faults(await film(p, async () => { await shut.lift(); await p.locator('.app > .members-panel').waitFor({ state: 'detached' }) }), W).map((s) => `members: ${s}`))
       expect(report).toEqual([])
     } finally { await p.context().close() }
   }, 90_000)

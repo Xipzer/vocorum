@@ -1,5 +1,6 @@
-// Phone swipes, as Discord's app: left in a chat pulls the member list in from the right and
-// right on it puts it away; right still goes back, and nothing fights a sideways scroller.
+// Phone swipes, as Discord's app: right still goes back, and nothing fights a sideways scroller.
+// Left on a chat pulls no member list in (Xipz, 19 Dec: Members only from the header; on a
+// message it is swipe to reply, swipe-reply.browser.test.ts).
 // In the image viewer a vertical swipe throws the picture away.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -180,55 +181,17 @@ async function fling(page: Page, from: [number, number], to: [number, number], {
 }
 const box = (page: Page, sel: string) => page.locator(sel).boundingBox()
 const members = '.app > .members-panel'
-const settled = (page: Page) => page.waitForFunction(() => document.documentElement.dataset['pull'] === undefined)
 
-test.skipIf(!ready)('swipe left: the member list follows the finger in from the right and settles open past half its width', async () => {
+test.skipIf(!ready)('swipe left on a chat pulls no member list in (Members only from the header); a fling neither', async () => {
   const page = await phone()
+  await drag(page, [320, Y], [40, Y])
+  await page.waitForTimeout(400)
   expect(await page.locator(members).count()).toBe(0)
-  const rootStyle = () => page.evaluate(() => document.documentElement.getAttribute('style'))
-  const before = await rootStyle()
-  const f = await finger(page, [320, Y])
-  await f.to([120, Y])
-  await expect.poll(async () => Math.round((await box(page, members))?.x ?? -1)).toBe(190)
-  // The finger moves the list and the chat themselves. Nothing is written on the root, where a
-  // variable would have every element of the page styled again on each move.
-  expect(await rootStyle()).toBe(before)
-  expect(await page.evaluate((sel) => [document.querySelector<HTMLElement>(sel)!.style.transform, document.querySelector<HTMLElement>('.app > .chat')!.style.transform], members)).toEqual(['translateX(190px)', expect.stringMatching(/^translateX\(-15\.\d+%\)$/)])
-  expect(await page.evaluate((sel) => [sel, '.app > .chat'].map((s) => document.querySelector<HTMLElement>(s)!.style.willChange), members)).toEqual(['transform, filter', 'transform, filter'])
-  // The chat gives way beneath it, dimmed.
-  expect((await box(page, '.app > .chat'))!.x).toBeLessThan(0)
-  await page.screenshot({ path: path.join(shots, 'swipe-members-mid.png') })
-  await f.to([40, Y], { steps: 4, ms: 400 })
-  await f.lift()
-  // It settles on the same curve as a chat pushed over the list.
-  expect(await page.evaluate((sel) => document.querySelector(sel)!.getAnimations().map((a) => [a.effect!.getComputedTiming().duration, a.effect!.getComputedTiming().easing]), members)).toEqual([[180, 'cubic-bezier(0.25, 0, 0.3, 1)']])
-  await settled(page)
-  expect((await box(page, members))!.x).toBe(0)
-  // At rest neither wears anything from the swipe.
-  expect(await page.evaluate((sel) => [sel, '.app > .chat'].map((s) => { const el = document.querySelector<HTMLElement>(s)!; return el.style.transform + el.style.filter + el.style.willChange }), members)).toEqual(['', ''])
-  await page.screenshot({ path: path.join(shots, 'swipe-members-open.png') })
-  // Swipe right on the list puts it away again.
-  const back = await finger(page, [60, Y])
-  await back.to([260, Y])
-  await expect.poll(async () => Math.round((await box(page, members))?.x ?? -1)).toBe(200)
-  await page.screenshot({ path: path.join(shots, 'swipe-members-closing.png') })
-  await back.lift()
-  await page.locator(members).waitFor({ state: 'detached' })
   expect((await box(page, '.app > .chat'))!.x).toBe(0)
-  await page.context().close()
-})
-
-test.skipIf(!ready)('a short slow swipe springs back; a fast fling opens it', async () => {
-  const page = await phone()
-  await drag(page, [320, Y], [200, Y])
-  await page.locator(members).waitFor({ state: 'detached' })
   await fling(page, [320, Y], [220, Y])
-  await settled(page)
-  expect((await box(page, members))!.x).toBe(0)
-  // A slow swipe right less than half way leaves it open.
-  await drag(page, [60, Y], [160, Y])
-  await settled(page)
-  expect((await box(page, members))!.x).toBe(0)
+  await page.waitForTimeout(400)
+  expect(await page.locator(members).count()).toBe(0)
+  expect(await page.locator('.sidebar.open').count()).toBe(0)
   await page.context().close()
 })
 
@@ -282,17 +245,12 @@ test.skipIf(!ready)('a flick back: the chat leaves at the finger\'s speed and sl
   await page.context().close()
 })
 
-test.skipIf(!ready)('reduced motion: nothing follows the finger, the list just opens and closes', async () => {
+test.skipIf(!ready)('reduced motion: a swipe left pulls nothing in either', async () => {
   const page = await phone(true)
-  const f = await finger(page, [320, Y])
-  await f.to([80, Y])
-  await page.screenshot({ path: path.join(shots, 'swipe-members-reduced-mid.png') })
-  expect(await page.evaluate(() => [document.querySelectorAll('.app > .members-panel').length, getComputedStyle(document.querySelector('.app > .chat')!).transform])).toEqual([0, 'none'])
-  await f.lift()
-  await page.locator(members).waitFor()
-  expect((await box(page, members))!.x).toBe(0)
-  await drag(page, [40, Y], [300, Y])
-  await page.locator(members).waitFor({ state: 'detached' })
+  await drag(page, [320, Y], [80, Y])
+  await page.waitForTimeout(400)
+  expect(await page.locator(members).count()).toBe(0)
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.app > .chat')!).transform)).toBe('none')
   await page.context().close()
 })
 

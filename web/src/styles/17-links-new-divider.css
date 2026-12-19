@@ -105,15 +105,6 @@
     position: relative;
     z-index: 31;
   }
-  /* The member list follows a swipe in from the right; the chat gives way beneath it. Where
-     each is comes from the swipe (usePhoneSwipes in App.tsx), on the element itself; the list
-     waits off screen until its first place. */
-  html[data-pull] .app > .members-panel {
-    transform: translateX(100%);
-  }
-  html[data-pull='settle'] .app > :is(.members-panel, .chat) {
-    transition: transform var(--nav) var(--nav-ease), filter var(--nav) var(--nav-ease);
-  }
 }
 .steps b {
   flex: none;

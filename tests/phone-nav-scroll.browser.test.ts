@@ -222,12 +222,13 @@ test.skipIf(!ready)('with a chat on the stack the scroller is held, and a swipe 
   await page.context().close()
 })
 
-test.skipIf(!ready)('a swipe left on the chat still pulls the member list in', async () => {
+// Xipz, 19 Dec: no swipe to the member list (Members only from the header); on a message a swipe
+// left is its reply (swipe-reply.browser.test.ts).
+test.skipIf(!ready)('a swipe left on the chat pulls no member list in, and the scroller stays on the chat', async () => {
   const { page, cdp } = await phone()
   await swipe(page, cdp, [330, Y], [40, Y])
-  await page.locator('.app > .members-panel').waitFor()
-  await page.waitForFunction(() => document.documentElement.dataset['pull'] === undefined)
-  expect(Math.round((await page.locator('.app > .members-panel').boundingBox())!.x)).toBe(0)
+  await page.waitForTimeout(500)
+  expect(await page.locator('.app > .members-panel').count()).toBe(0)
   expect(await state(page)).toMatchObject({ left: W, listed: false })
   await page.context().close()
 })

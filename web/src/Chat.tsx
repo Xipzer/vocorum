@@ -65,6 +65,7 @@ const NO_REQUESTS: HubRequest[] = []
 import { bellSheet, effective, threadActions } from './notify.ts'
 import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
+import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, listen, mark, ownScroll, rendered, timed } from './perf.ts'
 import { keptPage } from './message-cache.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from './steps.ts'
@@ -1342,7 +1343,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}`} {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -2164,6 +2165,14 @@ export function Chat({
   const restoring = useRef({ pages: 0, oldest: '' })
   const history = useMessageHistory(channel.id, entry, scroller, follow)
   useEffect(() => ownScroll(scroller.current, 'list-scroll'), [])
+  // Swipe to reply (swipe-reply.ts): one listener for every message row of the list.
+  const replyable = useRef(entry?.list)
+  replyable.current = entry?.list
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    return swipeToReply(el, (id) => { const m = replyable.current?.find((x) => x.id === id); if (m) startReply(m) })
+  }, [startReply])
   const isThread = THREAD_TYPES.has(channel.type)
   // The hub's owner, before any machine has connected: the start of a channel shows what to do first.
   const firstRun = useStore((d) => d.state?.hub_owner === true && d.state.machines.length === 0)

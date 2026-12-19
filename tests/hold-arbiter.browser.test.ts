@@ -216,7 +216,7 @@ test.skipIf(!ready)('viewer: what is under it hears no touch, and does not move'
   // The viewer covers the whole screen: no point of it shows the app first.
   expect(await page.evaluate(() => { const out: string[] = []; for (let x = 5; x < innerWidth; x += 60) for (let y = 5; y < innerHeight; y += 60) if (!document.elementFromPoint(x, y)?.closest('.lightbox')) out.push(`${x},${y}`); return out })).toEqual([])
   // A pinch out, a move about in every direction (the swipes of the app under it: back to the
-  // list from the left edge, the members from the right), and a hold.
+  // list from the left edge, a reply from the right), and a hold.
   await touch('touchStart', on, beside)
   for (let i = 1; i <= 8; i++) { await touch('touchMove', { x: on.x, y: on.y - i * 10 }, { x: beside.x, y: beside.y + i * 10 }); await page.waitForTimeout(16) }
   await touch('touchEnd')

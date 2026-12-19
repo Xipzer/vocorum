@@ -150,6 +150,9 @@ const SOLID: Partial<Record<IconName, string>> = {
   eye: 'M1 13c2-4.6 6.5-7 11-7h1a6 6 0 0 0 7 5.1c.5.6.9 1.2 1.2 1.9-2.2 4.5-5.8 7-10.2 7S3 17.5 1 13m6.2 0a4 4 0 1 0 8 0 4 4 0 1 0-8 0m2.2 0a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0M19 1.5a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 1 0 0-7.6',
 }
 
+/** A solid silhouette's path, for a glyph drawn outside React (swipe-reply.ts's arrow). */
+export const solidPath = (name: IconName) => SOLID[name] ?? PATHS[name]
+
 export function Icon({ name, size = 20, className, solid }: { name: IconName; size?: number; className?: string; solid?: boolean }) {
   const silhouette = solid ? SOLID[name] : undefined
   const filled = !!silhouette || FILLED.has(name)
