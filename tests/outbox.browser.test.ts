@@ -65,6 +65,28 @@ const write = async (page: Page, text: string) => {
 }
 const sends = (page: Page, onPost: (route: import('playwright-core').Route) => Promise<void>) =>
   page.route('**/client/channels/*/messages', (route) => (route.request().method() === 'POST' ? onPost(route) : route.fallback()))
+// What a case's wait had before it when it gave up, added to its failure: the rows with these words as
+// the page draws them, the sends its storage keeps, what the hub has, the box, and what the case adds
+// (`more`: what its stub did). A red that comes once in many runs then says what was wrong, where it
+// said only "one row" or "not visible" (two such, 19 Dec, and nothing to tell them apart by).
+const held = async (page: Page, owner: TestDevice, mark: string, more: Record<string, unknown> = {}) => JSON.stringify({
+  rows: await page.locator('.messages .message').evaluateAll((rows, mark) => rows.filter((row) => (row.textContent ?? '').includes(mark))
+    .map((row) => `${row.className}: ${(row.textContent ?? '').slice(0, 100)}`), mark),
+  stored: await page.evaluate(() => Object.keys(localStorage).filter((k) => k === 'outbox' || k.startsWith('outbox:send:')).map((k) => {
+    try {
+      const o = JSON.parse(localStorage.getItem(k)!)
+      return Array.isArray(o) ? `${k}: a list of ${o.length}` : `${String(o.nonce).slice(-6)}: ${JSON.stringify(o.content)}${o.tried ? ', tried' : ''}${o.failed ? `, failed (${o.failed})` : ''}`
+    } catch { return `${k}: unreadable` }
+  })),
+  hub: (await owner.json<{ messages: Array<{ id: string; content: string; nonce?: string }> }>(`/client/channels/${demo.thread.id}/messages?limit=50`)).messages
+    .filter((m) => m.content.includes(mark)).map((m) => `${m.id.slice(-6)}${m.nonce ? ` nonce ${m.nonce.slice(-6)}` : ''}: ${JSON.stringify(m.content)}`),
+  box: await page.locator('.composer textarea').inputValue(),
+  ...more,
+})
+const told = <T>(wait: Promise<T>, state: () => Promise<string>) => wait.catch(async (error: unknown) => {
+  if (error instanceof Error) error.message += `\nHeld: ${await state().catch((e: unknown) => `not read (${String(e).slice(0, 120)})`)}`
+  throw error
+})
 
 test.skipIf(!ready)('the author sees the agent inbox separately from a successful send, even when the receipt beats the row', async () => {
   const { ctx, page, owner } = await open('inbox-receipts')
@@ -76,9 +98,15 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
     const refused = receipt('failed', 1, 'This thread has no session')
     const moved = { ...receipt('committed', 2), machine: 'Office', at: committed.at - 1000 }
     let emit: (t: string, d: unknown) => void
+    // For a failure's words (`held`): each socket the page opened, each page of messages it was
+    // answered, and each event made up here, at its time.
+    const t0 = Date.now(), went: string[] = []
+    const note = (what: string) => went.push(`${Date.now() - t0} ms ${what}`)
+    page.on('requestfinished', request => { if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/messages')) note('messages read') })
     await page.routeWebSocket('**/client/events', client => {
       const server = client.connectToServer()
-      emit = (t, d) => client.send(JSON.stringify({ t, d }))
+      note('socket')
+      emit = (t, d) => { note(t); client.send(JSON.stringify({ t, d })) }
       server.onMessage(raw => {
         const frame = JSON.parse(String(raw))
         if (frame.t === 'MESSAGE_CREATE' && frame.d.content?.startsWith(mark)) return
@@ -113,7 +141,7 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
     emit!('MESSAGE_DELIVERY', { channel_id, id: a.message.id, inbox: committed })
     emit!('MESSAGE_DELIVERY', { channel_id, id: a.message.id, inbox: refused })
     emit!('MESSAGE_UPDATE', { ...a.message, content: 'Newer words' })
-    await a.row.getByText('Newer words').waitFor()
+    await told(a.row.getByText('Newer words').waitFor(), async () => held(page, owner, mark, { row: await a.row.allInnerTexts(), went: went.slice(-12) }))
     expect(await a.row.getByText('Received by Laptop').isVisible()).toBe(true)
     emit!('MESSAGE_DELIVERY', { channel_id, id: a.message.id, inbox: moved })
     await a.row.getByText('Waiting for Office').waitFor()
@@ -936,8 +964,11 @@ test.skipIf(!ready)('each message has its own nonce, the same words sent twice t
     // the reload: back online, the old page would start the first send, and the reload cut it,
     // so the new page sends it again with the same nonce (the hub keeps one message).
     const posted: string[] = []
+    // For a failure's words (`held`): what the stub did with each send.
+    const stub: string[] = []
     let open = false
     await sends(page, async (route) => {
+      stub.push(`${String(route.request().postDataJSON().nonce).slice(-6)} ${open ? 'let through' : 'cut'}`)
       if (!open) return route.abort('internetdisconnected')
       posted.push(route.request().postDataJSON().nonce)
       await route.fallback()
@@ -945,7 +976,7 @@ test.skipIf(!ready)('each message has its own nonce, the same words sent twice t
     await ctx.setOffline(false)
     await page.reload()
     await page.locator('.messages .message').first().waitFor()
-    await expect.poll(() => sending(page)).toEqual(['zz-twice same', 'zz-twice same'])
+    await told(expect.poll(() => sending(page)).toEqual(['zz-twice same', 'zz-twice same']), () => held(page, owner, 'zz-twice', { kept: kept.map((nonce: string) => nonce.slice(-6)), stub }))
     open = true
     await page.evaluate(() => window.dispatchEvent(new Event('online')))
     await expect.poll(() => onHub(owner, 'zz-twice'), { timeout: 15_000 }).toEqual(['zz-twice same', 'zz-twice same'])
