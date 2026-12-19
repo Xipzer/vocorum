@@ -344,6 +344,9 @@ for (const theme of ['vocorum', 'dark']) {
       }
       await record()
       await p.locator('.recording-label[aria-busy=true]').waitFor()
+      // The microphone is asked for once the press has been drawn (recorder.ts): the old grant is the one
+      // this press asked for. Resumed before it had asked, the next press's was taken for it and held.
+      await p.waitForFunction(() => window.overlapAudio.streams.length === 1)
       await resume(p)
       await box.waitFor()
       await box.focus()
