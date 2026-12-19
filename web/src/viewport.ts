@@ -1,7 +1,7 @@
 // What the window is like: one hook for a media query, and the phone layout's breakpoint.
 
 import { useEffect, useState } from 'react'
-import { FOOT, keyboardLeads, softKeyboardUp } from './keyboard.ts'
+import { FIELD, FOOT, keyboardLeads, keyboardLeft, softKeyboardUp } from './keyboard.ts'
 import { onReduceMotion } from './motion.ts'
 
 export const PHONE = '(max-width: 767px)'
@@ -41,7 +41,6 @@ export function useMediaQuery(query: string) {
 // loses the focus when the view it is on changes (back to the list, another chat, a panel, a
 // sheet, settings), and so does any field no longer on screen (in a hidden, inert or moved-away
 // view), so the keyboard is never left up over a view with nothing to type in.
-const FIELD = 'textarea, input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), select, [contenteditable=true]'
 const offScreen = (el: HTMLElement) => {
   if (!el.isConnected || !el.getClientRects().length || el.closest('[inert], [aria-hidden="true"]')) return true
   if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true })) return true
@@ -54,12 +53,21 @@ let dropping: HTMLElement | null = null
 // a panel, another chat), the message box and the list's search let go; a field in what opens
 // (focused as it mounts, perhaps while it is still sliding in) keeps the focus. 'settled': once the
 // move is over, only a field it left off screen lets go (the box he has tapped since stays).
+const letsGo = (el: Element | null, when: 'change' | 'settled'): el is HTMLElement =>
+  isPhone() && window.matchMedia('(pointer: coarse)').matches && el instanceof HTMLElement && el.matches(FIELD)
+  && (when === 'change' ? Boolean(el.closest('.composer, .sidebar')) : offScreen(el))
 export function dropKeyboard(when: 'change' | 'settled' = 'change') {
-  if (!isPhone() || !window.matchMedia('(pointer: coarse)').matches) return
   const el = document.activeElement
-  if (!(el instanceof HTMLElement) || !el.matches(FIELD)) return
-  if (!(when === 'change' ? el.closest('.composer, .sidebar') : offScreen(el))) return
-  letGo(el)
+  if (letsGo(el, when)) letGo(el)
+}
+/** Whether the keyboard is going as something opens over the views now: the page lets go of the
+ *  focused field for it (dropKeyboard, the same rule) or has already set off to, or a field has let
+ *  go and the app has not said so yet (keyboard.ts keyboardLeft). A field that keeps the focus
+ *  keeps its keyboard. */
+export function keyboardGoing() {
+  const el = document.activeElement
+  if (el instanceof HTMLElement && el.matches(FIELD)) return el === dropping || letsGo(el, 'change')
+  return keyboardLeft()
 }
 
 // A drag of the chat's list that scrolls it sends the keyboard down, as Discord's on iPhone and iPad

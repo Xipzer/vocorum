@@ -63,7 +63,7 @@ import type { HubRequest } from './api.ts'
 
 const NO_REQUESTS: HubRequest[] = []
 import { bellSheet, effective, threadActions } from './notify.ts'
-import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { HoldsLayers, below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
 import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, listen, mark, ownScroll, rendered, timed } from './perf.ts'
@@ -3212,6 +3212,11 @@ export function Chat({
           layers, the bar's the lower: the jump button lay over the commands and the + drawer, and an iPad's
           channel list cut the drawer off.) */}
       <div className="chat-foot">
+        {/* A sheet opened from the foot (the box's menus, the new thread's model, a schedule) is a sheet of
+            the screen, drawn at the body (Sheet.tsx HoldsLayers). The foot is a moved box where the keyboard
+            lies over the page, and holds fixed layers to itself: drawn in place there, a sheet had no dim, a
+            tap beside it reached the chat, and it rode the box down with the keyboard. */}
+        <HoldsLayers.Provider value>
         <div className="jump-dock bottom">
           {away && (
             <div className="present-bar">
@@ -3332,6 +3337,7 @@ export function Chat({
             </Profiler>
           </div>
         )}
+        </HoldsLayers.Provider>
       </div>
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>

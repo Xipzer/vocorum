@@ -100,6 +100,37 @@ export function keyboardLift(inside: Element) {
   return chat && keyboardOverlay() ? liftFor(footOf(chat), covered(chat, overlayCover())) : 0
 }
 export const KEYBOARD_EVENT = 'vocorum:keyboard'
+/** What holds a keyboard up while it has the focus. */
+export const FIELD = 'textarea, input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), select, [contenteditable=true]'
+// Where a phone's sheets stand over the keyboard, where it lies over the page (installKeyboardOverlay):
+// how far a layer drawn now is lifted by the rest rule (written when a keyboard move is over), and
+// how far the keyboard is going (what open sheets were last given, as a move set off).
+let sheetRest = 0
+let sheetUp = 0
+// When a field last let go of a keyboard that was up (0: a field has it again, or it stayed up).
+let fieldLeft = 0
+// A blur takes the keyboard down, and the app says so a few frames later. One that did not after all
+// (the app still shows it up this long after, and has said nothing): what set off or opened for its
+// going is put back over it.
+const STAYED_MS = 600
+/** A field has let go of the keyboard and the app has not yet said what the keyboard did: it says
+ *  so a few frames later, and until then still shows it up. */
+export const keyboardLeft = () => fieldLeft > 0 && (Number(document.documentElement.dataset['kbAt']) || 0) < fieldLeft && px('--kb-height') > 0
+/** A phone's sheet as it opens, where the keyboard lies over the page (its layer rises with the
+ *  keyboard, composer.css). It opens where it will rest, and is put there at once. `going`: the
+ *  keyboard is on its way down or is sent down as the sheet opens (viewport.ts keyboardGoing): it
+ *  opens from the screen's edge. Drawn over the leaving keyboard first, it showed high, slid down
+ *  with the keyboard and only then rose (his iPhone, 19 Dec, the new thread's model picker). A
+ *  keyboard that stays (a field keeps the focus) has the sheet over it, at the height the keyboard is
+ *  going to, and later keyboard moves move it as before. `atOnce` writes with no transition
+ *  (motion.ts settleAtOnce). */
+export function sheetOpens(layer: HTMLElement, going: boolean, atOnce: (el: HTMLElement, apply: () => void) => void) {
+  if (!keyboardOverlay()) return
+  const up = going ? 0 : sheetUp
+  const place = () => layer.style.setProperty('--kb-over', `${up}px`)
+  if (up !== sheetRest) atOnce(layer, place)
+  else if (going) place()
+}
 
 // A sheet in the keyboard's place (the + sheet), where the keyboard lies over the page: it takes no
 // room of its own. It hangs under the box, and the box stands lifted over it exactly as it does
@@ -200,6 +231,7 @@ export function installKeyboardOverlay() {
     const rest = keyboard ? liftFor(document.querySelector(`.app .chat > ${FOOT}`), keyboard) : 0
     const text = `html[data-kb-overlay] .chat, html[data-kb-overlay] .sheet-layer.phone, html[data-kb-overlay] [data-kb-room] { --kb-rest: ${rest}px; --kb-up: ${keyboard}px; }`
     if (text !== restText) restRule.replaceSync((restText = text))
+    sheetRest = keyboard
   }
   // Every other surface that holds the focused field (a page, a dialog's layer, Settings, search)
   // ends at the keyboard's top, as it does in a browser whose window the keyboard makes shorter:
@@ -249,9 +281,25 @@ export function installKeyboardOverlay() {
     dock()
   }
   // A field focused while the keyboard is up (the next field of a form): the keyboard does not move.
-  const focused = () => { if (keyboard > 0) room(true) }
+  const focused = (e: FocusEvent) => {
+    if (e.target instanceof Element && e.target.matches(FIELD)) fieldLeft = 0
+    if (keyboard > 0) room(true)
+  }
+  // A field let go while its keyboard was up, to no other field (a frame may hold one of its own).
+  const left = (e: FocusEvent) => {
+    const to = e.relatedTarget
+    if (!(keyboard > 0 && e.target instanceof Element && e.target.matches(FIELD)) || (to instanceof Element && to.matches(`${FIELD}, iframe`))) return
+    const at = (fieldLeft = Date.now())
+    window.setTimeout(() => {
+      if (fieldLeft !== at || !keyboardLeft()) return
+      // The keyboard stayed: a sheet opened meanwhile from the screen's edge goes over it.
+      fieldLeft = 0
+      sheets(keyboard)
+    }, STAYED_MS)
+  }
   // A sheet open over the chat rises with the keyboard (composer.css): its layer is given the height.
   const sheets = (height: number) => {
+    sheetUp = height
     for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) el.style.setProperty('--kb-over', `${height}px`)
   }
   // Room at the list's end and the list's own lift, set together; the scroll keeps the reader's
@@ -368,7 +416,7 @@ export function installKeyboardOverlay() {
     const meta = Object.assign(document.createElement('meta'), { name: 'vocorum-keyboard', content: 'overlay' })
     document.head.append(meta)
     root.dataset['kbOverlay'] = ''
-    shown = keyboard = overlayCover()
+    shown = keyboard = sheetUp = overlayCover()
     for (const chat of chats()) {
       const lift = liftFor(footOf(chat), keyboard)
       place(chat, lift, lift)
@@ -379,13 +427,14 @@ export function installKeyboardOverlay() {
       if (!keyboard || stand || yielding || root.dataset['kb'] !== 'open') return false
       go(true)
       // A blur that did not take the keyboard down after all: the box goes back up.
-      window.setTimeout(() => { if (!keyboard && px('--kb-height') > 0) go() }, 600)
+      window.setTimeout(() => { if (!keyboard && px('--kb-height') > 0) go() }, STAYED_MS)
       return true
     }
     watch.observe(root, { attributes: true, attributeFilter: ['style', 'data-kb', 'data-kb-moving'] })
     document.addEventListener('focusin', focused)
+    document.addEventListener('focusout', left)
   })
-  return () => { watch.disconnect(); document.removeEventListener('focusin', focused); follow = () => {}; lead = () => false; standFor = null; stand = 0; window.clearTimeout(yielding); yielding = 0 }
+  return () => { watch.disconnect(); document.removeEventListener('focusin', focused); document.removeEventListener('focusout', left); follow = () => {}; lead = () => false; standFor = null; stand = 0; sheetRest = sheetUp = fieldLeft = 0; window.clearTimeout(yielding); yielding = 0 }
 }
 
 export function installKeyboardDock() {

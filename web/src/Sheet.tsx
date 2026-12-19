@@ -8,7 +8,8 @@ import { useBackEntry, useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
 import { leave } from './text.ts'
 import { Switch } from './Switch.tsx'
-import { DESKTOP, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
+import { DESKTOP, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
+import { sheetOpens } from './keyboard.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
 import { handling, listen, mark } from './perf.ts'
@@ -202,16 +203,19 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // dimmed behind it. So every long press has that shape there, a new one too.
   const pressed = Boolean(spec.at && 'x' in spec.at)
   const isPhone = (narrow || ((Boolean(spec.tablet) || pressed) && touchWide)) && !spec.popover
-  // A page or sidebar gave up keyboard space for its own field. An action menu
-  // taking over from it opens from the screen edge, even if the native close
-  // announcement arrives a few frames later. Future keyboard moves still apply.
+  // Where the keyboard lies over the page, a sheet stands over it only while a field keeps it up. A
+  // page or sidebar gave up keyboard space for its own field: an action menu taking over from it
+  // takes the keyboard down. And every sheet that opens as the keyboard goes (the message box lets
+  // go for it, or nothing has the focus any more) opens from the screen edge at once, even if the
+  // native close announcement arrives a few frames later (keyboard.ts sheetOpens). Future keyboard
+  // moves still apply.
   useLayoutEffect(() => {
-    if (!isPhone || picker || spec.card || !layer.current) return
-    const page = document.querySelector('[data-kb-room]')
-    if (!page) return
-    const field = document.activeElement
-    if (field instanceof HTMLElement && page.contains(field) && field.matches('input, textarea, [contenteditable="true"]')) field.blur()
-    layer.current.style.setProperty('--kb-over', '0px')
+    if (!isPhone || !layer.current) return
+    if (!picker && !spec.card) {
+      const field = document.activeElement
+      if (field instanceof HTMLElement && field.closest('[data-kb-room]') && field.matches('input, textarea, [contenteditable="true"]')) field.blur()
+    }
+    sheetOpens(layer.current, keyboardGoing(), settleAtOnce)
   }, [isPhone])
   // One branch per depth. Entering a sibling retires its predecessor and all
   // descendants, including late responses from an earlier visit to the same item.
