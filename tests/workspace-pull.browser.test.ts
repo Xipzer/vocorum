@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder } from 'discord.js'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { finger, frames, settle, springAt } from './touch-kit.ts'
 
 let f: Fold
 const run = behaviour && engine === 'chromium'
@@ -10,7 +11,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 for (const theme of ['vocorum', 'dark']) test.skipIf(!run)(`Workspace: scrolling, lifting from the top and cancelling never activate a row, ${theme}`, async () => {
   const p = await f.page('phone', { theme }, { ios: true })
-  const c = await p.context().newCDPSession(p)
+  const hand = await finger(p, { x: 142 })
   const t = await f.demo.kimaki.threads.create({ name: 'Review survey' })
   const content = '# Coast\n\n' + 'Survey point\n\n'.repeat(90)
   const file = (name: string) => new AttachmentBuilder(Buffer.from(content), { name })
@@ -31,10 +32,17 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!run)(`Workspace: scrolling
     if (process.env['DRAWER_PROBE']) fs.writeFileSync(`${process.env['DRAWER_PROBE']}/workspace-${theme}.json`, JSON.stringify(proof, null, 2))
     return proof[key]!
   }
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number, x = 142) => c.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y }] })
-  const slide = async (y: number, delta: number, steps = 6) => {
+  // The finger's own clock times each event, so a flick is a flick and a rest a rest under any load.
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number) =>
+    type === 'touchStart' ? hand.down(y!) : type === 'touchMove' ? hand.move(y!) : type === 'touchEnd' ? hand.up() : hand.cancel()
+  // A stop tapped from its buttons has been reached: its mode is set and the sheet stands still there.
+  const reached = async (mode: string) => {
+    await p.waitForFunction((m) => document.querySelector<HTMLElement>('.wsp-sheet')?.dataset.mode === m, mode)
+    await settle(p, '.wsp-sheet')
+  }
+  const slide = async (y: number, delta: number, steps = 6, quick = false) => {
     await touch('touchStart', y)
-    for (let i = 1; i <= steps; i++) await touch('touchMove', y + delta * i / steps)
+    for (let i = 1; i <= steps; i++) await hand.move(y + delta * i / steps, undefined, { quick })
   }
   try {
     await f.go(p, `#/c/${t.id}`)
@@ -42,6 +50,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!run)(`Workspace: scrolling
     await start.press('Enter')
     await sheet.locator('.look-doc h1').waitFor()
     await sheet.getByLabel('Full screen').tap()
+    await reached('full')
     await sample('full')
     await body.evaluate(el => { el.scrollTop = 340 })
     await slide(310, 110)
@@ -64,13 +73,18 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!run)(`Workspace: scrolling
     expect((await sample('reverse')).mode).toBe('full')
     await slide(320, -135)
     expect((await sample('native')).scroll).toBeGreaterThan(0)
+    // Let go at rest, so the list has no momentum: a touch on a list still coasting stops it and
+    // presses nothing (the browser makes no click), and the tap on Smaller would be that touch.
+    hand.rest(130)
     await touch('touchEnd')
     await sheet.getByLabel('Smaller').tap()
+    await reached('peek')
     await body.evaluate(el => { el.scrollTop = 0 })
     const peek = await sample('peek')
-    await slide(630, 152, 5)
+    // A flick: five frames of travel and let go at once, however slowly a loaded machine sends them.
+    await slide(630, 152, 5, true)
     expect.soft((await sample('flick')).y).toBeGreaterThan(peek.y + 60)
-    await touch('touchEnd')
+    await hand.up({ quick: true })
     expect.soft((await sample('end')).mode).toBe('closed')
     if (!await sheet.count()) await start.press('Enter')
     await body.waitFor()
@@ -95,7 +109,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!run)(`Workspace: scrolling
     await touch('touchEnd')
     expect((await sample('peek-return')).mode).toBe('peek')
     await slide(peek.y + 10, -448, 8)
-    await p.waitForTimeout(130) // release at rest instead of flicking to full
+    hand.rest(130) // release at rest instead of flicking to full
     await touch('touchEnd')
     expect((await sample('handle-up')).mode).toBe('tall')
     await slide(308, 160)
@@ -110,7 +124,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!run)(`Workspace: scrolling
 for (const theme of ['vocorum', 'dark']) for (const cancel of [false, true]) {
   test.skipIf(!run)(`Workspace catches a ${cancel ? 'cancelled' : 'released'} pull at contact, ${theme}`, async () => {
     const p = await f.page('phone', { theme }, { ios: true })
-    const c = await p.context().newCDPSession(p)
+    const hand = await finger(p, { x: 142 })
     const t = await f.demo.kimaki.threads.create({ name: 'Field notes' })
     const file = new AttachmentBuilder(Buffer.from('# Field\n\n' + 'Track\n\n'.repeat(90)), { name: 'field.md' })
     const post = await t.send({ files: [file] })
@@ -120,7 +134,7 @@ for (const theme of ['vocorum', 'dark']) for (const cancel of [false, true]) {
       down: Number(document.body.dataset.down), scroll: el.querySelector('.look-body')!.scrollTop,
     }))
     const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number) => {
-      await c.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 142, y }] })
+      await (type === 'touchStart' ? hand.down(y!) : type === 'touchMove' ? hand.move(y!) : type === 'touchEnd' ? hand.up() : hand.cancel())
       await p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     }
     try {
@@ -139,8 +153,11 @@ for (const theme of ['vocorum', 'dark']) for (const cancel of [false, true]) {
       await touch('touchStart', 641)
       await touch('touchMove', cancel ? 758 : 699)
       const pulled = await at()
-      if (!cancel) await p.waitForTimeout(130)
+      if (!cancel) hand.rest(130) // let go at rest: it settles back, it is not flung
+      // Caught two frames into its return, however late the next contact comes.
+      const spring = await springAt(p, '.wsp-sheet', 32)
       await touch(cancel ? 'touchCancel' : 'touchEnd')
+      await spring()
       await touch('touchStart', 745)
       await p.waitForTimeout(350) // Past the end of the original transition.
       const held = await at(), displacement = Math.round(held.down - rest.y)
@@ -149,7 +166,8 @@ for (const theme of ['vocorum', 'dark']) for (const cancel of [false, true]) {
       await touch('touchMove', 745 - displacement - 24)
       const reverse = await at()
       await touch(cancel ? 'touchCancel' : 'touchEnd')
-      await p.waitForTimeout(350)
+      await frames(p)
+      await settle(p, '.wsp-sheet')
       const after = await at()
       const dir = process.env['DRAWER_PROBE']
       if (dir) fs.writeFileSync(`${dir}/catch-${theme}-${cancel}.json`, JSON.stringify({ rest, pulled, held, moved, reverse, after }))
@@ -192,7 +210,10 @@ for (const theme of ['vocorum', 'dark']) for (const action of ['resize', 'file',
       await p.emulateMedia({ reducedMotion: 'no-preference' })
       await touch('touchStart', 645)
       await touch('touchMove', 740)
+      // Caught two frames into its return, however late the next contact comes.
+      const spring = await springAt(p, '.wsp-sheet', 32)
       await touch('touchCancel')
+      await spring()
       await touch('touchStart', 720)
       await p.waitForTimeout(350)
       const caught = await at()
@@ -204,11 +225,13 @@ for (const theme of ['vocorum', 'dark']) for (const action of ['resize', 'file',
         await p.locator('.sheet-item', { hasText: 'north.md' }).press('Enter')
         await sheet.locator('.wsp-title', { hasText: 'north.md' }).waitFor({ timeout: 3000 })
       }
-      await p.waitForTimeout(380)
+      await frames(p)
+      await settle(p, '.wsp-sheet')
       const next = await at()
       await touch('touchMove', 810)
       await touch('touchEnd')
-      await p.waitForTimeout(380)
+      await frames(p)
+      await settle(p, '.wsp-sheet')
       const after = await at()
       const dir = process.env['DRAWER_PROBE']
       if (dir) fs.writeFileSync(`${dir}/interrupt-${theme}-${action}.json`, JSON.stringify({ caught, next, after }))
