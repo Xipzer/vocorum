@@ -175,8 +175,7 @@ mod ios {
     let total = export.size;
     let _ = progress.send(json!({ "sent": 0, "total": total }));
     // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
-    hub.send(reqwest::Method::GET, "/client/auth/status", Default::default(), Vec::new()).await.map_err(|e| e.message())?;
-    let bearer = hub.token().await.map_err(|e| e.message())?;
+    let bearer = hub.proved_token().await.map_err(|e| e.message())?;
 
     // The file is read on its own thread, a piece ahead of the network at most.
     let (pieces, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(2);

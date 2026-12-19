@@ -16,7 +16,9 @@ pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UPDATER_PUBKEY");
 
 async fn check(app: &AppHandle, hub: &Arc<Hub>) -> Result<Option<Update>, String> {
   let Some(pubkey) = PUBKEY.filter(|k| !k.is_empty()) else { return Ok(None) };
-  let token = hub.token().await.map_err(|e| e.message())?;
+  // The updater sends its own request and does not repeat one the hub answers 401 (a session the hub
+  // ended): the check lost its turn until the next hour. So the token is proved first.
+  let token = hub.proved_token().await.map_err(|e| e.message())?;
   let endpoint = format!("{}/client/app/update/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}?bundle={{{{bundle_type}}}}", hub.config.origin());
   let tls = (*hub.tls).clone();
   let name = hub.config.name.clone();

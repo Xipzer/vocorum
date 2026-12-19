@@ -115,7 +115,7 @@ pub struct Hub {
   /// packet holds every request behind it. Apart, a 1 GB video cannot make a chat slow to open.
   pub transfers: reqwest::Client,
   dir: PathBuf,
-  token: Mutex<Option<String>>,
+  token: Mutex<Option<Session>>,
   /// The key store's refusal of the device key, while it lasts (read_key).
   key_refusal: std::sync::Mutex<Option<Refusal>>,
 }
@@ -125,6 +125,29 @@ struct Refusal {
   why: String,
   /// The store is not asked before this.
   again: std::time::Instant,
+}
+
+/// The session the hub gave this app, and when to ask for the next one.
+#[derive(Clone)]
+struct Session {
+  token: String,
+  renew: Option<std::time::Instant>,
+}
+
+/// How long after a sign-in the app asks for a new session, from the end the hub named (`expires_at`,
+/// milliseconds since 1970) and this device's clock: a little before the end, so no request is ever
+/// sent with a session that has just run out (the hub's sessions last 12 h; a request in the seconds
+/// after their end was answered 401, and a route that cannot repeat itself lost its turn). None when
+/// the clocks disagree so far that the end is not ahead: such a device finds out by the 401.
+fn renew_after(expires_at: i64, now: i64) -> Option<Duration> {
+  let life = u64::try_from(expires_at.checked_sub(now)?).ok().filter(|ms| *ms > 0)?;
+  Some(Duration::from_millis(life - (life / 10).min(5 * 60_000)))
+}
+
+/// Whether the hub's answer on the status route says the token sent is not a session (any more).
+fn session_ended(status: reqwest::StatusCode, body: &[u8]) -> bool {
+  status == reqwest::StatusCode::UNAUTHORIZED
+    || serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v.get("signedIn").and_then(serde_json::Value::as_bool)) == Some(false)
 }
 
 #[derive(Debug)]
@@ -247,23 +270,59 @@ impl Hub {
     holds_update(&self.read_key())
   }
 
-  // A valid token, signing in first when there is none.
+  // A valid token, signing in first when there is none or the one held is near its end. A renewal
+  // that fails leaves the held one in use: it may still be good, and the hub says when it is not.
   pub async fn token(&self) -> Result<String, HubError> {
     let mut guard = self.token.lock().await;
-    if let Some(token) = guard.as_ref() {
-      return Ok(token.clone());
+    let held = guard.as_ref().map(|s| (s.token.clone(), s.renew.is_some_and(|at| std::time::Instant::now() >= at)));
+    match held {
+      Some((token, false)) => Ok(token),
+      Some((token, true)) => match self.sign_in().await {
+        Ok(session) => {
+          let token = session.token.clone();
+          *guard = Some(session);
+          Ok(token)
+        }
+        Err(_) => {
+          // Not asked again at every request: at the next one a minute on.
+          if let Some(session) = guard.as_mut() {
+            session.renew = Some(std::time::Instant::now() + Duration::from_secs(60));
+          }
+          Ok(token)
+        }
+      },
+      None => {
+        let session = self.sign_in().await?;
+        let token = session.token.clone();
+        *guard = Some(session);
+        Ok(token)
+      }
     }
-    let token = self.sign_in().await?;
-    *guard = Some(token.clone());
-    Ok(token)
   }
 
   // Drops `stale` so the next token() signs in again; another caller may already have.
   pub async fn invalidate(&self, stale: &str) {
     let mut guard = self.token.lock().await;
-    if guard.as_deref() == Some(stale) {
+    if guard.as_ref().is_some_and(|s| s.token == stale) {
       *guard = None;
     }
+  }
+
+  /// A token the hub has just taken, for the requests that cannot be sent a second time when the hub
+  /// answers 401 (a body that arrives in pieces, the updater's own request). The status route answers
+  /// 200 to any token and says in its body whether it is a session: one the hub no longer knows is
+  /// dropped and the app signs in again. (Until 19 Dec the callers only looked for a 401 there, which
+  /// that route never gives, so an upload or an update check right after a session's end failed.)
+  pub async fn proved_token(&self) -> Result<String, HubError> {
+    let token = self.token().await?;
+    let response = self.http.get(self.url("/client/auth/status")).bearer_auth(&token).send().await.map_err(unreachable)?;
+    let status = response.status();
+    let body = response.bytes().await.map_err(unreachable)?;
+    if !session_ended(status, &body) {
+      return Ok(token);
+    }
+    self.invalidate(&token).await;
+    self.token().await
   }
 
   // A request approval, signed with the approval key after the OS asks the person.
@@ -383,10 +442,10 @@ impl Hub {
   }
 
   pub async fn forget_token(&self) -> Option<String> {
-    self.token.lock().await.take()
+    self.token.lock().await.take().map(|s| s.token)
   }
 
-  async fn sign_in(&self) -> Result<String, HubError> {
+  async fn sign_in(&self) -> Result<Session, HubError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Challenge {
@@ -394,17 +453,21 @@ impl Hub {
       challenge: String,
     }
     #[derive(Deserialize)]
-    struct Session {
+    #[serde(rename_all = "camelCase")]
+    struct Login {
       token: String,
+      expires_at: Option<i64>,
     }
     let key = self.signing_key()?;
     let challenge: Challenge = self.post_json("/client/auth/app/challenge", &serde_json::json!({})).await?;
     let message = format!("vocorum-app-login\n{}\n{}", challenge.challenge, self.config.key_id);
     let signature = B64.encode(key.sign(message.as_bytes()).to_bytes());
-    let session: Session = self
+    let login: Login = self
       .post_json("/client/auth/app/login", &serde_json::json!({ "challengeId": challenge.challenge_id, "keyId": self.config.key_id, "signature": signature }))
       .await?;
-    Ok(session.token)
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let renew = login.expires_at.and_then(|end| renew_after(end, now)).map(|wait| std::time::Instant::now() + wait);
+    Ok(Session { token: login.token, renew })
   }
 
   async fn post_json<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T, HubError> {
@@ -507,6 +570,34 @@ fn utc(secs: u64) -> String {
   let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
   let year = yoe + era * 400 + i64::from(month <= 2);
   format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+#[cfg(test)]
+mod session_tests {
+  use super::{renew_after, session_ended};
+  use std::time::Duration;
+
+  #[test]
+  fn the_status_route_says_an_ended_session_in_its_body_not_by_401() {
+    let ok = reqwest::StatusCode::OK;
+    assert!(session_ended(ok, br#"{"signedIn":false,"device":null,"userId":null}"#));
+    assert!(!session_ended(ok, br#"{"signedIn":true,"device":{"id":"d","name":"n"}}"#));
+    assert!(session_ended(reqwest::StatusCode::UNAUTHORIZED, b"{}"));
+    // An answer that says nothing either way (an old hub, a proxy's page) does not sign the app out.
+    assert!(!session_ended(ok, b"<html>"));
+  }
+
+  #[test]
+  fn a_session_is_renewed_a_little_before_the_hub_ends_it() {
+    let hour = 3_600_000;
+    // The hub's 12 h: asked again five minutes before the end.
+    assert_eq!(renew_after(12 * hour, 0), Some(Duration::from_secs(12 * 3600 - 300)));
+    // A short one: at nine tenths of its life.
+    assert_eq!(renew_after(1_000_000 + 600_000, 1_000_000), Some(Duration::from_secs(540)));
+    // An end that is not ahead by this device's clock: no early renewal, the 401 says so.
+    assert_eq!(renew_after(1_000, 1_000), None);
+    assert_eq!(renew_after(1_000, 9_000), None);
+  }
 }
 
 #[cfg(test)]

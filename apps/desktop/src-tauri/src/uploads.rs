@@ -80,10 +80,7 @@ pub async fn handle(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
     }
     let Some(hub) = state.hub().filter(|h| !h.config.signed_out) else { return error(StatusCode::UNAUTHORIZED, "Not signed in") };
     // A body that arrives in pieces cannot be sent a second time, so the token is checked first.
-    if let Err(e) = hub.send(reqwest::Method::GET, "/client/auth/status", Default::default(), Vec::new()).await {
-      return error(StatusCode::BAD_GATEWAY, &e.message());
-    }
-    let token = match hub.token().await {
+    let token = match hub.proved_token().await {
       Ok(token) => token,
       Err(e) => return error(StatusCode::BAD_GATEWAY, &e.message()),
     };

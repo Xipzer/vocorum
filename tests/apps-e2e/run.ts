@@ -134,6 +134,14 @@ try {
       await channel.send({ content: long, embeds: [{ description: 'é'.repeat(4000) }] })
       await until('the long message on screen', () => page.eval<boolean>(`document.querySelector('.messages')?.innerText.includes(${JSON.stringify(long)}) ?? false`))
     })
+    // The hub ends an app's session after 12 h, and may at any time. The update check goes out by the
+    // updater's own request, which does not repeat one the hub answers 401: before the app proved its
+    // token first, a check right after the end failed and waited for the next hour (19 Dec).
+    await check('an ended session: the update check signs in again', async () => {
+      await hub.hub.store.db.execute("DELETE FROM sessions WHERE kind = 'bearer'")
+      const answer = await page.eval<string>(`window.__TAURI_INTERNALS__.invoke('check_app_update').then(() => 'checked', (e) => String(e))`)
+      if (answer !== 'checked') throw new Error(answer)
+    })
     if (win?.occupied) skip('shows a native notification', beside)
     else await check('shows a native notification', async () => {
       // Hide through the page: its delayed focus report after navigation can overwrite a
