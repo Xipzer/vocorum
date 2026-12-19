@@ -1,7 +1,8 @@
 // Machines > Usage on a fleet of three machines: a ChatGPT and a Claude
 // login in use on each of two, keys saved beside them, one key out of credit and one login at its weekly limit.
 // Each machine reports what it has and whether its own agents run on it (`active`), as a machine's bot does.
-import type { Fold } from './fold-kit.ts'
+import type { Locator, Page } from 'playwright-core'
+import { engine, type Fold } from './fold-kit.ts'
 
 const H = 3_600_000
 export type Seeded = { report: (machine: string, accounts: unknown[]) => Promise<Response> }
@@ -32,4 +33,15 @@ export async function seedUsage(f: Fold, now = Date.now()): Promise<Seeded> {
     if (res.status !== 200) throw new Error(`report ${m}: ${res.status} ${await res.text()}`)
   }
   return { report }
+}
+
+// A hold on a touch screen. Chromium is given the touch itself; WebKit, which has no such session, the
+// contextmenu event a hold ends in there (as phone-notifications does).
+export async function hold(p: Page, on: Locator) {
+  if (engine !== 'chromium') return on.dispatchEvent('contextmenu')
+  const box = (await on.boundingBox())!
+  const c = await p.context().newCDPSession(p)
+  await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 20, y: box.y + box.height / 2 }] })
+  await p.waitForTimeout(700)
+  await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 }

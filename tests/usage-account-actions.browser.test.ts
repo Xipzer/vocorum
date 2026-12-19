@@ -5,6 +5,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
+import { hold } from './usage-fixture.ts'
 
 let f: Fold
 const max = { id: 'claude:someone@example.test', provider: 'Claude', kind: 'plan', name: 'Max', account: 'someone@example.test', hint: 'someone@example.test', status: 'ok', active: false, limits: [{ id: '5h', label: '5-hour limit', used: 42 }], threads: [], read_at: 1000 }
@@ -96,12 +97,7 @@ test.skipIf(!ready)('touch: a hold on the row opens the same actions, and More i
     await usage(p)
     const keyRow = p.locator('.machines-panel .db-acct', { hasText: 'Agents key' })
     expect(await keyRow.getByRole('button', { name: /^More for / }).isVisible()).toBe(true)
-    const box = (await keyRow.locator('.db-acct-kind').boundingBox())!
-    const c = await p.context().newCDPSession(p)
-    const at = [{ x: box.x + 20, y: box.y + box.height / 2 }]
-    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at })
-    await p.waitForTimeout(700)
-    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await hold(p, keyRow.locator('.db-acct-kind'))
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Remove key' }).waitFor()
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Remove key' }).tap()
     await p.locator('.sheet-layer', { hasText: 'Remove Agents key?' }).waitFor()

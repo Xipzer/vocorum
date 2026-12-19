@@ -6,7 +6,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
-import { seedUsage, usageAccounts, type Seeded } from './usage-fixture.ts'
+import { hold, seedUsage, usageAccounts, type Seeded } from './usage-fixture.ts'
 
 let f: Fold, seeded: Seeded
 beforeAll(async () => {
@@ -83,12 +83,7 @@ test.skipIf(!ready)('phone: a login active on one machine and saved on another o
     const asked = await machinesAnswer(p)
     await usage(p)
     const card = panel(p).locator('.db-acct', { has: p.locator('.db-acct-kind', { hasText: 'Claude Ultra login' }) }).filter({ hasText: 'blake@example.test' })
-    // A hold.
-    const box = (await card.locator('.db-acct-kind').boundingBox())!
-    const c = await p.context().newCDPSession(p)
-    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 20, y: box.y + box.height / 2 }] })
-    await p.waitForTimeout(700)
-    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await hold(p, card.locator('.db-acct-kind'))
     await p.locator('.sheet-layer .sheet-item').first().waitFor()
     const items = await p.locator('.sheet-layer .sheet-item').allInnerTexts()
     expect(items.map((t) => t.split('\n')[0]!.trim())).toEqual(['Make active on beta', 'Sign out'])
