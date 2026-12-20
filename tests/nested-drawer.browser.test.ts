@@ -168,12 +168,14 @@ async function panelTouch() {
       down: Number(document.body.dataset.down ?? 0), closes: Reflect.get(window, 'closes') as number, jump: document.body.dataset.jump }
   })
   let point: { x: number; y: number }
-  const down = async (same = false) => {
-    if (!same) point = await p.locator('.side-panel .panel-body').first().evaluate(el => {
+  // `gone`: a sheet (a dialog) on its way out has let go of touches too: the point over its body is
+  // no longer its own.
+  const down = async (same = false, gone = false) => {
+    if (!same) point = await p.locator('.side-panel .panel-body').first().evaluate((el, gone) => {
       const r = el.getBoundingClientRect(), x = Math.round((r.left + innerWidth) / 2), y = Math.round(r.top + 226)
-      if (!el.contains(document.elementFromPoint(x, y))) throw Error('Panel body covered')
+      if (el.contains(document.elementFromPoint(x, y)) === gone) throw Error(gone ? 'A panel on its way out took the touch' : 'Panel body covered')
       return { x, y }
-    })
+    }, gone)
     await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
   }
   const dispatch = (dy: number) => client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x, y: point.y + dy }] })
@@ -269,7 +271,7 @@ for (const kind of ['inbox', 'agents'] as const) for (const theme of ['vocorum',
     await lift()
     await pause(0.02)
     await frame()
-    await down()
+    await down(false, kind === 'agents')
     await move(42)
     await lift(true)
     await finish()

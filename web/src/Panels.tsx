@@ -408,12 +408,17 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     focusBack(opener, box.current)
     onClose()
   }
-  // As a dialog starts to slide away (its close, or a pull that flings it down).
+  // As a dialog starts to slide away (its close, or a pull that flings it down). Having let go of
+  // the keys it lets go of the rest too: no tap runs a control of a sheet that is going (a tap on
+  // "Open to answer" in the sliding sheet ran it, after focus had been given back), and a screen
+  // reader no longer reads it.
+  const [gone, setGone] = useState(false)
   const going = useRef(() => {})
   going.current = () => {
     if (!dialog) return
     leave()
     focusBack(opener, box.current)
+    setGone(true)
   }
   const close = () => {
     if (leaving.current) return
@@ -511,7 +516,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // click, so the lift cannot activate the page underneath.
   return <>
     {!desktop && (form !== 'column') && <PanelShield dashboard={form === 'form' || (dashboard && form === 'sheet')} close={close} />}
-    <aside ref={box} onPointerDownCapture={press} onFocusCapture={kept} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary' })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
+    <aside ref={box} onPointerDownCapture={press} onFocusCapture={kept} inert={gone || undefined} aria-hidden={gone || undefined} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary' })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
       <header className="panel-head">
         {!modal && <PanelBack onClick={close} />}
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
