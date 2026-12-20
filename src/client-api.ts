@@ -804,6 +804,8 @@ export class ClientApi {
       members: Object.fromEntries(guilds.map((g) => [g.id, members.filter((m) => m.guildId === g.id && (m.userId !== config.botUserId || agentGuilds.has(g.id))).map((m) => ({ user_id: m.userId, roles: JSON.parse(m.roles) as string[], nick: m.nick, joined_at: m.joinedAt.toISOString() }))])),
       commands: primary ? (guildCommands[primary.id] ?? []) : [],
       guildCommands,
+      // Who answers in Home #general (kimaki-general.ts), for the app's copy and First steps.
+      general_agent: config.generalAgent ? { channel_id: config.generalAgent.channelId, machine: config.generalAgent.machine } : null,
       read: Object.fromEntries(Object.entries(read).filter(([id]) => visible.has(id))),
       mentions: await this.hub.search.mentionCounts(v.userId, read, visible),
       links: Object.fromEntries(Object.entries(await this.hub.sessions.links.counts()).filter(([id]) => visible.has(id))),

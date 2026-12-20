@@ -67,6 +67,8 @@ export type HubConfig = {
   // The owner made a server the hub already held its home (vocorum guilds primary, home-server.ts),
   // so the home may be one copied from Discord. Absent: the home is the one this hub made.
   homeChosen?: true | null
+  // The Kimaki that answers in Home #general (kimaki-general.ts): its channel and machine.
+  generalAgent?: { channelId: string; machine: string } | null
 }
 
 export type HubPaths = ReturnType<typeof hubPaths>

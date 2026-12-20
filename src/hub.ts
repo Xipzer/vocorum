@@ -590,6 +590,7 @@ export class Hub {
     const fresh = loadConfig(this.options.paths)
     this.options.config.adminGuildId = fresh?.adminGuildId ?? null
     this.options.config.adminBotReady = fresh?.adminBotReady ?? false
+    this.options.config.generalAgent = fresh?.generalAgent ?? null
     const created = await this.syncGuilds()
     this.access.invalidate()
     for (const guild of created) this.events.send('GUILD_CREATE', { id: guild.id, name: guild.name, icon: guild.icon }, { guildId: guild.id })

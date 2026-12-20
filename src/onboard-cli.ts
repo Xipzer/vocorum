@@ -690,8 +690,11 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const store = outsideStore(paths)
     await store.migrate()
     const guilds: string[] = []
+    let first = false
     try {
       await store.ensureGuild(config.guildId, config.guildName)
+      // The first machine's Kimaki answers in Home #general (kimaki-general.ts); later ones keep their own channels.
+      first = (await store.listBots()).filter((b) => !b.revokedAt && b.machine !== 'talk' && b.machine !== 'admin').length === 0 && !config.generalAgent
       for (const g of guildNames) {
         const found = await store.findGuild(g.trim())
         if (!found) throw new Error(`No server "${g}". See: vocorum guilds list`)
@@ -706,8 +709,16 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       console.log(`Hub bot "${machine}" made. Its token is only in ${result.envFile} (0600).`)
       console.log(result.unit ? `Service: ${result.unit} (started). Log: ${result.log}` : `Start it with:\n  ${result.command}`)
       console.log(`It uses its own data folder (${result.dataDir}) and lock port ${result.lockPort}, so it never answers for a Kimaki on Discord.`)
-      console.log('Then, in the hub, in its first channel: connect your AI plan with /login, then pick your usual model with /model. Until then a fresh Kimaki uses a free model with tight limits.')
+      if (first && !result.unit) console.log(`Once it has started, make it answer in Home #general: vocorum kimaki general ${machine}`)
+      if (!first) console.log('Then, in the hub, in its first channel: connect your AI plan with /login, then pick your usual model with /model. Until then a fresh Kimaki uses a free model with tight limits.')
     })
+    if (first && result.unit) await kimakiGeneralCommand(config, machine, json)
+    return true
+  }
+  if (command === 'kimaki' && sub === 'general') {
+    const machine = rest[0]
+    if (!machine) throw new Error('usage: kimaki general <machine>   (its Kimaki answers in Home #general)')
+    await kimakiGeneralCommand(requireConfig(), machine, json)
     return true
   }
   if (command === 'request' || command === 'requests') {
@@ -719,6 +730,17 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     return true
   }
   return false
+}
+
+async function kimakiGeneralCommand(config: HubConfig, machine: string, json: boolean) {
+  if (!json) console.log('Waiting for Kimaki to make its first channel (the first start installs OpenCode, which can take a few minutes)...')
+  const { kimakiGeneral } = await import('./kimaki-general.ts')
+  const done = await kimakiGeneral(config, paths, { machine })
+  if (json) return console.log(JSON.stringify(done, null, 1))
+  {
+    console.log(`Its Kimaki answers in Home #general${done.created ? ' (made just now)' : ''}.${done.removed.length ? ' Its own empty channel is gone.' : ''}${done.kept.length ? ' Its own channel has messages, so it is kept.' : ''}`)
+    console.log('Ask anything in #general. Connect your AI plan there first: /login, then /model.')
+  }
 }
 
 const SYSTEMS: Record<string, string> = { darwin: 'Mac', windows: 'Windows', linux: 'Linux' }
