@@ -24,6 +24,10 @@
   background: var(--highlight-bg, rgb(var(--accent-rgb) / 0.12));
   animation: var(--highlight-motion) var(--highlight-time) linear forwards;
 }
+/* Held, lit, while the list still travels to it (Chat.tsx stillList): its time starts at rest. */
+.chat-history[data-lit-waits] .message.highlight::before {
+  animation-play-state: paused;
+}
 @keyframes highlight-jump {
   0%, 6% { opacity: 1; }
   12% { opacity: 0.55; }

@@ -2117,6 +2117,33 @@ function Snackbar({ ok, children }: { ok?: boolean; children: ReactNode }) {
   return over ? createPortal(bar, document.body) : bar
 }
 
+// `done` once `pane` stands still where it is shown: no scroll of it for 160 ms (a smooth scroll can
+// set off a frame or two after it is asked for; scroll-anchor.ts waits the same) or its scroll has ended,
+// nothing moves it (a slide of the chat around it, a ghost of the chat it replaces), and the page is in
+// view. At most 3 s, so a list that live rows keep nudging is not held forever.
+function stillList(pane: HTMLElement, done: () => void) {
+  const from = performance.now()
+  let scrolled = from
+  const listeners = new AbortController()
+  listen(pane, 'scroll', () => { scrolled = performance.now() }, { passive: true, signal: listeners.signal })
+  pane.addEventListener('scrollend', () => { scrolled = -Infinity }, { signal: listeners.signal })
+  const moved = (a: Animation) => {
+    const el = a.playState === 'running' && a.effect instanceof KeyframeEffect ? a.effect.target : null
+    return !!el && !el.closest('.message') && (el.contains(pane) || el.classList.contains('chat-ghost'))
+  }
+  const frame = () => {
+    if (!pane.isConnected) return listeners.abort()
+    const now = performance.now()
+    const still = now - scrolled >= 160 && !document.getAnimations().some(moved) && document.visibilityState === 'visible'
+    if (still || now - from > 3000) {
+      listeners.abort()
+      return done()
+    }
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+}
+
 export function Chat({
   channel,
   state,
@@ -2193,14 +2220,26 @@ export function Chat({
   // put on the element by hand went with the element when the list made a new one for the same
   // message (the New messages line above it leaving once he has caught up), or when React wrote
   // the row's classes again.
+  // Its two seconds are counted from when the list is at rest on it (stillList): it is lit at once, but
+  // its light holds (data-lit-waits on the list) while a smooth scroll or the chat's arrival slide is
+  // still moving it, so a slow device does not spend the light before the message stands still.
   const [lit, setLit] = useState<string>()
   const litOut = useRef(0)
+  const lighting = useRef(0)
   const light = (id: string) => {
     window.clearTimeout(litOut.current)
+    const at = ++lighting.current, pane = scroller.current
+    pane?.setAttribute('data-lit-waits', '')
     setLit(id)
-    litOut.current = window.setTimeout(() => setLit(undefined), 2000)
+    const count = () => {
+      if (at !== lighting.current) return
+      pane?.removeAttribute('data-lit-waits')
+      litOut.current = window.setTimeout(() => setLit(undefined), 2000)
+    }
+    if (pane) stillList(pane, count)
+    else count()
   }
-  useEffect(() => () => window.clearTimeout(litOut.current), [])
+  useEffect(() => () => { lighting.current++; window.clearTimeout(litOut.current) }, [])
   const retryFirst = useRef<HTMLButtonElement>(null)
   const waitingJump = useRef<(() => void) | null>(null)
   useEffect(() => () => {
