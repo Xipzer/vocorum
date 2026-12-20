@@ -40,6 +40,9 @@ for (const theme of ['vocorum', 'dark']) {
       subject = name
       owner = true
       await refresh(p)
+      // Back as owner the panel comes back on its list, whose rows come with the services read after
+      // the state: wait for the list or the job's page, not whatever has landed by now.
+      await panel.locator('.service-row, .service-detail').first().waitFor()
       if (await panel.locator('.service-row').count()) await panel.locator('.service-row').first().click()
       await panel.locator('.service-desc', { hasText: name }).waitFor()
       expect(await run.isEnabled()).toBe(true)

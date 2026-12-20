@@ -9,6 +9,7 @@ import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { hubGap } from './hub-gap.ts'
+import { scrollRest } from './touch-kit.ts'
 
 let f: Fold
 let n = 0
@@ -255,6 +256,10 @@ test.skipIf(!behaviour)('a desktop: what is missing above the newest loads as he
     // Up a screen at a time to the oldest: every step loads what is next above, and the message at
     // the top of the view stays where it was while it does.
     for (let i = 0; i < 300 && !(await p.locator(`#m-${sent.at(-1)!.id}`).count() && await history(p).evaluate((el) => el.scrollTop < 10)); i++) {
+      // WebKit glides a wheel step over about 300 ms: a step measured from rest to rest is that step
+      // alone, not the end of the one before it.
+      const measured = i % 5 === 0
+      if (measured) await scrollRest(p, '.chat .chat-history')
       const row = await history(p).evaluate((el) => {
         const view = el.getBoundingClientRect().top
         return [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((r) => r.getBoundingClientRect().top >= view)?.id.slice(2)
@@ -263,7 +268,8 @@ test.skipIf(!behaviour)('a desktop: what is missing above the newest loads as he
       await p.mouse.move(700, 400)
       await p.mouse.wheel(0, -500)
       await p.waitForTimeout(80)
-      if (row && i % 5 === 0) {
+      if (row && measured) {
+        await scrollRest(p, '.chat .chat-history')
         const moved = (await top(p, row)) - was
         // The wheel itself moved it by its step (or less, at the top), never further by a page landing.
         expect(moved).toBeGreaterThanOrEqual(0)
