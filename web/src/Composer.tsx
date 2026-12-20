@@ -538,7 +538,6 @@ function Wave({ analyser }: { analyser: AnalyserNode | null }) {
       analyser.getFloatTimeDomainData(data)
       for (const v of data) sum += v * v
       const bar = { id: ++serial, height: liveHeight(levelByte(Math.sqrt(sum / data.length))) }
-      lastAt.current = performance.now()
       setSamples((s) => (still ? [bar] : [...s.slice(-255), bar]))
     }
     // Show the first real level without waiting a full meter interval.
@@ -546,6 +545,15 @@ function Wave({ analyser }: { analyser: AnalyserNode | null }) {
     const id = window.setInterval(sample, WAVE_STEP_MS)
     return () => { cancelAnimationFrame(first); window.clearInterval(id) }
   }, [analyser, still])
+  // A new bar drawn moves the row one pitch left: in the same commit the row is put back one pitch
+  // right, and the glide is timed from here. Timed from the reading instead, a frame drawn before
+  // React's commit put the old row a pitch right and the next took it back: every bar stepped
+  // right and left, and seemed to swap heights with its neighbour (his iPhone, 20 Dec).
+  useLayoutEffect(() => {
+    if (still || !samples.length) return
+    lastAt.current = performance.now()
+    if (row.current) row.current.style.transform = `translateX(${WAVE_PITCH}px)`
+  }, [samples, still])
   // The glide: one pitch over each step, written straight to the row (no render per frame).
   useEffect(() => {
     if (still) return

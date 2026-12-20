@@ -133,3 +133,45 @@ test.skipIf(!runs)('desktop with reduced motion: the strip stands still and only
     await page.keyboard.press('Escape')
   } finally { await ctx.close() }
 }, 60_000)
+
+// 20 s and more of a changing voice, frame by frame: every bar keeps the height it was drawn at,
+// and the row only ever goes left, a bar's pitch per 100ms. A bar that stepped right for a frame and
+// back (the row reset before its new bar was drawn), or took another's height, is the jitter seen
+// on his iPhone (20 Dec). The page is kept as busy as a phone's: a few ms of work every frame or two.
+test.skipIf(!runs)('desktop: over 22 s of changing sound, no bar steps right and none changes height', async () => {
+  const { ctx, page } = await open('desktop')
+  try {
+    await record(page)
+    const levels = [-40, -22, -30, -26, -35, -18, -28, -32, -24]
+    let k = 0
+    const changing = setInterval(() => { void setLevel(page, levels[k++ % levels.length]!).catch(() => {}) }, 230)
+    const seen = await page.evaluate(() => new Promise<{ frames: number; right: Array<[number, number]>; regrown: string[] }>((done) => {
+      const ids = new WeakMap<Element, number>()
+      const last = new Map<number, { x: number; h: string }>()
+      const right: Array<[number, number]> = [], regrown: string[] = []
+      let next = 0, frames = 0
+      const busy = setInterval(() => { const t = performance.now(); while (performance.now() - t < 6) { /* a phone's other work */ } }, 23)
+      const start = performance.now()
+      const frame = () => {
+        frames++
+        for (const bar of document.querySelectorAll<HTMLElement>('.rec-wave i')) {
+          let id = ids.get(bar)
+          if (id === undefined) ids.set(bar, (id = next++))
+          const x = bar.getBoundingClientRect().left, h = bar.style.height
+          const was = last.get(id)
+          if (was && x > was.x + 0.75) right.push([id, Math.round((x - was.x) * 100) / 100])
+          if (was && h !== was.h) regrown.push(`${was.h} -> ${h}`)
+          last.set(id, { x, h })
+        }
+        if (performance.now() - start < 22_000) requestAnimationFrame(frame)
+        else { clearInterval(busy); done({ frames, right, regrown }) }
+      }
+      requestAnimationFrame(frame)
+    }))
+    clearInterval(changing)
+    expect(seen.frames).toBeGreaterThan(300)
+    expect(seen.regrown.slice(0, 5)).toEqual([])
+    expect({ steps: seen.right.length, first: seen.right.slice(0, 5) }).toEqual({ steps: 0, first: [] })
+    await page.keyboard.press('Escape')
+  } finally { await ctx.close() }
+}, 90_000)
