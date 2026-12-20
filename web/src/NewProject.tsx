@@ -8,11 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type MachineProjects, type ProjectFolder } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
-
-// What the machine will call the folder: the hub decides, this is its rule shown ahead of time.
-export function projectSlug(name: string) {
-  return name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9_-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 64)
-}
+import { projectSlug } from '../../src/project-slug.ts'
 
 // The hub's refusals in his words.
 function why(error: unknown, machine: string, name: string) {

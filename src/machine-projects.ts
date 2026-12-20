@@ -41,18 +41,9 @@ export type ProjectsList = {
   candidates: Array<{ path: string; name: string; kind: string; under_root: boolean }> | null
 }
 
-// The folder of a new project, from the name he typed (the app previews the same): lowercase, accents
-// dropped, runs of anything but a-z 0-9 _ - one dash, no dash at either end, at most 64.
-export function projectSlug(name: string) {
-  return name
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64)
-    .replace(/-+$/, '')
-}
+// The folder of a new project from the name he typed: one rule, which the app's preview reads too.
+import { projectSlug } from './project-slug.ts'
+export { projectSlug }
 
 // Where new projects go when nobody chose (the owner's rule, onboarding-plan.md): a folder the person
 // keeps code in already, in this order: the projects folder of a JetBrains IDE (<Ide>Projects), then
