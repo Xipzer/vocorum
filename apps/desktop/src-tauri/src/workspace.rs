@@ -59,8 +59,20 @@ const RETURN: [&str; 13] = [
 /// app: here it is asked about at every open instead, with its ETag, and an unchanged file is a
 /// 304. Nothing is lost offline by it: this scheme never keeps a page, so with the hub away the
 /// frame draws nothing under any rule.
+/// A no-store the hub gives (a refusal, the /kit/latest/ move) is kept: no-cache only takes the
+/// place of a rule that would keep the file.
 pub fn cache_rule<'a>(path: &str, hub: Option<&'a str>) -> Option<&'a str> {
-  if path.starts_with("/kit/") { Some("no-cache") } else { hub }
+  let no_store = hub.is_some_and(|rule| rule.split(',').any(|part| part.trim().eq_ignore_ascii_case("no-store")));
+  if path.starts_with("/kit/") && !no_store { Some("no-cache") } else { hub }
+}
+
+/// A path with no "." or ".." segment, written out or as %2e: what the rules here are decided on
+/// (/w/ or /kit/, the cache rule, the sandbox) is then the path the hub serves.
+pub fn plain_path(path: &str) -> bool {
+  path.split('/').all(|segment| {
+    let segment = segment.to_ascii_lowercase().replace("%2e", ".");
+    segment != "." && segment != ".."
+  })
 }
 
 /// The workspace port, from workspace_origin in the hub's state: none when it is empty (the hub's
@@ -119,7 +131,7 @@ async fn fetch(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
     _ => return refuse(StatusCode::METHOD_NOT_ALLOWED, "Only reading is allowed here."),
   };
   let path = request.uri().path();
-  if !(path.starts_with("/w/") || path.starts_with("/kit/")) {
+  if !(path.starts_with("/w/") || path.starts_with("/kit/")) || !plain_path(path) {
     return refuse(StatusCode::NOT_FOUND, "Not found.");
   }
   let state = app.state::<State>();
@@ -167,7 +179,23 @@ async fn fetch(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
 
 #[cfg(test)]
 mod tests {
-  use super::{cache_rule, port_of, rewrite_policy, PAGE_SOURCE, SELF_SOURCE};
+  use super::{cache_rule, plain_path, port_of, rewrite_policy, PAGE_SOURCE, SELF_SOURCE};
+
+  #[test]
+  fn a_no_store_from_the_hub_is_kept_for_the_kit() {
+    assert_eq!(cache_rule("/kit/v1/missing.js", Some("no-store")), Some("no-store"));
+    assert_eq!(cache_rule("/kit/latest/kit.js", Some("public, No-Store")), Some("public, No-Store"));
+  }
+
+  #[test]
+  fn a_path_with_a_dot_segment_is_not_plain() {
+    for path in ["/kit/v1/kit.js", "/w/123/page.html", "/kit/v1/fonts/inter.v2.woff2", "/w/123/..page.html"] {
+      assert!(plain_path(path), "{path}");
+    }
+    for path in ["/kit/../w/123/page.html", "/kit/./kit.js", "/kit/%2e%2e/w/1/p.html", "/kit/%2E./w/1/p.html", "/kit/.%2e/w/1/p.html", "/w/123/%2e/page.html", "/kit/v1/.."] {
+      assert!(!plain_path(path), "{path}");
+    }
+  }
 
   #[test]
   fn a_kit_file_is_asked_about_at_every_open_and_a_page_keeps_the_hubs_rule() {
