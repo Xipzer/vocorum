@@ -32,6 +32,15 @@ for (const [name, size] of [['portrait', { width: 820, height: 1180 }], ['landsc
       const box = await all(p, p.locator('.app > .chat .composer .icon-button'))
       expect(box.length).toBeGreaterThanOrEqual(3)
       expect(box).toEqual(reached(box))
+      // A reach stops at another control (52-accessibility.css): the field between the buttons is its own to its
+      // edges, every px across its middle, with the Add to message and Emoji reaches beside it.
+      const field = p.locator('.app > .chat .composer textarea')
+      const lost = await field.evaluate((el) => {
+        const r = el.getBoundingClientRect(), y = r.y + r.height / 2, out: number[] = []
+        for (let x = Math.ceil(r.left); x < r.right; x++) if (!el.contains(document.elementFromPoint(x, y))) out.push(Math.round(x - r.left))
+        return out
+      })
+      expect(['message field, its own px', lost]).toEqual(['message field, its own px', []])
       // The reach is the button's own: a tap near its upper edge opens what it opens.
       const emoji = p.locator('.app > .chat .composer').getByRole('button', { name: 'Emoji' })
       const at = (await emoji.boundingBox())!

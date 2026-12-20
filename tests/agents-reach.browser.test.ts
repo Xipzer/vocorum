@@ -121,12 +121,14 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
     try {
       // Rows with no place line (no project, no machine named): one line each, the lowest a row gets.
       const bare = [...sessions(), { id: '8004', title: 'Rebuild the search index', state: 'failed', since: NOW }].map(({ machine: _, ...s }: { machine?: string } & Record<string, unknown>) => s)
-      // And Waiting rows with room inside them: a question over "Open to answer" under a place line, answer
-      // buttons, and one with no question, "Open to answer" right under its line.
+      // And rows with room inside them: Waiting ones with a question over "Open to answer" under a place line,
+      // with answer buttons, and with no question ("Open to answer" right under its line), and a running one.
       const roomy = [
         { id: '8005', title: 'Draft the changelog', machine: 'Studio', state: 'waiting', since: NOW, ask: { text: 'Which heading?', messageId: '102' } },
         { id: '8006', title: 'Publish the preview', state: 'waiting', since: NOW, ask: { text: 'Publish the preview now?', messageId: '103', choices: [{ customId: 'publish', label: 'Publish', style: 1 }] } },
         { id: '8007', title: 'Check the archive', state: 'waiting', since: NOW },
+        // A running row with its model line (model, reasoning and Stop) under its line.
+        { id: '8009', title: 'Run the nightly build', machine: 'Studio', state: 'busy', since: NOW, runStartedAt: Date.now() - 5000, model: { id: 'gpt-5', provider: 'openai', effort: 'high' }, lastStep: 'Checking the latest build' },
       ]
       await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines, sessions: [...bare, ...roomy] } }))
       await f.go(p, '#/overview')
@@ -157,6 +159,41 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       // on the page, walked. (A row's edge is the row's to keep, not a distance counted from the control.)
       expect(await p.locator('.ov-open').count()).toBeGreaterThanOrEqual(3)
       expect(['Dashboard rows, walked', await short(p.locator('.ov-item .ov-main, .ov-open'))]).toEqual(['Dashboard rows, walked', []])
+      // And a reach stops at another control: no control of a row (a running row's model and Stop, the answer
+      // buttons) loses a px of its own to another's reach. Each px is read with the reaches and again with every
+      // reach out of the way (no ::before, ::after or .reach takes a finger): one it has without them and not
+      // with them is taken by a reach. The row line and "Open to answer" open the same thread, so the one's reach
+      // on the other is the same tap (as above, "either may take the point").
+      expect(await p.locator('.ov-item.run-row .run-model button').count()).toBeGreaterThanOrEqual(1)
+      // Per px of each control: whether it is the control's own, and which other control has it if not.
+      const owners = () => p.locator('.ov-item').evaluateAll((all) => all.flatMap((row) => {
+        row.scrollIntoView({ block: 'center' })
+        const name = (e: Element) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 24)
+        return [...row.querySelectorAll<HTMLElement>('button, a[href]')].filter((c) => !c.matches('.hold-row-a11y') && c.offsetWidth > 0).flatMap((c) => {
+          const r = c.getBoundingClientRect(), opens = c.matches('.ov-main, .ov-open'), px: Array<{ c: string; own: boolean; by: string }> = []
+          for (let y = Math.ceil(r.top); y < r.bottom; y++) for (let x = Math.ceil(r.left); x < r.right; x += 2) {
+            const hit = document.elementFromPoint(x, y), own = Boolean(hit && c.contains(hit)), other = own ? null : hit?.closest('button, a[href]')
+            px.push({ c: name(c), own, by: !other || (opens && other.matches('.ov-main, .ov-open')) ? '' : name(other) })
+          }
+          return px
+        })
+      }))
+      const withReach = await owners()
+      const off = await p.addStyleTag({ content: '.reach, *::before, *::after { pointer-events: none !important }' })
+      const without = await owners()
+      await off.evaluate((el) => (el as Element).remove())
+      expect(without.length).toBe(withReach.length)
+      // (A px a control has only without the reaches; one outside its round corners is nobody's own.)
+      const underReach = new Set(withReach.flatMap((w, i) => w.by && without[i]!.own ? [`"${w.c}" under the reach of "${w.by}"`] : []))
+      expect(['controls, taken by a reach', [...underReach]]).toEqual(['controls, taken by a reach', []])
+      // A key's Actions box on a row lower than it is drawn whole: the row does not clip it while a keyboard has it.
+      const low = rows.filter({ hasText: 'Move site to static hosting' })
+      await low.locator('.hold-row-a11y').evaluate((el) => (el as HTMLElement).focus({ focusVisible: true } as FocusOptions))
+      expect(['Actions box, cut by its row', await low.evaluate((row) => {
+        const box = row.querySelector('.hold-row-a11y')!.getBoundingClientRect(), r = row.getBoundingClientRect()
+        return getComputedStyle(row).overflowY === 'clip' && (box.top < r.top || box.bottom > r.bottom)
+      })]).toEqual(['Actions box, cut by its row', false])
+      expect(await low.evaluate((row) => row.querySelector('.hold-row-a11y')!.getBoundingClientRect().height)).toBeGreaterThan(await low.evaluate((row) => row.getBoundingClientRect().height))
     } finally { await p.context().close() }
     p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
     try {

@@ -172,4 +172,10 @@ button.sub-topic:hover, button.channel-page-topic:hover {
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));
   }
+  /* A reach stops at another control (52-accessibility.css): the message field stands over the reach of
+     the buttons beside it, so a finger on its own edge writes, not attaches. */
+  .composer textarea {
+    position: relative;
+    z-index: 1;
+  }
 }

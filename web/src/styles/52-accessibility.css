@@ -217,6 +217,16 @@ html[data-still] {
   .ov-item {
     overflow-y: clip;
   }
+  /* A key's Actions box (HoldRow) is drawn 44px tall at the row's end, past a row lower than that: while a
+     keyboard has it no finger is in play, and the row shows it whole. */
+  .ov-item:has(.hold-row-a11y:focus-visible) {
+    overflow-y: visible;
+  }
+  /* A reach stops at another control: the row's other controls (a running row's model and Stop, the
+     answer buttons) stand over the row line's reach, as later boxes in the same layer. */
+  .ov-item :where(button, a[href]):not(.ov-main, .ov-open, .run-select, .hold-row-a11y) {
+    position: relative;
+  }
   :where(.ov-main, .ov-open, .run-select) {
     position: relative;
     isolation: isolate;
