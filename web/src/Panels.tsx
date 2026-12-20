@@ -3159,7 +3159,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     // Only on Discord: their Discord dot when a machine reports it, else none (the hub does not know it).
     const known = u.discord !== true || presence[u.id]?.discord_status !== undefined
     return (
-      <button key={u.id} className={`member${known && (st === 'offline' || st === 'invisible') ? ' away' : ''}${opened === u.id ? ' open' : ''}`} onClick={(e) => profile(e, u.id, { user: u })}>
+      <button key={u.id} data-key={u.id} className={`member${known && (st === 'offline' || st === 'invisible') ? ' away' : ''}${opened === u.id ? ' open' : ''}`} onClick={(e) => profile(e, u.id, { user: u })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={u.global_name ?? u.username} size="panel" version={u.avatar} />
           {known && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
@@ -3200,7 +3200,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     const working = isTyping(u.id) || (own !== undefined && isTyping(own.id))
     const notes = working ? ['working here'] : compact ? [] : [...(r.machine.activity ? [r.machine.activity] : []), ...(own ? notesOf(own) : [])]
     return (
-      <button key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} onClick={(e) => profile(e, r.key, { user: u, machine: r.machine!.machine })}>
+      <button key={r.key} data-key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} onClick={(e) => profile(e, r.key, { user: u, machine: r.machine!.machine })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={machineName(r.machine.machine)} size="panel" machine={r.machine.machine} />
           <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />

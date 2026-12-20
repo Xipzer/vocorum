@@ -280,8 +280,24 @@ const scopeOf = (el: Element) => {
   const at = el.parentElement?.closest('[id], [data-id], [data-mention], [data-channel], [data-nav]')
   return at ? [...at.attributes].filter((a) => a.name === 'id' || a.name.startsWith('data-')).map((a) => `${a.name}=${a.value}`).join(' ') : ''
 }
+// Who a control stands for, where its row says so: a member, a chat, a mention. With one, that is what
+// it is: its words and its look are what is live about it (a member's device and where it is, a chat's
+// unread count), and they change while a layer it opened is open, so a row drawn anew with other
+// words is still the same row (20 Dec: a presence change sent focus to the body). Without one, its words.
+const IDENTITIES = ['data-key', 'data-nav', 'data-channel', 'data-mention'] as const
+const identityOf = (el: Element) => {
+  for (const name of IDENTITIES) {
+    const value = el.getAttribute(name)
+    if (value) return `${name}=${value}`
+  }
+  return null
+}
 // A tooltip takes a control's title into data-tip once hovered (Tooltip.tsx): one label either way.
-const markOf = (el: HTMLElement) => [el.tagName, ...KEPT.map((name) => el.getAttribute(name) ?? (name === 'title' ? el.getAttribute('data-tip') : null) ?? ''), ...[...el.attributes].filter((a) => a.name.startsWith('data-') && !a.name.startsWith('data-tip')).map((a) => `${a.name}=${a.value}`), (el.textContent ?? '').trim().slice(0, 160), scopeOf(el)].join('\n')
+const markOf = (el: HTMLElement) => {
+  const who = identityOf(el)
+  if (who) return [el.tagName, el.getAttribute('role') ?? '', who, scopeOf(el)].join('\n')
+  return [el.tagName, ...KEPT.map((name) => el.getAttribute(name) ?? (name === 'title' ? el.getAttribute('data-tip') : null) ?? ''), ...[...el.attributes].filter((a) => a.name.startsWith('data-') && !a.name.startsWith('data-tip')).map((a) => `${a.name}=${a.value}`), (el.textContent ?? '').trim().slice(0, 160), scopeOf(el)].join('\n')
+}
 /** Note what `el` is, so that focus can find it again once it is drawn anew (openerNow). */
 export function marked<T extends HTMLElement | null>(el: T): T {
   if (el && el !== document.body && !marks.has(el)) {
