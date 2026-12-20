@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
-import { COLOURWAYS, INK_BOX, MARK } from '../../../scripts/app-icons.mjs'
+import { COLOURWAYS, INK_BOX, MARK, markBody, tileBody } from '../../../scripts/app-icons.mjs'
 
 const web = path.resolve(import.meta.dirname, '../../../web/public')
 const dest = path.resolve(import.meta.dirname, '../src-tauri/icons')
@@ -19,11 +19,14 @@ const dot = `<circle cx="24" cy="${cy}" r="${r.toFixed(3)}" fill="#ff4d5e"/>`
 const alone = (ink, n, extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${n}" height="${n}">${MARK(ink)}${extra}</svg>`
 const tray = (ink, extra = '') => alone(ink, 44, extra)
 
-// The app icon: the same mark, white on a transparent ground, with the tray's 1/16 margin on each
-// side (1.5px at 24, 3px at 48): Windows draws app icons to the edge of their box, as Discord's
-// own mark does. The installers' .ico and .icns are written here from PNGs, without cargo. The web
+// The app icon on Windows and Linux: the same mark, white on a transparent ground, with the tray's
+// 1/16 margin on each side (1.5px at 24, 3px at 48): Windows draws app icons to the edge of their
+// box, as Discord's own mark does. A Mac's .icns is the default tile (below). The installers' .ico
+// and .icns are written here from PNGs, without cargo. The web
 // app's favicon and PWA icons keep the tile (a maskable icon needs its own ground).
 const png = (n) => sharp(Buffer.from(alone('white', n))).ensureAlpha().png().toBuffer()
+// A tile with its corners rounded as the taskbar and the Dock show it, `inset` units of margin round it.
+const rounded = (tile, n, inset) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-inset} ${-inset} ${48 + 2 * inset} ${48 + 2 * inset}" width="${n}" height="${n}"><defs><clipPath id="tile"><rect width="48" height="48" rx="10.8"/></clipPath></defs><g clip-path="url(#tile)">${tile}</g></svg>`
 function ico(images) {
   const head = Buffer.alloc(6 + 16 * images.length)
   head.writeUInt16LE(1, 2)
@@ -57,8 +60,13 @@ if (!process.argv.includes('--tray')) {
   const at = Object.fromEntries(await Promise.all([16, 24, 32, 48, 64, 128, 256, 512, 1024].map(async (n) => [n, await png(n)])))
   for (const [file, n] of [['icon.png', 512], ['32x32.png', 32], ['128x128.png', 128], ['128x128@2x.png', 256]]) await fs.writeFile(path.join(dest, file), at[n])
   await fs.writeFile(path.join(dest, 'icon.ico'), ico([16, 24, 32, 48, 64, 256].map((n) => [n, at[n]])))
+  // A Mac's icon is the default choice's tile with the margin Dock icons keep (macOS puts a bare mark
+  // on a grey tile of its own). Up to 32 pixels it is the flat cut: a sheen there only blurs the mark.
   // icp4/icp5 16 and 32, ic11-ic14 the 2x sizes, ic07-ic10 128 to 1024.
-  await fs.writeFile(path.join(dest, 'icon.icns'), icns([['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024]].map(([t, n]) => [t, at[n]])))
+  const first = COLOURWAYS[0]
+  const dock = (n) => sharp(Buffer.from(rounded(tileBody(first, 0, n <= 32), n, (48 * (1024 / 824) - 48) / 2))).ensureAlpha().png().toBuffer()
+  const mac = Object.fromEntries(await Promise.all([16, 32, 64, 128, 256, 512, 1024].map(async (n) => [n, await dock(n)])))
+  await fs.writeFile(path.join(dest, 'icon.icns'), icns([['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024]].map(([t, n]) => [t, mac[n]])))
   // The page's own icon (web/public/icon.svg, the first choice with its corners cut) as pictures.
   const page = await fs.readFile(path.join(web, 'icon.svg'), 'utf8')
   for (const size of [192, 512]) await paint(page, size, path.join(web, `icon-${size}.png`))
@@ -75,7 +83,7 @@ if (!process.argv.includes('--tray')) {
   const set = path.join(dest, 'ios/AppIcon.appiconset')
   await fs.mkdir(set, { recursive: true })
   await sharp(ios(await tileOf(choices[0].id))).flatten({ background: 'black' }).removeAlpha().png().toFile(path.join(set, 'AppIcon.png'))
-  await sharp(ios(MARK(COLOURWAYS.find((c) => c.id === choices[0].id).ink))).ensureAlpha().png().toFile(path.join(set, 'AppIcon-dark.png'))
+  await sharp(ios(markBody(COLOURWAYS.find((c) => c.id === choices[0].id)))).ensureAlpha().png().toFile(path.join(set, 'AppIcon-dark.png'))
   await tinted(path.join(set, 'AppIcon-tinted.png'))
   const image = (filename, value) => ({ ...(value ? { appearances: [{ appearance: 'luminosity', value }] } : {}), filename, idiom: 'universal', platform: 'ios', size: '1024x1024' })
   await fs.writeFile(path.join(set, 'Contents.json'), JSON.stringify({ images: [image('AppIcon.png'), image('AppIcon-dark.png', 'dark'), image('AppIcon-tinted.png', 'tinted')], info: { author: 'xcode', version: 1 } }, null, 2) + '\n')
@@ -98,10 +106,9 @@ if (!process.argv.includes('--tray')) {
     await sharp(ios(tile)).flatten({ background: 'black' }).removeAlpha().png().toFile(path.join(alt, `AppIcon-${id}.png`))
     await tinted(path.join(alt, `AppIcon-${id}-tinted.png`))
     await fs.writeFile(path.join(alt, 'Contents.json'), JSON.stringify({ images: [image(`AppIcon-${id}.png`), image(`AppIcon-${id}-tinted.png`, 'tinted')], info: { author: 'xcode', version: 1 } }, null, 2) + '\n')
-    const rounded = (n, inset) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-inset} ${-inset} ${48 + 2 * inset} ${48 + 2 * inset}" width="${n}" height="${n}"><defs><clipPath id="tile"><rect width="48" height="48" rx="10.8"/></clipPath></defs><g clip-path="url(#tile)">${tile}</g></svg>`)
-    await sharp(rounded(256, 0)).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}.png`))
+    await sharp(Buffer.from(rounded(tile, 256, 0))).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}.png`))
     // A Dock icon's tile is 824 of its 1024 square.
-    await sharp(rounded(512, (48 * (1024 / 824) - 48) / 2)).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}-mac.png`))
+    await sharp(Buffer.from(rounded(tile, 512, (48 * (1024 / 824) - 48) / 2))).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}-mac.png`))
   }
   const arms = (suffix) => choices.slice(1).map(({ id }) => `    "${id}" => Some(include_bytes!("../icons/alt/${id}${suffix}.png")),`).join('\n')
   await fs.writeFile(

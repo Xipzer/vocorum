@@ -2,7 +2,7 @@
 const CACHE = 'vocorum-shell-v7'
 // What another app shared (Web Share Target), kept on this device until the app sends or drops it.
 const SHARE = 'vocorum-share'
-const SHELL = ['/theme.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/fonts/inter-latin-wght.woff2']
+const SHELL = ['/theme.js', '/manifest.webmanifest', '/icon.svg', '/favicon.svg', '/icon-192.png', '/fonts/inter-latin-wght.woff2']
 
 // A new index is not an offline revision until its boot files have actually arrived.
 // Limit retirement to Vite's top-level entry pair. Lazy chunks and shared files may

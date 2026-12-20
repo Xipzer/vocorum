@@ -580,13 +580,18 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
   expect(await icons.getByRole('radio', { name: list[0]!.name }).isChecked()).toBe(true)
   // Each tile is its own SVG file, square.
   expect(await icons.locator('.settings-theme-tile').evaluateAll((all) => all.map((t) => { const r = t.getBoundingClientRect(); return [Math.round(r.width) === Math.round(r.height), getComputedStyle(t).backgroundImage.match(/\/icons\/([a-z-]+)\.svg/)?.[1]] }))).toEqual(list.map((i) => [true, i.id]))
-  // The hub serves every tile, and each carries the one mark: the logo, in that tile's colours.
-  // Drawn by the browser at a tab icon's 16 px, the mark is still a solid shape (not thin lines
-  // gone grey) and the same on both sides.
+  // The hub serves every tile and every tab icon (the tile's small cut, flat where the tile has a
+  // metal finish), and each carries the one mark: the logo, in that tile's colours. A tab icon
+  // drawn by the browser at its 16 px is still a solid shape (not thin lines gone grey) and the
+  // same on both sides.
+  for (const url of list.map((i) => `/icons/${i.id}.svg`)) {
+    const res = await page.request.get(origin + url)
+    expect([url, res.status(), res.headers()['content-type']?.split(';')[0]]).toEqual([url, 200, 'image/svg+xml'])
+  }
   const drawn = await page.evaluate(
     (ids) =>
       Promise.all(
-        [...ids.map((id) => `/icons/${id}.svg`), '/icon.svg'].map(async (url) => {
+        [...ids.map((id) => `/icons/small/${id}.svg`), '/favicon.svg'].map(async (url) => {
           const res = await fetch(url)
           const img = new Image()
           img.src = url
@@ -617,7 +622,7 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
       ),
     list.map((i) => i.id),
   )
-  expect(drawn.map((d) => [d.url, d.status, d.type?.split(';')[0]])).toEqual([...list.map((i) => `/icons/${i.id}.svg`), '/icon.svg'].map((url) => [url, 200, 'image/svg+xml']))
+  expect(drawn.map((d) => [d.url, d.status, d.type?.split(';')[0]])).toEqual([...list.map((i) => `/icons/small/${i.id}.svg`), '/favicon.svg'].map((url) => [url, 200, 'image/svg+xml']))
   for (const d of drawn) {
     expect(d.left[0], `${d.url}: both arms visible`).toBeGreaterThanOrEqual(0)
     expect(d.left.every((x, i) => !i || x > d.left[i - 1]!), `${d.url}: both arms slope inward`).toBe(true)
@@ -627,9 +632,9 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
     expect(d.contrast, `${d.url}: ink against its tile`).toBeGreaterThan(150)
   }
   const tab = () => page.evaluate(() => document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.getAttribute('href'))
-  expect(await tab()).toBe('/icon.svg')
+  expect(await tab()).toBe('/favicon.svg')
   await icons.getByText(list[1]!.name, { exact: true }).click()
-  expect(await tab()).toBe(`/icons/${list[1]!.id}.svg`)
+  expect(await tab()).toBe(`/icons/small/${list[1]!.id}.svg`)
   expect(await page.evaluate(() => localStorage.getItem('appIcon'))).toBe(list[1]!.id)
   if (process.env['HUB_SCREENSHOTS']) {
     // Shot through the picker itself, so the ring and the tick are the theme on screen: a computer, then a phone.
@@ -657,12 +662,12 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
   await dialog(page).waitFor({ state: 'detached' })
   await page.reload()
   await page.locator('.sidebar').waitFor()
-  await expect.poll(tab).toBe(`/icons/${list[1]!.id}.svg`)
+  await expect.poll(tab).toBe(`/icons/small/${list[1]!.id}.svg`)
   // The default again: the page's own file, nothing stored.
   await openSettings(page)
   await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
   await dialog(page).getByRole('radiogroup', { name: 'App icon' }).getByText(list[0]!.name, { exact: true }).click()
-  expect(await tab()).toBe('/icon.svg')
+  expect(await tab()).toBe('/favicon.svg')
   expect(await page.evaluate(() => localStorage.getItem('appIcon'))).toBeNull()
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })

@@ -1,4 +1,8 @@
 [
+  { "id": "blurple-satin", "name": "Blurple Satin" },
+  { "id": "blurple-liquid", "name": "Blurple Liquid" },
+  { "id": "mercury", "name": "Mercury" },
+  { "id": "onyx-liquid", "name": "Onyx Liquid" },
   { "id": "vocorum", "name": "Vocorum" },
   { "id": "pink", "name": "Pink" },
   { "id": "blurple", "name": "Blurple" },

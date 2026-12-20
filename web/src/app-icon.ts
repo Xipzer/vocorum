@@ -14,6 +14,8 @@ export const APP_ICONS: AppIcon[] = list
 const FIRST = APP_ICONS[0]!.id
 const KEY = 'appIcon'
 export const iconUrl = (id: string) => `/icons/${id}.svg`
+// A tab draws its icon at 16 pixels, where a metal finish would only blur the mark: its small cut.
+const tabUrl = (id: string) => `/icons/small/${id}.svg`
 
 type Native = { current: string; choices: string[]; scope: 'home' | 'running' }
 const known = (id: string | null): id is string => Boolean(id) && APP_ICONS.some((i) => i.id === id)
@@ -30,7 +32,7 @@ export const savedAppIcon = (): string => {
 function tab(id: string) {
   const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
   // The default stays the page's own file.
-  if (link) link.href = id === FIRST ? '/icon.svg' : iconUrl(id)
+  if (link) link.href = id === FIRST ? '/favicon.svg' : tabUrl(id)
 }
 
 /** The row's state: the icons this device can show, the one in use, and where it applies. */

@@ -6,16 +6,17 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { expect, test } from 'vitest'
 // @ts-expect-error a plain ES module without types
-import { COLOURWAYS, INK_BOX, MARK, PAGE_PNGS, appIconFiles } from '../scripts/app-icons.mjs'
+import { COLOURWAYS, INK_BOX, MARK, PAGE_PNGS, appIconFiles, tileBody } from '../scripts/app-icons.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
-const colourways = COLOURWAYS as Array<{ id: string; name: string; tile: string | string[]; ink: string }>
+const colourways = COLOURWAYS as Array<{ id: string; name: string; tile: string | string[]; ink: string; finish?: string }>
+const body = tileBody as (c: (typeof colourways)[number], rx?: number, flat?: boolean) => string
 const files = appIconFiles() as Record<string, string>
 
 test('app icons: the tiles, the page’s own icon and the picker’s list are what the script draws (run node scripts/app-icons.mjs)', async () => {
   for (const [file, text] of Object.entries(files)) expect(fs.readFileSync(path.join(root, file), 'utf8'), file).toBe(text)
   // No tile is left over from a choice that was taken out.
-  expect(fs.readdirSync(path.join(root, 'web/public/icons')).sort()).toEqual(colourways.map((c) => `${c.id}.svg`).sort())
+  for (const dir of ['web/public/icons', 'web/public/icons/small']) expect(fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.svg')).sort(), dir).toEqual(colourways.map((c) => `${c.id}.svg`).sort())
   expect(JSON.parse(files['web/src/app-icons.json']!)).toEqual(colourways.map(({ id, name }) => ({ id, name })))
   for (const [size, file] of Object.entries(PAGE_PNGS as Record<string, string>)) {
     const meta = await sharp(path.join(root, file)).metadata()
@@ -26,14 +27,26 @@ test('app icons: the tiles, the page’s own icon and the picker’s list are wh
 test('app icons: every tile is the one mark in one colour on its ground', () => {
   const mark = (MARK as (ink: string) => string)('INK')
   for (const c of colourways) {
-    const body = files[`web/public/icons/${c.id}.svg`]!.replace(/<defs>[\s\S]*?<\/defs>/, '')
-    // A ground and the mark, nothing else; the tile is square and has no corners of its own.
-    expect(body.match(/<(rect|path|circle|g|image|text)\b/g), c.id).toEqual(['<rect', '<path'])
-    expect(body).toContain('<rect width="48" height="48" fill=')
-    expect(body).toContain(mark.replace('INK', c.ink))
+    const drawn = files[`web/public/icons/${c.id}.svg`]!.replace(/<defs>[\s\S]*?<\/defs>/, '')
+    // The tile is square and has no corners of its own.
+    expect(drawn, c.id).toContain('<rect width="48" height="48" fill=')
+    // A flat choice, and a finished one's small cut: a ground and the mark, nothing else.
+    const flat = c.finish ? body(c, 0, true) : drawn
+    expect(flat.match(/<(rect|path|circle|g|image|text)\b/g), c.id).toEqual(['<rect', '<path'])
+    expect(flat).toContain(mark.replace('INK', c.ink))
+    // A finish shades the same mark, once, and adds no other shape to it.
+    if (c.finish) {
+      expect(drawn, c.id).toContain(mark.replace('INK', 'url(#i)'))
+      expect(drawn.match(/<(circle|image|text)\b/g), c.id).toBeNull()
+      expect(drawn.split(mark.replace(/ stroke="INK"[\s\S]*/, '')).length, c.id).toBe(2)
+    }
   }
   // The page's own icon is the first choice with its corners cut.
-  expect(files['web/public/icon.svg']).toBe(files[`web/public/icons/${colourways[0]!.id}.svg`]!.replace('<rect width="48" height="48"', '<rect width="48" height="48" rx="10"'))
+  expect(files['web/public/icon.svg']).toContain(body(colourways[0]!, 10))
+  // The tab's: the small cut, a flat choice's own tile, a finished one's flat colours.
+  expect(files['web/public/favicon.svg']).toContain(body(colourways[0]!, 10, true))
+  for (const c of colourways) expect(files[`web/public/icons/small/${c.id}.svg`], c.id).toBe(c.finish ? files[`web/public/icons/${c.id}.svg`]!.replace(body(c), body(c, 0, true)) : files[`web/public/icons/${c.id}.svg`])
+  expect(colourways[0]!.id).toBe('blurple-satin')
 })
 
 const luminance = (hex: string) => {
