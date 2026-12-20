@@ -253,19 +253,19 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
 .channel.active .row-gear {
   color: var(--text-strong);
 }
-/* The open row's gear, and the pressed row's, on every wide layout. Hovering brings them up only
-   where there is a pointer to hover: a touch screen keeps its last touch as a hover, and would
-   leave a row's tools up after a tap (an iPad, a phone on its side). Its hold menu has both. */
+/* A row's gear and invite are a mouse's, on a wide layout: the open row's gear, the pressed row's,
+   and both on the row hovered. A touch screen shows neither on any row, as Discord's rows have none
+   (his ruling, 19 Dec): it keeps its last touch as a hover, which would leave a row's tools up after
+   a tap, and a 20px gear cannot take a finger without taking the rows above and below it. A hold on
+   the row opens its menu, which has both (Invite to Server, Edit Channel). */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  .channel:is(.active, :active) .row-gear {
-    display: inline-grid;
-  }
   .channel .badge + :is(.row-gear, .row-invite),
   .channel .badge + .row-invite + .row-gear {
     margin-left: 6px;
   }
 }
 @media (min-width: 768px) and (min-height: 600px) and (hover: hover), (min-width: 768px) and (pointer: fine) and (hover: hover), (min-width: 768px) and (pointer: none) and (hover: hover) {
+  .channel:is(.active, :active) .row-gear,
   .channel:hover :is(.row-gear, .row-invite) {
     display: inline-grid;
   }
