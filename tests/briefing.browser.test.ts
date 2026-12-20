@@ -55,8 +55,8 @@ async function spec(id = 'briefing') {
   }
 }
 
-const publish = async (body: unknown, show = false) => {
-  const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/status`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json', 'x-ws-kind': 'briefing', ...(show && { 'x-ws-show': '1' }) }, body: JSON.stringify(body) })
+const publish = async (body: unknown, show = false, at = work) => {
+  const r = await fetch(`${f.hub.localUrl}/hub/workspace/${at.id}/items/status`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json', 'x-ws-kind': 'briefing', ...(show && { 'x-ws-show': '1' }) }, body: JSON.stringify(body) })
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
   return (await r.json()) as { v: number }
 }
@@ -76,14 +76,34 @@ const pop = (p: Page) => p.locator('.workspace-pop')
 const inPage = (p: Page) => p.frameLocator('.wsp-frame')
 const card = (p: Page, id: string) => inPage(p).locator(`.vk-brief-item[data-item="${id}"]`)
 const bar = (p: Page) => inPage(p).locator('.vk-brief-bar')
-async function open(p: Page, phone = false) {
+async function open(p: Page, phone = false, at = work) {
   // A page with no origin asks for the kit across origins; let the preflight through (workspace-page.browser.test.ts).
   await p.route('**/kit/**', (r) => r.continue())
-  await f.go(p, `#/c/${work.id}`)
+  await f.go(p, `#/c/${at.id}`)
   await p.locator('.message', { hasText: 'Your Briefing is in the Workspace' }).waitFor()
   const button = p.locator('.message .ws-card', { hasText: 'Vocorum: where things stand' }).last().getByRole('button', { name: 'Open', exact: true })
   await (phone ? button.tap() : button.click())
   await card(p, 'accent').waitFor()
+}
+// The Briefing asks the Workspace (the app) for its draft and what was sent once it is drawn, and
+// fills its fields in the task that takes the answer, which the app gives as it is asked. The app
+// counts the asking; a ping sent to the Briefing after that comes back only once the Briefing has
+// taken the answer before it (messages between two windows keep their order). So a test reads the
+// fields once they came, however slow the page, rather than after a pause. (WebKit runs no init
+// script in the Briefing's frame of another origin: all of it is on the app's side.)
+const countRestores = (p: Page) => p.addInitScript(() => addEventListener('message', (e) => {
+  if ((e.data as { method?: string } | null)?.method === 'vocorum/briefing/state') (window as { asked?: number }).asked = ((window as { asked?: number }).asked ?? 0) + 1
+}))
+const restored = async (p: Page) => {
+  await expect.poll(() => p.evaluate(() => (window as { asked?: number }).asked ?? 0)).toBeGreaterThan(0)
+  await p.evaluate(() => new Promise<void>((done) => {
+    const frame = document.querySelector<HTMLIFrameElement>('.wsp-frame')!.contentWindow!
+    const id = `restored-${Math.random()}`
+    addEventListener('message', function back(e) {
+      if (e.source === frame && (e.data as { id?: string } | null)?.id === id) { removeEventListener('message', back); done() }
+    })
+    frame.postMessage({ jsonrpc: '2.0', id, method: 'ping' }, '*')
+  }))
 }
 const asked = async (click: string) => {
   const action = click.split(':')[3]
@@ -221,17 +241,18 @@ test.skipIf(!behaviour || !kit)('a phone: the answers bar folds its list away, a
 }, 90_000)
 
 test.skipIf(!behaviour || !kit)('private recovery: account switch, corrupt tab, unowned legacy data and reconnect',async()=>{
-  const original=work
-  work=await f.demo.kimaki.threads.create({name:'Private recovery'})
-  await work.send('Your Briefing is in the Workspace.')
-  await waitFor(()=>f.hub.sessions.summaryOf(work.id)?.machine)
-  await publish(await spec('privacy'),true)
+  // Its own thread, never the shared one: a test that outlives its time must not move another's.
+  const mine=await f.demo.kimaki.threads.create({name:'Private recovery'})
+  await mine.send('Your Briefing is in the Workspace.')
+  await waitFor(()=>f.hub.sessions.summaryOf(mine.id)?.machine)
+  await publish(await spec('privacy'),true,mine)
   const p=await f.page('desktop')
+  await countRestores(p)
   const note=card(p,'panels').locator('textarea')
-  const reopen=async()=>{await p.reload();await open(p);await p.waitForTimeout(400)}
-  const legacy=`ws-briefing:${work.id}:status:privacy`
+  const reopen=async()=>{await p.reload();await open(p,false,mine);await restored(p)}
+  const legacy=`ws-briefing:${mine.id}:status:privacy`
   try {
-    await open(p)
+    await open(p,false,mine)
     await p.evaluate(k=>localStorage.setItem(k,JSON.stringify({panels:{text:'Not attributable'}})),legacy)
     await reopen()
     expect.soft(await note.inputValue()).toBe('')
@@ -247,7 +268,7 @@ test.skipIf(!behaviour || !kit)('private recovery: account switch, corrupt tab, 
     await p.evaluate(()=>{for(const k of Object.keys(sessionStorage))if(sessionStorage.getItem(k)?.includes('Original private draft'))sessionStorage.setItem(k,'{')})
     await reopen()
     expect.soft(await note.inputValue()).toBe('Original private draft')
-    await publish(await spec('privacy'),true)
+    await publish(await spec('privacy'),true,mine)
     await expect.poll(()=>pop(p).locator('.look-versions').innerText()).toBe('v2/2')
     await note.fill('Broken newest')
     await expect.poll(()=>p.evaluate(()=>Object.values(localStorage).some(x=>String(x).includes('Broken newest')))).toBe(true)
@@ -255,7 +276,7 @@ test.skipIf(!behaviour || !kit)('private recovery: account switch, corrupt tab, 
     await reopen()
     expect.soft(await note.inputValue()).toBe('Original private draft')
     expect(await p.evaluate(k=>localStorage.getItem(k),legacy)).toContain('Not attributable')
-  } finally {work=original;await p.context().close()}
+  } finally {await p.context().close()}
 },45000)
 
 for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${version}: failed send, two tabs, stored reply and older page`,async()=>{
@@ -264,22 +285,21 @@ for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${v
   if ('invalid' in checked) throw Error(checked.invalid)
   const html=briefingPage(checked.briefing,checked.briefing.title).replaceAll('/kit/v3/',`/kit/v${version}/`)
   const publishPage=async()=>{
-    const res=await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/status`,{method:'PUT',headers:{authorization:`Bot ${f.demo.credential}`,'content-type':'text/html','x-ws-kind':'html','x-ws-show':'1','x-ws-title':encodeURIComponent('Vocorum: where things stand')},body:html})
+    const res=await fetch(`${f.hub.localUrl}/hub/workspace/${mine.id}/items/status`,{method:'PUT',headers:{authorization:`Bot ${f.demo.credential}`,'content-type':'text/html','x-ws-kind':'html','x-ws-show':'1','x-ws-title':encodeURIComponent('Vocorum: where things stand')},body:html})
     expect(res.status).toBe(200)
     return (await res.json() as {v:number}).v
   }
-  const original=work
-  work=await f.demo.kimaki.threads.create({name:`Immutable fixture ${version}`})
-  await work.send('Your Briefing is in the Workspace.')
-  await waitFor(()=>f.hub.sessions.summaryOf(work.id)?.machine)
+  const mine=await f.demo.kimaki.threads.create({name:`Immutable fixture ${version}`})
+  await mine.send('Your Briefing is in the Workspace.')
+  await waitFor(()=>f.hub.sessions.summaryOf(mine.id)?.machine)
   const v=await publishPage()
   const p=await f.page('desktop'), second=await p.context().newPage()
   const note=(page:Page)=>card(page,'panels').locator('textarea')
   const submit=(page:Page)=>bar(page).getByRole('button',{name:'Send all answers'}).click()
-  const again=async(page:Page)=>{await page.reload();await open(page)}
+  const again=async(page:Page)=>{await page.reload();await open(page,false,mine)}
   const release=Promise.withResolvers<void>(), held=Promise.withResolvers<void>()
   try {
-    await open(p);await open(second)
+    await open(p,false,mine);await open(second,false,mine)
     expect(await inPage(p).locator('script[src*="/kit/"]').first().getAttribute('src')).toContain(`/kit/v${version}/`)
     await p.route('**/workspace/status/actions',r=>r.fulfill({status:409,json:{error:'Fixture refusal'}}),{times:1})
     const failure=p.waitForResponse('**/workspace/status/actions')
@@ -315,7 +335,7 @@ for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${v
     await bar(second).getByRole('button',{name:'Open the newest'}).click()
     await expect.poll(()=>pop(second).locator('.look-versions').innerText()).toBe('v2/2')
     await expect.poll(()=>note(second).inputValue()).toBe('Latest version only')
-  } finally {work=original;release.resolve();await p.context().close()}
+  } finally {release.resolve();await p.context().close()}
 },45000)
 
 test.skipIf(!behaviour || !kit)("a page of kit v2 or later (a Briefing) is told the app's own theme id, a v1 page its old words; under Light every text stays readable", async () => {

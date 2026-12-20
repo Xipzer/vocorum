@@ -211,7 +211,8 @@ export async function keepBrowsersOffline() {
 }
 
 // A failure that comes with load is proven without loading the machine: SLOW_PAGE=8 slows the main
-// thread of every Chromium page a test opens eight times (CDP's CPU throttling), as a starved machine
+// thread of every Chromium page a test opens eight times, and of each frame of another origin in it
+// (CDP's CPU throttling), as a starved machine
 // slows the page while the test's own commands still arrive on time. The unchanged test must fail
 // that way, and the fixed one pass at 8 and at 20, run alone:
 //   SLOW_PAGE=8 node_modules/.bin/vitest run --maxWorkers=1 tests/<file>
@@ -238,7 +239,15 @@ export async function slowPages(rate = Number(process.env['SLOW_PAGE'])) {
       pages.newPage = async function (this: BrowserContext) {
         const page = await newPage.call(this)
         // Only Chromium has the throttle; another engine's pages are as they were.
-        if (this.browser()?.browserType().name() === 'chromium') await (await this.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate })
+        if (this.browser()?.browserType().name() !== 'chromium') return page
+        await (await this.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate })
+        // A frame of another origin (a Workspace page) runs in a process of its own, which the page's
+        // throttle does not reach. A frame in the page's own process has no session: nothing to do.
+        const slowFrame = (frame: Parameters<BrowserContext['newCDPSession']>[0]) => {
+          this.newCDPSession(frame).then((own) => own.send('Emulation.setCPUThrottlingRate', { rate })).catch(() => {})
+        }
+        page.on('frameattached', slowFrame)
+        page.on('framenavigated', (frame) => { if (frame !== page.mainFrame()) slowFrame(frame) })
         return page
       }
       return context
