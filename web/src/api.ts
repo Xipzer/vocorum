@@ -393,9 +393,6 @@ export const api = {
   state: (resume?: boolean) => (native ? Promise.all([readState(resume), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : readState(resume)),
   messages: (channelId: string, before?: string, signal?: AbortSignal) =>
     call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[] }>(`/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}`, { signal }),
-  /** 100 rows of a chat's history before the row `before` (a row of the chat, never a made-up id). */
-  messagesBefore: (channelId: string, before: string) =>
-    call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=100&before=${before}`),
   messagesAfter: (channelId: string, after: string) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=100&after=${after}`),
   dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),

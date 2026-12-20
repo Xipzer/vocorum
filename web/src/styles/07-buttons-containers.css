@@ -350,10 +350,6 @@
   font-size: inherit;
   line-height: 20px;
 }
-/* A press met buttons the message no longer has: said quietly under it, nothing failed. */
-.interaction-failed.gone {
-  color: var(--text-muted);
-}
 .failed-mark {
   display: inline-grid;
   place-items: center;

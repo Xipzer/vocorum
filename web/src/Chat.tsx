@@ -8,7 +8,6 @@ import { isMac } from './columns.ts'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api, ApiError, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
-import { asShown } from './as-shown.ts'
 import { Avatar, DmAvatar, DmPresence } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { wasTitle } from './thread-names.ts'
@@ -16,7 +15,7 @@ import { profileSheet } from './Profile.tsx'
 import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
-import { AnswerScope, Components, ControlsWaiting, unshown, type Interact } from './components.tsx'
+import { AnswerScope, Components, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers, WorkspaceCard } from './Media.tsx'
@@ -317,14 +316,6 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
     </div>
   )
 }
-
-// Rows in doubt (store.ts `unsure`): how long their controls are drawn as live before they are drawn
-// as waiting (a healthy start has the hub's answer within this, and nothing blinks); how long a
-// press on one is held for that answer; and what is said when it met a control that is gone.
-const DOUBT_SHOWN_MS = 300
-const HELD_PRESS_MS = 10_000
-const GONE = 'These buttons are no longer active.'
-const GONE_SHOWN_MS = 8000
 
 // A bot message still waiting on the owner: live buttons or selects, or a mention of them.
 function hasOpenComponents(components: Component[] | undefined): boolean {
@@ -951,13 +942,6 @@ const MessageItem = memo(function MessageItem({
   const [picker, setPicker] = useState<DOMRect | null>(null)
   // A press of its buttons the bot did not answer in time (Discord's red line under them).
   const [unanswered, setUnanswered] = useState(false)
-  // A press held for a row in doubt met a control the message no longer has (interact).
-  const [gone, setGone] = useState(false)
-  useEffect(() => {
-    if (!gone) return
-    const id = window.setTimeout(() => setGone(false), GONE_SHOWN_MS)
-    return () => window.clearTimeout(id)
-  }, [gone])
   // The emoji picker opened from the phone sheet's Edit: it chooses the double tap's reaction.
   const [tapPicker, setTapPicker] = useState<DOMRect | null>(null)
   // The confirmation and pickers belong to the version the reader saw.
@@ -1099,22 +1083,6 @@ const MessageItem = memo(function MessageItem({
       answeredFrom.current = { button, height: button.closest<HTMLElement>('.message')?.offsetHeight ?? 0 }
     }
     setUnanswered(false)
-    setGone(false)
-    // A row in doubt (store.ts `unsure`: drawn from the page this device kept, or loaded when the
-    // connection closed) takes the press only once the hub has said what the row is now: held until
-    // then, with the pressed control waiting as for the bot. At once for a row that is not in doubt.
-    const known = await store.confirmed(channelId, message.id, HELD_PRESS_MS)
-    if (known === undefined) {
-      if (!stillCurrent || stillCurrent()) onError(store.data.online ? 'The hub hasn’t confirmed these buttons yet. Try again in a moment.' : 'Can’t reach the hub. Try again in a moment.')
-      return false
-    }
-    // The message went, or its control did, or the row now asks something else (asShown), while
-    // this device could not hear it: said here, and the row is already drawn as it now is.
-    if (known !== true && (!known || !asShown(message, known, body.customId))) {
-      if (known) setGone(true)
-      else store.notice(GONE)
-      return false
-    }
     try {
       const result = await api.interaction({ ...body, channelId, messageId: message.id })
       if (stillCurrent && !stillCurrent()) return false
@@ -1507,7 +1475,6 @@ const MessageItem = memo(function MessageItem({
         ))}
         {message.local && (message.local_failed !== undefined || message.local_waiting) && <SendState message={message} onSheet={onSheet} />}
         {mine && !message.local && message.inbox && <InboxState inbox={message.inbox} />}
-        {gone && <div className="interaction-failed gone" role="status">{GONE}</div>}
         {unanswered && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{name} didn't respond in time</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
@@ -2188,8 +2155,6 @@ export function Chat({
   // frame, and the store takes the same page over as the chat loads.
   const keptEntry = useMemo(() => { const list = keptPage(channel.id); return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id])
   const entry = useStore((d) => d.messages[channel.id]) ?? keptEntry
-  // When this chat was first drawn: from when the page kept on the device stands in doubt (`inDoubt`).
-  const mountedAt = useRef(performance.now())
   useReadJobs(channel.id)
   const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list, state.me.id)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
@@ -3018,25 +2983,9 @@ export function Chat({
   const rowPins = useCallback(() => latest.current.onPins(), [])
   const rowResult = useCallback((result: InteractionResult, messageId: string) => latest.current.onResult(result, messageId), [])
   const rowSelect = useCallback((id: string) => latest.current.start(id), [])
-  // The rows in doubt wait for the hub's word on them (store.ts confirmRows). Their controls take
-  // no press until then (MessageItem interact holds it) and are drawn as waiting once that takes
-  // longer than a moment.
-  const inDoubt = Boolean(entry?.kept || entry?.unsure?.size)
-  const doubtSince = inDoubt ? entry?.unsureSince ?? mountedAt.current : undefined
-  const [doubtLate, setDoubtLate] = useState(false)
-  useEffect(() => {
-    if (doubtSince === undefined) return setDoubtLate(false)
-    const left = DOUBT_SHOWN_MS - (performance.now() - doubtSince)
-    setDoubtLate(left <= 0)
-    if (left <= 0) return
-    const id = window.setTimeout(() => setDoubtLate(true), left)
-    return () => window.clearTimeout(id)
-  }, [doubtSince])
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const waits = doubtLate && Boolean(m.components?.length) && Boolean(entry?.kept || entry?.unsure?.has(m.id))
-    const item = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={setToast} switched={switched} />
-    const row = <ControlsWaiting.Provider key={m.id} value={waits}>{item}</ControlsWaiting.Provider>
+    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={setToast} switched={switched} />
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 

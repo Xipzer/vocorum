@@ -6,7 +6,7 @@ import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
-import { changeKeptPage, KEEP_CHATS, keepPage, keptPage, messagesRead, openMessages } from './message-cache.ts'
+import { KEEP_CHATS, keepPage, keptPage, messagesRead, openMessages } from './message-cache.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_UPDATED } from './board-document.ts'
 import { patchLive } from './board-live.ts'
@@ -35,13 +35,7 @@ export type Gap = { after: string; before: string }
 // are in the list behind a gap that stands for what may be missing.
 // `sent`: this person's latest send from this window, by the id of its row: the local one, or
 // the hub's when it had none until then (a file, a voice note). `filling`: the gap being loaded.
-// `unsure`: the rows the page could not hear the changes of, by id: every row of a page this device
-// kept (it is from an earlier start), and every row that was loaded when the event socket closed.
-// An edit or a deletion in that time was told to nobody here, so such a row is drawn but not
-// trusted: its buttons take no press (Chat.tsx), and the hub is asked for it again (confirmRows)
-// until it has said what the row is now. `unsureSince`: when they came into doubt, on the page's
-// clock, for what is drawn while that answer is on its way.
-export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; initialPending?: boolean; initialFailed?: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true; kept?: true; readAt?: string; unsure?: ReadonlySet<string>; unsureSince?: number }
+export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; initialPending?: boolean; initialFailed?: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true; kept?: true; readAt?: string }
 
 // A state response alone never certifies the messages already in memory.
 // Record the viewer and version known *before* the newest page was requested.
@@ -87,25 +81,6 @@ function retained(page: ChannelMessages, keep: number, cut?: string) {
   const tail = list.slice(start)
   return { ...page, list: tail, hasMore: true, gaps: openGaps(tail, page.gaps) }
 }
-
-// Every row of `page` the hub has is in doubt from now: not one still on its way from here, and
-// not a thread's starter, which lives in the parent channel and is never part of this chat's reads.
-function doubted(channelId: string, page: ChannelMessages): Pick<ChannelMessages, 'unsure' | 'unsureSince'> {
-  const ids = page.list.filter((m) => !unfinished(m) && !m.private_reply && m.channel_id === channelId).map((m) => m.id)
-  if (page.unsure && ids.every((id) => page.unsure!.has(id))) return { unsure: page.unsure, unsureSince: page.unsureSince }
-  return ids.length ? { unsure: new Set(ids), unsureSince: page.unsureSince ?? performance.now() } : {}
-}
-// What is still in doubt of `unsure` among the rows of `list`, the rows `answered` now being known
-// and the rows `more` newly in doubt.
-function stillUnsure(page: Pick<ChannelMessages, 'unsure' | 'unsureSince'> | undefined, list: Message[], answered?: ReadonlySet<string>, more: readonly string[] = []): Pick<ChannelMessages, 'unsure' | 'unsureSince'> {
-  if (!page?.unsure?.size && !more.length) return { unsure: undefined, unsureSince: undefined }
-  const left = list.filter((m) => (page?.unsure?.has(m.id) && !answered?.has(m.id)) || more.includes(m.id)).map((m) => m.id)
-  return left.length ? { unsure: new Set(left), unsureSince: page?.unsureSince ?? performance.now() } : { unsure: undefined, unsureSince: undefined }
-}
-// The most windows one chat's rows are asked for again in a row (100 rows each).
-const CONFIRM_READS = 20
-// What a read on its way was told meanwhile: the rows an event changed, and the rows one took away.
-type Flight = { changed: Set<string>; gone: Set<string> }
 
 type InboxList = 'bookmarks' | 'reminders' | 'requests'
 type Data = {
@@ -1144,11 +1119,9 @@ class Store {
     forgetRunClocks()
     const sessions = Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => [id, s.runStartedAt == null ? s : { ...s, runStartedAt: null }]))
     // From here on messages can be missed. The first close counts: a later one must not move the mark past a hole.
-    // And what is loaded can change unheard: every row is in doubt until the hub is asked again.
     const messages = Object.fromEntries(Object.entries(this.data.messages).map(([id, m]) => {
       const staleFrom = m.staleFrom ?? m.list.findLast((x) => !x.local)?.id
-      const doubt = doubted(id, m)
-      return [id, staleFrom === m.staleFrom && doubt.unsure === m.unsure ? m : { ...m, staleFrom, ...doubt }]
+      return [id, staleFrom === m.staleFrom ? m : { ...m, staleFrom }]
     }))
     // Access may have changed unseen from the moment live events stop, so what was asked before then
     // is not trusted (accessVersion), and open server menus close. A try that fails while there are
@@ -1273,8 +1246,7 @@ class Store {
       if (epoch !== this.accountEpoch) return
       const kept = keptPage(channelId)
       if (kept?.length && !this.data.messages[channelId]) {
-        // All of it in doubt: it is from an earlier start, and nothing heard its changes since.
-        this.setMessages(channelId, { list: kept, hasMore: true, loading: false, staleFrom: kept.at(-1)!.id, kept: true, unsure: new Set(kept.filter((m) => m.channel_id === channelId).map((m) => m.id)), unsureSince: performance.now() })
+        this.setMessages(channelId, { list: kept, hasMore: true, loading: false, staleFrom: kept.at(-1)!.id, kept: true })
         // What he wrote and has not gone yet is on this device too: it stands under the kept page from
         // the start, not from the hub's answer (drawn only then, a slow hub showed the chat without
         // it, and a hub out of reach never showed it). The catch-up keeps local rows where they are.
@@ -1300,7 +1272,7 @@ class Store {
       if (!pending) { this.refreshAfter.add(channelId); return }
       pending.abort()
       this.initialPages.delete(channelId)
-    } else if (current && !older && !refresh) return void this.confirmRows(channelId)
+    } else if (current && !older && !refresh) return
     if (older && (!current || !current.hasMore)) return
     // Live rows can precede the very first history response. They are not a
     // cached page, even when a reconnect or a manual retry takes over.
@@ -1318,7 +1290,6 @@ class Store {
     const reading = catchUp && settled?.connection === this.connection && settled.snapshot === this.snapshots
       ? { connection: settled.connection, snapshot: settled.snapshot, gap: this.gaps, done: new Promise<void>((resolve) => { finish = resolve }) } : null
     if (reading) this.currentReads.set(channelId, reading)
-    const flight = this.flying(channelId)
     try {
       const before = older ? current?.list[0]?.id : undefined
       const priorPrivate = this.data.privateReplies[channelId]
@@ -1333,14 +1304,10 @@ class Store {
       const now = this.data.messages[channelId]
       // A page cut off by Jump to present cannot acknowledge anything.
       if (older && now?.list[0]?.id !== before) return this.setMessages(channelId, { ...now, list: now?.list ?? [], hasMore: now?.hasMore ?? true, loading: false })
-      const accepted = this.acceptHistory(channelId, page.messages, now), latest = accepted.latest
-      const heard = this.afterFlight(flight, accepted.rows, now)
-      page.messages = heard.rows
+      const { rows, latest } = this.acceptHistory(channelId, page.messages, now)
+      page.messages = rows
       if (older) {
-        const list = [...page.messages, ...latest]
-        const unsure = stillUnsure(now, list, undefined, heard.doubt)
-        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore, loading: false, ...unsure })
-        if (unsure.unsure) void this.confirmRows(channelId)
+        this.setMessages(channelId, { ...now, list: [...page.messages, ...latest], hasMore: page.hasMore, loading: false })
         return
       }
       const first = page.messages[0]?.id, end = page.messages.at(-1)?.id
@@ -1353,10 +1320,8 @@ class Store {
         if (m.local) return true
         return snowflakeGt(m.id, end) && !cached.has(m.id)
       })
-      if (!keep || !first) {
-        const list = reuseHistory(latest, mergeById(page.messages, newer))
-        this.setMessages(channelId, { list, hasMore: page.hasMore, loading: false, readAt, ...stillUnsure(undefined, list, undefined, heard.doubt) })
-      } else {
+      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(page.messages, newer)), hasMore: page.hasMore, loading: false, readAt })
+      else {
         // What is loaded stays; the page replaces its own span (so deletions there show).
         // After a sleep only what was loaded when the socket closed is known to be whole:
         // a message that arrived live since then is in the list and in the page, and says
@@ -1369,14 +1334,10 @@ class Store {
         // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
         const known = (now?.gaps ?? []).filter((g) => !(now?.overdue && g.after === now.staleFrom))
         const gaps = [...known.map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !known.some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
-        // The page's own rows are as the hub has them now. What stays from before it (older than
-        // its first row) is still in doubt, and is asked for next (confirmRows).
-        const answered = new Set(page.messages.map((m) => m.id))
-        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt, ...stillUnsure(now, list, answered, heard.doubt) })
+        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt })
       }
       this.catchUpOver(channelId)
       this.showWaiting(channelId)
-      void this.confirmRows(channelId)
     } catch (error) {
       if (epoch !== this.accountEpoch || initial?.signal.aborted) return
       const now = this.data.messages[channelId]
@@ -1389,7 +1350,6 @@ class Store {
       if (!older && now?.staleFrom) this.catchUpFailed(channelId)
       throw error
     } finally {
-      flight.land()
       window.clearTimeout(givenUp)
       if (initial && this.initialPages.get(channelId) === initial) this.initialPages.delete(channelId)
       if (reading && this.currentReads.get(channelId) === reading) this.currentReads.delete(channelId)
@@ -1435,36 +1395,30 @@ class Store {
     if (!current || current.loading || !gap) return
     if (current.staleFrom === after) older = false
     this.setMessages(channelId, { ...current, loading: true, filling: after })
-    const flight = this.flying(channelId)
     try {
       const page = older ? await api.messages(channelId, gap.before) : await api.messagesAfter(channelId, after)
       if (epoch !== this.accountEpoch) return
       const now = this.data.messages[channelId]!
       // The gap went with the stretch above it meanwhile (toPresent): its page has nowhere to go.
       if (!now.gaps?.some((g) => g.after === after && g.before === gap.before)) return this.setMessages(channelId, { ...now, loading: false, filling: undefined })
-      const accepted = this.acceptHistory(channelId, page.messages, now), latest = accepted.latest
-      const heard = this.afterFlight(flight, accepted.rows, now)
-      page.messages = heard.rows
+      const { rows, latest } = this.acceptHistory(channelId, page.messages, now)
+      page.messages = rows
       const start = page.messages[0]?.id, end = page.messages.at(-1)?.id
       const gaps = (now.gaps ?? []).flatMap((g) => g.after !== after ? [g]
         : older ? (page.hasMore && start && snowflakeGt(start, g.after) && snowflakeGt(g.before, start) ? [{ after: g.after, before: start }] : [])
         : page.hasMore && end && snowflakeGt(g.before, end) ? [{ after: end, before: g.before }] : [])
-      // A page can run past the gap's far side into rows already held: there the hub's row takes
-      // the place of the held one (replaceById), and is no longer in doubt.
-      const list = replaceById(latest, page.messages)
+      const list = mergeById(latest, page.messages)
       // Filling the gap of an overdue catch-up: what is known to be whole now reaches the end of
       // this page, and a page that reaches the newest message is the catch-up itself.
       const stale = now.staleFrom !== after ? {} : page.hasMore ? { staleFrom: end ?? after } : { staleFrom: undefined, overdue: undefined }
-      this.setMessages(channelId, { ...now, list, loading: false, filling: undefined, gaps: openGaps(list, gaps), ...stale, ...stillUnsure(now, list, new Set(page.messages.map((m) => m.id)), heard.doubt) })
+      this.setMessages(channelId, { ...now, list, loading: false, filling: undefined, gaps: openGaps(list, gaps), ...stale })
       if (now.staleFrom === after && !page.hasMore) this.catchUpOver(channelId)
-      if (this.data.messages[channelId]?.unsure?.size) void this.confirmRows(channelId)
     } catch (error) {
       if (epoch !== this.accountEpoch) return
       const now = this.data.messages[channelId]
       if (now) this.setMessages(channelId, { ...now, loading: false, filling: undefined })
       throw error
     } finally {
-      flight.land()
       if (epoch === this.accountEpoch) this.refreshQueued(channelId)
     }
   }
@@ -1509,8 +1463,7 @@ class Store {
     }
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
     // What an open chat shows, once whole, is kept on the device for the next time it opens.
-    // Not while rows of it are in doubt: what is written is what the hub has said.
-    if (!value.loading && !value.initialFailed && !value.staleFrom && !value.filling && !value.unsure?.size && this.shown.has(channelId)) keepPage(channelId, value.list)
+    if (!value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId)) keepPage(channelId, value.list)
   }
 
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
@@ -2125,163 +2078,15 @@ class Store {
     const gone = new Set(ids)
     if (gone.has(this.lasts[channelId] ?? '')) this.writers.set(channelId, null)
     const remove = (list: Message[]) => list.filter((m) => !(m.channel_id === channelId && gone.has(m.id)))
-    this.heardOf(channelId, ids, true)
     this.patchMessages(channelId, remove)
     for (const id of ids) if (this.isBookmarked(id)) this.editBookmarks(`saved:${id}`, unsave(id))
     // A loaded thread can also show its parent's starter.
     for (const t of this.data.state?.threads ?? []) if (t.parent_id === channelId && this.data.messages[t.id]?.list.some((m) => gone.has(m.id))) this.patchMessages(t.id, remove)
   }
 
-  // A change of rows that was heard (an edit, a reaction, a receipt, a deletion) goes to every
-  // copy of the chat: its list, what waits for a catch-up, and the page the device keeps of it,
-  // in memory or not. A read that is on its way is told which rows it can no longer speak for.
   private patchMessages(channelId: string, fn: (list: Message[]) => Message[]) {
     const current = this.data.messages[channelId]
-    if (current) {
-      const list = fn(current.list), waiting = current.waiting && fn(current.waiting)
-      this.heardIn(channelId, current.list, list)
-      if (waiting) this.heardIn(channelId, current.waiting!, waiting)
-      this.setMessages(channelId, { ...current, list, ...(waiting && { waiting }) })
-    }
-    changeKeptPage(channelId, fn)
-  }
-
-  // A read on its way cannot know what a live event changes meanwhile: the hub read its rows
-  // before that. Each read notes the rows changed or taken away while it is on its way, and its
-  // answer then stands back for them (later): the event was the later word.
-  private flights = new Map<string, Set<Flight>>()
-  private flying(channelId: string) {
-    const flight: Flight = { changed: new Set(), gone: new Set() }
-    const all = this.flights.get(channelId) ?? new Set<Flight>()
-    this.flights.set(channelId, all.add(flight))
-    return { ...flight, land: () => { all.delete(flight); if (!all.size && this.flights.get(channelId) === all) this.flights.delete(channelId) } }
-  }
-  private heardOf(channelId: string, ids: readonly string[], gone = false) {
-    for (const flight of this.flights.get(channelId) ?? []) for (const id of ids) (gone ? flight.gone : flight.changed).add(id)
-  }
-  private heardIn(channelId: string, before: Message[], after: Message[]) {
-    if (before === after || !this.flights.get(channelId)?.size) return
-    const now = new Map(after.map((m) => [m.id, m]))
-    this.heardOf(channelId, before.filter((m) => now.has(m.id) && now.get(m.id) !== m).map((m) => m.id))
-    this.heardOf(channelId, before.filter((m) => !now.has(m.id)).map((m) => m.id), true)
-  }
-  // What a read's answer may still say: a row taken away while it was on its way is left out, one
-  // changed meanwhile is taken as the list has it now, and one that changed but is not held comes
-  // in as the answer has it, in doubt (`doubt`), to be asked for again.
-  private afterFlight(flight: Flight, rows: Message[], now: ChannelMessages | undefined) {
-    if (!flight.changed.size && !flight.gone.size) return { rows, doubt: [] as string[] }
-    const held = new Map<string, Message>()
-    for (const m of [...(now?.list ?? []), ...(now?.waiting ?? [])]) if (flight.changed.has(m.id)) held.set(m.id, m)
-    const doubt: string[] = []
-    const out = rows.flatMap((m) => {
-      if (flight.gone.has(m.id)) return []
-      if (!flight.changed.has(m.id)) return [m]
-      const have = held.get(m.id)
-      if (!have) doubt.push(m.id)
-      return [have ?? m]
-    })
-    return { rows: out, doubt }
-  }
-
-  // The rows in doubt are asked for again from the newest down, 100 of the hub's history at a time,
-  // and each answer takes the place of what the list held of its span: a row comes back whole as it
-  // is now, and one the answer leaves out is gone. For a chat on screen, once its newest page is in
-  // (the catch-up: the read with no cursor, which answers for that page's own rows and brings the
-  // private replies): a chat nobody shows is asked for when it opens. Each read starts at a row the
-  // hub has (the hub places a cursor that is no row of the chat by the time inside its id, which
-  // need not be the row's stored time). Nothing here marks anything read or sent.
-  private confirming = new Set<string>()
-  private async confirmRows(channelId: string) {
-    if (this.confirming.has(channelId)) return
-    this.confirming.add(channelId)
-    const epoch = this.accountEpoch
-    // Cursors whose answer did not start where they stand (below).
-    const misplaced = new Set<string>()
-    try {
-      for (let read = 0; read < CONFIRM_READS; read++) {
-        const page = this.data.messages[channelId]
-        // Not while an older page or a gap is loading (the history hook holds the rows by their
-        // nodes then): asked for once it has landed.
-        if (epoch !== this.accountEpoch || !page?.unsure?.size || page.staleFrom || page.loading || page.filling || !this.shown.has(channelId) || !this.data.online) return
-        const at = page.list.findLastIndex((m) => page.unsure!.has(m.id))
-        if (at < 0) return this.setMessages(channelId, { ...page, unsure: undefined, unsureSince: undefined })
-        // From the nearest row above the newest one in doubt that the hub has told of: the read
-        // before it is exclusive, and speaks for every row in doubt down to where it ends.
-        // None (the row in doubt is among the newest: one an event changed while the first read was on
-        // its way, or one a refused press puts in doubt): the newest page,
-        // the read with no cursor, which speaks for everything above its oldest row.
-        const above = page.list.slice(at + 1).find((m) => !page.unsure!.has(m.id) && !unfinished(m) && !m.private_reply && m.channel_id === channelId && !misplaced.has(m.id))
-        const flight = this.flying(channelId)
-        let answer: Awaited<ReturnType<typeof api.messagesBefore>>
-        try { answer = above ? await api.messagesBefore(channelId, above.id) : await api.messages(channelId) } finally { flight.land() }
-        const now = this.data.messages[channelId]
-        if (epoch !== this.accountEpoch || !now?.unsure?.size) return
-        // A cursor row deleted since is placed by the time inside its id, which for an imported or
-        // mirrored row need not be its stored `timestamp`: an answer that does not start just below
-        // it (a row newer than it) is not applied, and the next real row above is the cursor.
-        if (above && (flight.gone.has(above.id) || answer.messages.some((m) => Date.parse(m.timestamp) > Date.parse(above.timestamp)))) { misplaced.add(above.id); continue }
-        const viewer = this.data.state?.me.id
-        const fresh = new Map(answer.messages.filter((m) => m.channel_id === channelId).map((m) => [m.id, m]))
-        // With more to come, the answer speaks for the rows it holds and for every row after its
-        // oldest one's time; one at that very time it may have left for the next read stays in
-        // doubt, as does everything older. With no more, for every row before `above`.
-        const oldest = answer.messages.reduce((t, m) => Math.min(t, Date.parse(m.timestamp)), Infinity)
-        const from = answer.hasMore ? oldest : -Infinity
-        // And only below its newest row: a cursor deleted unheard can be placed below where it stood,
-        // and a row between it and the answer is then not answered for. Such a row stays in doubt
-        // and is asked for from the next real row above.
-        const upto = above ? answer.messages.reduce((t, m) => Math.max(t, Date.parse(m.timestamp)), -Infinity) : Infinity
-        let between = false
-        const answered = new Set<string>()
-        const list = now.list.flatMap((m) => {
-          if (!now.unsure!.has(m.id) || (above && !snowflakeGt(above.id, m.id))) return [m]
-          // Changed by an event while the read was on its way: that was the later word.
-          if (flight.changed.has(m.id)) { answered.add(m.id); return [m] }
-          const row = fresh.get(m.id)
-          if (row) {
-            answered.add(m.id)
-            const next = { ...this.receipts.row(viewer, row, m), ...keepClicked(m, row) }
-            return [sameFields(m, next) ? m : next]
-          }
-          const time = Date.parse(m.timestamp)
-          if (time > from && time < upto) return []
-          if (time >= upto) between = true
-          return [m]
-        })
-        this.setMessages(channelId, { ...now, list, gaps: openGaps(list, now.gaps), ...stillUnsure(now, list, answered) })
-        if (between && above) misplaced.add(above.id)
-      }
-    } catch {
-      // Out of reach: they stay in doubt, and are asked for again with the next catch-up.
-    } finally {
-      this.confirming.delete(channelId)
-    }
-  }
-
-  /** For a press on the row `id` of a chat. A row that is not in doubt: `true`, at once. A row in
-   *  doubt: once the hub has said what it is now, the row as it is, or null when it is gone;
-   *  undefined when that took longer than `ms`. */
-  confirmed(channelId: string, id: string, ms: number): Promise<true | Message | null | undefined> {
-    const page = this.data.messages[channelId]
-    // Drawn from the page the device kept before the store has the chat (Chat.tsx keptEntry): in doubt.
-    const doubted = page ? Boolean(page.unsure?.has(id)) : Boolean(keptPage(channelId)?.some((m) => m.id === id))
-    if (!doubted) return Promise.resolve(true as const)
-    const read = () => {
-      const page = this.data.messages[channelId]
-      if (!page) return undefined
-      const row = page.list.find((m) => m.id === id) ?? null
-      return row && page.unsure?.has(id) ? undefined : row
-    }
-    const now = read()
-    if (now !== undefined) return Promise.resolve(now)
-    // A row deeper than the last re-read reached (confirmRows stops after CONFIRM_READS): the press
-    // asks for the rest, from where it stopped.
-    void this.confirmRows(channelId)
-    return new Promise((resolve) => {
-      const done = (row: Message | null | undefined) => { off(); window.clearTimeout(timer); resolve(row) }
-      const off = this.subscribe(() => { const row = read(); if (row !== undefined) done(row) })
-      const timer = window.setTimeout(() => done(undefined), ms)
-    })
+    if (current) this.setMessages(channelId, { ...current, list: fn(current.list), ...(current.waiting && { waiting: fn(current.waiting) }) })
   }
 
   private bumpLastMessage(channelId: string, messageId: string, authorId: string) {
@@ -2504,7 +2309,6 @@ class Store {
             if (forkToOpen(d.channel_id, d.id, here)) goTo(`#/c/${forkThread}`)
             else this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
           }
-          this.heardOf(d.channel_id, [d.id])
           this.patchMessages(d.channel_id, replace)
           if (this.previews.all[d.channel_id]?.id === d.id) this.livePreview(d.channel_id, { ...this.previews.all[d.channel_id]!, content: previewText(d.content ?? ''), attachments: d.attachments?.length ?? 0 })
           if (this.isBookmarked(d.id)) this.editBookmarks(`text:${d.id}`, (list) => list.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
@@ -2548,10 +2352,7 @@ class Store {
             else reactions.push(next)
             return { ...m, reactions_summary: reactions.filter((r) => r.count > 0) }
           })
-        if (typeof d.channel_id === 'string') this.heardOf(d.channel_id, [d.message_id])
         for (const [channelId] of Object.entries(this.data.messages)) this.patchMessages(channelId, update)
-        // The chat it was in, when that is not in memory: the page the device keeps of it.
-        if (typeof d.channel_id === 'string' && !this.data.messages[d.channel_id]) changeKeptPage(d.channel_id, update)
         break
       }
       case 'THREAD_CREATE':
@@ -3109,18 +2910,6 @@ function sameFields(a: unknown, b: unknown): boolean {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
   const keys = Object.keys(a)
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameFields(Reflect.get(a, key), Reflect.get(b, key)))
-}
-
-// As mergeById, but a row the hub sent again takes the place of the one held: the hub leaves an
-// empty field out of what it sends (components taken off, reactions gone), and laid over the old
-// row its old buttons would stand.
-function replaceById(base: Message[], incoming: Message[]) {
-  const map = new Map(base.map((m) => [m.id, m]))
-  for (const m of incoming) {
-    const held = map.get(m.id)
-    map.set(m.id, !held ? m : !held.local && sameFields(held, m) ? held : { ...m, ...keepClicked(held, m) })
-  }
-  return [...map.values()].sort((a, b) => (snowflakeGt(a.id, b.id) ? 1 : a.id === b.id ? 0 : -1))
 }
 
 function mergeById(base: Message[], incoming: Message[]) {

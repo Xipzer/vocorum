@@ -14,7 +14,7 @@ vi.mock('../web/src/haptics.ts', () => ({ sendFeedback: feedback }))
 vi.mock('../web/src/SecretGuard.tsx', () => ({ heldSpans: () => false }))
 vi.mock('../web/src/Sheet.tsx', () => ({ sessionActions: {} }))
 vi.mock('../web/src/Avatar.tsx', () => ({}))
-vi.mock('../web/src/message-cache.ts', () => ({ KEEP_CHATS: 8, changeKeptPage: () => {} }))
+vi.mock('../web/src/message-cache.ts', () => ({ KEEP_CHATS: 8 }))
 
 const channelId = '71', author = { id: '32', username: 'Reader' }, content = 'Same caption'
 const photo = (id: string) => ({ id, filename: 'sample.png', size: 40, url: `/attachments/${id}/sample.png` }) as Attachment

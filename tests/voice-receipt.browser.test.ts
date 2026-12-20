@@ -22,7 +22,7 @@ vi.mock('../web/src/haptics.ts', () => ({ sendFeedback: feedback }))
 vi.mock('../web/src/SecretGuard.tsx', () => ({ heldSpans: () => false }))
 vi.mock('../web/src/Sheet.tsx', () => ({ sessionActions: {} }))
 vi.mock('../web/src/Avatar.tsx', () => ({}))
-vi.mock('../web/src/message-cache.ts', () => ({ KEEP_CHATS: 8, changeKeptPage: () => {} }))
+vi.mock('../web/src/message-cache.ts', () => ({ KEEP_CHATS: 8 }))
 
 let voice: typeof import('../web/src/voice-outbox.ts')
 const author = { id: '31', username: 'Reader' }, channel = '71', reply = '33'
