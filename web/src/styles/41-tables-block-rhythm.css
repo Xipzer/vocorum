@@ -184,10 +184,6 @@
     display: none;
   }
 }
-.look-title {
-  align-items: flex-start;
-  text-align: left;
-}
 
 /* ===== Discord block rhythm, measured from the desktop app.
    Last in the file on purpose: these are the numbers, and they beat the earlier

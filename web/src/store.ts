@@ -3113,10 +3113,6 @@ export function useTyping(channelId: string | null | undefined): Record<string, 
 export function useLinkedSessions(channelId: string): Record<string, SessionSummary | undefined> {
   return useStore((d) => Object.fromEntries((d.linked[channelId] ?? []).map((l) => [l.id, d.sessions[l.id]])), sameValues)
 }
-// The same for those linked threads themselves (their names and state marks).
-export function useLinkedThreads(channelId: string): Record<string, Channel | undefined> {
-  return useStore((d) => Object.fromEntries((d.linked[channelId] ?? []).map((l) => [l.id, d.state ? byId(d.state.threads, l.id) : undefined])), sameValues)
-}
 // The name a machine's agent posts under in a channel, or null where no machine's agent does.
 export function useAgentName(channelId: string): string | null {
   return useStore((d) => {

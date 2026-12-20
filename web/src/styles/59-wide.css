@@ -35,13 +35,7 @@
     inset: 0 3px;
     background: var(--accent);
   }
-  .side-panel.workspace.look {
-    --panel-min: 560px;
-    --panel-pref: clamp(560px, 42vw, 900px);
-  }
-  .side-panel.split-panel,
-  .side-panel.workspace.look,
-  .side-panel.workspace:has(.board-block) {
+  .side-panel.split-panel {
     --panel-floats: clamp(0px, (var(--panel-min) - var(--panel-room)) * 9999, 1px);
     --panel-w: clamp(var(--panel-min), var(--panel-room) + var(--panel-floats) * 9999, var(--panel-pref));
     width: var(--panel-w);

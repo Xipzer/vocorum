@@ -1,24 +1,16 @@
-// The agent-maintained thread brief, decisions, outputs and links. A hub with no
-// published board still shows Now from its pinned or latest bot message.
+// A thread's Workspace, as the popover (WorkspacePopover.tsx) and the Workspace page draw it: its
+// outputs and their versions, one output at full size, and whether something there waits on him.
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AgentBoard } from './AgentBoard.tsx'
-import { can, P } from './perms.ts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Attachment, Component, Message } from './api.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
-import { useLayer } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { bytes, Lightbox, unavailableFile } from './Media.tsx'
+import { Lightbox, unavailableFile } from './Media.tsx'
 import { shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
-import { drawn, listen } from './perf.ts'
-import { useStable } from './stable.ts'
-import { byId, machineName, snowflakeGt, store, useAgentName, useLinkedSessions, useLinkedThreads, useStore } from './store.ts'
-import { displayName, plain } from './text.ts'
-import { reasoningShown, showReasoning, useThoughts } from './reasoning.ts'
-import { Switch } from './SettingsKit.tsx'
-import { isPhone } from './viewport.ts'
+import { listen } from './perf.ts'
+import { snowflakeGt, store, useStore } from './store.ts'
 import { useAsked } from './board-asks.ts'
 import { useUnseenAsk } from './workspace-items.ts'
 
@@ -67,15 +59,6 @@ export function agoAt(at: number) {
   return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
-// First real paragraph of a message, for the Now line.
-function gist(m: Message) {
-  const line = m.content
-    .split('\n')
-    .map((l) => l.trim())
-    .find((l) => l && !l.startsWith('-#') && !l.startsWith('┣') && !l.startsWith('```') && !/^<\/?callout/.test(l))
-  return line?.replace(/^#+\s*/, '').replace(/^⬥\s*/, '') ?? ''
-}
-
 export function useOutputs(channelId: string, boardMessage: string | null = null) {
   const entry = useStore((d) => d.messages[channelId])
   // Scan older outputs in bounded batches on request. Opening the Board
@@ -110,184 +93,6 @@ export function useOutputs(channelId: string, boardMessage: string | null = null
     return [...groups.values()].sort((a, b) => (snowflakeGt(a.versions.at(-1)!.message!.id, b.versions.at(-1)!.message!.id) ? -1 : 1))
   }, [list, boardMessage])
   return { list, outputs, loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
-}
-
-const sameItems = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i])
-
-type WorkspaceProps = { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onServices: () => void }
-
-// The panel is drawn for what it shows, not each time the app around it is: its parent makes
-// its handlers anew on every draw, so they reach the body under one identity.
-export function WorkspacePanel({ channelId, ctx, ...handlers }: WorkspaceProps) {
-  return <WorkspaceBody channelId={channelId} ctx={ctx} {...useStable(handlers)} />
-}
-
-const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJump, onOpen, onServices }: WorkspaceProps) {
-  drawn('workspace')
-  // Each read is as narrow as what the panel shows: the state as a whole changes with every message anywhere.
-  const me = useStore((d) => d.state?.me.id)
-  const thread = useStore((d) => (d.state ? (byId(d.state.threads, channelId) ?? byId(d.state.channels, channelId)) : undefined))
-  const agent = useAgentName(channelId)
-  const linkedThreads = useLinkedThreads(channelId)
-  const links = useStore((d) => d.linked[channelId])
-  // Only this thread's services: the hub's list changes whenever any unit on the machine does.
-  const threadServices = useStore((d) => (d.services ?? []).filter((s) => s.threads.includes(channelId)), sameItems)
-  const session = useStore((d) => d.sessions[channelId])
-  const linkedSessions = useLinkedSessions(channelId)
-  const [boardMessage, setBoardMessage] = useState<string | null>(null)
-  const { list, outputs, loading, more, loadEarlier } = useOutputs(channelId, boardMessage)
-  const outputOnly = useStore(d => d.output[channelId])
-  const [look, setLook] = useState<{ key: string; v: number } | null>(null)
-  useEffect(() => {
-    void store.loadLinks(channelId).catch(() => {})
-  }, [channelId])
-  // A side panel on the layer stack: Escape closes the open look first, then the panel.
-  useLayer(true, () => (look ? setLook(null) : onClose()), { late: true })
-
-  const waiting = list.filter((m) => m.author.bot && (hasOpen(m.components) || (me && m.content.includes(`<@${me}>`) && !FOOTER.test(m.content)))).reverse()
-  const pinned = [...list].reverse().find((m) => m.pinned && m.author.bot)
-  const latest = [...list].reverse().find((m) => m.author.bot && gist(m))
-  const open = look ? outputs.find((o) => o.key === look.key) : null
-
-  if (open) return <Look output={open} v={look!.v} ctx={ctx} onV={(v) => setLook({ key: open.key, v })} onBack={() => setLook(null)} onClose={onClose} onJump={(m) => onJump(channelId, m.id)} />
-
-  const images = outputs.filter((o) => o.kind === 'image')
-  const docs = outputs.filter((o) => o.kind !== 'image')
-  const derivedNow = <Section title="Now">
-    <div className="ws-now">{session && <i className={`st ${session.state}`} />}<div className="ws-now-text">
-      {pinned || latest ? <button className="ws-link" onClick={() => onJump(channelId, (pinned ?? latest)!.id)}>
-        <span className="ws-now-line">{plain(gist((pinned ?? latest)!))}</span>
-        <span className="ws-meta">{pinned ? 'Pinned' : (latest!.author.bot && agent) || displayName(latest!.author)} · {ago((pinned ?? latest)!.id)}</span>
-      </button> : <span className="ws-meta">{thread ? plain(thread.name ?? '') : ''}</span>}
-    </div></div>
-  </Section>
-  return (
-    <aside className="side-panel workspace" role="complementary" aria-label="Workspace">
-      <header className="panel-head">
-        <button className="icon-button panel-back" onClick={onClose} aria-label="Close panel">
-          <Icon name="back" size={22} />
-        </button>
-        <Icon name="sidebar" size={20} className="panel-icon" />
-        <div className="panel-title">Workspace</div>
-        <button className="icon-button panel-close" onClick={onClose} aria-label="Close">
-          <Icon name="close" size={18} />
-        </button>
-      </header>
-      <div className="panel-body ws-body">
-        {thread && [10, 11, 12].includes(thread.type) && can(P.READ_MESSAGE_HISTORY, thread) ? <AgentBoard key={channelId} thread={channelId} ctx={{ ...ctx, openMessage: onJump }} writable={!outputOnly && !thread.thread_metadata?.archived && !thread.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, thread)} onCarrier={setBoardMessage} onCorrect={() => { if (isPhone()) onClose() }}>{derivedNow}</AgentBoard> : derivedNow}
-        {thread && [10, 11, 12].includes(thread.type) && <Reasoning channelId={channelId} />}
-        {waiting.length > 0 && (
-          <Section title="Waiting on you" count={waiting.length}>
-            {waiting.slice(0, 6).map((m) => (
-              <button key={m.id} className="ws-row ws-waiting" data-edge="info" onClick={() => onJump(channelId, m.id)}>
-                <span className="ws-row-text">{plain(gist(m)) || 'A choice to make'}</span>
-                <span className="ws-meta num">{ago(m.id)}</span>
-              </button>
-            ))}
-          </Section>
-        )}
-        {(outputs.length > 0 || more) && (
-          <Section title="Outputs" count={outputs.length}>
-            {images.length > 0 && (
-              <div className="ws-shots">
-                {images.slice(0, 9).map((o) => {
-                  const last = o.versions.at(-1)!
-                  return (
-                    <button key={o.key} className="ws-shot" onClick={() => setLook({ key: o.key, v: o.versions.length - 1 })} title={o.label}>
-                      <img src={last.attachment.proxy_url ?? last.attachment.url} alt={o.label} loading="lazy" />
-                      {o.versions.length > 1 && <span className="ws-badge num">{o.versions.length}</span>}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-            {docs.slice(0, 12).map((o) => {
-              const last = o.versions.at(-1)!
-              return (
-                <button key={o.key} className="ws-row" onClick={() => setLook({ key: o.key, v: o.versions.length - 1 })}>
-                  <Icon name="file" size={18} />
-                  <span className="ws-row-text">{o.label}</span>
-                  {o.versions.length > 1 && <span className="ws-versions num">v{o.versions.length}</span>}
-                  <span className="ws-meta num">{agoAt(last.at)}</span>
-                </button>
-              )
-            })}
-            {loading ? <div className="ws-meta ws-pad">Reading older messages…</div> : more && <button className="ws-row" onClick={loadEarlier}>Find earlier outputs</button>}
-          </Section>
-        )}
-        {links && links.length > 0 && (
-          <Section title="Linked" count={links.length}>
-            {links.slice(0, 6).map((link) => {
-              const t = linkedThreads[link.id]
-              const s = linkedSessions[link.id]
-              return (
-                <button key={link.id} className="ws-row" onClick={() => onOpen(link.id)}>
-                  <i className={`st ${s?.state ?? 'idle'}`} />
-                  <span className="ws-row-text">{t ? plain(t.name ?? '') : 'A thread not on this hub'}</span>
-                  <span className="ws-meta">{s?.machine ? machineName(s.machine) : ''}</span>
-                </button>
-              )
-            })}
-          </Section>
-        )}
-        {threadServices.length > 0 && (
-          <Section title="Services" count={threadServices.length}>
-            {threadServices.slice(0, 5).map((s) => (
-              <button key={s.unit} className="ws-row" onClick={onServices}>
-                <i className={`st ${s.status === 'running' ? 'ok' : s.status === 'failed' || s.status === 'restarting' ? 'failed' : 'idle'}`} />
-                <span className="ws-row-text mono">{s.unit.replace(/\.(service|timer)$/, '')}</span>
-                <span className="ws-meta">{s.status}</span>
-              </button>
-            ))}
-          </Section>
-        )}
-      </div>
-    </aside>
-  )
-})
-
-// Opt-in: the agent's thinking headlines as Kimaki streams them. Off by default,
-// because it is a running commentary, not a result.
-function Reasoning({ channelId }: { channelId: string }) {
-  const thoughts = useThoughts(channelId)
-  const on = reasoningShown()
-  const live = thoughts.findLast((t) => t.live)
-  return (
-    <section className={`ws-section${on ? ' on' : ''}`}>
-      <div className="ws-reasoning-head">
-        <h3 className="ws-label">Reasoning</h3>
-        <Switch label="Show reasoning" checked={on} onChange={showReasoning} />
-      </div>
-      {!on ? (
-        <div className="ws-meta ws-pad">{live ? `Thinking for ${live.seconds}s. ` : ''}Turn on to follow the agent's thinking headlines.</div>
-      ) : thoughts.length === 0 ? (
-        <div className="ws-meta ws-pad">Nothing yet. Kimaki shares a headline while the model thinks and removes it when the thought ends, so only what arrives while this page is open appears here.</div>
-      ) : (
-        <ol className="ws-thoughts">
-          {[...thoughts].reverse().map((t) => (
-            <li key={t.id} className={`ws-thought${t.live ? ' live' : ''}`}>
-              <span className="ws-meta">{t.live ? `Thinking · ${t.seconds}s` : `Thought for ${t.seconds}s`} · {ago(t.id)}</span>
-              {t.headlines.length ? (
-                <ul>{t.headlines.map((h, i) => <li key={i} className={i === t.headlines.length - 1 ? 'latest' : undefined}>{h}</li>)}</ul>
-              ) : <span className="ws-meta">No headline shared</span>}
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  )
-}
-
-function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
-  return (
-    <section className="ws-section">
-      <h3 className="ws-label">
-        {title}
-        {count ? <span className="num">{count}</span> : null}
-      </h3>
-      {children}
-    </section>
-  )
 }
 
 export function useText(url: string | null) {
@@ -384,8 +189,8 @@ function Table({ rows }: { rows: string[][] }) {
   )
 }
 
-// One output at full size: the tools for its header and its body. The Workspace popover
-// (WorkspacePopover.tsx) and the old side panel's Look both draw it.
+// One output at full size: the tools for its header and its body, as the Workspace popover
+// (WorkspacePopover.tsx) draws it.
 // His place in each file of a thread's Workspace, per viewer and thread, the newest 20. A PDF's page
 // and a video's time outlive the Workspace closing; a document's scroll is for trips between files
 // while it is open (forgetScrolls): opened again it starts at the top, where a pull moves the sheet.
@@ -551,31 +356,6 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
     </>
   )
   return { version, tools, body }
-}
-
-function Look({ output, v, ctx, onV, onBack, onClose, onJump }: { output: Output; v: number; ctx: MarkdownContext; onV: (v: number) => void; onBack: () => void; onClose: () => void; onJump: (m: Message) => void }) {
-  const [positions] = useState(() => new Map<string, number>())
-  const { version, tools, body } = useLook({ output, positions, v, ctx, onV, onJump })
-  return (
-    <aside className={`side-panel workspace look look-${output.kind}`} role="complementary" aria-label={output.name}>
-      <header className="panel-head">
-        <button className="icon-button look-back" onClick={onBack} aria-label="Back to workspace" title="Back">
-          <Icon name="back" size={22} />
-        </button>
-        <div className="panel-title look-title">
-          <span className="look-name">{output.name}</span>
-          <span className="ws-meta num">
-            {bytes(version.attachment.size)} · {agoAt(version.at)}
-          </span>
-        </div>
-        {tools}
-        <button className="icon-button panel-close" onClick={onClose} aria-label="Close">
-          <Icon name="close" size={18} />
-        </button>
-      </header>
-      {body}
-    </aside>
-  )
 }
 
 export function workspaceWaiting(list: Message[] | undefined, me: string | undefined) {

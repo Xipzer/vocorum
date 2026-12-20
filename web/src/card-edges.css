@@ -34,15 +34,13 @@
 [data-edge='idle'] { --edge: var(--line-raised); }
 .container.accented { --edge: var(--bar); }
 .embed-card { --edge: var(--embed-color, var(--line-raised)); }
-/* A due reminder and the Workspace's waiting row become cards while they carry a state. */
-.ws-row[data-edge], .reminder-row.due[data-edge] {
+/* A due reminder becomes a card while it carries a state. */
+.reminder-row.due[data-edge] {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-control);
   box-shadow: none;
   padding-left: 16px;
 }
-.ws-row[data-edge] { padding-block: 6px; }
-.ws-row[data-edge] .ws-row-text { white-space: normal; overflow-wrap: anywhere; }
 /* A failed scheduled message or routine stays a row of its list, its text on the same left edge as the
    rows around it: the edge is drawn on the row itself, inside its own left padding, with no card round it. */
 .reminder-row[data-edge]:not(.due) { --edge-at: 0px; }
