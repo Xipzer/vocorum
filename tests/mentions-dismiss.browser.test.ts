@@ -120,7 +120,7 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   await row(p, 'Price board health').getByRole('button', { name: 'Dismiss' }).click()
   await expect.poll(() => rows(p).count()).toBe(5)
   expect(sent[2]!.ids).toHaveLength(4)
-  expect(await toast.innerText()).toMatch(/^Dismissed 4 mentions/)
+  expect(await shownText(toast)).toMatch(/^Dismissed 4 mentions/)
   await expect.poll(() => badge(p)).toBe('5 unread mentions')
   // A chat: all its lines.
   await group(p, 'Watcher alert').hover()
@@ -227,11 +227,11 @@ test.skipIf(!behaviour)('Dismiss all asks first when it would take more than 20,
   const { p, sent } = await open()
   const were = await listed(p)
   await p.getByRole('button', { name: 'Dismiss all', exact: true }).click()
-  const title = await p.locator('.sheet-title').innerText()
+  const title = await shownText(p.locator('.sheet-title'))
   expect(title).toMatch(/^Dismiss \d+ mentions\?$/)
   const n = Number(/\d+/.exec(title)![0])
   expect(n).toBe(were - 1)
-  expect(await p.locator('.sheet-sub').innerText()).toBe('They leave Mentions for good. The messages stay.')
+  expect(await shownText(p.locator('.sheet-sub'))).toBe('They leave Mentions for good. The messages stay.')
   // No: nothing is told to the hub and every line is still there.
   await p.keyboard.press('Escape')
   await p.locator('.sheet-layer').waitFor({ state: 'detached' })

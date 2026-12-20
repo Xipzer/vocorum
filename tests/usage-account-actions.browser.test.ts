@@ -6,6 +6,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { hold } from './usage-fixture.ts'
+import { shownText } from './helpers.ts'
 
 let f: Fold
 const max = { id: 'claude:someone@example.test', provider: 'Claude', kind: 'plan', name: 'Max', account: 'someone@example.test', hint: 'someone@example.test', status: 'ok', active: false, limits: [{ id: '5h', label: '5-hour limit', used: 42 }], threads: [], read_at: 1000 }
@@ -60,7 +61,7 @@ test.skipIf(!ready)('desktop: a right click or More opens the row\'s actions; re
     // Saved on two machines and active on neither: Make active names the machine.
     expect(await items(p)).toEqual(['Make active on desk', 'Make active on laptop', 'Sign out'])
     // No key value anywhere: only the masked hint and the login.
-    expect(await p.locator('.sheet-layer').innerText()).not.toMatch(/sk-[A-Za-z0-9]{8,}/)
+    expect(await shownText(p.locator('.sheet-layer'))).not.toMatch(/sk-[A-Za-z0-9]{8,}/)
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Sign out' }).click()
     await p.locator('.sheet-layer', { hasText: 'Sign out of someone@example.test?' }).waitFor()
     expect(await items(p)).toEqual(['Sign out on all 2 machines', 'Only on desk', 'Only on laptop'])

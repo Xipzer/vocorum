@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { behaviour, engine, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
+import { shownText } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -104,9 +105,9 @@ test.skipIf(!behaviour)('a mention, a session that needs him and an unread line 
   const mention = p.locator('.mention-row').first()
   await mention.waitFor()
   // The path is on the card, with the author, BOT tag and time on the message.
-  expect(await mention.locator('.cm-author').innerText()).toBe('Workstation')
-  expect(await mention.locator('.bot-tag').innerText()).toBe('BOT')
-  expect(await mention.locator('.title-age').innerText()).toMatch(/^\d{2}:\d{2}$/)
+  expect(await shownText(mention.locator('.cm-author'))).toBe('Workstation')
+  expect(await shownText(mention.locator('.bot-tag'))).toBe('BOT')
+  expect(await shownText(mention.locator('.title-age'))).toMatch(/^\d{2}:\d{2}$/)
   expect(await p.locator('.inbox-card .cm-server').first().innerText()).toContain('Home')
   const needs = p.locator('.thread-row').first()
   await needs.waitFor()

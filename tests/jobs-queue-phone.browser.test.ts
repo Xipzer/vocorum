@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { appKeyboard, MODES, ready, safeArea, shots, stage, startFold, type Fold, engine } from './fold-kit.ts'
-import { waitFor } from './helpers.ts'
+import { waitFor, shownText } from './helpers.ts'
 import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
@@ -84,7 +84,7 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await confirm.getByRole('menuitem', { name: 'Delete', exact: true }).waitFor()
       await p.locator('.sheet-layer').tap({ position: { x: 20, y: 20 } })
       await confirm.waitFor({ state: 'detached' })
-      expect(await count.innerText()).toBe('1 job · 1 waiting')
+      expect(await shownText(count)).toBe('1 job · 1 waiting')
       for (let i = 2; i <= 16; i++) await job(i)
       await queue(16)
       await count.filter({ hasText: '16 jobs · 16 waiting' }).waitFor()
@@ -103,7 +103,7 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await swipe(p, lists.last())
       // With the keyboard still up the last job finishing leaves a usable queue.
       for (let i = 1; i <= 16; i++) await send(`jobs/${thread.id}/check-${i}`, { state: 'done' })
-      await expect.poll(() => count.innerText()).toBe('16 waiting')
+      await expect.poll(() => shownText(count)).toBe('16 waiting')
       await capture('single')
       expect(await lists.count()).toBe(1)
       expect(await lists.first().evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(44)

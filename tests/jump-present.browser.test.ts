@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, engine, ready, shots, startFold, type Fold } from './fold-kit.ts'
+import { shownText } from './helpers.ts'
 
 let f: Fold
 let n = 0
@@ -227,7 +228,7 @@ for (const mode of MODES) {
       const drawn = opened.findIndex((fr) => fr.rows > 0)
       expect(drawn).toBeGreaterThanOrEqual(0)
       expect(opened.slice(drawn).map((fr, i) => ({ ...fr, frame: drawn + i })).filter((fr) => fr.bar !== 1)).toEqual([])
-      expect(await p.locator('.new-bar-jump').innerText()).toMatch(/^3 new messages since/)
+      expect(await shownText(p.locator('.new-bar-jump'))).toMatch(/^3 new messages since/)
     } finally { await p.context().close() }
   }, 120_000)
 }

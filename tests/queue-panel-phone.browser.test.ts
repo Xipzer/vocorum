@@ -118,7 +118,7 @@ inBoth('phone 440: a merged item of 19 long messages ellipsises inside the panel
   try {
     await openPanel(p, true)
     const item = p.locator('.wait-panel .queue-row')
-    expect(await item.locator('.queue-line .queue-text').innerText()).toBe('19 messages as one')
+    expect(await shownText(item.locator('.queue-line .queue-text'))).toBe('19 messages as one')
 
     const more = p.locator('.wait-panel .queue-parts-more')
     for (const state of ['folded', 'open'] as const) {
@@ -182,7 +182,7 @@ inBoth('phone 440: Merge says how many it takes, leaves out what was not deliver
     const merge = list.locator('.queue-merge')
     expect((await merge.innerText()).trim()).toBe('Merge 3')
     expect(await merge.getAttribute('aria-disabled')).toBeNull()
-    expect(await list.locator('.queue-merge-says').innerText()).toBe('3 will go as one. Left out: 1 not delivered.')
+    expect(await shownText(list.locator('.queue-merge-says'))).toBe('3 will go as one. Left out: 1 not delivered.')
     expect(await sideways(p)).toEqual(fitsAcross)
 
     // Everything can go: the count alone.
@@ -195,7 +195,7 @@ inBoth('phone 440: Merge says how many it takes, leaves out what was not deliver
     await report([merged(now), failed(now)])
     await expect.poll(() => merge.getAttribute('aria-disabled')).toBe('true')
     expect((await merge.innerText()).trim()).toBe('Merge')
-    expect(await list.locator('.queue-merge-says').innerText()).toBe('Nothing to merge: only 1 can go. Left out: 1 not delivered.')
+    expect(await shownText(list.locator('.queue-merge-says'))).toBe('Nothing to merge: only 1 can go. Left out: 1 not delivered.')
     let asked = 0
     p.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/queue/actions')) asked++ })
     await merge.dispatchEvent('click')

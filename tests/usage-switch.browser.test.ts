@@ -7,6 +7,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { hold, seedUsage, usageAccounts, type Seeded } from './usage-fixture.ts'
+import { shownText, shownTexts } from './helpers.ts'
 
 let f: Fold, seeded: Seeded
 beforeAll(async () => {
@@ -90,7 +91,7 @@ test.skipIf(!ready)('phone: a login active on one machine and saved on another o
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on beta' }).tap()
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/claude:blake/activate', body: { machines: ['beta'] } }])
     await card.getByRole('status').filter({ hasText: 'blake@example.test is now active on beta' }).waitFor()
-    expect(await card.locator('.db-acct-where').innerText()).toBe('Active on alpha · also saved on beta')
+    expect(await shownText(card.locator('.db-acct-where'))).toBe('Active on alpha · also saved on beta')
   } finally { await p.context().close() }
 }, 90_000)
 
@@ -99,9 +100,9 @@ test.skipIf(!ready)('phone: cards say where each is active, show More, and put w
   try {
     await usage(p)
     const cards = panel(p).locator('.db-acct')
-    expect(await cards.locator('.db-acct-name').allInnerTexts()).toEqual(['blake@example.test', 'blake@example.test', 'avery@example.test', 'Anthropic', 'casey@example.test', 'Anthropic 5'])
+    expect(await shownTexts(cards.locator('.db-acct-name'))).toEqual(['blake@example.test', 'blake@example.test', 'avery@example.test', 'Anthropic', 'casey@example.test', 'Anthropic 5'])
     expect(await panel(p).innerText()).not.toContain('in use')
-    const where = await cards.locator('.db-acct-where').allInnerTexts()
+    const where = await shownTexts(cards.locator('.db-acct-where'))
     expect(where).toEqual(['Active on gamma', 'Active on alpha · also saved on beta', 'Active on beta, gamma', 'Saved on beta, not active', 'Active on beta', 'Saved on beta, not active'])
     // A finger sees More on every card; the head is one line.
     for (const card of await cards.all()) {
@@ -147,7 +148,7 @@ test.skipIf(!ready)('phone: an API key is never suggested, says it is pay per us
     const asked = await machinesAnswer(p)
     await usage(p)
     await row(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).waitFor()
-    expect(await panel(p).locator('.db-switch').allInnerTexts()).toEqual([])
+    expect(await shownTexts(panel(p).locator('.db-switch'))).toEqual([])
 
     // The machine's list: each key says what it is; picking one asks first.
     await row(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).tap()

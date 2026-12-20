@@ -21,7 +21,7 @@ import { ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadCh
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
-import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, type TestDevice, shownText, shownTexts } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 import { BLOCK_BYTES, CAPS, parseBlock } from '../src/board-blocks.ts'
 import type { Route } from 'playwright-core'
@@ -879,10 +879,10 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
         await still(page, `v1-busy-ways-${view}`, WORKING)
         await inline(page).getByRole('button', { name: 'Queue' }).hover()
         await page.locator('.tip').waitFor()
-        expect(await page.locator('.tip').innerText()).toBe('Queue (Alt+Enter): Waits until this run ends')
+        expect(await shownText(page.locator('.tip'))).toBe('Queue (Alt+Enter): Waits until this run ends')
         await still(page, 'v1-tooltip-queue-desktop', WORKING)
         await inline(page).getByRole('button', { name: 'Fork' }).hover()
-        await expect.poll(() => page.locator('.tip').innerText()).toBe('Fork (Ctrl+Shift+Enter): A new thread answers; this run goes on')
+        await expect.poll(() => shownText(page.locator('.tip'))).toBe('Fork (Ctrl+Shift+Enter): A new thread answers; this run goes on')
         await page.mouse.move(0, 0)
         await page.locator('.composer textarea').fill('')
       }
@@ -1043,11 +1043,11 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await openList()
       await page.waitForTimeout(350)
       // In delivery order: his first, then a divider, then the agent's and the routine's.
-      expect(await list.locator('.queue-who').allInnerTexts()).toEqual(['You', 'You', 'Laptop', 'Routine: Nightly tests'])
-      expect(await list.locator('.queue-text').allInnerTexts()).toEqual(['When the migration passes, delete the old JSON loader', 'Post the before and after timings in this thread', 'Rebase onto main once the settings migration lands, then run the import benchmark again', 'Run the full test suite and post what fails'])
-      expect(await list.locator('.queue-divider').innerText()).toBe('From agents · after yours')
+      expect(await shownTexts(list.locator('.queue-who'))).toEqual(['You', 'You', 'Laptop', 'Routine: Nightly tests'])
+      expect(await shownTexts(list.locator('.queue-text'))).toEqual(['When the migration passes, delete the old JSON loader', 'Post the before and after timings in this thread', 'Rebase onto main once the settings migration lands, then run the import benchmark again', 'Run the full test suite and post what fails'])
+      expect(await shownText(list.locator('.queue-divider'))).toBe('From agents · after yours')
       expect(await list.locator('.queue-item').nth(2).locator('.queue-divider').count()).toBe(1)
-      expect(await row('Post the before').locator('.queue-why').innerText()).toBe('Not delivered: the machine was offline')
+      expect(await shownText(row('Post the before').locator('.queue-why'))).toBe('Not delivered: the machine was offline')
       expect(await row('Post the before').evaluate((el) => getComputedStyle(el, '::before').backgroundColor)).toBe('rgb(255, 77, 94)')
       const [listBox, footer, label] = [await box(page.locator('.wait-panel')), await box(page.locator(phone ? '.composer-box' : '.footer')), await box(strip(page).locator('.strip-count'))]
       // One container out of the count, wrapping it, its right edge on the box's, never over the box.
@@ -1088,7 +1088,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
         await row('Run the full').getByRole('button', { name: 'Move first' }).click()
         // The item and the action; the hub makes the bot's interaction of them.
         expect((await acted).postDataJSON()).toEqual({ item: 'k7f3d1', action: 'first' })
-        await expect.poll(() => list.locator('.queue-who').allInnerTexts()).toEqual(['Routine: Nightly tests', 'You', 'You', 'Laptop'])
+        await expect.poll(() => shownTexts(list.locator('.queue-who'))).toEqual(['Routine: Nightly tests', 'You', 'You', 'Laptop'])
         // No answer in three seconds.
         fields.script(ids.queue, 'k7f3c4', 'unanswered')
         await row('Rebase onto').hover()
@@ -1148,7 +1148,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await page.waitForTimeout(350)
       const rows = await list.locator('.queue-rows').evaluate((el) => ({ shown: el.clientHeight, all: el.scrollHeight, window: innerHeight, count: el.querySelectorAll('.queue-row').length }))
       expect(rows.count).toBe(50)
-      expect(await list.locator('.queue-more').innerText()).toBe('and 13 more')
+      expect(await shownText(list.locator('.queue-more'))).toBe('and 13 more')
       expect(rows.shown).toBeLessThanOrEqual(Math.ceil(rows.window * 0.6))
       expect(rows.all).toBeGreaterThan(rows.shown)
       expect((await box(page.locator('.wait-panel'))).y).toBeGreaterThanOrEqual(0)
@@ -1165,7 +1165,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (!phone) expect((await strip(page).locator('.strip-count').innerText()).replace(/\s+/g, ' ').trim()).toBe('4 waiting · as of 14:02')
       await openList()
       await page.waitForTimeout(350)
-      expect(await list.locator('.queue-stale').innerText()).toBe('Last reported 14:02. The machine is offline.')
+      expect(await shownText(list.locator('.queue-stale'))).toBe('Last reported 14:02. The machine is offline.')
       if (!phone) await row('Rebase onto').hover()
       else if (!older) await holdRow(row('Rebase onto').locator('.hold-row'))
       // On touch Delete is in the menu a hold opens, and asks nothing first: its press is answered on the row.
@@ -1177,7 +1177,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       }
       // Not vouched for, with no reason given: one neutral sentence.
       await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: true })
-      await expect.poll(() => list.locator('.queue-stale').innerText()).toBe('Last reported 14:02. The machine is not reporting now.')
+      await expect.poll(() => shownText(list.locator('.queue-stale'))).toBe('Last reported 14:02. The machine is not reporting now.')
       await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: 'offline' })
       let asked = 0
       page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/queue/')) asked++ })
@@ -1187,11 +1187,11 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (phone && !older) expect(await page.locator('.sheet.confirm').count()).toBe(0)
       expect(await list.locator('.queue-row').count()).toBe(4)
       // The press is answered on its row: why not now (item 25). A build from before has no answer.
-      if (!older) expect(await row('Rebase onto').locator('.queue-note').innerText()).toBe('Not now. Last reported 14:02. The machine is offline.')
+      if (!older) expect(await shownText(row('Rebase onto').locator('.queue-note'))).toBe('Not now. Last reported 14:02. The machine is offline.')
       // The switch says why too: its line, its tooltip, what a screen reader hears; a press changes nothing.
       const auto = list.getByRole('switch', { name: 'Merge by themselves' })
       if (!older) {
-        expect(await list.locator('.queue-auto-sub').innerText()).toBe("Can't change now. Last reported 14:02. The machine is offline.")
+        expect(await shownText(list.locator('.queue-auto-sub'))).toBe("Can't change now. Last reported 14:02. The machine is offline.")
         expect([await auto.getAttribute('aria-disabled'), await auto.getAttribute('aria-description')]).toEqual(['true', "Can't change now. Last reported 14:02. The machine is offline."])
         const checked = await auto.getAttribute('aria-checked')
         await auto.dispatchEvent('click')
@@ -1240,7 +1240,7 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       // It says how many it takes: three, for the one that was not delivered never reached the agent.
       if (!older) {
         expect((await merge.innerText()).trim()).toBe('Merge 3')
-        expect(await list.locator('.queue-merge-says').innerText()).toBe('3 will go as one. Left out: 1 not delivered.')
+        expect(await shownText(list.locator('.queue-merge-says'))).toBe('3 will go as one. Left out: 1 not delivered.')
       }
       const head = list.locator('.queue-head')
       const [m, h] = [await box(merge), await box(head)]
@@ -1250,7 +1250,7 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       if (phone) expect(await merge.evaluate((el) => getComputedStyle(el, '::after').height)).toBe('44px')
       const toggle = list.getByRole('switch', { name: 'Merge by themselves' })
       expect(await toggle.getAttribute('aria-checked')).toBe('false')
-      expect(await list.locator('.queue-auto-label').innerText()).toBe('Merge by themselves')
+      expect(await shownText(list.locator('.queue-auto-label'))).toBe('Merge by themselves')
       // The switch at the row's right edge, under the list.
       const [t, row] = [await box(toggle), await box(list.locator('.queue-auto'))]
       expect([t.width, t.height]).toEqual([40, 24])
@@ -1273,9 +1273,9 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       const merged = list.locator('.queue-row').first()
       if (!older) {
         // The merged item says what it holds, and lists its parts in order, who and what (item 11).
-        expect(await merged.locator('.queue-line .queue-who').innerText()).toBe('You')
+        expect(await shownText(merged.locator('.queue-line .queue-who'))).toBe('You')
         expect(await merged.locator('.queue-line .queue-label').textContent()).toBe('merged')
-        expect(await merged.locator('.queue-line .queue-text').innerText()).toBe('3 messages as one')
+        expect(await shownText(merged.locator('.queue-line .queue-text'))).toBe('3 messages as one')
         // (The stand-in bot sends its parts as the hub would after reading their messages.)
         expect(await merged.locator('.queue-part').count()).toBe(3)
         expect((await merged.locator('.queue-part .queue-text').allInnerTexts()).every((t) => t.length > 0)).toBe(true)
@@ -1286,7 +1286,7 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       // jump to, and Remove still works on it.
       if (!older) {
         expect([(await merge.innerText()).trim(), await merge.getAttribute('aria-disabled')]).toEqual(['Merge', 'true'])
-        expect(await list.locator('.queue-merge-says').innerText()).toBe('Nothing to merge: only 1 can go. Left out: 1 not delivered.')
+        expect(await shownText(list.locator('.queue-merge-says'))).toBe('Nothing to merge: only 1 can go. Left out: 1 not delivered.')
       }
       expect(await merged.locator('.queue-main[role="button"]').count()).toBe(0)
       if (!phone) await merged.hover()
@@ -1451,13 +1451,13 @@ test.skipIf(!full)('tags: where each queued and fork message stands, after its t
       if (!after) continue
       const tag = (key: string) => page.locator(`#m-${sent[key]} .queue-tag`)
       expect(await tag('delivered').count()).toBe(0)
-      expect(await tag('removed').innerText()).toBe('Removed from the queue')
+      expect(await shownText(tag('removed'))).toBe('Removed from the queue')
       expect((await tag('dropped').innerText()).replace(/\s+/g, ' ')).toBe('Not run: the queue was lost in a restart Send again')
-      expect(await tag('unknown').innerText()).toBe('Not known whether this ran')
-      expect(await tag('forkDone').innerText()).toBe('Fork')
-      expect(await tag('tagUndelivered').innerText()).toBe('Not delivered: the machine was offline')
-      expect(await tag('starting').innerText()).toBe('Starting a fork')
-      expect(await tag('tagQueued').innerText()).toBe('Queued')
+      expect(await shownText(tag('unknown'))).toBe('Not known whether this ran')
+      expect(await shownText(tag('forkDone'))).toBe('Fork')
+      expect(await shownText(tag('tagUndelivered'))).toBe('Not delivered: the machine was offline')
+      expect(await shownText(tag('starting'))).toBe('Starting a fork')
+      expect(await shownText(tag('tagQueued'))).toBe('Queued')
       const danger = 'rgb(255, 138, 150)'
       expect(await Promise.all(['dropped', 'tagUndelivered', 'tagQueued'].map((key) => tag(key).evaluate((el) => getComputedStyle(el).color)))).toEqual([danger, danger, 'rgb(142, 142, 154)'])
       if (view === 'phone') continue
@@ -1512,8 +1512,8 @@ test.skipIf(OLD_BOARD_HIDDEN || !full)('V3: the request ledger on the board, doc
         ['done', 'rgb(63, 182, 139)', '3'], ['doing', 'rgb(255, 46, 136)', '1'], ['waiting-you', 'rgb(0, 210, 255)', '2'], ['waiting-agent', 'rgb(229, 165, 10)', '1'], ['open', 'rgb(142, 142, 154)', '1'], ['not-doing', 'rgb(39, 39, 46)', '1']])
       // Newest first; a message whose asks are all settled is one line.
       expect(await block.locator('.bb-req-group').evaluateAll((all) => all.map((g) => g.hasAttribute('data-folded')))).toEqual([false, true, false, true])
-      expect(await block.locator('.bb-req-fold-count').allInnerTexts()).toEqual(['2 asks, all settled', '2 asks, all settled'])
-      expect(await block.locator('.bb-ask-state').allInnerTexts()).toEqual(['Doing', 'Waiting on the agent', 'Waiting on you', 'Open', 'Waiting on you'])
+      expect(await shownTexts(block.locator('.bb-req-fold-count'))).toEqual(['2 asks, all settled', '2 asks, all settled'])
+      expect(await shownTexts(block.locator('.bb-ask-state'))).toEqual(['Doing', 'Waiting on the agent', 'Waiting on you', 'Open', 'Waiting on you'])
       expect(await block.locator('.bb-asks li[data-state="not-doing"] .bb-ask-text > span').count()).toBe(0)
       // His words: two lines, and the rest on request.
       const words = block.locator('.bb-req-words').first()
@@ -1571,7 +1571,7 @@ test.skipIf(!full)('the schedule dialog asks the same for a message scheduled in
     await still(page, 'schedule-desktop')
     if (!after) return
     const choice = dialog.getByLabel('Delivery')
-    expect(await choice.locator('option').allInnerTexts()).toEqual(['Interrupt if the agent is working', 'Queue if the agent is working'])
+    expect(await shownTexts(choice.locator('option'))).toEqual(['Interrupt if the agent is working', 'Queue if the agent is working'])
     expect(await choice.inputValue()).toBe('interrupt')
     await choice.selectOption('queue')
     const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/client/schedules'))
@@ -1756,7 +1756,7 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     // Not in the list yet, and no outcome: a report from before it was sent changes nothing.
     await fields.report(ids.scratch, [], { reportedAt: NOW - SEC })
     await page.waitForTimeout(300)
-    expect(await queuedTag.innerText()).toBe('Queued')
+    expect(await shownText(queuedTag)).toBe('Queued')
     // A fork (Ctrl+Shift+Enter) is an item until the runner has made its thread.
     await input.fill('Why is the footer a separate message?')
     await input.press('Control+Shift+Enter')
@@ -1768,7 +1768,7 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     const [queuedId, forkId] = [await mid('Then run the tests'), await mid('Why is the footer')]
     await fields.report(ids.scratch, [{ id: 'q-a', messageId: queuedId, queuedAt: NOW }, { id: 'q-b', messageId: forkId, queuedAt: NOW }])
     await strip(page).getByRole('button', { name: '2 waiting' }).waitFor()
-    expect(await queuedTag.innerText()).toBe('Queued')
+    expect(await shownText(queuedTag)).toBe('Queued')
     // A queued message that a report made after it does not list, with no outcome: not known.
     await input.fill('Also bump the version')
     await input.press('Alt+Enter')
@@ -2120,7 +2120,7 @@ test.skipIf(!after)('hold: on a phone the ways pop up from Send; slide and let g
     // The hint, once: over Send, gone after its time, and not again.
     const hint = page.locator('.hold-tip')
     await hint.waitFor()
-    expect(await hint.innerText()).toBe('Hold Send for more ways')
+    expect(await shownText(hint)).toBe('Hold Send for more ways')
     const [tip, send] = [await box(hint), await box(page.locator('.composer .send'))]
     expect(tip.bottom).toBeLessThanOrEqual(send.y)
     expect(Math.abs(tip.right - send.right)).toBeLessThanOrEqual(1)
@@ -2151,7 +2151,7 @@ test.skipIf(!after)('hold: on a phone the ways pop up from Send; slide and let g
     const queue = await centre(menu.locator('.hold-way[data-way=queue]'))
     for (let i = 1; i <= 5; i++) await touch('touchMove', at.x + ((queue.x + 60 - at.x) * i) / 5, at.y + ((queue.y - at.y) * i) / 5)
     await menu.locator('.hold-way[data-way=queue][data-over]').waitFor()
-    expect(await menu.locator('.hold-hint').innerText()).toBe('Let go to send')
+    expect(await shownText(menu.locator('.hold-hint'))).toBe('Let go to send')
     await still(page, 'hold-over-phone', WORKING)
     const before = posts()
     await touch('touchEnd')

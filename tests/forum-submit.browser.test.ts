@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold, type Size } from './fold-kit.ts'
+import { shownText, shownTexts } from './helpers.ts'
 
 let f: Fold
 const shots = process.env['FORUM_PAIRS']
@@ -27,7 +28,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
     const form = p.locator('.forum-new'), post = form.getByRole('button', { name: 'Post', exact: true })
     const name = form.getByLabel('Post title'), text = form.getByLabel('First message')
     const tag = (name: string) => form.getByRole('button', { name, exact: true })
-    const selected = () => form.locator('.forum-tag[aria-pressed=true]').allInnerTexts()
+    const selected = () => shownTexts(form.locator('.forum-tag[aria-pressed=true]'))
     const settle = () => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
     p.on('pageerror', e => errors.push(e.message))
     await p.route('**/client/state', async route => {
@@ -79,7 +80,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       await updated()
     }
     const updated = async () => {
-      await expect.poll(() => p.locator('.forum .title-text').innerText()).toBe(`Forum ${version}`)
+      await expect.poll(() => shownText(p.locator('.forum .title-text'))).toBe(`Forum ${version}`)
       await settle()
     }
     const answer = async (success: boolean) => {

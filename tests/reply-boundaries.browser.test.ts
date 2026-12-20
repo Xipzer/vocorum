@@ -2,6 +2,7 @@ import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { shownText } from './helpers.ts'
 
 const shots = process.env['REPLY_EDGE_SHOTS']
 const deleted = 'Original message was deleted', unavailable = 'Original message unavailable'
@@ -71,7 +72,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       })
       await f.go(p, `#/c/${channel}`)
       expect(await preview(p, near).innerText()).toContain('Recent original')
-      expect(await preview(p, far).innerText()).toBe(lookup)
+      expect(await shownText(preview(p, far))).toBe(lookup)
       for (const id of [early, earlyReply, older]) expect(await row(p, id).count()).toBe(0)
       const kept = await saved(p, far)
       ids.push(early, older, recent)
@@ -81,7 +82,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
         if (step === 'reload') { await p.reload(); await row(p, far).waitFor() }
         await shot(p, `bulk-${step}`)
         for (const id of [near, far]) {
-          expect(await preview(p, id).innerText()).toBe(deleted)
+          expect(await shownText(preview(p, id))).toBe(deleted)
           expect(await preview(p, id).getAttribute('role')).toBeNull()
         }
         await kept()
@@ -89,7 +90,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       await p.evaluate(hash => { location.hash = hash }, `#/c/${channel}/${earlyReply}`)
       await p.locator(`#m-${earlyReply}.highlight`).waitFor()
       await shot(p, 'bulk-older-reply')
-      expect(await preview(p, earlyReply).innerText()).toBe(deleted)
+      expect(await shownText(preview(p, earlyReply))).toBe(deleted)
       await kept(false)
     } finally { await p.context().close() }
   })
@@ -107,7 +108,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       })
       await f.go(p, `#/c/${channel}`)
       const link = preview(p, far)
-      expect(await link.innerText()).toBe(lookup)
+      expect(await shownText(link)).toBe(lookup)
       const kept = await saved(p, removed === 'reply' ? near : far)
       await link.click()
       await expect.poll(() => requests).toBe(1)
@@ -116,13 +117,13 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
         await row(p, far).waitFor({ state: 'detached' })
       } else {
         await bulk(channel, [removed === 'target' ? older : recent, early])
-        await expect.poll(() => preview(p, removed === 'target' ? far : near).innerText()).toBe(deleted)
+        await expect.poll(() => shownText(preview(p, removed === 'target' ? far : near))).toBe(deleted)
       }
       const answer = p.waitForResponse(r => earlier(r.url()) && r.status() === 403)
       release(); await (await answer).finished()
       if (removed === 'other') await p.getByText('You do not have access to that message.').waitFor()
       await shot(p, `denied-${removed}`)
-      if (removed !== 'reply') expect(await link.innerText()).toBe(removed === 'target' ? deleted : lookup)
+      if (removed !== 'reply') expect(await shownText(link)).toBe(removed === 'target' ? deleted : lookup)
       expect(await p.locator('.chat-history .highlight').count()).toBe(0)
       await kept(removed !== 'reply')
       expect(requests).toBe(1)
@@ -165,7 +166,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       const link = preview(p, far), other = preview(p, near)
       await link.waitFor(); await saved(p, far)
       await bulk(channel, [recent, early])
-      await expect.poll(() => other.innerText()).toBe(deleted)
+      await expect.poll(() => shownText(other)).toBe(deleted)
       await link.click()
       await expect.poll(() => captured).toBe(true)
       await shot(p, 'first-reader')
@@ -177,8 +178,8 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       await p.evaluate(id => { location.hash = `#/c/${id}` }, channel)
       await link.waitFor()
       expect(await box(p).inputValue()).toBe('')
-      expect(await other.innerText()).toBe(lookup)
-      expect(await link.innerText()).toBe(lookup)
+      expect(await shownText(other)).toBe(lookup)
+      expect(await shownText(link)).toBe(lookup)
       const kept = await saved(p, far, 'Second reader draft')
       expect(await oldStream.evaluate(ws => ws !== (window as any).streams.at(-1))).toBe(true)
       const frame = { t: 'MESSAGE_DELETE_BULK', d: { channel_id: channel, ids: [older, recent] } }
@@ -186,8 +187,8 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       const answer = p.waitForResponse(r => earlier(r.url()))
       release(); await (await answer).finished()
       await shot(p, 'retired-response')
-      expect(await other.innerText()).toBe(lookup)
-      expect(await link.innerText()).toBe(lookup)
+      expect(await shownText(other)).toBe(lookup)
+      expect(await shownText(link)).toBe(lookup)
       expect(await row(p, older).count()).toBe(0)
       expect(await p.locator('.chat-history .highlight').count()).toBe(0)
       expect(await p.getByText(stale).count()).toBe(0)
@@ -198,7 +199,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       await p.locator(`#m-${older}.highlight`).waitFor()
       await shot(p, 'second-reader')
       expect(await link.innerText()).toContain('Second reader original')
-      expect(await other.innerText()).toBe(unavailable)
+      expect(await shownText(other)).toBe(unavailable)
       expect(await p.locator('body').innerText()).not.toContain('First reader original')
       expect(lookups).toBe(1)
       await kept(false)
@@ -220,15 +221,15 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       // A second dispatch on the same stream lets us wait for delivery before opening.
       await bulk(short, [gone, older])
       await bulk(channel, [recent, late])
-      await expect.poll(() => preview(p, near).innerText()).toBe(deleted)
-      expect(await preview(p, far).innerText()).toBe(lookup)
+      await expect.poll(() => shownText(preview(p, near))).toBe(deleted)
+      expect(await shownText(preview(p, far))).toBe(lookup)
       await p.evaluate(id => { location.hash = `#/c/${id}` }, short)
       const link = preview(p, unknown)
       await link.waitFor()
       const kept = await saved(p, unknown)
       await shot(p, 'unopened')
-      expect.soft(await preview(p, known).innerText()).toBe(deleted)
-      expect(await link.innerText()).toBe(unavailable)
+      expect.soft(await shownText(preview(p, known))).toBe(deleted)
+      expect(await shownText(link)).toBe(unavailable)
       expect(await link.getAttribute('role')).toBeNull()
       expect(original).toBeTruthy()
       f.hub.events.send('MESSAGE_CREATE', original, { channelId: short })
