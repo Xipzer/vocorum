@@ -71,7 +71,10 @@ const fling = (p: Page, far = 1400) => history(p).evaluate(async (el, far) => {
   const step = (now: number) => {
     if (getComputedStyle(el).overflowY === 'hidden') return
     const t = Math.min(1, (now - t0) / 900)
+    const w = window as unknown as { __by?: string }
+    w.__by = 'fling'
     el.scrollTop = from + far * (1 - (1 - t) * (1 - t))
+    w.__by = undefined
     if (t < 1) requestAnimationFrame(step)
   }
   requestAnimationFrame(step)
@@ -184,23 +187,45 @@ async function reading() {
 const putAt = (p: Page, id: string) => history(p).evaluate((el, id) => { const row = document.getElementById(`m-${id}`)!; el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 40; el.dispatchEvent(new Event('scroll')) }, id)
 // Every frame from now on: is `selector` wholly or partly in view, and where the view is.
 const watch = (p: Page, selector: string) => p.evaluate((selector) => {
-  const w = window as unknown as { __watch: Array<{ t: number; seen: boolean; top: number; blank: boolean }>; __watching: boolean }
+  const w = window as unknown as { __watch: Frame[]; __watching: boolean; __writes: Frame['writes']; __by?: string }
   w.__watch = []
   w.__watching = true
+  w.__writes = []
   const t0 = performance.now()
+  // Who moved the list between two frames: each write to its scrollTop (the test's fling says so, the app's
+  // writes give where in the app they came from), so a frame that went back says who sent it.
+  const list = document.querySelector<HTMLElement>('.app > .chat .chat-history')
+  const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+  const from = () => w.__by ?? (new Error().stack ?? '').split('\n').slice(3, 5).map((l) => l.trim().replace(/^at /, '').replace(/\(?https?:\/\/[^/]+\//, '').replace(/\)$/, '')).join(' < ')
+  if (list) {
+    Object.defineProperty(list, 'scrollTop', { configurable: true, get() { return own.get!.call(this) }, set(v: number) { w.__writes.push({ by: from(), to: Math.round(v) }); own.set!.call(this, v) } })
+    for (const name of ['scrollTo', 'scrollBy'] as const) {
+      const real = list[name]
+      list[name] = function (this: HTMLElement, ...a: unknown[]) { const by = `${name} ${from()}`; (real as (...a: unknown[]) => void).apply(this, a); w.__writes.push({ by, to: Math.round(own.get!.call(this) as number) }) } as never
+    }
+  }
   const step = () => {
     if (!w.__watching) return
     const el = document.querySelector<HTMLElement>('.app > .chat .chat-history')
     if (el) {
       const view = el.getBoundingClientRect(), box = el.querySelector(selector)?.getBoundingClientRect()
       const rows = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].some((r) => { const b = r.getBoundingClientRect(); return b.bottom > view.top + 1 && b.top < view.bottom - 1 })
-      w.__watch.push({ t: Math.round(performance.now() - t0), seen: Boolean(box && box.bottom > view.top + 1 && box.top < view.bottom - 1), top: Math.round(el.scrollTop), blank: !rows })
+      w.__watch.push({ t: Math.round(performance.now() - t0), seen: Boolean(box && box.bottom > view.top + 1 && box.top < view.bottom - 1), top: Math.round(el.scrollTop), blank: !rows, height: el.clientHeight, scroll: el.scrollHeight, writes: w.__writes.splice(0) })
     }
     requestAnimationFrame(step)
   }
   requestAnimationFrame(step)
 }, selector)
-const watched = (p: Page) => p.evaluate(() => { const w = window as unknown as { __watch: Array<{ t: number; seen: boolean; top: number; blank: boolean }>; __watching: boolean }; w.__watching = false; return w.__watch })
+type Frame = { t: number; seen: boolean; top: number; blank: boolean; height: number; scroll: number; writes: Array<{ by: string; to: number }> }
+const watched = (p: Page) => p.evaluate(() => { const w = window as unknown as { __watch: Frame[]; __watching: boolean }; w.__watching = false; return w.__watch })
+// Each frame that went back against the fling: when, where from and to, the list's height and length
+// then, and every write to its place since the frame before (no write: the browser moved it itself).
+const wentBack = (frames: Frame[]) => frames.flatMap((s, i) => {
+  const was = frames[i - 1]
+  if (!was || s.top >= was.top - 2) return []
+  const writes = s.writes.map((w) => `${w.by} to ${w.to}`).join('; ') || 'none (the browser moved it)'
+  return [`at ${s.t} ms ${was.top} to ${s.top}, height ${was.height} to ${s.height}, length ${was.scroll} to ${s.scroll}, writes: ${writes}`]
+})
 // What the frames say of a thing the app brought into view: no empty frame, it came, and once in view it stayed.
 const stayed = (frames: Array<{ seen: boolean; blank: boolean }>) => {
   const first = frames.findIndex((s) => s.seen)
@@ -278,8 +303,8 @@ test.skipIf(!behaviour)('a phone, as the app: the keyboard coming up while the l
     await appKeyboard(p, 336)
     await p.waitForTimeout(2000)
     const frames = await watched(p)
-    const back = frames.filter((s, i) => i > 0 && s.top < frames[i - 1]!.top - 2).length
-    expect({ blank: frames.filter((s) => s.blank).length, back }).toEqual({ blank: 0, back: 0 })
+    const back = wentBack(frames)
+    expect({ blank: frames.filter((s) => s.blank).length, back: back.length }, back.join('\n')).toEqual({ blank: 0, back: 0 })
     await appKeyboard(p, 0)
   } finally { await p.context().close() }
 }, 300_000)
