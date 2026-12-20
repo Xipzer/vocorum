@@ -11,6 +11,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
+import type { HubPaths } from './config.ts'
 import type { Hub } from './hub.ts'
 import { HttpError } from './auth.ts'
 import { hubUserOfDiscord } from './config.ts'
@@ -18,21 +19,36 @@ import { readJson } from './http.ts'
 
 export type ServerRef = { id: string; name: string }
 export type BotServers = { bot: { id: string; name: string }; at: string; servers: ServerRef[] }
-export type MissingServer = ServerRef & { owner: boolean; reachable_by: Array<{ id: string; name: string }> }
-export type ServerInventory = {
-  app: boolean
-  redirect_uri: string
-  checked_at: string | null
-  checked_as: { id: string; name: string; confirmed: boolean } | null
-  missing: MissingServer[]
-  in_hub: ServerRef[]
-  hub_only: Array<ServerRef & { own: boolean }>
+// missing: his, not in the hub. own: the hub's own (a home it made, or the Admin server).
+// live-only: in the hub, its history never imported. importing / stopped: an import of it is
+// running / ended before every channel was complete. gaps: complete, but messages or files did not
+// all arrive. complete: everything arrived. imported: its history came in an earlier import, whose
+// report is gone (counts unknown).
+export type ServerState = 'missing' | 'own' | 'live-only' | 'importing' | 'stopped' | 'gaps' | 'complete' | 'imported'
+export type ServerRow = {
+  id: string
+  name: string
+  icon_url: string | null
+  owner: boolean | null // he owns it on Discord; null: not in his list (or his list not read yet)
+  in_hub: boolean
+  state: ServerState
+  channels_discord: number | null // channels and threads the last import found on Discord
+  channels_hub: number | null // channels and threads the hub holds
+  gaps: number | null // channels whose messages did not all arrive
+  files_left: number | null // files that failed to copy and can be tried again
+  reach: Array<{ machine: string | null; bot: { id: string; name: string } }>
 }
+export type ServerInventory = { app: boolean; redirect_uri: string; checked_at: string | null; checked_as: CheckedAs | null; servers: ServerRow[] }
+
+type GuildReport = { name: string; channels: number; threads: number; complete: number; files_failed: number; gaps: Record<string, unknown> }
+export type ImportState = { report: { finished: string | null; guilds: Record<string, GuildReport> } | null; running: boolean; imported: Set<string> }
 
 // Whose list it is: the Discord account that signed in, and whether it is one of the owner's
 // (config ownerDiscordIds). With none of his accounts known, a list is kept unconfirmed.
-export type CheckedAs = { id: string; name: string; confirmed: boolean }
-type Saved = { owner: { at: string; as?: CheckedAs; servers: Array<ServerRef & { owner: boolean }> } | null; bots: Record<string, BotServers> }
+// handle: the account's unique username (the name is the display name, which anyone can choose).
+export type CheckedAs = { id: string; name: string; handle?: string | null; confirmed: boolean }
+// device: the device of his that asked for the sign-in (begin), kept only here, never sent.
+type Saved = { owner: { at: string; as?: CheckedAs; device?: string; servers: Array<ServerRef & { owner: boolean }> } | null; bots: Record<string, BotServers> }
 type App = { client_id: string; client_secret: string }
 
 export const CALLBACK = '/client/setup/discord-servers/callback'
@@ -42,19 +58,47 @@ const STATE_MS = 10 * 60_000
 const api = () => process.env['VOCORUM_DISCORD_API'] || 'https://discord.com/api/v10'
 const SNOWFLAKE = /^\d{15,21}$/
 
-// His servers against the hub's, and for each one missing the bots that said they are in it.
-export function compareServers(owner: Array<ServerRef & { owner?: boolean }>, hub: ServerRef[], bots: BotServers[], own: string[] = []) {
-  const held = new Set(hub.map((g) => g.id))
-  const his = new Set(owner.map((g) => g.id))
-  const byName = (a: ServerRef, b: ServerRef) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
-  return {
-    missing: owner
-      .filter((g) => !held.has(g.id))
-      .map((g) => ({ id: g.id, name: g.name, owner: g.owner === true, reachable_by: bots.filter((b) => b.servers.some((s) => s.id === g.id)).map((b) => b.bot) }))
-      .sort(byName),
-    in_hub: owner.filter((g) => held.has(g.id)).map((g) => ({ id: g.id, name: g.name })).sort(byName),
-    hub_only: hub.filter((g) => !his.has(g.id)).map((g) => ({ id: g.id, name: g.name, own: own.includes(g.id) })).sort(byName),
-  }
+function stateOf(id: string, inHub: boolean, own: boolean, imports: ImportState): Pick<ServerRow, 'state' | 'channels_discord' | 'gaps' | 'files_left'> {
+  const none = { channels_discord: null, gaps: null, files_left: null }
+  if (!inHub) return { state: 'missing', ...none }
+  if (own) return { state: 'own', ...none }
+  const r = imports.report?.guilds[id]
+  if (!r) return { state: imports.imported.has(id) ? 'imported' : 'live-only', ...none }
+  const total = r.channels + r.threads
+  const counts = { channels_discord: total, gaps: Object.keys(r.gaps ?? {}).length, files_left: r.files_failed ?? 0 }
+  if (r.complete < total) return { state: imports.running && !imports.report?.finished ? 'importing' : 'stopped', ...counts }
+  return { state: counts.gaps || counts.files_left ? 'gaps' : 'complete', ...counts }
+}
+
+// One row per server, his and the hub's, sorted by name: his servers the hub lacks first.
+export function serverRows(input: {
+  owner: Array<ServerRef & { owner?: boolean }> | null
+  hub: Array<ServerRef & { icon: string | null }>
+  bots: BotServers[]
+  own: string[]
+  imports: ImportState
+  hubChannels: Map<string, number>
+}): ServerRow[] {
+  const his = new Map((input.owner ?? []).map((g) => [g.id, g]))
+  const held = new Map(input.hub.map((g) => [g.id, g]))
+  const ids = [...new Set([...his.keys(), ...held.keys()])]
+  const rows = ids.map((id): ServerRow => {
+    const h = held.get(id)
+    const mine = his.get(id)
+    const own = input.own.includes(id)
+    return {
+      id,
+      name: h?.name ?? mine!.name,
+      icon_url: h?.icon ? `/client/guild-icons/${id}?v=${h.icon}` : null,
+      owner: mine ? mine.owner === true : null,
+      in_hub: Boolean(h),
+      ...stateOf(id, Boolean(h), own, input.imports),
+      channels_hub: h ? (input.hubChannels.get(id) ?? 0) : null,
+      reach: input.bots.filter((b) => b.servers.some((s) => s.id === id)).map((b) => ({ machine: null, bot: b.bot })),
+    }
+  })
+  const order = (r: ServerRow) => (r.in_hub ? 1 : 0)
+  return rows.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
 const servers = (value: unknown): ServerRef[] | null =>
@@ -101,11 +145,25 @@ export class DiscordServers {
 
   async inventory(): Promise<ServerInventory> {
     const saved = this.saved()
-    const { guildId, adminGuildId } = this.hub.options.config
-    const hub = (await this.hub.store.listGuilds()).map((g) => ({ id: g.id, name: g.name }))
-    const compared = compareServers(saved.owner?.servers ?? [], hub, Object.values(saved.bots), [guildId, ...(adminGuildId ? [adminGuildId] : [])])
-    return { app: this.app() !== null, redirect_uri: this.redirectUri, checked_at: saved.owner?.at ?? null, checked_as: saved.owner?.as ?? null, ...(saved.owner ? compared : { missing: [], in_hub: [], hub_only: compared.hub_only }) }
+    const { guildId, adminGuildId, homeChosen } = this.hub.options.config
+    const hub = (await this.hub.store.listGuilds()).map((g) => ({ id: g.id, name: g.name, icon: g.icon }))
+    const counted = await this.hub.twin.prisma.channel.groupBy({ by: ['guildId'], where: { guildId: { in: hub.map((g) => g.id) } }, _count: { _all: true } })
+    const threads = await this.hub.twin.prisma.$queryRawUnsafe<Array<{ guildId: string; n: bigint | number }>>(
+      'SELECT p.guildId AS guildId, count(*) AS n FROM Channel t JOIN Channel p ON p.id = t.parentId WHERE t.guildId IS NULL GROUP BY p.guildId',
+    )
+    const hubChannels = new Map(counted.map((c) => [c.guildId ?? '', c._count._all]))
+    for (const t of threads) hubChannels.set(t.guildId, (hubChannels.get(t.guildId) ?? 0) + Number(t.n))
+    const servers = serverRows({
+      owner: saved.owner?.servers ?? null,
+      hub,
+      bots: Object.values(saved.bots),
+      own: [...(homeChosen ? [] : [guildId]), ...(adminGuildId ? [adminGuildId] : [])],
+      imports: await importState(this.hub.options.paths),
+      hubChannels,
+    })
+    return { app: this.app() !== null, redirect_uri: this.redirectUri, checked_at: saved.owner?.at ?? null, checked_as: saved.owner?.as ?? null, servers }
   }
+
 
   // The address to send his browser to. The answer comes back to CALLBACK without a session (see
   // client-api.ts); the state, asked for by a signed-in device of his and used once, stands in.
@@ -146,13 +204,13 @@ export class DiscordServers {
       const confirmed = known && hubUserOfDiscord(config, user.id) === config.ownerUserId
       if (known && !confirmed) throw new HttpError(403, 'That Discord account is not the hub owner\'s')
       const shown = typeof user.global_name === 'string' && user.global_name ? user.global_name : typeof user.username === 'string' ? user.username : user.id
-      const as: CheckedAs = { id: user.id, name: shown.slice(0, 100), confirmed }
+      const as: CheckedAs = { id: user.id, name: shown.slice(0, 100), handle: typeof user.username === 'string' ? user.username.slice(0, 40) : null, confirmed }
       const list = await fetch(`${api()}/users/@me/guilds?limit=200`, { headers: { authorization: `Bearer ${access}` }, signal: AbortSignal.timeout(20_000) })
       const body = (await list.json().catch(() => null)) as Array<{ owner?: unknown }> | null
       const found = list.ok ? servers(body) : null
       if (!found || !body) throw new HttpError(502, 'Discord did not give the server list')
       const saved = this.saved()
-      write(this.files.saved, { ...saved, owner: { at: new Date().toISOString(), as, servers: found.map((g, i) => ({ ...g, owner: body[i]!.owner === true })) } })
+      write(this.files.saved, { ...saved, owner: { at: new Date().toISOString(), as, device: asked.device, servers: found.map((g, i) => ({ ...g, owner: body[i]!.owner === true })) } })
     } finally {
       // The token is only for this one read: given back at once.
       await fetch(`${api()}/oauth2/token/revoke`, {
@@ -162,6 +220,12 @@ export class DiscordServers {
         signal: AbortSignal.timeout(20_000),
       }).catch(() => {})
     }
+  }
+
+  // Who read the list last: the account, when, and from which of his devices (to confirm it from there only).
+  readBy(): { id: string; at: string; device: string | null } | null {
+    const owner = this.saved().owner
+    return owner?.as ? { id: owner.as.id, at: owner.at, device: owner.device ?? null } : null
   }
 
   // A bot's own servers, as an import or scan on its machine read them (/admin/discord/bot-servers).
@@ -190,4 +254,15 @@ function write(file: string, value: unknown) {
   const temp = `${file}.${process.pid}.tmp`
   fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 })
   fs.renameSync(temp, file)
+}
+
+// What the Discord import left in the hub's folder (discord/import.ts, discord/local.ts): its
+// last report, whether an import job runs now, and the servers any import ever started.
+async function importState(paths: HubPaths): Promise<ImportState> {
+  const { jobs, readJson } = await import('./discord/local.ts')
+  const dir = path.join(paths.root, 'import')
+  const report = readJson<ImportState['report']>(path.join(dir, 'report.json'), null)
+  const progress = readJson<Record<string, unknown>>(path.join(dir, 'progress.json'), {})
+  const running = (await jobs(paths)).some((j) => j.name === 'import' && j.running)
+  return { report, running, imported: new Set(Object.keys(progress)) }
 }

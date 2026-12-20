@@ -7,7 +7,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { readSecret } from '../src/config.ts'
-import { compareServers } from '../src/discord-servers.ts'
+import { serverRows } from '../src/discord-servers.ts'
 import { LOGIN, memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 const ID = (n: number) => `14000000000000000${String(n).padStart(2, '0')}`
@@ -67,21 +67,40 @@ const admin = (route: string, body?: unknown) =>
 // Discord sends his browser back from its own site: through his Tailscale, but no session cookie.
 const callback = (query: string) => fetch(`${t.hub.localUrl}/client/setup/discord-servers/callback?${query}`, { redirect: 'manual', headers: { 'tailscale-user-login': LOGIN } })
 
-test('the comparison: missing servers with the bots in them, held ones, and the hub\'s own', () => {
+const none = { report: null, running: false, imported: new Set<string>() }
+const report = (guilds: Record<string, { channels: number; threads: number; complete: number; files_failed?: number; gaps?: Record<string, unknown> }>, finished: string | null = '2026-12-20T00:00:00Z') => ({
+  finished,
+  guilds: Object.fromEntries(Object.entries(guilds).map(([id, g]) => [id, { name: id, files_failed: 0, gaps: {}, ...g }])),
+})
+
+test('one row per server, his and the hub\'s, with what the import left', () => {
   const bot = { id: ID(50), name: 'other-bot' }
-  expect(compareServers(HIS, [{ id: ID(1), name: 'Playground' }, { id: ID(9), name: 'Home' }], [{ bot, at: '', servers: [{ id: ID(2), name: 'Workshop' }] }], [ID(9)])).toEqual({
-    missing: [
-      { id: ID(3), name: 'Friends', owner: false, reachable_by: [] },
-      { id: ID(2), name: 'Workshop', owner: true, reachable_by: [bot] },
-    ],
-    in_hub: [{ id: ID(1), name: 'Playground' }],
-    hub_only: [{ id: ID(9), name: 'Home', own: true }],
-  })
+  const hub = [ID(1), ID(4), ID(5), ID(6), ID(7), ID(8), ID(9)].map((id, i) => ({ id, name: ['Playground', 'Live', 'Running', 'Halted', 'Holes', 'Old', 'Home'][i]!, icon: id === ID(1) ? 'abc' : null }))
+  const imports = {
+    report: report({ [ID(1)]: { channels: 3, threads: 2, complete: 5 }, [ID(5)]: { channels: 4, threads: 0, complete: 1 }, [ID(6)]: { channels: 4, threads: 0, complete: 1 }, [ID(7)]: { channels: 2, threads: 1, complete: 3, files_failed: 2, gaps: { [ID(70)]: {} } } }, null),
+    running: true,
+    imported: new Set([ID(8)]),
+  }
+  const rows = serverRows({ owner: HIS, hub, bots: [{ bot, at: '', servers: [{ id: ID(2), name: 'Workshop' }] }], own: [ID(9)], imports, hubChannels: new Map([[ID(1), 5], [ID(7), 3]]) })
+  const by = Object.fromEntries(rows.map((r) => [r.name, r]))
+  expect(rows.map((r) => r.name)).toEqual(['Friends', 'Workshop', 'Halted', 'Holes', 'Home', 'Live', 'Old', 'Playground', 'Running'])
+  expect(by['Workshop']).toEqual({ id: ID(2), name: 'Workshop', icon_url: null, owner: true, in_hub: false, state: 'missing', channels_discord: null, channels_hub: null, gaps: null, files_left: null, reach: [{ machine: null, bot }] })
+  expect(by['Friends']).toMatchObject({ owner: false, state: 'missing', reach: [] })
+  expect(by['Playground']).toEqual({ id: ID(1), name: 'Playground', icon_url: `/client/guild-icons/${ID(1)}?v=abc`, owner: true, in_hub: true, state: 'complete', channels_discord: 5, channels_hub: 5, gaps: 0, files_left: 0, reach: [] })
+  expect(by['Home']).toMatchObject({ owner: null, state: 'own' })
+  expect(by['Live']).toMatchObject({ state: 'live-only', channels_discord: null, channels_hub: 0 })
+  expect(by['Old']).toMatchObject({ state: 'imported' })
+  expect(by['Holes']).toMatchObject({ state: 'gaps', gaps: 1, files_left: 2, channels_hub: 3 })
+  // Not complete: importing while an import job runs on an unfinished report; stopped otherwise.
+  expect([by['Running']!.state, by['Halted']!.state]).toEqual(['importing', 'importing'])
+  const after = serverRows({ owner: null, hub, bots: [], own: [], imports: { ...imports, running: false }, hubChannels: new Map() })
+  expect(after.find((r) => r.id === ID(5))).toMatchObject({ state: 'stopped', channels_discord: 4, owner: null })
+  expect(serverRows({ owner: null, hub, bots: [], own: [], imports: none, hubChannels: new Map() }).map((r) => r.state)).toEqual(Array(7).fill('live-only'))
 })
 
 test('his own sign-in lists every server of his the hub does not hold, and which bot is in it', async () => {
   const phone = await pairedDevice(t.hub)
-  expect(await phone.json('/client/setup/discord-servers')).toMatchObject({ app: false, checked_at: null, missing: [] })
+  expect(await phone.json('/client/setup/discord-servers')).toMatchObject({ app: false, checked_at: null })
   expect((await phone.fetch('/client/setup/discord-servers/check', { method: 'POST', json: {} })).status).toBe(409)
 
   expect(await admin('/admin/discord/app', { client_id: ID(40), client_secret: 'app-secret' })).toEqual({ ok: true, redirect_uri: `${t.hub.attachmentBaseUrl}/client/setup/discord-servers/callback` })
@@ -106,13 +125,13 @@ test('his own sign-in lists every server of his the hub does not hold, and which
 
   const inventory = await phone.json('/client/setup/discord-servers')
   expect(inventory.checked_at).toEqual(expect.any(String))
-  expect(inventory.checked_as).toEqual({ id: ID(60), name: 'Owner', confirmed: true })
-  expect(inventory.missing).toEqual([
-    { id: ID(3), name: 'Friends', owner: false, reachable_by: [{ id: ID(51), name: 'office-bot' }] },
-    { id: ID(2), name: 'Workshop', owner: true, reachable_by: [] },
-  ])
-  expect(inventory.in_hub).toEqual([{ id: ID(1), name: 'Playground' }])
-  expect(inventory.hub_only).toContainEqual({ id: t.config.guildId, name: expect.any(String), own: true })
+  expect(inventory.checked_as).toEqual({ id: ID(60), name: 'Owner', handle: 'owner-account', confirmed: true })
+  const row = (id: string) => inventory.servers.find((r: { id: string }) => r.id === id)
+  expect(inventory.servers.filter((r: { state: string }) => r.state === 'missing').map((r: { name: string }) => r.name)).toEqual(['Friends', 'Workshop'])
+  expect(row(ID(3))).toMatchObject({ owner: false, reach: [{ machine: null, bot: { id: ID(51), name: 'office-bot' } }] })
+  expect(row(ID(2))).toMatchObject({ owner: true, reach: [] })
+  expect(row(ID(1))).toMatchObject({ in_hub: true, owner: true, state: 'live-only' })
+  expect(row(t.config.guildId)).toMatchObject({ in_hub: true, owner: null, state: 'own' })
   expect(await admin('/admin/discord/servers')).toEqual(inventory)
 
   // The token Discord gave was for that one read: revoked at once, and kept nowhere.
@@ -139,5 +158,5 @@ test('a sign-in by another Discord account does not replace his list', async () 
   // A hub that knows none of his Discord accounts keeps the list, saying whose it is, unconfirmed.
   t.hub.options.config.ownerDiscordIds = []
   expect((await callback(`code=${OTHER_CODE}&state=${await ask()}`)).headers.get('location')).toBe('/settings/setup?discord_servers=ok')
-  expect((await phone.json('/client/setup/discord-servers')).checked_as).toEqual({ id: ID(61), name: 'someone-else', confirmed: false })
+  expect((await phone.json('/client/setup/discord-servers')).checked_as).toEqual({ id: ID(61), name: 'someone-else', handle: 'someone-else', confirmed: false })
 })

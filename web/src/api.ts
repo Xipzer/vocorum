@@ -371,6 +371,9 @@ const states = new StateReader()
 const readState = (resume?: boolean) => resume === undefined ? call<HubStateIn>('/client/state')
   : states.read(resume, since => call('/client/state', { headers: { 'x-vocorum-state': since } }))
 
+export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string }; alt?: { id: 'discord-servers-check'; label: string } }
+export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
+
 export const api = {
   poll: (channel: string, message: string, answers?: number[]) => call<Poll>(`/client/channels/${channel}/messages/${message}/poll`, answers ? { method: 'PUT', json: { answers } } : {}),
   status: () => call<{ signedIn: boolean; device: { id: string; name: string } | null; open?: boolean; local?: boolean }>('/client/auth/status'),
@@ -519,6 +522,15 @@ export const api = {
   requests: () => call<{ requests: HubRequest[] }>('/client/requests'),
   approveOptions: (id: string) => call<{ challengeId: string; options: any }>(`/client/requests/${id}/approve/options`, { method: 'POST', json: {} }),
   approve: (id: string, challengeId: string, response: unknown) => call<{ result: unknown }>(`/client/requests/${id}/approve`, { method: 'POST', json: { challengeId, response } }),
+  // Settings, Setup and health: the hub owner's checks in plain words (src/setup-health.ts).
+  setupHealth: (fresh = false) => call<SetupHealth>(`/client/setup/health${fresh ? '?fresh=1' : ''}`),
+  // Where to send him to read his Discord server list (the hub's discord-servers.ts).
+  // Bring one of his Discord servers over with the hub computer's bot (a background import).
+  // Hide a row he does not want (a computer that is no machine, a Discord server), or show it again.
+  ignoreHealthRow: (id: string, ignored: boolean) => call<{ id: string; ignored: boolean }>('/client/setup/health/ignore', { method: 'POST', json: { id, ignored } }),
+  confirmDiscordAccount: (account: string) => call<{ account: string }>('/client/setup/health/confirm-account', { method: 'POST', json: { account } }),
+  bringServerOver: (server: string) => call<{ started: string }>('/client/setup/health/import', { method: 'POST', json: { server } }),
+  discordServersCheck: () => call<{ url: string }>('/client/setup/discord-servers/check', { method: 'POST', json: {} }),
   // The secrets vault (docs/secrets-vault.md).
   secrets: () => call<{ secrets: SecretInfo[] }>('/client/secrets'),
   addSecret: (body: { name: string; value: string; machines: string[] }) => call<SecretInfo>('/client/secrets', { method: 'POST', json: body }),

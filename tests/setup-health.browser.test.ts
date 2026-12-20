@@ -1,0 +1,260 @@
+// Settings, Setup and health on desktop and phone: the hub owner's checks as rows in plain words,
+// grouped, what needs him first in each group; Check now runs them again; a failed read says so in
+// one line with its Retry. The rows' wording is tests/setup-health.test.ts's.
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { shownTexts } from './helpers.ts'
+
+let f: Fold
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const HEALTH = {
+  checked_at: Date.now(),
+  rows: [
+    { id: 'hub', group: 'hub', state: 'done', title: 'Hub running', line: 'Answers in 18 ms.' },
+    { id: 'service', group: 'hub', state: 'todo', title: 'Starts with the computer', line: 'The hub does not start by itself after a restart.' },
+    { id: 'security-level', group: 'security', state: 'done', title: 'Security level', line: 'Level 4 of 4.' },
+    { id: 'bots', group: 'machines', state: 'done', title: 'Machines', line: 'Connected: alpha, beta.' },
+    { id: 'devices', group: 'security', state: 'todo', title: 'Your devices', line: 'No phone or other device is paired yet.', open: { section: 'devices', label: 'Add a device' } },
+    { id: 'discord-import', group: 'discord', state: 'problem', title: 'Discord history', line: '2 channels with missing messages.' },
+  ],
+}
+
+async function answer(p: Page, fail = { now: false }) {
+  const asked: string[] = []
+  await p.route('**/client/setup/health*', async (r) => {
+    asked.push(new URL(r.request().url()).search)
+    if (fail.now) await r.fulfill({ status: 500, json: { message: 'nope' } })
+    else await r.fulfill({ json: HEALTH })
+  })
+  return asked
+}
+
+async function open(p: Page, size: 'desktop' | 'phone') {
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  if (size === 'desktop') {
+    await p.getByRole('button', { name: 'Settings', exact: true }).click()
+    await p.getByRole('button', { name: 'User settings' }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Setup and health$/ }).click()
+  } else {
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.user-panel-me').tap()
+    await p.locator('.profile-dock button').tap()
+    await p.locator('.settings-phone-row', { hasText: /^Setup and health$/ }).tap()
+  }
+  return p.locator(size === 'phone' ? '.settings-push.page .settings-content' : '.settings-content')
+}
+
+for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!behaviour)(`${size}: the owner's Setup and health lists the checks, grouped, what needs him first`, async () => {
+    const p = await f.page(size)
+    try {
+      const fail = { now: false }
+      const asked = await answer(p, fail)
+      const content = await open(p, size)
+      await content.locator('.settings-health-row').first().waitFor()
+      expect(await shownTexts(content.locator('.settings-heading'))).toEqual(['Discord', 'Machines', 'Security', 'Hub'])
+      expect(await content.locator('.settings-health-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))).toEqual(['discord-import', 'bots', 'devices', 'security-level', 'service', 'hub'])
+      await expect.poll(() => content.locator('.settings-note').first().textContent()).toMatch(/^3 things need you\. Checked /)
+      expect(asked).toEqual([''])
+      await content.getByRole('button', { name: 'Check now' }).click()
+      await expect.poll(() => asked).toEqual(['', '?fresh=1'])
+      fail.now = true
+      await content.getByRole('button', { name: 'Check now' }).click()
+      const error = content.getByRole('alert')
+      await expect.poll(() => error.textContent()).toBe("Couldn't check the hub.Retry")
+      fail.now = false
+      await error.getByRole('button', { name: 'Retry' }).click()
+      await expect.poll(() => error.count()).toBe(0)
+      // A fix that is a page of the app's own opens it.
+      await content.getByRole('button', { name: 'Add a device' }).click()
+      await expect.poll(() => shownTexts(p.locator('.settings-title'))).toContain('Devices')
+    } finally {
+      await p.context().close()
+    }
+  }, 60_000)
+
+test.skipIf(!behaviour)('Check my servers goes to Discord and comes back to Setup and health; a failed read says so with Retry', async () => {
+  const p = await f.page('desktop')
+  try {
+    const rows = [{ id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: 'Not compared yet.', run: { id: 'discord-servers-check', label: 'Check my servers' } }, ...HEALTH.rows]
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows } }))
+    // Discord stands in by sending the browser straight back, as the hub's callback does.
+    let result = 'ok'
+    const asked: string[] = []
+    await p.route('**/client/setup/discord-servers/check', (r) => {
+      asked.push(r.request().method())
+      return r.fulfill({ json: { url: `${f.origin}/settings/setup?discord_servers=${result}` } })
+    })
+    const content = await open(p, 'desktop')
+    expect(await content.locator('.settings-health-row').first().getAttribute('data-check')).toBe('discord-servers')
+    await Promise.all([p.waitForRequest((r) => r.url().includes('/settings/setup?discord_servers=ok')), content.getByRole('button', { name: 'Check my servers' }).click()])
+    await expect.poll(() => new URL(p.url()).pathname + new URL(p.url()).search, { timeout: 15_000 }).toBe('/')
+    const back = p.locator('.settings-content')
+    await back.locator('.settings-health-row').first().waitFor({ timeout: 15_000 })
+    await expect.poll(() => shownTexts(p.locator('.settings-title'))).toContain('Setup and health')
+    expect(await back.getByRole('alert').count()).toBe(0)
+    result = 'failed'
+    await Promise.all([p.waitForRequest((r) => r.url().includes('/settings/setup?discord_servers=failed')), back.getByRole('button', { name: 'Check my servers' }).click()])
+    const error = p.locator('.settings-content').getByRole('alert')
+    await expect.poll(() => error.textContent(), { timeout: 15_000 }).toBe("Couldn't read your Discord servers.Retry")
+    expect(asked).toEqual(['POST', 'POST'])
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('Bring over starts the import of that server and reads the rows again; a refusal says so with Retry', async () => {
+  const p = await f.page('desktop')
+  try {
+    const server = { id: 'discord-server 140000000000000003', group: 'discord', state: 'todo', title: 'Family', line: 'Not in Vocorum. office-bot is in it.', run: { id: 'discord-server-import', label: 'Bring over', server: '140000000000000003' } }
+    let reads = 0
+    await p.route('**/client/setup/health?*', (r) => r.fallback())
+    await p.route('**/client/setup/health', (r) => (reads++, r.fulfill({ json: { ...HEALTH, rows: [server, ...HEALTH.rows] } })))
+    const sent: unknown[] = []
+    let refuse = false
+    await p.route('**/client/setup/health/import', (r) => (sent.push(r.request().postDataJSON()), refuse ? r.fulfill({ status: 409, json: { message: 'An import is already running' } }) : r.fulfill({ json: { started: '140000000000000003' } })))
+    const content = await open(p, 'desktop')
+    await content.getByRole('button', { name: 'Bring over' }).click()
+    await expect.poll(() => reads).toBe(2)
+    expect(sent).toEqual([{ server: '140000000000000003' }])
+    refuse = true
+    await content.getByRole('button', { name: 'Bring over' }).click()
+    const error = content.getByRole('alert')
+    await expect.poll(() => error.textContent()).toBe("Couldn't start bringing Family over.Retry")
+    refuse = false
+    await error.getByRole('button', { name: 'Retry' }).click()
+    await expect.poll(() => sent.length).toBe(3)
+    await expect.poll(() => error.count()).toBe(0)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('a computer that is no machine can be ignored; ignored rows are counted at the end and can come back', async () => {
+  const p = await f.page('desktop')
+  try {
+    const ignored = new Set<string>()
+    const peer = (name: string) => ({ id: `tailnet ${name}`, group: 'machines', state: 'todo', title: name, line: 'On your network, not connected to Vocorum.', ignorable: true })
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [peer('workshop'), peer('desk'), ...HEALTH.rows].map((row) => (ignored.has(row.id) ? { ...row, ignored: true } : row)) } }))
+    await p.route('**/client/setup/health/ignore', (r) => {
+      const { id, ignored: on } = r.request().postDataJSON() as { id: string; ignored: boolean }
+      if (on) ignored.add(id)
+      else ignored.delete(id)
+      return r.fulfill({ json: { id, ignored: on } })
+    })
+    const content = await open(p, 'desktop')
+    const machines = () => content.locator('.settings-health-row[data-check^="tailnet "]').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))
+    await expect.poll(machines).toEqual(['tailnet workshop', 'tailnet desk'])
+    await content.locator('[data-check="tailnet desk"]').getByRole('button', { name: 'Ignore' }).click()
+    await expect.poll(machines).toEqual(['tailnet workshop'])
+    // The count no longer holds it: the desk needs nothing from him now.
+    await expect.poll(() => content.locator('.settings-note').first().textContent()).toMatch(/^4 things need you\./)
+    await content.getByRole('button', { name: '1 ignored · Show' }).click()
+    await content.locator('[data-check="tailnet desk"]').getByRole('button', { name: 'Show again' }).click()
+    await expect.poll(machines).toEqual(['tailnet workshop', 'tailnet desk'])
+    await expect.poll(() => content.getByRole('button', { name: /ignored/ }).count()).toBe(0)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('in the app, a sign-in that comes back with nothing says so after the hub had time; one that read the list, even late, does not', async () => {
+  const p = await f.page('desktop', {}, { windows: true })
+  try {
+    await p.clock.install()
+    await p.addInitScript(() => { (window as unknown as { opened: string[] }).opened = []; window.open = ((url: string) => { (window as unknown as { opened: string[] }).opened.push(url); return null }) as typeof window.open })
+    let read: string | null = null
+    const rows = [{ id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: 'Not compared yet.', run: { id: 'discord-servers-check', label: 'Check my servers' } }, ...HEALTH.rows]
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, servers_checked_at: read, rows } }))
+    await p.route('**/client/setup/discord-servers/check', (r) => r.fulfill({ json: { url: 'https://discord.example/oauth2/authorize?state=x' } }))
+    const content = await open(p, 'desktop')
+    const opened = () => p.evaluate(() => (window as unknown as { opened: string[] }).opened.length)
+    const back = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    const error = content.getByRole('alert')
+    const settle = async () => { for (let i = 0; i < 5; i++) await p.clock.runFor(50) }
+    await content.getByRole('button', { name: 'Check my servers' }).click()
+    await expect.poll(opened).toBe(1)
+    // Back while the hub still reads his list (seconds): nothing said yet; the read lands, nothing said.
+    await back()
+    await settle()
+    await p.clock.runFor(2_000)
+    await settle()
+    expect(await error.count()).toBe(0)
+    read = '2026-12-20T14:00:00Z'
+    await p.clock.runFor(15_000)
+    await settle()
+    expect(await error.count()).toBe(0)
+    // Nothing came back at all: said once the hub has had its time, with Retry (the sign-in again).
+    await content.getByRole('button', { name: 'Check my servers' }).click()
+    await expect.poll(opened).toBe(2)
+    await back()
+    await settle()
+    await p.clock.runFor(3_100)
+    await settle()
+    expect(await error.count()).toBe(0)
+    await p.clock.runFor(10_100)
+    await settle()
+    await expect.poll(() => error.textContent()).toBe("Discord's sign-in didn't come back to the hub. Open it from a browser that trusts your hub.Retry")
+    await error.getByRole('button', { name: 'Retry' }).click()
+    await expect.poll(opened).toBe(3)
+  } finally {
+    await p.context().close()
+  }
+}, 90_000)
+
+test.skipIf(!behaviour)('a server list from an account not known to be his asks whether it is; yes keeps it as his', async () => {
+  const p = await f.page('desktop')
+  try {
+    let sure = false
+    const confirmed: string[] = []
+    const ask = { id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: 'Your server list was read from the Discord account someone. Is that you?', run: { id: 'discord-account-confirm', label: "Yes, that's me", account: '140000000000000066' }, alt: { id: 'discord-servers-check', label: 'Check with mine' } }
+    const done = { id: 'discord-servers', group: 'discord', state: 'done', title: 'Your Discord servers', line: 'Your server is in Vocorum.', run: { id: 'discord-servers-check', label: 'Check again' } }
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [sure ? done : ask, ...HEALTH.rows] } }))
+    await p.route('**/client/setup/health/confirm-account', (r) => {
+      confirmed.push((r.request().postDataJSON() as { account: string }).account)
+      sure = true
+      return r.fulfill({ json: { account: '140000000000000066' } })
+    })
+    const content = await open(p, 'desktop')
+    const row = content.locator('[data-check="discord-servers"]')
+    await expect.poll(() => row.getByRole('button').allTextContents()).toEqual(['Check with mine', "Yes, that's me"])
+    await row.getByRole('button', { name: "Yes, that's me" }).click()
+    await expect.poll(() => confirmed).toEqual(['140000000000000066'])
+    await expect.poll(() => row.textContent()).toContain('Your server is in Vocorum.')
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+// The page as it reads on his hub today (rows from its own checks, 20 Dec), both themes, both sizes.
+const HIS = { checked_at: Date.now(), rows: [
+  { id: 'discord-import', group: 'discord', state: 'todo', title: 'Discord history', line: '377 files not copied yet; 8084 files Discord had already deleted.' },
+  { id: 'bots', group: 'machines', state: 'done', title: 'Machines', line: 'Connected: alpha, beta, gamma, talk.' },
+  { id: 'kimaki-projects', group: 'machines', state: 'done', title: 'Project folders', line: '50 project folders exist.' },
+  { id: 'security-level', group: 'security', state: 'done', title: 'Security level', line: "Level 4 of 4, paired devices that are also on your Tailscale account (or a friend's)." },
+  { id: 'devices', group: 'security', state: 'done', title: 'Your devices', line: '5 paired.' },
+  { id: 'agent-access', group: 'security', state: 'done', title: 'Who can drive agents', line: 'Only you can drive agents.' },
+  { id: 'hub', group: 'hub', state: 'done', title: 'Hub running', line: 'Answers in 20 ms.' },
+  { id: 'service', group: 'hub', state: 'done', title: 'Starts with the computer', line: 'The hub comes back by itself after a restart.' },
+  { id: 'certificate', group: 'hub', state: 'done', title: 'Certificate', line: 'Valid 371 more days.' },
+  { id: 'https', group: 'hub', state: 'done', title: 'Secure connection', line: 'Devices reach the hub over HTTPS.' },
+] }
+for (const size of ['desktop', 'phone'] as const)
+  for (const theme of ['vocorum', 'dark'] as const)
+    test.skipIf(!stills)(`stills: Setup and health, ${size}, ${theme} theme`, async () => {
+      const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
+      try {
+        await p.route('**/client/setup/health*', (r) => r.fulfill({ json: HIS }))
+        const content = await open(p, size)
+        await content.locator('.settings-health-row').first().waitFor()
+        await still(p, `setup-health-${size}-${theme}`)
+      } finally {
+        await p.context().close()
+      }
+    }, 60_000)

@@ -23,6 +23,7 @@ import { channelToAPI, isoTimestamp, messageToAPI, roleToAPI, userToAPI } from '
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
 import { toOggOpus } from './attachments.ts'
 import { HttpError } from './auth.ts'
+import { initHub, loadConfig } from './config.ts'
 import { sendDownload } from './app-releases.ts'
 import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
@@ -41,6 +42,7 @@ import { RETRYING_FEATURE } from './sessions.ts'
 import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } from './discord-servers.ts'
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
+import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
 
 const INTERACTION_WAIT_MS = 3000
 // Code in a message, fenced or inline: a mention inside it is text.
@@ -125,6 +127,20 @@ export class ClientApi {
   private readonly checkpoints = new StateCheckpoints()
   // Commands being sent now, by person and attempt: the same attempt again joins the run.
   private readonly commandAttempts = new Map<string, { fingerprint: string; answer: Promise<InteractionAnswer> }>()
+  private setupHealth: SetupHealth | null = null
+  get health() {
+    return (this.setupHealth ??= new SetupHealth(this.hub.options.paths, () => this.hub.discordServers.inventory(), () => this.hub.machineNodes(), {
+      ids: () => this.hub.options.config.ownerDiscordIds ?? [],
+      // config.json as it is now, with only his Discord accounts changed (the CLI writes it too, and
+      // the running hub's copy is the one from its start); the running copy then takes the same ids.
+      add: (id) => {
+        const paths = this.hub.options.paths
+        const ids = [...new Set([...(loadConfig(paths)?.ownerDiscordIds ?? []), id])]
+        this.hub.options.config.ownerDiscordIds = initHub(paths, { ownerDiscordIds: ids }).ownerDiscordIds
+      },
+      readBy: () => this.hub.discordServers.readBy(),
+    }))
+  }
 
   constructor(
     private readonly hub: Hub,
@@ -486,6 +502,24 @@ export class ClientApi {
       if (method === 'GET' && pathname === '/client/setup/discord-servers') return send(200, await this.hub.discordServers.inventory())
       if (method === 'POST' && pathname === '/client/setup/discord-servers/check') return send(200, this.hub.discordServers.begin(v.device.id))
     }
+    // Settings, Setup and health (setup-health.ts): what is set up on the hub machine, the owner's alone.
+    if (method === 'GET' && pathname === '/client/setup/health') {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees setup and health')
+      return send(200, await this.health.read(new URL(req.url ?? '/', 'http://x').searchParams.get('fresh') === '1'))
+    }
+    if (method === 'POST' && pathname === '/client/setup/health/ignore') {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes setup and health')
+      const body = await readJson<{ id?: unknown; ignored?: unknown }>(req)
+      return send(200, await this.health.ignore(String(body.id ?? ''), body.ignored === true))
+    }
+    if (method === 'POST' && pathname === '/client/setup/health/confirm-account') {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner confirms his Discord account')
+      return send(200, await this.health.confirmAccount(String((await readJson<{ account?: unknown }>(req)).account ?? ''), v.device.id))
+    }
+    if (method === 'POST' && pathname === '/client/setup/health/import') {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner brings servers over')
+      return send(200, await this.health.bringOver(String((await readJson<{ server?: unknown }>(req)).server ?? '')))
+    }
     // The hub machine's services are the hub owner's alone.
     if (pathname.startsWith('/client/services') && !this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner manages services')
     if (method === 'GET' && pathname === '/client/services') return send(200, { available: await this.hub.sessions.services.available, services: this.hub.sessions.services.list(), replicas: await readReplicaStatus(this.hub.options.paths.root) })
@@ -744,7 +778,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, 'suppress-embeds', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE] : [])],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, 'suppress-embeds', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.

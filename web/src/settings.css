@@ -2332,3 +2332,43 @@ select.settings-input {
 .accent-custom .colour-swatch.custom.on {
   color: var(--accent-ink);
 }
+
+/* Setup and health (SettingsHealth.tsx): a mark per row, in the colour of its state. */
+.settings-health-row > svg {
+  color: var(--text-faint);
+}
+.settings-health-row.done > svg {
+  color: var(--ok);
+}
+.settings-health-row.todo > svg {
+  color: var(--warn-text);
+}
+.settings-health-row.problem > svg {
+  color: var(--danger-text);
+}
+/* The error style: red tint and border on the thing that failed, its Retry inside. */
+.settings-health-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
+  border-radius: var(--r-control);
+  background: var(--send-failed-tint);
+  color: var(--danger-text);
+}
+/* "2 ignored · Show": quiet, at the end of the page. */
+.settings-health-hidden {
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.settings-health-hidden:hover {
+  color: var(--text-strong);
+  text-decoration: underline;
+}

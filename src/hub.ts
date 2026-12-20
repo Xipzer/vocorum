@@ -1037,6 +1037,11 @@ export class Hub {
   // CLI: a new person in the given guilds, with a 24-hour code for their first device.
   // A server and everything in it, gone from the hub (vocorum guilds remove). Never the home or the
   // Admin server. Devices that showed it hear GUILD_DELETE before it goes.
+  // Each machine's computer, as its bot's hello says (agent-queues.ts). For the owner's setup checks.
+  async machineNodes() {
+    return this.queues.machineNodes()
+  }
+
   // What removing a server would take: its channels and threads, and their messages.
   private async guildRemoval(id: string) {
     // Refused against the running hub and the config file: `guilds primary` writes the file, and

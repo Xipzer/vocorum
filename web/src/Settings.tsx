@@ -5,6 +5,7 @@
 // channel's settings (Discord's Edit Channel).
 
 import { SecretsPage } from './SettingsSecrets.tsx'
+import { SetupHealthPage, takeSetupReturn } from './SettingsHealth.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
@@ -1757,6 +1758,7 @@ const USER_SECTIONS: NavItem[] = [
   { id: 'devices', label: 'Devices', icon: 'phone', keywords: 'sessions sign out rename pair pairing code qr new device' },
   { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'vault password api key token secret agent environment' },
+  { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'setup health status doctor checks discord import migrate machines tailscale security level certificate service' },
 ]
 const APP_SECTIONS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink chat background dot pattern dots gradient app icon logo layout column widths reduced motion time format clock 12-hour 24-hour am pm' },
@@ -1813,7 +1815,8 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const guild = currentGuild(state)
   const user: NavGroup[] = [
     // The owner's Privacy also holds his recording switch: only his search knows its words.
-    { heading: 'User Settings', items: recordsUse(state) ? USER_SECTIONS.map((i) => (i.id === 'privacy' ? { ...i, keywords: `${i.keywords} record how i use the app recording show touches erase what was recorded` } : i)) : USER_SECTIONS },
+    // Setup and health: the hub owner's alone, on a hub that has it.
+    { heading: 'User Settings', items: USER_SECTIONS.filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' && recordsUse(state) ? { ...i, keywords: `${i.keywords} record how i use the app recording show touches erase what was recorded` } : i)) },
     // Updates: this app's on desktop, the hub's own for its owner.
     { heading: 'App Settings', items: APP_SECTIONS.filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
@@ -1836,6 +1839,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'updates' ? <UpdatesPage />
     : section === 'privacy' ? <PrivacyPage state={state} />
     : section === 'secrets' ? <SecretsPage />
+    : section === 'health' ? <SetupHealthPage onOpen={setPicked} />
     : section === 'advanced' ? <AdvancedPage />
     : section === 'server' ? <ServerPage key={guild.id} state={state} />
     : section === 'channels' ? <ChannelsPage key={guild.id} state={state} />
@@ -2198,6 +2202,8 @@ export function SettingsHost() {
     // At one of its sections too (a channel start's Add members or roles opens its Permissions).
     sessionActions.channelSettings = (id: string, section?: string) => setOpen({ kind: 'channel', id, section, n: Date.now() })
     openFrom = (id, from) => setOpen({ kind: 'channel', id, from, n: Date.now() })
+    // Back from Discord's sign-in for the server check (SettingsHealth.tsx): Setup and health.
+    if (takeSetupReturn()) setOpen({ kind: 'user', section: 'health', n: Date.now() })
     return () => {
       delete sessionActions.settings
       delete sessionActions.channelSettings

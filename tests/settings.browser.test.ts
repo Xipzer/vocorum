@@ -346,7 +346,7 @@ test.skipIf(!ready)('settings: search keeps the sections whose name or settings 
     }
     return out
   })
-  expect(grouped['User Settings']).toEqual(['My Account', 'Devices', 'Privacy', 'Secrets'])
+  expect(grouped['User Settings']).toEqual(['My Account', 'Devices', 'Privacy', 'Secrets', 'Setup and health'])
   expect(grouped['App Settings']!.slice(0, 4)).toEqual(['Appearance', 'Accessibility', 'Notifications', 'Advanced'])
   await search.fill('reduced motion')
   await expect.poll(sections).toEqual(['Appearance'])

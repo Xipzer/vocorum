@@ -112,6 +112,9 @@ export class AgentQueues {
   private rows = new Map<string, Map<string, Row>>()
   // machine (lower case) -> what its bot said on its current gateway connection.
   private hellos = new Map<string, Hello>()
+  // The computer each machine's bot runs on, as its hello says (machineNodes). Kept in memory: every
+  // connected machine says hello again after a restart.
+  private nodes = new Map<string, Omit<MachineNode, 'machine' | 'last_seen'> & { at: string }>()
   // A queue click on its way: `${thread}\0${customId}` -> the machine it goes to (interactionAudience).
   private clicks = new Map<string, string>()
   // Clicks waiting for the bot's answer, by the same key.
@@ -356,6 +359,18 @@ export class AgentQueues {
     throw new HttpError(404, 'Not found')
   }
 
+  // Which computer each machine's bot runs on (its own hostname and Tailscale node), for matching
+  // the computers on his tailnet to machines. last_seen: now while its bot is connected, else its
+  // last hello. Only machines whose Kimaki reports it are listed.
+  machineNodes(): MachineNode[] {
+    const connected = this.hub.twin.connectedGatewayTokens()
+    const now = new Date().toISOString()
+    return [...this.nodes].map(([machine, n]) => ({
+      machine, hostname: n.hostname, tailnet_host: n.tailnet_host, tailnet_dns: n.tailnet_dns,
+      last_seen: connected.has(this.hellos.get(machine)?.key ?? '') ? now : n.at,
+    }))
+  }
+
   private async hello(machine: string, req: http.IncomingMessage) {
     const body = await json(req, JSON_LIMIT)
     const features = Array.isArray(body['features']) ? body['features'].filter((f): f is string => typeof f === 'string').slice(0, 20) : bad('features must be a list')
@@ -372,6 +387,9 @@ export class AgentQueues {
     const queueEpoch = previous?.lane === lane && previous?.queueEpoch ? previous.queueEpoch : features.includes(QUEUE_EPOCH) ? randomUUID() : undefined
     const connection = previous && previous.queueEpoch === queueEpoch ? previous.connection : Symbol()
     this.hellos.set(machine, { features: new Set(features), connection, key, queueEpoch, lane })
+    const node = nodeOf(body['node'])
+    const known = this.nodes.get(machine)
+    if (node || known) this.nodes.set(machine, { ...(node ?? known!), at: new Date().toISOString() })
     this.changed(this.threadsOf(machine))
     this.hub.machineLive.helloed(machine)
     this.hub.events.send('TERMINAL_UPDATE', { machine: machine.toLowerCase() }, { hubOwner: true })
@@ -694,4 +712,17 @@ function fromOf(v: unknown): QueueFrom {
   const kind = FROM_KINDS.find((k) => k === v['kind']) ?? bad(`from.kind must be one of ${FROM_KINDS.join(', ')}`)
   const userId = kind === 'person' && typeof v['userId'] === 'string' && SNOWFLAKE.test(v['userId']) ? v['userId'] : undefined
   return { kind, name: shown(v['name'] ?? '', QUEUE_CAPS.name, 'from.name'), ...(userId && { userId }) }
+}
+
+export type MachineNode = { machine: string; hostname: string; tailnet_host: string | null; tailnet_dns: string | null; last_seen: string }
+
+const HOST = /^[\w.-]{1,253}$/
+// A hello's node: { hostname, tailnet: { host_name, dns_name } | null }. Anything else is left out;
+// a hello is never refused for it.
+function nodeOf(value: unknown): Omit<MachineNode, 'machine' | 'last_seen'> | null {
+  const v = value as { hostname?: unknown; tailnet?: { host_name?: unknown; dns_name?: unknown } | null } | null
+  if (!v || typeof v.hostname !== 'string' || !HOST.test(v.hostname)) return null
+  const t = v.tailnet
+  const name = (x: unknown) => (typeof x === 'string' && x.length <= 253 && /^[^\s/]+$/.test(x) ? x : null)
+  return { hostname: v.hostname, tailnet_host: t ? name(t.host_name) : null, tailnet_dns: t ? name(t.dns_name) : null }
 }

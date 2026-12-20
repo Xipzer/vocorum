@@ -895,9 +895,13 @@ async function discordCommand(sub: string | undefined, rest: string[], flags: Re
     const inventory = await admin.call<import('./discord-servers.ts').ServerInventory>('GET', '/admin/discord/servers')
     await emit(inventory, () => {
       if (!inventory.app) return console.log('No Discord app is set for the check: vocorum discord servers --app --kimaki')
-      if (!inventory.checked_at) return console.log('Your server list has not been read yet: Settings, Setup and health, in the app.')
-      console.log(`Your servers, as Discord listed them ${inventory.checked_at.slice(0, 16)}: ${inventory.in_hub.length} in the hub, ${inventory.missing.length} not.`)
-      for (const g of inventory.missing) console.log(`  not in the hub: ${g.name} (${g.id}), ${g.reachable_by.length ? `reached by ${g.reachable_by.map((b) => b.name).join(', ')}` : 'no bot that told the hub its servers is in it'}`)
+      if (!inventory.checked_at) console.log('Your server list has not been read yet: Settings, Setup and health, in the app. The hub\'s servers:')
+      else console.log(`Your servers, as Discord listed them ${inventory.checked_at.slice(0, 16)}, and the hub's:`)
+      for (const g of inventory.servers) {
+        const counts = g.channels_discord === null ? '' : `, ${g.channels_hub ?? 0} of ${g.channels_discord} channels and threads${g.gaps ? `, ${g.gaps} with gaps` : ''}${g.files_left ? `, ${g.files_left} files to try again` : ''}`
+        const reach = g.state === 'missing' ? (g.reach.length ? `, reached by ${g.reach.map((r) => r.bot.name).join(', ')}` : ', no bot that told the hub its servers is in it') : ''
+        console.log(`  ${g.name} (${g.id}): ${g.state}${counts}${reach}`)
+      }
     })
     return
   }
