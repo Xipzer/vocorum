@@ -26,8 +26,13 @@ and is never sent anywhere else.
   number and a platform out of a list (or a browser's family), and the page's session as a short
   mark the hub makes itself. The commit of the screens the device runs (`ui`) is added by the hub
   from what the app told it when it connected, never taken from the batch.
+- **When his devices connect:** while it records, and only with `VOCORUM_DEBUG=1` on the hub, the hub
+  itself keeps when a socket of one of his own devices opens and closes: the kind of device, the close
+  code, how long it was open (only when all of that time was recorded) and how many of his were open.
+  Nobody else's device is kept. It is erased and pruned with the rest.
 - **Where it is kept:** `<hub data>/telemetry/<device id>/<UTC day>.jsonl`, one line per batch with
-  the time the hub received it, readable by the hub's user only. 30 days and 500 MB at most; the
+  the time the hub received it, and beside it `<UTC day>.hub.jsonl` for when that device connected;
+  readable by the hub's user only. 30 days and 500 MB at most; the
   oldest days go first. It is not part of the Discord copy, and a backup of the hub does not carry it.
 - **While it records** the page's root carries `data-recording="on"`, for the app to show a mark.
 - **How gestures felt:** for the gestures timed by the stall log (`web/src/perf.ts` `GESTURE_KINDS`:
@@ -62,7 +67,8 @@ and is never sent anywhere else.
   feature `telemetry`.
 - `POST /client/telemetry`: a batch `{gen, session, sent, size: [w, h], app, dropped, felt?, events}`; answers
   `{on, gen}` (a page told `on: false` stops; a batch with another `gen` is not kept). At most 256 KB and 500 events.
-- `GET /client/telemetry/days`: `{on, days: [{device, name, day, bytes}]}`.
+- `GET /client/telemetry/days`: `{on, days: [{device, name, day, bytes, hub}]}`: `bytes` of batches and
+  `hub` of connections kept for that device and day.
 - `GET /client/telemetry/felt`: `{marks}`, the latest 20 "felt wrong" batches with `device` and `name`.
 - `GET /client/telemetry?device=<id>&day=<YYYY-MM-DD>`: `{batches}`.
 - `DELETE /client/telemetry`: erases everything recorded, and answers `{erased, gen}`.

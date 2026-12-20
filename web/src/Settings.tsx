@@ -1313,7 +1313,7 @@ function UseRecording({ state }: { state: HubState }) {
   if (!recordsUse(state)) return null
   return (
     <Group title="How you use the app">
-      <Item label="Record how I use the app" note="Records your taps, clicks, scrolls and which screens you open, on your own devices only, until you turn it off. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.">
+      <Item label="Record how I use the app" note="Records your taps, clicks, scrolls and which screens you open, on your own devices only, until you turn it off. It also keeps when your devices connect and for how long. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.">
         <Switch label="Record how I use the app" checked={state.telemetry === true} onChange={(on) => void feedback.run(() => api.setTelemetry(on).then((answer) => store.apply('TELEMETRY', answer)))} />
       </Item>
       {state.telemetry === true && <TouchDisplay />}

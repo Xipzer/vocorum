@@ -356,7 +356,16 @@ export class Telemetry {
     }
     if (method === 'GET' && pathname === '/client/telemetry/days') {
       const names = new Map((await this.hub.store.listDevices()).map((d) => [d.id, d.name]))
-      return { on: this.on, gen: this.gen, days: this.files().filter((f) => f.of === 'batches').map(({ device, day, bytes }) => ({ device, name: names.get(device) ?? null, day, bytes })) }
+      // A day of one device: its batches' bytes, and those of what the hub saw of it (hub), so a day
+      // with only connections kept is listed too.
+      const days = new Map<string, { device: string; name: string | null; day: string; bytes: number; hub: number }>()
+      for (const f of this.files()) {
+        const row = days.get(`${f.device}/${f.day}`) ?? { device: f.device, name: names.get(f.device) ?? null, day: f.day, bytes: 0, hub: 0 }
+        if (f.of === 'hub') row.hub += f.bytes
+        else row.bytes += f.bytes
+        days.set(`${f.device}/${f.day}`, row)
+      }
+      return { on: this.on, gen: this.gen, days: [...days.values()] }
     }
     // His "felt wrong" marks, the latest first, from every device: for the page that shows them.
     if (method === 'GET' && pathname === '/client/telemetry/felt') {

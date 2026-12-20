@@ -156,7 +156,7 @@ test.skipIf(!behaviour)('Privacy: the switch shows the hub setting, sets it on h
   // What it records, where it stays, and what it never records.
   const row = layer.locator('.settings-item', { has: p.getByRole('switch', { name: LABEL }) })
   expect(await row.locator('.settings-label').innerText()).toBe(LABEL)
-  expect(await row.locator('.settings-item-note').innerText()).toBe('Records your taps, clicks, scrolls and which screens you open, on your own devices only, until you turn it off. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.')
+  expect(await row.locator('.settings-item-note').innerText()).toBe('Records your taps, clicks, scrolls and which screens you open, on your own devices only, until you turn it off. It also keeps when your devices connect and for how long. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.')
   await sw.click()
   await expect.poll(() => f.hub.telemetry.enabled).toBe(true)
   await expect.poll(() => sw.getAttribute('aria-checked')).toBe('true')

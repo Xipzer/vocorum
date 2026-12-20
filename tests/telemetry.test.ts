@@ -265,6 +265,27 @@ describe('on a hub', () => {
     await t.hub.telemetry.set(t.hub.telemetry.enabled)
   })
 
+  test('a day with only connections kept is listed and counted, beside the batches', async () => {
+    const { days: before } = await owner.json('/client/telemetry/days')
+    const device = before[0].device
+    const day = before[0].day
+    expect(before[0]).toMatchObject({ hub: 0 })
+    expect(before[0].bytes).toBeGreaterThan(0)
+    t.hub.telemetry.hubLine(t.config.ownerUserId, device, { k: 'socket', phase: 'open', kind: 'web', open: 1 })
+    await pairedDevice(t.hub, 'only-connected')
+    const other = (await t.hub.store.listDevices()).find((d) => d.name === 'only-connected')!.id
+    t.hub.telemetry.hubLine(t.config.ownerUserId, other, { k: 'socket', phase: 'open', kind: 'web', open: 2 })
+    const { days } = await owner.json('/client/telemetry/days')
+    const of = (id: string) => days.find((d: { device: string; day: string }) => d.device === id && d.day === day)
+    expect(of(device).hub).toBeGreaterThan(0)
+    expect(of(device).bytes).toBe(before[0].bytes)
+    expect(of(other)).toMatchObject({ name: 'only-connected', bytes: 0 })
+    expect(of(other).hub).toBeGreaterThan(0)
+    // As it was, for the tests after this one.
+    fs.rmSync(path.join(dir(), other), { recursive: true, force: true })
+    fs.rmSync(path.join(dir(), device, `${day}.hub.jsonl`), { force: true })
+  })
+
   test('days past the keeping time go, and the owner can erase everything', async () => {
     const { days } = await owner.json('/client/telemetry/days')
     const old = new Date(Date.now() - (KEEP_DAYS + 2) * 86_400_000).toISOString().slice(0, 10)
