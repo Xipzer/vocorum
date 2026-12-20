@@ -402,16 +402,22 @@ export class WorkspaceItems {
       if (!manifest.versions.find((v) => v.version === version)?.files.some((f) => f.path === file)) return plain(404)
       const data = await fs.promises.readFile(path.join(kit, version, file)).catch(() => null)
       if (!data) return plain(404)
-      res.writeHead(200, {
-        'content-type': KIT_TYPES[path.extname(file)] ?? 'application/octet-stream',
-        'content-length': data.length,
+      // A fix to a version is made in place, for the pages that name it and are never rebuilt. So a
+      // device draws with the copy it kept and asks behind it whether that is still the file (the
+      // tag is the file's own sum): unchanged, a 304 with no body; changed, the new file, which the
+      // next open draws. With the hub out of reach the kept copy still draws the page.
+      const etag = `"${crypto.createHash('sha256').update(data).digest('base64url').slice(0, 22)}"`
+      const shared = {
         // A sandboxed page has no origin of its own, so fonts and modules need this. The kit is public files.
         'access-control-allow-origin': '*',
         'cross-origin-resource-policy': 'cross-origin',
         'x-content-type-options': 'nosniff',
-        // A version's files never change (web/workspace-kit: a change that could redraw a page is a new version).
-        'cache-control': 'public, max-age=31536000, immutable',
-      })
+        'cache-control': 'public, max-age=0, stale-while-revalidate=31536000',
+        etag,
+      }
+      const held = String(req.headers['if-none-match'] ?? '').split(',').map((tag) => tag.trim().replace(/^W\//, ''))
+      if (held.includes(etag) || held.includes('*')) return void res.writeHead(304, shared).end()
+      res.writeHead(200, { ...shared, 'content-type': KIT_TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-length': data.length })
       return void res.end(req.method === 'HEAD' ? undefined : data)
     }
     const url = new URL(req.url ?? '/', 'http://localhost')

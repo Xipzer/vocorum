@@ -177,7 +177,7 @@ anything under `data-vk-no-zoom`, and so are small ones (under 160 px). `vk.view
 index)` opens it from a script. The gestures are the app's own viewer's (`web/src/pinch.ts`); the
 viewer is `web/src/kit-viewer.ts`, served as `/kit/v<N>/viewer.js` and `pinch.js` (v2 on) with their
 types taken out (`node scripts/kit-shared.mjs`; `tests/kit-viewer.browser.test.ts` fails while they
-differ). v1 is served immutable and keeps drawing as it did: pages that want the viewer use v2 or later.
+differ). v1 keeps drawing as it did: pages that want the viewer use v2 or later.
 Carry pictures at full resolution: the viewer can only show what is there.
 
 ### Talking to the agent
@@ -245,7 +245,11 @@ as failed after 15 seconds (3 for the greeting). Messages are only accepted from
 
 ### Serving it
 
-The content host serves `/kit/v<N>/…` immutable with a long cache. The page's origin is opaque
+The content host serves `/kit/v<N>/…` with `Cache-Control: public, max-age=0,
+stale-while-revalidate=31536000` and an ETag that is the file's own sum: a device draws with the
+copy it kept and asks behind it whether that is still the file (a 304 with no body when it is),
+so a fix made inside a version reaches every device one open after the fix. With the hub out of
+reach the kept copy still draws the page. The page's origin is opaque
 (sandbox without `allow-same-origin`), so module scripts and fonts load with CORS: the kit's
 responses need `Access-Control-Allow-Origin: *`.
 
@@ -256,10 +260,10 @@ responses need `Access-Control-Allow-Origin: *`.
   `web/dist/workspace-kit/manifest.json`: `latest`, and each version's files with bytes and sha256.
 - A page names its version and is never rebuilt, so **anything that could change how an
   existing page draws goes into a new version beside the old one** (copy `v2` to `v3` and change
-  `v3`). Old versions stay in the source and in dist for good. A version's files are served
-  immutable for a year, so a device that has opened a page keeps the files it fetched: a change
-  made inside a published version would not reach it. v3 exists for that reason: the Briefing's
-  new order redraws every Briefing, so it could not go into v2.
+  `v3`). Old versions stay in the source and in dist for good. A fix inside a published version
+  reaches every device one open later (see Serving it), so it changes every page that names
+  that version: only a fix those pages should all take goes there. v3 exists for that reason: the
+  Briefing's new order redraws every Briefing, so it could not go into v2.
 - The pages the hub makes itself (a Briefing published as JSON, `briefingPage` in
   `src/briefing.ts`) name the newest version. One published before keeps the version it named and
   draws as it did, until its agent publishes it again.

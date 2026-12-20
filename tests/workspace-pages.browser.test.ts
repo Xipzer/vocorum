@@ -115,12 +115,14 @@ check('a page runs with no origin: no cookie, no storage, no hub call, no networ
   await context.close()
 })
 
-check('the kit: only what its manifest lists, open to pages with no origin, kept forever; latest redirects', async () => {
+check('the kit: only what its manifest lists, open to pages with no origin, asked about behind every open; latest redirects', async () => {
   const via = { 'tailscale-user-login': LOGIN }
   const css = await fetch(`${t.hub.localUrl}/kit/v1/kit.css`, { headers: via })
   expect(css.status).toBe(200)
   expect(css.headers.get('access-control-allow-origin')).toBe('*')
-  expect(css.headers.get('cache-control')).toContain('immutable')
+  // A fix inside a version reaches a device one open later (tests/kit-cache.browser.test.ts).
+  expect(css.headers.get('cache-control')).toBe('public, max-age=0, stale-while-revalidate=31536000')
+  expect(css.headers.get('etag')).toBeTruthy()
   expect(css.headers.get('content-type')).toContain('text/css')
   const asked = await fetch(`${t.hub.localUrl}/kit/v1/kit.js`, { method: 'OPTIONS', headers: { ...via, origin: 'null', 'access-control-request-method': 'GET', 'access-control-request-headers': 'x-anything' } })
   expect([asked.status, asked.headers.get('access-control-allow-origin'), asked.headers.get('access-control-allow-headers')]).toEqual([204, '*', '*'])
