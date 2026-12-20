@@ -1,6 +1,6 @@
 // Voice message waveforms as Discord makes and draws them (web/src/waveform.ts).
 import { expect, test } from 'vitest'
-import { barCount, barHeight, levelByte, liveHeight, voiceClock, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
+import { barCount, barHeight, levelByte, liveHeight, phoneBarCount, phoneBarHeight, voiceClock, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
 
 // A 35.2s voice message recorded in Discord: its waveform bytes, and the bar heights in px that
 // Discord's desktop player drew for them (40 bars, 2px wide at a 6px pitch, 236px), measured
@@ -83,4 +83,22 @@ test('the live strip draws a level as Discord iPhone does: a dot to -45 dBFS, 2 
   expect(at(-6)).toBe(19)
   // Never lower for a louder sound.
   for (let b = 1; b < 256; b++) expect(liveHeight(b)).toBeGreaterThanOrEqual(liveHeight(b - 1))
+})
+
+test("a sent note on a phone, as Discord iPhone's: about 2.1 bars a second, at least 8, and speech near the top", () => {
+  // Discord's own 3.8s note drew 8 bars.
+  expect(phoneBarCount(3.8, 29)).toBe(8)
+  expect(phoneBarCount(1, 29)).toBe(8)
+  expect(phoneBarCount(10, 29)).toBe(21)
+  // A long note, or one whose length is not known: as many as fit.
+  expect(phoneBarCount(35.2, 29)).toBe(29)
+  expect(phoneBarCount(0, 29)).toBe(29)
+  const at = (byte: number) => phoneBarHeight(byte / 255)
+  expect([at(0), at(90), at(94)]).toEqual([2, 2, 2])
+  expect(at(95)).toBeCloseTo(3 + 18 * (5 / 90), 5)
+  expect(at(135)).toBeCloseTo(12, 5)
+  expect([at(180), at(255)]).toEqual([21, 21])
+  // Discord's speech bytes (about 170 to 190) come out at 19 to 21pt, as its bars were.
+  expect(at(170)).toBeGreaterThanOrEqual(19)
+  for (let b = 1; b < 256; b++) expect(at(b)).toBeGreaterThanOrEqual(at(b - 1))
 })

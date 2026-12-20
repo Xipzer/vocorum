@@ -224,6 +224,8 @@
   cursor: pointer;
   touch-action: pan-y;
 }
+.voice-message.compact { width: fit-content; }
+.voice-message.compact .voice-wave { flex: none; }
 .voice-wave span {
   flex: none;
   width: 2px;

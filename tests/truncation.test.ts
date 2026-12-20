@@ -167,6 +167,7 @@ const CONTENT_WIDE: Record<string, string> = {
   'styles/06-markdown.css: .codeblock': 'a code block, as wide as its widest line up to the message; the lines inside scroll (.codeblock pre)',
   'styles/07-buttons-containers.css: .container': 'a card in a message, as wide as its text up to the message: the text wraps',
   'styles/07-buttons-containers.css: .button .button-dots': 'three dots over a busy button',
+  'styles/07-buttons-containers.css: .voice-message.compact': 'a short voice note on a phone, as long as its bars (Chat.tsx phoneBarCount: no more than fit the full pill, which is capped at the message: max-width 100%)',
   'styles/20-chat-start-thread-cards.css: .thread-card': 'capped at min(520px, 100%); its name gives way (.thread-card-name)',
   'styles/23-metrics-desktop.css: .sheet': 'a menu as wide as its longest label, 160 to 320 (.sheet); a label wraps, and breaks a word longer than the menu (.sheet-item-text)',
   'styles/28-tooltip.css: .tip': 'capped at 190px and wraps',

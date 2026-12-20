@@ -14,7 +14,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub, visit, type TestDevice } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
-import { barCount, barHeight, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
+import { barCount, barHeight, phoneBarHeight, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
 
 const other = process.env['WAVE_DIST']
 const webDir = other || path.resolve(import.meta.dirname, '../web/dist')
@@ -150,14 +150,15 @@ for (const view of ['desktop', 'phone'] as const) {
         const n = barCount(box.width)
         expect(n).toBeGreaterThan(20)
         expect(drawn).toHaveLength(n)
-        const want = waveBars(bytes, n).map(barHeight)
+        // On a phone in Discord iPhone's heights; this 35s note has more bars a second than fit.
+        const want = waveBars(bytes, n).map(view === 'phone' ? phoneBarHeight : barHeight)
         drawn.forEach((b, i) => {
           expect(b.w).toBe(2)
           if (i) expect(b.x - drawn[i - 1]!.x).toBe(6)
           expect(Math.abs(b.h - want[i]!)).toBeLessThan(0.5)
         })
-        // Discord's levels, not stretched to the loudest: speech sits mid-height.
-        expect(Math.max(...drawn.map((b) => b.h))).toBeLessThan(20)
+        // Discord's levels, not stretched to the loudest: on a computer speech sits mid-height.
+        if (view === 'desktop') expect(Math.max(...drawn.map((b) => b.h))).toBeLessThan(20)
         expect(await row.locator('.voice-time').textContent()).toBe('0:36')
         // Discord's pill: 421 x 48 (or the width there is), round ends, the play disc 32px and 8px
         // in, in the accent; then the bars, the time, a 32 x 16 speed key and the speaker.

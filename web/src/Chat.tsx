@@ -76,7 +76,7 @@ import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayerOpen } from './layers.ts'
-import { barCount, barHeight, voiceClock, waveBars, waveformBytes } from './waveform.ts'
+import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, PITCH, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, type UnsentActions } from './unsent.ts'
@@ -99,6 +99,8 @@ const NO_IDS: ReadonlySet<string> = new Set()
 type ReplyPicker = { opens: (interactionId: string) => boolean; opened: (interactionId: string) => void }
 const ReplyPickerContext = createContext<ReplyPicker>({ opens: () => false, opened: () => {} })
 const SPEEDS = [1, 1.5, 2]
+// The pill's full width, as .voice-message's (07-buttons-containers.css).
+const PILL_WIDTH = 421
 
 // Discord's voice message, in its pill: a round play button in the accent, bars from the waveform
 // for the width there is, filling as it plays (read each frame, not on the media clock's
@@ -139,6 +141,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
     })
   }
   const [count, setCount] = useState(0)
+  const pill = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState(0)
   useLayoutEffect(() => {
     const el = audio.current
@@ -161,7 +164,12 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
   const [listened, setListened] = useState(false)
   const [recovered, setRecovered] = useState<number[]>([])
   const bytes = supplied.length ? supplied : recovered
-  const bars = useMemo(() => bytes.length ? waveBars(bytes, count) : [], [bytes, count])
+  // On a phone, Discord's compact pill: a few bars a second of the note, the pill as long as they are.
+  const phone = useMediaQuery(PHONE)
+  const shown = phone ? phoneBarCount(length, count) : count
+  // Fewer bars than fit: the pill shrinks to them. A long note fills the row's width as before.
+  const compact = phone && shown < count
+  const bars = useMemo(() => bytes.length ? waveBars(bytes, shown) : [], [bytes, shown])
   useEffect(() => {
     if (!originalSize || !listened || failed || bytes.length) return
     const controller = new AbortController()
@@ -172,13 +180,24 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
   }, [url, originalSize, listened, failed, bytes.length, length])
   useLayoutEffect(() => {
     const el = wave.current
-    if (!el) return
-    const fit = () => setCount(barCount(el.clientWidth))
+    const box = pill.current
+    if (!el || !box) return
+    // What fits: the bars' own width, or on a phone, where the pill is only as long as its bars,
+    // the room the row gives a full pill less the rest of the pill.
+    const room = (row: HTMLElement) => {
+      const s = getComputedStyle(row)
+      return row.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
+    }
+    const fit = () => setCount(barCount(phone && box.parentElement
+      ? Math.min(PILL_WIDTH, room(box.parentElement)) - (box.getBoundingClientRect().width - el.getBoundingClientRect().width)
+      : el.clientWidth))
     fit()
     const watch = new ResizeObserver(fit)
     watch.observe(el)
+    watch.observe(box)
+    if (phone && box.parentElement) watch.observe(box.parentElement)
     return () => watch.disconnect()
-  }, [failed])
+  }, [failed, phone])
   const total = length
   // Read each frame, drawn only when a bar fills or the time left changes by a second: no render
   // of the message at every frame while it plays.
@@ -214,7 +233,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
   }
   if (failed) return <span className="voice-unavailable" role="status">Recording unavailable</span>
   return (
-    <div className="voice-message">
+    <div ref={pill} className={`voice-message${compact ? ' compact' : ''}`}>
       {/* A note sent a moment ago has no recording here yet (voice-outbox.ts showSending): it plays once it has. */}
       <button className="voice-play" disabled={!url} onClick={toggle} aria-label={playing ? 'Pause voice note' : 'Play voice note'}>
         <Icon name={playing ? 'pause' : 'play'} size={16} />
@@ -222,6 +241,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
       <div
         ref={wave}
         className="voice-wave"
+        style={compact ? { width: shown * PITCH - (PITCH - BAR) } : undefined}
         role="slider"
         tabIndex={0}
         aria-label="Voice note position"
@@ -244,7 +264,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
       >
         {!bars.length && <i className="voice-track" aria-hidden="true"><i style={{ width: `${progress * 100}%` }} /></i>}
         {bars.map((value, index) => (
-          <span key={index} className={(index + 0.5) / bars.length <= progress ? 'played' : ''} style={{ height: barHeight(value) }} />
+          <span key={index} className={(index + 0.5) / bars.length <= progress ? 'played' : ''} style={{ height: phone ? phoneBarHeight(value) : barHeight(value) }} />
         ))}
       </div>
       <span className="voice-time">{total ? voiceClock(at > 0 ? total - at : total) : ''}</span>
