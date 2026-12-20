@@ -11,25 +11,44 @@
 .hold-row[data-pressing] { background-color: color-mix(in srgb, var(--fill-row-hover) 45%, transparent); }
 .hold-row-a11y { position: absolute; inset: 0 auto auto 0; padding: 0; border: 0; }
 /* Its Actions button, a keyboard's and VoiceOver's way to that menu, is drawn when a keyboard reaches it:
-   44 px at the row's end, over what is there (as SwipeRow's toggle stood), never a stop that cannot be seen.
-   Drawn only: a finger's tap still lands on what it covers (a pin's Jump), as keys work it by its focus. */
+   at the row's end, over what is there (as SwipeRow's toggle stood), never a stop that cannot be seen, and
+   the size of a quick button (below), inside the row. Drawn only: a finger's tap still lands on what it
+   covers (a pin's Jump), as keys work it by its focus. */
 .hold-row-a11y:focus-visible {
-  inset: 50% 4px auto auto; width: 44px; height: 44px; transform: translateY(-50%); clip-path: none; overflow: visible;
-  display: grid; place-items: center; z-index: 1; border-radius: var(--r-control); background: var(--bg-4); color: var(--text-strong);
+  inset: 50% 8px auto auto; width: var(--row-ground); height: var(--row-ground); transform: translateY(-50%); clip-path: none; overflow: visible;
+  display: grid; place-items: center; z-index: 1; border-radius: 6px; background: var(--bg-4); color: var(--text-strong);
   outline-offset: 0; pointer-events: none;
 }
+.hold-row-a11y > svg { width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
 .hold-row-a11y:not(:focus-visible) > * { display: none; }
-/* The row's most used actions, on touch: at its end, each 44 px to a finger with a 20 px icon, 8 px apart
-   and from the row's words, centred on its height whatever that is. */
-.hold-row-quick { flex: none; align-self: center; display: flex; align-items: center; gap: 8px; margin-inline-start: 8px; }
-.hold-row-quick > .icon-button { width: 44px; height: 44px; min-width: 44px; }
+/* The row's most used actions, on touch, at its end. Each follows the row's own text (Xipz, 19 Dec
+   20:08): the glyph is the size of the row's main line (--row-glyph, read from the row by HoldRow: no
+   list states a size), and the ground drawn under a press is a small box round it (the button's
+   ::before), which stands inside the row with room over and under whatever the row's height. The
+   button itself is what a finger has and is not drawn: 44 px wide, and as tall as its row up to 44 px.
+   So it takes no room in the row's height, two on one row meet edge to edge, and it never leaves its
+   own row: rows lower than 44 px (never under 36 with a button) meet at their edges, each button the
+   whole height of its own row, none over the row above or below. */
+.hold-row { --row-ground: calc(var(--row-glyph, 16px) + 12px); }
+.hold-row[data-quick] { min-height: max(36px, calc(var(--row-ground) + 8px)); }
+.hold-row-quick { flex: none; align-self: stretch; display: flex; align-items: center; }
+.hold-row-quick > .icon-button { position: relative; width: 44px; min-width: 44px; height: 100%; max-height: 44px; border-radius: 0; }
+.hold-row-quick > .icon-button:is(:hover, :active):not(:disabled) { background: none; }
+.hold-row-quick > .icon-button::before { content: ''; position: absolute; inset: 0; margin: auto; width: var(--row-ground); height: var(--row-ground); border-radius: 6px; transition: background-color var(--t-fast); }
+@media (hover: hover) {
+  .hold-row-quick > .icon-button:hover:not(:disabled)::before { background: var(--fill-control-hover); }
+}
+.hold-row-quick > .icon-button:active:not(:disabled)::before { background: var(--fill-control-press); }
+.hold-row-quick > .icon-button:focus-visible { outline: none; }
+.hold-row-quick > .icon-button:focus-visible::before { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hold-row-quick > .icon-button > svg { position: relative; width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
 /* Quiet at rest, the destructive ones too, in the icon button's own colour (most are destructive, and a
    list of red marks shouts): red is for the moment one is pressed, and for its item in the menu. */
 .hold-row-quick > .icon-button.danger:not(:disabled):active { color: var(--danger); }
 .hold-row-quick > .icon-button:disabled { opacity: 0.4; }
-/* The Actions button a keyboard reaches is drawn beside them, never over one. */
-.hold-row[data-quick='1'] > .hold-row-a11y:focus-visible { right: 60px; }
-.hold-row[data-quick='2'] > .hold-row-a11y:focus-visible { right: 112px; }
+/* The Actions button a keyboard reaches is drawn beside them, 8 px clear of the 44 px of the nearest. */
+.hold-row[data-quick='1'] > .hold-row-a11y:focus-visible { right: 52px; }
+.hold-row[data-quick='2'] > .hold-row-a11y:focus-visible { right: 96px; }
 .hold-row :focus-visible { outline-offset: -2px; }
 /* A list that took the focus of a row gone with its control (live-rows.ts): the keyboard's place, shown. */
 [data-live-rows][data-row-focus]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }

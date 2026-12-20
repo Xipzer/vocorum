@@ -193,7 +193,9 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
         const box = row.querySelector('.hold-row-a11y')!.getBoundingClientRect(), r = row.getBoundingClientRect()
         return getComputedStyle(row).overflowY === 'clip' && (box.top < r.top || box.bottom > r.bottom)
       })]).toEqual(['Actions box, cut by its row', false])
-      expect(await low.evaluate((row) => row.querySelector('.hold-row-a11y')!.getBoundingClientRect().height)).toBeGreaterThan(await low.evaluate((row) => row.getBoundingClientRect().height))
+      // (Its box used to be 44 px on this lower row, so this also held it taller than the row. It is drawn
+      // inside its row now, sized to the row's words (HoldRow --row-glyph), so the row has nothing of it to
+      // cut: the check above is what stays.)
     } finally { await p.context().close() }
     p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
     try {

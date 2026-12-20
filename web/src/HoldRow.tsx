@@ -40,6 +40,21 @@ type HoldRowProps = {
 // How many of a row's actions stand on it on touch.
 const QUICK = 2
 
+// The size of the row's main line: the largest its words are set in (a title over its smaller lines
+// of time and place), words only a screen reader has left out. Read from the row, so no list states it.
+function rowText(row: HTMLElement) {
+  const content = row.querySelector(':scope > .hold-row-content')
+  let size = 0
+  if (!content) return size
+  const words = document.createTreeWalker(content, NodeFilter.SHOW_TEXT)
+  for (let node = words.nextNode(); node; node = words.nextNode()) {
+    const of = node.parentElement
+    if (!of || !node.textContent?.trim() || of.closest('[aria-hidden="true"], [hidden], .visually-hidden, svg')) continue
+    size = Math.max(size, parseFloat(getComputedStyle(of).fontSize) || 0)
+  }
+  return size
+}
+
 // The menu of a row's actions: what goes on in a group, what takes something away in its own
 // group under it, in red, as Discord's and iOS's context menus.
 function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, pick: (a: RowAction) => void): SheetSpec {
@@ -51,7 +66,8 @@ function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, 
 // A row with actions. On touch a hold on the row (anywhere on it but a field) lights it and
 // opens its actions, all of them, in the shared menu sheet, with a haptic, as a message does
 // (usePress), and a tap still does what the row does. The one or two most used (`quick`) are also
-// buttons at the row's end, 44 px to a finger and apart (his ruling, 19 Dec): a tap runs that one
+// buttons at the row's end, sized to the row's own text, each 44 px wide to a finger and as tall as
+// the row up to 44 (his rulings, 19 Dec 12:17 and 20:08; hold-row.css): a tap runs that one
 // alone, through its question when it asks first, and a hold begun on one is not the row's. A keyboard or VoiceOver
 // opens the same menu from the row's hidden Actions button. On a desktop the actions stand beside
 // the row as buttons, each drawn once, with a question in place when one asks first. A disabled
@@ -94,6 +110,25 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
   const press = usePress(held, undefined, { within: true })
   const quick = hold ? list.filter(a => a.quick).slice(0, QUICK) : []
   const tap = (a: RowAction, from: HTMLElement) => { if (a.confirm) setOpened({ at: below(from), asking: a.id }); else run(a) }
+  // Its quick buttons follow the row's own text: their glyph is the size of the row's main line, on
+  // whole even px so it and its box stand on whole px in the row's middle (13 px words: 14, 15: 16),
+  // and never under 14 (at 12 a glyph loses its shape: a job's Stop was a dot). hold-row.css sizes the
+  // rest from that one variable. Read each time the row is drawn, and when its words are laid out anew
+  // with nothing drawn (a turn of the phone).
+  const marked = quick.length > 0
+  const sizeToText = () => {
+    const el = row.current, size = el && marked ? rowText(el) : 0
+    if (size) el!.style.setProperty('--row-glyph', `${Math.max(14, 2 * Math.ceil(size / 2))}px`)
+    else el?.style.removeProperty('--row-glyph')
+  }
+  useLayoutEffect(sizeToText)
+  useLayoutEffect(() => {
+    const words = marked && row.current?.querySelector(':scope > .hold-row-content')
+    if (!words) return
+    const laidOut = new ResizeObserver(sizeToText)
+    laidOut.observe(words)
+    return () => laidOut.disconnect()
+  }, [marked])
   // A row drawn anew while its menu, or its own Actions button, had the focus (a live update: the
   // request answered elsewhere, the queue reordered): the focus goes to its list, as a row control's
   // does (liveRows), never to the page. The menu is not in the list, so the list cannot see it go.
@@ -144,7 +179,7 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
       {quick.map(a => (
         <button key={a.id} type="button" className={`icon-button${a.tone === 'destructive' ? ' danger' : ''}`} data-action={a.id} disabled={a.disabled}
           aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={e => { e.stopPropagation(); tap(a, e.currentTarget) }}>
-          {a.icon ? <Icon name={a.icon} size={20} /> : a.label}
+          {a.icon ? <Icon name={a.icon} size={16} /> : a.label}
         </button>
       ))}
     </div>}

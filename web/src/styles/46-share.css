@@ -81,7 +81,7 @@
   white-space: nowrap;
   min-width: 0;
 }
-.share-file .icon-button {
+.share-file > .icon-button {
   width: 24px;
   height: 24px;
 }
@@ -94,7 +94,6 @@ html:not([data-desktop]) {
   & .share-attachment .hold-row-content { display: flex; align-items: center; gap: 6px; }
   & .share-attachment .hold-row-content > :is(svg,img) { flex: none; }
   & .share-file span { white-space: normal; overflow-wrap: anywhere; }
-  & .share-file .icon-button { width: 44px; height: 44px; }
 }
 .share-error {
   margin: 8px 24px 0;
