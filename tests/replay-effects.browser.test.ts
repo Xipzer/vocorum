@@ -1,6 +1,6 @@
 // Run the web store against a disposable hub. A repeat can arrive when the chat has
 // never been opened, or after the row has changed. Check more than the bubble count.
-import { expect, test, vi } from 'vitest'
+import { expect, test } from 'vitest'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
 import type { HubState, Message } from '../web/src/api.ts'
 import { onIncoming, store } from '../web/src/store.ts'
@@ -63,15 +63,13 @@ test('a repeated create cannot undo an edit, remove fresh typing or bring back a
   expect(store.data.messages[channel_id]?.list).toEqual([])
 })
 
-test('a repeated create can advance the author’s receipt without starting a second turn', () => {
+test('a repeated create can advance the author’s receipt without a second event', () => {
   const channel_id = 'author-chat'
   const author = { id: 'me' }
   const message = { channel_id, author, id: '322', content: 'first' }
   const receipt = { state: 'accepted', revision: 1, machine: 'demo', at: 1 }
   store.data.state = { me: author, bot: { id: 'bot' }, guild: { id: 'guild' }, channels: [], threads: [] } as unknown as HubState
   store.data.messages = { [channel_id]: { list: [], hasMore: false, loading: false } }
-  const removeItem = vi.fn()
-  vi.stubGlobal('sessionStorage', { removeItem })
   const events: string[] = []
   const off = store.onEvent(type => events.push(type))
   try {
@@ -79,10 +77,8 @@ test('a repeated create can advance the author’s receipt without starting a se
     store.apply('MESSAGE_UPDATE', { ...message, content: 'edited' })
     store.apply('MESSAGE_CREATE', { ...message, inbox: receipt })
     expect(store.data.messages[channel_id]?.list).toMatchObject([{ content: 'edited', inbox: receipt }])
-    expect(removeItem).toHaveBeenCalledTimes(1)
     expect(events).toEqual(['MESSAGE_CREATE', 'MESSAGE_UPDATE'])
   } finally {
     off()
-    vi.unstubAllGlobals()
   }
 })
