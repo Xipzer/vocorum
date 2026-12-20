@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import readline from 'node:readline/promises'
+import { ask } from './ask.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
@@ -139,11 +139,14 @@ async function freePort(address: string, start: number, avoid: number[] = []): P
   const net = await import('node:net')
   for (let port = start; port < start + 2000; port += 100) {
     if (avoid.includes(port)) continue
-    const free = await new Promise<boolean>((resolve) => {
+    // An address not on this machine yet (the tailnet comes up later) holds no port: the hub
+    // binds it when it appears (private-listener.ts).
+    const free = await new Promise<boolean | 'absent'>((resolve) => {
       const server = net.createServer()
-      server.once('error', () => resolve(false))
+      server.once('error', (error: NodeJS.ErrnoException) => resolve(error.code === 'EADDRNOTAVAIL' ? 'absent' : false))
       server.listen(port, address, () => server.close(() => resolve(true)))
     })
+    if (free === 'absent') return start
     if (free) return port
   }
   throw new Error(`No free port near ${start} on ${address}`)
@@ -308,10 +311,13 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   }
   const listener: PrivateListenerConfig | null = kept ?? (here ? { address: loopback ?? '127.0.0.1', port: listenPort, httpPort, names: ['localhost'], allowedCidrs: [loopback === '::1' ? '::1/128' : '127.0.0.1/32'], localApp: true } : network.address ? { address: network.address, port: listenPort, httpPort, names: network.names, allowedCidrs: network.allow } : null)
   const forDevices = listener && !listener.localApp ? listener : null
+  // Only this computer before, a private network now: the device listener moves there, with a new CA.
+  const moving = Boolean(forDevices && existing?.privateListener?.localApp)
   const better = kept && network.names[0] && !kept.names.includes(network.names[0]) ? network.names[0] : null
   const publicUrl = forDevices ? `https://${forDevices.names[0]}:${forDevices.port}` : null
 
   const plan = [
+    moving ? `a private network is up now (${network.kind}): the device listener moves from this computer only to ${forDevices!.address}, so your other devices can connect. Its certificate authority is new, so the Vocorum app on this computer pairs again: vocorum pair <a name for it> --app --here` : '',
     noNetwork ? `no private network found (no Tailscale or WireGuard address), so only this computer connects. ${OTHER_DEVICES}` : '',
     unbuilt ? 'build the app first (it has not been built in this folder yet)' : stale ? `build the app again (the code is newer than its build)${existing ? ' and restart the hub' : ''}` : '',
     `state in ${paths.root}${existing ? ' (exists, kept)' : ''}, hub port ${hubPort}`,
@@ -332,10 +338,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   // Opening a listener to other devices needs the person's yes, not just an agent's.
   if (forDevices && !options.yes && !(existing?.privateListener?.address === forDevices.address)) {
     if (!process.stdin.isTTY) throw new Error('This opens the hub to your own devices on your private network. Ask the person, then run again with --yes.')
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-    const answer = (await rl.question('Go ahead? [y/N] ')).trim().toLowerCase()
-    rl.close()
-    if (answer !== 'y' && answer !== 'yes') throw new Error('Stopped; nothing changed.')
+    if (!(await ask(moving ? 'Move it? [Y/n] ' : 'Go ahead? [y/N] ', { defaultYes: moving }))) throw new Error('Stopped; nothing changed.')
   }
 
   // 3. state; a new hub must not share a port with one already running

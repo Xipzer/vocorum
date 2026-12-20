@@ -42,4 +42,9 @@ and docs/install.md.`)
 const loader = pathToFileURL(loaderFile).href
 const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', loader, path.join(root, 'src/cli.ts'), ...process.argv.slice(2)], { stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal))
-child.on('exit', (code, signal) => process.exit(signal ? 1 : (code ?? 0)))
+// Bracketed paste off on the way out: a program run inside may have left it on, and a shell that
+// does not turn it on itself would read the markers of the next paste as text (src/ask.ts).
+child.on('exit', (code, signal) => {
+  if (process.stdout.isTTY) process.stdout.write('\x1b[?2004l')
+  process.exit(signal ? 1 : (code ?? 0))
+})

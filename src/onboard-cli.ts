@@ -591,11 +591,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     }
     if (flags['yes'] !== true) {
       if (!process.stdin.isTTY) throw new Error('Run again with --yes to install it.')
-      const readline = await import('node:readline/promises')
-      const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-      const answer = (await rl.question('Update now? [y/N] ')).trim().toLowerCase()
-      rl.close()
-      if (answer !== 'y' && answer !== 'yes') {
+      const { ask } = await import('./ask.ts')
+      if (!(await ask('Update now? [y/N] '))) {
         console.log('Nothing changed.')
         return true
       }
