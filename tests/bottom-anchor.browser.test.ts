@@ -67,18 +67,31 @@ async function settle(p: Page, read: (p: Page) => Promise<number> = gap) {
   return read(p)
 }
 // Pinned: height added at the list's end is followed. Detached, it is left below the view.
+// What the last call saw, for a verdict of false to say: its probe's distance from the end on each
+// of its 4 frames, and the scroll events in them and as the probe went (a list left behind and then
+// put back at the end by the probe's going tells a list let go at its end from one followed late).
+let saw = ''
 const pinned = async (p: Page) => {
-  const off = await p.evaluate(async () => {
+  const { off, said } = await p.evaluate(async () => {
     const el = document.querySelector<HTMLElement>('.app > .chat .chat-history')!
+    const end = () => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)
+    let scrolls = 0
+    const count = () => { scrolls++ }
+    el.addEventListener('scroll', count)
+    const before = end()
     const probe = document.createElement('div')
     probe.style.height = '80px'
     el.firstElementChild!.append(probe)
-    for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r))
+    const each: number[] = []
+    for (let i = 0; i < 4; i++) { await new Promise((r) => requestAnimationFrame(r)); each.push(end()) }
     const off = el.scrollHeight - el.clientHeight - el.scrollTop
+    const during = scrolls
     probe.remove()
     for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r))
-    return off
+    el.removeEventListener('scroll', count)
+    return { off, said: `it saw: from the end before ${before} px, ${each.join(', ')} px on its 4 frames, ${during} scroll events in them, ${scrolls - during} as its probe went, then ${end()} px` }
   })
+  saw = said
   return off <= 1
 }
 // Said when pinned() is false, the verdict unchanged: where the list was, and the probe's distance
@@ -357,7 +370,7 @@ for (const mode of modes)
       try {
         base = await settle(p)
         const first = await pinned(p)
-        expect(first, first ? 'pinned at first' : `pinned at first: ${await unpinned(p)}`).toBe(true)
+        expect(first, first ? 'pinned at first' : `pinned at first: ${saw}; again: ${await unpinned(p)}`).toBe(true)
         await c.run(p, mode)
         const after = await settle(p)
         if (c.room?.includes(mode)) {
@@ -365,7 +378,7 @@ for (const mode of modes)
           expect(await p.evaluate(() => { const el = document.querySelector('.app > .chat .chat-history')!; return el.scrollHeight - el.clientHeight - el.scrollTop }), 'the list at its end').toBeLessThanOrEqual(1)
         } else expect(Math.abs(after - base), 'the newest message moved against the box').toBeLessThanOrEqual(1)
         const still = await pinned(p)
-        expect(still, still ? 'still pinned' : `still pinned: ${await unpinned(p)}`).toBe(true)
+        expect(still, still ? 'still pinned' : `still pinned: ${saw}; again: ${await unpinned(p)}`).toBe(true)
       } finally { await p.context().close() }
     }, 90_000)
 
