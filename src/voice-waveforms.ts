@@ -53,19 +53,24 @@ export async function rebuildOldWaveforms(hub: Hub, log: (line: string) => void 
 }
 
 // The messages that carry this file get its waveform where `which` says, where they are kept, and
-// their readers are told. Answers how many messages it changed.
+// their readers are told. Each is read and written under the mirror's lock for that message, so a
+// mirror write to it in between is not lost. Answers the ids of the messages it changed.
 async function tellMessages(hub: Hub, id: string, waveform: string, which: (a: { id: string; waveform?: string }) => boolean) {
   const prisma = hub.twin.prisma
-  let told = 0
-  for (const message of await prisma.message.findMany({ where: { attachments: { contains: `"${id}"` } } })) {
-    const list = JSON.parse(message.attachments) as Array<{ id: string; waveform?: string }>
-    if (!list.some((a) => a.id === id && which(a))) continue
-    const saved = await prisma.message.update({ where: { id: message.id }, data: { attachments: JSON.stringify(list.map((a) => (a.id === id && which(a) ? { ...a, waveform } : a))) } })
+  const told: string[] = []
+  for (const { id: messageId } of await prisma.message.findMany({ where: { attachments: { contains: `"${id}"` } }, select: { id: true } })) {
+    const saved = await hub.mirror.withMessage(messageId, async () => {
+      const message = await prisma.message.findUnique({ where: { id: messageId } })
+      const list = message ? (JSON.parse(message.attachments) as Array<{ id: string; waveform?: string }>) : []
+      if (!list.some((a) => a.id === id && which(a))) return null
+      return prisma.message.update({ where: { id: messageId }, data: { attachments: JSON.stringify(list.map((a) => (a.id === id && which(a) ? { ...a, waveform } : a))) } })
+    })
+    if (!saved) continue
     const channel = await prisma.channel.findUnique({ where: { id: saved.channelId }, select: { guildId: true } })
     const guildId = channel?.guildId ?? undefined
     const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: saved.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: saved.authorId } }, include: { user: true } }) : null])
     if (author) hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: saved.channelId })
-    told++
+    told.push(saved.id)
   }
   return told
 }
@@ -74,10 +79,11 @@ async function tellMessages(hub: Hub, id: string, waveform: string, which: (a: {
 // delivery carried them, from 2 Dec until they were made on arrival) get them from their audio:
 // the row, and the messages that carry the file where it has none. Run once by hand
 // (POST /admin/mirror/voice-waveforms); `dry` counts and changes nothing. Again, it finds nothing
-// left: only a row with no waveform is taken, and only a file entry with none is filled.
+// left: only a row with no waveform is taken, and only a file entry with none is filled. It answers
+// the ids it filled (attachments) and changed (messages), so they can be put back one by one.
 export async function fillMirroredWaveforms(hub: Hub, { dry }: { dry: boolean }) {
   const rows = (await hub.store.db.execute("SELECT CAST(id AS TEXT) AS id, filename FROM attachments WHERE waveform IS NULL AND uploaded_by LIKE 'mirror-voice:%'")).rows
-  const out = { dry, found: rows.length, noFile: 0, filled: 0, failed: 0, messages: 0 }
+  const out = { dry, found: rows.length, noFile: 0, filled: 0, failed: 0, messages: 0, ids: [] as string[], messageIds: [] as string[] }
   for (const row of rows) {
     const id = String(row['id'])
     const file = path.join(hub.options.paths.attachments, id, String(row['filename']))
@@ -91,7 +97,10 @@ export async function fillMirroredWaveforms(hub: Hub, { dry }: { dry: boolean })
       const changed = await hub.store.db.execute({ sql: 'UPDATE attachments SET waveform = ? WHERE id = ? AND waveform IS NULL', args: [waveform, id] })
       if (!changed.rowsAffected) continue
       out.filled++
-      out.messages += await tellMessages(hub, id, waveform, (a) => !a.waveform)
+      out.ids.push(id)
+      const told = await tellMessages(hub, id, waveform, (a) => !a.waveform)
+      out.messages += told.length
+      out.messageIds.push(...told)
     } catch {
       out.failed++
     }

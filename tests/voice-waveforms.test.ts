@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { fillMirroredWaveforms, oldScale, rebuildOldWaveforms } from '../src/voice-waveforms.ts'
-import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let ffmpeg = true
 try {
@@ -92,10 +92,10 @@ test.skipIf(!ffmpeg)('a voice note mirrored without levels gets them from its au
   fs.rmSync(path.join(t.paths.attachments, gone.attachment, row.filename), { force: true })
 
   // The count changes nothing.
-  expect(await fillMirroredWaveforms(t.hub, { dry: true })).toEqual({ dry: true, found: 2, noFile: 1, filled: 0, failed: 0, messages: 0 })
+  expect(await fillMirroredWaveforms(t.hub, { dry: true })).toEqual({ dry: true, found: 2, noFile: 1, filled: 0, failed: 0, messages: 0, ids: [], messageIds: [] })
   expect((await t.hub.store.getAttachment(one.attachment))!.waveform).toBeNull()
 
-  expect(await fillMirroredWaveforms(t.hub, { dry: false })).toEqual({ dry: false, found: 2, noFile: 1, filled: 1, failed: 0, messages: 1 })
+  expect(await fillMirroredWaveforms(t.hub, { dry: false })).toEqual({ dry: false, found: 2, noFile: 1, filled: 1, failed: 0, messages: 1, ids: [one.attachment], messageIds: [one.message] })
   const made = (await t.hub.store.getAttachment(one.attachment))!.waveform!
   for (const b of bytes(made).slice(1, -1)) expect(Math.abs(b - 147)).toBeLessThanOrEqual(2)
   const { messages } = (await phone.json(`/client/channels/${general}/messages`)) as { messages: Array<{ id: string; attachments: Array<{ id: string; waveform?: string }> }> }
@@ -103,5 +103,24 @@ test.skipIf(!ffmpeg)('a voice note mirrored without levels gets them from its au
   expect(messages.find((m) => m.id === gone.message)!.attachments[0]!.waveform).toBeUndefined()
 
   // Again: only the note with no file is left, and it is left alone.
-  expect(await fillMirroredWaveforms(t.hub, { dry: false })).toEqual({ dry: false, found: 1, noFile: 1, filled: 0, failed: 0, messages: 0 })
+  expect(await fillMirroredWaveforms(t.hub, { dry: false })).toEqual({ dry: false, found: 1, noFile: 1, filled: 0, failed: 0, messages: 0, ids: [], messageIds: [] })
+}, 60_000)
+
+test.skipIf(!ffmpeg)('a mirror write to the message while its levels are filled in is kept, and so are the levels', async () => {
+  const one = await mirrored()
+  const prisma = t.hub.twin.prisma
+  const entries = async () => JSON.parse((await prisma.message.findUniqueOrThrow({ where: { id: one.message } })).attachments) as Array<{ id: string; waveform?: string }>
+  // A mirror write to the message, as the archive's or a catch-up's: it reads, and writes a moment later.
+  let filling: Promise<unknown> = Promise.resolve()
+  await t.hub.mirror.withMessage(one.message, async () => {
+    const read = await entries()
+    filling = fillMirroredWaveforms(t.hub, { dry: false })
+    await waitFor(async () => Boolean((await t.hub.store.getAttachment(one.attachment))!.waveform))
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await prisma.message.update({ where: { id: one.message }, data: { attachments: JSON.stringify([...read, { id: '123456789012345678', filename: 'later.txt', size: 1, url: '', proxy_url: '' }]) } })
+  })
+  await filling
+  const kept = await entries()
+  expect(kept.map((a) => a.id)).toEqual([one.attachment, '123456789012345678'])
+  expect(kept[0]!.waveform).toBe((await t.hub.store.getAttachment(one.attachment))!.waveform)
 }, 60_000)

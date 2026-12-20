@@ -278,7 +278,9 @@ export class Mirror {
     return this.withMessage(message.id, () => this.writeMessage(machine, message, options))
   }
 
-  private withMessage<T>(id: string, write: () => Promise<T>) {
+  // One write at a time to a message: every writer of its attachments takes this (the mirror's own, and
+  // voice-waveforms.ts), so none is lost to a read made before another's write.
+  withMessage<T>(id: string, write: () => Promise<T>) {
     const job = (this.pending.get(id) ?? Promise.resolve()).then(write, write)
     this.pending.set(id, job)
     return job.finally(() => { if (this.pending.get(id) === job) this.pending.delete(id) })
