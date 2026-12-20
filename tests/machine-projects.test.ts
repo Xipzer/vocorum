@@ -102,3 +102,14 @@ test('only the owner; a machine that is away is 503, one that does not answer 50
   expect((await call(owner, `/client/machines/${MACHINE}/projects`)).status).toBe(504)
   expect(await t.hub.machineProjects.list(MACHINE)).toBeNull()
 })
+
+test('a machine whose Kimaki answers in #general (no category of its own) is still listed', async () => {
+  const minted = await t.hub.store.addBot('laptop')
+  await t.hub.store.addBot('talk')
+  await t.hub.reload()
+  const names = ((await owner.json('/client/overview')).machines as Array<{ name: string; online: boolean | null }>).map((m) => m.name)
+  expect(names).toContain('laptop')
+  expect(names).not.toContain('talk')
+  expect(names.filter((n) => n.toLowerCase() === MACHINE)).toHaveLength(1)
+  expect(minted.clientId).toBeTruthy()
+})

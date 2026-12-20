@@ -4,6 +4,8 @@
 // only when a message, edit, typing event or thread change arrives.
 
 import { PROJECTS_FEATURE } from './machine-projects.ts'
+import { ADMIN_MACHINE } from './admin.ts'
+import { TALK_MACHINE } from './talk-post.ts'
 import { Links } from './links.ts'
 import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
@@ -644,20 +646,30 @@ export class Sessions {
     }
     // A machine in several guilds has a category in each: list it once.
     const seen = new Set<string>()
-    return categories.flatMap((category) => {
+    const summary = (name: string): MachineSummary => {
+      const bot = bots.find((b) => b.machine.toLowerCase() === name.toLowerCase())
+      return {
+        name,
+        online: bot ? connected.has(`${bot.clientId}:${bot.secretHash}`) : null,
+        ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
+        ...(this.hub.queues.hasFeature(name, PROJECTS_FEATURE) && { features: [PROJECTS_FEATURE] }),
+      }
+    }
+    const listed = categories.flatMap((category) => {
       const name = this.machineOf(category.name ?? '')
       if (!name || seen.has(name.toLowerCase())) return []
       seen.add(name.toLowerCase())
-      const bot = bots.find((b) => b.machine.toLowerCase() === name.toLowerCase())
-      return [
-        {
-          name,
-          online: bot ? connected.has(`${bot.clientId}:${bot.secretHash}`) : null,
-          ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
-          ...(this.hub.queues.hasFeature(name, PROJECTS_FEATURE) && { features: [PROJECTS_FEATURE] }),
-        },
-      ]
+      return [summary(name)]
     })
+    // A machine whose Kimaki answers in Home #general (kimaki-general.ts, --default-channel) may
+    // have no category: its hub bot names it. The hub's own bots are no machines.
+    for (const bot of bots) {
+      const key = bot.machine.toLowerCase()
+      if (seen.has(key) || key === TALK_MACHINE || key === ADMIN_MACHINE) continue
+      seen.add(key)
+      listed.push(summary(bot.machine))
+    }
+    return listed
   }
 
   private checkingMachines = false
