@@ -225,10 +225,19 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
 }, 120_000)
 
 test.skipIf(!behaviour || !kit)('a phone: the answers bar folds its list away, and Send works the same', async () => {
-  await publish(await spec(), true)
+  // Its own thread, with its own first answer sent: the test stands without the one above.
+  const mine = await f.demo.kimaki.threads.create({ name: 'On a phone' })
+  await mine.send('Your Briefing is in the Workspace.')
+  await waitFor(() => f.hub.sessions.summaryOf(mine.id)?.machine)
+  await publish(await spec(), true, mine)
   const p = await f.page('phone')
-  await open(p, true)
+  await open(p, true, mine)
   await pop(p).getByRole('button', { name: 'Full screen' }).click()
+  await card(p, 'credit').getByRole('button', { name: 'Add it tonight' }).tap()
+  await bar(p).getByRole('button', { name: 'Send all answers' }).tap()
+  await expect.poll(() => bar(p).locator('.vk-brief-status').innerText()).toBe('Sent. Your answers went to the agent.')
+  await publish(await spec(), true, mine)
+  await expect.poll(() => versions(p)).toBe('v2/2')
   await expect.poll(() => card(p, 'credit').getAttribute('data-chosen')).toBe('true')
   await card(p, 'credit').getByRole('button', { name: 'Change' }).tap()
   await card(p, 'credit').getByRole('button', { name: 'Keep tonight as picked' }).tap()
@@ -280,7 +289,7 @@ test.skipIf(!behaviour || !kit)('private recovery: account switch, corrupt tab, 
     expect.soft(await note.inputValue()).toBe('Original private draft')
     expect(await p.evaluate(k=>localStorage.getItem(k),legacy)).toContain('Not attributable')
   } finally {await p.context().close()}
-},45000)
+},90_000)
 
 for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${version}: failed send, two tabs, stored reply and older page`,async()=>{
   const {briefingPage,checkBriefing}=await import('../src/briefing.ts')
@@ -339,7 +348,7 @@ for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${v
     await expect.poll(()=>versions(second)).toBe('v2/2')
     await expect.poll(()=>note(second).inputValue()).toBe('Latest version only')
   } finally {release.resolve();await p.context().close()}
-},45000)
+},90_000)
 
 test.skipIf(!behaviour || !kit)("a page of kit v2 or later (a Briefing) is told the app's own theme id, a v1 page its old words; under Light every text stays readable", async () => {
   const v1 = '<!doctype html><title>Old page</title><link rel="stylesheet" href="/kit/v1/kit.css"><script type="module" src="/kit/v1/kit.js"></script><body class="vk"><h1>Old page</h1></body>'

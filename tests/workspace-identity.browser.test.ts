@@ -333,7 +333,8 @@ test.skipIf(!enabled)('a missing intermediate file never redirects an old answer
     await pop.locator('.wsp-title').click()
     await p.locator('.sheet-item', { hasText: 'Review plan' }).click()
     await page.getByText('Current', { exact: true }).waitFor()
-    expect(await pop.locator('.look-versions').innerText()).toBe('v3/3')
+    // Trimmed: WebKit's innerText puts line breaks around the label's buttons.
+    expect((await pop.locator('.look-versions').innerText()).trim()).toBe('v3/3')
     expect(new URL(p.url()).hash).toMatch(/plan@3$/)
     await pop.getByRole('button', { name: 'Older version' }).click()
     await page.getByText('Original', { exact: true }).waitFor()
