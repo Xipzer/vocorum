@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
+import { focusHome } from './live-rows.ts'
 
 type Choice = { value: string; label: string }
 type Key = 'from' | 'in' | 'has' | 'mentions' | 'author' | 'during' | 'before' | 'after'
@@ -48,16 +49,16 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
   const field = (key: Key, title: string, hint: string, choices: Choice[], placeholder: string, multiple = false) => {
     const values = draft[key] ?? []
     const options = choices.filter(c => !values.includes(c.value))
-    return <div className="search-filter-field">
+    return <div className="search-filter-field" {...focusHome}>
       <label htmlFor={`filter-${key}`}>{title}</label>
       <span>{hint}</span>
       <select id={`filter-${key}`} value="" disabled={!options.length} onChange={e => update(key, [...(multiple ? values : []), e.target.value])}>
         <option value="" disabled>{placeholder}</option>
         {options.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
       </select>
-      {values.length > 0 && <div className="search-filter-picks">{values.map((v, i) => {
+      {values.length > 0 && <div className="search-filter-picks" {...focusHome} data-row-action="">{values.map((v, i) => {
         const label = choices.find(c => c.value === v)?.label ?? (/^\d{15,}$/.test(v) ? (key === 'in' ? 'Channel' : 'Member') : v)
-        return <button type="button" key={i} aria-label={`Remove ${label}`} onClick={() => update(key, values.filter((_, at) => i !== at))}>{label}<Icon name="close" size={14} /></button>
+        return <button type="button" key={v} aria-label={`Remove ${label}`} onClick={() => update(key, values.filter((_, at) => i !== at))}>{label}<Icon name="close" size={14} /></button>
       })}</div>}
     </div>
   }
@@ -75,9 +76,9 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
     {field('in', 'In', 'Sent in any of these channels', channels, 'Select a channel', true)}
     {field('has', 'Has', 'Includes all selected types of content', has.map(value => ({ value, label: value === 'pin' ? 'Pinned' : value[0]!.toUpperCase() + value.slice(1) })), 'Any content', true)}
     {field('mentions', 'Mentions', 'Messages that mention you', [{ value: 'me', label: 'Me' }], 'Any mention')}
-    <div className="search-filter-field">
+    <div className="search-filter-field" {...focusHome}>
       <b>Date</b><span>When the message was sent</span>
-      {selected.map(date => <div className="search-filter-date" key={date}>
+      {selected.map(date => <div className="search-filter-date" data-row-action="" key={date}>
         <select aria-label="Date comparison" value={date} onChange={e => {
           const next = e.target.value as DateKey
           setDraft({ ...draft, [date]: [], [next]: draft[date] ?? [] })
@@ -85,7 +86,7 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
         <input aria-label="Message date" type="date" value={draft[date]?.[0] ?? ''} onChange={e => update(date, [e.target.value])} />
         <button type="button" className="icon-button" aria-label="Remove date" onClick={() => update(date, [])}><Icon name="close" size={16} /></button>
       </div>)}
-      {!selected.includes('during') && selected.length < 2 && <button type="button" className="button medium" onClick={() => update(!selected.length ? 'during' : selected[0] === 'before' ? 'after' : 'before', [''])}>+ Add date</button>}
+      {!selected.includes('during') && selected.length < 2 && <button type="button" className="button medium" data-row-action="" onClick={() => update(!selected.length ? 'during' : selected[0] === 'before' ? 'after' : 'before', [''])}>+ Add date</button>}
     </div>
     {advanced && field('author', 'Author Type', 'Who sent the message', [{ value: 'user', label: 'People' }, { value: 'bot', label: 'Bots' }], 'Anyone')}
     {combined.length > 500 && <div role="alert" className="error">Shorten the search to 500 characters.</div>}

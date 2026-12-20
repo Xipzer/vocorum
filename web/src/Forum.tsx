@@ -15,6 +15,7 @@ import { ago } from './SettingsKit.tsx'
 import { can, P } from './perms.ts'
 import { topicText } from './text.ts'
 import { snowflakeGt, store, useLasts, useStore } from './store.ts'
+import { focusHome } from './live-rows.ts'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 
@@ -244,6 +245,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
   return (
     <form
       className="forum-new"
+      {...focusHome}
       onSubmit={(e) => {
         e.preventDefault()
         post()
@@ -255,7 +257,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
         <div className="forum-tags">{selected.map(tag => <TagChip key={tag.id} tag={tag} />)}</div>
       ) : <TagPicker forum={forum} picked={tags} disabled={busy || !canPost} onChange={setTags} />}
       {restricted.length > 0 && (
-        <div role="status">
+        <div role="status" data-row-action="">
           Only moderators can apply {restricted.map(t => t.name).join(', ')}.{' '}
           {restricted.map(t => <button key={t.id} type="button" className="link-button" disabled={busy || !canPost}
             onClick={() => setTags(ids => ids.filter(id => id !== t.id))}>Remove {t.name}</button>)}
@@ -329,9 +331,9 @@ export function ForumTagsEditor({ forum, disabled, onError }: { forum: Channel; 
     </button>
   )
   return (
-    <div className="forum-tag-editor">
+    <div className="forum-tag-editor" {...focusHome}>
       {tags.map((t, i) => (
-        <div key={t.id} className="forum-tag-row">
+        <div key={t.id} className="forum-tag-row" data-row-action="">
           {emojiButton(t, i, `Emoji for ${t.name}`)}
           <input
             className="settings-input"

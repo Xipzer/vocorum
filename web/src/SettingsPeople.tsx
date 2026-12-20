@@ -18,6 +18,7 @@ import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, 
 import { dayTime } from './text.ts'
 import { useBackEntry, useLayer } from './layers.ts'
 import { W } from './menu-words.ts'
+import { focusHome } from './live-rows.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
@@ -884,9 +885,9 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           onConfirm={remove}
         />
       )}
-      <div className="settings-chips" aria-label={`Roles of ${nameOf(user)}`}>
+      <div className="settings-chips" {...focusHome} aria-label={`Roles of ${nameOf(user)}`}>
         {held.map((r) => (
-          <span key={r.id} className="settings-chip">
+          <span key={r.id} className="settings-chip" data-row-action="">
             <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
             {r.name}
             {editRoles && ctx.manageable(r) && (

@@ -7,7 +7,7 @@ import { api } from './api.ts'
 import { useDestinations } from './destinations.ts'
 import { Dialog } from './Dialog.tsx'
 import { HoldRow } from './HoldRow.tsx'
-import { liveRows } from './live-rows.ts'
+import { focusHome, liveRows } from './live-rows.ts'
 import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
 import { store } from './store.ts'
@@ -177,7 +177,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
         ))}
         {rows.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
       </div>
-      <div ref={editor} className="share-message">
+      <div ref={editor} className="share-message" {...focusHome}>
         {files.length > 0 && (
             <ul className="share-files" aria-label="Attachments" {...liveRows}>
               {files.map((f, i) => {
@@ -188,7 +188,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
                 const remove = <button type="button" disabled={frozen} className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => setFiles(list => list.filter(file => file !== f))}>
                   <Icon name="close" size={14} />
                 </button>
-                return <li key={shared.files.indexOf(f)} className="share-file" aria-label={f.name}>
+                return <li key={shared.files.indexOf(f)} className="share-file" data-row-action="" aria-label={f.name}>
                   {desktop ? <>{name}{remove}</> : <HoldRow className="share-attachment" label={`attachment ${i + 1}, ${f.name}`} title={f.name} actions={!frozen && [{ id: 'remove', label: 'Remove Attachment', name: `Remove ${f.name}`, icon: 'close', tone: 'destructive', run: () => setFiles(list => list.filter(file => file !== f)) }]}>{name}</HoldRow>}
                 </li>
               })}

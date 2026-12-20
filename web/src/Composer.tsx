@@ -53,6 +53,7 @@ import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { haptic } from './haptics.ts'
 import { useFittedLine } from './fit-line.ts'
 import { handling, listen, mark } from './perf.ts'
+import { liveRows } from './live-rows.ts'
 
 type Upload = DraftFile
 
@@ -161,7 +162,7 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
       <span className="upload-tile-name" title={upload.name}>
         {upload.name}
       </span>
-      <div className="upload-actions" role="toolbar" aria-label="Attachment actions">
+      <div className="upload-actions" data-row-action="" role="toolbar" aria-label="Attachment actions">
         <button className="icon-button" aria-pressed={upload.spoiler} aria-label={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} title={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} onClick={onSpoiler}>
           <Icon name={upload.spoiler ? 'eyeOff' : 'eye'} size={18} />
         </button>
@@ -273,7 +274,7 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
         )}
         {(busy || up) && <UploadProgress upload={upload} up={!busy} />}
       </button>
-      <button className="upload-thumb-remove" aria-label={`Remove ${upload.name}`} onClick={onRemove}>
+      <button className="upload-thumb-remove" data-row-action="" aria-label={`Remove ${upload.name}`} onClick={onRemove}>
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <path d="m6 6 8 8M14 6l-8 8" />
         </svg>
@@ -2045,7 +2046,7 @@ export function Composer({
       {/* A phone, and a touch tablet as Discord's iPad: thumbnails above the box, a tap opens the file's sheet. */}
       {!desktop && thumbs.length > 0 && (
         // A sideways drag here is the row's own, never the way back to the list.
-        <ul ref={rowEnd} className="upload-row" aria-label="Attachments" data-swipe="off" onPointerDownCapture={thumbPress}>
+        <ul ref={rowEnd} className="upload-row" aria-label="Attachments" {...liveRows} data-swipe="off" onPointerDownCapture={thumbPress}>
           {thumbs.map(({ u, leaving }) => (
             <UploadThumb key={u.key} upload={u} leaving={leaving} onOpen={(from) => previewFile(u, from)} onRetry={() => draftFiles.retry(draftKey, u.key)} onRemove={() => removeUpload(u)} />
           ))}
@@ -2155,7 +2156,7 @@ export function Composer({
           />
         )}
         {desktop && uploads.length > 0 && (
-          <ul ref={attachmentWheel} className="upload-tiles" aria-label="Attachments">
+          <ul ref={attachmentWheel} className="upload-tiles" aria-label="Attachments" {...liveRows}>
             {uploads.map((u) => (
               <UploadTile
                 key={u.key}

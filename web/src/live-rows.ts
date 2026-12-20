@@ -39,10 +39,9 @@ export function parkOnList(list: HTMLElement) {
 }
 
 
-// The list survives a live update; individual actions may not. Don't move
-// focus to an action on a different item (Enter could already be down), and don't leave it on the
-// page either (the keyboard would start again from the top): the list keeps the keyboard's place.
-export const liveRows = {
+// A place that keeps the keyboard's place for what comes and goes in it, with no rows of its own to
+// hold (a message for its reactions, the chat for its messages, a field for its chips): the same rule.
+export const focusHome = {
   'data-live-rows': '',
   onFocusCapture(e: FocusEvent<HTMLElement>) {
     const action = e.target, list = e.currentTarget
@@ -80,6 +79,13 @@ export const liveRows = {
       })
     }, { once: true })
   },
+}
+
+// The list survives a live update; individual actions may not. Don't move
+// focus to an action on a different item (Enter could already be down), and don't leave it on the
+// page either (the keyboard would start again from the top): the list keeps the keyboard's place.
+export const liveRows = {
+  ...focusHome,
   onTouchStartCapture: handling('touchstart', (e: TouchEvent<HTMLElement>) => {
     const target = e.target
     if (!(target instanceof Element) || !target.closest('.hold-row[data-hold]') || !e.currentTarget.contains(target)) return

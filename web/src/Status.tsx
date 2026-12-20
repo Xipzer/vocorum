@@ -6,6 +6,7 @@ import type { ChosenStatus, CustomStatus, HubState, Presence, PresenceStatus } f
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { store } from './store.ts'
+import { focusHome } from './live-rows.ts'
 
 export const STATUS_TEXT: Record<PresenceStatus, string> = { online: 'Online', idle: 'Idle', dnd: 'Do Not Disturb', invisible: 'Invisible', offline: 'Offline' }
 export const STATUS_SUB: Partial<Record<ChosenStatus, string>> = { dnd: 'You will not receive desktop notifications', invisible: 'You will appear offline' }
@@ -47,7 +48,7 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
         </button>
       ))}
       <div className="menu-rule" />
-      <div className="status-custom">
+      <div className="status-custom" {...focusHome} data-row-action="">
         <button className="menu-item" onClick={() => (onDone(), onCustom())}>
           <Icon name="smile" size={20} />
           <span className="status-item-text">{custom ? custom.text : 'Set Custom Status'}</span>
