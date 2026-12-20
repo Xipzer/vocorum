@@ -56,6 +56,9 @@ export type HubConfig = {
   // The owner's private Admin server (vocorum admin setup): only the owner and the admin bot.
   adminGuildId?: string | null
   adminBotReady?: boolean
+  // The owner made a server the hub already held its home (vocorum guilds primary, home-server.ts),
+  // so the home may be one copied from Discord. Absent: the home is the one this hub made.
+  homeChosen?: true | null
 }
 
 export type HubPaths = ReturnType<typeof hubPaths>

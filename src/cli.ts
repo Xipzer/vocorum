@@ -6,7 +6,7 @@
 //   bots list | bots revoke <machine>
 //   bots guilds <machine> <ID|NAME,...>             set which guilds a bot is in (default: the primary one)
 //   bots user <machine> <NAME> | --shared           the machine is its own bot user (named), or the shared bot again
-//   guilds add <name> | guilds list | guilds rename <ID|NAME> <new name>
+//   guilds add <name> | guilds list | guilds rename <ID|NAME> <new name> | guilds primary <ID|NAME> | guilds remove <ID|NAME>
 //   people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN]   a person with a 24-hour pairing code
 //   people list | people remove <username>                                   (the hub must be running)
 //   machines icon <machine> avatar|guild_icon <image file|none>                 a machine's bot avatar or server icon
@@ -137,6 +137,7 @@ Move from Discord
   discord status           how far an import or a purge has got
   discord purge            plan, then delete, what you moved off Discord
   discord report           what moved, what was deleted, what Discord still keeps
+  discord servers          which of your Discord servers the hub does not hold
 
 Bots and machines
   kimaki setup <machine>   a Kimaki on this machine that lives on the hub
@@ -154,7 +155,7 @@ People and devices
   projects add|list        a channel for a project folder in the hub's Kimaki
 
 Servers and settings
-  guilds add|list|rename
+  guilds add|list|rename|primary|remove
   channels list            every channel, by server
   config get|set
   private setup|status|off|retire-legacy    HTTPS on one private address
@@ -182,13 +183,14 @@ vocorum devices list
 vocorum devices revoke <id|name>
 
 add makes a single-use pairing code (10 minutes unless --ttl). vocorum pair also prints a QR code.`,
-  guilds: 'vocorum guilds add <name>\nvocorum guilds list\nvocorum guilds rename <ID|NAME> <new name>',
+  guilds: 'vocorum guilds add <name>\nvocorum guilds list\nvocorum guilds rename <ID|NAME> <new name>\nvocorum guilds primary <ID|NAME>   make a server the hub holds its home\nvocorum guilds remove <ID|NAME>    remove a server and everything in it (back up first)',
   machines: "vocorum machines icon <machine> avatar|guild_icon <image file|none>\n\nSets a machine's bot picture or its server icon.",
   discord: `vocorum discord scan       what is there, and what the bot cannot read (read only)
 vocorum discord import     copy servers into the hub
 vocorum discord status     how far an import or a purge has got
 vocorum discord purge      plan, then delete, what you moved off Discord
 vocorum discord report     what moved, what was deleted, what Discord still keeps
+vocorum discord servers    which of your Discord servers the hub does not hold
 
 Add --help to each for its options, for example: vocorum discord import --help`,
   kimaki: `vocorum kimaki setup <machine> [--guild ID|NAME,...] [--kimaki PATH] [--lock-port N] [--peer-data-dir DIR] [--no-service] [-- kimaki args]
@@ -369,6 +371,32 @@ async function main() {
       const config = requireConfig()
       const guilds = await withStore((store) => guildList(store, config))
       for (const guild of guilds) console.log(`${guild.id}\t${guild.name}${guild.id === config.guildId ? '\t(primary)' : ''}`)
+      return
+    }
+    case 'guilds primary': {
+      const config = requireConfig()
+      if (!name) throw new Error('usage: guilds primary <ID|NAME>')
+      const { choosePrimary } = await import('./home-server.ts')
+      const chosen = await withStore(async (store) => choosePrimary(await guildList(store, config), config, args.slice(2).join(' ')))
+      initHub(paths, chosen)
+      console.log(`"${chosen.guildName}" is the home server. Restart the hub to apply: vocorum restart`)
+      return
+    }
+    case 'guilds remove': {
+      const config = requireConfig()
+      const sure = args.includes('--yes')
+      const key = args.slice(2).filter((a) => a !== '--yes').join(' ')
+      if (!key) throw new Error('usage: guilds remove <ID|NAME> [--yes] (back up first: vocorum backup)')
+      const { pickServer } = await import('./home-server.ts')
+      const guild = await withStore(async (store) => pickServer(await guildList(store, config), key))
+      const will = (await admin(config, 'GET', `/admin/guilds/${guild.id}`)) as { channels: number; messages: number }
+      if (!sure) {
+        console.log(`"${guild.name}" (${guild.id}): ${will.channels} channels and threads, ${will.messages} messages. Removing it cannot be undone; its stored files stay on disk.`)
+        console.log(`To remove it: vocorum guilds remove ${guild.id} --yes`)
+        return
+      }
+      const removed = (await admin(config, 'DELETE', `/admin/guilds/${guild.id}`)) as { channels: number; messages: number }
+      console.log(`Removed "${guild.name}" (${guild.id}): ${removed.channels} channels and threads, ${removed.messages} messages. Its stored files stay on disk.`)
       return
     }
     case 'guilds rename': {

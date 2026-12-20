@@ -2836,6 +2836,16 @@ function Main() {
     if (linkOnly) return
     localStorage.setItem(lastKey, JSON.stringify({ ...JSON.parse(localStorage.getItem(lastKey) ?? '{}'), [openGuild]: current }))
   }, [current, openGuild, linkOnly])
+  // A server removed from the hub: if it was the one picked, or a chat of it is open, the home
+  // server takes its place (its last chat, as from the rail).
+  const goneGuild = useStore((d) => d.goneGuild)
+  const pickGuildRef = useRef<((id: string) => void) | null>(null)
+  useEffect(() => {
+    const home = store.data.state?.guild.id
+    if (!goneGuild || !home) return
+    if (guildPick === goneGuild.id || (current && goneGuild.channels.includes(current))) pickGuildRef.current?.(home)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per removal
+  }, [goneGuild])
   // The hub owner's rail entry that is picked: from opening its page until a channel it does not own.
   const owner = state?.hub_owner === true
   const railFor = (id: string | null) => (owner && id ? extensions.find((e) => e.rail && (id === `x:${e.id}` || (railPick === e.id && e.rail.owns?.(id))))?.id ?? null : null)
@@ -3496,6 +3506,7 @@ function Main() {
       takeRoute.current?.()
     }
   }
+  pickGuildRef.current = pickGuild
   const open = (id: string) => {
     // Phones, from the list: a chat with no messages here yet slides in once they are (or after
     // OPEN_WAIT_MS), not as an empty skeleton they then land on mid-slide or after it (Xipz: the

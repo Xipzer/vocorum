@@ -755,6 +755,24 @@ async function printPairing(links: { setup: string | null; app: string; native: 
   if (links.native && process.platform === 'linux' && /microsoft/i.test((() => { try { return fs.readFileSync('/proc/version', 'utf8') } catch { return '' } })())) console.log(`The app on this PC's Windows side: vocorum pair windows --here`)
 }
 
+// The Discord app his sign-in for the server check uses: this machine's Kimaki app (--kimaki), or
+// --client-id with --secret-file (a file only he can read).
+async function discordApp(flags: Record<string, string | true>): Promise<{ client_id: string; client_secret: string }> {
+  const id = str(flags['client-id'])
+  const file = str(flags['secret-file'])
+  if (id && file) return { client_id: id, client_secret: fs.readFileSync(file, 'utf8').trim() }
+  if (flags['kimaki'] === undefined) throw new Error('Pass --kimaki (this machine\'s Kimaki app) or --client-id ID --secret-file FILE')
+  const { createClient } = await import('@libsql/client')
+  const db = createClient({ url: `file:${path.join(typeof flags['kimaki'] === 'string' ? flags['kimaki'] : path.join(os.homedir(), '.kimaki'), 'kimaki.db')}` })
+  try {
+    const row = (await db.execute("SELECT client_id, client_secret FROM bot_tokens WHERE client_id IS NOT NULL AND client_secret IS NOT NULL ORDER BY (bot_mode = 'self_hosted') DESC, last_used_at DESC LIMIT 1")).rows[0]
+    if (!row || typeof row['client_id'] !== 'string' || typeof row['client_secret'] !== 'string') throw new Error('Kimaki has no saved app id and secret')
+    return { client_id: row['client_id'], client_secret: row['client_secret'] }
+  } finally {
+    db.close()
+  }
+}
+
 async function discordCommand(sub: string | undefined, rest: string[], flags: Record<string, string | true>, json: boolean, argv: string[]) {
   const emit = async (value: unknown, text: () => unknown) => (json ? console.log(JSON.stringify(value, null, 1)) : await text())
   const guilds = rest.length === 0 || rest[0] === 'all' ? ('all' as const) : rest
@@ -862,13 +880,33 @@ async function discordCommand(sub: string | undefined, rest: string[], flags: Re
     })
     return
   }
+  // Which of his Discord servers the hub does not hold, from his own view (discord-servers.ts).
+  if (sub === 'servers') {
+    const config = requireConfig()
+    const { HubAdmin } = await import('./discord/local.ts')
+    const admin = new HubAdmin(config, paths)
+    if (flags['app'] !== undefined) {
+      const app = await discordApp(flags)
+      const set = await admin.call<{ redirect_uri: string }>('POST', '/admin/discord/app', app)
+      await emit(set, () => console.log(`Discord app set. In the Discord developer portal, under this app's OAuth2 redirects, add: ${set.redirect_uri}`))
+      return
+    }
+    const inventory = await admin.call<import('./discord-servers.ts').ServerInventory>('GET', '/admin/discord/servers')
+    await emit(inventory, () => {
+      if (!inventory.app) return console.log('No Discord app is set for the check: vocorum discord servers --app --kimaki')
+      if (!inventory.checked_at) return console.log('Your server list has not been read yet: Settings, Setup and health, in the app.')
+      console.log(`Your servers, as Discord listed them ${inventory.checked_at.slice(0, 16)}: ${inventory.in_hub.length} in the hub, ${inventory.missing.length} not.`)
+      for (const g of inventory.missing) console.log(`  not in the hub: ${g.name} (${g.id}), ${g.reachable_by.length ? `reached by ${g.reachable_by.map((b) => b.name).join(', ')}` : 'no bot that told the hub its servers is in it'}`)
+    })
+    return
+  }
   if (sub === 'report') {
     const { writeReport } = await import('./discord/purge.ts')
     const file = writeReport(paths)
     await emit({ report: file }, () => console.log(`${fs.readFileSync(file, 'utf8')}\nWritten to ${file}`))
     return
   }
-  throw new Error('usage: discord scan|import|status|purge|report (see vocorum help)')
+  throw new Error('usage: discord scan|import|status|purge|report|servers (see vocorum help)')
 }
 
 const PERMISSION_NAMES: Record<string, string> = {

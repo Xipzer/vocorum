@@ -775,6 +775,29 @@ export class HubStore {
     }))
   }
 
+  // A server gone from the hub (home-server.ts): its row and what the hub keeps by it, its chats
+  // (channels and threads) and their messages. Its channels and messages are the twin's, removed
+  // with its guild. Kept: its custom emoji (a message elsewhere may still show one, community.ts
+  // serveEmoji), the record of a Forward the hub made elsewhere of a message in it (forwardedFile:
+  // the forward keeps its copy), and the stored files on disk.
+  async removeGuild(id: string, chats: string[], messages: string[]) {
+    const present = new Set((await this.rows("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => String(r['name'])))
+    const inChats = JSON.stringify(chats), inMessages = JSON.stringify(messages)
+    const by = (table: string, column: string, list: string) => ({ sql: `DELETE FROM ${table} WHERE ${column} IN (SELECT value FROM json_each(?))`, args: [list] })
+    const byChat = (table: string, column = 'channel_id') => by(table, column, inChats)
+    const statements = [
+      // The search index first: its text rows are found through message_index.
+      ...(present.has('message_fts') && present.has('message_index') ? [{ sql: 'DELETE FROM message_fts WHERE rowid IN (SELECT id FROM message_index WHERE channel_id IN (SELECT value FROM json_each(?)))', args: [inChats] }] : []),
+      ...REMOVED_WITH_CHATS.filter(([table]) => present.has(table)).map(([table, column]) => byChat(table, column)),
+      ...(present.has('message_origins') ? [by('message_origins', 'message_id', inMessages)] : []),
+      by('forwarded_files', 'message_id', inMessages),
+      { sql: 'DELETE FROM bot_guilds WHERE guild_id = ?', args: [id] },
+      { sql: 'DELETE FROM user_guild_settings WHERE guild_id = ?', args: [id] },
+      { sql: 'DELETE FROM guilds WHERE id = ?', args: [id] },
+    ]
+    await this.db.batch(statements, 'write')
+  }
+
   async findGuild(idOrName: string): Promise<GuildRow | null> {
     const key = idOrName.toLowerCase()
     return (await this.listGuilds()).find((g) => g.id === idOrName || g.name.toLowerCase() === key) ?? null
@@ -1215,3 +1238,15 @@ export function outsideStore(paths: HubPaths) {
     throw error
   }
 }
+
+// The hub's tables kept by a chat (channel or thread id), and that column: emptied for a removed
+// server's chats (removeGuild).
+const REMOVED_WITH_CHATS: Array<[string, string]> = [
+  ['message_index', 'channel_id'], ['message_mentions', 'channel_id'], ['mention_dismissals', 'channel_id'],
+  ['read_state', 'channel_id'], ['user_read_state', 'channel_id'], ['user_bookmarks', 'channel_id'],
+  ['favourites', 'channel_id'], ['user_favourites', 'channel_id'], ['channel_overwrites', 'channel_id'],
+  ['schedules', 'channel_id'], ['hub_made', 'channel_id'], ['poll_ballots', 'channel_id'],
+  ['message_nonces', 'channel_id'], ['opened_modals', 'channel_id'], ['output_views', 'channel_id'],
+  ['user_output_views', 'channel_id'], ['jobs', 'thread_id'], ['retired_job_runs', 'thread_id'],
+  ['user_left_threads', 'thread_id'],
+]

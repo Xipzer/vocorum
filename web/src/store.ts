@@ -97,6 +97,8 @@ type Data = {
   // Guilds whose old directory cannot supply search results until refreshed.
   pendingAccess?: ReadonlySet<string>
   viewerVersion?: number
+  // The last server removed from the hub (GUILD_DELETE) and its chats, so a page open on one leaves it.
+  goneGuild?: { id: string; channels: string[] }
   /** A slow first event greeting is not a failed connection. */
   eventsClosed?: boolean
   // A greeting confirms transport, not the presence snapshot for that connection.
@@ -2405,6 +2407,22 @@ class Store {
       case 'GUILD_CREATE':
         void this.loadState()
         break
+      // A server removed from the hub: off the rail and out of the lists at once, its chats noted
+      // for the page (App leaves an open one for the home server), then the hub's own list.
+      case 'GUILD_DELETE': {
+        const g = d as { id: string }
+        const state = this.data.state
+        if (state) {
+          const own = new Set(state.channels.filter((c) => c.guild_id === g.id).map((c) => c.id))
+          const gone = new Set([...own, ...state.threads.filter((c) => c.guild_id === g.id || (c.parent_id && own.has(c.parent_id))).map((c) => c.id)])
+          this.set({
+            state: { ...state, guilds: state.guilds?.filter((x) => x.id !== g.id), channels: state.channels.filter((c) => !gone.has(c.id)), threads: state.threads.filter((c) => !gone.has(c.id)) },
+            goneGuild: { id: g.id, channels: [...gone] },
+          })
+        }
+        void this.loadState()
+        break
+      }
       case 'GUILD_UPDATE': {
         const g = d as { id: string; name: string; icon?: string | null }
         const state = this.data.state

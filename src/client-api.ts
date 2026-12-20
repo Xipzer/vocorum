@@ -39,6 +39,7 @@ import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
 import { SEARCH_MEDIA_FEATURE } from './search.ts'
+import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } from './discord-servers.ts'
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 
 const INTERACTION_WAIT_MS = 3000
@@ -138,6 +139,14 @@ export class ClientApi {
     const method = req.method ?? 'GET'
     const mutating = method !== 'GET' && method !== 'HEAD'
     if (pathname.startsWith('/client/auth/')) return this.handleAuth(req, res, pathname, method)
+    // Discord sends his browser back here from its own site, so the session cookie (SameSite=Strict)
+    // does not come with it: the single-use state that his signed-in device asked for stands in.
+    if (method === 'GET' && pathname === DISCORD_SERVERS_CALLBACK) {
+      const query = new URL(req.url ?? '/', 'http://x').searchParams
+      const done = await this.hub.discordServers.finish(query.get('code'), query.get('state')).then(() => 'ok', () => 'failed')
+      res.writeHead(303, { location: `${DISCORD_SERVERS_DONE}?discord_servers=${done}`, 'cache-control': 'no-store' })
+      return res.end()
+    }
     if (mutating) this.hub.auth.checkCsrf(req)
     const device = await this.hub.auth.requireDevice(req)
     const v: Viewer = { userId: this.hub.userOf(device), device }
@@ -470,6 +479,12 @@ export class ClientApi {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes plans and keys')
       const acted = await this.hub.planUsage.handleClient(req, pathname, v.userId)
       if (acted !== undefined) return send(200, acted)
+    }
+    // His Discord servers the hub does not hold (discord-servers.ts): the hub owner's alone.
+    if (pathname.startsWith('/client/setup/discord-servers')) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner checks Discord servers')
+      if (method === 'GET' && pathname === '/client/setup/discord-servers') return send(200, await this.hub.discordServers.inventory())
+      if (method === 'POST' && pathname === '/client/setup/discord-servers/check') return send(200, this.hub.discordServers.begin(v.device.id))
     }
     // The hub machine's services are the hub owner's alone.
     if (pathname.startsWith('/client/services') && !this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner manages services')

@@ -234,7 +234,10 @@ export class Community {
   // "on Discord", never "offline" (X057).
   async onDiscord(pending: Set<string>): Promise<Set<string>> {
     if (!pending.size) return new Set()
-    const own = new Set([this.hub.options.config.guildId, this.hub.options.config.adminGuildId].filter(Boolean))
+    // The home counts as the hub's own only when the hub made it; a home chosen from the servers
+    // it holds may be one copied from Discord (home-server.ts).
+    const { guildId, adminGuildId, homeChosen } = this.hub.options.config
+    const own = new Set([homeChosen ? null : guildId, adminGuildId].filter(Boolean))
     const mirrored = [...new Set([...(await this.hub.store.botGuilds()).values()].flat())].filter((id) => !own.has(id))
     if (!mirrored.length) return new Set()
     const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: mirrored }, userId: { in: [...pending] } }, select: { userId: true } })

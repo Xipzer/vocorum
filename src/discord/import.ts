@@ -134,7 +134,12 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   const app = await rest.maybe<{ flags?: number }>('/applications/@me')
   if (app && !((app.flags ?? 0) & MESSAGE_CONTENT)) log('Warning: this bot has no Message Content intent, so Discord sends empty text for other people\'s messages. Turn it on in the Discord developer portal (Bot, Privileged Gateway Intents) and run again.')
 
-  const ids = options.guilds === 'all' ? ((await rest.maybe<Guild[]>('/users/@me/guilds?limit=200')) ?? []).map((g) => g.id) : options.guilds
+  // The servers this bot is in, told to the hub, so the owner's server check can say which bot
+  // reaches a server the hub does not hold yet (discord-servers.ts).
+  const own = await rest.maybe<Guild[]>('/users/@me/guilds?limit=200')
+  const me = await rest.maybe<{ id: string; username: string }>('/users/@me')
+  if (own && me) await hub.call('POST', '/admin/discord/bot-servers', { bot: { id: me.id, name: me.username }, servers: own.map((g) => ({ id: g.id, name: g.name })) }).catch(() => {})
+  const ids = options.guilds === 'all' ? (own ?? []).map((g) => g.id) : options.guilds
   if (!ids.length) throw new Error('The bot is in no Discord server it can list. Pass the server id instead of all (vocorum discord scan shows them).')
   try {
     for (const guildId of ids) {

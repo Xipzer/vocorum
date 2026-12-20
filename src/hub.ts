@@ -34,6 +34,8 @@ import { Settings } from './settings.ts'
 import { Access, P } from './access.ts'
 import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
+import { removalRefused } from './home-server.ts'
+import { DiscordServers } from './discord-servers.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
 import { UiBundles } from './ui-bundles.ts'
@@ -159,6 +161,7 @@ export class Hub {
   readonly routines: Routines
   extensions: HubExtension[]
   readonly machineIcons: MachineIconStore
+  readonly discordServers: DiscordServers
   readonly mirror: Mirror
   readonly community: Community
   readonly updates: Updates
@@ -336,6 +339,7 @@ export class Hub {
     this.apps = new AppReleases(paths.apps)
     this.routines = new Routines(this)
     this.machineIcons = new MachineIconStore(this)
+    this.discordServers = new DiscordServers(this)
     this.mirror = new Mirror(this)
     this.community = new Community(this)
     this.updates = new Updates(this)
@@ -966,8 +970,16 @@ export class Hub {
     }
     if (pathname.startsWith('/admin/mirror/')) return sendJson(res, 200, await this.mirror.handleAdmin(req, pathname))
     if (pathname.startsWith('/admin/requests')) return sendJson(res, 200, await this.requests.handleAdmin(req, pathname))
+    const servers = await this.discordServers.handleAdmin(req, pathname)
+    if (servers !== undefined) return sendJson(res, 200, servers)
     const icon = await this.machineIcons.handleAdmin(req, pathname)
     if (icon !== undefined) return sendJson(res, 200, icon)
+    const guild = /^\/admin\/guilds\/(\d+)$/.exec(pathname)
+    if (guild && req.method === 'GET') {
+      const { id, name, channels, messages } = await this.guildRemoval(guild[1]!)
+      return sendJson(res, 200, { id, name, channels, messages })
+    }
+    if (guild && req.method === 'DELETE') return sendJson(res, 200, await this.removeGuild(guild[1]!))
     if (pathname === '/admin/people' && req.method === 'GET') return sendJson(res, 200, { people: await this.people() })
     if (pathname === '/admin/people' && req.method === 'POST') return sendJson(res, 200, await this.invitePerson(await readJson(req)))
     const access = /^\/admin\/people\/([^/]+)\/access$/.exec(pathname)
@@ -1020,6 +1032,38 @@ export class Hub {
   }
 
   // CLI: a new person in the given guilds, with a 24-hour code for their first device.
+  // A server and everything in it, gone from the hub (vocorum guilds remove). Never the home or the
+  // Admin server. Devices that showed it hear GUILD_DELETE before it goes.
+  // What removing a server would take: its channels and threads, and their messages.
+  private async guildRemoval(id: string) {
+    // Refused against the running hub and the config file: `guilds primary` writes the file, and
+    // until the restart the running hub still protects the old home.
+    for (const config of [this.options.config, loadConfig(this.options.paths)]) {
+      const refused = config && removalRefused(config, id)
+      if (refused) throw new HttpError(409, refused)
+    }
+    if (!this.guildIds.has(id)) throw new HttpError(404, `Unknown guild ${id}`)
+    const prisma = this.twin.prisma
+    const channels = (await prisma.channel.findMany({ where: { guildId: id }, select: { id: true } })).map((c) => c.id)
+    const threads = (await prisma.channel.findMany({ where: { parentId: { in: channels } }, select: { id: true } })).map((t) => t.id)
+    const all = [...new Set([...channels, ...threads])]
+    const messages = await prisma.message.count({ where: { channelId: { in: all } } })
+    const name = (await this.store.listGuilds()).find((g) => g.id === id)?.name ?? id
+    return { id, name, channels: all.length, messages, all, threads }
+  }
+
+  private async removeGuild(id: string) {
+    const { all, threads, messages } = await this.guildRemoval(id)
+    const prisma = this.twin.prisma
+    const messageIds = (await prisma.message.findMany({ where: { channelId: { in: all } }, select: { id: true } })).map((m) => m.id)
+    this.events.send('GUILD_DELETE', { id, unavailable: false }, { guildId: id })
+    if (threads.length) await prisma.channel.deleteMany({ where: { id: { in: threads } } })
+    await prisma.guild.delete({ where: { id } })
+    await this.store.removeGuild(id, all, messageIds)
+    await this.reload()
+    return { removed: id, channels: all.length, messages }
+  }
+
   private async invitePerson(body: Record<string, unknown>) {
     const guildIds = Array.isArray(body['guilds']) && body['guilds'].length ? (body['guilds'] as string[]) : [this.options.config.guildId]
     for (const id of guildIds) if (!this.guildIds.has(id)) throw new HttpError(404, `Unknown guild ${id}`)
