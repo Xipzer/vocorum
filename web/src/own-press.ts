@@ -30,6 +30,8 @@ const REPEATS = '[data-key-repeat]'
 // key makes comes with its key event, so a press older than STRAY_MS made no click of now: one whose
 // key-up never reached the page (an input method or a system sheet took it) stops counting then, and
 // does not refuse what an assistive technology presses later (a click with no key and no pointer).
+// What is left, and known: for that one second after a key-up that never came, such a press on a sheet's
+// item is still refused (it looks like the lost key's own click). The second press, or a wait, is taken.
 const STRAY_MS = 1000
 let pressOn: EventTarget | null = null, pressAt = 0
 if (typeof window !== 'undefined') {
