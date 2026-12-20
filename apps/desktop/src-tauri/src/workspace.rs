@@ -53,6 +53,16 @@ const RETURN: [&str; 13] = [
   "cross-origin-resource-policy",
 ];
 
+/// What the web view is told of a response's cache rule. Under the hub's rule for the kit
+/// (stale-while-revalidate) WKWebView keeps a kit file from this scheme and never asks about it
+/// again (measured on macOS 27, 20 Dec), so a fix made inside a kit version would not reach the
+/// app: here it is asked about at every open instead, with its ETag, and an unchanged file is a
+/// 304. Nothing is lost offline by it: this scheme never keeps a page, so with the hub away the
+/// frame draws nothing under any rule.
+pub fn cache_rule<'a>(path: &str, hub: Option<&'a str>) -> Option<&'a str> {
+  if path.starts_with("/kit/") { Some("no-cache") } else { hub }
+}
+
 /// The workspace port, from workspace_origin in the hub's state: none when it is empty (the hub's
 /// own origin). Only the paired hub's own name is accepted: the page cannot point this scheme at
 /// another machine.
@@ -133,7 +143,12 @@ async fn fetch(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
   };
   let mut out = Response::builder().status(response.status().as_u16());
   for name in RETURN {
-    if let Some(value) = response.headers().get(name) {
+    if name == "cache-control" {
+      let hub = response.headers().get(name).and_then(|v| v.to_str().ok());
+      if let Some(rule) = cache_rule(path, hub) {
+        out = out.header(name, rule);
+      }
+    } else if let Some(value) = response.headers().get(name) {
       out = out.header(name, value.as_bytes());
     }
   }
@@ -152,7 +167,16 @@ async fn fetch(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
 
 #[cfg(test)]
 mod tests {
-  use super::{port_of, rewrite_policy, PAGE_SOURCE, SELF_SOURCE};
+  use super::{cache_rule, port_of, rewrite_policy, PAGE_SOURCE, SELF_SOURCE};
+
+  #[test]
+  fn a_kit_file_is_asked_about_at_every_open_and_a_page_keeps_the_hubs_rule() {
+    let hub = Some("public, max-age=0, stale-while-revalidate=31536000");
+    assert_eq!(cache_rule("/kit/v3/kit.js", hub), Some("no-cache"));
+    assert_eq!(cache_rule("/kit/v1/fonts/inter-latin-wght.woff2", None), Some("no-cache"));
+    assert_eq!(cache_rule("/w/123/page.html", Some("private, max-age=31536000, immutable")), Some("private, max-age=31536000, immutable"));
+    assert_eq!(cache_rule("/w/123/page.html", None), None);
+  }
 
   #[test]
   fn only_the_paired_hubs_own_name_is_a_workspace_origin() {
