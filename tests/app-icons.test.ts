@@ -1,12 +1,14 @@
 // The app icon choices (scripts/app-icons.mjs): the files in the repository are what the script
 // draws from the one mark, every tile is that mark in one colour on its ground, the same on both
 // sides, and its ink stands out from its tile.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
 import { expect, test } from 'vitest'
 // @ts-expect-error a plain ES module without types
-import { COLOURWAYS, INK_BOX, MARK, PAGE_PNGS, appIconFiles, tileBody } from '../scripts/app-icons.mjs'
+import { COLOURWAYS, INK_BOX, MARK, PAGE_PNGS, RETIRED, appIconFiles, tileBody } from '../scripts/app-icons.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const colourways = COLOURWAYS as Array<{ id: string; name: string; tile: string | string[]; ink: string; finish?: string }>
@@ -23,6 +25,49 @@ test('app icons: the tiles, the page’s own icon and the picker’s list are wh
     expect([file, meta.format, meta.width, meta.height]).toEqual([file, 'png', Number(size), Number(size)])
   }
 })
+
+test('app icons: every flat colour has a satin twin, and a choice taken out becomes one that is offered', () => {
+  const ids = colourways.map((c) => c.id)
+  for (const c of colourways.filter((c) => !c.finish)) expect(colourways.find((s) => s.id === `${c.id}-satin`), c.id).toMatchObject({ tile: c.tile, ink: c.ink, finish: 'satin' })
+  for (const [old, twin] of Object.entries(RETIRED as Record<string, string>)) {
+    expect(ids, old).not.toContain(old)
+    expect(ids, twin).toContain(twin)
+  }
+  // iOS keeps the name of a chosen icon across an update: a retired one still has its set, drawn as its twin.
+  for (const old of Object.keys(RETIRED as Record<string, string>)) expect(fs.existsSync(path.join(root, `apps/desktop/src-tauri/icons/ios/AppIcon-${old}.appiconset/AppIcon-${old}.png`)), old).toBe(true)
+  expect(fs.readFileSync(path.join(root, 'apps/desktop/src-tauri/src/app_icons_list.rs'), 'utf8')).toContain(`pub const RETIRED: &[(&str, &str)] = &[${Object.entries(RETIRED as Record<string, string>).map(([o, t]) => `("${o}", "${t}")`).join(', ')}];`)
+})
+
+// What apps/desktop/scripts/icons.mjs writes for the apps, by path, from a folder of icons.
+const painted = (icons: string) => {
+  const out: Record<string, Buffer> = {}
+  const walk = (dir: string) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) e.isDirectory() ? walk(path.join(dir, e.name)) : (out[path.relative(icons, path.join(dir, e.name))] = fs.readFileSync(path.join(dir, e.name))) }
+  for (const d of ['ios', 'alt']) walk(path.join(icons, d))
+  out['icon.icns'] = fs.readFileSync(path.join(icons, 'icon.icns'))
+  out['../src/app_icons_list.rs'] = fs.readFileSync(path.join(icons, '../src/app_icons_list.rs'))
+  return out
+}
+
+test('app icons: painting the apps’ icons afresh gives the files in the repository, a retired choice’s iOS set included', () => {
+  // A copy with no app icons at all, so nothing is left from an earlier run.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'app-icons-'))
+  try {
+    for (const f of ['scripts/app-icons.mjs', 'apps/desktop/scripts/icons.mjs', 'web/src/app-icons.json', 'web/src/app-icons-retired.json']) fs.cpSync(path.join(root, f), path.join(tmp, f))
+    fs.cpSync(path.join(root, 'web/public/icons'), path.join(tmp, 'web/public/icons'), { recursive: true })
+    fs.cpSync(path.join(root, 'web/public/icon.svg'), path.join(tmp, 'web/public/icon.svg'))
+    for (const d of ['apps/desktop/src-tauri/icons/ios', 'apps/desktop/src-tauri/src']) fs.mkdirSync(path.join(tmp, d), { recursive: true })
+    fs.symlinkSync(path.join(root, 'node_modules'), path.join(tmp, 'node_modules'))
+    execFileSync(process.execPath, [path.join(tmp, 'apps/desktop/scripts/icons.mjs')], { cwd: tmp })
+    const fresh = painted(path.join(tmp, 'apps/desktop/src-tauri/icons'))
+    const kept = painted(path.join(root, 'apps/desktop/src-tauri/icons'))
+    expect(Object.keys(fresh).sort()).toEqual(Object.keys(kept).sort())
+    for (const [file, bytes] of Object.entries(fresh)) expect(bytes.equals(kept[file]!), file).toBe(true)
+    for (const old of Object.keys(RETIRED as Record<string, string>)) expect(fresh[`ios/AppIcon-${old}.appiconset/AppIcon-${old}.png`], old).toBeDefined()
+    expect(Object.keys(fresh).filter((f) => f.startsWith('alt/') && Object.keys(RETIRED as Record<string, string>).some((old) => f.startsWith(`alt/${old}`)))).toEqual([])
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+}, 120_000)
 
 test('app icons: every tile is the one mark in one colour on its ground', () => {
   const mark = (MARK as (ink: string) => string)('INK')

@@ -98,14 +98,24 @@ if (!process.argv.includes('--tray')) {
   for (const old of (await fs.readdir(path.join(dest, 'ios'))).filter((d) => d.startsWith('AppIcon-'))) await fs.rm(path.join(dest, 'ios', old), { recursive: true })
   await fs.rm(path.join(dest, 'alt'), { recursive: true, force: true })
   await fs.mkdir(path.join(dest, 'alt'), { recursive: true })
-  for (const { id } of choices.slice(1)) {
-    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) throw new Error(`app-icons.json: bad id ${id}`)
-    const tile = await tileOf(id)
+  const iosSet = async (id, tile) => {
     const alt = path.join(dest, `ios/AppIcon-${id}.appiconset`)
     await fs.mkdir(alt, { recursive: true })
     await sharp(ios(tile)).flatten({ background: 'black' }).removeAlpha().png().toFile(path.join(alt, `AppIcon-${id}.png`))
     await tinted(path.join(alt, `AppIcon-${id}-tinted.png`))
     await fs.writeFile(path.join(alt, 'Contents.json'), JSON.stringify({ images: [image(`AppIcon-${id}.png`), image(`AppIcon-${id}-tinted.png`, 'tinted')], info: { author: 'xcode', version: 1 } }, null, 2) + '\n')
+  }
+  // A choice taken out keeps its iOS set, drawn as its twin: iOS keeps the name of the icon a person
+  // chose, so after the update the Home Screen shows the twin, with no notice and nothing to tap.
+  const retired = JSON.parse(await fs.readFile(path.resolve(web, '../src/app-icons-retired.json'), 'utf8'))
+  for (const [old, twin] of Object.entries(retired)) {
+    if (!choices.some((c) => c.id === twin) || choices.some((c) => c.id === old)) throw new Error(`app-icons-retired.json: ${old} -> ${twin}`)
+    await iosSet(old, await tileOf(twin))
+  }
+  for (const { id } of choices.slice(1)) {
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) throw new Error(`app-icons.json: bad id ${id}`)
+    const tile = await tileOf(id)
+    await iosSet(id, tile)
     await sharp(Buffer.from(rounded(tile, 256, 0))).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}.png`))
     // A Dock icon's tile is 824 of its 1024 square.
     await sharp(Buffer.from(rounded(tile, 512, (48 * (1024 / 824) - 48) / 2))).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}-mac.png`))
@@ -117,6 +127,9 @@ if (!process.argv.includes('--tray')) {
 
 // The icon choices this app was built with; the first is the default.
 pub const IDS: &[&str] = &[${choices.map(({ id }) => `"${id}"`).join(', ')}];
+
+// Choices taken out (web/src/app-icons-retired.json), each with the one a device that kept it shows.
+pub const RETIRED: &[(&str, &str)] = &[${Object.entries(retired).map(([old, twin]) => `("${old}", "${twin}")`).join(', ')}];
 
 // A choice's picture for the taskbar or the Dock; none for the default, which is the app's own icon.
 #[cfg(desktop)]

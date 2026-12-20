@@ -671,6 +671,19 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
   expect(await page.evaluate(() => localStorage.getItem('appIcon'))).toBeNull()
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
+  // A choice that was taken out, kept from an earlier version, is shown as its twin.
+  const retired = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../web/src/app-icons-retired.json'), 'utf8')) as Record<string, string>
+  const [old, twin] = Object.entries(retired).find(([, t]) => t !== list[0]!.id)!
+  await page.evaluate((id) => localStorage.setItem('appIcon', id), old)
+  await page.reload()
+  await page.locator('.sidebar').waitFor()
+  await expect.poll(tab).toBe(`/icons/small/${twin}.svg`)
+  await openSettings(page)
+  await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
+  expect(await dialog(page).getByRole('radiogroup', { name: 'App icon' }).getByRole('radio', { name: list.find((i) => i.id === twin)!.name }).isChecked()).toBe(true)
+  await dialog(page).getByRole('radiogroup', { name: 'App icon' }).getByText(list[0]!.name, { exact: true }).click()
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
 }, 60_000)
 
 test.skipIf(!ready)('settings: Esc in the search field clears a query first, then closes', async () => {

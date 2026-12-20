@@ -1,8 +1,11 @@
 [
   { "id": "blurple-satin", "name": "Blurple Satin" },
-  { "id": "blurple-liquid", "name": "Blurple Liquid" },
   { "id": "mercury", "name": "Mercury" },
-  { "id": "onyx-liquid", "name": "Onyx Liquid" },
+  { "id": "vocorum-satin", "name": "Vocorum Satin" },
+  { "id": "pink-satin", "name": "Pink Satin" },
+  { "id": "cyan-satin", "name": "Cyan Satin" },
+  { "id": "paper-satin", "name": "Paper Satin" },
+  { "id": "onyx-satin", "name": "Onyx Satin" },
   { "id": "vocorum", "name": "Vocorum" },
   { "id": "pink", "name": "Pink" },
   { "id": "blurple", "name": "Blurple" },

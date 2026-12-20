@@ -15,7 +15,7 @@
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-use crate::app_icons_list::IDS;
+use crate::app_icons_list::{IDS, RETIRED};
 
 pub const FEATURE: &str = "app-icon";
 
@@ -26,7 +26,9 @@ pub fn supported() -> bool {
   true
 }
 
+// A choice that was taken out is read as its twin.
 fn known(id: &str) -> Result<&'static str, String> {
+  let id = RETIRED.iter().find(|(old, _)| *old == id).map_or(id, |(_, twin)| *twin);
   IDS.iter().copied().find(|known| *known == id).ok_or_else(|| "UNKNOWN_ICON: this app was not built with that icon.".to_string())
 }
 

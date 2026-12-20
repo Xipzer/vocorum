@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from 'react'
 import list from './app-icons.json'
+import retired from './app-icons-retired.json'
 import { appCan, invoke, native as installed } from './native.ts'
 
 export type AppIcon = { id: string; name: string }
@@ -19,13 +20,15 @@ const tabUrl = (id: string) => `/icons/small/${id}.svg`
 
 type Native = { current: string; choices: string[]; scope: 'home' | 'running' }
 const known = (id: string | null): id is string => Boolean(id) && APP_ICONS.some((i) => i.id === id)
+// A choice that was taken out becomes its twin.
+const twin = (id: string | null) => (id && (retired as Record<string, string>)[id]) || id
 // The iOS confirmation can outlive the Settings page. Finish writes in tap order, even
 // across a remount, and always roll back to the last choice the app confirmed.
 let pending: Promise<string> | null = null
 
 /** This browser's choice (a browser keeps it; an app keeps its own). */
 export const savedAppIcon = (): string => {
-  const v = localStorage.getItem(KEY)
+  const v = twin(localStorage.getItem(KEY))
   return known(v) ? v : FIRST
 }
 
@@ -48,7 +51,8 @@ export function useAppIcon() {
       const n = await invoke<Native>('app_icons')
       if (!live) return
       setNative(n)
-      setCurrent(known(n.current) ? n.current : FIRST)
+      const id = twin(n.current)
+      setCurrent(known(id) ? id : FIRST)
     }
     void load().catch(() => {})
     return () => void (live = false)

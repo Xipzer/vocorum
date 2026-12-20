@@ -19,15 +19,9 @@ export const INK_BOX = { x: 9.75, y: 11.75, width: 28.5, height: 24.5 }
 // where a sheen would only blur the mark) and as the base its sheen is shaded from.
 // `finish`: 'satin' is brushed metal, as Discord's own icon reads on a phone: light from the top,
 // a soft fall-off to the foot, a lit rim and a soft shadow under the mark, which is lit at its
-// top and picks up the ground's colour at its foot. 'liquid' is polished, mercury-like metal:
-// the mark mirrors a horizon (a bright sky, one dark band, a bright floor) under a sharp
-// highlight, and the ground has a curved reflection across its top. 'mercury' is a liquid
-// silver ground under a satin mark.
-export const COLOURWAYS = [
-  { id: 'blurple-satin', name: 'Blurple Satin', tile: '#5865f2', ink: '#ffffff', finish: 'satin' },
-  { id: 'blurple-liquid', name: 'Blurple Liquid', tile: '#5865f2', ink: '#ffffff', finish: 'liquid' },
-  { id: 'mercury', name: 'Mercury', tile: '#d9dbe3', ink: '#5865f2', finish: 'mercury' },
-  { id: 'onyx-liquid', name: 'Onyx Liquid', tile: '#000000', ink: '#ffffff', finish: 'liquid' },
+// top and picks up the ground's colour at its foot. Every flat colour has a satin twin.
+// 'mercury' is a liquid silver ground under a satin mark.
+const FLAT = [
   { id: 'vocorum', name: 'Vocorum', tile: '#060608', ink: '#00d2ff' },
   { id: 'pink', name: 'Pink', tile: '#060608', ink: '#ff2e88' },
   { id: 'blurple', name: 'Blurple', tile: '#5865f2', ink: '#ffffff' },
@@ -35,6 +29,15 @@ export const COLOURWAYS = [
   { id: 'paper', name: 'Paper', tile: '#f2f3f5', ink: '#060608' },
   { id: 'onyx', name: 'Onyx', tile: '#000000', ink: '#ffffff' },
 ]
+const satin = (id) => ({ ...FLAT.find((c) => c.id === id), id: `${id}-satin`, name: `${FLAT.find((c) => c.id === id).name} Satin`, finish: 'satin' })
+export const COLOURWAYS = [
+  satin('blurple'),
+  { id: 'mercury', name: 'Mercury', tile: '#d9dbe3', ink: '#5865f2', finish: 'mercury' },
+  ...['vocorum', 'pink', 'cyan', 'paper', 'onyx'].map(satin),
+  ...FLAT,
+]
+// Choices taken out, and the one each becomes: a device that kept one shows its twin.
+export const RETIRED = { 'blurple-liquid': 'blurple-satin', 'onyx-liquid': 'onyx-satin' }
 
 // The page's own icon is not masked by anything, so its corners are cut here.
 const ROUND = 10
@@ -74,18 +77,6 @@ const FINISHES = {
       mark: `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
     }
   },
-  liquid: (c, rx) => {
-    const [r, edge] = rim(rx, 0.75, 0.35)
-    const lit = dark(c.tile) ? 0.22 : 0.16
-    return {
-      defs: grad('t', [0.2, 0, 0.8, 1], [[0, mix(c.tile, W, dark(c.tile) ? 0.2 : 0.16)], [0.45, mix(c.tile, W, dark(c.tile) ? 0.05 : 0.02)], [1, mix(c.tile, K, 0.3)]]) +
-        grad('s', [0, 0, 0, 1], [[0, W, lit], [1, W, 0.02]]) + r +
-        inkSpan('i', [[0, W], [0.3, mix(c.ink, c.tile, 0.12)], [0.47, mix(c.ink, c.tile, 0.42)], [0.5, mix(mix(c.ink, c.tile, 0.7), K, 0.15)], [0.56, mix(c.ink, c.tile, 0.25)], [0.8, W], [1, mix(c.ink, c.tile, 0.18)]]) +
-        shadow(c.tile, 0.6),
-      ground: square(rx, 'url(#t)') + sky(rx) + edge,
-      mark: `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
-    }
-  },
   mercury: (c, rx) => {
     const [r, edge] = rim(rx, 0.9, 0.3)
     return {
@@ -122,6 +113,7 @@ export function appIconFiles() {
     'web/public/icon.svg': svg(COLOURWAYS[0], ROUND),
     'web/public/favicon.svg': svg(COLOURWAYS[0], ROUND, true),
     'web/src/app-icons.json': `[\n${COLOURWAYS.map((c) => `  { "id": "${c.id}", "name": "${c.name}" }`).join(',\n')}\n]\n`,
+    'web/src/app-icons-retired.json': JSON.stringify(RETIRED, null, 2) + '\n',
   }
 }
 /** The page's icon as pictures (the home-screen and install icons), by size. */
