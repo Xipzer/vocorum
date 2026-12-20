@@ -236,15 +236,18 @@ export class Following {
 
   // Jump to present takes over the previous fling, but never a held finger
   // or a new gesture. Otherwise keep() can drop a jump that trims old pages.
-  // For a moment after the press no move without his hand is his (TAKEN): what was left of the
-  // fling, or a late word of where it had been, is not him leaving the end.
+  // For a moment after a press that ended his fling no move without his hand is his (TAKEN): what
+  // was left of the fling, or a late word of where it had been, is not him leaving the end. With no
+  // fling to end there is nothing left over: a scroll by assistive technology (VoiceOver's three
+  // fingers, Switch Control) or find in page right after the press is his, as at any other time.
   toPresent(el: HTMLElement) {
+    const flung = this.coasting && performance.now() < this.his
     this.still(el)
     this.stop(el)
     this.coasting = false
     this.his = 0
-    this.taken = performance.now() + TAKEN
-    this.takenMost = performance.now() + TAKEN_MOST
+    this.taken = flung ? performance.now() + TAKEN : 0
+    this.takenMost = flung ? performance.now() + TAKEN_MOST : 0
   }
 
   // The list is about to be put somewhere by the app (Jump to present, a jump to a message, a

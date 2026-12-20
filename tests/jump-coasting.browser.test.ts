@@ -283,3 +283,68 @@ test.skipIf(!behaviour)('a phone, as the app: the keyboard coming up while the l
     await appKeyboard(p, 0)
   } finally { await p.context().close() }
 }, 300_000)
+
+// Only a placement he asked for (a tap, a key) ends his fling (reviewer, batch550 J1). The app also takes him to the
+// end by itself when the hub confirms what he sent from this window or answers a click of his; done while he flings up
+// to read, that took the list from under his own fling. He sends a file (its upload held), flings toward older
+// messages, and the upload is let go mid-fling: his fling runs its course, and he is not taken to the end.
+test.skipIf(!behaviour)('a phone, as the app: a file he sent confirmed while he flings up to read does not end his fling', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })
+  for (let i = 0; i < 120; i++) await th.send(line(`Message ${i}`))
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    let release: () => void = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    let posts = 0
+    await p.route('**/client/**', async (r) => {
+      if (r.request().method() === 'POST' && /messages|upload|attachments/.test(new URL(r.request().url()).pathname)) { posts++; await held }
+      await r.continue()
+    })
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.message', { hasText: 'Message 119' }).waitFor()
+    await p.waitForTimeout(500)
+    await p.locator('.composer input[type=file]').first().setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
+    await p.waitForTimeout(500)
+    await p.locator('.composer').getByRole('button', { name: /^Send/ }).first().tap()
+    await expect.poll(() => posts).toBeGreaterThan(0)
+    await history(p).evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 1500; el.dispatchEvent(new Event('scroll')) })
+    await p.waitForTimeout(300)
+    await fling(p, -1400)
+    await p.waitForTimeout(150)
+    release()
+    await p.locator('.message', { hasText: 'notes.txt' }).first().waitFor({ state: 'attached' })
+    await p.waitForTimeout(2000)
+    expect(await fromEnd(p)).toBeGreaterThan(2500)
+    // Back at the end by his own hand, he is followed again.
+    await history(p).evaluate((el) => { el.scrollTop = el.scrollHeight })
+    await p.waitForTimeout(400)
+    const next = await th.send(line('After'))
+    await p.locator(`#m-${next.id}`).waitFor()
+    await p.waitForTimeout(300)
+    expect(await fromEnd(p)).toBeLessThanOrEqual(3)
+  } finally { await p.context().close() }
+}, 300_000)
+
+// With no fling to end, nothing is left over after the press: a move by assistive technology or find in page right
+// after Jump to present is his, not the list leaving the end (reviewer, batch550 J2).
+test.skipIf(!behaviour)('a phone, as the app: a move with no hand right after Jump to present, with no fling before it, is his', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })
+  for (let i = 0; i < 120; i++) await th.send(line(`Message ${i}`))
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.message', { hasText: 'Message 119' }).waitFor()
+    await p.waitForTimeout(500)
+    await history(p).evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 1500; el.dispatchEvent(new Event('scroll')) })
+    const arrow = p.locator('.app > .chat .present-button')
+    await arrow.waitFor({ timeout: 5000 })
+    await p.waitForTimeout(400)
+    await arrow.tap()
+    await expect.poll(() => fromEnd(p)).toBeLessThanOrEqual(3)
+    // As VoiceOver's three-finger scroll does: the offset moved, no touch, wheel or key.
+    await history(p).evaluate((el) => { el.scrollTop -= 800 })
+    await p.waitForTimeout(1500)
+    expect(await fromEnd(p)).toBeGreaterThan(700)
+  } finally { await p.context().close() }
+}, 300_000)

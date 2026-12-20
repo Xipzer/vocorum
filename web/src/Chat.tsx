@@ -2432,8 +2432,10 @@ export function Chat({
       if (answered.current.get(m.id) !== shown) { answered.current.set(m.id, shown); answer = true }
     }
     // As Discord, new messages land on one frame. Sending from this window, and a reply to
-    // a command or click from it, also bring a reader who scrolled up straight to the bottom.
-    if ((entry?.sent && entry.sent !== lastSent.current) || answer) {
+    // a command or click from it, also bring a reader who scrolled up straight to the bottom:
+    // not while his hand or his fling has the list (a file confirmed, an answer streaming in,
+    // as he flings up to read): that is his, and he is followed again once back at the end.
+    if (((entry?.sent && entry.sent !== lastSent.current) || answer) && !follow.reading(el)) {
       place.current = undefined
       follow.stop(el)
       follow.settle(el, 'end')
