@@ -12,6 +12,7 @@ import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { ALL, P, parseBits, THREAD_TYPES } from './access.ts'
 import type { Viewer } from './client-api.ts'
+import { deviceListener } from './config.ts'
 
 const INVITE_TTL_MS = 24 * 3600_000
 // Kimaki gives agent (shell) access to members with a role of this name, and
@@ -87,7 +88,8 @@ export class Members {
     const name = typeof body['name'] === 'string' && body['name'].trim() ? body['name'].trim().slice(0, 64) : ''
     const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId
     const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId })
-    const listener = this.hub.privateListener
+    // Not an open hub's loopback listener: no other device reaches it.
+    const listener = deviceListener(this.hub.options.config) ? this.hub.privateListener : null
     const links = listener?.pairingLinks(full) ?? { setup: null, app: null }
     return { code, expires_at: Date.now() + 10 * 60_000, hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: links.setup, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
   }

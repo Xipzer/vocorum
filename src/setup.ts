@@ -236,7 +236,7 @@ function launchdPlist(paths: HubPaths, repo: string) {
 `
 }
 
-export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ steps: Step[]; checks: Check[]; network: Network; pairing: { code: string; ttlMinutes: number } | null; open: string | null }> {
+export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ steps: Step[]; checks: Check[]; network: Network; listener: PrivateListenerConfig | null; pairing: { code: string; ttlMinutes: number } | null; open: string | null }> {
   const steps: Step[] = []
   const log = (s: Step) => {
     steps.push(s)
@@ -260,9 +260,12 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
       throw new Error(`The build did not finish: ${error.message}.${tail}\nRun it yourself to see more: cd ${options.repo} && pnpm install && pnpm build`)
     })
   }
-  // Certificates are only for other devices: a hub that is open on this computer alone needs none.
-  const localOnly = options.open === true && !options.address && !loadConfig(paths)?.privateListener
-  if (!localOnly && !(await out(tool('openssl'), ['version']))) throw new Error(`openssl is missing. Install it first (the hub makes its own certificates with it)${WINDOWS ? ': Git for Windows includes it (https://git-scm.com/download/win)' : process.platform === 'darwin' ? '' : ': sudo apt install openssl'}.`)
+  // A hub open on this computer alone listens for the app here on loopback, with its own CA;
+  // that needs openssl too, but the hub works in the browser without it.
+  const before = loadConfig(paths)?.privateListener
+  const localOnly = options.open === true && !options.address && (!before || before.localApp === true)
+  const openssl = Boolean(await out(tool('openssl'), ['version']))
+  if (!localOnly && !openssl) throw new Error(`openssl is missing. Install it first (the hub makes its own certificates with it)${WINDOWS ? ': Git for Windows includes it (https://git-scm.com/download/win)' : process.platform === 'darwin' ? '' : ': sudo apt install openssl'}.`)
 
   // 2. network and names
   // --open on its own never opens the hub to another device, whatever network this machine is on.
@@ -275,7 +278,8 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   const open = options.open === true || existing?.localAccess === 'open'
   // A running hub keeps its listener unless told otherwise: a new first name means a new
   // certificate authority and new passkeys on every paired device.
-  const kept = existing?.privateListener && !options.address && !options.names && !options.allow ? existing.privateListener : null
+  // One on loopback (an open hub's, for the app here) gives way when devices are added.
+  const kept = existing?.privateListener && !options.address && !options.names && !options.allow && (localOnly || !existing.privateListener.localApp) ? existing.privateListener : null
   // Another hub on this machine may hold the usual ports: take the next free ones and say so.
   const notes: string[] = []
   const hubPort = existing ? existing.port : (options.port ?? (await freePort('127.0.0.1', 47100)))
@@ -288,18 +292,26 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
     httpPort = await freePort(network.address, httpPort, [listenPort])
     if (listenPort !== 47443 || httpPort !== 47080) notes.push(`47443 or 47080 is taken on ${network.address} (another hub?), so devices use ${listenPort} and ${httpPort}`)
   }
-  const listener: PrivateListenerConfig | null = kept ?? (network.address ? { address: network.address, port: listenPort, httpPort, names: network.names, allowedCidrs: network.allow } : null)
+  // Open on this computer alone: the app here pairs over loopback, and nothing else can.
+  const here = !kept && localOnly && openssl
+  if (here) {
+    listenPort = await freePort('127.0.0.1', listenPort)
+    httpPort = await freePort('127.0.0.1', httpPort, [listenPort])
+    if (listenPort !== 47443 || httpPort !== 47080) notes.push(`47443 or 47080 is taken on 127.0.0.1 (another hub?), so the app here uses ${listenPort} and ${httpPort}`)
+  }
+  const listener: PrivateListenerConfig | null = kept ?? (network.address ? { address: network.address, port: listenPort, httpPort, names: network.names, allowedCidrs: network.allow } : here ? { address: '127.0.0.1', port: listenPort, httpPort, names: ['localhost'], allowedCidrs: ['127.0.0.1/32'], localApp: true } : null)
+  const forDevices = listener && !listener.localApp ? listener : null
   const better = kept && network.names[0] && !kept.names.includes(network.names[0]) ? network.names[0] : null
-  const publicUrl = listener ? `https://${listener.names[0]}:${listener.port}` : null
+  const publicUrl = forDevices ? `https://${forDevices.names[0]}:${forDevices.port}` : null
 
   const plan = [
     unbuilt ? 'build the app first (it has not been built in this folder yet)' : stale ? `build the app again (the code is newer than its build)${existing ? ' and restart the hub' : ''}` : '',
     `state in ${paths.root}${existing ? ' (exists, kept)' : ''}, hub port ${hubPort}`,
     path.resolve(paths.root) === path.join(os.homedir(), '.vocorum') ? `a vocorum command in ${WINDOWS ? '%LOCALAPPDATA%\\Microsoft\\WindowsApps' : '~/.local/bin'} (unless one is already on your PATH)` : `no vocorum command on your PATH (this hub is not in ~/.vocorum): run it as VOCORUM_DIR=${paths.root} node ${path.join(options.repo, 'bin', 'vocorum.js')}`,
     ...notes,
-    listener ? `HTTPS for your devices on ${listener.address}:${listener.port} and a setup page on ${listener.address}:${listener.httpPort}, only from ${listener.allowedCidrs.join(', ')} (${['127.0.0.1', '::1'].includes(listener.address) ? 'this computer only' : kept ? 'as before' : network.kind}); never the internet` : localOnly ? '' : 'no private network found: the hub stays on this machine only (pass --address <private ip> to change that)',
-    listener ? `app address ${publicUrl}` : '',
-    open ? `open on this computer: http://localhost:${hubPort} needs no code or passkey. Anyone and any program on this computer can read and post${listener ? '' : '; nothing off this computer can connect'}. Do not forward this port to other machines` : '',
+    listener && !forDevices ? `HTTPS for the Vocorum app on this computer only, on ${listener.address}:${listener.port} (pair it with: vocorum pair <name> --here); never the network` : listener ? `HTTPS for your devices on ${listener.address}:${listener.port} and a setup page on ${listener.address}:${listener.httpPort}, only from ${listener.allowedCidrs.join(', ')} (${['127.0.0.1', '::1'].includes(listener.address) ? 'this computer only' : kept ? 'as before' : network.kind}); never the internet` : localOnly ? '' : 'no private network found: the hub stays on this machine only (pass --address <private ip> to change that)',
+    forDevices ? `app address ${publicUrl}` : '',
+    open ? `open on this computer: http://localhost:${hubPort} needs no code or passkey. Anyone and any program on this computer can read and post${forDevices ? '' : '; nothing off this computer can connect'}. Do not forward this port to other machines` : '',
     better ? `kept your current names (${kept!.names.join(', ')}). ${better} would need no DNS step on devices, but switching means reinstalling the certificate and new passkeys on every device: vocorum setup --name ${better},${kept!.names.join(',')}` : '',
     (existing?.tailscaleLogin ?? network.login) ? `extra check: devices must be on the Tailscale account ${existing?.tailscaleLogin ?? network.login}` : '',
     options.service && (await serviceManager()) ? `service: ${process.platform === 'darwin' ? `launchd agent dev.${serviceName(paths)}` : WINDOWS ? `Task Scheduler task Vocorum\\${serviceName(paths)}, at logon` : `systemd user unit ${serviceName(paths)}.service`}` : `no service${options.service ? ' manager here' : ''}: the hub runs in the background and does not start after a reboot by itself`,
@@ -308,9 +320,9 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
     console.log('Vocorum setup will:')
     for (const line of plan) console.log(`  - ${line}`)
   }
-  if (options.dryRun) return { steps: plan.map((detail) => ({ step: 'plan', status: 'planned', detail })), checks: [], network, pairing: null, open: null }
+  if (options.dryRun) return { steps: plan.map((detail) => ({ step: 'plan', status: 'planned', detail })), checks: [], network, listener, pairing: null, open: null }
   // Opening a listener to other devices needs the person's yes, not just an agent's.
-  if (listener && !options.yes && !(existing?.privateListener?.address === listener.address)) {
+  if (forDevices && !options.yes && !(existing?.privateListener?.address === forDevices.address)) {
     if (!process.stdin.isTTY) throw new Error('This opens the hub to your own devices on your private network. Ask the person, then run again with --yes.')
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
     const answer = (await rl.question('Go ahead? [y/N] ')).trim().toLowerCase()
@@ -341,7 +353,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
     restart ||= !same || ca.reissued
     const { fingerprint } = await import('./ca.ts')
     log({ step: 'private listener', status: same ? 'already' : 'done', detail: `https://${listener.names[0]}:${listener.port}, CA ${fingerprint(prepared.files.caCert).slice(0, 23)}…${ca.reissued ? ' (new CA: reinstall it on every device)' : ''}` })
-  } else log({ step: 'private listener', status: 'skipped', detail: localOnly ? 'not asked for: this computer only' : 'no private network' })
+  } else log({ step: 'private listener', status: 'skipped', detail: localOnly ? (openssl ? 'not asked for: this computer only' : 'openssl is missing, so the Vocorum app cannot pair here; the browser works') : 'no private network' })
   if (open) log({ step: 'open access', status: existing?.localAccess === 'open' ? 'already' : 'done', detail: `http://localhost:${config.port} on this computer, no code or passkey` })
 
   // 5. service, or a background process where there is no service manager
@@ -460,9 +472,9 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   await store.migrate()
   try {
     // A first code only where a device can use one.
-    if (listener && (await store.listDevices()).filter((d) => !d.revokedAt && !d.local).length === 0) pairing = { code: await store.createPairing('first device', { ttlMs: 30 * 60_000 }), ttlMinutes: 30 }
+    if (forDevices && (await store.listDevices()).filter((d) => !d.revokedAt && !d.local).length === 0) pairing = { code: await store.createPairing('first device', { ttlMs: 30 * 60_000 }), ttlMinutes: 30 }
   } finally {
     store.close()
   }
-  return { steps, checks, network, pairing, open: open ? `http://localhost:${config.port}` : null }
+  return { steps, checks, network, listener, pairing, open: open ? `http://localhost:${config.port}` : null }
 }

@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createClient } from '@libsql/client'
 import { openSqlite } from './sqlite.ts'
-import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { deviceListener, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { folderOwner } from './folder-owner.ts'
 import { launchdLabel, launchdState, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tool, WINDOWS } from './platform.ts'
 
@@ -79,7 +79,7 @@ function tlsCheck(address: string, port: number, name: string, ca: Buffer): Prom
 
 // Which of the levels in docs/security-levels.md this hub is on, and the step to the next.
 export function securityLevel(config: HubConfig): string {
-  const listener = config.privateListener
+  const listener = deviceListener(config)
   const open = config.localAccess === 'open'
   const tailnet = listener ? /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(listener.address) || /^fd7a:115c:a1e0:/i.test(listener.address) : false
   if (!listener && open) return 'level 1 of 4, open on this computer: no other device can connect (next: vocorum setup adds your devices)'
@@ -121,7 +121,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   const manager = await serviceManager()
   const background = backgroundPid(paths)
   // On a hub that is open on this computer alone, plain `vocorum setup` would offer to add devices as well.
-  const again = config.localAccess === 'open' && !config.privateListener ? 'vocorum setup --open' : 'vocorum setup'
+  const again = config.localAccess === 'open' && !deviceListener(config) ? 'vocorum setup --open' : 'vocorum setup'
   if (background) add('service', 'warn', `no service: the hub runs in the background (pid ${background}) and does not start after a reboot by itself`, manager ? `${again} (installs a service)` : rebootLine(paths, repo))
   else if (process.platform === 'linux' && !manager) add('service', 'warn', 'no service manager here (no systemd user session)', 'vocorum setup starts the hub in the background')
   else if (process.platform === 'linux') {
@@ -156,6 +156,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   if (config.localAccess === 'open') add('local-access', 'ok', `open: http://localhost:${config.port} on this computer needs no code or passkey. Do not forward this port to other machines (ask for pairing here too: vocorum config set localAccess off)`)
   const listener = config.privateListener
   // Open on this computer alone is a choice, not a fault.
+  if (listener && !deviceListener(config)) add('private-listener', 'ok', `this computer only: the Vocorum app here pairs with vocorum pair <name> --here on ${listener.address}:${listener.port}; no other device can connect (add them: vocorum setup)`)
   if (!listener && config.localAccess === 'open') add('private-listener', 'ok', 'off: no other device can connect (add your phone or another computer: vocorum setup)')
   else if (!listener) add('private-listener', 'warn', 'off: only this machine can reach the hub', 'vocorum setup (or: vocorum private setup --address <private ip>)')
   else {
@@ -187,7 +188,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
       const error = await tlsCheck(listener.address, listener.port, listener.names[0]!, ca)
       add('https', error ? 'fail' : 'ok', error ? `HTTPS to ${listener.names[0]} failed: ${error}` : `https://${listener.names[0]}:${listener.port} answers with our certificate`, error ? `vocorum private status; vocorum restart` : undefined)
     } else add('certificate', 'fail', 'no server certificate yet', `vocorum restart`)
-    for (const name of listener.names) {
+    for (const name of deviceListener(config) ? listener.names : []) {
       const found = await resolveName(name)
       const tailnetName = name.endsWith('.ts.net')
       if (found === listener.address) add(`name ${name}`, 'ok', `resolves to ${found} here${tailnetName ? ' (Tailscale names it, so devices need no DNS setup)' : ''}`)

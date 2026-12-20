@@ -8,6 +8,12 @@ import path from 'node:path'
 export const DEFAULT_PORT = 47100
 
 // HTTPS on one private address (WireGuard or tailnet IP) with the hub's own CA.
+// The listener other devices can reach: an open hub's, for the app on this computer, is not one.
+export function deviceListener(config: Pick<HubConfig, 'privateListener'>): PrivateListenerConfig | null {
+  const l = config.privateListener
+  return l && !l.localApp ? l : null
+}
+
 export type PrivateListenerConfig = {
   address: string
   port: number
@@ -19,6 +25,8 @@ export type PrivateListenerConfig = {
   allowedCidrs: string[]
   // Ports a Workspace site may be given, [first, last] (default 47500-47999): one each, kept for good.
   sitePorts?: [number, number]
+  // An open hub's: on loopback, for the Vocorum app on this computer only (vocorum pair --here).
+  localApp?: true
 }
 
 export type HubConfig = {

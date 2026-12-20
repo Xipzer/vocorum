@@ -29,7 +29,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { hubPaths, initHub, loadConfig, type HubConfig } from './config.ts'
+import { deviceListener, hubPaths, initHub, loadConfig, type HubConfig } from './config.ts'
 
 const paths = hubPaths()
 const repo = path.resolve(import.meta.dirname, '..')
@@ -616,7 +616,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     if (!name) throw new Error('usage: pair <device name> [--ttl 30m]')
     const config = requireConfig()
     // A code is no use where no device can connect: the link would be one only this computer has.
-    if (!config.privateListener) throw new Error(`No other device can reach this hub yet${config.localAccess === 'open' ? ': it is open on this computer only' : ''}. Add your devices with: vocorum setup (it shows the private address it will use, asks, and prints the first pairing link).`)
+    // An open hub's loopback listener is for the app on this computer only (--here).
+    if (!deviceListener(config) && !(config.privateListener && flags['here'] === true)) throw new Error(`No other device can reach this hub yet${config.localAccess === 'open' ? ': it is open on this computer only' : ''}. Add your devices with: vocorum setup (it shows the private address it will use, asks, and prints the first pairing link).`)
     const ttlMs = duration(str(flags['ttl']) ?? '30m')
     if (ttlMs > 24 * 3_600_000) throw new Error('A pairing code lives at most 24 hours')
     const { outsideStore } = await import('./store.ts')
@@ -660,7 +661,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       const parseValue = key ? CONFIG_KEYS[key] : undefined
       if (!key || !parseValue || value.length === 0) throw new Error(`usage: config set <key> <value>. Keys: ${Object.keys(CONFIG_KEYS).join(', ')}`)
       // Without a device listener, localhost is the only way a browser reaches this hub.
-      if (key === 'localAccess' && value.join(' ') === 'off' && current.localAccess === 'open' && !current.privateListener) throw new Error('Nothing changed: with local access off, no browser could reach this hub. Add your devices first (vocorum setup), then run this again.')
+      if (key === 'localAccess' && value.join(' ') === 'off' && current.localAccess === 'open' && !deviceListener(current)) throw new Error('Nothing changed: with local access off, no browser could reach this hub. Add your devices first (vocorum setup), then run this again.')
       // Nor while none of the owner's devices has finished pairing: the owner would be locked out.
       if (key === 'localAccess' && value.join(' ') === 'off' && current.localAccess === 'open') {
         const { createClient } = await import('@libsql/client')
@@ -920,7 +921,7 @@ const PERMISSION_NAMES: Record<string, string> = {
 
 // Where the app opens a request's card (shown inline in a chat message, or in the Inbox).
 function requestLink(config: HubConfig, id: string) {
-  const l = config.privateListener
+  const l = deviceListener(config)
   return `${l ? `https://${l.names[0]}:${l.port}` : `http://localhost:${config.port}`}/#/requests/${id}`
 }
 
