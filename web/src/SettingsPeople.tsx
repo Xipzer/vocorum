@@ -7,7 +7,7 @@
 import { qrMatrix } from '../../src/qr.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, type AppInstaller, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
+import { api, type AppDownload, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
 import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
@@ -1351,12 +1351,12 @@ export function thisSystem(userAgent = navigator.userAgent): 'windows' | 'darwin
   if (/iPhone|iPad|iPod|Android/.test(userAgent) || (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1)) return null
   return /Windows/.test(userAgent) ? 'windows' : /Macintosh/.test(userAgent) ? 'darwin' : /Linux|X11|CrOS/.test(userAgent) ? 'linux' : null
 }
-function ThisComputerApp({ installers }: { installers: AppInstaller[] }) {
+function ThisComputerApp({ downloads }: { downloads: AppDownload[] }) {
   const system = thisSystem()
   const order = ['universal', 'aarch64', 'x86_64']
-  const mine = installers.filter((i) => i.platform.split('-')[0] === system).sort((a, b) => order.indexOf(a.platform.split('-')[1]!) - order.indexOf(b.platform.split('-')[1]!))
+  const mine = downloads.filter((i) => i.platform.split('-')[0] === system).sort((a, b) => order.indexOf(a.platform.split('-')[1]!) - order.indexOf(b.platform.split('-')[1]!))
   if (!mine.length) return null
-  const label = (i: AppInstaller) => {
+  const label = (i: AppDownload) => {
     const [, arch = '', kind] = i.platform.split('-')
     return system === 'darwin' ? `Mac, ${CHIPS[arch] ?? arch}` : system === 'windows' ? 'Windows' : `Linux, ${KINDS[kind ?? ''] ?? kind ?? arch}`
   }
@@ -1365,7 +1365,7 @@ function ThisComputerApp({ installers }: { installers: AppInstaller[] }) {
       <p>To use the app on this computer, download it, open it, then press Open in app.{system === 'darwin' ? `${mine.length > 1 ? ' Not sure which Mac? About This Mac says Chip for Apple Silicon, Processor for Intel.' : ''} If macOS says it cannot check the app: System Settings, Privacy and Security, Open Anyway.` : system === 'windows' ? ' If Windows says it protected your PC: More info, then Run anyway.' : ''}</p>
       <div className="settings-add-actions">
         {mine.map((i) => (
-          <a key={i.file} className="button small" href={`/client/app/files/${encodeURIComponent(i.version)}/${encodeURIComponent(i.file)}`} download={i.file}>
+          <a key={i.file} className="button small" href={i.url ?? `/client/app/files/${encodeURIComponent(i.version ?? '')}/${encodeURIComponent(i.file)}`} download={i.url ? undefined : i.file} target={i.url ? '_blank' : undefined} rel={i.url ? 'noopener' : undefined}>
             {label(i)}
           </a>
         ))}
@@ -1456,7 +1456,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
               On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera. It works once.
               {code.hub && ` Hub: ${code.hub.short}.`}
             </p>
-            {!native && code.app_link && <ThisComputerApp installers={code.installers ?? []} />}
+            {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}
             <div className="settings-add-actions">
               {!native && code.app_link && (
                 <a className="button small success" href={code.app_link}>
@@ -1517,7 +1517,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
               On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera. It works once.
               {code.hub && ` Hub: ${code.hub.short}.`}
             </p>
-            {!native && code.app_link && <ThisComputerApp installers={code.installers ?? []} />}
+            {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}
             <div className="settings-add-actions">
               {!native && code.app_link && (
                 <a className="button small success" href={code.app_link}>

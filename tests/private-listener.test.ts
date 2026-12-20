@@ -227,6 +227,11 @@ test('the setup page offers the app for the visitor\'s own system first, the bro
   // A phone gets no computer download; every system's file is still under Other systems.
   expect(lead(page('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'))).not.toContain('/app/ABC123/')
   for (const ua of ['Mozilla/5.0 (Windows NT 10.0)', 'Mozilla/5.0 (Macintosh)', 'Mozilla/5.0 (iPhone)']) for (const i of installers) expect(page(ua)).toContain(`/app/ABC123/${i.file}`)
+  // The public release's files link there; the hub's own stay the hub's.
+  const pub = enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '', code: 'ABC123', userAgent: 'Mozilla/5.0 (Macintosh)', installers, downloads: [{ platform: 'darwin-aarch64', file: 'Vocorum-mac.dmg', url: 'https://example.invalid/latest/Vocorum-mac.dmg' }], appLink: null })
+  expect(lead(pub)).toContain('href="https://example.invalid/latest/Vocorum-mac.dmg"')
+  expect(lead(pub)).not.toContain('Intel')
+  expect(lead(pub)).not.toContain('Version')
   // A hub with no app to give: the page is as it was.
   expect(enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '', code: 'ABC123', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' })).not.toContain('Get the Vocorum app')
 })

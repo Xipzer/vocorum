@@ -372,8 +372,9 @@ const readState = (resume?: boolean) => resume === undefined ? call<HubStateIn>(
   : states.read(resume, since => call('/client/state', { headers: { 'x-vocorum-state': since } }))
 
 export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string }; alt?: { id: 'discord-servers-check'; label: string } }
-// An install file of the app the hub holds (app-releases.ts), downloadable signed in.
-export type AppInstaller = { platform: string; version: string; file: string; size: number }
+// What the app is installed from (app-releases.ts downloads): a public file (url), or one the hub
+// serves signed in.
+export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
 
 export const api = {
@@ -540,7 +541,7 @@ export const api = {
   deny: (id: string) => call(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),
   undo: (id: string) => call<HubRequest>(`/client/requests/${id}/undo`, { method: 'POST', json: {} }),
   // Add a device: with no name the new device names itself. qr and app_link are null when no other device can reach the hub.
-  pairDevice: (name = '') => call<{ code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; app_link: string | null; installers?: AppInstaller[] }>('/client/devices/pair', { method: 'POST', json: { name } }),
+  pairDevice: (name = '') => call<{ code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; app_link: string | null; downloads?: AppDownload[] }>('/client/devices/pair', { method: 'POST', json: { name } }),
   pairingOutcome: (code: string) => call<{ state: 'ready' | 'used' | 'expired'; device: string | null }>('/client/devices/pair/outcome', { method: 'POST', json: { code } }),
   invite: (guildId: string, body: { username: string; global_name?: string } | { user_id: string }) => call<{ user: User; code: string | null; expires_at: number | null }>(`/client/guilds/${guildId}/invites`, { method: 'POST', json: body }),
   removeMember: (guildId: string, userId: string) => call<{ removed: string }>(`/client/guilds/${guildId}/members/${userId}`, { method: 'DELETE' }),

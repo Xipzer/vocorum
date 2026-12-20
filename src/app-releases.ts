@@ -29,6 +29,18 @@ const BUNDLE = /^(appimage|deb|rpm|nsis|msi|app|unknown)$/
 const DEFAULT_BUNDLE: Record<string, string> = { linux: 'appimage', windows: 'nsis', darwin: 'app' }
 const FILE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$/
 
+// The public release (Devices publishes each app version there, with version-free copies of its
+// installers). The Mac file is for Apple Silicon until a universal build replaces it.
+export const PUBLIC_RELEASE = 'https://github.com/Xipzer/vocorum/releases/latest/download/'
+export const PUBLIC_INSTALLERS = [
+  { platform: 'darwin-aarch64', file: 'Vocorum-mac.dmg' },
+  { platform: 'windows-x86_64', file: 'Vocorum-windows-setup.exe' },
+  { platform: 'linux-x86_64-appimage', file: 'Vocorum-linux.AppImage' },
+  { platform: 'linux-x86_64-deb', file: 'Vocorum-linux.deb' },
+]
+// url: a public file; without it the hub serves the file, and says its version, size and SHA-256.
+export type Download = { platform: string; file: string; url?: string; version?: string; size?: number; sha256?: string }
+
 // Semantic version order (pre-releases before their release).
 export function compareVersions(a: string, b: string) {
   const parse = (v: string) => {
@@ -169,17 +181,27 @@ export class AppReleases {
 
   // --- first install (pairing code holders)
 
-  // The newest installer per platform, with size and SHA-256.
+  // The newest installer per platform, with size and SHA-256. An .app.tar.gz is the update of an
+  // installed Mac app (release.json may name it as its install too), never something to install from.
   installers(): Array<{ platform: string; version: string; file: string; size: number; sha256: string }> {
     const out = new Map<string, { platform: string; version: string; file: string; size: number; sha256: string }>()
     for (const release of this.list()) {
       for (const [platform, entry] of Object.entries(release.files)) {
-        if (!entry.install || out.has(platform) || [...out.values()].some((i) => i.version === release.version && i.file === entry.install)) continue
+        if (!entry.install || entry.install.endsWith('.tar.gz') || out.has(platform) || [...out.values()].some((i) => i.version === release.version && i.file === entry.install)) continue
         const info = this.file(release.version, entry.install)
         if (info) out.set(platform, { platform, version: release.version, file: entry.install, size: info.size, sha256: info.sha256 })
       }
     }
     return [...out.values()].sort((a, b) => a.platform.localeCompare(b.platform))
+  }
+
+  // What a person downloads to install the app (setup page, Add a device): the public release's
+  // version-free files, which are always its newest and need nothing asked of GitHub first, then the
+  // hub's own installers for a system and chip the public release has none for (served by the hub).
+  downloads(): Download[] {
+    const machine = (platform: string) => platform.split('-').slice(0, 2).join('-')
+    const own = this.installers().filter((i) => !PUBLIC_INSTALLERS.some((p) => machine(p.platform) === machine(i.platform)))
+    return [...PUBLIC_INSTALLERS.map((p) => ({ platform: p.platform, file: p.file, url: `${PUBLIC_RELEASE}${p.file}` })), ...own.map(({ platform, version, file, size, sha256 }) => ({ platform, version, file, size, sha256 }))]
   }
 
   installerFile(name: string) {

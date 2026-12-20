@@ -16,6 +16,7 @@ import { EventEmitter } from 'node:events'
 import type { Duplex } from 'node:stream'
 import { execFile } from 'node:child_process'
 import { tool } from './platform.ts'
+import type { Download } from './app-releases.ts'
 import { promisify } from 'node:util'
 import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
@@ -247,18 +248,18 @@ function systemOf(userAgent: string): 'windows' | 'darwin' | 'linux' | null {
   if (/Linux|X11|CrOS/.test(userAgent)) return 'linux'
   return null
 }
-function appFirst(code: string, installers: Installer[], userAgent: string, appLink: string | null) {
+function appFirst(code: string, installers: Download[], userAgent: string, appLink: string | null) {
   const system = systemOf(userAgent)
   const mine = installers.filter((i) => i.platform.split('-')[0] === system)
   if (!mine.length) return ''
-  const order = (i: Installer) => (system === 'darwin' ? MAC_ORDER.indexOf(i.platform.split('-')[1] ?? '') : 0)
-  const label = (i: Installer) => {
+  const order = (i: Download) => (system === 'darwin' ? MAC_ORDER.indexOf(i.platform.split('-')[1] ?? '') : 0)
+  const label = (i: Download) => {
     const [, arch = '', bundle] = i.platform.split('-')
     if (system === 'darwin') return `Download for Mac, ${CHIPS[arch] ?? arch}`
     if (system === 'windows') return 'Download for Windows'
     return `Download for Linux (${BUNDLES[bundle ?? ''] ?? bundle ?? arch})`
   }
-  const buttons = [...mine].sort((a, b) => order(a) - order(b)).map((i, n) => `<li><a class="button${n ? ' second' : ''}" href="/app/${code}/${encodeURIComponent(i.file)}">${xml(label(i))}</a><span class="sub">Version ${xml(i.version)}, ${(i.size / 1_048_576).toFixed(0)} MB</span></li>`).join('')
+  const buttons = [...mine].sort((a, b) => order(a) - order(b)).map((i, n) => `<li><a class="button${n ? ' second' : ''}" href="${xml(i.url ?? `/app/${code}/${encodeURIComponent(i.file)}`)}">${xml(label(i))}</a>${i.version && i.size ? `<span class="sub">Version ${xml(i.version)}, ${(i.size / 1_048_576).toFixed(0)} MB</span>` : ''}</li>`).join('')
   const which = system === 'darwin' && mine.length > 1 ? '<li>Not sure which? Apple menu, <b>About This Mac</b>: a line called Chip means Apple Silicon, Processor means Intel.</li>' : ''
   const unsigned = system === 'darwin' ? '<li>Open it. If macOS says it cannot check the app, open System Settings, Privacy and Security, and choose <b>Open Anyway</b>.</li>'
     : system === 'windows' ? '<li>Open it. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</li>' : '<li>Open it.</li>'
@@ -269,7 +270,7 @@ function appFirst(code: string, installers: Installer[], userAgent: string, appL
 // A Tailscale name resolves on every device of the tailnet by itself: no hosts file, no DNS profile.
 const tailnetName = (name: string) => name.endsWith('.ts.net')
 
-export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent = '', installers = [], appLink = null }: { appUrl: string; fingerprint: string; hostsLine: string; code: string | null; userAgent?: string; installers?: Installer[]; appLink?: string | null }) {
+export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent = '', installers = [], downloads, appLink = null }: { appUrl: string; fingerprint: string; hostsLine: string; code: string | null; userAgent?: string; installers?: Installer[]; /** What the app is installed from (app-releases.ts downloads); the hub's installers when absent. */ downloads?: Download[]; appLink?: string | null }) {
   const named = tailnetName(hostsLine.split(' ')[1] ?? '')
   const tick = `<img class="ok" src="${xml(appUrl)}/setup/ok.svg" alt="" width="20" height="20">`
   const check = `<p class="check"><span class="dot">${tick}</span>A green tick here means this device now trusts the hub.</p>`
@@ -298,7 +299,7 @@ ${named ? '' : `<li>Add this line to the hosts file:<code class="cmd">${xml(host
     },
   }
   const mine = platformOf(userAgent)
-  const first = code ? appFirst(code, installers, userAgent, appLink) : ''
+  const first = code ? appFirst(code, downloads ?? installers, userAgent, appLink) : ''
   const others = (Object.keys(steps) as Platform[]).filter((p) => p !== mine)
   const section = (p: Platform) => `<h2>${steps[p].title}</h2>${steps[p].body}`
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -361,6 +362,8 @@ export class PrivateListener {
       tailscaleLogins(): Map<string, string>
       // The app installers, for a valid pairing code (wrong codes count like pairing): null when the code is not valid.
       installers?(code: string, peer: string): Promise<Installer[] | null>
+      // What the app is installed from, first on the setup page (for a valid code).
+      downloads?(): Download[]
       sendInstaller?(req: http.IncomingMessage, res: http.ServerResponse, file: string): boolean
     },
   ) {
@@ -670,8 +673,10 @@ export class PrivateListener {
       const raw = new URL(req.url ?? '/', 'http://x').searchParams.get('code')?.toUpperCase()
       const code = raw && /^([A-Z0-9]{6}|[A-Z0-9]{10})$/.test(raw) ? raw : null
       const appUrl = this.appOrigins[0] ?? ''
-      const installers = code && this.hooks.installers ? ((await this.hooks.installers(code, req.socket.remoteAddress ?? '')) ?? []) : []
-      const body = enrolPage({ appUrl, fingerprint: fingerprint(this.files.caCert), hostsLine: `${this.config.address} ${this.config.names.join(' ')}`, code, userAgent: req.headers['user-agent'] ?? '', installers, appLink: code ? this.pairingLinks(code).app : null })
+      const listed = code && this.hooks.installers ? await this.hooks.installers(code, req.socket.remoteAddress ?? '') : null
+      const installers = listed ?? []
+      const downloads = listed && this.hooks.downloads ? this.hooks.downloads() : undefined
+      const body = enrolPage({ appUrl, fingerprint: fingerprint(this.files.caCert), hostsLine: `${this.config.address} ${this.config.names.join(' ')}`, code, userAgent: req.headers['user-agent'] ?? '', installers, downloads, appLink: code ? this.pairingLinks(code).app : null })
       return res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${appUrl}` }).end(body)
     }
     res.writeHead(404, headers).end()

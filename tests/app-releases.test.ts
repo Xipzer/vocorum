@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { AppReleases, compareVersions } from '../src/app-releases.ts'
+import { AppReleases, compareVersions, PUBLIC_INSTALLERS, PUBLIC_RELEASE } from '../src/app-releases.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { TestDevice, startTestHub } from './helpers.ts'
@@ -133,13 +133,27 @@ test('wrong codes on the setup page count like wrong pairing codes', async () =>
   expect(statuses.slice(-1)).toEqual([429])
 })
 
-test('Add a device gives the app for the computer it is opened on: each install file, downloadable signed in', async () => {
-  const added = await device.json<{ app_link: string | null; installers: Array<{ platform: string; version: string; file: string; size: number }> }>('/client/devices/pair', { method: 'POST', json: {} })
+test('Add a device gives the app for the computer it is opened on, from the public release', async () => {
+  const added = await device.json<{ app_link: string | null; downloads: Array<{ platform: string; file: string; url?: string }> }>('/client/devices/pair', { method: 'POST', json: {} })
   expect(added.app_link).toMatch(/^vocorum:\/\/pair\?/)
-  expect(added.installers.map((i) => i.platform).sort()).toEqual(expect.arrayContaining(['darwin-aarch64', 'windows-x86_64']))
-  for (const i of added.installers) {
-    const got = await device.fetch(`/client/app/files/${i.version}/${encodeURIComponent(i.file)}`)
-    expect(got.status).toBe(200)
-    expect(Number(got.headers.get('content-length'))).toBe(i.size)
-  }
+  expect(added.downloads).toEqual(new AppReleases(t.paths.apps).downloads())
+  expect(added.downloads.map((d) => d.url)).toEqual(PUBLIC_INSTALLERS.map((p) => `${PUBLIC_RELEASE}${p.file}`))
+})
+
+test('what a person downloads to install: the public release first, the hub\'s own for other systems, never an updater archive', () => {
+  const store = new AppReleases(t.paths.apps)
+  const got = store.downloads()
+  // The public release's version-free files: always its newest, with nothing to ask GitHub first.
+  expect(got.filter((d) => d.url).map((d) => [d.platform, d.url])).toEqual(PUBLIC_INSTALLERS.map((p) => [p.platform, `${PUBLIC_RELEASE}${p.file}`]))
+  expect(PUBLIC_INSTALLERS.map((p) => p.platform)).toEqual(['darwin-aarch64', 'windows-x86_64', 'linux-x86_64-appimage', 'linux-x86_64-deb'])
+  // The hub's own files only for a system the public release has none for; an .app.tar.gz is an
+  // update for an installed app, never offered as the app.
+  expect(got.filter((d) => !d.url)).toEqual([])
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-'))
+  for (const name of ['Vocorum_0.5.0_aarch64.app.tar.gz', 'Vocorum_0.5.0_aarch64.app.tar.gz.sig', 'Vocorum_0.5.0_armv7.AppImage']) fs.writeFileSync(path.join(dir, name), name)
+  fs.writeFileSync(path.join(dir, 'release.json'), JSON.stringify({ version: '0.5.0', files: { 'darwin-aarch64': { update: 'Vocorum_0.5.0_aarch64.app.tar.gz', install: 'Vocorum_0.5.0_aarch64.app.tar.gz' }, 'linux-armv7-appimage': { install: 'Vocorum_0.5.0_armv7.AppImage' } } }))
+  const other = new AppReleases(fs.mkdtempSync(path.join(os.tmpdir(), 'apps-')))
+  other.publish(dir)
+  expect(other.installers().map((i) => i.file)).toEqual(['Vocorum_0.5.0_armv7.AppImage'])
+  expect(other.downloads().filter((d) => !d.url).map((d) => d.file)).toEqual(['Vocorum_0.5.0_armv7.AppImage'])
 })

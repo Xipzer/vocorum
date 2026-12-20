@@ -372,6 +372,7 @@ export class Hub {
           attach: (server) => this.twin.attachServer(server),
           tailscaleLogins: () => this.logins,
           installers: async (code, peer) => ((await this.auth.pairingCodeValid(code, peer)) ? this.apps.installers() : null),
+          downloads: () => this.apps.downloads(),
           sendInstaller: (req, res, file) => {
             const found = this.apps.installerFile(file)
             if (found) sendDownload(req, res, found, file)

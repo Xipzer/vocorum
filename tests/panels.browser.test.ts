@@ -2333,9 +2333,9 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     const p = await ctx.newPage()
     await rewriteState(p, state => ({ ...state, channels: [], threads: [], hub_owner: true, features: [...(state.features ?? []), 'setup-health'] }))
     await p.route('**/client/setup/health*', route => route.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [] } }))
-    const file = (platform: string, name: string) => ({ platform, version: '0.3.0', file: name, size: 20 * 1_048_576 })
+    const file = (platform: string, name: string) => ({ platform, file: name, url: `https://example.invalid/latest/${name}` })
     await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.ts.net', short: 'hub' }, qr: 'https://fixture.invalid/?code=ABC123', app_link: 'vocorum://pair?c=ABC123',
-      installers: [file('windows-x86_64', 'Vocorum_0.3.0_x64-setup.exe'), file('darwin-aarch64', 'Vocorum_0.3.0_aarch64.dmg'), file('linux-x86_64-appimage', 'Vocorum_0.3.0_amd64.AppImage'), file('linux-x86_64-deb', 'Vocorum_0.3.0_amd64.deb')] } }))
+      downloads: [file('darwin-aarch64', 'Vocorum-mac.dmg'), file('windows-x86_64', 'Vocorum-windows-setup.exe'), file('linux-x86_64-appimage', 'Vocorum-linux.AppImage'), file('linux-x86_64-deb', 'Vocorum-linux.deb')] } }))
     const writes: boolean[] = []
     await p.route('**/client/discord-copy', route => {
       if (route.request().method() !== 'GET') writes.push(route.request().postDataJSON().copy)
@@ -2370,7 +2370,7 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     await layer.getByRole('button', { name: 'Add a device' }).click()
     const downloads = layer.locator('.settings-add-app a')
     await expect.poll(() => downloads.allTextContents()).toEqual(['Linux, AppImage', 'Linux, .deb'])
-    expect(await downloads.first().getAttribute('href')).toBe('/client/app/files/0.3.0/Vocorum_0.3.0_amd64.AppImage')
+    expect(await downloads.first().getAttribute('href')).toBe('https://example.invalid/latest/Vocorum-linux.AppImage')
     await layer.getByRole('link', { name: 'Open in app' }).waitFor()
     if (process.env['APP_FIRST_SHOTS']) await layer.locator('.settings-add').screenshot({ path: `${process.env['APP_FIRST_SHOTS']}/add-a-device.png` })
   } finally { await ctx.close() }

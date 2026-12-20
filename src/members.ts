@@ -81,15 +81,15 @@ export class Members {
 
   // A code for another device of the viewer (10 minutes).
   // Add a device: a short code the new device types or scans, ten minutes, once. With no name the
-  // device names itself. qr and app_link are null when no other device can reach the hub. installers:
-  // the app's install files, for the computer this is opened on to download first (Native app first).
+  // device names itself. qr and app_link are null when no other device can reach the hub. downloads:
+  // what the app is installed from, for the computer this is opened on (Native app first).
   private async pairOwnDevice(v: Viewer, body: Record<string, unknown>) {
     const name = typeof body['name'] === 'string' && body['name'].trim() ? body['name'].trim().slice(0, 64) : ''
     const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId
     const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId })
     const listener = this.hub.privateListener
     const links = listener?.pairingLinks(full) ?? { setup: null, app: null }
-    return { code, expires_at: Date.now() + 10 * 60_000, hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: links.setup, app_link: links.app, installers: links.app ? this.hub.apps.installers().map(({ platform, version, file, size }) => ({ platform, version, file, size })) : [] }
+    return { code, expires_at: Date.now() + 10 * 60_000, hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: links.setup, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
   }
 
   // Whether the code Add a device showed has been used, and by which device. Only its maker asks.
