@@ -1,10 +1,12 @@
 import type { FocusEvent, TouchEvent } from 'react'
 import { handling, listen } from './perf.ts'
 
-// A control in a hold row of this list: liveRows owns its focus when it goes. (The menu a hold opens
-// is drawn over the screen, out of the list: HoldRow hands its focus back itself, parkOnList.)
+// A row's control in this list: liveRows owns its focus when it goes. In a hold row, or a desktop
+// row's own button, which is no hold row and says so with data-row-action (on itself or its group):
+// a queued message's Remove, a waiting request's Dismiss. (The menu a hold opens is drawn over the
+// screen, out of the list: HoldRow hands its focus back itself, parkOnList.)
 export const rowControl = (action: EventTarget, list: Element): action is HTMLElement =>
-  action instanceof HTMLElement && Boolean(action.closest('.hold-row[data-hold]')) && list.contains(action)
+  action instanceof HTMLElement && Boolean(action.closest('.hold-row[data-hold], [data-row-action]')) && list.contains(action)
 
 // Focus a row's action held, gone with it: the list takes it, unless something else already did.
 export function parkOnList(list: HTMLElement) {
@@ -20,7 +22,8 @@ export function parkOnList(list: HTMLElement) {
 }
 
 // The list survives a live update; individual actions may not. Don't move
-// focus to an action on a different item (Enter could already be down).
+// focus to an action on a different item (Enter could already be down), and don't leave it on the
+// page either (the keyboard would start again from the top): the list keeps the keyboard's place.
 export const liveRows = {
   'data-live-rows': '',
   onFocusCapture(e: FocusEvent<HTMLElement>) {

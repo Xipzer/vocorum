@@ -488,7 +488,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
             { id: 'remove', label: 'Delete', icon: 'trash', tone: 'destructive', why, disabled: pending, ...(!off && { confirm: { title: 'Delete from queue?', label: 'Delete' } }), run: () => void act(item, 'remove') },
           ]
           const actions = !gone && desktop && (
-            <span className="queue-actions">
+            <span className="queue-actions" data-row-action="">
               {item.undelivered
                 ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" size={18} /></button>
                 : i > 0 && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" size={18} /></button>}
