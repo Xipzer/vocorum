@@ -373,6 +373,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       printChecks(result.checks)
       if (result.open) console.log(`\nOpen ${result.open} in a browser on this computer. No code or passkey is needed.${result.pairing ? '' : '\nTo add your phone or another computer later: vocorum setup'}`)
       if (links && result.pairing) await printPairing(links, result.pairing.code, result.pairing.ttlMinutes)
+      if (result.listener?.localApp) console.log('\nFor the Vocorum app on this computer: vocorum pair <a name for it> --app --here')
     })
     return true
   }
@@ -616,8 +617,12 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     if (!name) throw new Error('usage: pair <device name> [--ttl 30m]')
     const config = requireConfig()
     // A code is no use where no device can connect: the link would be one only this computer has.
-    // An open hub's loopback listener is for the app on this computer only (--here).
-    if (!deviceListener(config) && !(config.privateListener && flags['here'] === true)) throw new Error(`No other device can reach this hub yet${config.localAccess === 'open' ? ': it is open on this computer only' : ''}. Add your devices with: vocorum setup (it shows the private address it will use, asks, and prints the first pairing link).`)
+    // A loopback listener (localApp) is for the app on this computer only (--here).
+    if (config.privateListener?.localApp && flags['here'] !== true) {
+      const { OTHER_DEVICES } = await import('./setup.ts')
+      throw new Error(`Only this computer can reach this hub. For the Vocorum app here: vocorum pair ${name} --app --here. ${OTHER_DEVICES}`)
+    }
+    if (!config.privateListener) throw new Error(`No other device can reach this hub yet${config.localAccess === 'open' ? ': it is open on this computer only' : ''}. Add your devices with: vocorum setup (it shows the private address it will use, asks, and prints the first pairing link).`)
     const ttlMs = duration(str(flags['ttl']) ?? '30m')
     if (ttlMs > 24 * 3_600_000) throw new Error('A pairing code lives at most 24 hours')
     const { outsideStore } = await import('./store.ts')

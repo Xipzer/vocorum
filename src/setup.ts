@@ -167,6 +167,9 @@ async function listening(address: string, port: number, ms: number) {
 
 const TAILNET = ['100.64.0.0/10', 'fd7a:115c:a1e0::/48']
 
+// What a person needs for their other devices when this computer has no private network.
+export const OTHER_DEVICES = 'Your other devices reach this hub through Tailscale: install it on this computer and on them (https://tailscale.com/download) and sign in to the same account.'
+
 async function out(cmd: string, args: string[]) {
   try {
     return (await run(cmd, args, { timeout: 8000, windowsHide: true })).stdout
@@ -279,7 +282,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   // A running hub keeps its listener unless told otherwise: a new first name means a new
   // certificate authority and new passkeys on every paired device.
   // One on loopback (an open hub's, for the app here) gives way when devices are added.
-  const kept = existing?.privateListener && !options.address && !options.names && !options.allow && (localOnly || !existing.privateListener.localApp) ? existing.privateListener : null
+  const kept = existing?.privateListener && !options.address && !options.names && !options.allow && (!network.address || !existing.privateListener.localApp) ? existing.privateListener : null
   // Another hub on this machine may hold the usual ports: take the next free ones and say so.
   const notes: string[] = []
   const hubPort = existing ? existing.port : (options.port ?? (await freePort('127.0.0.1', 47100)))
@@ -292,19 +295,24 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
     httpPort = await freePort(network.address, httpPort, [listenPort])
     if (listenPort !== 47443 || httpPort !== 47080) notes.push(`47443 or 47080 is taken on ${network.address} (another hub?), so devices use ${listenPort} and ${httpPort}`)
   }
-  // Open on this computer alone: the app here pairs over loopback, and nothing else can.
-  const here = !kept && localOnly && openssl
+  // This computer alone (open on it, no private network found, or a loopback address given): the
+  // Vocorum app here pairs over loopback, and nothing else can.
+  const loopback = network.address === '127.0.0.1' || network.address === '::1' ? network.address : null
+  const here = !kept && (!network.address || loopback !== null) && openssl
+  const noNetwork = here && !localOnly && !network.address
   if (here) {
-    listenPort = await freePort('127.0.0.1', listenPort)
-    httpPort = await freePort('127.0.0.1', httpPort, [listenPort])
-    if (listenPort !== 47443 || httpPort !== 47080) notes.push(`47443 or 47080 is taken on 127.0.0.1 (another hub?), so the app here uses ${listenPort} and ${httpPort}`)
+    const at = loopback ?? '127.0.0.1'
+    listenPort = await freePort(at, listenPort)
+    httpPort = await freePort(at, httpPort, [listenPort])
+    if (listenPort !== 47443 || httpPort !== 47080) notes.push(`47443 or 47080 is taken on ${at} (another hub?), so the app here uses ${listenPort} and ${httpPort}`)
   }
-  const listener: PrivateListenerConfig | null = kept ?? (network.address ? { address: network.address, port: listenPort, httpPort, names: network.names, allowedCidrs: network.allow } : here ? { address: '127.0.0.1', port: listenPort, httpPort, names: ['localhost'], allowedCidrs: ['127.0.0.1/32'], localApp: true } : null)
+  const listener: PrivateListenerConfig | null = kept ?? (here ? { address: loopback ?? '127.0.0.1', port: listenPort, httpPort, names: ['localhost'], allowedCidrs: [loopback === '::1' ? '::1/128' : '127.0.0.1/32'], localApp: true } : network.address ? { address: network.address, port: listenPort, httpPort, names: network.names, allowedCidrs: network.allow } : null)
   const forDevices = listener && !listener.localApp ? listener : null
   const better = kept && network.names[0] && !kept.names.includes(network.names[0]) ? network.names[0] : null
   const publicUrl = forDevices ? `https://${forDevices.names[0]}:${forDevices.port}` : null
 
   const plan = [
+    noNetwork ? `no private network found (no Tailscale or WireGuard address), so only this computer connects. ${OTHER_DEVICES}` : '',
     unbuilt ? 'build the app first (it has not been built in this folder yet)' : stale ? `build the app again (the code is newer than its build)${existing ? ' and restart the hub' : ''}` : '',
     `state in ${paths.root}${existing ? ' (exists, kept)' : ''}, hub port ${hubPort}`,
     path.resolve(paths.root) === path.join(os.homedir(), '.vocorum') ? `a vocorum command in ${WINDOWS ? '%LOCALAPPDATA%\\Microsoft\\WindowsApps' : '~/.local/bin'} (unless one is already on your PATH)` : `no vocorum command on your PATH (this hub is not in ~/.vocorum): run it as VOCORUM_DIR=${paths.root} node ${path.join(options.repo, 'bin', 'vocorum.js')}`,

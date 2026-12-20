@@ -71,3 +71,54 @@ test('the app on this computer gets a pairing link, and the listener answers on 
   // Linux answers the whole 127/8 on loopback: another address there must find nothing.
   if (linux) expect(await status('127.0.0.2')).toBe('ECONNREFUSED')
 })
+
+// A closed hub the same way: with no private network, or with a loopback address given, setup still
+// gives the app here its listener, says why no other device can come, and pair points at --here.
+test('setup on a computer with no private network: the app here can pair, and setup says what other devices need', async () => {
+  const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-bin-'))
+  fs.writeFileSync(path.join(fake, 'tailscale'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(fake, 'ip'), '#!/bin/sh\necho []\n', { mode: 0o755 })
+  const PATH = process.env['PATH']
+  process.env['PATH'] = `${fake}${path.delimiter}${PATH}`
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-closed-'))
+  try {
+    const { hubPaths } = await import('../src/config.ts')
+    const result = await setup(hubPaths(root), { service: false, yes: false, dryRun: true, json: true, repo })
+    expect(result.listener).toMatchObject({ address: '127.0.0.1', names: ['localhost'], localApp: true })
+    const said = result.steps.map((s) => s.detail).join('\n')
+    expect(said).toMatch(/no private network found/)
+    expect(said).toMatch(/https:\/\/tailscale\.com\/download/)
+    expect(said).not.toMatch(/run vocorum setup|vocorum setup --address/)
+  } finally {
+    process.env['PATH'] = PATH
+    fs.rmSync(fake, { recursive: true, force: true })
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('setup --address 127.0.0.1 is the same loopback listener for the app here', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-closed-'))
+  try {
+    const { hubPaths } = await import('../src/config.ts')
+    const result = await setup(hubPaths(root), { address: '127.0.0.1', service: false, yes: false, dryRun: true, json: true, repo })
+    expect(result.listener).toMatchObject({ address: '127.0.0.1', names: ['localhost'], allowedCidrs: ['127.0.0.1/32'], localApp: true })
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('pair without --here on such a hub points at --here, never back at setup', async () => {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const env = { ...process.env, VOCORUM_DIR: t.paths.root }
+  const said = await promisify(execFile)(process.execPath, ['bin/vocorum.js', 'pair', 'laptop'], { env }).then((r) => r.stdout, (e: { stderr: string }) => `refused: ${e.stderr}`)
+  expect(said).toMatch(/refused: .*--here/s)
+  expect(said).not.toMatch(/vocorum setup/)
+})
+
+test('doctor asks no name of a loopback listener to resolve', async () => {
+  const { doctor } = await import('../src/doctor.ts')
+  const checks = await doctor(t.paths)
+  expect(checks.filter((c) => c.id.startsWith('name '))).toEqual([])
+  expect(checks.find((c) => c.id === 'private-listener')).toMatchObject({ status: 'ok' })
+})
