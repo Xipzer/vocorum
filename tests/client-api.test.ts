@@ -263,6 +263,32 @@ test('buttons, selects and modals round-trip through the bot', async () => {
   expect(await lateMenu.json()).toEqual({ error: 'No such component on this message', reason: 'no-such-component' })
 })
 
+test('a press on a control that is disabled in the stored message is refused, and the bot never sees it', async () => {
+  const seen: string[] = []
+  const on = (interaction: { isButton(): boolean; isStringSelectMenu(): boolean; customId: string }) => { if (interaction.isButton() || interaction.isStringSelectMenu()) seen.push(interaction.customId) }
+  bot.on('interactionCreate', on as never)
+  try {
+    const channel = (await bot.channels.fetch(general)) as TextChannel
+    const prompt = await channel.send({
+      content: 'held',
+      components: [
+        new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('held-off').setLabel('Off').setStyle(ButtonStyle.Primary).setDisabled(true)),
+        new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId('held-pick').setDisabled(true).addOptions({ label: 'A', value: 'a' })),
+      ],
+    })
+    const button = await phone.fetch('/client/interactions', { method: 'POST', json: { type: 'button', channelId: general, messageId: prompt.id, customId: 'held-off' } })
+    expect(button.status).toBe(400)
+    expect(await button.json()).toEqual({ error: 'This component is disabled', reason: 'no-such-component' })
+    const menu = await phone.fetch('/client/interactions', { method: 'POST', json: { type: 'select', channelId: general, messageId: prompt.id, customId: 'held-pick', values: ['a'] } })
+    expect(menu.status).toBe(400)
+    expect(await menu.json()).toEqual({ error: 'This component is disabled', reason: 'no-such-component' })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(seen).toEqual([])
+  } finally {
+    bot.off('interactionCreate', on as never)
+  }
+})
+
 test('modal selects, radio groups and checkboxes reach the bot in Discord shape, channel picks limited to visible channels', async () => {
   const raw = new Promise<Record<string, any>>((resolve) => {
     const on = (packet: { t?: string; d?: { type?: number; data?: Record<string, any> } }) => {

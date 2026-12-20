@@ -1645,8 +1645,14 @@ export class ClientApi {
     const privateSource = messageId && this.hub.twin.privateReplies?.forUser(v.userId, channelId, messageId)
     const source = privateSource || !messageId ? null : await this.messageIn(v, channelId, messageId)
     const components = privateSource ? privateSource.components ?? [] : source ? JSON.parse(source.components) as unknown[] : []
-    // Like Discord: a button or menu can only be used if it is on that message.
-    if ((body['type'] === 'button' || body['type'] === 'select') && !hasComponent(components, customId)) throw new NoSuchComponent(400, 'No such component on this message')
+    // Like Discord: a button or menu can only be used if it is on that message, and not disabled
+    // there (Discord's client never sends a press on a disabled control; a page that has not caught
+    // up with the message would).
+    if (body['type'] === 'button' || body['type'] === 'select') {
+      const control = findComponent(components, customId)
+      if (!control) throw new NoSuchComponent(400, 'No such component on this message')
+      if (control['disabled'] === true) throw new NoSuchComponent(400, 'This component is disabled')
+    }
     const base = { channelId, userId: v.userId, customId }
     let started: { id: string }
     switch (body['type']) {
@@ -1837,10 +1843,6 @@ export class ClientApi {
     if (choices.length && (await this.checkCommand(v, channelId, name)) !== guildId) return { choices: [] }
     return { choices }
   }
-}
-
-function hasComponent(components: unknown[], customId: string): boolean {
-  return findComponent(components, customId) !== undefined
 }
 
 function findComponent(components: unknown[], customId: string): Record<string, unknown> | undefined {
