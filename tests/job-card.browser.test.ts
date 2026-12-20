@@ -253,3 +253,54 @@ for (const theme of ['vocorum', 'og'] as const)
         await p.context().close()
       }
     }, 60_000)
+
+// A job with a number to reach that has not begun (Devices' "0.2.90 Desktop build", his 14:28, 20 Dec):
+// the card showed no bar and no count while the Jobs dock showed the same job as an empty bar,
+// "0 done · 5 left". One reading for both (jobs.ts): a job with a max draws its track and its count,
+// the track empty at 0; only a job with no max keeps the clock. Waiting is the bot's word alone
+// (Job.waiting, `kimaki job set --waiting`): a detail that speaks of waiting is not read for it.
+test.skipIf(!behaviour)('a job at 0 of 5 draws its empty track and its count on the card and in the dock alike', async () => {
+  const msg = (await f.demo.thread.send('**Desktop build** · 0 of 5 · 0% ▱▱▱▱▱▱▱▱▱▱')).id
+  await put('zero', { label: 'Desktop build', value: 0, max: 5, message_id: msg, state: 'running' })
+  const p = await open()
+  try {
+    const c = p.locator(`#m-${msg} .job-card`)
+    await c.waitFor()
+    const cardTrack = c.getByRole('progressbar')
+    expect(await cardTrack.count(), 'the card draws its track').toBe(1)
+    expect(await cardTrack.getAttribute('aria-valuenow')).toBe('0')
+    expect(await cardTrack.getAttribute('aria-valuemax')).toBe('5')
+    expect(await c.locator('.bb-bar-head .num').innerText()).toBe('0 of 5')
+    expect(await c.locator('.job-fresh').count(), 'a job with a number has no clock').toBe(0)
+    await line(p).click()
+    const row = p.locator('.waiting-jobs .job-line', { hasText: 'Desktop build' })
+    await row.waitFor()
+    expect(await row.locator('.job-track').count(), 'the dock draws its track').toBe(1)
+    expect(await row.innerText()).toContain('0 done · 5 left')
+    // Both tracks are drawn empty: nothing of their fill stands inside them.
+    const shown = (track: Element) => Math.max(0, Math.round(Math.min(track.firstElementChild!.getBoundingClientRect().right, track.getBoundingClientRect().right) - track.getBoundingClientRect().left))
+    expect(await c.locator('.job-track').evaluate(shown)).toBe(0)
+    expect(await row.locator('.job-track').evaluate(shown)).toBe(0)
+    expect(await c.locator('.job-track').evaluate((t) => t.getBoundingClientRect().width)).toBeGreaterThan(0)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('a detail that speaks of waiting is not read as the job waiting: only the bot says so', async () => {
+  const msg = (await f.demo.thread.send('**Queued build** · running')).id
+  await put('queued', { label: 'Queued build', detail: 'waiting for a build slot', message_id: msg, state: 'running' })
+  const p = await open()
+  try {
+    const c = p.locator(`#m-${msg} .job-card`)
+    await c.waitFor()
+    expect(await c.locator('.job-fresh').innerText()).toMatch(/^Running for \d+ s$/)
+    await line(p).click()
+    const row = p.locator('.waiting-jobs .job-line', { hasText: 'Queued build' })
+    await row.waitFor()
+    expect(await row.innerText()).toContain('Running')
+    expect(await row.innerText()).not.toContain('Waiting')
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)

@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
-import { amount, hasCancelStatus, part, useJobCancel, type Job, type Progress } from './jobs.ts'
+import { amount, hasCancelStatus, measured, part, useJobCancel, waits, type Job, type Progress } from './jobs.ts'
 import { clock } from './text.ts'
 
 /** Seconds or minutes since a hub-clock time, as the card says it. */
@@ -19,11 +19,14 @@ function useTick(on: boolean) {
 }
 const at = (ms: number) => clock(new Date(ms).toISOString())
 
+// A running job with no number at all: its clock is its sign of life (a job with a max has its track).
+const clocked = (j: Progress) => !measured(j) && !j.value
 /** The card's last line: nothing while a job with a number runs and reports. */
 function lastLine(j: Job) {
   switch (j.state) {
     case 'running':
-      return !j.value ? `Running for ${since(j.started_at)}` : null
+      if (waits(j)) return `Waiting for ${since(j.started_at)}`
+      return clocked(j) ? `Running for ${since(j.started_at)}` : null
     // What is known is that nothing came since, not that the job stopped.
     case 'stalled':
       return `No update since ${at(j.updated_at)}`
@@ -42,11 +45,11 @@ function span(ms: number) {
 
 function Bar({ job }: { job: Progress }) {
   const p = part(job) ?? (job.state === 'done' ? 100 : null)
-  if (p === null || (p === 0 && job.state !== 'failed')) return null
+  const counted = measured(job)
+  if (p === null || (p === 0 && !counted && job.state !== 'failed')) return null
   const fill = { '--job-at': `${p}%` } as React.CSSProperties
-  const measured = job.max !== null && job.value !== null && job.max > 0
   return (
-    <div className="bb-track job-track" role="progressbar" aria-label={job.label} aria-valuemin={0} aria-valuemax={measured ? job.max! : 100} aria-valuenow={measured ? job.value! : p}>
+    <div className="bb-track job-track" role="progressbar" aria-label={job.label} aria-valuemin={0} aria-valuemax={counted ? job.max! : 100} aria-valuenow={counted ? job.value! : p}>
       <i style={fill} />
     </div>
   )
@@ -57,8 +60,8 @@ const EDGE = { running: 'running', stalled: 'stale', done: 'done', failed: 'fail
 
 /** The job's card in the chat, in the place of the bot's message for it. */
 export function JobCard({ job }: { job: Job }) {
-  // The only words that change by themselves are a numberless job's clock.
-  useTick(job.state === 'running' && !job.value)
+  // The only words that change by themselves are a numberless or waiting job's clock.
+  useTick(job.state === 'running' && (clocked(job) || waits(job)))
   const last = lastLine(job)
   if (job.state === 'failed' || job.state === 'done') {
     return <JobOutcome {...job} state={job.state} stamp={last} />
@@ -183,7 +186,7 @@ export function JobOutcome(job: Outcome) {
 function JobMeter({ job }: { job: Job }) {
   const { value, max, unit, state } = job
   if (value === null || max === null || max <= 0) {
-    return <span className="num">{value === null ? (state === 'running' ? 'Running' : 'Total unknown') : `${value}${unit ? ` ${unit}` : ' done'}`}</span>
+    return <span className="num">{value === null ? (state === 'running' ? (waits(job) ? 'Waiting' : 'Running') : 'Total unknown') : `${value}${unit ? ` ${unit}` : ' done'}`}</span>
   }
   const left = Number(Math.max(0, max - value).toPrecision(12))
   return <span className="job-meter num">
@@ -213,7 +216,7 @@ function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => vo
   const line = (
     <div className={`job-entry ${job.state}`}>
       <button type="button" className={`job-line ${job.state}`} aria-expanded={expanded} aria-controls={reportId} onClick={toggle}>
-        <span className="job-line-title"><span className="job-label" id={labelId}>{job.label}</span>{job.state === 'stalled' && <span>Stalled</span>}</span>
+        <span className="job-line-title"><span className="job-label" id={labelId}>{job.label}</span>{job.state === 'stalled' ? <span>Stalled</span> : waits(job) && job.value !== null && <span>Waiting</span>}</span>
         <JobMeter job={job} />
       </button>
       <div ref={fold} id={reportId} className="job-fold" data-open={expanded || undefined} role="group" aria-labelledby={labelId}
@@ -221,7 +224,7 @@ function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => vo
         onTransitionEnd={settle} onTransitionCancel={settle}>
         <div className="job-fold-clip">
           {(expanded || leaving) && <div className="job-report">
-            <span className="num">{amount(job) || (job.state === 'stalled' ? 'Stalled' : 'Running')} · Updated {at(job.updated_at)}</span>
+            <span className="num">{amount(job) || (job.state === 'stalled' ? 'Stalled' : waits(job) ? 'Waiting' : 'Running')} · Updated {at(job.updated_at)}</span>
             {job.detail && <span className="job-detail">{job.detail}</span>}
           </div>}
         </div>

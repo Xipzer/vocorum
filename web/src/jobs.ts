@@ -24,6 +24,8 @@ export type Job = {
   run_id?: string
   cancellable?: boolean
   cancel?: { id: string; state: 'requested' | 'cancelled' | 'failed'; error?: string }
+  /** The bot says the job waits its turn (queued for a slot or a lock): `kimaki job set --waiting`. */
+  waiting?: boolean
   stale_after_s: number
   /** Hub-clock ms. */
   started_at: number
@@ -310,10 +312,18 @@ async function cancel(j: Job, access: number | undefined) {
 
 export type Progress = Pick<Job, 'label' | 'value' | 'max' | 'unit' | 'state' | 'detail'>
 
-/** How far, in words. Zero is a meaningful last position for a failed job. */
+/** A job with a number to reach: it draws its track and says how far, the track empty at 0, on the
+ *  card and in the Jobs dock alike (20 Dec: the card drew nothing at 0 of 5 while the dock drew an
+ *  empty bar). A job with no max has no track; its card keeps the clock instead. */
+export const measured = (j: Pick<Progress, 'value' | 'max'>) => j.value !== null && j.max !== null && j.max > 0
+/** A running job its bot says waits its turn reads as waiting, not as running. Only the bot's word
+ *  counts: the detail's wording is never read for it. */
+export const waits = (j: Pick<Job, 'state' | 'waiting'>) => j.state === 'running' && j.waiting === true
+
+/** How far, in words. Zero is a meaningful position for a job with a max, and the last one of a failed job. */
 export function amount(j: Progress) {
   if (j.state === 'done' && (j.max === null || j.value === null)) return j.value ? `${j.value}${j.unit ? ` ${j.unit}` : ''} · 100%` : '100%'
-  if (j.value === null || (j.value === 0 && j.state !== 'failed')) return ''
+  if (j.value === null || (j.value === 0 && !measured(j) && j.state !== 'failed')) return ''
   const unit = j.unit ? ` ${j.unit}` : ''
   if (j.max === null) return `${j.value}${unit}`
   const pct = percent(j)
