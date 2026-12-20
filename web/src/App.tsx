@@ -53,7 +53,7 @@ import './thread-bulk.ts'
 import { WhenHost } from './When.tsx'
 import { RenameHost, renameThread } from './RenameThread.tsx'
 import { WorkspacePopover } from './WorkspacePopover.tsx'
-import { BOARD_AUTO_OPEN, WORKSPACE_OPEN, boardForLocation, holdBoardShut, setBoardLocation } from './board-route.ts'
+import { BOARD_AUTO_OPEN, WORKSPACE_OPEN, boardForLocation, setBoardLocation } from './board-route.ts'
 import { clearAsked, markAsked } from './board-asks.ts'
 import { copyUserId, profileSheet, selfSheet } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
@@ -3617,7 +3617,7 @@ function Main() {
           onLinks={() => togglePanel({ kind: 'links', channelId: channel.id })}
           onThreads={() => togglePanel({ kind: 'threads', channelId: channel.parent_id && state.threads.some((t) => t.id === channel.id) ? channel.parent_id : channel.id })}
           onMembers={() => members(channel.id)}
-          onWorkspace={() => { const open = panel?.kind === 'workspace' && panel.channelId === channel.id; if (open) holdBoardShut(channel.id); setBoardLocation(state.me.id, channel.id, !open) }}
+          onWorkspace={() => { const open = panel?.kind === 'workspace' && panel.channelId === channel.id; setBoardLocation(state.me.id, channel.id, !open) }}
         />
       ) : (
         <section className="chat no-channel">
@@ -3691,7 +3691,7 @@ function Main() {
       )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
-      {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
+      {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
       {panel?.kind === 'channel' && (() => {
         const page = (
         <ChannelPage

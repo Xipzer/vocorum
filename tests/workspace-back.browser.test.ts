@@ -59,3 +59,22 @@ test.skipIf(!behaviour)("a computer: a link to another chat's Workspace while on
     await expect.poll(() => hash(p)).toBe(`#/c/${b.id}?w=times.md@1`)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)("a computer: an entry an agent's open once marked reads as shut, whatever was kept open", async () => {
+  const p = await f.page('desktop')
+  try {
+    await openThread(p, a, 'Notes attached.')
+    // He kept it open in this thread (the button), then went Back: the entry before it.
+    await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
+    await pop(p).locator('.look-doc h1', { hasText: 'Walk notes' }).waitFor()
+    await p.goBack()
+    await pop(p).waitFor({ state: 'detached' })
+    // An entry from before the Workspace opened only from his click, marked by an agent's open: true.
+    await p.evaluate((thread) => history.replaceState({ ...history.state, vocorumBoard: { thread, open: true, auto: true } }, ''), a.id)
+    await p.reload()
+    await p.locator('.message', { hasText: 'Notes attached.' }).waitFor()
+    await p.waitForTimeout(800)
+    expect(await pop(p).count()).toBe(0)
+    expect(await hash(p)).toBe(`#/c/${a.id}`)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -10,7 +10,7 @@ import { KEEP_CHATS, keepPage, keptPage, messagesRead, openMessages } from './me
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_UPDATED } from './board-document.ts'
 import { patchLive } from './board-live.ts'
-import { BOARD_AUTO_OPEN, nextTurn } from './board-route.ts'
+import { BOARD_AUTO_OPEN } from './board-route.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { previewText } from '../../src/preview-text.ts'
@@ -2279,8 +2279,6 @@ class Store {
         // Only fresh ones: a message older than a minute is history arriving late, not news.
         if (news && Date.now() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
         const me = this.data.state?.me.id
-        // The person's own message is their next turn: an agent may open the board again.
-        if (me && message.author.id === me) nextTurn(message.channel_id)
         const mention = Boolean(me && mentionsUser(message, me, rolesHere(this.data.state, message.channel_id)))
         if (this.stateLoads.size && news) this.duringStateLoad(t, { channelId: message.channel_id, id: message.id, authorId: message.author.id, mention })
         if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]))

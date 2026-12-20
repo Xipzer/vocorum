@@ -3,10 +3,6 @@ import { isPhone } from './viewport.ts'
 
 const key = (account: string, thread: string) => `board-open:${account}:${thread}`
 
-// Boards an agent opened in this page. One it opened is open until the page goes: a reload
-// does not bring it back, since the person never asked to keep it open.
-const auto = new Set<string>()
-
 // Only navigation state is retained, never board content. An explicit Board
 // link works on a phone; a bare thread link never reopens its panel there.
 const route = () => {
@@ -21,7 +17,10 @@ export function boardForLocation(account: string) {
   if (r.q.get('p') === 'board' || r.q.has('w')) return id
   if (isPhone()) return null
   const nav = history.state?.vocorumBoard
-  if (nav?.thread === id && nav.account === account && !(nav.auto && !auto.has(id))) return nav.open ? id : null
+  // An entry an agent's open: true once marked (auto, before the Workspace opened only from his click)
+  // reads as shut: nothing opens by itself.
+  if (nav?.thread === id && nav.auto) return null
+  if (nav?.thread === id && nav.account === account) return nav.open ? id : null
   return localStorage.getItem(key(account, id)) === 'open' ? id : null
 }
 
@@ -66,7 +65,6 @@ export const showsInWorkspace = (filename: string, type?: string | null) =>
   /\.(md|markdown|pdf|png|jpe?g|gif|webp|avif|csv|tsv|json|mp4|webm|mov|mp3|ogg|wav|m4a|opus)$/i.test(filename) || /^(image|video|audio)\//.test(type ?? '') || type === 'application/pdf'
 
 export function setBoardLocation(account: string, thread: string, open: boolean, push = true, item = '') {
-  auto.delete(thread)
   if (!isPhone()) {
     if (open) localStorage.setItem(key(account, thread), 'open')
     else localStorage.removeItem(key(account, thread))
@@ -81,23 +79,6 @@ export function setBoardLocation(account: string, thread: string, open: boolean,
   }, () => window.dispatchEvent(new Event('hashchange')))
 }
 
-// Agent auto-open: a version published with `open: true` opens the Workspace on a desktop, once
-// per version, when the person is in that thread. It is the agent's doing, not the person's
-// choice: the address and their keep-open preference stay as they were. Closing it holds it
-// shut in that thread until the person's next message there (their next turn), also across a
-// reload. Never on a phone.
+// A version an agent published with `open: true`: it marks the thread's Workspace button (App.tsx), and
+// nothing opens by itself. The Workspace opens only from his click.
 export const BOARD_AUTO_OPEN = 'vocorum:board-auto-open'
-const opened = new Map<string, number>()
-const heldKey = (thread: string) => `board-held:${thread}`
-export function holdBoardShut(thread: string) { sessionStorage.setItem(heldKey(thread), '1') }
-export function nextTurn(thread: string) { sessionStorage.removeItem(heldKey(thread)) }
-export function shouldAutoOpen(thread: string, v: number, current: string | null) {
-  if (isPhone() || current !== thread || document.visibilityState !== 'visible' || sessionStorage.getItem(heldKey(thread)) || (opened.get(thread) ?? 0) >= v) return false
-  opened.set(thread, v)
-  return true
-}
-export function autoOpenBoard(thread: string) {
-  auto.add(thread)
-  history.replaceState({ ...history.state, vocorumBoard: { thread, open: true, auto: true } }, '')
-  window.dispatchEvent(new Event('hashchange'))
-}
