@@ -69,6 +69,8 @@ export type HubConfig = {
   homeChosen?: true | null
   // The Kimaki that answers in Home #general (kimaki-general.ts): its channel and machine.
   generalAgent?: { channelId: string; machine: string } | null
+  // Where new projects of the Kimaki on this computer go (machine-projects.ts). Absent: ~/projects.
+  projectsRoot?: string | null
 }
 
 export type HubPaths = ReturnType<typeof hubPaths>

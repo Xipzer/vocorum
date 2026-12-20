@@ -652,7 +652,7 @@ export class Sessions {
         name,
         online: bot ? connected.has(`${bot.clientId}:${bot.secretHash}`) : null,
         ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
-        ...(this.hub.queues.hasFeature(name, PROJECTS_FEATURE) && { features: [PROJECTS_FEATURE] }),
+        ...(this.hub.machineProjects.available(name) && { features: [PROJECTS_FEATURE] }),
       }
     }
     const listed = categories.flatMap((category) => {
