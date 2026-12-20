@@ -8,9 +8,26 @@ import { handling, listen } from './perf.ts'
 export const rowControl = (action: EventTarget, list: Element): action is HTMLElement =>
   action instanceof HTMLElement && Boolean(action.closest('.hold-row[data-hold], [data-row-action]')) && list.contains(action)
 
+// Nobody has the keyboard: it is on the page, or only on a list keeping its place for a row gone. Code
+// that hands the focus back itself a moment later (Undo returns it to its row) reads this, not the page.
+export const placeOnly = () => document.activeElement === document.body || Boolean(document.activeElement?.matches('[data-live-rows][data-row-focus]'))
+
+// A list that can take the focus: on the page, and not hidden or on its way out.
+const standing = (list: HTMLElement) => list.isConnected && !list.closest('[inert],[hidden],[aria-hidden=true],[data-leaving]')
+
+// A finger has no focus to lose: a control the browser focused because a finger pressed it gives no
+// focus on when it goes (a phone shows no ring where it had none). A focus the keyboard, VoiceOver or the
+// app put there is the keyboard's, even with a finger down when its item goes.
+let pressed: EventTarget | null = null, fingerFocus = false
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', e => { pressed = e.pointerType === 'touch' ? e.target : null }, true)
+  window.addEventListener('keydown', () => { pressed = null }, true)
+  window.addEventListener('focusin', e => { fingerFocus = pressed instanceof Node && e.target instanceof Node && e.target.contains(pressed) }, true)
+}
+
 // Focus a row's action held, gone with it: the list takes it, unless something else already did.
 export function parkOnList(list: HTMLElement) {
-  if (document.activeElement !== document.body || !list.isConnected || list.closest('[inert],[hidden],[aria-hidden=true],[data-leaving]')) return
+  if (fingerFocus || document.activeElement !== document.body || !standing(list)) return
   const temporary = !list.hasAttribute('tabindex')
   if (temporary) list.tabIndex = -1
   list.dataset.rowFocus = ''
@@ -21,6 +38,7 @@ export function parkOnList(list: HTMLElement) {
   list.focus({ preventScroll: true })
 }
 
+
 // The list survives a live update; individual actions may not. Don't move
 // focus to an action on a different item (Enter could already be down), and don't leave it on the
 // page either (the keyboard would start again from the top): the list keeps the keyboard's place.
@@ -28,10 +46,18 @@ export const liveRows = {
   'data-live-rows': '',
   onFocusCapture(e: FocusEvent<HTMLElement>) {
     const action = e.target, list = e.currentTarget
-    if (!rowControl(action, list)) return
+    // The nearest list owns its rows' controls. When it goes with its last row (a list drawn only
+    // while it has rows: the attachments, a chip row), the list it sits in takes the focus.
+    if (action.parentElement?.closest('[data-live-rows]') !== list || !rowControl(action, list)) return
+    const lists: HTMLElement[] = []
+    for (let at: HTMLElement | null = list; at; at = at.parentElement?.closest<HTMLElement>('[data-live-rows]') ?? null) lists.push(at)
     // WebKit can remove the focused element without delivering blur. Watch
     // only while a row control owns focus, and defer to any new focus owner.
-    const fallback = () => { if (!action.isConnected) parkOnList(list) }
+    const fallback = () => {
+      if (action.isConnected) return
+      const home = lists.find(standing)
+      if (home) return parkOnList(home)
+    }
     const watch = new MutationObserver(() => {
       if (action.isConnected) return
       watch.disconnect()
@@ -39,10 +65,19 @@ export const liveRows = {
       // list is only a fallback when no surviving control took focus.
       queueMicrotask(fallback)
     })
-    watch.observe(list, { childList: true, subtree: true })
+    // From the outermost list's parent: the list itself can go with its last row.
+    const outer = lists.at(-1)!
+    watch.observe(outer.parentNode ?? outer, { childList: true, subtree: true })
     action.addEventListener('blur', event => {
-      if ('relatedTarget' in event && event.relatedTarget) watch.disconnect()
-      else queueMicrotask(() => { if (action.isConnected) watch.disconnect() })
+      if ('relatedTarget' in event && event.relatedTarget) return watch.disconnect()
+      queueMicrotask(() => {
+        if (!action.isConnected) return
+        // Disabled while its request is away (Chromium then drops its focus to the page), or inert while
+        // its row leaves: it is still the row's, so the list takes the focus when the row goes, unless
+        // something takes it first.
+        if (action.matches(':disabled') || action.closest('[inert]')) document.addEventListener('focusin', () => watch.disconnect(), { once: true })
+        else watch.disconnect()
+      })
     }, { once: true })
   },
   onTouchStartCapture: handling('touchstart', (e: TouchEvent<HTMLElement>) => {

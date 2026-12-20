@@ -13,7 +13,7 @@ import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
 import { below, measured, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { drawerPull } from './gesture.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
-import { liveRows, rowControl } from './live-rows.ts'
+import { liveRows, placeOnly, rowControl } from './live-rows.ts'
 import { openSiteInWorkspace } from './board-route.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { profileSheet, type ProfileOf } from './Profile.tsx'
@@ -554,13 +554,13 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   return (
     <Panel title="Pinned messages" icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor=".chat-header [aria-label='Pinned messages']">
       <div className="panel-body" {...liveRows}>
-        {error && <div className="error panel-pad" role="alert">{error} <button className="link-button" onClick={retry}>Retry</button></div>}
+        {error && <div className="error panel-pad" data-row-action="" role="alert">{error} <button className="link-button" onClick={retry}>Retry</button></div>}
         {!error && !pins && <p className="ws-meta panel-pad" role="status">Loading pinned messages…</p>}
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
           const author = shownAuthor(state, channelId, m.author)
           const unpinIt = () => void whenHubAnswers(() => api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.say)
-          const unpin = canUnpin && <button className="icon-button" aria-label="Unpin" title="Unpin" onClick={unpinIt}>
+          const unpin = canUnpin && <button className="icon-button" data-row-action="" aria-label="Unpin" title="Unpin" onClick={unpinIt}>
             <Icon name="close" size={16} />
           </button>
           return <div key={m.id} className="pin">
@@ -919,7 +919,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
     </span>
   )
   return (
-    <div data-mention={m.message.id} className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`} onContextMenu={(e) => { if (e.defaultPrevented) return; e.preventDefault(); setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))) }}>
+    <div data-mention={m.message.id} data-row-action="" className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`} onContextMenu={(e) => { if (e.defaultPrevented) return; e.preventDefault(); setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))) }}>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
         fresh && { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) },
@@ -969,7 +969,7 @@ function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: 
     </button>
   )
   return (
-    <section className="cm-group" aria-label={where(channel)}>
+    <section className="cm-group" data-row-action="" aria-label={where(channel)}>
       <header className={`cm-group-head${onDismiss ? ' can-dismiss' : ''}`}>
         <NotificationRow label={`mentions in ${where(channel)}`} title={where(channel)} target={items.map(m => m.message.id).join(',')} desk={dismiss} held={[
           onDismiss && { id: 'dismiss', label: 'Dismiss All', icon: 'close', tone: 'destructive', run: () => onDismiss(items) },
@@ -1075,7 +1075,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
     const at = undoPlace.current, body = scroller.current
     if (!body || !at?.restoring) return
     const row = mentionRow(at.id)
-    if (at.access !== store.data.accessVersion || (document.activeElement !== document.body && document.activeElement !== row)) {
+    if (at.access !== store.data.accessVersion || (!placeOnly() && document.activeElement !== row)) {
       undoPlace.current = null
       return
     }
@@ -1173,7 +1173,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
             </section>
           )}
           {others.length > 0 && (
-            <section className="cm-section" aria-label="Mentions">
+            <section className="cm-section" data-row-action="" aria-label="Mentions">
               {(asking.length > 0 || onDismiss) && (
                 <h3 className="cm-section-head">
                   {asking.length > 0 ? 'Everything else' : 'Mentions'}
@@ -1395,7 +1395,7 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
 // The inbox (bell in the user panel): everything that wants you, across every server:
 // sessions waiting on you or failed, then mentions.
 function InboxRead({ error, retry }: Pick<ReturnType<typeof useMentions>, 'error' | 'retry'>) {
-  if (error) return <div role="alert" className="error panel-pad">{error} <button className="link-button" onClick={retry}>Try again</button></div>
+  if (error) return <div role="alert" className="error panel-pad" data-row-action="">{error} <button className="link-button" onClick={retry}>Try again</button></div>
   return <div role="status" aria-label="Loading inbox">
     {[72, 58, 81].map(width => <div className="skeleton-message" aria-hidden="true" key={width}>
       <i className="skeleton-avatar" />
@@ -1787,7 +1787,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       </div>}
       {tab === 'bookmarks' ? <div className="panel-body" {...inboxRows}>{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</div>
       : tab === 'reminders' ? <div className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="bell" title="No reminders" />}</div>
-      : tab === 'mentions' && !visible ? <div className="panel-body"><InboxRead error={error} retry={source.retry} /></div>
+      : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
         : tab === 'mentions' ? <div className="panel-body" ref={mentionBody} {...inboxRows}>{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</div> : tab === 'unreads' ? (
           <div className="panel-body" {...inboxRows}>
@@ -1924,7 +1924,7 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
     </>
   )
   return (
-    <div ref={row} className="reminder-row">
+    <div ref={row} className="reminder-row" data-row-action="">
       <NotificationRow label={`bookmark from ${name}, ${when(b.message.timestamp)}`} title="Bookmark" desk={actions} held={[
         reminders && { id: 'remind', label: 'Remind Me', icon: 'clock', run: (at) => current() && setSheet(remindSheet(below(at), { channelId: b.channel.id, messageId: b.message.id, current }, setError, remindSet)) },
         { id: 'remove', label: 'Remove Bookmark', icon: 'bookmark', tone: 'destructive', run: removeBookmark },
@@ -1970,7 +1970,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
     </button>
   )
   return (
-    <div ref={row} className={`reminder-row${due ? ' due' : ''}`} data-edge={due ? 'info' : undefined}>
+    <div ref={row} className={`reminder-row${due ? ' due' : ''}`} data-row-action="" data-edge={due ? 'info' : undefined}>
       <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindTime(r.at)} in ${where}`} title="Reminder" desk={cancel} held={[
         !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', run: done },
       ]}>
@@ -2029,7 +2029,7 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
           </div>
         )}
         {list.map((s) => (
-          <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-edge={s.status === 'failed' ? 'failed' : undefined}>
+          <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-row-action="" data-edge={s.status === 'failed' ? 'failed' : undefined}>
             <NotificationRow target={JSON.stringify([s.channel_id, s.next_at, s.cron, s.status, s.content])} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled Message" desk={
               <button className="icon-button reminder-cancel" disabled={cancellation.busy(s)} onClick={() => void cancellation.cancel(s)} aria-label="Cancel scheduled message" title="Cancel">
                 <Icon name="close" size={16} />

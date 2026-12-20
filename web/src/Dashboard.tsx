@@ -647,7 +647,7 @@ function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       <Replicas />
       {terminal && <TerminalPanel key={terminal} machine={terminal} onClose={() => setTerminal(null)} />}
       <div className="db-columns">
-        <div className="db-main">
+        <div className="db-main" {...liveRows}>
           <OverviewBody onOpen={onOpen} />
         </div>
         <aside className="db-side">

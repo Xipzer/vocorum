@@ -75,4 +75,3 @@
 .dashboard-panel .schedule-scope .link-button { flex: none; }
 .side-panel.dashboard-panel:not(.popout) .dashboard-tabs .panel-tabs { gap: 0; justify-content: space-evenly; }
 .side-panel.dashboard-panel:not(.popout) .dashboard-tabs .tab { flex: 1 0 auto; }
-.panel-body[data-row-focus]:focus, .queue-rows[data-row-focus]:focus, .share-files[data-row-focus]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }

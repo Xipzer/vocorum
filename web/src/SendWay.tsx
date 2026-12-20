@@ -302,7 +302,7 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdi
         {!strip.busy && strip.sleep && <span className="visually-hidden">{name} is asleep</span>}
         {shown && (
           <div className="wait-lift">
-            <div ref={panel} id={`wait-${channelId}`} className="wait-panel" data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt Queue' : 'Jobs'}>
+            <div ref={panel} id={`wait-${channelId}`} className="wait-panel" {...liveRows} data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt Queue' : 'Jobs'}>
               <div className="wait-body">
                 <div className="wait-sections">
                   {n > 0 && <JobLines jobs={running} onJump={jump} />}
@@ -451,7 +451,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
 
   return (
     <div className="queue-list" style={width ? { width } : undefined} onPointerDown={(e) => e.stopPropagation()}>
-      <div className="queue-head">
+      <div className="queue-head" data-row-action="">
         {/* A press on Merge waits for the agent, and says what went wrong, here in the title's
             place: a line added under the head grew the panel and moved its rows in one frame. */}
         {merging?.what === 'all'

@@ -80,7 +80,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
     }
   }
   const title = names(session.title)
-  const dismiss = <button className="icon-button ov-dismiss" data-row-action="" onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
+  const dismiss = <button className="icon-button ov-dismiss" onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
     <Icon name="close" size={16} />
   </button>
   // On touch the place is a line of its own under the title, so the time stands straight after the title's words (running.css).
@@ -116,7 +116,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
       {failed && <div className="ov-line error">{failed}</div>}
     </>
   )
-  return <div className={`ov-item${fading ? ' arriving' : ''}`}>
+  return <div className={`ov-item${fading ? ' arriving' : ''}`} data-row-action="">
     {desktop ? body : <HoldRow key={requestKey(session)} className="ov-hold" label={title} title={title} actions={!busy && [{ id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', run: () => onDismiss(session) }]}>{body}</HoldRow>}
   </div>
 })

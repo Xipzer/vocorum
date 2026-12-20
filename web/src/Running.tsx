@@ -64,8 +64,8 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
     </>
   )
   const row = `ov-item run-row${fade ? ' arriving' : ''}`
-  if (desktop) return <div className={row} data-selected={selected}>{body}</div>
-  return <div className={`${row} run-touch`} data-selected={selected}>
+  if (desktop) return <div className={row} data-row-action="" data-selected={selected}>{body}</div>
+  return <div className={`${row} run-touch`} data-row-action="" data-selected={selected}>
     {/* A hold opens the run's menu: Select starts a selection with it (Stop and the model stay on the row). */}
     <HoldRow className="ov-hold" label={title} title={title} actions={!selecting && [
       { id: 'select', label: 'Select', icon: 'tick', run: () => toggle([s]) },
