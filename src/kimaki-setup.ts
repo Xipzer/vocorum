@@ -122,7 +122,10 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
     store.close()
   }
   // The command is kept so vocorum projects can run this same Kimaki later.
-  fs.writeFileSync(envFile, `${env}\nKIMAKI_LOCK_PORT=${lockPort}\n# kimaki: ${command}\n`, { mode: 0o600 })
+  // Where its new projects go: the same folder the hub uses (machine-projects.ts).
+  const { projectsRootFor } = await import('./machine-projects.ts')
+  const projects = config.projectsRoot ?? projectsRootFor()
+  fs.writeFileSync(envFile, `${env}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${projects}\n# kimaki: ${command}\n`, { mode: 0o600 })
   await fetch(`http://127.0.0.1:${config.port}/admin/reload`, { method: 'POST', headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) }).catch(() => null)
 
   // Coordinator mode off: a message in a project channel starts its own thread, as on the hub's own
