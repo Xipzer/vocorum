@@ -34,11 +34,19 @@ export function workspaceItem(): string | null {
   return r.q.get('p') === 'board' ? 'board' : r.q.get('w') || null
 }
 
+// The entry he is on is this thread's Workspace's: its chat, and not one that says its Workspace is shut
+// (the entry before he opened it, which Back lands on). Decided when a write runs, not when it was asked:
+// a Workspace still drawn as his Back or a link to another chat lands names nothing over his move.
+const ownEntry = (thread: string) => {
+  const board = history.state?.vocorumBoard
+  return route()?.id === thread && !(board?.thread === thread && board.open === false)
+}
+
 /** Show another item: a step Back returns to the one before (`push`), or in its place. */
 export function setWorkspaceItem(thread: string, item: string, push: boolean) {
   const url = `#/c/${thread}?w=${item}`
   writeEntry(() => {
-    if (location.hash === url) return null
+    if (location.hash === url || !ownEntry(thread)) return null
     const depth = (history.state?.vocorumWs ?? 0) + (push ? 1 : 0)
     return { push, url, state: { ...history.state, vocorumBoard: { account: history.state?.vocorumBoard?.account, thread, open: true }, vocorumWs: depth } }
   }, () => window.dispatchEvent(new Event('hashchange')))

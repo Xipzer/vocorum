@@ -1,0 +1,61 @@
+// The Workspace and Back. Opened by its button in the chat's header, it is one step: Back closes it and
+// leaves him in the chat (the popover's own write of the item it shows names that same entry, it adds
+// none). A link to another chat's Workspace that comes while one is open goes there: that chat, and
+// its Workspace on its own file.
+import type { Page } from 'playwright-core'
+import { AttachmentBuilder, type ThreadChannel } from 'discord.js'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold, a: ThreadChannel, b: ThreadChannel
+const md = (title: string) => Buffer.from(`# ${title}\n\nSome notes for the test.\n`)
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  a = await f.demo.kimaki.threads.create({ name: 'Plan the walk' })
+  await a.send('Starting the plan.')
+  await a.send({ content: 'Notes attached.', files: [new AttachmentBuilder(md('Walk notes'), { name: 'notes.md' })] })
+  b = await f.demo.kimaki.threads.create({ name: 'Plan the ferry' })
+  await b.send('Starting the ferry plan.')
+  await b.send({ content: 'Times attached.', files: [new AttachmentBuilder(md('Ferry times'), { name: 'times.md' })] })
+  await f.hub.sessions.recompute(a.id)
+  await f.hub.sessions.recompute(b.id)
+}, 120_000)
+afterAll(async () => { await f?.stop() })
+
+const pop = (p: Page) => p.locator('.workspace-pop')
+const hash = (p: Page) => p.evaluate(() => location.hash)
+async function openThread(p: Page, t: ThreadChannel, text: string) {
+  await f.go(p, `#/c/${t.id}`)
+  await p.locator('.app > .chat .composer textarea').waitFor()
+  await p.locator('.message', { hasText: text }).waitFor()
+}
+
+test.skipIf(!behaviour)('a computer: Back closes a Workspace opened by its header button, in one step', async () => {
+  const p = await f.page('desktop')
+  try {
+    await openThread(p, a, 'Notes attached.')
+    const before = await p.evaluate(() => history.length)
+    await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
+    await pop(p).locator('.look-doc h1', { hasText: 'Walk notes' }).waitFor()
+    await expect.poll(() => hash(p)).toBe(`#/c/${a.id}?w=notes.md@1`)
+    await p.waitForTimeout(500)
+    expect.soft(await p.evaluate(() => history.length)).toBe(before + 1)
+    await p.goBack()
+    await pop(p).waitFor({ state: 'detached' })
+    expect(await hash(p)).toBe(`#/c/${a.id}`)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)("a computer: a link to another chat's Workspace while one is open goes to that chat and its file", async () => {
+  const p = await f.page('desktop')
+  try {
+    await openThread(p, a, 'Notes attached.')
+    await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
+    await pop(p).locator('.look-doc h1', { hasText: 'Walk notes' }).waitFor()
+    await p.evaluate((h) => { location.hash = h }, `#/c/${b.id}?w=`)
+    await p.locator('.app > .chat .message', { hasText: 'Times attached.' }).waitFor()
+    await pop(p).locator('.look-doc h1', { hasText: 'Ferry times' }).waitFor()
+    await expect.poll(() => hash(p)).toBe(`#/c/${b.id}?w=times.md@1`)
+  } finally { await p.context().close() }
+}, 60_000)
