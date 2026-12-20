@@ -5,7 +5,8 @@
 //   node --import tsx scripts/native-shots.ts --serve [--only overview,thread]
 //
 // Prints one JSON line: the private listener's ports, a pairing link, and the places to picture
-// ([name, the app's address for it, text that says it has drawn]); runs until its input closes.
+// ([name, the app's address for it, text that says it has drawn, and a page script that opens what the
+// picture shows there, or nothing]); runs until its input closes.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -25,11 +26,16 @@ const demo = await startDemoHub(stub ?? built, { apps: true })
 // You, as every picture shows you.
 await demo.hub.twin.simulateUserUpdate({ userId: demo.owner, globalName: 'Sam' })
 
-const shots: Array<[string, string, string]> = [
+// The phone's channel list is a sheet over the open conversation, opened by its Channels button.
+const openChannels = `[...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent ?? '').trim() === 'Channels')?.click()`
+const shots: Array<[string, string, string, string?]> = [
   ['overview', '#/overview', 'Needs you'],
   ['thread', `#/c/${demo.t1.id}`, 'Pushed, and added'],
   ['question', `#/c/${demo.t2.id}`, 'How should old blog links'],
   ['admin', `#/c/${demo.adminChannel.id}`, 'Revoking it signs it out'],
+  // The README's phone pictures (demo-screenshots.ts drew them in a browser): a session, and the channels over it.
+  ['slow-shell', `#/c/${demo.t3.id}`, 'startup is now'],
+  ['channels', `#/c/${demo.t3.id}`, 'startup is now', openChannels],
 ]
 const listener = demo.hub.privateListener!
 console.log(JSON.stringify({ port: listener.port, httpPort: listener.httpPort, link: await demo.pairLink('iPhone'), shots: shots.filter(([name]) => !only || only.has(name)) }))
