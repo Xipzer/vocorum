@@ -235,6 +235,37 @@ function installersSection(code: string, installers: Installer[]) {
   return `<h2>Or install the app</h2><p class="sub">Downloads work while your pairing code is valid. Check the SHA-256 after downloading if you like.</p><ul>${installers.map(row).join('')}</ul>`
 }
 
+// The app for the visitor's own computer, first on the page (Native app first): its system's files,
+// then Open in the app. A Mac's browser does not say which chip it has, so both, Apple's own first.
+// Not signed yet: each system's one step to open an app from outside its store is said here.
+const CHIPS: Record<string, string> = { aarch64: 'Apple Silicon', x86_64: 'Intel', universal: 'Apple Silicon or Intel' }
+const MAC_ORDER = ['universal', 'aarch64', 'x86_64']
+function systemOf(userAgent: string): 'windows' | 'darwin' | 'linux' | null {
+  if (/iPhone|iPad|iPod|Android/.test(userAgent)) return null
+  if (/Windows/.test(userAgent)) return 'windows'
+  if (/Macintosh/.test(userAgent)) return 'darwin'
+  if (/Linux|X11|CrOS/.test(userAgent)) return 'linux'
+  return null
+}
+function appFirst(code: string, installers: Installer[], userAgent: string, appLink: string | null) {
+  const system = systemOf(userAgent)
+  const mine = installers.filter((i) => i.platform.split('-')[0] === system)
+  if (!mine.length) return ''
+  const order = (i: Installer) => (system === 'darwin' ? MAC_ORDER.indexOf(i.platform.split('-')[1] ?? '') : 0)
+  const label = (i: Installer) => {
+    const [, arch = '', bundle] = i.platform.split('-')
+    if (system === 'darwin') return `Download for Mac, ${CHIPS[arch] ?? arch}`
+    if (system === 'windows') return 'Download for Windows'
+    return `Download for Linux (${BUNDLES[bundle ?? ''] ?? bundle ?? arch})`
+  }
+  const buttons = [...mine].sort((a, b) => order(a) - order(b)).map((i, n) => `<li><a class="button${n ? ' second' : ''}" href="/app/${code}/${encodeURIComponent(i.file)}">${xml(label(i))}</a><span class="sub">Version ${xml(i.version)}, ${(i.size / 1_048_576).toFixed(0)} MB</span></li>`).join('')
+  const which = system === 'darwin' && mine.length > 1 ? '<li>Not sure which? Apple menu, <b>About This Mac</b>: a line called Chip means Apple Silicon, Processor means Intel.</li>' : ''
+  const unsigned = system === 'darwin' ? '<li>Open it. If macOS says it cannot check the app, open System Settings, Privacy and Security, and choose <b>Open Anyway</b>.</li>'
+    : system === 'windows' ? '<li>Open it. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</li>' : '<li>Open it.</li>'
+  const open = appLink ? `<li><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><span class="sub">The app adds this device in one step.</span></li>` : ''
+  return `<div class="lead"><h2>Get the Vocorum app</h2><ol>${buttons}${which}${unsigned}${open}</ol><p class="sub">Or use a browser instead: follow the steps below.</p></div>`
+}
+
 // A Tailscale name resolves on every device of the tailnet by itself: no hosts file, no DNS profile.
 const tailnetName = (name: string) => name.endsWith('.ts.net')
 
@@ -267,12 +298,13 @@ ${named ? '' : `<li>Add this line to the hosts file:<code class="cmd">${xml(host
     },
   }
   const mine = platformOf(userAgent)
+  const first = code ? appFirst(code, installers, userAgent, appLink) : ''
   const others = (Object.keys(steps) as Platform[]).filter((p) => p !== mine)
   const section = (p: Platform) => `<h2>${steps[p].title}</h2>${steps[p].body}`
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Set up Vocorum</title><style>${ENROL_CSS}</style></head><body><main><div class="card">
 <h1>Set up this device</h1>
-${appLink ? `<div class="lead"><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><p class="sub">With the app on this device, that is all: it adds this device in one step. To use a browser instead, follow the steps below.</p></div>` : ''}<p class="sub">Once per device. Then you sign in with a passkey.</p>
+${first || (appLink ? `<div class="lead"><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><p class="sub">With the app on this device, that is all: it adds this device in one step. To use a browser instead, follow the steps below.</p></div>` : '')}<p class="sub">Once per device. Then you sign in with a passkey.</p>
 <p class="fine">Before you install anything, check that this hub certificate fingerprint matches the one the hub's owner gave you:<code class="cmd">${xml(fp)}</code>The certificate can only vouch for this hub's own names, never for any other site.</p>
 ${section(mine)}
 <h2>Then</h2>

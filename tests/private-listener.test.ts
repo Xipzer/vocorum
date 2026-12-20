@@ -188,6 +188,49 @@ test('Add a device: a short code, a QR the app can check the hub with, and word 
   expect(((await second.json()) as { device: { name: string } }).device.name).toBe('Kitchen tablet')
 })
 
+test('the setup page offers the app for the visitor\'s own system first, the browser after', () => {
+  const file = (platform: string, name: string) => ({ platform, version: '0.3.0', file: name, size: 20 * 1_048_576, sha256: 'ab'.repeat(32) })
+  const installers = [
+    file('windows-x86_64', 'Vocorum_0.3.0_x64-setup.exe'),
+    file('darwin-aarch64', 'Vocorum_0.3.0_aarch64.dmg'),
+    file('darwin-x86_64', 'Vocorum_0.3.0_x64.dmg'),
+    file('linux-x86_64-appimage', 'Vocorum_0.3.0_amd64.AppImage'),
+    file('linux-x86_64-deb', 'Vocorum_0.3.0_amd64.deb'),
+  ]
+  const page = (userAgent: string, appLink: string | null = 'vocorum://pair?c=x') => enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '100.64.1.2 box.tail1234.ts.net', code: 'ABC123', userAgent, installers, appLink })
+  const before = (html: string, a: string, b: string) => {
+    expect(html.indexOf(a), a).toBeGreaterThan(-1)
+    expect(html.indexOf(a), `${a} before ${b}`).toBeLessThan(html.indexOf(b))
+  }
+  const lead = (html: string) => html.slice(html.indexOf('<div class="lead">'), html.indexOf('</div>', html.indexOf('<div class="lead">')))
+
+  // Windows: its installer is the first thing, then Open in the app, then the browser's steps.
+  const windows = page('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+  before(windows, 'Get the Vocorum app', 'Open in the Vocorum app')
+  before(windows, '/app/ABC123/Vocorum_0.3.0_x64-setup.exe', 'Open in the Vocorum app')
+  before(windows, 'Open in the Vocorum app', 'trusted root certificate')
+  expect(lead(windows)).not.toContain('.dmg')
+  expect(lead(windows)).toContain('Run anyway')
+  // A Mac cannot say which chip it has: both, Apple's own chip first, and the Open Anyway step.
+  const mac = lead(page('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)'))
+  before(mac, 'Vocorum_0.3.0_aarch64.dmg', 'Vocorum_0.3.0_x64.dmg')
+  expect(mac).toContain('Apple Silicon')
+  expect(mac).toContain('Intel')
+  expect(mac).toContain('Open Anyway')
+  expect(mac).toContain('About This Mac')
+  expect(mac).not.toContain('setup.exe')
+  // Linux: its two kinds.
+  const linux = lead(page('Mozilla/5.0 (X11; Linux x86_64)'))
+  expect(linux).toContain('Vocorum_0.3.0_amd64.AppImage')
+  expect(linux).toContain('Vocorum_0.3.0_amd64.deb')
+  expect(linux).not.toContain('.dmg')
+  // A phone gets no computer download; every system's file is still under Other systems.
+  expect(lead(page('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'))).not.toContain('/app/ABC123/')
+  for (const ua of ['Mozilla/5.0 (Windows NT 10.0)', 'Mozilla/5.0 (Macintosh)', 'Mozilla/5.0 (iPhone)']) for (const i of installers) expect(page(ua)).toContain(`/app/ABC123/${i.file}`)
+  // A hub with no app to give: the page is as it was.
+  expect(enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '', code: 'ABC123', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' })).not.toContain('Get the Vocorum app')
+})
+
 test('a hub on a Tailscale name asks for no hosts file or DNS profile step', () => {
   const page = (hostsLine: string, userAgent: string) => enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine, code: null, userAgent })
   for (const ua of ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)', 'Mozilla/5.0 (Windows NT 10.0)']) {
