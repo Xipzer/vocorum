@@ -249,6 +249,18 @@ test('buttons, selects and modals round-trip through the bot', async () => {
   expect(select.type).toBe(7)
   const { messages } = await phone.json(`/client/channels/${general}/messages`)
   expect(messages.find((m: { id: string }) => m.id === prompt.id).content).toBe('picked b')
+  // An empty list is sent, as Discord sends it: a page that lays a row over the one it holds
+  // must not keep the buttons that were taken off.
+  expect(messages.find((m: { id: string }) => m.id === prompt.id).components).toEqual([])
+
+  // The bot took the buttons off with that answer. A press from a page that still draws them (a
+  // second device, a page that was away) is refused with a reason the page reads: it then says
+  // that the buttons are no longer active and reads the message again.
+  const late = await phone.fetch('/client/interactions', { method: 'POST', json: { type: 'button', channelId: general, messageId: prompt.id, customId: 'open' } })
+  expect(late.status).toBe(400)
+  expect(await late.json()).toEqual({ error: 'No such component on this message', reason: 'no-such-component' })
+  const lateMenu = await phone.fetch('/client/interactions', { method: 'POST', json: { type: 'select', channelId: general, messageId: prompt.id, customId: 'pick', values: ['a'] } })
+  expect(await lateMenu.json()).toEqual({ error: 'No such component on this message', reason: 'no-such-component' })
 })
 
 test('modal selects, radio groups and checkboxes reach the bot in Discord shape, channel picks limited to visible channels', async () => {

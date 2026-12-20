@@ -79,6 +79,14 @@ export class FileGone extends HttpError {
   readonly reason = 'file-gone'
 }
 
+// A press on a button or a menu that the message does not have: most often one it had, pressed
+// from a page that still draws it (a second device, a page that was away while the buttons were
+// taken off). The app reads the reason, says that the buttons are no longer active and reads the
+// message again.
+export class NoSuchComponent extends HttpError {
+  readonly reason = 'no-such-component'
+}
+
 // In /client/state features: a send with a nonce and enforce_nonce happens once (postMessage).
 export const MESSAGE_NONCE_FEATURE = 'message-nonce'
 
@@ -1638,7 +1646,7 @@ export class ClientApi {
     const source = privateSource || !messageId ? null : await this.messageIn(v, channelId, messageId)
     const components = privateSource ? privateSource.components ?? [] : source ? JSON.parse(source.components) as unknown[] : []
     // Like Discord: a button or menu can only be used if it is on that message.
-    if ((body['type'] === 'button' || body['type'] === 'select') && !hasComponent(components, customId)) throw new HttpError(400, 'No such component on this message')
+    if ((body['type'] === 'button' || body['type'] === 'select') && !hasComponent(components, customId)) throw new NoSuchComponent(400, 'No such component on this message')
     const base = { channelId, userId: v.userId, customId }
     let started: { id: string }
     switch (body['type']) {

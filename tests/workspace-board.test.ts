@@ -557,7 +557,7 @@ test('a board action reaches the writer bot as a button click on the carrier, on
     // nor sent with an id that would read as another block or option.
     for (const customId of ['board:ask:yes', 'board:2:ask:yes']) {
       const forged = await member.fetch('/client/interactions', { method: 'POST', json: { type: 'button', channelId: id, messageId: carrier.id, customId } })
-      expect(forged.status).toBe(400); expect(await forged.json()).toEqual({ error: 'No such component on this message' })
+      expect(forged.status).toBe(400); expect(await forged.json()).toEqual({ error: 'No such component on this message', reason: 'no-such-component' })
     }
     for (const body of [{ v: 2, block: 'ask:yes', option: 'yes' }, { v: 2, block: 'ask', option: 'yes:x' }, { v: '2', block: 'ask', option: 'yes' }, { v: 2, block: ['ask'], option: 'yes' }]) expect((await act(body)).status, JSON.stringify(body)).toBeGreaterThanOrEqual(400)
     expect(clicks).toHaveLength(2)

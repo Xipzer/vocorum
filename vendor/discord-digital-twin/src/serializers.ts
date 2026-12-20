@@ -276,9 +276,9 @@ export function messageToAPI(
     pinned: message.pinned,
     type: message.type,
     ...(flags ? { flags } : {}),
-    ...(message.components && message.components !== '[]'
-      ? { components: JSON.parse(message.components) }
-      : {}),
+    // Always present, an empty list too, as Discord sends it: a client that lays an update over
+    // the message it holds would otherwise keep buttons that were taken off.
+    components: message.components ? JSON.parse(message.components) : [],
     ...(guildId ? { guild_id: guildId } : {}),
     ...(member
       ? (() => {
