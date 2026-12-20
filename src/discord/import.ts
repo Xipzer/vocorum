@@ -14,7 +14,7 @@ import { pipeline } from 'node:stream/promises'
 import path from 'node:path'
 import type { HubConfig, HubPaths } from '../config.ts'
 import { withComponentFiles } from '../mirror-files.ts'
-import { findSecrets, HubAdmin, jobDir, mask, openTwin, readJson, writeJson } from './local.ts'
+import { findSecrets, HubAdmin, jobDir, mask, openHubDb, openTwin, readJson, writeJson } from './local.ts'
 import { DiscordRest, snowflakeTime, TEXT_TYPES, THREAD_TYPES } from './rest.ts'
 
 type User = { id: string; username?: string; global_name?: string | null; avatar?: string | null; bot?: boolean }
@@ -127,10 +127,19 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   const twin = openTwin(paths)
   // A channel's messages on the hub, and the first prompts of threads started in it: those sit in
   // their own thread (the message a thread starts from has the thread's id).
-  // A thread an agent of the hub's works in gets its messages from that machine's bot as they
-  // happen. Its Discord copy holds the same replies under other ids (the machine's Discord bot
-  // posts them there too), so copying it would show every reply twice: the import leaves it be.
+  // A thread an agent of the hub's works in: the hub's bot draws the session there, and the
+  // machine's Discord bot posts the same replies on Discord under other ids. Those stay out (they
+  // would show every reply twice); what else Discord has in it comes across like any channel's:
+  // a script posting with that bot's token, another app, people. A post of the machine's Discord
+  // bot is a reply when the hub's bot drew in that thread within REPLY_WINDOW of it.
   const live = async (channelId: string) => (await twin.execute({ sql: 'SELECT 1 FROM Message WHERE channelId = ? AND authorId = ? LIMIT 1', args: [channelId, config.botUserId] })).rows.length > 0
+  const hubDb = openHubDb(paths)
+  const machineBots = new Set((await hubDb.execute('SELECT discord_user_id FROM machine_bots')).rows.map((r) => String(r['discord_user_id'])))
+  const hubBots = [config.botUserId, ...(await hubDb.execute('SELECT user_id FROM bot_users')).rows.map((r) => String(r['user_id']))]
+  hubDb.close()
+  const drawn = async (channelId: string) => (await twin.execute({ sql: `SELECT timestamp FROM Message WHERE channelId = ? AND authorId IN (${hubBots.map(() => '?').join(', ')})`, args: [channelId, ...hubBots] })).rows.map((r) => Date.parse(String(r['timestamp'])))
+  // The newest message that came from Discord (the hub's bot's own have ids of the hub's).
+  const newestFromDiscord = async (channelId: string) => String((await twin.execute({ sql: `SELECT id FROM Message WHERE channelId = ? AND authorId NOT IN (${hubBots.map(() => '?').join(', ')}) ORDER BY length(id) DESC, id DESC LIMIT 1`, args: [channelId, ...hubBots] })).rows[0]?.['id'] ?? '0')
   const hubIds = async (channelId: string) => new Set((await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? UNION SELECT m.id FROM Message m JOIN Channel t ON t.id = m.channelId WHERE m.id = t.id AND t.parentId = ?', args: [channelId, channelId] })).rows.map((r) => String(r['id'])))
 
   const app = await rest.maybe<{ flags?: number }>('/applications/@me')
@@ -178,23 +187,22 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       let index = 0
       for (const c of containers) {
         index++
-        if (THREAD_TYPES.has(c.type) && (await live(c.id))) {
-          stats.live_threads = (stats.live_threads ?? 0) + 1
-          stats.complete++
-          continue
-        }
+        const agent = THREAD_TYPES.has(c.type) && (await live(c.id))
+        if (agent) stats.live_threads = (stats.live_threads ?? 0) + 1
         // A channel finished in an earlier run only needs what came after the hub's newest message.
-        const finished = done.has(c.id)
+        const finished = agent || done.has(c.id)
         const seen = new Map<string, Message>()
         if (!finished) for (const m of readArchive(options.archive, guildId, c.id)) seen.set(m.id, m)
-        const newest = finished ? String((await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? ORDER BY length(id) DESC, id DESC LIMIT 1', args: [c.id] })).rows[0]?.['id'] ?? '0') : '0'
+        const newest = agent ? await newestFromDiscord(c.id) : finished ? String((await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? ORDER BY length(id) DESC, id DESC LIMIT 1', args: [c.id] })).rows[0]?.['id'] ?? '0') : '0'
         const after = finished ? newest : [...seen.keys()].reduce((a, b) => (BigInt(b) > BigInt(a) ? b : a), '0')
         const fresh = await pageAfter(rest, c.id, after)
         if (fresh === null) {
           stats.unreadable.push(c.name ?? c.id)
           continue
         }
-        for (const m of fresh) seen.set(m.id, m)
+        const draws = agent ? await drawn(c.id) : []
+        const reply = (m: Message) => machineBots.has(m.author.id) && draws.some((at) => Math.abs(at - snowflakeTime(m.id)) <= REPLY_WINDOW)
+        for (const m of fresh) if (!reply(m)) seen.set(m.id, m)
         // Files shown only through components are the message's files too (mirror-files.ts).
         const messages = [...seen.values()].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((m) => ({ ...m, attachments: withComponentFiles(m, { isCdn }) }))
         for (const m of messages) {
@@ -229,6 +237,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         // A channel is only done when every message and every file is on the hub: the purge relies on it.
         if (missing === 0 && filesFailed === 0) {
           if (finished) {
+            if (agent) delete stats.gaps[c.id]
             stats.complete++
             continue
           }
@@ -247,7 +256,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       await hub.call('POST', '/admin/mirror/finish', { threads: threads.map((t) => t.id), guild_id: guildId })
       await copyAvatars(hub, twin, guildId)
       log(`${guild.name}: ${stats.complete} of ${containers.length} complete, ${stats.messages_created} new messages, ${stats.files_copied} files copied, ${stats.files_missing} already gone on Discord`)
-      if (stats.live_threads) log(`${guild.name}: ${stats.live_threads} threads left as they are: an agent of the hub's works in them, and its replies are already there`)
+      if (stats.live_threads) log(`${guild.name}: ${stats.live_threads} threads an agent of the hub's works in: what else Discord has in them came across, its replies are already there`)
       log(`${guild.name}: ${community.roles} roles, ${community.members ?? 'no'} members, permissions of ${community.overwrites} channels, ${community.reactions} reactions, ${community.emoji} custom emoji${community.private_threads ? `, ${community.private_threads} private threads (${community.private_thread_members} memberships)` : ''}`)
       for (const line of community.not_imported) log(`  not imported: ${line}`)
     }
@@ -268,6 +277,8 @@ function readArchive(dir: string | undefined, guildId: string, channelId: string
 }
 
 // Every message after `after`, oldest first; null when the bot may not read the channel.
+const REPLY_WINDOW = 3 * 60_000
+
 async function pageAfter(rest: DiscordRest, channelId: string, after: string): Promise<Message[] | null> {
   const out: Message[] = []
   for (;;) {

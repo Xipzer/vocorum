@@ -239,19 +239,32 @@ test('people not joined yet are marked pending, and only the owner can welcome t
   expect((await alice.fetch(`/client/users/${CAROL}/welcome`, { method: 'POST', json: {} })).status).toBe(403)
 })
 
-test('a thread an agent of the hub works in is left alone: its Discord copy would show every reply twice', async () => {
+test('a thread an agent of the hub works in takes what else Discord has in it; the machine bot\'s copy of the agent\'s replies stays out', async () => {
   const prisma = t.hub.twin.prisma
-  // Discord has new lines in two threads: the forum post, and the private thread where the hub's agent now works.
+  const at = (ms: number) => String(BigInt(ms - 1_420_070_400_000) << 22n)
+  // BOT is the machine's Discord bot: it posts the agent's replies on Discord, and a script posts with its token too.
+  await t.hub.mirror.machineBot('desktop', { discord_user_id: BOT, name: 'helper' })
   ;(routes[`/channels/${POST}/messages`] as unknown[]).push(message('1500000000000002001', POST, ALICE, 'Try watering less'))
-  ;(routes[`/channels/${PRIVATE}/messages`] as unknown[]).push(message('1500000000000002002', PRIVATE, BOT, 'The same reply, as the Discord bot posted it'))
   await t.hub.twin.simulateUserMessage({ channelId: PRIVATE, userId: t.config.botUserId, content: 'The reply, as the hub has it' })
+  const now = Date.now()
+  const reply = at(now + 1_000), script = at(now + 2 * 3_600_000), person = at(now + 2 * 3_600_000 + 1_000)
+  ;(routes[`/channels/${PRIVATE}/messages`] as unknown[]).push(
+    message(reply, PRIVATE, BOT, 'The same reply, as the Discord bot posted it'),
+    message(script, PRIVATE, BOT, 'Daily total: 5,078'),
+    message(person, PRIVATE, BOB, 'Nice'),
+  )
   const lines: string[] = []
   const report = await importDiscord(rest, config(), t.paths, { guilds: [G], log: (line) => lines.push(line) })
   expect(report.guilds[G]!.live_threads).toBe(1)
   expect(await prisma.message.findUnique({ where: { id: '1500000000000002001' } })).not.toBeNull()
-  expect(await prisma.message.findUnique({ where: { id: '1500000000000002002' } })).toBeNull()
-  expect(lines.some((line) => line.includes('1 threads left as they are'))).toBe(true)
+  // The agent's reply is on the hub once (the hub's own); the script's post and the person's come across.
+  expect(await prisma.message.findUnique({ where: { id: reply } })).toBeNull()
+  expect((await prisma.message.findUnique({ where: { id: script } }))?.content).toBe('Daily total: 5,078')
+  expect((await prisma.message.findUnique({ where: { id: person } }))?.content).toBe('Nice')
   expect(report.guilds[G]!.gaps).toEqual({})
+  // A second run brings nothing twice.
+  const again = await importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })
+  expect(again.guilds[G]!.messages_created).toBe(0)
 })
 
 test('a file of any size comes across from Discord whole, never read into memory at once', async () => {
