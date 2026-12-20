@@ -2747,7 +2747,8 @@ function Welcome({ name }: { name: string }) {
         <br />
         {name}
       </h1>
-      <p>Agents post here once a machine is connected. These steps set it up.</p>
+      {/* The first machine's agent answers in Home #general (no channel of its own). */}
+      <p>Once a machine is connected, ask anything in #general.</p>
       <FirstSteps />
     </div>
   )

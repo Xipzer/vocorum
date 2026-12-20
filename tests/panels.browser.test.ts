@@ -2344,6 +2344,7 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     await visit(p, `${origin}/#/`)
     const welcome = p.locator('.welcome')
     await welcome.getByRole('heading', { name: /Welcome to/ }).waitFor()
+    expect(await welcome.locator('> p').innerText()).toBe('Once a machine is connected, ask anything in #general.')
     // In a browser the app comes first; machines and Discord open Setup and health, the agent's way is the line under them.
     await expect.poll(async () => (await welcome.locator('.welcome-step b').allTextContents()).slice(0, 4)).toEqual(['Get the Vocorum app', 'Connect a machine', 'Move from Discord', 'Invite people'])
     await welcome.locator('.welcome-agent').getByRole('button', { name: 'move from Discord' }).waitFor()
@@ -2401,6 +2402,8 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   await rewriteState(p, state => ({ ...state, machines: [] }))
   await visit(p, `${origin}/#/c/${general}`)
   for (const step of ['Get the Vocorum app', 'Connect a machine', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
+  // #general is where the first machine's agent answers: said here, as "here".
+  expect(await p.locator('.channel-start .start-steps > p').innerText()).toBe('Once a machine is connected, ask anything here. One-off tasks fit here; for lasting work, start a new project.')
   // A hub with no private network: Add a device says no other device can reach it yet.
   await p.locator('.channel-start .welcome-step', { hasText: 'Get the Vocorum app' }).click()
   await p.locator('.settings-layer').getByRole('button', { name: 'Add a device' }).click()
