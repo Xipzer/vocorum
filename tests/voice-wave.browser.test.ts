@@ -14,7 +14,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub, visit, type TestDevice } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
-import { barCount, barHeight, phoneBarHeight, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
+import { barCount, barHeight, phoneBarHeight, phoneBars, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
 
 const other = process.env['WAVE_DIST']
 const webDir = other || path.resolve(import.meta.dirname, '../web/dist')
@@ -151,7 +151,7 @@ for (const view of ['desktop', 'phone'] as const) {
         expect(n).toBeGreaterThan(20)
         expect(drawn).toHaveLength(n)
         // On a phone in Discord iPhone's heights; this 35s note has more bars a second than fit.
-        const want = waveBars(bytes, n).map(view === 'phone' ? phoneBarHeight : barHeight)
+        const want = view === 'phone' ? phoneBars(bytes, n).map(phoneBarHeight) : waveBars(bytes, n).map(barHeight)
         drawn.forEach((b, i) => {
           expect(b.w).toBe(2)
           if (i) expect(b.x - drawn[i - 1]!.x).toBe(6)

@@ -1,6 +1,6 @@
 // Voice message waveforms as Discord makes and draws them (web/src/waveform.ts).
 import { expect, test } from 'vitest'
-import { barCount, barHeight, levelByte, liveHeight, phoneBarCount, phoneBarHeight, voiceClock, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
+import { barCount, barHeight, levelByte, liveHeight, phoneBarCount, phoneBarHeight, phoneBars, voiceClock, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
 
 // A 35.2s voice message recorded in Discord: its waveform bytes, and the bar heights in px that
 // Discord's desktop player drew for them (40 bars, 2px wide at a 6px pitch, 236px), measured
@@ -85,7 +85,7 @@ test('the live strip draws a level as Discord iPhone does: a dot to -45 dBFS, 2 
   for (let b = 1; b < 256; b++) expect(liveHeight(b)).toBeGreaterThanOrEqual(liveHeight(b - 1))
 })
 
-test("a sent note on a phone, as Discord iPhone's: about 2.1 bars a second, at least 8, and speech near the top", () => {
+test("a sent note on a phone, as Discord's: about 2.1 bars a second, at least 8, each the byte at the start of its share on a fixed scale", () => {
   // Discord's own 3.8s note drew 8 bars.
   expect(phoneBarCount(3.8, 29)).toBe(8)
   expect(phoneBarCount(1, 29)).toBe(8)
@@ -94,11 +94,11 @@ test("a sent note on a phone, as Discord iPhone's: about 2.1 bars a second, at l
   expect(phoneBarCount(35.2, 29)).toBe(29)
   expect(phoneBarCount(0, 29)).toBe(29)
   const at = (byte: number) => phoneBarHeight(byte / 255)
-  expect([at(0), at(90), at(94)]).toEqual([2, 2, 2])
-  expect(at(95)).toBeCloseTo(3 + 18 * (5 / 90), 5)
-  expect(at(135)).toBeCloseTo(12, 5)
-  expect([at(180), at(255)]).toEqual([21, 21])
-  // Discord's speech bytes (about 170 to 190) come out at 19 to 21pt, as its bars were.
-  expect(at(170)).toBeGreaterThanOrEqual(19)
+  // Discord's heights for these bytes on his iPad (Devices, 20 Dec), in points.
+  expect([0, 32, 64, 96, 128, 160, 192, 224, 255].map(at)).toEqual([3, 5, 8, 11, 14, 17, 20, 23, 26])
   for (let b = 1; b < 256; b++) expect(at(b)).toBeGreaterThanOrEqual(at(b - 1))
+  // A bar takes the byte at the start of its eighth, not their mean: 40 rising bytes as 8 bars.
+  const ramp = Array.from({ length: 40 }, (_, i) => i * 6)
+  expect(phoneBars(ramp, 8).map((v) => Math.round(v * 255))).toEqual([0, 30, 60, 90, 120, 150, 180, 210])
+  expect(phoneBars([128, 128, 128], 8).map(phoneBarHeight)).toEqual(Array(8).fill(14))
 })

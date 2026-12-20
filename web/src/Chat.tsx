@@ -76,7 +76,7 @@ import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayerOpen } from './layers.ts'
-import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, PITCH, voiceClock, waveBars, waveformBytes } from './waveform.ts'
+import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, type UnsentActions } from './unsent.ts'
@@ -169,7 +169,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
   const shown = phone ? phoneBarCount(length, count) : count
   // Fewer bars than fit: the pill shrinks to them. A long note fills the row's width as before.
   const compact = phone && shown < count
-  const bars = useMemo(() => bytes.length ? waveBars(bytes, shown) : [], [bytes, shown])
+  const bars = useMemo(() => bytes.length ? (phone ? phoneBars : waveBars)(bytes, shown) : [], [bytes, shown, phone])
   useEffect(() => {
     if (!originalSize || !listened || failed || bytes.length) return
     const controller = new AbortController()

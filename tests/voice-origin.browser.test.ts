@@ -186,7 +186,8 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 1280]) {
       expect(await prior!.evaluate(el => (el as HTMLAudioElement).paused)).toBe(true)
       expect(await r.locator('audio').getAttribute('src')).toBe(b.file.url)
       expect(await r.locator('.voice-time').textContent()).toBe('3:34')
-      expect([...new Set(await levels(r))]).toEqual([2])
+      // Silence is one even height: a 2px dot on a computer, Discord iPhone's 3pt least bar on a phone (waveform.ts phoneBarHeight).
+      expect([...new Set(await levels(r))]).toEqual([width === 320 ? 3 : 2])
       expect([...new Set(media)]).toEqual([a.file.url])
       await save('replacement', { heights: await levels(r) })
       expect(errors).toEqual([])

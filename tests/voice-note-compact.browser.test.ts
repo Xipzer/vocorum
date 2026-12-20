@@ -1,10 +1,10 @@
 // A short sent voice note on a phone, as Discord iPhone draws one (his 12 Dec film: its own 3.8s
-// note as 8 bars in a compact pill, dots for silence and speech near the top; web/src/waveform.ts
+// note as 8 bars in a compact pill, on the fixed scale Devices measured on 20 Dec; web/src/waveform.ts
 // phoneBarCount, phoneBarHeight): about 2.1 bars a second, the pill only as long as its bars, a tap
 // on them seeking along them. On a computer the pill stays full with as many bars as fit, as
 // Discord's desktop.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { barCount, barHeight, phoneBarHeight, waveBars } from '../web/src/waveform.ts'
+import { barCount, barHeight, waveBars } from '../web/src/waveform.ts'
 import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice } from './helpers.ts'
 
@@ -57,15 +57,14 @@ test.skipIf(!runs)('phone: a short note is a compact pill of about two bars a se
   try {
     const drawn = await row.locator('.voice-wave span').evaluateAll((spans) => spans.map((s) => { const r = s.getBoundingClientRect(); return { x: r.x, w: r.width, h: r.height } }))
     expect(drawn).toHaveLength(8)
-    const want = waveBars(BYTES, 8).map(phoneBarHeight)
+    // Each the byte at the start of its eighth (0, 0, 178 x5, 128) on Discord's fixed scale
+    // (Devices' iPad films, 20 Dec): 3pt at least, 2 + 24 x 178 / 256 = 18.7 as 19, 14 for 128.
+    const want = [3, 3, 19, 19, 19, 19, 19, 14]
     drawn.forEach((b, i) => {
       expect(b.w).toBe(2)
       if (i) expect(b.x - drawn[i - 1]!.x).toBe(6)
       expect(Math.abs(b.h - want[i]!)).toBeLessThan(0.5)
     })
-    // A dot for the silence, speech near the top (Discord's 19 to 21pt).
-    expect(drawn[0]!.h).toBe(2)
-    expect(Math.max(...drawn.map((b) => b.h))).toBeGreaterThanOrEqual(19)
     // The pill is as long as its bars: the time 12px after them, the speaker 12px from its end.
     const pill = await row.locator('.voice-message').evaluate((el) => {
       const r = el.getBoundingClientRect(), w = el.querySelector('.voice-wave')!.getBoundingClientRect(), t = el.querySelector('.voice-time')!.getBoundingClientRect(), v = el.querySelector('.voice-volume')!.getBoundingClientRect()

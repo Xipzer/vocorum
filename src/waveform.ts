@@ -23,18 +23,22 @@ export function waveformBytes(base64: string | undefined): number[] {
 
 export const barCount = (width: number) => Math.max(0, Math.floor((width + PITCH - BAR) / PITCH))
 
-// A sent note on a phone, as Discord iPhone draws one (his 12 Dec film: its own 3.8s note as 8 bars,
-// dots then bars from 3pt to 20.7pt): about 2.1 bars a second of the note, at least 8 and at most
-// what fits, and a bar's mean byte from 90 (about -42 dBFS) to 180 (about -12 dBFS) drawn from 3pt
-// to 21pt, under 5% of that a 2pt dot. Fitted to the one Discord note in the film; the bytes are
-// the same as on a computer, whose player is drawn as Discord's desktop (barHeight).
+// A sent note on a phone, as Discord iPhone draws one: about 2.1 bars a second of the note (its own
+// 3.8s note as 8 bars, his 12 Dec film), at least 8 and at most what fits. A bar is the byte at the
+// start of its share of the waveform, not a mean, drawn on a fixed scale: 2pt and 24pt per 256 of
+// the byte, in whole points, at least 3pt (0 is 3pt, 128 is 14pt, 255 is 26pt). Measured by Devices
+// on 20 Dec from bot notes with made bytes (ramp, steps, constant) on his iPad. The bytes are the
+// same as on a computer, whose player is drawn as Discord's desktop (waveBars, barHeight).
 export const PHONE_BARS_PER_SEC = 2.1
 export const PHONE_MIN_BARS = 8
 export const phoneBarCount = (seconds: number, fit: number) =>
   seconds > 0 ? Math.min(fit, Math.max(PHONE_MIN_BARS, Math.round(PHONE_BARS_PER_SEC * seconds))) : fit
-export function phoneBarHeight(value: number): number {
-  const t = Math.min(1, Math.max(0, (value * 255 - 90) / 90))
-  return t < 0.05 ? MIN_HEIGHT : 3 + 18 * t
+export const phoneBarHeight = (value: number) => Math.max(3, Math.round(2 + (24 * Math.round(Math.min(1, Math.max(0, value)) * 255)) / 256))
+// Each bar the byte at the start of its share (0..1); none draws an even low line, as waveBars.
+export function phoneBars(bytes: ArrayLike<number>, count: number): number[] {
+  const n = bytes.length
+  if (!n) return Array.from({ length: count }, () => 0.3)
+  return Array.from({ length: count }, (_, i) => bytes[Math.floor((i * n) / count)]! / 255)
 }
 
 // Each bar is the mean of the bytes under it (0..1). Fewer bytes than bars repeat; none draws
