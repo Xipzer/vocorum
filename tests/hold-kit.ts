@@ -41,10 +41,12 @@ const finger = (row: Locator, { hold = 0, dx = 0, from = 60 }: Finger, phase: 'd
 export async function holdRow(row: Locator, { ms = 700, during, held }: { ms?: number; during?: () => Promise<void>; held?: () => Promise<void> } = {}) {
   const p = row.page()
   await finger(row, {}, 'down')
-  const t0 = Date.now()
+  // The test's own clock, never the wall's: this machine's wall clock steps 2.2 s ahead now and
+  // then, which lifted a hold 350 ms in, before the page's 500 ms hold had fired.
+  const t0 = performance.now()
   await p.waitForTimeout(350)
   if (during) await during()
-  await p.waitForTimeout(Math.max(0, ms - (Date.now() - t0)))
+  await p.waitForTimeout(Math.max(0, ms - (performance.now() - t0)))
   if (held) await held()
   await finger(row, {}, 'up')
 }
