@@ -1737,7 +1737,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       count={page ? undefined : shownCount}
       onClose={child ? entry.back : onClose}
       pushed={child}
-      anchor=".inbox-button"
+      anchor=".inbox-button, .user-panel-more"
       extra={
         messageTab ? <>
           {tab === 'mentions' && <button className={desktop ? 'button inbox-read-all' : 'icon-button'} aria-label={compact ? 'Show mention cards' : 'Group mentions'} title={compact ? 'Show mention cards' : 'Group mentions'} onClick={() => setCompact(v => !v)}><Icon name={compact ? 'inbox' : 'feed'} size={18} /></button>}

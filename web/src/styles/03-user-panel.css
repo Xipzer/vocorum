@@ -268,3 +268,26 @@ html[data-desktop]:not([data-side-collapsed=true]) .voice-strip > .icon-button:n
 .user-panel.with-global-controls .user-audio { gap: 0; }
 .user-panel.with-global-controls .user-audio-pair > button:first-child { width: 28px; }
 .user-panel.with-global-controls .user-audio-pair > button:last-child { width: 14px; }
+/* A bar narrower than it opens at (310 inside its border and padding: the list at its first width):
+   Agents, Machines, the Inbox and an update fold into one More (App.tsx PanelMore), so his name
+   keeps its room beside the microphone, headphones and settings, as on Discord's narrow web.
+   With the list folded away the bar is his avatar alone, and his own menu lists them. */
+.user-panel.with-global-controls { container: you-bar / inline-size; }
+.user-panel > .user-panel-more,
+.self-card .self-fold { display: none; }
+@container you-bar (max-width: 309.98px) {
+  .user-panel > :is(.agents-button, .machines-button, .inbox-button, .hub-update-badge) { display: none; }
+  .user-panel > .user-panel-more { display: inline-grid; }
+}
+html[data-side-collapsed='true'] .user-panel.with-global-controls > .user-panel-more { display: none; }
+html[data-side-collapsed='true'] .self-card .self-fold { display: contents; }
+.self-fold .count-badge { margin-left: auto; }
+.user-panel-me .you-fold-count { display: none; }
+html[data-side-collapsed='true'] .user-panel.with-global-controls .you-fold-count {
+  display: inline-block;
+  position: absolute;
+  right: -6px;
+  top: -4px;
+  box-shadow: 0 0 0 2px var(--panel-fill);
+  pointer-events: none;
+}

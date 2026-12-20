@@ -29,7 +29,7 @@ import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { FirstSteps } from './FirstSteps.tsx'
 import { ChatMentions, Empty, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
-import { addShortcut, below, beside, HoldsLayers, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { addShortcut, below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
@@ -42,7 +42,7 @@ import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
 import { HubUnreachable } from './HubUnreachable.tsx'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
-import { HubUpdateBadge } from './HubUpdate.tsx'
+import { HubUpdateBadge, useUpdateAction } from './HubUpdate.tsx'
 import { deviceName, loginError } from './login.ts'
 import { explain, Tooltips } from './Tooltip.tsx'
 import { ThreadCard, useSidebarPreview, useThreadCard } from './ThreadCard.tsx'
@@ -318,22 +318,62 @@ function Tree({ children }: { children: React.ReactNode }) {
 }
 
 const OpenDashboard = createContext<(view: DashboardView) => void>(() => {})
-function DashboardButtons() {
+type BarItem = { kind: 'agents' | 'machines' | 'inbox'; name: string; icon: IconName; label: string; count: number; open: () => void }
+
+// What the bar's own buttons open: Agents, Machines and the Inbox, each with its count. The buttons,
+// and the menu that holds them where the bar has no room for them (PanelMore), are drawn from these.
+function useBarItems(): BarItem[] {
   const show = useContext(OpenDashboard)
   const waits = useWaiting()
   const waiting = waits.length
   const services = useServiceCounts()
-  return <>
-    <PanelMark kind="agents" icon="robot" label={waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents'} onOpen={() => {
+  const inbox = useInboxCount().bell
+  return [
+    { kind: 'agents', name: 'Agents', icon: 'robot', label: waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents', count: waiting, open: () => {
       // His own last tab, unless an agent began waiting since he last had Agents open: then Waiting.
       const tab = keptTab('agents', AGENT_TABS, waits.map(waitKey))
       show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false })
-    }}>
-      <CountBadge count={waiting} />
-    </PanelMark>
-    <PanelMark kind="machines" icon="bolt" label={services.label ? `Machines: ${services.label}` : 'Machines'} onOpen={() => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) })}>
-      <CountBadge count={services.failed} />
-    </PanelMark>
+    } },
+    { kind: 'machines', name: 'Machines', icon: 'bolt', label: services.label ? `Machines: ${services.label}` : 'Machines', count: services.failed, open: () => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) }) },
+    { kind: 'inbox', name: 'Inbox', icon: 'bell', label: inbox ? `Inbox: ${inbox} waiting for you` : 'Inbox', count: inbox, open: () => sessionActions.inbox?.() },
+  ]
+}
+
+function DashboardButtons() {
+  return <>
+    {useBarItems().filter((i) => i.kind !== 'inbox').map((i) => (
+      <PanelMark key={i.kind} kind={i.kind} icon={i.icon} label={i.label} onOpen={i.open}>
+        <CountBadge count={i.count} />
+      </PanelMark>
+    ))}
+  </>
+}
+
+// Where the bar is narrower than it opens at (the list dragged narrow), its own buttons fold into
+// this one menu, so his name keeps its room, as Discord's narrow web keeps only its own controls
+// there. The stylesheet alone decides when (03-user-panel.css): the menu lists what it took off.
+function PanelMore() {
+  const items = useBarItems()
+  const update = useUpdateAction()
+  const button = useRef<HTMLButtonElement>(null)
+  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const total = items.reduce((n, i) => n + i.count, 0)
+  const off = (selector: string) => !button.current?.parentElement?.querySelector(selector)?.getClientRects().length
+  const open = () => {
+    const el = button.current
+    if (!el) return
+    const rows: SheetAction[] = items.filter((i) => off(`:scope > .${i.kind}-button`)).map((i) => ({ label: i.name, icon: i.icon, sub: i.count ? i.label.slice(i.name.length + 2) : undefined, run: i.open }))
+    if (update && off(':scope > .hub-update-badge')) rows.push({ label: 'Update available', icon: 'download', run: update })
+    if (!rows.length) return
+    setSheet({ at: { rect: el.getBoundingClientRect(), above: 'start', measure: measured(() => (el.isConnected ? el.getBoundingClientRect() : null)) }, plain: true, title: 'More', groups: [rows] })
+  }
+  const label = total ? `More: ${total} waiting` : 'More'
+  return <>
+    <button ref={button} className="icon-button user-panel-more" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={Boolean(sheet)} onClick={open}>
+      <Icon name="more" />
+      <CountBadge count={total} />
+    </button>
+    {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
   </>
 }
 
@@ -398,6 +438,7 @@ function UserPanel({ state }: { state: HubState }) {
   } : null
   const alertsTarget = useAlertsTarget()
   const alerts = !phone && alertsTarget
+  const bar = useBarItems()
   const desktop = useDesktop()
   const pick = (value: string) => {
     setAccent(value)
@@ -419,6 +460,8 @@ function UserPanel({ state }: { state: HubState }) {
         <span className="member-avatar">
           <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate />
           <SystemLight status={status} />
+          {/* With the list folded, what the bar's buttons count rides on his avatar (03-user-panel.css). */}
+          {desktop && !alerts && <CountBadge className="you-fold-count" count={bar.reduce((n, i) => n + i.count, 0)} />}
         </span>
         <span className="user-panel-name">
           <span className="user-panel-line">
@@ -433,6 +476,7 @@ function UserPanel({ state }: { state: HubState }) {
       {statusSheet && createPortal(<Sheet spec={statusSheet} onClose={() => setStatusOpen(false)} />, document.body)}
       {alerts ? createPortal(<><HubUpdateBadge /><DashboardButtons /><InboxButton desktop /></>, alerts) : <><DashboardButtons /><InboxButton /></>}
       {!alerts && <HubUpdateBadge />}
+      {desktop && !alerts && <PanelMore />}
       {desktop && <UserAudioControls />}
       {open && (
         <SelfCard name={name} device={state.device.name} handle={me?.username} status={pending ? 'Status unavailable' : STATUS_TEXT[status]} mark={pending ? 'unknown' : status} custom={custom?.text}
@@ -443,6 +487,14 @@ function UserPanel({ state }: { state: HubState }) {
               <i className="swatch" style={{ background: c.hex }} /> {c.name}
             </button>
           ))}>
+          {/* With the list folded the bar is only his avatar: what its buttons open is here (03-user-panel.css shows it then). */}
+          {desktop && !alerts && <div className="self-fold">
+            {bar.map((i) => (
+              <button key={i.kind} className="menu-item" onClick={() => (close(), i.open())}>
+                <Icon name={i.icon} size={20} /> {i.name}{i.count > 0 && <CountBadge count={i.count} />}
+              </button>
+            ))}
+          </div>}
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.())}>
             <Icon name="gear" size={20} /> User Settings
           </button>
@@ -553,7 +605,8 @@ function PanelMark({ kind, label, icon, onOpen, children }: { kind: string; labe
 
 // The inbox bell: what is waiting on him, but for the agents (the robot's).
 function InboxButton({ desktop = false }: { desktop?: boolean }) {
-  const count = useInboxCount().bell
+  const inbox = useBarItems().find((i) => i.kind === 'inbox')!
+  const count = inbox.count
   if (desktop) return (
     <button className="icon-button inbox-button" title="Inbox" aria-label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onClick={() => sessionActions.inbox?.()}>
       <Icon name="inbox" size={20} />
@@ -561,7 +614,7 @@ function InboxButton({ desktop = false }: { desktop?: boolean }) {
     </button>
   )
   return (
-    <PanelMark kind="inbox" icon="bell" label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onOpen={() => sessionActions.inbox?.()}>
+    <PanelMark kind="inbox" icon="bell" label={inbox.label} onOpen={inbox.open}>
       <CountBadge count={count} />
     </PanelMark>
   )

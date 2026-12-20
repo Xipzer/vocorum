@@ -596,7 +596,7 @@ export function DashboardPanel({ view, services, ...actions }: DashboardActions 
   // Agents notes which waits it showed him, so only a wait begun since then takes the drawer to Waiting.
   useKeepTab(view.kind, view.tab ?? (agents ? 'busy' : 'stats'), !(agents && view.chosen === false), agents ? waits.map(waitKey) : undefined)
   return (
-    <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'bolt'} kind={view.kind} anchor={`.${view.kind}-button`} onClose={actions.onClose}>
+    <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'bolt'} kind={view.kind} anchor={`.${view.kind}-button, .user-panel-more`} onClose={actions.onClose}>
       {view.kind === 'agents' ? <AgentTabs {...actions} tab={view.tab} channelId={view.channelId} />
         : <MachineTabs tab={view.tab} setTab={tab => actions.show({ kind: 'machines', tab })} onOpen={actions.onOpen} services={services} />}
     </Panel>

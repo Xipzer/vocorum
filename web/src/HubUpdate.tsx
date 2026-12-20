@@ -15,12 +15,19 @@ type Status = ReturnType<typeof useUpdates>
 const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub’s data', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
 const ORDER = ['backup', 'download', 'build', 'check', 'restart']
 
-// The same single arrow in the title bar and the user panel. The native menu also works before login.
-export function HubUpdateBadge() {
+/** What the update arrow does, or null while there is nothing to install. */
+export function useUpdateAction(): (() => void) | null {
   const status = useUpdates()
   if (status.installing || (!pending(status.hub).length && !status.app)) return null
+  return () => desktopUpdates ? window.dispatchEvent(new Event('vocorum-settings-update-check')) : sessionActions.settings?.('updates')
+}
+
+// The same single arrow in the title bar and the user panel. The native menu also works before login.
+export function HubUpdateBadge() {
+  const update = useUpdateAction()
+  if (!update) return null
   return (
-    <button className="icon-button hub-update-badge" onClick={() => desktopUpdates ? window.dispatchEvent(new Event('vocorum-settings-update-check')) : sessionActions.settings?.('updates')} aria-label="Update available" title="Update available">
+    <button className="icon-button hub-update-badge" onClick={update} aria-label="Update available" title="Update available">
       <Icon name="download" />
     </button>
   )
