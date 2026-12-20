@@ -2090,6 +2090,14 @@ select.settings-input {
   flex-wrap: wrap;
   gap: 8px;
 }
+.settings-add-app {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings-add-text .settings-add-app p {
+  color: var(--text-muted);
+}
 .settings-added {
   margin: 0 0 8px;
   font: 500 var(--body) / var(--body-line) var(--font);

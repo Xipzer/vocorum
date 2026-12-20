@@ -40,7 +40,7 @@ for(const theme of ['vocorum','dark']) {
         else await r.fulfill({json:{state:expired?'expired':'ready'}})
       })
       await p.goto(f.origin)
-      const welcome=p.locator('.welcome-step',{hasText:'Add a device'})
+      const welcome=p.locator('.welcome-step',{hasText:'Get the Vocorum app'})
       await welcome.waitFor({timeout:2000})
       await p.screenshot({path:path.join(shots,`welcome-${theme}.png`)})
       await welcome.click()

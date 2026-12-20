@@ -2331,7 +2331,11 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
   try {
     await ctx.addCookies(await page.context().cookies())
     const p = await ctx.newPage()
-    await rewriteState(p, state => ({ ...state, channels: [], threads: [] }))
+    await rewriteState(p, state => ({ ...state, channels: [], threads: [], hub_owner: true, features: [...(state.features ?? []), 'setup-health'] }))
+    await p.route('**/client/setup/health*', route => route.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [] } }))
+    const file = (platform: string, name: string) => ({ platform, version: '0.3.0', file: name, size: 20 * 1_048_576 })
+    await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.ts.net', short: 'hub' }, qr: 'https://fixture.invalid/?code=ABC123', app_link: 'vocorum://pair?c=ABC123',
+      installers: [file('windows-x86_64', 'Vocorum_0.3.0_x64-setup.exe'), file('darwin-aarch64', 'Vocorum_0.3.0_aarch64.dmg'), file('linux-x86_64-appimage', 'Vocorum_0.3.0_amd64.AppImage'), file('linux-x86_64-deb', 'Vocorum_0.3.0_amd64.deb')] } }))
     const writes: boolean[] = []
     await p.route('**/client/discord-copy', route => {
       if (route.request().method() !== 'GET') writes.push(route.request().postDataJSON().copy)
@@ -2340,7 +2344,14 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     await visit(p, `${origin}/#/`)
     const welcome = p.locator('.welcome')
     await welcome.getByRole('heading', { name: /Welcome to/ }).waitFor()
-    for (const step of ['Connect a machine', 'Move from Discord', 'Add a device', 'Invite people']) await welcome.locator('.welcome-step', { hasText: step }).waitFor()
+    // In a browser the app comes first; machines and Discord open Setup and health, the agent's way is the line under them.
+    await expect.poll(async () => (await welcome.locator('.welcome-step b').allTextContents()).slice(0, 4)).toEqual(['Get the Vocorum app', 'Connect a machine', 'Move from Discord', 'Invite people'])
+    await welcome.locator('.welcome-agent').getByRole('button', { name: 'move from Discord' }).waitFor()
+    if (process.env['APP_FIRST_SHOTS']) await welcome.screenshot({ path: `${process.env['APP_FIRST_SHOTS']}/first-steps.png` })
+    await welcome.locator('.welcome-step', { hasText: 'Move from Discord' }).click()
+    await p.locator('.settings-layer').getByRole('heading', { name: 'Setup and health' }).waitFor()
+    await p.keyboard.press('Escape')
+    await p.locator('.settings-layer').waitFor({ state: 'detached' })
     const copy = welcome.getByRole('switch', { name: 'Copy conversations to Discord' })
     const confirm = welcome.getByRole('alertdialog', { name: 'Copy to Discord' })
     expect(await copy.isChecked()).toBe(false)
@@ -2352,8 +2363,16 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     await confirm.getByRole('button', { name: 'Turn on' }).click()
     await expect.poll(() => copy.isChecked()).toBe(true)
     expect(writes).toEqual([true])
-    await welcome.locator('.welcome-step', { hasText: 'Add a device' }).click()
-    await p.locator('.settings-layer').getByText('Devices').first().waitFor()
+    // Get the app: Add a device, with this computer's download (Linux here) before Open in app.
+    await welcome.locator('.welcome-step', { hasText: 'Get the Vocorum app' }).click()
+    const layer = p.locator('.settings-layer')
+    await layer.getByText('Devices').first().waitFor()
+    await layer.getByRole('button', { name: 'Add a device' }).click()
+    const downloads = layer.locator('.settings-add-app a')
+    await expect.poll(() => downloads.allTextContents()).toEqual(['Linux, AppImage', 'Linux, .deb'])
+    expect(await downloads.first().getAttribute('href')).toBe('/client/app/files/0.3.0/Vocorum_0.3.0_amd64.AppImage')
+    await layer.getByRole('link', { name: 'Open in app' }).waitFor()
+    if (process.env['APP_FIRST_SHOTS']) await layer.locator('.settings-add').screenshot({ path: `${process.env['APP_FIRST_SHOTS']}/add-a-device.png` })
   } finally { await ctx.close() }
 }, 60_000)
 
@@ -2381,9 +2400,9 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   const p = await page.context().newPage()
   await rewriteState(p, state => ({ ...state, machines: [] }))
   await visit(p, `${origin}/#/c/${general}`)
-  for (const step of ['Connect a machine', 'Move from Discord', 'Add a device', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
+  for (const step of ['Get the Vocorum app', 'Connect a machine', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
   // A hub with no private network: Add a device says no other device can reach it yet.
-  await p.locator('.channel-start .welcome-step', { hasText: 'Add a device' }).click()
+  await p.locator('.channel-start .welcome-step', { hasText: 'Get the Vocorum app' }).click()
   await p.locator('.settings-layer').getByRole('button', { name: 'Add a device' }).click()
   await p.locator('.settings-layer').getByText(/No other device can reach this hub yet/).waitFor()
   await p.close()

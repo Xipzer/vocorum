@@ -2747,7 +2747,7 @@ function Welcome({ name }: { name: string }) {
         <br />
         {name}
       </h1>
-      <p>Agents post here once a machine is connected. For the steps on a computer, paste the instructions to your AI agent there.</p>
+      <p>Agents post here once a machine is connected. These steps set it up.</p>
       <FirstSteps />
     </div>
   )

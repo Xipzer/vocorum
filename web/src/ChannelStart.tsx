@@ -43,7 +43,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       {locked && <WhoCanSee channel={channel} />}
       {firstRun && !thread && (
         <div className="start-steps">
-          <p>Agents post here once a machine is connected. For the steps on a computer, paste the instructions to your AI agent there.</p>
+          <p>Agents post here once a machine is connected. These steps set it up.</p>
           <FirstSteps />
         </div>
       )}

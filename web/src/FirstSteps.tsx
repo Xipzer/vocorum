@@ -1,10 +1,14 @@
 // What a hub's owner does first, as Discord's welcome checklist: on a server with no channel,
-// and at the start of a channel while no machine has connected yet. The steps that happen on a
-// computer copy instructions for the person's AI agent there, never a command for them to type.
+// and at the start of a channel while no machine has connected yet. In a browser the app comes
+// first (Native app first): Get the app opens Add a device, which has this computer's download and
+// Open in app. For the hub's owner, the machines and Discord steps open Setup and health, which shows
+// them and brings servers over with its own buttons; instructions for an AI agent are the second way,
+// copied from the line under the steps, never a command for him to type.
 
 import type { ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { HubDiscordCopy } from './DiscordCopy.tsx'
+import { native } from './native.ts'
 import { useStore } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
@@ -15,10 +19,16 @@ const DISCORD = 'Move my Discord history into my Vocorum hub. In the Vocorum fol
 export function FirstSteps() {
   const { copied, copy } = useCopyMark()
   const state = useStore(d => d.state)
+  const health = state?.hub_owner === true && state.features?.includes('setup-health') === true
   const steps: { icon: IconName; title: string; note: ReactNode; run: () => void; copies?: string }[] = [
-    { icon: 'server', title: 'Connect a machine', note: 'Copy instructions for your AI agent', copies: MACHINE, run: () => copy(MACHINE) },
-    { icon: 'download', title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) },
-    { icon: 'phone', title: 'Add a device', note: 'Your phone, tablet or another computer', run: () => sessionActions.settings?.('devices') },
+    ...(native ? [] : [{ icon: 'monitor' as const, title: 'Get the Vocorum app', note: 'For this computer and your phone', run: () => sessionActions.settings?.('devices') }]),
+    health
+      ? { icon: 'server', title: 'Connect a machine', note: 'See which of your computers are connected', run: () => sessionActions.settings?.('health') }
+      : { icon: 'server', title: 'Connect a machine', note: 'Copy instructions for your AI agent', copies: MACHINE, run: () => copy(MACHINE) },
+    health
+      ? { icon: 'download', title: 'Move from Discord', note: 'Bring your servers over', run: () => sessionActions.settings?.('health') }
+      : { icon: 'download', title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) },
+    ...(native ? [{ icon: 'phone' as const, title: 'Add a device', note: 'Your phone, tablet or another computer', run: () => sessionActions.settings?.('devices') }] : []),
     { icon: 'invite', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('members') },
   ]
   return (
@@ -35,6 +45,14 @@ export function FirstSteps() {
           <Icon name={s.copies ? 'copy' : 'chevron'} size={16} />
         </button>
       ))}
+      {health && (
+        <p className="welcome-agent">
+          Using an AI agent? Copy its instructions:{' '}
+          <button className="link-button" onClick={() => copy(MACHINE)}>{copied === MACHINE ? 'Copied' : 'connect a machine'}</button>
+          {' · '}
+          <button className="link-button" onClick={() => copy(DISCORD)}>{copied === DISCORD ? 'Copied' : 'move from Discord'}</button>
+        </p>
+      )}
       {state && <HubDiscordCopy state={state} welcome />}
     </div>
   )

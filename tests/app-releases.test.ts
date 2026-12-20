@@ -132,3 +132,14 @@ test('wrong codes on the setup page count like wrong pairing codes', async () =>
   for (let i = 0; i < 12; i++) statuses.push((await fetch(`${base}/app/BBBBBBBBB${i % 10}/x.exe`)).status)
   expect(statuses.slice(-1)).toEqual([429])
 })
+
+test('Add a device gives the app for the computer it is opened on: each install file, downloadable signed in', async () => {
+  const added = await device.json<{ app_link: string | null; installers: Array<{ platform: string; version: string; file: string; size: number }> }>('/client/devices/pair', { method: 'POST', json: {} })
+  expect(added.app_link).toMatch(/^vocorum:\/\/pair\?/)
+  expect(added.installers.map((i) => i.platform).sort()).toEqual(expect.arrayContaining(['darwin-aarch64', 'windows-x86_64']))
+  for (const i of added.installers) {
+    const got = await device.fetch(`/client/app/files/${i.version}/${encodeURIComponent(i.file)}`)
+    expect(got.status).toBe(200)
+    expect(Number(got.headers.get('content-length'))).toBe(i.size)
+  }
+})
