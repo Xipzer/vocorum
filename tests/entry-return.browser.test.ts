@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { appKeyboard, behaviour, startFold, type Fold, engine } from './fold-kit.ts'
+import { scrollRest } from './touch-kit.ts'
 
 let f: Fold
 let n = 0
@@ -13,8 +14,9 @@ beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const line = (label: string) => `${label}\nThe second line of ${label}.`
-type View = { first: string | null; offset: number; bottom: number; newest: boolean; present: number; hidden: boolean; reach: boolean; highlight: string | null; marked: boolean }
-const view = (p: Page, newest: string) => p.evaluate((newest) => {
+type View = { first: string | null; offset: number; bottom: number; newest: boolean; present: number; hidden: boolean; reach: boolean; aim: boolean }
+// `aim`: the message a link led to (none: the newest) is in view, wholly or in part.
+const view = (p: Page, newest: string, aim = newest) => p.evaluate(([newest, aim]) => {
   const el = document.querySelector<HTMLElement>('.app > .chat .chat-history')
   if (!el) return null
   const box = el.getBoundingClientRect()
@@ -29,10 +31,9 @@ const view = (p: Page, newest: string) => p.evaluate((newest) => {
     hidden: el.closest('[aria-hidden="true"]') !== null,
     // What a finger at the middle of the history lands on: the chat, not a list or panel over it.
     reach: el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)),
-    highlight: el.querySelector('.highlight')?.id.slice(2) ?? null,
-    marked: (() => { const h = el.querySelector('.highlight')?.getBoundingClientRect(); return Boolean(h && h.top < box.bottom && h.bottom > box.top) })(),
+    aim: (() => { const a = document.getElementById(`m-${aim}`)?.getBoundingClientRect(); return Boolean(a && a.top < box.bottom && a.bottom > box.top) })(),
   }
-}, newest) as Promise<View | null>
+}, [newest, aim] as const) as Promise<View | null>
 
 async function touch(p: Page, dy: number, steps = 1) {
   const box = await p.locator('.app > .chat .chat-history').boundingBox().catch(() => null)
@@ -45,6 +46,8 @@ async function touch(p: Page, dy: number, steps = 1) {
   await cdp.detach()
 }
 const settle = (p: Page, ms = 500) => p.waitForTimeout(ms)
+// What he sees once the list has stopped: a smooth scroll on a slow page outlasts any pause.
+const rest = (p: Page) => scrollRest(p, '.app > .chat .chat-history')
 async function visibility(p: Page, state: 'hidden' | 'visible') {
   await p.evaluate((state) => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
@@ -68,7 +71,10 @@ async function film(p: Page, newest: string, ms: number) {
           const box = el.getBoundingClientRect()
           const first = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((r) => r.getBoundingClientRect().bottom > box.top + 1)
           const last = document.getElementById(`m-${newest}`)?.getBoundingClientRect()
-          out.push({ t: Math.round(t - start), first: first?.id.slice(2), bottom: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), newest: Boolean(last && last.bottom <= box.bottom + 1 && last.top >= box.top - 1) })
+          // The mark a link's message gets lasts two seconds of the clock (Chat.tsx), however slowly the
+          // page draws: it is looked for in these frames, not at whatever moment the list comes to rest.
+          const mark = el.querySelector('.highlight'), h = mark?.getBoundingClientRect()
+          out.push({ t: Math.round(t - start), first: first?.id.slice(2), bottom: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), newest: Boolean(last && last.bottom <= box.bottom + 1 && last.top >= box.top - 1), marked: h && h.top < box.bottom && h.bottom > box.top ? mark!.id.slice(2) : null })
         }
         if (t - start > (ms as number)) return done(out)
         requestAnimationFrame(tick)
@@ -77,7 +83,7 @@ async function film(p: Page, newest: string, ms: number) {
     })
   }, [newest, ms] as const)
 }
-const filmed = (p: Page) => p.evaluate(() => (window as unknown as { filmed: Promise<Array<{ t: number; first: string; bottom: number; newest: boolean }>> }).filmed)
+const filmed = (p: Page) => p.evaluate(() => (window as unknown as { filmed: Promise<Array<{ t: number; first: string; bottom: number; newest: boolean; marked: string | null }>> }).filmed)
 
 type Entry = 'notify-panel' | 'cold' | 'cold-message' | 'notify' | 'notify-message' | 'message' | 'resume' | 'row' | 'stay'
 type Place = 'end' | 'moved'
@@ -130,16 +136,19 @@ async function journey(theme: string, place: Place, entry: Entry) {
     else if (entry === 'resume') { await visibility(p, 'visible'); await row.tap() }
     else if (!entry.startsWith('cold')) await row.tap()
     const frames = await filmed(p)
+    await rest(p)
     log['scrollTop'] = await p.locator('.app > .chat .chat-history').evaluate((el) => el.scrollTop).catch(() => null)
     log['firstFrame'] = frames[0] ?? null
     log['moves'] = frames.filter((fr, i) => i && (fr.first !== frames[i - 1]!.first || fr.bottom !== frames[i - 1]!.bottom)).length
-    log['entered'] = await view(p, newest)
+    const aim = entry.endsWith('message') ? sent[12]!.id : newest
+    log['entered'] = await view(p, newest, aim)
     await touch(p, 0)
     await settle(p, 250)
-    log['contact'] = await view(p, newest)
+    log['contact'] = await view(p, newest, aim)
     await touch(p, 6, 2)
     await settle(p, 400)
-    log['swipe'] = await view(p, newest)
+    await rest(p)
+    log['swipe'] = await view(p, newest, aim)
     log['swipeTop'] = await p.locator('.app > .chat .chat-history').evaluate((el) => el.scrollTop).catch(() => null)
     const present = p.locator('.app > .chat .present-button')
     if (await present.count()) {
@@ -149,10 +158,19 @@ async function journey(theme: string, place: Place, entry: Entry) {
       await present.tap()
       await kb
       await settle(p, 900)
+      await rest(p)
       log['present1'] = await view(p, newest)
       // He moves up by hand, then the second Jump to present while the window changes height.
       for (let i = 0; i < 2; i++) await touch(p, 260, 8)
       await settle(p, 700)
+      await rest(p)
+      // Further, up to four more, until the button shows: how far a raw swipe flings varies with how
+      // slowly the page reads it.
+      for (let i = 0; i < 4 && !(await present.count()); i++) {
+        await touch(p, 260, 8)
+        await settle(p, 700)
+        await rest(p)
+      }
       log['movedAgain'] = await view(p, newest)
       if (await present.count()) {
         await appKeyboard(p, 0)
@@ -160,6 +178,7 @@ async function journey(theme: string, place: Place, entry: Entry) {
         await present.tap()
         await p.setViewportSize({ width: 390, height: 844 })
         await settle(p, 900)
+        await rest(p)
         log['present2'] = await view(p, newest)
       } else log['present2'] = 'no button'
     }
@@ -173,7 +192,10 @@ async function journey(theme: string, place: Place, entry: Entry) {
     expect(entered).toMatchObject({ hidden: false, reach: true })
     expect(frames.length).toBeGreaterThan(0)
     expect(log['readAt']).toBe('newest')
-    if (entry.endsWith('message')) expect(entered).toMatchObject({ highlight: sent[12]!.id, marked: true })
+    if (entry.endsWith('message')) {
+      expect(frames.some((fr) => fr.marked === aim), 'marked in view').toBe(true)
+      expect(entered.aim).toBe(true)
+    }
     else if (place === 'moved' && !entry.startsWith('cold')) expect({ first: entered.first, offset: entered.offset, present: entered.present }).toEqual({ first: left!.first, offset: left!.offset, present: 1 })
     else expect(entered).toMatchObject({ newest: true, present: 0 })
     if (!entry.endsWith('message') && place === 'end') expect(entered.bottom).toBeLessThanOrEqual(2)

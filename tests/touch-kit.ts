@@ -78,6 +78,21 @@ export const settle = (p: Page, selector?: string) =>
     return all.every((a) => a.playState !== 'running' || !Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
   }, selector ?? null, { polling: 'raf' })
 
+/** Resolves once `selector`'s scroll position has held for five painted frames and nothing in the
+ *  page runs a finite animation: a smooth scroll or a fling has come to rest, however slowly the
+ *  page draws. Frames, not time: a slow page takes as many frames for its scroll as a fast one. */
+export const scrollRest = (p: Page, selector: string) =>
+  p.waitForFunction((s) => {
+    const w = globalThis as unknown as PageWindow & { scrollRest?: { top: number; held: number } }
+    const el = w.document.querySelector(s) as unknown as { scrollTop: number } | null
+    if (!el) return true
+    const last = w.scrollRest
+    w.scrollRest = { top: el.scrollTop, held: last && last.top === el.scrollTop ? last.held + 1 : 0 }
+    const done = w.scrollRest.held >= 5 && w.document.getAnimations().every((a) => a.playState !== 'running' || !Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+    if (done) delete w.scrollRest
+    return done
+  }, selector, { polling: 'raf' })
+
 /** Arms `selector` before it is let go: the spring it is let go into (a transition of its own) is
  *  stopped `ms` into its run and waits there for the next finger. As that finger comes down the spring
  *  runs on from there, so the page is exactly as a finger landing `ms` after the lift finds it, however
