@@ -23,7 +23,9 @@
 //
 // Kept as <root>/telemetry/<device id>/<UTC day>.jsonl, one line per batch with the time the hub
 // received it (films are lined up on that clock), files and folders for the hub's user only, for
-// KEEP_DAYS days and KEEP_BYTES at most. Nothing reads it but the owner (the routes below) and
+// KEEP_DAYS days and KEEP_BYTES at most. Beside each day, <UTC day>.hub.jsonl holds what the hub
+// itself saw of that device while recording was on (hubLine: when its socket opened and closed),
+// kept, pruned and erased with the rest. Nothing reads it but the owner (the routes below) and
 // whoever can already read the hub's data folder. It is not part of the Discord copy.
 
 import crypto from 'node:crypto'
@@ -134,7 +136,7 @@ const GESTURE_FIELDS = new Set<Field>(['ms', 'c'])
 const NATIVE_FIELDS = new Set<Field>(['ms', 'frames', 'late', 'longestMs', 'hz'])
 const RELEASE_FIELDS = new Set<Field>(['dy', 'sp', 'gap', 'moves'])
 
-const PLATFORMS = new Set(['ios', 'macos', 'windows', 'linux', 'android'])
+export const PLATFORMS = new Set(['ios', 'macos', 'windows', 'linux', 'android'])
 const BROWSERS = new Set(['Firefox', 'Edg', 'Chrome', 'Safari'])
 /**
  * Which app drew a batch, as it is kept: the shell's own label rebuilt from its parts ("0.2.70; build
@@ -258,8 +260,21 @@ export class Telemetry {
     return { erased: true, gen: this.gen }
   }
 
-  private files(): { device: string; day: string; file: string; bytes: number }[] {
-    const out: { device: string; day: string; file: string; bytes: number }[] = []
+  // What the hub itself saw of one of his devices (events.ts: its socket opening and closing): kept
+  // as his recording is, only while it is on and only for his own devices, with nothing in it but
+  // the words the hub chose.
+  hubLine(userId: string, deviceId: string, line: Record<string, string | number>) {
+    if (!this.on || !this.hub.access.isHubOwner(userId) || !DEVICE.test(deviceId)) return
+    const at = this.now()
+    const dir = path.join(this.dir, deviceId)
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    fs.appendFileSync(path.join(dir, `${dayOf(at)}.hub.jsonl`), JSON.stringify({ at, gen: this.gen, ...line }) + '\n', { mode: 0o600 })
+    if (this.pruned !== dayOf(at)) this.prune()
+  }
+
+  // Every kept file: a day's batches (of: 'batches'), or what the hub saw of the device ('hub').
+  private files(): { device: string; day: string; file: string; bytes: number; of: 'batches' | 'hub' }[] {
+    const out: { device: string; day: string; file: string; bytes: number; of: 'batches' | 'hub' }[] = []
     let devices: string[] = []
     try {
       devices = fs.readdirSync(this.dir)
@@ -272,10 +287,11 @@ export class Telemetry {
         names = fs.readdirSync(path.join(this.dir, device))
       } catch {}
       for (const name of names) {
-        const day = name.replace(/\.jsonl$/, '')
+        const of = name.endsWith('.hub.jsonl') ? 'hub' : 'batches'
+        const day = name.replace(/(\.hub)?\.jsonl$/, '')
         if (!name.endsWith('.jsonl') || !DAY.test(day)) continue
         const file = path.join(this.dir, device, name)
-        out.push({ device, day, file, bytes: fs.statSync(file).size })
+        out.push({ device, day, file, bytes: fs.statSync(file).size, of })
       }
     }
     return out
@@ -340,13 +356,13 @@ export class Telemetry {
     }
     if (method === 'GET' && pathname === '/client/telemetry/days') {
       const names = new Map((await this.hub.store.listDevices()).map((d) => [d.id, d.name]))
-      return { on: this.on, gen: this.gen, days: this.files().map(({ device, day, bytes }) => ({ device, name: names.get(device) ?? null, day, bytes })) }
+      return { on: this.on, gen: this.gen, days: this.files().filter((f) => f.of === 'batches').map(({ device, day, bytes }) => ({ device, name: names.get(device) ?? null, day, bytes })) }
     }
     // His "felt wrong" marks, the latest first, from every device: for the page that shows them.
     if (method === 'GET' && pathname === '/client/telemetry/felt') {
       const names = new Map((await this.hub.store.listDevices()).map((d) => [d.id, d.name]))
       const marks: Array<TelemetryBatch & { device: string; name: string | null }> = []
-      for (const f of this.files().sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))) {
+      for (const f of this.files().filter((f) => f.of === 'batches').sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))) {
         if (marks.length >= FELT_SHOWN) break
         for (const line of fs.readFileSync(f.file, 'utf8').split('\n')) {
           if (!line.includes('"felt":')) continue

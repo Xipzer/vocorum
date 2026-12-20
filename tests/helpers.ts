@@ -45,6 +45,10 @@ export class TestDevice {
     return `http://localhost:${this.hub.port}`
   }
 
+  get tailscaleLogin() {
+    return this.headers['tailscale-user-login']!
+  }
+
   async fetch(pathname: string, init: RequestInit & { json?: unknown } = {}) {
     const headers: Record<string, string> = { ...this.headers, origin: this.origin, ...(init.headers as Record<string, string>) }
     if (this.cookie) headers['cookie'] = this.cookie
@@ -82,6 +86,18 @@ export async function pairedDevice(hub: Hub, name = 'phone') {
   const code = await hub.store.createPairing(name)
   await device.pair(code)
   return device
+}
+
+// A device of another member of the hub's server (not its owner), with a login of its own.
+export async function memberDevice(hub: Hub, username: string) {
+  const userId = await hub.twin.createUser({ username })
+  await hub.twin.addGuildMember({ userId, guildId: hub.options.config.guildId })
+  const login = `${username}@example.test`
+  await hub.store.setProfile(userId, { tailscaleLogin: login })
+  await hub.refreshLogins()
+  const device = new TestDevice(hub, { 'tailscale-user-login': login })
+  await device.pair(await hub.store.createPairing(username, { userId }))
+  return { userId, device }
 }
 
 // Its time is counted on the monotonic clock: the wall clock can be set forward under a test (a

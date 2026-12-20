@@ -14,8 +14,28 @@ import { P, THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 import type { DeviceUi } from './store.ts'
 import { traceInteraction } from './interaction-trace.ts'
+import { PLATFORMS } from './telemetry.ts'
 
 const LOG_LARGE = process.env['VOCORUM_DEBUG'] === '1'
+// With VOCORUM_DEBUG=1, as the request lines are: one line when a device's socket opens or closes,
+// and one for each message update with the sockets it was written to, so that it can be told
+// afterwards whether an edit went out to a device. A socket is named by its kind only: the app's
+// platform out of telemetry's list once the device has said it, else web or app; never a word a
+// device made up. No text, no name, and no id but the message's and its chat's, which the log
+// names already. "Written to" is not "arrived": the socket of a device that sleeps still counts
+// until it closes. The message lines go where the others go, and are kept as long as they are, so
+// they count his own devices' sockets only: a count of another person's would tell when that
+// person's phone was connected, kept with no switch and no erase. The socket lines tell when his
+// devices were connected, so they are not written to the log: they go into his recording
+// (Telemetry.hubLine), only while it is on and only for his own devices, and are kept and erased
+// with the rest of it. A close tells how long the socket was open only when the whole of that time
+// was recorded: open while recording was on, and no turning off or erase since.
+// A message that is edited many times in a row (an agent that streams by editing) gets its line
+// at once, and then one every TRACE_HOLD_MS at most: that one stands for the edits since
+// (merged), tells of the last of them, of the fewest sockets any of them reached (least) and of
+// how many reached none, and says how long it was held.
+const tracing = () => process.env['VOCORUM_DEBUG'] === '1'
+const TRACE_HOLD_MS = 2000
 const LARGE_FRAME = 8 * 1024
 
 export const CLIENT_EVENTS = new Set([
@@ -141,6 +161,60 @@ export class ClientEvents {
     // The JSON envelope is already encoded once for all eligible windows.
     socket.send(`{"s":${++peer.sequence},${frame.slice(1)}`)
   }
+  private platforms = new Map<string, string>()
+  private kindOf(connection: DeviceConnection) {
+    return this.platforms.get(connection.deviceId) ?? connection.kind
+  }
+  // His own sockets open now: the only ones a trace counts.
+  private ownOpen() {
+    let n = 0
+    for (const connection of this.sockets.values()) if (this.hub.access.isHubOwner(connection.userId)) n++
+    return n
+  }
+  private traceSocket(phase: 'open' | 'close', connection: DeviceConnection, more: { code?: number; lasted?: number } = {}) {
+    if (tracing()) this.hub.telemetry.hubLine(connection.userId, connection.deviceId, { k: 'socket', phase, kind: this.kindOf(connection), ...more, open: this.ownOpen() })
+  }
+  private traceWritten(to: Map<string, number> | undefined, connection: DeviceConnection) {
+    if (to && this.hub.access.isHubOwner(connection.userId)) to.set(this.kindOf(connection), (to.get(this.kindOf(connection)) ?? 0) + 1)
+  }
+  private traceUpdate(data: unknown, to: Map<string, number> | undefined, byHub: boolean, channelId?: string) {
+    if (!tracing()) return
+    const m = data as { id?: unknown; channel_id?: unknown }
+    const id = (value: unknown) => (typeof value === 'string' && /^\d{1,20}$/.test(value) ? value : undefined)
+    let sent = 0
+    for (const n of to?.values() ?? []) sent += n
+    const line = { phase: 'updated', ...(byHub && { by: 'hub' }), message: id(m.id), channel: id(m.channel_id) ?? id(channelId), sent, to: Object.fromEntries(to ?? []) }
+    const key = `${line.message}:${line.channel}`
+    const row = this.rows.get(key)
+    if (row) {
+      row.last = { line, at: performance.now() }
+      row.merged++
+      row.least = Math.min(row.least, sent)
+      if (sent === 0) row.none++
+      return
+    }
+    console.info('[message]', JSON.stringify(line))
+    this.rows.set(key, this.row(key))
+  }
+  // A row of edits of one message: what its last edit's line says, how many edits wait in it, the
+  // fewest sockets one of them was written to and how many were written to none.
+  private rows = new Map<string, { last?: { line: object; at: number }; merged: number; least: number; none: number; timer: NodeJS.Timeout }>()
+  private row(key: string) {
+    return { merged: 0, least: Infinity, none: 0, timer: this.traceLater(key) }
+  }
+  private merged(row: { last?: { line: object; at: number }; merged: number; least: number; none: number }) {
+    return JSON.stringify({ ...row.last!.line, merged: row.merged, least: row.least, none: row.none, held: Math.round(performance.now() - row.last!.at) })
+  }
+  private traceLater(key: string) {
+    const timer = setTimeout(() => {
+      const row = this.rows.get(key)
+      if (!row?.last) return void this.rows.delete(key)
+      console.info('[message]', this.merged(row))
+      this.rows.set(key, this.row(key))
+    }, TRACE_HOLD_MS)
+    timer.unref()
+    return timer
+  }
   private unobserve: (() => void) | null = null
   private ping: NodeJS.Timeout | null = null
   private queue: Promise<void> = Promise.resolve()
@@ -163,6 +237,10 @@ export class ClientEvents {
   }
 
   start() {
+    // What each device said it is, the last time it connected: a socket is named by it at once.
+    if (tracing()) void this.hub.store.deviceApps().then((apps) => {
+      for (const [deviceId, app] of apps) if (app.platform && PLATFORMS.has(app.platform) && !this.platforms.has(deviceId)) this.platforms.set(deviceId, app.platform)
+    }).catch((error) => console.error('[events]', error))
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
       const id = (data as Data | null)?.channel_id
       if (event.startsWith('MESSAGE_') && id) this.historyChanged(id)
@@ -192,6 +270,12 @@ export class ClientEvents {
   stop() {
     this.unobserve?.()
     if (this.ping) clearInterval(this.ping)
+    // A line that was waiting is written now: the hub's last word on that message.
+    for (const row of this.rows.values()) {
+      clearTimeout(row.timer)
+      if (row.last) console.info('[message]', this.merged(row))
+    }
+    this.rows.clear()
     for (const socket of this.sockets.keys()) socket.terminate()
     this.sockets.clear()
     this.wss.close()
@@ -214,6 +298,8 @@ export class ClientEvents {
     // autoUpdate: a desktop app's Update automatically switch; null when it does not say.
     const autoUpdate = typeof a['autoUpdate'] === 'boolean' ? a['autoUpdate'] : null
     const next = { version, build: field(a['build'], 32), platform: field(a['platform'], 32), autoUpdate, ...(ui && { ui }) }
+    if (next.platform && PLATFORMS.has(next.platform)) this.platforms.set(connection.deviceId, next.platform)
+    else this.platforms.delete(connection.deviceId)
     const key = JSON.stringify(next)
     if (this.apps.get(connection.deviceId) === key) return
     this.apps.set(connection.deviceId, key)
@@ -274,6 +360,7 @@ export class ClientEvents {
     }
     if (this.sockets.size === 0) {
       if (event === 'PRIVATE_REPLY') this.traceMessage(data, 0, true)
+      if (event === 'MESSAGE_UPDATE') this.traceUpdate(data, undefined, true, audience.channelId)
       return
     }
     void this.deliver(event, data, audience).catch((error) => console.error('[events]', error))
@@ -306,6 +393,7 @@ export class ClientEvents {
     const message = event === 'SAVED_MESSAGE_CREATE' || event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
     const grants = message ? new Map<string, number>() : undefined
     const decisions = new Map<string, unknown | null>()
+    const to = event === 'MESSAGE_UPDATE' && tracing() ? new Map<string, number>() : undefined
     let sent = 0
     for (const [socket, connection] of this.sockets) {
       const userId = connection.userId
@@ -335,9 +423,11 @@ export class ClientEvents {
         this.large(event, frame.length)
         this.write(socket, frame)
         sent++
+        this.traceWritten(to, connection)
       }
     }
     if (event === 'PRIVATE_REPLY') this.traceMessage(data, sent, true)
+    if (event === 'MESSAGE_UPDATE') this.traceUpdate(data, to, true, audience.channelId)
   }
 
   // Who is typing where, for a window that starts to show a channel: a notice lasts ten seconds
@@ -434,6 +524,7 @@ export class ClientEvents {
     if (event === 'MESSAGE_CREATE' && data.channel_id) this.typers.get(data.channel_id)?.delete(data.author?.id ?? '')
     if (!CLIENT_EVENTS.has(event) || this.sockets.size === 0) {
       if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') this.traceMessage(data, 0, false, event === 'MESSAGE_UPDATE')
+      if (event === 'MESSAGE_UPDATE') this.traceUpdate(data, undefined, false)
       if (REMOVALS.has(event)) this.hub.access.invalidate()
       return
     }
@@ -461,6 +552,7 @@ export class ClientEvents {
     // A live channel is usable before the next full state read. Its effective
     // permissions belong to the reader, never to the raw gateway payload.
     const channelChange = event === 'CHANNEL_CREATE' || event === 'CHANNEL_UPDATE' || event === 'THREAD_CREATE' || event === 'THREAD_UPDATE'
+    const to = event === 'MESSAGE_UPDATE' && tracing() ? new Map<string, number>() : undefined
     let sent = 0
     for (const [socket, connection] of this.sockets) {
       if (event === 'TYPING_START' && connection.typing && !connection.typing.has(data.channel_id ?? '')) continue
@@ -502,9 +594,11 @@ export class ClientEvents {
         this.large(event, outgoing.length)
         this.write(socket, outgoing)
         sent++
+        this.traceWritten(to, connection)
       }
     }
     if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') this.traceMessage(data, sent, false, event === 'MESSAGE_UPDATE')
+    if (event === 'MESSAGE_UPDATE') this.traceUpdate(data, to, false)
     if (REMOVALS.has(event)) this.hub.access.invalidate()
     if (ACCESS.has(event) && guildId) this.send('ACCESS_CHANGED', { guild_id: guildId }, { guildId })
   }
@@ -539,10 +633,16 @@ export class ClientEvents {
       this.wss.handleUpgrade(req, socket, head, (ws) => {
         const connection: DeviceConnection & { sequence: number } = { sequence: 0, deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
         this.sockets.set(ws, connection)
+        const opened = performance.now()
+        // The recording this socket's time falls in: none when it was off at the open.
+        const recorded = this.hub.telemetry.enabled ? this.hub.telemetry.generation : null
+        this.traceSocket('open', connection)
         ws.on('error', () => ws.terminate())
         this.hub.presence.changed()
-        ws.on('close', () => {
+        ws.on('close', (code) => {
           this.sockets.delete(ws)
+          const whole = recorded !== null && this.hub.telemetry.enabled && this.hub.telemetry.generation === recorded
+          this.traceSocket('close', connection, { code, ...(whole && { lasted: Math.round((performance.now() - opened) / 1000) }) })
           this.hub.presence.changed()
         })
         // {op: 'focus', d: {channel_id: string | null, visible: boolean, live?: string[], typing?: string[], app?: {version, build?, platform?}}}
