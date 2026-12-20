@@ -759,10 +759,13 @@ const MessageItem = memo(function MessageItem({
   feed = false,
   switched,
   replying = false,
+  lit = false,
   facts,
 }: {
   facts: RowFacts
   feed?: boolean
+  /** A jump has just landed on this message: it is lit for a moment (class highlight). */
+  lit?: boolean
   /** The owner is replying to this message: it stays highlighted while the reply bar is up. */
   replying?: boolean
   /** Kimaki's "Switched model to" line, folded into this /model receipt. */
@@ -1300,7 +1303,7 @@ const MessageItem = memo(function MessageItem({
   if (message.type === 6) {
     const target = message.message_reference?.message_id
     return (
-      <div id={`m-${message.id}`} className="message system">
+      <div id={`m-${message.id}`} className={`message system${lit ? ' highlight' : ''}`}>
         <Icon name="pin" size={14} />
         <span className="system-rename">
           {who} pinned{' '}
@@ -1317,12 +1320,12 @@ const MessageItem = memo(function MessageItem({
       </div>
     )
   }
-  if (message.type === 18) return <ThreadCreated message={message} who={who} ctx={ctx} />
+  if (message.type === 18) return <ThreadCreated message={message} who={who} ctx={ctx} lit={lit} />
   const other = message.mentions?.[0]
   const system = systemLine(message, who, other ? named(other.id, other.global_name ?? other.username) : <strong>someone</strong>, inThread ? 'thread' : 'group', guildName, ctx)
   if (system)
     return (
-      <div id={`m-${message.id}`} className={`message system ${system.tone ?? ''}`}>
+      <div id={`m-${message.id}`} className={`message system ${system.tone ?? ''}${lit ? ' highlight' : ''}`}>
         <Icon name={system.icon} size={16} />
         <span className={message.type === 7 ? 'system-rename' : 'clip'}>{system.text}</span>
         {message.type === 7 ? <SystemTime timestamp={message.timestamp} /> : <span className="message-time">{clock(message.timestamp)}</span>}
@@ -1330,7 +1333,7 @@ const MessageItem = memo(function MessageItem({
     )
   if (message.type === 4) {
     return (
-      <div id={`m-${message.id}`} className="message system">
+      <div id={`m-${message.id}`} className={`message system${lit ? ' highlight' : ''}`}>
         <Icon name="pencil" size={14} />
         <span className="system-rename">
           {who} renamed the {inThread ? 'session' : 'channel'} to <strong dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</strong>
@@ -1345,7 +1348,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -1680,12 +1683,12 @@ function SystemTime({ timestamp }: { timestamp: string }) {
 }
 
 // "X started a thread": the thread as a card you can open, like Discord's.
-function ThreadCreated({ message, who, ctx }: { message: Message; who: ReactNode; ctx: MarkdownContext }) {
+function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: ReactNode; ctx: MarkdownContext; lit: boolean }) {
   const id = message.message_reference?.channel_id
   const thread = useStore((d) => (id && d.state ? byId(d.state.threads, id) : undefined))
   const threadName = plain(thread?.name ?? message.content, ctx.userName, ctx.channelName)
   return (
-    <div id={`m-${message.id}`} className="message system thread-created">
+    <div id={`m-${message.id}`} className={`message system thread-created${lit ? ' highlight' : ''}`}>
       {/* The thread glyph a thread's header carries, as Discord's row has, not a message bubble. */}
       <Icon name="threadCrumb" size={14} />
       <div className="clip">
@@ -2163,6 +2166,18 @@ export function Chat({
   const answered = useRef(new Map<string, string>())
   const jumping = useRef(0)
   const [reveal, setReveal] = useState<{ id: string }>()
+  // The message a jump has just landed on, lit for two seconds. The row draws it from this: a class
+  // put on the element by hand went with the element when the list made a new one for the same
+  // message (the New messages line above it leaving once he has caught up), or when React wrote
+  // the row's classes again.
+  const [lit, setLit] = useState<string>()
+  const litOut = useRef(0)
+  const light = (id: string) => {
+    window.clearTimeout(litOut.current)
+    setLit(id)
+    litOut.current = window.setTimeout(() => setLit(undefined), 2000)
+  }
+  useEffect(() => () => window.clearTimeout(litOut.current), [])
   const retryFirst = useRef<HTMLButtonElement>(null)
   const waitingJump = useRef<(() => void) | null>(null)
   useEffect(() => () => {
@@ -2850,8 +2865,7 @@ export function Chat({
     const stays = isEnd(pane) && row.top + row.height / 2 >= view.top + view.height / 2
     follow.settle(pane, stays ? 'end' : 'free')
     if (!stays) el.scrollIntoView({ block: 'center', behavior: motion() })
-    el.classList.add('highlight')
-    window.setTimeout(() => el.classList.remove('highlight'), 2000)
+    light(id)
   }
   useEffect(() => {
     if (!jumpTo) return
@@ -2950,7 +2964,7 @@ export function Chat({
   const rowSelect = useCallback((id: string) => latest.current.start(id), [])
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={setToast} switched={switched} />
+    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={setToast} switched={switched} />
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 
