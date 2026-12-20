@@ -99,6 +99,8 @@ fn reload(webview: &Webview) -> tauri::Result<()> {
 /// again in place, or left when that was tried twice within the last minute.
 pub fn lost(webview: &Webview, cause: String) {
   let app = webview.app_handle().clone();
+  // The page loads again: a link or a tapped alert waits for it (place.rs).
+  app.state::<State>().place.unloaded();
   let Some(step) = app.state::<State>().page.0.lock().ok().map(|mut losses| losses.lost(Instant::now())) else { return };
   let webview = webview.clone();
   // Not from inside the web view's own callback: the reload goes through the event loop.
@@ -119,12 +121,16 @@ pub fn lost(webview: &Webview, cause: String) {
   });
 }
 
-/// The page says it has drawn (`ui_loaded`): after a loss, the page is back.
-pub async fn loaded(app: &AppHandle) {
+/// The page says it has drawn (`ui_loaded`): after a loss, the page is back. Noted at once; the hub hears
+/// of it later, on its own task, so `ui_loaded` never waits on the network.
+pub fn loaded(app: &AppHandle) {
   let Some(back) = app.state::<State>().page.0.lock().ok().map(|mut losses| losses.loaded(Instant::now())) else { return };
   if let Some((reloads, gone)) = back {
     eprintln!("[vocorum] the page is back after {} ms (reload {reloads})", gone.as_millis());
-    reports::event(app, "page-recovered", format!("reload {reloads} drew after {} ms", gone.as_millis())).await;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+      reports::event(&app, "page-recovered", format!("reload {reloads} drew after {} ms", gone.as_millis())).await;
+    });
   }
 }
 

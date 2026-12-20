@@ -10,6 +10,7 @@ mod hub;
 mod page;
 mod pairing;
 mod photos;
+mod place;
 mod protocol;
 mod reports;
 mod secrets;
@@ -53,6 +54,8 @@ pub struct State {
   // The hub's short name while the app pairs from a handed-over link (/app/info "pairing").
   pairing: Mutex<Option<String>>,
   last_alert: Mutex<Option<(String, Option<String>, std::time::Instant)>>,
+  // Where a link or a tapped alert takes the window, kept until its page has loaded (place.rs).
+  place: place::Place,
   #[cfg(desktop)]
   update: Mutex<Option<tauri_plugin_updater::Update>>,
   #[cfg(desktop)]
@@ -252,8 +255,13 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
   #[cfg(desktop)]
   let resume = app.state::<State>().resume.lock().ok().and_then(|mut r| r.take());
   let mut url = app_url();
-  // Opened from an alert in the last half minute: go to its message.
-  if let Some((channel, message, at)) = app.state::<State>().last_alert.lock().ok().and_then(|mut l| l.take()) {
+  // Opened by a link or a tapped alert (place.rs), or from an alert in the last half minute: go to its
+  // message. Nothing is set from outside until this window's page says it is loaded.
+  let state = app.state::<State>();
+  let alert = state.last_alert.lock().ok().and_then(|mut l| l.take());
+  let kept = state.place.take().map(|(c, m)| (c, m, std::time::Instant::now()));
+  state.place.unloaded();
+  if let Some((channel, message, at)) = kept.or(alert) {
     if at.elapsed().as_secs() < 30 && channel.chars().all(|c| c.is_ascii_digit()) {
       let message = message.filter(|m| m.chars().all(|c| c.is_ascii_digit()));
       url.set_query(Some(&match message {
@@ -265,6 +273,8 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
   let handle = app.clone();
   let opener = app.clone();
   let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::CustomProtocol(url))
+    // Known before any page script runs: this shell's ui_loaded answers with the kept place (place.rs).
+    .initialization_script("if (window === window.top) window.vocorumShell = Object.freeze({ place: 1 })")
     .title(app_name(app))
     .use_https_scheme(true)
     .on_navigation(move |url| {
@@ -570,11 +580,33 @@ fn ui_apply(app: AppHandle) -> Result<u64, String> {
   bundles::apply(&app)
 }
 
+/// ui_loaded's answer: the place a link or a tapped alert kept while the page loaded (place.rs), as its
+/// hash, for a page that applies it itself (it said `place: true`).
+#[derive(serde::Serialize)]
+struct Loaded {
+  place: Option<String>,
+}
+
+/// The page has drawn. A link or a tapped alert that came while it was loading goes now (place.rs): a page
+/// that says it applies the place (`place: true`, when window.vocorumShell.place) gets it in the answer and
+/// writes it before it takes its own kept chat, so the link wins and Back is right; for an older page (a UI
+/// bundle from before) the shell sets the hash itself, as before.
 #[tauri::command]
-async fn ui_loaded(app: AppHandle) -> Result<(), String> {
-  page::loaded(&app).await;
-  bundles::loaded(&app).await;
-  Ok(())
+async fn ui_loaded(app: AppHandle, place: Option<bool>) -> Result<Loaded, String> {
+  let kept = app.state::<State>().place.loaded();
+  let kept = match (kept, place == Some(true), app.get_webview_window(MAIN)) {
+    (Some(hash), false, Some(window)) => {
+      let _ = window.eval(format!("location.hash = {}", serde_json::to_string(&hash).unwrap_or_default()));
+      None
+    }
+    (kept, true, _) => kept,
+    _ => None,
+  };
+  // Noted here; their reports to the hub go on their own tasks: the page's place is answered at once,
+  // never after a request that may wait on the network (reviewer 6b, S1).
+  page::loaded(&app);
+  bundles::loaded(&app);
+  Ok(Loaded { place: kept })
 }
 
 #[tauri::command]
@@ -927,26 +959,21 @@ fn open_link(url: &Url) -> Option<(String, Option<String>)> {
   }
 }
 
+/// Takes the window to a conversation (#/c/<channel>[/<message>]): a link, or a tapped alert on iOS.
+/// At once when its page has said it is loaded; else the window opens on it, or its page goes there once
+/// loaded (place.rs: an eval before the first document has loaded was lost on a cold start).
+pub(crate) fn go_to(app: &AppHandle, channel: String, message: Option<String>) {
+  let window = app.get_webview_window(MAIN);
+  if let (Some(hash), Some(window)) = (app.state::<State>().place.go(channel, message, window.is_some()), window) {
+    let _ = window.eval(format!("location.hash = {}", serde_json::to_string(&hash).unwrap_or_default()));
+  }
+  show_main(app);
+}
+
 fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
   for url in urls {
     if let Some((channel, message)) = open_link(&url) {
-      // The page goes there (#/c/<channel>[/<message>]): at once when it is open, else the window
-      // opens on it as on an alert (build_main).
-      match app.get_webview_window(MAIN) {
-        Some(window) => {
-          let hash = match &message {
-            Some(m) => format!("#/c/{channel}/{m}"),
-            None => format!("#/c/{channel}"),
-          };
-          let _ = window.eval(format!("location.hash = {}", serde_json::to_string(&hash).unwrap_or_default()));
-        }
-        None => {
-          if let Ok(mut last) = app.state::<State>().last_alert.lock() {
-            *last = Some((channel, message, std::time::Instant::now()));
-          }
-        }
-      }
-      show_main(app);
+      go_to(app, channel, message);
       continue;
     }
     if url.scheme() == "vocorum" && url.host_str() == Some("pair") {
@@ -1068,6 +1095,7 @@ pub fn run() {
       std::fs::create_dir_all(&dir)?;
       let state = State { dir: dir.clone(), hub: RwLock::new(None), events: Default::default(), pending_link: Mutex::new(None), pairing: Mutex::new(None),
         last_alert: Mutex::new(None),
+        place: Default::default(),
         show_update_check: Default::default(),
         bundles: bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
         page: Default::default(),
@@ -1152,6 +1180,8 @@ pub fn run() {
       bundles::start(handle.clone());
       #[cfg(target_os = "ios")]
       photos::memory_warnings(&handle);
+      #[cfg(target_os = "ios")]
+      photos::alert_taps(&handle);
       // After an update the app comes back as it was (see updates::Resume): the update
       // restarts it with the arguments of its first start, which may no longer hold.
       let hidden = std::env::args().any(|a| a == "--hidden");
@@ -1172,6 +1202,7 @@ pub fn run() {
     .run(|app, event| match event {
       // Closing the window frees it entirely; the tray and the alert socket stay.
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => {
+        app.state::<State>().place.unloaded();
         let events = app.state::<State>().events.clone();
         tauri::async_runtime::spawn(async move { events.set_hidden(true).await });
         // With "Update automatically" on, a waiting update installs now that nothing is open.
@@ -1198,6 +1229,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  // Reviewer 6b, S1 (20 Dec): the page's place is answered without waiting on the hub. Nothing in
+  // ui_loaded, nor in the page and bundle steps it calls, awaits: their reports go on their own tasks.
+  #[test]
+  fn ui_loaded_answers_before_any_report() {
+    let body = |src: &str, head: &str| {
+      let src = src.replace("\r\n", "\n");
+      let at = src.find(head).unwrap_or_else(|| panic!("no {head}"));
+      let rest = &src[at..];
+      rest[..rest.find("\n}\n").unwrap()].to_string()
+    };
+    for (file, src, head) in [
+      ("lib.rs", include_str!("lib.rs"), "async fn ui_loaded("),
+      ("page.rs", include_str!("page.rs"), "pub fn loaded(app: &AppHandle)"),
+      ("bundles.rs", include_str!("bundles.rs"), "pub fn loaded(app: &AppHandle)"),
+    ] {
+      let b = body(src, head);
+      let outside = b.split("spawn(async move").next().unwrap();
+      assert!(!outside.contains(".await"), "{file}: {head} waits before it answers");
+    }
+  }
 
   #[test]
   fn open_links_take_snowflakes_only() {

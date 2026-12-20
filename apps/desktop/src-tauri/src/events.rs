@@ -365,7 +365,15 @@ fn notify(app: &AppHandle, d: Value) {
   #[cfg(not(windows))]
   let shown = false;
   if !shown {
-    let _ = app.notification().builder().title(title).body(text("body")).show();
+    // The conversation rides in the alert itself (on iOS its userInfo, read by AlertTaps.swift when it is
+    // tapped): the app may have been ended since, and the place kept in memory below with it.
+    let mut alert = app.notification().builder().title(title).body(text("body"));
+    for key in ["channel_id", "message_id"] {
+      if let Some(id) = d.get(key).and_then(Value::as_str) {
+        alert = alert.extra(key, id);
+      }
+    }
+    let _ = alert.show();
   }
   if let Some(state) = app.try_state::<crate::State>() {
     let target = d.get("channel_id").and_then(Value::as_str).map(str::to_string);

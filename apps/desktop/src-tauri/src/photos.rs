@@ -322,6 +322,35 @@ mod ios {
     });
   }
 
+  /// A tapped alert (AlertTaps.swift) takes the window to its conversation, also when the tap started
+  /// the app: the Swift side keeps the tap until it is taken here, once on hearing of it and once at the
+  /// start (a tap that came before this listener did).
+  pub fn alert_taps(app: &AppHandle) {
+    #[derive(Deserialize)]
+    struct Tap {
+      channel: Option<String>,
+      message: Option<String>,
+    }
+    async fn take(app: AppHandle) {
+      match app.state::<Photos<Wry>>().call::<Tap>("takeAlertTap", json!({})).await {
+        Ok(Tap { channel: Some(channel), message }) => crate::go_to(&app, channel, message),
+        Ok(_) => {}
+        Err(error) => eprintln!("[vocorum] a tapped alert could not be read: {error}"),
+      }
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+      let told = app.clone();
+      let heard = move |_: Value| {
+        tauri::async_runtime::spawn(take(told.clone()));
+      };
+      if let Err(error) = app.state::<Photos<Wry>>().listen("alert-tap", heard).await {
+        eprintln!("[vocorum] tapped alerts are not heard: {error}");
+      }
+      take(app).await;
+    });
+  }
+
   // MARK: video previews (GET /app/photos/video/<id>; the Swift side is VideoPreview.swift)
 
   #[derive(Deserialize)]
@@ -420,7 +449,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::memory_warnings;
+pub use ios::{alert_taps, memory_warnings};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

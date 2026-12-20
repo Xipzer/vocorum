@@ -118,6 +118,9 @@ class PhotosPlugin: Plugin {
   private let previews = VideoPreviews()
 
   @objc public override func load(webview: WKWebView) {
+    // A tapped alert (AlertTaps.swift): told to the Rust side, which takes it with takeAlertTap.
+    AlertTaps.shared.install()
+    AlertTaps.shared.heard = { [weak self] in _ = try? self?.trigger("alert-tap", data: ["tap": true]) }
     // The app's own keyboard handling lives with this plugin because it is the app's one Swift part.
     DispatchQueue.main.async {
       #if targetEnvironment(simulator)
@@ -157,6 +160,11 @@ class PhotosPlugin: Plugin {
   private var readable: Bool {
     let s = status()
     return s == "granted" || s == "limited"
+  }
+
+  // The alert last tapped, once ({} when none): photos.rs alert_taps.
+  @objc public func takeAlertTap(_ invoke: Invoke) {
+    invoke.resolve(AlertTaps.shared.take())
   }
 
   @objc public func status(_ invoke: Invoke) {
@@ -712,5 +720,7 @@ class PhotosPlugin: Plugin {
 @_cdecl("init_plugin_vocorum_photos")
 func initPlugin() -> Plugin {
   FrameRate.beforeWebViews()
+  // Before the app has finished starting, so the tap that started it is heard (AlertTaps.swift).
+  AlertTaps.shared.install()
   return PhotosPlugin()
 }

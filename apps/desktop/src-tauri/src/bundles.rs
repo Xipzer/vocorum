@@ -541,11 +541,14 @@ fn watch_trial(app: &AppHandle, seq: u64) {
   });
 }
 
-pub async fn loaded(app: &AppHandle) {
+/// The page has drawn on the running bundle: noted at once; the hub hears of it on its own task, so
+/// `ui_loaded` never waits on the network.
+pub fn loaded(app: &AppHandle) {
   let bundles = &app.state::<State>().bundles;
   bundles.loaded();
   if let Some(seq) = bundles.running() {
-    crate::reports::send(app, serde_json::json!({ "seq": seq, "commit": bundles.running_commit(), "status": "loaded" })).await;
+    let (app, body) = (app.clone(), serde_json::json!({ "seq": seq, "commit": bundles.running_commit(), "status": "loaded" }));
+    tauri::async_runtime::spawn(async move { crate::reports::send(&app, body).await });
   }
 }
 
