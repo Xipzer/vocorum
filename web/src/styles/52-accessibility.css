@@ -185,7 +185,12 @@ html[data-still] {
 }
 
 /* A finger's 44pt round a control drawn smaller (a short tab's word, the 24pt + of a list head):
-   an empty child reaching out from its middle to 44 each way, so it looks the same. */
+   an empty child reaching out from its middle to 44 each way, so it looks the same.
+   The rule every reach here meets (tests/agents-reach, quick-marks): a control owns its middle
+   sideways, and up and down its 44 wherever its own row has the room, over the row's own words that
+   open nothing, stopping only at its row's edge or at another control. A reach that leaves a row
+   lower than 44px is taken, or takes, by the row beside it: the lower edge of one row then does the
+   next one's action. Rows lower than 44px tile at their edges instead. */
 .reach {
   display: none;
 }
@@ -197,5 +202,36 @@ html[data-still] {
     display: block;
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));
+  }
+}
+/* The same 44pt for a control that is a line of words, with no child to add: an Agents row's own
+   line, its "Open to answer", and Running's Select. It was a phone's only (a width), or missing; it
+   is the finger's, so an iPad has it too. Drawn no larger. The reach lies under the control's own
+   words (isolated, so "under" is inside the control and not behind the row): each word in it is
+   still what stands at its own place (a row's age), and the reach is what is round them. Up and down
+   the reach never leaves its own row, and it is the ROW that ends it, at its own edge (it clips what
+   is in it), not a distance counted from the control: a control with room inside its row (a question
+   over "Open to answer") keeps its whole 44, and rows lower than 44px tile at their edges, so the
+   lower edge of one is never the next one's line. */
+@media (pointer: coarse) {
+  .ov-item {
+    overflow-y: clip;
+  }
+  :where(.ov-main, .ov-open, .run-select) {
+    position: relative;
+    isolation: isolate;
+  }
+  :where(.ov-main, .ov-open, .run-select)::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    z-index: -1;
+  }
+  /* The channel page's topic line clips its own words (three lines at most), so it cannot reach out,
+     and the tabs start right under it: it takes its room above itself, over the channel's name and
+     kind (which open nothing), and gives the same back, so nothing moves. */
+  button.channel-page-topic {
+    padding-top: calc(44px - var(--lh-meta));
+    margin-top: calc(12px - (44px - var(--lh-meta)));
   }
 }
