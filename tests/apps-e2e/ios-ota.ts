@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { HUB_API } from '../../src/ui-bundles.ts'
 import { pageLost } from './ios-page-lost.ts'
+import { SIM_INSTALL } from './sim-install.ts'
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -38,7 +39,7 @@ process.env['VOCORUM_UI_BUNDLES'] = folder
 const { throwawayHub } = await import('./hub.ts')
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const ssh = (script: string) => execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', mac, '/bin/bash', '-s'], { input: `set -euo pipefail\n${script}\n`, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+const ssh = (script: string) => execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', mac, '/bin/bash', '-s'], { input: `set -euo pipefail\n${SIM_INSTALL}\n${script}\n`, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 const sha = (b: Buffer | string) => crypto.createHash('sha256').update(b).digest('hex')
 const files = (dir: string, base = dir): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name))]))
@@ -141,7 +142,7 @@ try {
     echo "$udid" > udid
     xcrun simctl boot "$udid"
     xcrun simctl bootstatus "$udid" -b >/dev/null
-    xcrun simctl install "$udid" ${app}
+    sim_app_install "$udid" ${app} ${BUNDLE}
     echo "$runtime"
   `).trim()
   console.log(`Simulator: iPhone 17, ${runtime.split('.').pop()}`)

@@ -7,6 +7,7 @@
 // No hub is needed: the page loads its sign-in screen, which has the same origin and storage.
 
 import { execFileSync } from 'node:child_process'
+import { SIM_INSTALL } from './sim-install.ts'
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -16,7 +17,7 @@ const mac = arg('mac', 'mac')
 const app = arg('app', '~/vocorum-staging.noindex/ios-sim/VocorumSimulator.app')
 const BUNDLE = 'dev.xipz.vocorum'
 const token = `kept-${Date.now()}`
-const ssh = (script: string) => execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', mac, '/bin/bash', '-s'], { input: `set -euo pipefail\n${script}\n`, encoding: 'utf8' })
+const ssh = (script: string) => execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', mac, '/bin/bash', '-s'], { input: `set -euo pipefail\n${SIM_INSTALL}\n${script}\n`, encoding: 'utf8' })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 let failed = 0
@@ -75,7 +76,7 @@ try {
     udid=$(xcrun simctl create "Vocorum storage $$" com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
     echo "$udid" > /tmp/vocorum-ios-storage/udid
     xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b >/dev/null
-    xcrun simctl install "$udid" ${app}
+    sim_app_install "$udid" ${app} ${BUNDLE}
   `)
   const written = await run('write')
   check('the page stores a draft', written?.local === token && written?.indexed === token, JSON.stringify(written).slice(0, 200))
@@ -95,7 +96,7 @@ try {
   check('kept after a force-quit', quit?.local === token && quit?.indexed === token, JSON.stringify(quit).slice(0, 160))
   const restarted = await run('read', 'xcrun simctl shutdown "$udid"; xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b >/dev/null')
   check('kept after the phone restarts', restarted?.local === token && restarted?.indexed === token, JSON.stringify(restarted).slice(0, 160))
-  const reinstalled = await run('read', `xcrun simctl install "$udid" ${app}`)
+  const reinstalled = await run('read', `sim_app_install "$udid" ${app} ${BUNDLE}`)
   check('kept after the app is installed again (an update)', reinstalled?.local === token && reinstalled?.indexed === token, JSON.stringify(reinstalled).slice(0, 160))
 } finally {
   try {

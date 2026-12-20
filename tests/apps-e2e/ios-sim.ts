@@ -17,6 +17,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { throwawayHub } from './hub.ts'
 import { frameProbe, judgeProbe, publishProbe } from './workspace-probe.ts'
+import { SIM_INSTALL } from './sim-install.ts'
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -27,7 +28,7 @@ const app = arg('app', '~/vocorum-staging.noindex/ios-sim/Vocorum.app')
 const keep = process.argv.includes('--keep')
 const BUNDLE = 'dev.xipz.vocorum'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const ssh = (script: string) => execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', mac, '/bin/bash', '-s'], { input: `set -euo pipefail\n${script}\n`, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+const ssh = (script: string) => execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', mac, '/bin/bash', '-s'], { input: `set -euo pipefail\n${SIM_INSTALL}\n${script}\n`, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 const sha = (data: Buffer) => crypto.createHash('sha256').update(data).digest('hex')
 
 let failed = 0
@@ -313,7 +314,7 @@ try {
     xcrun simctl boot "$udid"
     xcrun simctl bootstatus "$udid" -b >/dev/null
     xcrun simctl addmedia "$udid" vocorum-test-png.png vocorum-test-heic.heic vocorum-test-video.mp4 preview-source.mp4 preview-long.mp4 preview-long-2.mp4
-    xcrun simctl install "$udid" ${app}
+    sim_app_install "$udid" ${app} ${BUNDLE}
     xcrun simctl privacy "$udid" grant photos ${BUNDLE}
     SIMCTL_CHILD_VOCORUM_E2E_EVAL="$(cat script.js)" xcrun simctl launch --stderr=/tmp/vocorum-ios-sim/stderr.log "$udid" ${BUNDLE} --pair "$(cat link)" >/dev/null
     rm -f link
