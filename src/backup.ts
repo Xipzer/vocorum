@@ -5,8 +5,10 @@
 // while the hub runs), the config, the secrets (admin token, cookie signing key,
 // push keys, bot env files), the CA and server certificate, the stored files, and
 // the hub's own Kimaki data (its sessions and their threads). Stored files are
-// hard links when the backup is on the same disk: no extra space. A manifest
-// records what was there, and restore checks the copy against it.
+// hard links when the backup is on the same disk: no extra space. Every other file
+// that is the same as in the newest whole backup beside it (same size and time) is
+// a hard link to that one: a backup costs what changed since. A manifest records
+// what was there, and restore checks the copy against it.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -88,8 +90,10 @@ function fingerprintOf(root: string) {
   return fs.existsSync(file) ? new crypto.X509Certificate(fs.readFileSync(file)).fingerprint256 : null
 }
 
-// A file into the copy: a hard link when it never changes and the copy is on the same disk.
-function place(from: string, to: string, link: boolean) {
+// A file into the copy: a hard link when it never changes and the copy is on the same disk; else
+// a link to the earlier backup's copy when that one is the same (it is never written again); else
+// a copy, with the file's time, so the next backup can tell it did not change.
+function place(from: string, to: string, link: boolean, earlier: string | null = null) {
   if (link) {
     try {
       fs.linkSync(from, to)
@@ -98,13 +102,26 @@ function place(from: string, to: string, link: boolean) {
       // Another disk: a real copy.
     }
   }
+  const source = fs.statSync(from)
+  if (earlier) {
+    const before = fs.statSync(earlier, { throwIfNoEntry: false })
+    if (before?.isFile() && before.size === source.size && Math.trunc(before.mtimeMs) === Math.trunc(source.mtimeMs)) {
+      try {
+        fs.linkSync(earlier, to)
+        return
+      } catch {
+        // Another disk, or too many links: a real copy.
+      }
+    }
+  }
   fs.copyFileSync(from, to)
+  fs.utimesSync(to, source.atime, source.mtime)
 }
 
 // A folder into the copy, with everything in it whatever it is called. link: which of its files
 // may be hard links. unfinished: what is still being written in it and is left out. Both are asked
 // with the path inside the folder, in parts.
-function copyTree(from: string, to: string, { link = () => false, unfinished = () => false }: { link?: (parts: string[]) => boolean; unfinished?: (parts: string[]) => boolean } = {}, parts: string[] = []): number {
+function copyTree(from: string, to: string, { link = () => false, unfinished = () => false, earlier = null }: { link?: (parts: string[]) => boolean; unfinished?: (parts: string[]) => boolean; earlier?: string | null } = {}, parts: string[] = []): number {
   let files = 0
   fs.mkdirSync(to, { recursive: true, mode: 0o700 })
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
@@ -112,9 +129,9 @@ function copyTree(from: string, to: string, { link = () => false, unfinished = (
     if (unfinished(here)) continue
     const a = path.join(from, entry.name)
     const b = path.join(to, entry.name)
-    if (entry.isDirectory()) files += copyTree(a, b, { link, unfinished }, here)
+    if (entry.isDirectory()) files += copyTree(a, b, { link, unfinished, earlier: earlier && path.join(earlier, entry.name) }, here)
     else if (entry.isFile()) {
-      place(a, b, link(here))
+      place(a, b, link(here), earlier && path.join(earlier, entry.name))
       files++
     }
   }
@@ -229,7 +246,7 @@ export async function backup(paths: HubPaths, to: string, { files = true } = {})
   const work = inPlace ? dir : `${dir}${PARTIAL}`
   if (!inPlace) fs.rmSync(work, { recursive: true, force: true })
   try {
-    const manifest = await fill(paths, work, files)
+    const manifest = await fill(paths, work, files, earlierBackup(dir))
     if (!inPlace) fs.renameSync(work, dir)
     return { dir, manifest, seconds: (performance.now() - started) / 1000 }
   } catch (error) {
@@ -240,18 +257,35 @@ export async function backup(paths: HubPaths, to: string, { files = true } = {})
 }
 
 // Writes the backup into `dir`, the manifest last.
-async function fill(paths: HubPaths, dir: string, files: boolean): Promise<Manifest> {
+// The newest whole backup in the same folder as `dir`, other than it: what this one can share files with.
+function earlierBackup(dir: string): string | null {
+  const shelf = path.dirname(dir)
+  let newest: { dir: string; created: string } | null = null
+  // A new folder: nothing beside it yet.
+  const entries = fs.existsSync(shelf) ? fs.readdirSync(shelf, { withFileTypes: true }) : []
+  for (const entry of entries) {
+    const other = path.join(shelf, entry.name)
+    if (!entry.isDirectory() || other === dir || entry.name.endsWith(PARTIAL)) continue
+    const manifest = readManifest(other)
+    if (manifest && (!newest || manifest.created > newest.created)) newest = { dir: other, created: manifest.created }
+  }
+  return newest?.dir ?? null
+}
+
+async function fill(paths: HubPaths, dir: string, files: boolean, earlier: string | null = null): Promise<Manifest> {
+  const before = (to: string) => (earlier ? path.join(earlier, path.relative(dir, to)) : null)
   // Opening a database that is not there would make an empty one, here and in the copy.
   for (const name of DATABASES) if (!databaseHeader(path.join(paths.root, name))) throw new Error(`${path.join(paths.root, name)} is missing or is not a database: there is no whole hub here to back up.`)
   const { openSqlite } = await import('./sqlite.ts')
   const { createClient } = await import('@libsql/client')
   const count = await copyState(paths.root, dir, openSqlite, OWN, (name, from, to) => {
     const unfinished = LINKED.get(name)
-    if (STORED.includes(name)) return files ? copyTree(from, to, unfinished && { link: () => true, unfinished }) : 0
+    if (STORED.includes(name)) return files ? copyTree(from, to, { ...(unfinished && { link: () => true, unfinished }), earlier: before(to) }) : 0
     // Kimaki has its databases open, and writes its other files in place (also the files people
-    // sent it, which it saves again under the same name): all of them are copied, none linked.
-    if (KIMAKI_DIRS.includes(name)) return copyState(from, to, (file) => createClient({ url: `file:${file}` }), KIMAKI_OWN, (_, a, b) => copyTree(a, b))
-    return copyTree(from, to)
+    // sent it, which it saves again under the same name): none is linked to the hub's own; one the
+    // same as in the earlier backup is that backup's file.
+    if (KIMAKI_DIRS.includes(name)) return copyState(from, to, (file) => createClient({ url: `file:${file}` }), KIMAKI_OWN, (_, a, b) => copyTree(a, b, { earlier: before(b) }))
+    return copyTree(from, to, { earlier: before(to) })
   }, DATABASES)
   const manifest: Manifest = { format: 1, created: new Date().toISOString(), host: os.hostname(), ca_fingerprint: fingerprintOf(paths.root), counts: await counts(dir), files: count }
   protect(dir)

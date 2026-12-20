@@ -370,3 +370,35 @@ test('a backup made before pictures were copied holds them as links, and keeps t
     await h.cleanup()
   }
 })
+
+test('a later backup beside an earlier one holds what did not change as the same file on the disk, and copies only what did', async () => {
+  const h = await startTestHub()
+  try {
+    const root = h.paths.root
+    const saved = (...parts: string[]) => path.join(root, 'kimaki-data', 'attachments', ...parts)
+    fs.mkdirSync(saved('1575400000000000001'), { recursive: true })
+    fs.writeFileSync(saved('1575400000000000001', '0-same.pdf'), 'never changes '.repeat(50_000))
+    fs.writeFileSync(saved('1575400000000000001', '1-again.pdf'), 'as it was '.repeat(50_000))
+    const shelf = path.join(work, 'shelf')
+    const first = path.join(shelf, 'first')
+    await backup(h.paths, first)
+    // A file a bot saves again under the same name, after the first backup.
+    fs.writeFileSync(saved('1575400000000000001', '1-again.pdf'), 'saved again, longer '.repeat(50_000))
+    const second = path.join(shelf, 'second')
+    await backup(h.paths, second)
+    const at = (dir: string, name: string) => path.join(dir, 'kimaki-data', 'attachments', '1575400000000000001', name)
+    if (process.platform !== 'win32') {
+      expect(fs.statSync(at(second, '0-same.pdf')).ino).toBe(fs.statSync(at(first, '0-same.pdf')).ino)
+      expect(fs.statSync(at(second, '1-again.pdf')).ino).not.toBe(fs.statSync(at(first, '1-again.pdf')).ino)
+      // Never the hub's own file: it can be written again in place.
+      expect(fs.statSync(at(second, '0-same.pdf')).ino).not.toBe(fs.statSync(saved('1575400000000000001', '0-same.pdf')).ino)
+    }
+    expect(fs.readFileSync(at(first, '1-again.pdf'), 'utf8')).toBe('as it was '.repeat(50_000))
+    expect(fs.readFileSync(at(second, '1-again.pdf'), 'utf8')).toBe('saved again, longer '.repeat(50_000))
+    // Each restores whole on its own, also once the other is gone.
+    fs.rmSync(first, { recursive: true, force: true })
+    expect((await restore(hubPaths(path.join(work, 'second-restored')), second)).problems).toEqual([])
+  } finally {
+    await h.cleanup()
+  }
+})
