@@ -393,7 +393,10 @@ mark {
    the name beside it, the topic under them, the tabs' rule across the page. */
 .channel-panel > .panel-head { border-bottom-color: transparent; }
 .channel-panel > .panel-head > .panel-title { flex: 1; }
-.channel-page-acts { display: flex; align-items: center; gap: 4px; }
+.channel-page-acts { --acts-gap: 4px; display: flex; align-items: center; gap: var(--acts-gap); }
+/* Side by side, 4px apart, each action's reach (04-chat-header.css) takes half the gap and stops at the next
+   action, never its px (52-accessibility.css). */
+.channel-page-acts > :where(.icon-button, .button)::before { inset-inline: min(0px, calc(var(--acts-gap) / -2)); }
 /* The Workspace's dot carried on to More: at the glyph's upper right, as after the title. */
 .channel-page-acts .icon-button.with-dot::after { top: calc(50% - 10px); right: calc(50% - 14px); box-shadow: none; }
 .channel-page-id { display: flex; align-items: center; gap: 12px; padding: 4px 16px 0; flex: none; }

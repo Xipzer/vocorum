@@ -195,13 +195,21 @@ html[data-still] {
   display: none;
 }
 @media (pointer: coarse) {
+  /* The reach lies under the control's own words and count (isolated, so "under" is inside the control): a
+     tab's count is at its own place. And the controls beside it stand over it: the results under a panel's
+     Newest and Oldest, later boxes in the same layer, are their own to their top. */
   :is(.tab, .search-tab, .dm-new):has(> .reach) {
     position: relative;
+    isolation: isolate;
   }
   .reach {
     display: block;
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));
+    z-index: -1;
+  }
+  .panel-meta:has(> .panel-tabs) ~ :is(.result, * .result) {
+    position: relative;
   }
 }
 /* The same 44pt for a control that is a line of words, with no child to add: an Agents row's own
