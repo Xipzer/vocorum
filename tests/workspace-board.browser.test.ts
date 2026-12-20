@@ -45,6 +45,9 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a
     await p.getByRole('button',{name:'Workspace',exact:true}).click(); await reg.getByText('First brief.').waitFor()
     await waitFor(async () => (await data()).seen_version === 1)
     await p.getByRole('complementary',{name:'Workspace'}).getByRole('button',{name:'Close',exact:true}).click(); await reg.waitFor({state:'detached'}); await p.getByRole('button',{name:'Workspace',exact:true}).click(); await reg.getByText('First brief.').waitFor()
+    // Back closes the Workspace the button opened, in one step, and Forward brings it back.
+    await p.goBack(); await reg.waitFor({state:'detached'}); expect(await p.evaluate(() => location.hash)).toBe(`#/c/${id}`)
+    await p.goForward(); await reg.getByText('First brief.').waitFor()
     await m.edit({content:'Board updated',attachments:[],files:[file(2,'Ready to review.')]})
     // A newer version waits until asked for: the board on screen does not change by itself.
     await reg.getByRole('button',{name:'v2 is ready · Show'}).click()
@@ -202,6 +205,9 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('t
     expect(await p.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined()
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await shot(p, 'plane-desktop.png')
+    // An address to another thread while this one's Workspace is open goes there, with that thread's board.
+    await visit(p, `${origin}/#/c/${plainThread.id}?p=board`); await board.getByText('Only Markdown.').waitFor()
+    expect(await board.getByText('Running the suite').count()).toBe(0); expect(desk.foreign).toEqual([])
     // Each thread's board opened on its own page: a board is its thread's, and a Markdown-only one is drawn as such.
     const plainDesk = await context(device.cookie!, { width: 1584, height: 991 })
     await visit(plainDesk.p, `${origin}/#/c/${plainThread.id}?p=board`); await plainDesk.p.getByRole('region', { name: 'Agent board' }).getByText('Only Markdown.').waitFor()
@@ -230,6 +236,8 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('t
     await long.send({ content: 'One more', files: [{ name: 'later.png', attachment: png }] })
     await longBoard.getByRole('img', { name: 'Later screenshot' }).waitFor()
     await longDesk.c.close()
+    await visit(p, `${origin}/#/c/${long.id}?p=board`); await board.getByRole('img', { name: 'Early screenshot' }).waitFor()
+    await board.getByRole('img', { name: 'Later screenshot' }).waitFor()
 
     const wide = await context(device.cookie!, { width: 3840, height: 2160 })
     await visit(wide.p, `${origin}/#/c/${id}?p=board`); await wide.p.locator('.board-block[data-kind="diff"]').waitFor()
