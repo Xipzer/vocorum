@@ -15,7 +15,7 @@ async function scene(theme: string, page = 'Roles') {
   const role = (name: string, position: number) => ({ id: snowflake(), name, position, permissions: '0', color: 0, mentionable: false, hoist: false })
   const a = role('Orchard', 1), b = role('Meadow', 2), manager = role('Manager', 6), created = role('new role', 3)
   const person = { id: snowflake(), username: 'Sample' }
-  const state = { viewer: f.owner, allowed: true, unknown: false, owner: false, refuse: false, roles: [a, b, manager], result: created as unknown }
+  const state = { viewer: f.owner, allowed: true, unknown: false, owner: false, refuse: false, roles: [a, b, manager], result: created as unknown, joined: [] as Array<typeof person> }
   const gate = Promise.withResolvers<void>(), read = Promise.withResolvers<void>()
   const writes: Array<{ path: string; method: string; body: unknown }> = []
   let holdRead = false
@@ -29,13 +29,13 @@ async function scene(theme: string, page = 'Roles') {
         delete s.checkpoint
         s.me.id = state.viewer
         s.hub_owner = false
-        s.users.push(person)
+        s.users.push(person, ...state.joined)
         s.guilds.push({ id: second, name: 'Elsewhere', icon: null })
         for (const g of s.guilds) {
           g.owner_id = state.owner ? state.viewer : owner
           g.permissions = state.unknown ? undefined : String(state.allowed ? P.MANAGE_ROLES | P.MANAGE_GUILD : P.MANAGE_GUILD)
           s.roles[g.id] = state.roles
-          s.members[g.id] = [{ user_id: state.viewer, roles: [manager.id] }, { user_id: person.id, roles: [] }]
+          s.members[g.id] = [{ user_id: state.viewer, roles: [manager.id] }, ...[person, ...state.joined].map(u => ({ user_id: u.id, roles: [] }))]
         }
       }
       return r.fulfill({ response, json: s })
@@ -62,6 +62,14 @@ async function scene(theme: string, page = 'Roles') {
     await arrive
     await settle()
   }
+  // A read of the state that no change of access asked for (a server appears): every role and
+  // member comes back as a new object, changed or not, and no check is pending.
+  const reload = async () => {
+    const arrive = p.waitForResponse('**/client/state')
+    f.hub.events.send('GUILD_CREATE', { id: second, name: 'Elsewhere', icon: null })
+    await (await arrive).finished()
+    await settle()
+  }
   const finish = async () => {
     const reply = p.waitForResponse(r => r.request().method() !== 'GET' && r.url().includes('/client/guilds/'))
     gate.resolve()
@@ -84,7 +92,7 @@ async function scene(theme: string, page = 'Roles') {
     await settle()
   }
   const move = () => p.evaluate(id => localStorage.setItem(Object.keys(localStorage).find(k => k.startsWith('guild:'))!, id), second)
-  return { p, guild, a, b, person, state, writes, button, layer, refresh, menu, finish, capture, send, move,
+  return { p, guild, a, b, person, state, writes, button, layer, refresh, reload, menu, finish, capture, send, move,
     sent: () => expect.poll(() => writes.length).toBe(1),
     close: async () => { read.resolve(); gate.resolve(); await p.context().close() } }
 }
@@ -393,5 +401,65 @@ test.skipIf(!ready)('a second permission switched before the first answers canno
     expect(x.writes.map(w => (BigInt((w.body as { permissions: string }).permissions) & P.MANAGE_ROLES) !== 0n)).toEqual(x.writes.map(() => true))
     await x.finish()
     await expect.poll(() => server.isEnabled()).toBe(true)
+  } finally { await x.close() }
+}, 30_000)
+
+// What is open on a role stays open through a read of the state that brings the role back as it
+// was: every read makes new objects, and a menu or a question that closed on that went away under
+// his pointer (right after Duplicate, whose own reads land a moment later; on any reconnect).
+// A role that did change, or went, still closes them. Each read here also changes something else
+// on screen, so the test knows it has landed.
+for (const where of ['menu', 'question', 'editor'] as const) test.skipIf(!ready)(`a read of the state leaves a role's ${where} open while the role is as it was, and closes it when it is not`, async () => {
+  const x = await scene('vocorum')
+  try {
+    const item = x.p.getByRole('menuitem', { name: 'Delete', exact: true }), prompt = x.layer.getByRole('alertdialog')
+    const rename = (id: string, name: string) => { x.state.roles = x.state.roles.map(r => r.id === id ? { ...r, name } : r) }
+    const joins = async (username: string) => {
+      x.state.joined = [...x.state.joined, { id: snowflake(), username }]
+      await x.reload()
+      await x.layer.getByLabel('Add a member to this role').locator('option', { hasText: username }).waitFor({ state: 'attached' })
+    }
+    if (where === 'editor') {
+      await x.button('Edit Orchard').click()
+      await x.layer.locator('.button.soft-danger', { hasText: 'Delete role' }).click()
+      await prompt.waitFor()
+      await joins('Newcomer')
+      expect(await prompt.count()).toBe(1)
+      rename(x.a.id, 'Grove')
+      await joins('Latecomer')
+      await x.layer.getByRole('heading', { name: 'Grove' }).waitFor()
+      expect(await prompt.count()).toBe(0)
+    } else {
+      await x.layer.locator('.settings-channel', { hasText: 'Orchard' }).click({ button: 'right' })
+      await item.waitFor()
+      if (where === 'question') { await item.click(); await prompt.waitFor() }
+      const open = where === 'menu' ? item : prompt
+      rename(x.b.id, 'Pasture')
+      await x.reload()
+      await x.button('Edit Pasture').waitFor()
+      expect(await open.count()).toBe(1)
+      rename(x.a.id, 'Grove')
+      await x.reload()
+      await x.button('Edit Grove').waitFor()
+      expect(await open.count()).toBe(0)
+    }
+    expect(x.writes).toEqual([])
+  } finally { await x.close() }
+}, 30_000)
+
+// And what stayed open still acts on that role.
+test.skipIf(!ready)('a role Delete question that stayed open through a read deletes its role', async () => {
+  const x = await scene('vocorum')
+  try {
+    x.state.result = { deleted: x.a.id }
+    await x.menu('Delete')
+    x.state.roles = x.state.roles.map(r => r.id === x.b.id ? { ...r, name: 'Pasture' } : r)
+    await x.reload()
+    await x.button('Edit Pasture').waitFor()
+    await x.layer.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click()
+    await x.sent()
+    await x.finish()
+    expect(await x.button('Edit Orchard').count()).toBe(0)
+    expect(x.writes).toEqual([{ path: `/client/guilds/${x.guild}/roles/${x.a.id}`, method: 'DELETE', body: null }])
   } finally { await x.close() }
 }, 30_000)

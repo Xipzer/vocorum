@@ -27,6 +27,11 @@ const ROLE_POSITIONS_FEATURE = 'role-positions'
 const roleChanged = () => new Error('Roles changed. Check the current settings and try again.')
 const confirmsRole = (role: Role, change: RoleChange) =>
   (Object.keys(change) as Array<keyof RoleChange>).every(key => role[key] === change[key])
+// The role a menu or a Delete question was opened on, as it is now: the same one while its name
+// (what the question says), its rank and its permissions (what may be done to it) are as they
+// were. By value: every read of the state brings new objects for roles nobody changed, and what
+// is open under his pointer must not close for that.
+const sameRole = (a: Role, b: Role) => a.id === b.id && a.name === b.name && a.position === b.position && a.permissions === b.permissions
 
 // A role's permissions and a member's roles are each sent whole, built from what is on screen. A
 // second change before the first answers would be built without it and drop it on the hub, so each
@@ -300,7 +305,8 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
   const feedback = useFeedback()
   const [color, setColor] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<Role | null>(null)
-  if (deleting && (!editable || deleting !== role)) setDeleting(null)
+  if (deleting && (!editable || !sameRole(deleting, role))) setDeleting(null)
+  else if (deleting && deleting !== role) setDeleting(role)
   const patch = (body: RoleChange, done?: string) => void feedback.run(() => ctx.editRole(role, body), done)
   const holders = ctx.members.filter((m) => m.roles.includes(role.id))
   const others = ctx.members.filter((m) => !m.roles.includes(role.id) && ctx.reachable(m))
@@ -397,7 +403,9 @@ export function RolesPage({ state }: { state: HubState }) {
   const [deleting, setDeleting] = useState<Role | null>(null)
   if (ctx.guild.id !== origin.guild || !origin.viewer()) return <Page title="Roles"><p className="settings-note">Server changed. Reopen settings to manage roles.</p></Page>
   const writable = ctx.canRoles && !ctx.checking && !moving && !creating
-  if (deleting && (!writable || !ctx.roles.includes(deleting) || !ctx.manageable(deleting))) setDeleting(null)
+  const doomed = deleting && ctx.roles.find(r => r.id === deleting.id)
+  if (deleting && (!writable || !doomed || !sameRole(doomed, deleting) || !ctx.manageable(doomed))) setDeleting(null)
+  else if (deleting && doomed && doomed !== deleting) setDeleting(doomed)
   const role = editing ? ctx.roles.find((r) => r.id === editing) : undefined
   if (editing && !role) { editorReturn.back(); setEditing(null) }
   if (role) return <RoleEditor key={role.id} state={state} ctx={ctx} role={role} onBack={() => { editorReturn.back(); setEditing(null) }} />
@@ -467,11 +475,10 @@ export function RolesPage({ state }: { state: HubState }) {
   // Previously exposed actions must close as soon as another check starts.
   const target = menu && ctx.roles.find(r => r.id === menu.role.id)
   if (menu) {
-    if (!target || (ctx.checking && !menu.checking)) setMenu(null)
-    else if (!ctx.checking && menu.checking) {
-      const same = target.name === menu.role.name && target.position === menu.role.position && target.permissions === menu.role.permissions
-      setMenu(same ? { ...menu, checking: false, role: target } : null)
-    } else if (!menu.checking && target !== menu.role) setMenu(null)
+    if (!target || (ctx.checking && !menu.checking) || (!ctx.checking && !sameRole(target, menu.role))) setMenu(null)
+    // The check it was opened in is over, or a read brought the same role as a new object: it is
+    // the menu of that role as it stands now.
+    else if (!ctx.checking && (menu.checking || target !== menu.role)) setMenu({ ...menu, checking: false, role: target })
   }
   const actions = (r: Role, at: { x: number; y: number }): SheetSpec => {
     const everyone = r.id === ctx.guild.id
