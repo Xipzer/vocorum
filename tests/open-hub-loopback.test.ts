@@ -140,3 +140,20 @@ test('Add a device on such a hub offers the app on this computer (download, Open
   expect([query.get('a'), query.get('h')]).toEqual(['127.0.0.1', 'localhost'])
   expect(added.downloads.length).toBeGreaterThan(0)
 })
+
+// Review L1: a later `private setup --address` (say after installing Tailscale) makes a listener for
+// devices; the loopback one's localhost name and 127.0.0.1-only allow list are not carried into it.
+test('private setup --address after the loopback listener makes a normal device listener', async () => {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-l1-'))
+  fs.copyFileSync(path.join(t.paths.root, 'config.json'), path.join(root, 'config.json'))
+  expect(JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8')).privateListener).toMatchObject({ localApp: true })
+  const env = { ...process.env, VOCORUM_DIR: root }
+  await promisify(execFile)(process.execPath, ['bin/vocorum.js', 'private', 'setup', '--address', '192.0.2.10'], { env })
+  const after = JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8')).privateListener as PrivateListenerConfig
+  expect(after).toMatchObject({ address: '192.0.2.10', names: ['hub.home.arpa'], allowedCidrs: ['100.64.0.0/10', 'fd7a:115c:a1e0::/48'] })
+  expect(after.localApp).toBeUndefined()
+  expect(deviceListener({ privateListener: after })).not.toBeNull()
+  fs.rmSync(root, { recursive: true, force: true })
+}, 60_000)

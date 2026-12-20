@@ -20,7 +20,7 @@
 //                 getting started and moving from Discord: see src/onboard-cli.ts (all take --json)
 
 import fs from 'node:fs'
-import { botEnv, hubPaths, initHub, loadConfig, readSecret, snowflake, type HubConfig } from './config.ts'
+import { botEnv, deviceListener, hubPaths, initHub, loadConfig, readSecret, snowflake, type HubConfig } from './config.ts'
 import { HubStore, outsideStore } from './store.ts'
 
 const paths = hubPaths()
@@ -496,13 +496,16 @@ async function main() {
       if (!address) throw new Error('usage: private setup --address IP [--name hub.home.arpa] [--port 47443] [--http-port 47080|off] [--allow CIDR,...]')
       const { PrivateListener, assertSpecificAddress } = await import('./private-listener.ts')
       assertSpecificAddress(address)
+      // Names and allow list carry over from a listener for devices only: the loopback one for the
+      // app on this computer (localhost, 127.0.0.1 alone) would make this one no device can reach.
+      const before = deviceListener(config)
       const privateListener = {
         address,
         port: port ? Number(port) : (config.privateListener?.port ?? 47443),
         httpPort: httpPort === 'off' ? null : httpPort ? Number(httpPort) : (config.privateListener?.httpPort ?? 47080),
-        names: listenName ? listenName.split(',') : (config.privateListener?.names ?? ['hub.home.arpa']),
+        names: listenName ? listenName.split(',') : (before?.names ?? ['hub.home.arpa']),
         // Default: the tailnet range (and the address's own /32 for other private networks).
-        allowedCidrs: allow ? allow.split(',') : (config.privateListener?.allowedCidrs ?? ['100.64.0.0/10', 'fd7a:115c:a1e0::/48']),
+        allowedCidrs: allow ? allow.split(',') : (before?.allowedCidrs ?? ['100.64.0.0/10', 'fd7a:115c:a1e0::/48']),
       }
       const listener = new PrivateListener(privateListener, paths.ca, { attach: () => {}, tailscaleLogins: () => new Map() })
       const ca = await listener.prepare({ reissueBroad: true })
