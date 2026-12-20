@@ -29,7 +29,7 @@ export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start
   /** Where the anchor is now, or null once it is gone: a window resized under an open sheet moves what it opened from. */
   measure?: () => DOMRect | null
 }
-export type SheetSpec = { messageActions?: boolean; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
+export type SheetSpec = { messageActions?: boolean; /** What it shows once the rest has loaded: it opens at once on what is known and fills in place (a thread's Model, while its bot answers). Never rejects. */ later?: Promise<SheetSpec>; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
 
 /** A menu that drops from the clicked control. */
 /** An anchor's live box, or null while it is gone or not laid out (an element hidden by a layout change). */
@@ -110,7 +110,16 @@ export function Sheet({ spec, onClose, picker }: SheetProps) {
     closed.current()
   }
   const leavingOf = (k: number) => () => { if (k === current.current) leaving.current = latest.current }
-  const shown = leaving.current ?? { spec, picker }
+  // A sheet that fills in later takes what came in place, while it is still the one shown.
+  const [filled, setFilled] = useState<{ from: SheetSpec; to: SheetSpec } | null>(null)
+  useEffect(() => {
+    let live = true
+    void spec.later?.then((to) => { if (live) setFilled({ from: spec, to: { ...spec, ...to, later: undefined } }) })
+    return () => void (live = false)
+  }, [spec])
+  const fill = (s: SheetSpec) => (filled?.from === s ? filled.to : s)
+  const open = leaving.current ?? { spec, picker }
+  const shown = { ...open, spec: fill(open.spec) }
   // One list, so the one that is leaving keeps its place (and its state) when the new one comes.
   const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} />)
   return nested ? createPortal(cards, document.body) : cards
@@ -227,6 +236,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   type Branch = { label: string; spec: SheetSpec; item: HTMLElement; keyed: boolean }
   const [path, setPath] = useState<Branch[]>([])
   const panels = useRef<Array<HTMLDivElement | null>>([])
+  const refocus = useRef(-1)
   const flyTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(flyTimer.current), [])
   const submenu = (action: SheetAction) => (isPhone || picker || typeof action.more !== 'function' ? null : action.more())
@@ -244,11 +254,14 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     const info = (label: string): SheetSpec => ({ title: action.label, groups: [[{ label, disabled: true, run: () => {} }]] })
     const branch = { label: action.label, spec: sub instanceof Promise ? info('Loading…') : sub, item, keyed }
     setPath([...path.slice(0, depth), branch])
-    if (sub instanceof Promise) {
-      const settle = (spec: SheetSpec | null) => setPath(open => open[depth] !== branch ? open :
-        spec ? [...open.slice(0, depth), { ...branch, spec }] : open.slice(0, depth))
-      void sub.then(settle, () => settle(info('Could not load')))
-    }
+    const settle = (spec: SheetSpec | null) => setPath(open => open[depth] !== branch ? open :
+      spec ? [...open.slice(0, depth), { ...branch, spec }] : open.slice(0, depth))
+    if (sub instanceof Promise) void sub.then(settle, () => settle(info('Could not load')))
+    // Filled in place, a keyboard in it stays in it: on the first of the rows that came.
+    else if (sub.later) void sub.later.then((to) => {
+      if (panels.current[depth]?.contains(document.activeElement)) refocus.current = depth
+      settle({ ...sub, ...to, later: undefined })
+    })
     return true
   }
   const shutFly = (depth: number) => {
@@ -445,7 +458,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   }, [path, pos, isPhone])
   useLayoutEffect(() => {
     const branch = path.at(-1)
-    if (branch?.keyed && document.activeElement === branch.item) panels.current[path.length - 1]?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
+    const refill = refocus.current === path.length - 1
+    refocus.current = -1
+    if (branch?.keyed && (document.activeElement === branch.item || refill)) panels.current[path.length - 1]?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
   }, [path])
 
   // Once: the Back it takes lands, or a sheet opened over it took the top of history.

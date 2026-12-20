@@ -23,7 +23,35 @@ export function inUse(list: ModelChoice[], model?: ThreadModel) {
 // A completed page cannot vouch for today's route, even in the same project.
 // Share concurrent reads only, never a previous menu's access labels.
 const lists = new Map<string, Promise<ModelChoice[]>>()
-store.onViewerChange(() => lists.clear())
+// The last list each project's bot gave this viewer, kept on the device, for a Model sheet to open on
+// while the next one comes (after a reload too). It is only shown: a pick from it waits for the new
+// list to vouch for the model (ModelMenus.tsx).
+const known = new Map<string, ModelChoice[]>()
+store.onViewerChange(() => { lists.clear(); known.clear() })
+const listKey = (threadId: string) => {
+  const state = store.data.state
+  return state ? `model-list:${inputOwner(state)}:${keyOf(threadId)}` : null
+}
+const isChoice = (m: unknown): m is ModelChoice => {
+  const c = m as Partial<ModelChoice> | null
+  return typeof c === 'object' && c !== null && [c.value, c.name, c.provider, c.id].every((v) => typeof v === 'string')
+}
+export function knownModels(threadId: string): ModelChoice[] | undefined {
+  const key = listKey(threadId)
+  if (!key) return
+  if (!known.has(key)) try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) || 'null')
+    if (Array.isArray(saved) && saved.length && saved.every(isChoice)) known.set(key, saved)
+  } catch { /* Only a head start. */ }
+  return known.get(key)
+}
+function keep(threadId: string, list: ModelChoice[]) {
+  const key = listKey(threadId)
+  if (!key || !list.length) return list
+  known.set(key, list)
+  try { localStorage.setItem(key, JSON.stringify(list)) } catch { /* Only a head start. */ }
+  return list
+}
 
 // Only this viewer's explicit picks. A bulk switch counts once, and automatic
 // switches, initial settings and reasoning-only changes never count.
@@ -82,14 +110,14 @@ export function modelCategories(list: ModelChoice[], provider?: string) {
 export async function menuModels(threadId: string, active?: ThreadModel) {
   const current = catalogueGuard([threadId])
   const list = await modelsFor(threadId)
-  if (list.length < 25) return list
+  if (list.length < 25) return keep(threadId, list)
   // Repeated picks of one provider should only spend one provider lookup.
   const providers = new Set(history().items.map(k => k.split('/')[0]))
   const wanted = new Set(['anthropic', 'openai', active?.provider, ...[...providers].slice(0, 5)])
   const pages = await Promise.all([...wanted].filter((v): v is string => !!v && /^[\w.-]+$/.test(v)).map(id =>
     modelsFor(threadId, `${id}/`).then(rows => rows.filter(m => m.provider === id), () => [])))
   if (!current()) throw new Error('The catalogue changed. Open Model again.')
-  return orderModels([...new Map([...list, ...pages.flat()].map(m => [m.value, m])).values()], [])
+  return keep(threadId, orderModels([...new Map([...list, ...pages.flat()].map(m => [m.value, m])).values()], []))
 }
 
 /** The bot answering /model in this thread takes a model by name (no menu). */
@@ -166,8 +194,14 @@ export function modelsFor(threadId: string, query = ''): Promise<ModelChoice[]> 
 export async function levelsFor(threadId: string, model?: string): Promise<Level[]> {
   const options = model ? [{ name: 'model', type: 3, value: model }] : []
   const r = await api.autocomplete(threadId, 'model', [...options, { name: 'variant', type: 3, value: '' }], 'variant')
-  return r.choices.map((c) => ({ value: String(c.value), name: c.name }))
+  const levels = r.choices.map((c) => ({ value: String(c.value), name: c.name }))
+  if (model) knownLevelLists.set(`${keyOf(threadId)} ${model}`, levels)
+  return levels
 }
+// The last levels the bot gave for a model, for a Reasoning sheet to open on (ModelMenus.tsx).
+const knownLevelLists = new Map<string, Level[]>()
+store.onViewerChange(() => knownLevelLists.clear())
+export const knownLevels = (threadId: string, model: string) => knownLevelLists.get(`${keyOf(threadId)} ${model}`)
 
 // A project's short autocomplete list can omit a thread's active model.
 // With model omitted, the bot resolves both lookup and change on that session.

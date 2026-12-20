@@ -7,7 +7,7 @@ import { api, type ThreadModel } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { selection } from './bulk.ts'
-import { catalogueGuard, choiceName, commonLevels, commonModels, inUse, levelsFor, menuModels, modelCategories, notePick, reasoningFor, switchesDirect, switchMany, switchModel, type Level, type ModelChoice } from './models.ts'
+import { catalogueGuard, choiceName, commonLevels, commonModels, inUse, knownLevels, knownModels, levelsFor, menuModels, modelCategories, notePick, reasoningFor, switchesDirect, switchMany, switchModel, type Level, type ModelChoice } from './models.ts'
 import { ProviderMark, modelName } from './providers.tsx'
 import { sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
@@ -33,10 +33,17 @@ async function pickModel(threadId: string, choice: ModelChoice, effort: string |
   said(`${choice.name}${variant !== 'none' ? ` (${variant})` : ''} from the next step`)
 }
 
-async function modelSpec(threadId: string, model: ThreadModel | undefined, openSheet: (spec: SheetSpec) => void): Promise<SheetSpec> {
+async function modelSpec(threadId: string, model: ThreadModel | undefined, openSheet: (spec: SheetSpec) => void, fresh = menuModels(threadId, model)): Promise<SheetSpec> {
   const viewer = catalogueGuard([threadId])
-  const list = await menuModels(threadId, model)
+  const list = await fresh
   if (!viewer()) throw new Error('The account changed.')
+  return listSpec(threadId, model, openSheet, list, null)
+}
+
+// The Model sheet from a list: the bot's own, or the last one it gave (`fresh` then is the list on
+// its way, and a pick waits for it to vouch for the model: access can change between two lists).
+function listSpec(threadId: string, model: ThreadModel | undefined, openSheet: (spec: SheetSpec) => void, list: ModelChoice[], fresh: Promise<ModelChoice[]> | null): SheetSpec {
+  const viewer = catalogueGuard([threadId])
   model = store.data.sessions[threadId]?.model ?? model
   const valid = () => {
     const live = store.data.sessions[threadId]?.model
@@ -52,7 +59,7 @@ async function modelSpec(threadId: string, model: ThreadModel | undefined, openS
         art: <ProviderMark model={m} size={18} />,
         radio: true,
         checked: m.value === now?.value,
-        run: () => void (m.value === now?.value ? undefined : pickModel(threadId, m, model?.effort, valid).catch(failed)),
+        run: () => void (m.value === now?.value ? undefined : vouched(m, fresh).then((sure) => pickModel(threadId, sure, model?.effort, valid)).catch(failed)),
       }))
       return { title: label, groups: icon ? [rows] : [rows.filter((_, i) => entries[i]!.access !== 'api'), rows.filter((_, i) => entries[i]!.access === 'api')] }
     }
@@ -69,9 +76,57 @@ async function modelSpec(threadId: string, model: ThreadModel | undefined, openS
   }
 }
 
-async function levelSpec(threadId: string, snapshot: ThreadModel | undefined): Promise<SheetSpec | null> {
-  const { model, choice, levels, matches } = await reasoningFor(threadId, snapshot)
+async function vouched(m: ModelChoice, fresh: Promise<ModelChoice[]> | null) {
+  if (!fresh) return m
+  const now = (await fresh).find((o) => o.value === m.value)
+  if (!now || now.access !== m.access) throw new Error(`${m.name} changed. Open Model again.`)
+  return now
+}
+
+// The thread's model as the app knows it, ticked: what a Model sheet shows before the bot answers.
+function nowRow(model: ThreadModel | undefined): SheetAction[] {
+  return model ? [{ label: modelName(model), sub: model.effort && model.effort !== 'default' ? levelName(model.effort) : undefined, art: <ProviderMark model={model} size={18} />, radio: true, checked: true, run: () => {} }] : []
+}
+const waiting = (label: string): SheetAction[] => [{ label, disabled: true, run: () => {} }]
+const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, waiting(`Could not load: ${e instanceof Error ? e.message : String(e)}`)] })
+
+/** A thread's Model sheet, open at once on the model the app knows; the bot's list fills it in
+ *  place (his bot is on another machine: waiting for it before the sheet, he gave up). */
+export function modelSheet(threadId: string, model: ThreadModel | undefined, openSheet: (spec: SheetSpec) => void): SheetSpec {
+  model = store.data.sessions[threadId]?.model ?? model
+  const known = knownModels(threadId), fresh = menuModels(threadId, model)
+  const later = modelSpec(threadId, model, openSheet, fresh).catch((e) => unavailable('Model', nowRow(model), e))
+  return { ...(known ? listSpec(threadId, model, openSheet, known, fresh) : { title: 'Model', groups: [nowRow(model), waiting('Loading models…')] }), later }
+}
+
+type Reasoning = Awaited<ReturnType<typeof reasoningFor>>
+
+/** A thread's Reasoning sheet, open at once on the levels the bot last gave for its model, or on the
+ *  level the app knows; the bot's levels fill it in place. */
+export function levelSheet(threadId: string, model: ThreadModel | undefined): SheetSpec {
+  model = store.data.sessions[threadId]?.model ?? model
+  const list = knownModels(threadId), choice = list && model?.provider ? inUse(list, model) : null
+  const levels = choice && knownLevels(threadId, choice.value)
+  const fresh = reasoningFor(threadId, model)
+  const known: SheetAction[] = [{ label: levelName(model?.effort), radio: true, checked: true, run: () => {} }]
+  const later = fresh.then((r) => levelSpec(threadId, r, null)).catch((e) => unavailable('Reasoning', known, e))
+  if (!levels) return { title: 'Reasoning', groups: [known, waiting('Loading levels…')], later }
+  const shown = model
+  const matches = (live?: ThreadModel) => live?.id === shown?.id && live?.provider === shown?.provider
+  return { ...levelSpec(threadId, { model, choice, levels, matches }, fresh), later }
+}
+
+// The Reasoning sheet from a model's levels: the bot's own, or the last it gave (`fresh` then is the
+// answer on its way, and a pick waits for it to vouch for the level).
+function levelSpec(threadId: string, { model, choice, levels, matches }: Reasoning, fresh: Promise<Reasoning> | null): SheetSpec {
   const current = model?.effort && model.effort !== 'default' ? model.effort : 'none'
+  const pick = async (value: string) => {
+    const sure = fresh ? await fresh : { choice, levels, matches }
+    if (fresh && (sure.choice?.value !== choice?.value || !sure.levels.some((l) => l.value === value))) throw new Error('The levels changed. Open Reasoning again.')
+    const live = store.data.sessions[threadId]?.model
+    if (!sure.matches(live)) return said('The model changed. Pick a level again.')
+    if (levelName(live?.effort) !== levelName(value)) await switchModel(threadId, { model: sure.choice?.value, variant: value }).then(() => said(`${levelName(value)} reasoning from the next step`))
+  }
   return {
     title: 'Reasoning',
     groups: [
@@ -80,11 +135,7 @@ async function levelSpec(threadId: string, snapshot: ThreadModel | undefined): P
             label: levelName(l.value),
             radio: true,
             checked: l.value === current,
-            run: () => {
-              const live = store.data.sessions[threadId]?.model
-              if (!matches(live)) return said('The model changed. Pick a level again.')
-              if (levelName(live?.effort) !== levelName(l.value)) void switchModel(threadId, { model: choice?.value, variant: l.value }).then(() => said(`${levelName(l.value)} reasoning from the next step`), failed)
-            },
+            run: () => void pick(l.value).catch(failed),
           }))
         : [{ label: levels.length ? `${choice?.name ?? (model ? modelName(model) : 'This model')} has no levels` : 'Reasoning levels unavailable', disabled: true, run: () => {} }],
     ],
@@ -107,8 +158,8 @@ export function modelActions(threadId: string, model: ThreadModel | undefined, o
     ]
   }
   return [
-    { label: 'Model', icon: 'bolt', sub: model ? modelName(model) : undefined, more: () => modelSpec(threadId, model, openSheet), run: () => void modelSpec(threadId, model, openSheet).then(openSheet, failed) },
-    { label: 'Reasoning', icon: 'bulb', sub: model ? levelName(model.effort) : undefined, more: () => levelSpec(threadId, model), run: () => void levelSpec(threadId, model).then((s) => s && openSheet(s), failed) },
+    { label: 'Model', icon: 'bolt', sub: model ? modelName(model) : undefined, more: () => modelSheet(threadId, model, openSheet), run: () => openSheet(modelSheet(threadId, model, openSheet)) },
+    { label: 'Reasoning', icon: 'bulb', sub: model ? levelName(model.effort) : undefined, more: () => levelSheet(threadId, model), run: () => openSheet(levelSheet(threadId, model)) },
   ]
 }
 

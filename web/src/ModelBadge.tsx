@@ -6,10 +6,11 @@ import { footerItems, parseReceipt, switchedLine } from '../../src/thread-model.
 // available even when the visible model name is easier to read.
 type Model = { id: string; effort?: string; source: string; name?: string }
 
-// The chip stands in for the bot's own commands in the chat it is shown in: its model part runs
-// /model, its effort part /model-variant (Kimaki's thinking level), each only when the bot has it.
-// The chat provides this; without it, or without the command, a part is plain text.
-export type ModelChange = { model?: () => Promise<void>; effort?: () => Promise<void> }
+// The chip changes the model of the thread it is shown in: its model part opens the thread's Model
+// sheet, its effort part its Reasoning sheet, as a hold on the thread's row does; with a bot that
+// takes no model by name, they run its /model and /model-variant (Kimaki's thinking level), each
+// only when the bot has it. The chat provides this; without it a part is plain text.
+export type ModelChange = { model?: (from: Element) => Promise<void> | void; effort?: (from: Element) => Promise<void> | void }
 export const ModelChangeContext = createContext<ModelChange>({})
 
 export function ModelBadge({ id, effort, source, name: shown }: Model) {
@@ -21,10 +22,10 @@ export function ModelBadge({ id, effort, source, name: shown }: Model) {
     const run = change[which]
     if (!run) return <span className={className}>{text}</span>
     return (
-      <button type="button" className={className} aria-label={label} aria-busy={busy === which} onClick={() => {
+      <button type="button" className={className} aria-label={label} aria-busy={busy === which} onClick={(e) => {
         if (busy) return
         setBusy(which)
-        void run().finally(() => setBusy(null))
+        void Promise.resolve(run(e.currentTarget)).finally(() => setBusy(null))
       }}>{text}</button>
     )
   }

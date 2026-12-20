@@ -55,6 +55,8 @@ import { SLOP } from './gesture.ts'
 import { frontScroller } from './status-tap.ts'
 import { shareOrigin } from './native.ts'
 import { remindSheet, remindTime } from './remind.ts'
+import { levelSheet, modelSheet } from './ModelMenus.tsx'
+import { switchesDirect } from './models.ts'
 import { useMessageHistory } from './useMessageHistory.ts'
 import { useMessageToolbar } from './useMessageToolbar.ts'
 import { PickRow, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
@@ -2974,10 +2976,19 @@ export function Chat({
   latest.current = { jump, onPins, onResult, start: selection.start, runCommand }
   const commandNames = useStore(() => store.commandsFor(channel.id).map((c) => c.name).join(' ')).split(' ')
   const hasModel = commandNames.includes('model'), hasVariant = commandNames.includes('model-variant')
-  const modelChange = useMemo<ModelChange>(() => ({
-    model: hasModel ? () => latest.current.runCommand('model') : undefined,
-    effort: hasVariant ? () => latest.current.runCommand('model-variant') : undefined,
-  }), [hasModel, hasVariant])
+  // A bot that takes a model by name: the thread's own sheets, at the chip; an older one: its commands.
+  const direct = hasModel && switchesDirect(channel.id)
+  const modelChange = useMemo<ModelChange>(() => {
+    const model = () => store.data.sessions[channel.id]?.model
+    const open = (from: Element) => (spec: SheetSpec) => setSheet({ ...spec, at: below(from, 'start') })
+    return direct ? {
+      model: (from) => open(from)(modelSheet(channel.id, model(), open(from))),
+      effort: (from) => open(from)(levelSheet(channel.id, model())),
+    } : {
+      model: hasModel ? () => latest.current.runCommand('model') : undefined,
+      effort: hasVariant ? () => latest.current.runCommand('model-variant') : undefined,
+    }
+  }, [channel.id, direct, hasModel, hasVariant])
   const facts = useRowFacts(channel.id)
   const rowJump = useCallback((id: string, fromReply?: string) => void latest.current.jump(id, undefined, fromReply), [])
   const rowPins = useCallback(() => latest.current.onPins(), [])

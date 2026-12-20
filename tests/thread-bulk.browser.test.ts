@@ -118,7 +118,8 @@ for (const theme of ['vocorum', 'dark']) check(`Reasoning queries the current th
     await p.getByRole('menuitem', { name: /Model.*GPT-6.3 Astra/ }).waitFor()
     await p.getByRole('menuitem', { name: /^Reasoning/ }).hover()
     const menu = p.locator('.sheet-fly')
-    await menu.getByText(/No model known yet|^Default$/).first().waitFor()
+    // It opens at once on the level the app knows; the bot's levels fill it in place.
+    await menu.getByRole('menuitemradio', { name: 'Max' }).waitFor()
     if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/effort-${theme}.png`, animations: 'disabled' })
     expect(await menu.getByRole('menuitemradio').allTextContents()).toEqual(['Default', 'Low', 'Medium', 'High', 'Xhigh', 'Max'])
     expect(writes).toEqual([])

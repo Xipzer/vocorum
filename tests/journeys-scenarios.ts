@@ -168,8 +168,9 @@ function phoneJourneys(hub: () => Journeys) {
   // 4. The model and reasoning of a thread from a long press on its row (he no longer types /model).
   // The bot answers over the network as his do; the sheet must still come at once: on his phone it
   // took 3.5 s and he gave up 6 times in 9.
-  // Known red (chat and touch): ModelMenus.tsx opens Model and Reasoning only after the bot's /model autocomplete answers (1.9 s and 3.4 s here).
-  knownRed()('iPhone: hold a thread, Model, pick, Reasoning, pick: the sheets come at once even while the bot is slow', async () => {
+  // The sheets open at once on what the device knows (the last list and levels the bot gave) and fill
+  // in place; the first Model on a device that has no list yet is its own journey below.
+  knownRed(false)('iPhone: hold a thread, Model, pick, Reasoning, pick, Model again: the sheets come at once even while the bot is slow', async () => {
     const { p, errors, hand } = await asApp(j.f, 'iphone')
     const J = journey('model from a hold', 'iphone', p)
     const id = j.filled.recent[4]!
@@ -178,13 +179,9 @@ function phoneJourneys(hub: () => Journeys) {
     try {
       await J.step('open the list', async () => { await j.f.go(p, `#/c/${id}`); await chatOpen(p, id); await flickBack(p, hand) })
       await J.step('hold the thread', () => hand.hold(row(p, id), sheet.getByRole('menuitem', { name: /^Model/ })))
-      const t0 = Date.now()
       await J.step('tap Model', () => hand.tap(sheet.getByRole('menuitem', { name: /^Model/ })))
       const providers = sheet.getByRole('menuitem', { name: 'Anthropic', exact: true })
-      await J.step('the model sheet shows', async () => {
-        await providers.or(sheet.getByRole('menuitemradio')).first().waitFor({ timeout: 8000 })
-        expect.soft(Date.now() - t0, 'Model opens its sheet within a second (he gave up at 3.5 s)').toBeLessThan(1000)
-      })
+      await J.step('the model sheet shows', () => providers.or(sheet.getByRole('menuitemradio')).first().waitFor({ timeout: 8000 }))
       await J.step('pick a provider and a model', async () => {
         if (await providers.count()) await hand.tap(providers)
         await hand.tap(sheet.getByRole('menuitemradio', { name: MODELS[0]!.label }))
@@ -202,8 +199,39 @@ function phoneJourneys(hub: () => Journeys) {
         await expect.poll(() => j.modelCalls.filter((c) => c.channelId === id).length, { timeout: 10_000 }).toBe(2)
       })
       expect.soft(j.modelCalls.filter((c) => c.channelId === id).at(-1)?.variant, 'the level he picked').toBe('high')
+      await J.step('hold again, Model: its makers at once, from the list the bot gave last time', async () => {
+        await expect.poll(() => p.locator('.sheet-layer').count(), { timeout: 4000 }).toBe(0)
+        await hand.hold(row(p, id), sheet.getByRole('menuitem', { name: /^Model/ }))
+        const t2 = Date.now()
+        await hand.tap(sheet.getByRole('menuitem', { name: /^Model/ }))
+        await providers.waitFor({ timeout: 8000 })
+        expect.soft(Date.now() - t2, 'Model opens on the last list within a second (he gave up at 3.5 s)').toBeLessThan(1000)
+        await p.keyboard.press('Escape')
+      })
       expect.soft(await row(p, id).isVisible(), 'the row is still where he held it').toBe(true)
       await sane(p, errors, 'model from a hold')
+    } finally { undo(); J.report(); await p.context().close() }
+  }, 120_000)
+
+  // 4b. The first Model on a device that has never had the bot's list, for a thread whose model the
+  // hub does not know: the sheet opens at once but has no rows until the bot answers.
+  // Known red (hub and bots): the device has no list yet; the hub is to keep the last catalogue per project.
+  knownRed()('iPhone: the first Model on a new device: the sheet comes at once with its models even while the bot is slow', async () => {
+    const { p, errors, hand } = await asApp(j.f, 'iphone')
+    const J = journey('first model on a device', 'iphone', p)
+    const id = j.filled.recent[5]!
+    const undo = slowModelBot(j, 1500)
+    const sheet = p.locator('.sheet-layer .sheet')
+    try {
+      await J.step('open the list', async () => { await j.f.go(p, `#/c/${id}`); await chatOpen(p, id); await flickBack(p, hand) })
+      await J.step('hold the thread', () => hand.hold(row(p, id), sheet.getByRole('menuitem', { name: /^Model/ })))
+      const t0 = Date.now()
+      await J.step('tap Model', () => hand.tap(sheet.getByRole('menuitem', { name: /^Model/ })))
+      await J.step('the model sheet shows its models', async () => {
+        await sheet.getByRole('menuitem', { name: 'Anthropic', exact: true }).or(sheet.getByRole('menuitemradio')).first().waitFor({ timeout: 8000 })
+        expect.soft(Date.now() - t0, 'Model opens with its models within a second (he gave up at 3.5 s)').toBeLessThan(1000)
+      })
+      await sane(p, errors, 'first model on a device')
     } finally { undo(); J.report(); await p.context().close() }
   }, 120_000)
 
@@ -467,7 +495,7 @@ function ipadJourneys(hub: () => Journeys) {
   // 2. The trackpad: a two-finger click (right click) on a thread opens its menu, Model from there,
   // and the wheel scrolls the chat; a hover never leaves a card over the list.
   // Playwright's mobile WebKit has no wheel: Chromium only.
-  // Known red (chat and touch): the right-click Model menu waits for the bot's /model autocomplete before it opens (2.2 s here).
+  // Known red (hub and bots): the first Model on a device opens at once but its models wait for the bot (2.2 s here); the hub is to keep the last catalogue per project.
   knownRed(true, engine === 'chromium')('iPad with a trackpad (Chromium): right-click a thread, Model, pick; two fingers scroll the chat', async () => {
     const { p, errors } = await asApp(j.f, device)
     const J = journey('trackpad model', 'ipad', p)
@@ -528,7 +556,7 @@ function ipadJourneys(hub: () => Journeys) {
   }, 120_000)
 
   // 4. Hold a thread with a finger, Model from the sheet (the same journey as the phone's).
-  // Known red (chat and touch): ModelMenus.tsx opens Model only after the bot's /model autocomplete answers (1.9 s here).
+  // Known red (hub and bots): the first Model on a device opens at once but its models wait for the bot (1.9 s here); the hub is to keep the last catalogue per project.
   knownRed()('iPad: hold a thread, Model, pick: the sheet comes at once even while the bot is slow', async () => {
     const { p, errors, hand } = await asApp(j.f, device)
     const J = journey('model from a hold', 'ipad', p)
