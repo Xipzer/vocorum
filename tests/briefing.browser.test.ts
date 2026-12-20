@@ -328,7 +328,9 @@ for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${v
     await again(p)
     await expect.poll(()=>note(p).inputValue()).toBe('Winner draft')
     await p.route('**/workspace/status/actions',async r=>{held.resolve();await release.promise;await r.continue()},{times:1})
-    await submit(p);await held.promise
+    await submit(p)
+    // The send is held at the route: a send that never leaves (the app refused it) says what the bar showed, not a test timeout.
+    if (!await Promise.race([held.promise.then(()=>true),new Promise<boolean>(ok=>setTimeout(()=>ok(false),15_000))])) throw Error(`the send never left the app: the answers bar says ${JSON.stringify(await bar(p).innerText())}`)
     await second.bringToFront()
     await note(second).fill('Other tab unsent')
     await expect.poll(()=>second.evaluate(()=>Object.values(localStorage).some(v=>String(v).includes('Other tab unsent')))).toBe(true)
