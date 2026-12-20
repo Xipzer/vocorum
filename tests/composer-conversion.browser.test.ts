@@ -40,6 +40,18 @@ async function conversion(p: Page, field: Locator) {
     el.dispatchEvent(new CompositionEvent(type, { bubbles: true, data }))
   }, { type, data })
   const start = await field.evaluate((el: HTMLTextAreaElement) => el.selectionStart)
+  // A real IME says of each change it makes that a composition is going on (InputEvent.isComposing), from
+  // compositionstart to compositionend; the app reads that. Playwright's WebKit types the marked text as a
+  // plain insertion, so the field's changes inside the composition are marked as an IME marks them.
+  if (!cdp) await field.evaluate((el) => {
+    const w = window as unknown as { __ime?: WeakSet<Element> }
+    if ((w.__ime ??= new WeakSet()).has(el)) return
+    w.__ime.add(el)
+    let on = false
+    el.addEventListener('compositionstart', () => { on = true }, true)
+    el.addEventListener('compositionend', () => { on = false }, true)
+    el.addEventListener('input', (e) => { if (on) Object.defineProperty(e, 'isComposing', { value: true }) }, true)
+  })
   let last = ''
   const update = async (text: string, commit = false) => {
     if (cdp) {
