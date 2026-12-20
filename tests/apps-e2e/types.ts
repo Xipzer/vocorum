@@ -13,5 +13,9 @@ export type AppRun = {
   measure(seconds: number): Promise<{ memoryMB: number; cpuPercent: number; byProcess?: { name: string; memoryMB: number }[] }>
   // Whether the system was asked to show a notification with this text.
   notified(text: string): Promise<boolean>
+  // The whole window as the app draws it (its own title bar included), PNG; sized first if asked (Linux).
+  screenshot?(size?: { width: number; height: number }): Promise<Buffer>
+  // W3C WebDriver actions in the window's own coordinates (Linux): one sequence per input source, as /actions takes them.
+  actions?(sources: unknown[]): Promise<void>
   stop(): Promise<void>
 }

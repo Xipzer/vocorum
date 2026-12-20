@@ -37,6 +37,18 @@ or any other company.
   <img src="docs/images/flow.gif" width="100%" alt="Asking an agent, answering its question with one click, and seeing it finish">
 </p>
 <p>
+  <img src="docs/images/hover-card.gif" width="49%" alt="Hovering a session shows its live state, current step and model">
+  <img src="docs/images/model-menu.gif" width="49%" alt="Switching a session's model and reasoning from its own menu">
+</p>
+<p>
+  <img src="docs/images/job-card.gif" width="49%" alt="A long job's progress card filling in place">
+  <img src="docs/images/slash-commands.gif" width="49%" alt="Slash commands with choices the machine answers live">
+</p>
+<p>
+  <img src="docs/images/workspace.gif" width="49%" alt="A page the agent published, open beside its session">
+  <img src="docs/images/agents-machines.gif" width="49%" alt="The Agents and Machines panels: what works, what waits, and each machine's load">
+</p>
+<p>
   <img src="docs/images/overview.png" width="49%" alt="Overview: what needs you">
   <img src="docs/images/question.png" width="49%" alt="A bot asks a question with buttons">
 </p>

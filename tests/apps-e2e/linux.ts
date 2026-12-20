@@ -84,6 +84,20 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
     async notified(text: string) {
       return fs.existsSync(monitor) && fs.readFileSync(monitor, 'utf8').includes(text)
     },
+    async screenshot(size) {
+      if (size) {
+        await fetch(`${base}/session/${session}/window/rect`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(size) })
+        await sleep(800)
+      }
+      const r = await fetch(`${base}/session/${session}/screenshot`)
+      const body = (await r.json()) as { value: string }
+      if (!r.ok) throw new Error(`WebDriver screenshot ${r.status}`)
+      return Buffer.from(body.value, 'base64')
+    },
+    async actions(sources: unknown[]) {
+      const r = await fetch(`${base}/session/${session}/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ actions: sources }) })
+      if (!r.ok) throw new Error(`actions: ${((await r.json()) as { value: { message?: string } }).value.message ?? r.status}`)
+    },
     async stop() {
       await fetch(`${base}/session/${session}`, { method: 'DELETE' }).catch(() => {})
       child.kill()
