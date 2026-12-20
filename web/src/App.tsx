@@ -74,7 +74,7 @@ import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns
 initColumns()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { afterLanding, goTo, layerOpen, linkEntry, passingEntry, useLayer } from './layers.ts'
+import { afterLanding, goTo, layerOpen, linkEntry, passingEntry, useLayer, writeEntry } from './layers.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
@@ -2813,6 +2813,10 @@ function Navigation() {
   return active === viewer ? <Main key={viewer} /> : null
 }
 
+// Lists a message is opened from that come back on Back (Main, leftList).
+const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel'])
+type PanelState = { kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView | null
+type LeftList = { panel: NonNullable<PanelState>; route: string | null; entry: number; same: boolean }
 function Main() {
   drawn('app')
   const state = useStore((d) => d.state)
@@ -2930,6 +2934,28 @@ function Main() {
   const opening = useRef(0)
   useLayoutEffect(() => () => { opening.current++ }, [])
   const popping = useRef<{ to: string; over?: HTMLElement; under?: HTMLElement } | null>(null)
+  const leaving = useRef<LeftList | null>(null)
+  const leftList = useRef<LeftList | null>(null)
+  const reopenList = (l: LeftList) => {
+    leftList.current = null
+    setPanel(l.panel.kind === 'inbox' ? { ...l.panel, start: undefined, opened: Date.now() } : l.panel)
+  }
+  // The phone's own Back (the chat stack): after a jump that stayed in the chat the list lay over, Back
+  // there brings the list back first; Back to that chat from another brings it back as the chat comes.
+  const listHere = (): boolean => {
+    const l = leftList.current
+    if (!l?.same || l.route !== current) return false
+    reopenList(l)
+    return true
+  }
+  const returnTo = useRef<string | null>(null)
+  const listThere = (to: string | null) => { returnTo.current = to && leftList.current?.route === to ? to : null }
+  useLayoutEffect(() => {
+    const l = leftList.current
+    if (!returnTo.current || returnTo.current !== current || !l) return
+    returnTo.current = null
+    reopenList(l)
+  }, [current])
   const coming = useRef<HTMLElement | null>(null)
   const stackAccess = useStore(d => d.accessVersion)
   useLayoutEffect(() => {
@@ -3018,8 +3044,10 @@ function Main() {
   }, [current, drawer, state, opened])
   const back = () => {
     opening.current++
+    if (listHere()) return
     let to = chatStack.pop()
     while (to && to === current) to = chatStack.pop()
+    listThere(to)
     // Back to the list: the slide sets off at once with the page as it is, and the list is said
     // open once it is over (navSlide's then), so its first frame is not held up by the redraw.
     if (!to) {
@@ -3045,8 +3073,10 @@ function Main() {
       return copy
     },
     back: (under) => {
+      if (listHere()) return void under.remove()
       let to = chatStack.pop()
       while (to && to === current) to = chatStack.pop()
+      listThere(to)
       if (!to) {
         under.remove()
         return setDrawer(true)
@@ -3079,7 +3109,7 @@ function Main() {
   }, [loaded, openDrawer, closeDrawer])
   // Scheduled is a popover now, not a docked column. Restore it on a desktop reload in
   // this tab only: a new window must never open covered by another window’s popover.
-  const [panel, setPanel] = useState<{ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView | null>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
+  const [panel, setPanel] = useState<PanelState>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
   const showDashboard = useCallback((view: DashboardView) => setPanel(p => p?.kind === view.kind ? null : view), [])
   const scheduledOpen = panel?.kind === 'agents' && panel.tab === 'scheduled' && !panel.channelId
   useEffect(() => {
@@ -3430,6 +3460,31 @@ function Main() {
     setPanel((p) => (isPhone() || (p?.kind === 'search' && isTablet()) ? null : p))
   }
   useNotificationClicks((channelId, messageId) => (messageId ? jump(channelId, messageId) : reveal(channelId)))
+  // A list he opened a message from (Search, the Inbox and a phone's Notifications, Bookmarks, Pins,
+  // Mentions) and that closed for it comes back on Back, where he was (list-place.ts), as Discord's lists
+  // do: kept with the chat it lay over and that chat's entry. A jump that stays in that chat adds an entry
+  // of its own, so Back has a step to take. Only the last such list; another list opened drops it.
+  useLayoutEffect(() => {
+    const l = leaving.current
+    leaving.current = null
+    if (panel) {
+      if (leftList.current && panel !== leftList.current.panel) leftList.current = null
+      return
+    }
+    if (!l) return
+    leftList.current = l
+    if (l.same) writeEntry(() => ({ push: true, url: location.hash, state: {} }), stampEntry)
+  }, [panel])
+  useEffect(() => { leaving.current = null })
+  useEffect(() => {
+    // Back through history onto the entry the list was left from, once it has landed there.
+    const onPop = () => afterLanding(() => {
+      const l = leftList.current
+      if (l && history.state?.vocorumRoute === l.entry && !(history.state?.layers ?? []).length) reopenList(l)
+    })
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   // Every Markdown block reads its text again when this context changes, so it must change
   // only when a name it resolves can. `state` itself is replaced by every presence update;
@@ -3521,6 +3576,7 @@ function Main() {
   const overview = current === 'overview'
   const page = current?.startsWith('x:') ? extensions.find((e) => e.id === current.slice(2) && e.Page && (!e.ownerOnly || state.hub_owner === true)) : undefined
   const jump = (channelId: string, messageId: string) => {
+    if (panel && RETURNING.has(panel.kind)) leaving.current = { panel, route: current, entry: entries.at, same: channelId === current }
     setJumpTo({ channelId, messageId, nonce: Date.now() })
     reveal(channelId)
   }

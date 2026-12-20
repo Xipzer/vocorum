@@ -91,8 +91,7 @@ test.skipIf(!ready)('reopening phone Mentions keeps the jumped row in place afte
     await p.locator('.chat-history .highlight').waitFor()
     await p.goBack()
     await f.demo.website.send(`<@${f.owner}> A new card above the reader`)
-    // Reopened within minutes, the page comes back on the row he jumped from, focused.
-    await p.keyboard.press('Control+i')
+    // Back brings the page back (Discord's lists do), on the row he jumped from, focused.
     await row.waitFor()
     await expect.poll(y).toBeCloseTo(before, 0)
     expect(await row.evaluate(el => el === document.activeElement)).toBe(true)

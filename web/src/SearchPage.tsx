@@ -23,9 +23,10 @@ import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { dateTime, plain } from './text.ts'
-import { isPhone, useDesktop } from './viewport.ts'
+import { useDesktop } from './viewport.ts'
 import { listen } from './perf.ts'
 import { snowflakeTime } from './thread-list.ts'
+import { keepPlace, takePlace } from './list-place.ts'
 
 export type SearchScope = { guildId?: string | null; channelId?: string | null }
 type Tab = 'messages' | 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'
@@ -98,16 +99,14 @@ function byAuthor(rows: MemberRow[]): MemberRow[] {
   })
 }
 
-let returnSearch: { from: string; scope: SearchScope; access?: number; q: string; tab: Tab; sort: SearchOrder; inChannel: string | null; at: ResultPlace } | undefined
-store.onViewerChange(() => { returnSearch = undefined })
+// What Search was showing when a result was opened, for Back to reopen it so (list-place.ts).
+type SearchReturn = { from: string; scope: SearchScope; q: string; tab: Tab; sort: SearchOrder; inChannel: string | null; at: ResultPlace }
 
 export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} }: { onClose: () => void; onJump: Jump; onOpen?: (id: string) => void; initial?: string; scope?: SearchScope }) {
   const [resume] = useState(() => {
-    const r = returnSearch
-    if (!initial && r && r.from === location.hash && r.access === store.data.accessVersion &&
-        r.scope.guildId === scope.guildId && r.scope.channelId === scope.channelId) return r
+    const r = takePlace<SearchReturn>('search')?.extra
+    if (!initial && r && r.from === location.hash && r.scope.guildId === scope.guildId && r.scope.channelId === scope.channelId) return r
   })
-  useLayoutEffect(() => { returnSearch = undefined }, [])
   const state = useSearchState()
   const lasts = useLasts()
   const where = useWhere()
@@ -526,10 +525,10 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     }
     remember(q.trim() || undefined)
     const el = body.current, row = el?.querySelector<HTMLElement>(`[data-result="${CSS.escape(hit.message.id)}"]`)
-    if (isPhone() && el && row && q) {
-      returnSearch = { from, scope, access, q, tab, sort, inChannel,
+    if (el && row && q) {
+      keepPlace<SearchReturn>('search', el, row, hit.message.id, { from, scope, q, tab, sort, inChannel,
         at: { id: hit.message.id, y: row.getBoundingClientRect().top - el.getBoundingClientRect().top,
-          top: el.scrollTop, focused: true, parked: true, through: found.results.length } }
+          top: el.scrollTop, focused: true, parked: true, through: found.results.length } })
     }
     onJump(hit.channel.id, hit.message.id)
   }, [opening, page, results, preview, access])

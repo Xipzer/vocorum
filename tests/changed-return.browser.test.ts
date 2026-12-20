@@ -41,10 +41,9 @@ for (const remove of [false, true]) {
       await f.hub.search.flush()
       await p.goBack()
       await expect.poll(() => new URL(p.url()).hash).toBe(origin)
-      // Search is opened from the chat Back lands on: the address changes first, its chat as Back's
-      // slide ends (WebKit lands it later than Chromium).
+      // Back brings Search back over the chat it lands on: the address changes first, its chat as
+      // Back's slide ends (WebKit lands it later than Chromium).
       await expect.poll(() => p.locator('.chat-header .chat-title').first().innerText()).toContain(f.demo.kimaki.name)
-      await p.keyboard.press('Control+f')
       await field.waitFor()
       expect(await field.inputValue()).toBe(q)
       await expect.poll(() => rows.count()).toBe(remove ? 37 : 39)
@@ -157,7 +156,8 @@ test.skipIf(!ready)('a missing mention restores the viewport without focusing th
     await f.hub.events.flush()
     await p.goBack()
     await expect.poll(() => new URL(p.url()).hash).toBe(origin)
-    await inbox()
+    // Back brings the page back.
+    await p.locator('.inbox-panel .notif-open').first().waitFor()
     expect(await row.count()).toBe(0)
     expect(await scroll()).toBeCloseTo(top, 0)
     expect(await p.locator('.inbox-panel [data-mention] :focus').count()).toBe(0)

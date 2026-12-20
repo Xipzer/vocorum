@@ -1,7 +1,8 @@
 // Side panels beside the thread (docked on desktop, full screen on phones):
 // message search and a channel's pins. Plus the mentions inbox view.
 
-import { keptTab, TAB_MEMORY_MS, useKeepTab } from './tab-memory.ts'
+import { keptTab, useKeepTab } from './tab-memory.ts'
+import { keepFrom, keepPlace, placeFor, restorePlace, takePlace, usePlaceBack, type ListPlace } from './list-place.ts'
 import { BotTag } from './BotTag.tsx'
 import { usePins, usePinNews } from './pin-news.ts'
 import { isMac } from './columns.ts'
@@ -551,9 +552,11 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   const { pins, error, remove, retry } = usePins(channelId, pinnedKey, true)
   const desktop = useDesktop()
   const canUnpin = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
+  const body = useRef<HTMLDivElement>(null)
+  usePlaceBack('pins', body, Boolean(pins?.length))
   return (
     <Panel title="Pinned messages" icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor=".chat-header [aria-label='Pinned messages']">
-      <div className="panel-body" {...liveRows}>
+      <div ref={body} className="panel-body" {...liveRows}>
         {error && <div className="error panel-pad" data-row-action="" role="alert">{error} <button className="link-button" onClick={retry}>Retry</button></div>}
         {!error && !pins && <p className="ws-meta panel-pad" role="status">Loading pinned messages…</p>}
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
@@ -563,7 +566,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
           const unpin = canUnpin && <button className="icon-button" data-row-action="" aria-label="Unpin" title="Unpin" onClick={unpinIt}>
             <Icon name="close" size={16} />
           </button>
-          return <div key={m.id} className="pin">
+          return <div key={m.id} className="pin" data-place={m.id}>
             <div className="result-head">
               <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} title="Pinned Message" held={[canUnpin && { id: 'unpin', label: 'Unpin', icon: 'pin', tone: 'destructive', run: unpinIt }]}>
                 <Avatar id={m.author.id} name={author} size="inline" />
@@ -572,7 +575,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
                   <span className="num">{when(m.timestamp)}</span>
                 </span>
                 <span className="pin-actions">
-                  <button className="icon-button" onClick={() => onJump(channelId, m.id)} aria-label="Jump to message" title="Jump">
+                  <button className="icon-button" onClick={(e) => { keepFrom('pins', e.currentTarget, m.id); onJump(channelId, m.id) }} aria-label="Jump to message" title="Jump">
                     <Icon name="chevron" size={16} />
                   </button>
                   {desktop && unpin}
@@ -1358,12 +1361,9 @@ function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext })
   </div>
 }
 
-// A jump closes Inbox. Keep just the picked row and its position for the next opening, not an absolute
-// scrollTop or a copy of the message. It is that opening's to use, on Mentions cards (a phone's
-// Notifications page: its rows), within the time
-// the Inbox keeps its tab, and only while he has not moved on: a later opening or tab never gets it.
-let mentionPlace: { id: string; y: number; top: number; access?: number; at: number } | undefined
-store.onViewerChange(() => { mentionPlace = undefined })
+// A jump closes Inbox. The picked row and its position are kept for the next opening (list-place.ts),
+// on Mentions cards (a phone's Notifications page: its rows), and only while he has not moved on: a
+// later opening or tab never gets it.
 
 function MentionCards({ list, onJump, unread, onDismiss }: { list: Mention[]; onJump: Jump } & CardMentions) {
   const state = useStore((d) => d.state)
@@ -1483,7 +1483,10 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     ...(d.reminders ?? []).filter(r => r.due).map(r => `reminder:${r.id}`),
   ].join('\n'))
   const waits = [...(waiting ? waiting.split('\n') : []), ...alerts.keys.map(k => `alert:${k}`)]
-  const [tab, setTab] = useState<InboxTab>(() => (page ? undefined : start) ?? keptTab('inbox', offered, waits) ?? 'you')
+  // A bookmark he opened from a phone's or a tablet's Bookmarks page: that page comes back with the Inbox.
+  const [tab, setTab] = useState<InboxTab>(() => (page ? (placeFor('bookmarks') ? 'bookmarks' : undefined) : start) ?? keptTab('inbox', offered, waits) ?? 'you')
+  const savedBody = useRef<HTMLDivElement>(null)
+  usePlaceBack('bookmarks', savedBody, tab === 'bookmarks' && bookmarks.length > 0)
   // A tab a link or the Mentions entry opened is the app's pick, not his: only a tab chosen in the Inbox is kept.
   const [chosen, setChosen] = useState(!start)
   const choose = (next: InboxTab) => { setChosen(true); setTab(next) }
@@ -1547,14 +1550,11 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const jumpFromCard: Jump = (channelId, id) => {
     const body = placeBody.current
     const row = body?.querySelector(`[data-mention="${CSS.escape(id)}"]`)
-    mentionPlace = body && row ? { id, top: body.scrollTop, y: row.getBoundingClientRect().top - body.getBoundingClientRect().top, access: store.data.accessVersion, at: performance.now() } : undefined
+    keepPlace('mentions', body, row, id)
     onJump(channelId, id)
   }
-  const returning = useRef<typeof mentionPlace | null>(null)
-  if (returning.current === null) {
-    returning.current = mentionPlace && performance.now() - mentionPlace.at < TAB_MEMORY_MS ? mentionPlace : undefined
-    mentionPlace = undefined
-  }
+  const returning = useRef<ListPlace | undefined | null>(null)
+  if (returning.current === null) returning.current = takePlace('mentions')
   // A key or a press before the list is back is him moving on: the anchor goes.
   useEffect(() => {
     if (!returning.current) return
@@ -1575,8 +1575,8 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     returning.current = undefined
     if (at.access !== store.data.accessVersion) return
     const row = body.querySelector(`[data-mention="${CSS.escape(at.id)}"]`)
-    if (!row) { body.scrollTop = at.top; return }
-    body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - at.y
+    restorePlace(body, at, row)
+    if (!row) return
     row.querySelector<HTMLElement>('.cm-jump, .cm-main[tabindex], .notif-open')?.focus({ preventScroll: true })
   }, [tab, compact, list])
   const messageTab = tab === 'you' || tab === 'unreads' || tab === 'mentions'
@@ -1785,7 +1785,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {feedback.text}
         {feedback.undo && <button className="link-button" disabled={marking} onClick={feedback.undo}>Undo</button>}
       </div>}
-      {tab === 'bookmarks' ? <div className="panel-body" {...inboxRows}>{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</div>
+      {tab === 'bookmarks' ? <div ref={savedBody} className="panel-body" {...inboxRows}>{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</div>
       : tab === 'reminders' ? <div className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="bell" title="No reminders" />}</div>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
@@ -1910,12 +1910,12 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
     </>
   )
   return (
-    <div ref={row} className="reminder-row" data-row-action="">
+    <div ref={row} className="reminder-row" data-row-action="" data-place={b.message.id}>
       <NotificationRow label={`bookmark from ${name}, ${when(b.message.timestamp)}`} title="Bookmark" desk={actions} held={[
         reminders && { id: 'remind', label: 'Remind Me', icon: 'clock', run: (at) => current() && setSheet(remindSheet(below(at), { channelId: b.channel.id, messageId: b.message.id, current }, setError, remindSet)) },
         { id: 'remove', label: 'Remove Bookmark', icon: 'bookmark', tone: 'destructive', run: removeBookmark },
       ]}>
-        <button className="reminder-main" onClick={() => current() && onJump(b.channel.id, b.message.id)}>
+        <button className="reminder-main" onClick={(e) => { if (!current()) return; keepFrom('bookmarks', e.currentTarget, b.message.id); onJump(b.channel.id, b.message.id) }}>
           <span className="reminder-text">
             <b>{name}: </b>
             {text.slice(0, 140)}

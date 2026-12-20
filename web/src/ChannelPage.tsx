@@ -23,10 +23,22 @@ import { useWorkspaceWaiting } from './Workspace.tsx'
 
 const CHANNEL_KIND: Record<number, string> = { 2: 'Voice Channel', 5: 'Announcement Channel', 15: 'Forum Channel' }
 const FINDS = new Set<ChannelTab>(['media', 'links', 'files'])
+// The tab a message was opened from: the page Back brings back (App.tsx leftList) opens on it, once, as
+// Discord's details come back on Pins (list-place.ts keeps the row).
+let leftTab: { channelId: string; tab: ChannelTab } | null = null
+store.onViewerChange(() => { leftTab = null })
 
 export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate, onSearch, onMore }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onCreate: () => void; onSearch: () => void; /** The rest of the chat's options. */ onMore: () => void }) {
   const state = useStore((d) => d.state)
-  const [tab, setTab] = useState<ChannelTab>('members')
+  const [tab, setTab] = useState<ChannelTab>(() => {
+    const left = leftTab
+    leftTab = null
+    return left?.channelId === channelId ? left.tab : 'members'
+  })
+  const jumpFrom = (tab: ChannelTab): Jump => (c, m) => {
+    leftTab = { channelId, tab }
+    onJump(c, m)
+  }
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   // The phone's title carries the Workspace's dot here; More, where the Workspace is listed, takes it on.
   const { waiting } = useWorkspaceWaiting(channelId, useStore((d) => d.messages[channelId]?.list), state?.me.id)
@@ -65,10 +77,10 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate,
       </div>
       <EmbeddedPanels value>
         {tab === 'members' && <MembersPanel channelId={channelId} onClose={onClose} />}
-        {tab === 'pins' && <PinsPanel channelId={channelId} ctx={ctx} onClose={onClose} onJump={onJump} />}
+        {tab === 'pins' && <PinsPanel channelId={channelId} ctx={ctx} onClose={onClose} onJump={jumpFrom('pins')} />}
         {tab === 'threads' && <ThreadsPanel channelId={channelId} onClose={onClose} onOpen={onOpen} onCreate={onCreate} />}
       </EmbeddedPanels>
-      {FINDS.has(tab) && <Finds key={tab} kind={tab as FindKind} channelId={channelId} onOpen={(r) => onJump(r.channel.id, r.message.id)} />}
+      {FINDS.has(tab) && <Finds key={tab} kind={tab as FindKind} channelId={channelId} onOpen={(r) => jumpFrom(tab)(r.channel.id, r.message.id)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </Panel>
   )
