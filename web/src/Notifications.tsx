@@ -10,6 +10,8 @@ import { usePreviewedMessage } from './Notice.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { DM_GUILD, dmName, isDm, shownAuthor, store, THREAD_TYPES, useStore } from './store.ts'
 import { plain, summary } from './text.ts'
+import { takeReturn } from './focus-return.ts'
+export { focusWhenBack } from './focus-return.ts'
 
 /** How long ago, as Discord's list says it: 5m, 2h, 3d, then the date. */
 export function shortAgo(at: number | string, now = Date.now()) {
@@ -45,20 +47,10 @@ export type NotificationProps = {
   actions: RowAction[]
 }
 
-// The row an Undo brings back takes focus as it comes (its Undo line goes, so focus would be lost).
-// Only for a while: a restore that never brings it back must not hand focus to that row some later day.
-let returning: { id: string; until: number } | null = null
-export function focusWhenBack(id: string) {
-  returning = { id, until: Date.now() + 10_000 }
-}
-
 export function NotificationItem({ id, avatar, who, did, where, at, children, onOpen, actions }: NotificationProps) {
   const face = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (returning?.id !== id) return
-    const due = Date.now() <= returning.until
-    returning = null
-    if (due) face.current?.focus({ preventScroll: true })
+    if (takeReturn(id)) face.current?.focus({ preventScroll: true })
   }, [id])
   // A hold focuses the row before its menu opens (HoldRow), so the menu's way back is the row, or the
   // list once the row is removed, never what had focus before: the bell behind the page.

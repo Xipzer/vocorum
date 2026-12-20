@@ -37,9 +37,11 @@ export const hubRunning = (s: Updates) => s.installing === 'hub' || s.hub?.run?.
 export const hubGoesFirst = (s: Updates) => hubRunning(s) || (s.hub?.mode !== 'auto' && pending(s.hub).length > 0)
 // A run the page has not heard confirmed for this long (its updater died while the hub does not
 // answer) no longer holds a person's own Restart to update; the hub's own record ends it sooner.
+// Counted on the page's monotonic clock, as every wait below: a wall clock that steps (a time sync)
+// neither ends one early nor stretches it.
 const RUN_GRACE = 90_000
-let heard = 0
-export const runHolds = (s: Updates) => hubRunning(s) && Date.now() - heard < RUN_GRACE
+let heard = -Infinity
+export const runHolds = (s: Updates) => hubRunning(s) && performance.now() - heard < RUN_GRACE
 // What is installing as the page and the title bar's dialog show it: a hub run past the grace is over.
 export const installingNow = (s: Updates) => s.installing === 'hub' && !runHolds(s) ? null : s.installing
 // What a person's own Restart to update waits for, on the page and in the title bar's dialog.
@@ -58,12 +60,12 @@ let loading = false
 function receive(hub: HubUpdate) {
   if (!owner()) return
   revision++
-  heard = Date.now()
+  heard = performance.now()
   const wasRunning = hubRunning(state)
   const run = hub.run
   let error: string | null = null
   if (requested && run?.started_at === requested.previous && run?.status !== 'running') {
-    if (Date.now() - requested.at < 60_000) return
+    if (performance.now() - requested.at < 60_000) return
     error = 'The update did not start. Try again in a minute.'
   }
   requested = null
@@ -148,8 +150,8 @@ export async function checkUpdates(includeHub = true) {
 
 export async function installHub() {
   if (!owner() || state.checking || state.installing || busy.size || !pending(state.hub).length) return
-  requested = { at: Date.now(), previous: state.hub?.run?.started_at }
-  heard = Date.now()
+  requested = { at: performance.now(), previous: state.hub?.run?.started_at }
+  heard = performance.now()
   set({ installing: 'hub', hubError: null })
   try {
     if (!(await api.hubUpdateInstall()).started) throw new Error('The update did not start. Try again.')
@@ -191,14 +193,15 @@ if (typeof window !== 'undefined') {
 // Update while away only when opted in, and recheck both activity and ordering after IPC.
 if (desktopUpdates) {
   const away = 5 * 60_000
-  let touched = Date.now()
-  for (const input of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(input, () => { touched = Date.now() }, { capture: true, passive: true })
+  // performance.now in the listener too (not the event's timeStamp): the check below reads the same clock.
+  let touched = performance.now()
+  for (const input of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(input, () => { touched = performance.now() }, { capture: true, passive: true })
   window.addEventListener('vocorum-update', syncReady)
   void syncReady()
   window.setInterval(async () => {
-    if (!state.app || busy.size || hubFirst() || Date.now() - touched < away) return
-    if (!await invoke<boolean>('auto_update').catch(() => false) || Date.now() - touched < away) return
-    touched = Date.now()
+    if (!state.app || busy.size || hubFirst() || performance.now() - touched < away) return
+    if (!await invoke<boolean>('auto_update').catch(() => false) || performance.now() - touched < away) return
+    touched = performance.now()
     void installDesktop(true).catch(() => {})
   }, 60_000)
 }

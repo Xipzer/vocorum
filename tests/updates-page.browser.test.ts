@@ -70,6 +70,9 @@ const APP = { version: '0.2.20', ready: '0.2.24' }
 type Options = {
   devices?: object[]; app?: { version: string; ready: string | null; build?: string; platform?: string; auto?: boolean; pending?: number; ui?: { running: number | null; ready: number | null; builtin: number } }
   phone?: boolean; owner?: boolean; theme?: string; install?: { status: number; json: object }; check?: { status: number; json: object }
+  // The page's clock runs from NOW, timers and performance.now with it (clock.install), instead of a Date
+  // fixed at NOW: for the cases that move time on and the ones that step only the wall clock.
+  ticking?: boolean
 }
 async function open(update: object | (() => object), options: Options = {}) {
   const { app, phone, install } = options
@@ -78,7 +81,8 @@ async function open(update: object | (() => object), options: Options = {}) {
   if (ios) await iosApp(context, origin, 'phone')
   const page = await context.newPage()
   page.setDefaultTimeout(6000)
-  await page.clock.setFixedTime(NOW)
+  if (options.ticking) await page.clock.install({ time: NOW })
+  else await page.clock.setFixedTime(NOW)
   if (options.theme) await page.addInitScript(theme => localStorage.setItem('theme', theme), options.theme)
   if (options.owner === false) await rewriteState(page, state => ({ ...state, hub_owner: false }))
   if (app) {
@@ -219,14 +223,14 @@ check('an app update still waits while the hub is restarting', async () => {
 // A run the page stops hearing about (its updater died with the hub unreachable) holds a person's own
 // Restart to update only for a short grace, not for the half hour a record says running (batch370 U1).
 check('a run the hub stops confirming lets Restart to update through after a grace', async () => {
-  const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP })
+  const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP, ticking: true })
   await expect.poll(() => p.locator('.update-progress').count()).toBe(1)
   expect(await actions(p)).toEqual([])
   await p.route('**/client/hub/update', r => r.abort())
-  await p.clock.setFixedTime(NOW + 60_000)
+  await p.clock.fastForward(60_000)
   await new Promise(r => setTimeout(r, 4500))
   expect(await actions(p)).toEqual([])
-  await p.clock.setFixedTime(NOW + 120_000)
+  await p.clock.fastForward(60_000)
   await expect.poll(() => actions(p), { timeout: 8000 }).toEqual(['Restart to update'])
   await button(p).click()
   await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
@@ -235,10 +239,10 @@ check('a run the hub stops confirming lets Restart to update through after a gra
 
 // The title bar's dialog (Check for updates) gives the same grace as the page (batch400 U2).
 check('past the grace, the title bar dialog lets Restart to update through too', async () => {
-  const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP })
+  const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP, ticking: true })
   await expect.poll(() => p.locator('.update-progress').count()).toBe(1)
   await p.route('**/client/hub/update', r => r.abort())
-  await p.clock.setFixedTime(NOW + 120_000)
+  await p.clock.fastForward(120_000)
   await expect.poll(() => actions(p), { timeout: 8000 }).toEqual(['Restart to update'])
   // The title bar's Check for updates, with Settings closed.
   await p.keyboard.press('Escape')
@@ -248,6 +252,38 @@ check('past the grace, the title bar dialog lets Restart to update through too',
   await expect.poll(() => restart.isEnabled(), { timeout: 8000 }).toBe(true)
   await restart.click()
   await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
+  await p.context().close()
+})
+
+// The grace and the "did not start" wait are counted on the page's monotonic clock (Date.now sweep,
+// 20 Dec): his wall clock stepping (a time sync) neither ends them early nor stretches them.
+check('a wall clock step does not end the grace of a run the hub stops confirming', async () => {
+  const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP })
+  await expect.poll(() => p.locator('.update-progress').count()).toBe(1)
+  await p.route('**/client/hub/update', r => r.abort())
+  await p.clock.setFixedTime(NOW + 120_000)
+  await new Promise(r => setTimeout(r, 6000))
+  expect(await actions(p)).toEqual([])
+  await p.context().close()
+})
+
+check('a wall clock step does not say an update did not start before a minute has passed', async () => {
+  const p = await open({ checked: checked(), run: run('done', 'restart') }, { ticking: true })
+  await expect.poll(() => actions(p)).toEqual(['Update now'])
+  await button(p).click()
+  const said = () => p.locator('.updates-page [role=alert]').allInnerTexts()
+  // The hub answers with the run from before the request: the updater has not started yet.
+  const hear = () => p.evaluate(async () => {
+    const summary = await (await fetch('/client/hub/update')).json()
+    window.dispatchEvent(new CustomEvent('vocorum-hub-update', { detail: summary }))
+  })
+  await p.clock.setSystemTime(NOW + 120_000)
+  await hear()
+  await new Promise(r => setTimeout(r, 3000))
+  expect((await said()).join(' ')).not.toContain('did not start')
+  // A minute on, the page's own poll hears the same and says so (another answer after it clears it).
+  await p.clock.fastForward(61_000)
+  await expect.poll(async () => (await said()).join(' ')).toContain('The update did not start')
   await p.context().close()
 })
 

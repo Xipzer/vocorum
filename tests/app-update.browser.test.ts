@@ -112,6 +112,21 @@ check('with automatic updates on, a waiting update installs after five minutes u
   await expect.poll(() => installs(page)).toEqual([{ quiet: true }])
 })
 
+// The five minutes are counted on the page's monotonic clock (Date.now sweep, 20 Dec): his wall clock
+// stepping forward (a time sync) does not install while he is still at the keyboard.
+check('with automatic updates on, a wall clock step does not cut the five untouched minutes short', async () => {
+  const page = await open(true, (p) => p.clock.install())
+  await page.getByRole('button', { name: 'Version 9.9.9 is ready. Restart to update.', exact: true }).waitFor()
+  await page.clock.runFor('04:00')
+  await page.keyboard.press('Shift')
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 10 * 60_000)
+  await page.clock.runFor('01:30')
+  expect(await installs(page)).toEqual([])
+  // The check runs each minute: five more reach the first one past five untouched minutes.
+  await page.clock.runFor('05:00')
+  await expect.poll(() => installs(page)).toEqual([{ quiet: true }])
+})
+
 check('with automatic updates off, a waiting update waits for the person', async () => {
   const page = await open(false, (p) => p.clock.install())
   await page.getByRole('button', { name: 'Version 9.9.9 is ready. Restart to update.', exact: true }).waitFor()
