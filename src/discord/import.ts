@@ -37,16 +37,17 @@ export type ImportReport = {
   secrets: Array<{ kind: string; masked: string; channel: string; date: string }>
 }
 
-export async function listThreads(rest: DiscordRest, guildId: string, channels: Channel[]): Promise<Channel[]> {
+// privateThreads false: private threads (type 12) are neither listed nor asked for.
+export async function listThreads(rest: DiscordRest, guildId: string, channels: Channel[], { privateThreads = true } = {}): Promise<Channel[]> {
   const threads = new Map<string, Channel>()
   const active = await rest.maybe<{ threads: Channel[] }>(`/guilds/${guildId}/threads/active`)
-  for (const t of active?.threads ?? []) threads.set(t.id, t)
+  for (const t of active?.threads ?? []) if (privateThreads || t.type !== 12) threads.set(t.id, t)
   for (const c of channels.filter((c) => TEXT_TYPES.has(c.type))) {
-    for (const kind of ['public', 'private']) {
+    for (const kind of privateThreads ? ['public', 'private'] : ['public']) {
       let before: string | undefined
       for (;;) {
         const page = await rest.maybe<{ threads: Channel[]; has_more?: boolean }>(`/channels/${c.id}/threads/archived/${kind}?limit=100${before ? `&before=${encodeURIComponent(before)}` : ''}`)
-        for (const t of page?.threads ?? []) if (!threads.has(t.id)) threads.set(t.id, t)
+        for (const t of page?.threads ?? []) if (!threads.has(t.id) && (privateThreads || t.type !== 12)) threads.set(t.id, t)
         const last = page?.threads.at(-1)?.thread_metadata?.archive_timestamp
         if (!page?.has_more || !last) break
         before = last
@@ -111,7 +112,8 @@ export async function scan(rest: DiscordRest, guildIds: string[] | 'all') {
 // --- import
 
 // channels: only these channels (and their threads); categories still come along for the layout.
-export type ImportOptions = { guilds: string[] | 'all'; channels?: string[]; archive?: string; files?: boolean; log?: (line: string) => void }
+// privateThreads false: the servers' private threads stay on Discord (not listed, read or copied).
+export type ImportOptions = { guilds: string[] | 'all'; channels?: string[]; archive?: string; files?: boolean; privateThreads?: boolean; log?: (line: string) => void }
 
 export async function importDiscord(rest: DiscordRest, config: HubConfig, paths: HubPaths, options: ImportOptions): Promise<ImportReport> {
   const log = options.log ?? ((line: string) => console.log(line))
@@ -157,7 +159,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const channels = only ? usable.filter((c) => only.has(c.id) || (c.type === 4 && usable.some((x) => only.has(x.id) && x.parent_id === c.id))) : usable
       if (only && !channels.some((c) => only.has(c.id))) throw new Error(`None of ${[...only].join(', ')} is a text channel the bot can see in ${guild.name}`)
       await hub.call('POST', '/admin/mirror/channels', channels.map((c) => ({ ...c, guild_id: guildId })))
-      const listedThreads = await listThreads(rest, guildId, channels)
+      const listedThreads = await listThreads(rest, guildId, channels, { privateThreads: options.privateThreads !== false })
       // A server with thousands of agent sessions: in slices the hub takes in one request. The
       // Discord copies of hub threads (a session started in the hub, shown on Discord in a thread
       // of its own) are not brought in: the hub names them, and they are left out from here on.
