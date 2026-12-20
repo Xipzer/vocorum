@@ -78,3 +78,24 @@ test.skipIf(!behaviour)("a computer: an entry an agent's open once marked reads 
     expect(await hash(p)).toBe(`#/c/${a.id}`)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)("a computer: an entry another account left says nothing to his Workspace, which then names its file", async () => {
+  const p = await f.page('desktop')
+  try {
+    await openThread(p, a, 'Notes attached.')
+    // He keeps it open in this thread (the button), then goes Back: the entry before it, shut for him.
+    await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
+    await pop(p).locator('.look-doc h1', { hasText: 'Walk notes' }).waitFor()
+    await p.goBack()
+    await pop(p).waitFor({ state: 'detached' })
+    const me = await p.evaluate((thread) => Object.keys(localStorage).find((k) => k.startsWith('board-open:') && k.endsWith(`:${thread}`))?.split(':')[1], a.id)
+    expect(me).toBeTruthy()
+    // That entry as another account left it (one signed in before him in this tab).
+    await p.evaluate((thread) => history.replaceState({ ...history.state, vocorumBoard: { account: 'someone-else', thread, open: false } }, ''), a.id)
+    await p.reload()
+    // His own kept-open draws it, and what it shows is named in the address, as his.
+    await pop(p).locator('.look-doc h1', { hasText: 'Walk notes' }).waitFor()
+    await expect.poll(() => hash(p)).toBe(`#/c/${a.id}?w=notes.md@1`)
+    expect(await p.evaluate(() => history.state?.vocorumBoard?.account)).toBe(me)
+  } finally { await p.context().close() }
+}, 60_000)

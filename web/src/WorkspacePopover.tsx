@@ -208,17 +208,17 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   useEffect(() => {
     if (!item) return
     const value = addressOf(item, v)
-    if (address !== value) setWorkspaceItem(channelId, value, false)
+    if (address !== value) setWorkspaceItem(viewer ?? '', channelId, value, false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item, v, address, channelId, asked])
-  const show = (next: Item, nv = versionsOf(next) - 1, push = true) => setWorkspaceItem(channelId, addressOf(next, nv), push && next.id !== item?.id)
+  const show = (next: Item, nv = versionsOf(next) - 1, push = true) => setWorkspaceItem(viewer ?? '', channelId, addressOf(next, nv), push && next.id !== item?.id)
   // On the newest version when a newer one arrives: that one is shown. On an older one he chose, he stays.
   const latest = item ? newest(item) : 0
   const was = useRef<{ id: string; latest: number } | null>(null)
   useEffect(() => {
     const before = was.current
     was.current = item ? { id: item.id, latest } : null
-    if (item && before?.id === item.id && latest > before.latest && versionAt(item, v) === before.latest) setWorkspaceItem(channelId, addressOf(item, versionsOf(item) - 1), false)
+    if (item && before?.id === item.id && latest > before.latest && versionAt(item, v) === before.latest) setWorkspaceItem(viewer ?? '', channelId, addressOf(item, versionsOf(item) - 1), false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item?.id, latest])
   // The hub keeps the newest version of an agent's item he has looked at, and an agent asking

@@ -10,17 +10,26 @@ const route = () => {
   return m ? { id: m[1]!, q: new URLSearchParams(m[2] ?? '') } : null
 }
 
+// What the entry he is on says of `thread`'s Workspace for `account`: open, shut, or nothing (then the
+// address and his kept-open preference decide). One reading, for what draws it and what writes it: an
+// entry another account left says nothing here. An entry an agent's open: true once marked (auto, from
+// before the Workspace opened only from his click) says shut: nothing opens by itself.
+function entrySays(account: string, thread: string): 'open' | 'shut' | null {
+  const nav = history.state?.vocorumBoard
+  if (nav?.thread !== thread) return null
+  if (nav.auto) return 'shut'
+  if (nav.account !== account) return null
+  return nav.open ? 'open' : 'shut'
+}
+
 export function boardForLocation(account: string) {
   const r = route()
   if (!r) return null
   const id = r.id
   if (r.q.get('p') === 'board' || r.q.has('w')) return id
   if (isPhone()) return null
-  const nav = history.state?.vocorumBoard
-  // An entry an agent's open: true once marked (auto, before the Workspace opened only from his click)
-  // reads as shut: nothing opens by itself.
-  if (nav?.thread === id && nav.auto) return null
-  if (nav?.thread === id && nav.account === account) return nav.open ? id : null
+  const says = entrySays(account, id)
+  if (says) return says === 'open' ? id : null
   return localStorage.getItem(key(account, id)) === 'open' ? id : null
 }
 
@@ -36,18 +45,15 @@ export function workspaceItem(): string | null {
 // The entry he is on is this thread's Workspace's: its chat, and not one that says its Workspace is shut
 // (the entry before he opened it, which Back lands on). Decided when a write runs, not when it was asked:
 // a Workspace still drawn as his Back or a link to another chat lands names nothing over his move.
-const ownEntry = (thread: string) => {
-  const board = history.state?.vocorumBoard
-  return route()?.id === thread && !(board?.thread === thread && board.open === false)
-}
+const ownEntry = (account: string, thread: string) => route()?.id === thread && entrySays(account, thread) !== 'shut'
 
 /** Show another item: a step Back returns to the one before (`push`), or in its place. */
-export function setWorkspaceItem(thread: string, item: string, push: boolean) {
+export function setWorkspaceItem(account: string, thread: string, item: string, push: boolean) {
   const url = `#/c/${thread}?w=${item}`
   writeEntry(() => {
-    if (location.hash === url || !ownEntry(thread)) return null
+    if (location.hash === url || !ownEntry(account, thread)) return null
     const depth = (history.state?.vocorumWs ?? 0) + (push ? 1 : 0)
-    return { push, url, state: { ...history.state, vocorumBoard: { account: history.state?.vocorumBoard?.account, thread, open: true }, vocorumWs: depth } }
+    return { push, url, state: { ...history.state, vocorumBoard: { account, thread, open: true }, vocorumWs: depth } }
   }, () => window.dispatchEvent(new Event('hashchange')))
 }
 /** How many items were shown before this one in this visit, so the item menu's Back has one to go to. */
