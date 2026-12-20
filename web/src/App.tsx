@@ -59,6 +59,7 @@ import { clearAsked, markAsked } from './board-asks.ts'
 import { copyUserId, profileSheet, selfSheet } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { CreateChannelDialog } from './CreateChannel.tsx'
+import { ProjectDialogs } from './NewProject.tsx'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
@@ -1982,13 +1983,15 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   drawn('sidebar')
   const online = useStore((d) => d.online)
   // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
-  const machines = useStore((d) => d.machines.map(({ name, online }) => ({ name, online })), (a, b) => a.length === b.length && a.every((m, i) => m.name === b[i]!.name && m.online === b[i]!.online))
+  const machines = useStore((d) => d.machines.map(({ name, online, features }) => ({ name, online, projects: features?.includes('projects') === true })), (a, b) => a.length === b.length && a.every((m, i) => m.name === b[i]!.name && m.projects === b[i]!.projects && m.online === b[i]!.online))
   const favourites = useStore((d) => d.favourites)
   const mentionCounts = useStore((d) => d.mentions)
   const held = useStore((d) => d.held)
   const [sheet, setSheet] = useState<(SheetSpec & { signal?: AbortSignal }) | null>(null)
   // Discord's Create Channel dialog, from the server menu.
   const [creating, setCreating] = useState<{ guildId: string; category: boolean; parent?: Channel } | null>(null)
+  // New project on a machine, from its category's "+" (Rails from #general to projects).
+  const [project, setProject] = useState<string | null>(null)
   const [mask, changeMask] = useThreadFilter(state.me.id,guild)
   const collapseKey = `collapsed:${navigationViewer(state)}`
   const filtering = mask !== ALL_MARKS
@@ -2494,7 +2497,12 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
               {/* Discord's "+" on a category: a new channel in it, for who may manage its channels. A
                   phone's and an iPad's list has none, as Discord's there: it is in the category's own
                   menu (a long press) and in the server's. */}
-              {category && !drag && desktop && can(P.MANAGE_CHANNELS, category) && (
+              {/* A machine that makes projects: its "+" is a new project there (a folder and its channel). */}
+              {category && !drag && desktop && state.hub_owner === true && machineOf(category)?.projects ? (
+                <button className="icon-button category-add" onClick={() => setProject(machineOf(category)!.name)} aria-label={`New project on ${machineOf(category)!.name}`} title="New project">
+                  <Icon name="plus" size={16} />
+                </button>
+              ) : category && !drag && desktop && can(P.MANAGE_CHANNELS, category) && (
                 <button className="icon-button category-add" onClick={() => setCreating({ guildId: guild, category: false, parent: category })} aria-label="Create Channel" title="Create Channel">
                   <Icon name="plus" size={16} />
                 </button>
@@ -2522,6 +2530,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       {/* On the body: the sidebar is a containing block (contain: layout), so a backdrop left
           inside it would cover the list only and a click in the chat would not close the menu. */}
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
+      {project && <ProjectDialogs machine={project} onClose={() => setProject(null)} />}
       {creating && <CreateChannelDialog guildId={creating.guildId} category={creating.category} parent={creating.parent} onClose={() => setCreating(null)} />}
     </nav>
   )

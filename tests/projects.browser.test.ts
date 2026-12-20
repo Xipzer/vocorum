@@ -1,0 +1,141 @@
+// Rails from #general to projects (the app's half; the machine side is the hub's): a machine's
+// category "+" and #general open New project (a name, the folder it makes under the machine's projects
+// folder, Create, then its channel); Add a folder that's already there lists the machine's
+// project-like folders not yet connected, one click each, moving into the projects folder only offered.
+// The hub's answers here are fixtures of the agreed shape (GET/POST /client/machines/:machine/projects).
+import type { Page, Route } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const LIST = {
+  root: { path: '~/Projects', how: 'found' },
+  projects: [{ channel_id: '140000000000000101', name: 'kimaki', directory: '~/code/kimaki' }],
+  candidates: [
+    { path: '~/code/site', name: 'site', kind: 'git', under_root: false },
+    { path: '~/Projects/notes', name: 'notes', kind: 'package', under_root: true },
+  ],
+}
+
+// The demo machine (workstation) says it can make projects, or not.
+async function machine(p: Page, projects = true) {
+  await p.route('**/client/overview', async (r: Route) => {
+    const real = await (await r.fetch()).json() as { machines: Array<{ name: string }> }
+    await r.fulfill({ json: { ...real, machines: real.machines.map((m) => ({ ...m, online: true, ...(projects && { features: ['projects'] }) })) } })
+  })
+}
+
+test.skipIf(!behaviour)('a machine\'s "+" makes a new project: its folder shown first, then its channel opens', async () => {
+  const p = await f.page('desktop')
+  try {
+    await machine(p)
+    const made: unknown[] = []
+    let refuse = true
+    await p.route('**/client/machines/workstation/projects', (r) => {
+      if (r.request().method() === 'GET') return r.fulfill({ json: LIST })
+      made.push(r.request().postDataJSON())
+      if (refuse) return r.fulfill({ status: 409, json: { message: 'exists' } })
+      return r.fulfill({ json: { channel_id: f.demo.website.id, directory: '~/Projects/my-app' } })
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'New project on workstation' }).click()
+    const dialog = p.getByRole('dialog', { name: 'New project' })
+    await dialog.getByText('on workstation').waitFor()
+    await dialog.getByLabel('Project name').fill('My App!')
+    // Where it goes, before anything is made.
+    await expect.poll(() => dialog.locator('.new-project-folder').textContent()).toBe('~/Projects/my-app')
+    if (process.env['PROJECT_SHOTS']) await dialog.screenshot({ path: `${process.env['PROJECT_SHOTS']}/new-project.png` })
+    await dialog.getByRole('button', { name: 'Create project' }).click()
+    // Already there: said in his words, and nothing opens.
+    await expect.poll(() => dialog.getByRole('alert').textContent()).toBe('There is already a project called my-app on workstation.')
+    refuse = false
+    await dialog.getByRole('button', { name: 'Create project' }).click()
+    await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${f.demo.website.id}`)
+    await expect.poll(() => dialog.count()).toBe(0)
+    expect(made).toEqual([{ name: 'My App!' }, { name: 'My App!' }])
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('an offline machine, or one that does not answer, is said so plainly', async () => {
+  const p = await f.page('desktop')
+  try {
+    await machine(p)
+    let status = 503
+    await p.route('**/client/machines/workstation/projects', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: LIST }) : r.fulfill({ status, json: { message: 'x' } })))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'New project on workstation' }).click()
+    const dialog = p.getByRole('dialog', { name: 'New project' })
+    await dialog.getByLabel('Project name').fill('notes2')
+    await dialog.getByRole('button', { name: 'Create project' }).click()
+    await expect.poll(() => dialog.getByRole('alert').textContent()).toBe('workstation is offline. Start it, then try again.')
+    status = 504
+    await dialog.getByRole('button', { name: 'Create project' }).click()
+    await expect.poll(() => dialog.getByRole('alert').textContent()).toBe('workstation did not answer. Try again.')
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('folders already on the machine: one click each, moving into the projects folder only offered', async () => {
+  const p = await f.page('desktop')
+  try {
+    await machine(p)
+    const connected: unknown[] = []
+    await p.route('**/client/machines/workstation/projects', (r) => r.fulfill({ json: LIST }))
+    await p.route('**/client/machines/workstation/projects/connect', (r) => {
+      connected.push(r.request().postDataJSON())
+      return r.fulfill({ json: { channel_id: f.demo.website.id, directory: '~/Projects/notes' } })
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'New project on workstation' }).click()
+    await p.getByRole('dialog', { name: 'New project' }).getByRole('button', { name: 'Add a folder that\'s already there' }).click()
+    const dialog = p.getByRole('dialog', { name: 'Add existing folders' })
+    const row = (name: string) => dialog.locator('.project-folder', { hasText: name })
+    await row('site').waitFor()
+    // Outside the projects folder: connect it where it is, or move it in first.
+    expect(await row('site').getByRole('button').allTextContents()).toEqual(['Connect', 'Move into ~/Projects'])
+    expect(await row('notes').getByRole('button').allTextContents()).toEqual(['Connect'])
+    if (process.env['PROJECT_SHOTS']) await dialog.screenshot({ path: `${process.env['PROJECT_SHOTS']}/existing-folders.png` })
+    await row('notes').getByRole('button', { name: 'Connect' }).click()
+    await expect.poll(() => row('notes').getByRole('button').allTextContents()).toEqual(['Open'])
+    expect(connected).toEqual([{ path: '~/Projects/notes', move: false }])
+    await row('site').getByRole('button', { name: 'Move into ~/Projects' }).click()
+    await expect.poll(() => connected).toEqual([{ path: '~/Projects/notes', move: false }, { path: '~/code/site', move: true }])
+    await row('notes').getByRole('button', { name: 'Open' }).click()
+    await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${f.demo.website.id}`)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('#general offers a new project on the machine that answers there; a machine that cannot keeps Create Channel', async () => {
+  const p = await f.page('desktop')
+  try {
+    await machine(p, false)
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'Create Channel' }).first().waitFor()
+    expect(await p.getByRole('button', { name: 'New project on workstation' }).count()).toBe(0)
+    await p.close()
+    const q = await p.context().newPage()
+    await machine(q)
+    await q.route('**/client/machines/workstation/projects', (r) => r.fulfill({ json: LIST }))
+    await q.route('**/client/state', async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), general_agent: { channel_id: f.demo.website.id, machine: 'workstation' } } }))
+    await f.go(q, `#/c/${f.demo.website.id}`)
+    if (process.env['PROJECT_SHOTS']) {
+      await q.locator('.channel-start .start-project').waitFor()
+      await q.locator('.channel-start').screenshot({ path: `${process.env['PROJECT_SHOTS']}/general-start.png` })
+    }
+    await q.locator('.channel-start').getByRole('button', { name: 'New project' }).click()
+    await q.getByRole('dialog', { name: 'New project' }).getByText('on workstation').waitFor()
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)

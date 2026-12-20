@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
+import { ProjectDialogs } from './NewProject.tsx'
 import { Icon } from './icons.tsx'
 import { bits, can, channelIcon, isPrivate, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
@@ -17,6 +18,13 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
   const thread = THREAD_TYPES.has(channel.type)
   const locked = !thread && isPrivate(channel)
   const manage = !thread && can(P.MANAGE_CHANNELS, channel)
+  // #general, where the first machine's agent answers: for lasting work, a project on that machine.
+  const projectsOn = useStore((d) => {
+    const general = d.state?.general_agent
+    if (thread || d.state?.hub_owner !== true || general?.channel_id !== channel.id) return null
+    return d.machines.find((m) => m.name === general.machine)?.features?.includes('projects') ? general.machine : null
+  })
+  const [project, setProject] = useState(false)
   return (
     <div className={`channel-start${thread ? ' thread-start' : locked ? ' private' : ''}`}>
       <span className="start-icon">
@@ -41,6 +49,15 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
         </div>
       )}
       {locked && <WhoCanSee channel={channel} />}
+      {projectsOn && !firstRun && (
+        <div className="start-project">
+          <p>One-off tasks fit here; for lasting work, start a new project.</p>
+          <button className="button small" onClick={() => setProject(true)}>
+            <Icon name="plus" size={16} /> <span>New project</span>
+          </button>
+        </div>
+      )}
+      {projectsOn && project && <ProjectDialogs machine={projectsOn} onClose={() => setProject(false)} />}
       {firstRun && !thread && (
         <div className="start-steps">
           <AskInGeneral channelId={channel.id} />

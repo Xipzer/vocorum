@@ -138,3 +138,15 @@
     white-space: nowrap;
   }
 }
+
+/* #general: for lasting work, a new project on the machine that answers there (NewProject.tsx). */
+.channel-start .start-project {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+.channel-start .start-project p {
+  margin: 0;
+}

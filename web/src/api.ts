@@ -260,7 +260,12 @@ export type ThreadModel = { id: string; provider?: string; effort?: string; agen
 export type ThreadLive =
   | { thread_id: string; run: string; seq: number; reasoning: { block: string; offset: number; text: string } | null; tools: Array<{ id: string; name: string; title: string | null; status: 'running' | 'done' | 'failed'; progress: string | null }> }
   | { thread_id: string; run: null }
-export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number }
+// features: what its machine side can do ('projects': New project and Add existing folders).
+export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[] }
+// A machine's projects folder, its connected projects, and its project-like folders not yet connected
+// (null while the machine is still looking). Paths with ~ for home.
+export type ProjectFolder = { path: string; name: string; kind: 'git' | 'package' | 'other'; under_root: boolean }
+export type MachineProjects = { root: { path: string; how: 'found' | 'created' | 'set' } | null; projects: Array<{ channel_id: string; name: string; directory: string }>; candidates: ProjectFolder[] | null }
 export type InteractionResult = { interactionId: string; acknowledged: boolean; type: number | null; data: any }
 
 export type HubRelease = { commit: string; date: string; title: string; notes: string[] }
@@ -480,6 +485,9 @@ export const api = {
   forget: (id: string) => call('/client/schedules/' + id, { method: 'DELETE' }),
   snooze: (id: string, at: number) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at } }),
   dms: () => call<{ channels: ChannelIn[] }>('/client/dms'),
+  machineProjects: (machine: string) => call<MachineProjects>(`/client/machines/${encodeURIComponent(machine)}/projects`),
+  createProject: (machine: string, name: string) => call<{ channel_id: string; directory: string }>(`/client/machines/${encodeURIComponent(machine)}/projects`, { method: 'POST', json: { name } }),
+  connectFolder: (machine: string, path: string, move: boolean) => call<{ channel_id: string; directory: string }>(`/client/machines/${encodeURIComponent(machine)}/projects/connect`, { method: 'POST', json: { path, move } }),
   openDm: (to: { recipient_id: string } | { machine: string }) => call<Channel>('/client/dms', { method: 'POST', json: to }),
   markUnread: (channelId: string, messageId: string, viewer?: string) => call('/client/read', { method: 'PUT', json: { unread: { [channelId]: messageId }, viewer } }),
   setOutput: (channelId: string, output: boolean | null) => call(`/client/channels/${channelId}/output`, output === null ? { method: 'DELETE' } : { method: 'PUT', json: { output } }),
