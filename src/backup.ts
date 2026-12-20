@@ -105,7 +105,8 @@ function place(from: string, to: string, link: boolean, earlier: string | null =
   const source = fs.statSync(from)
   if (earlier) {
     const before = fs.statSync(earlier, { throwIfNoEntry: false })
-    if (before?.isFile() && before.size === source.size && Math.trunc(before.mtimeMs) === Math.trunc(source.mtimeMs)) {
+    // A copy carries its file's time to the millisecond, rounded (a Date): compare both rounded.
+    if (before?.isFile() && before.size === source.size && Math.round(before.mtimeMs) === Math.round(source.mtimeMs)) {
       try {
         fs.linkSync(earlier, to)
         return

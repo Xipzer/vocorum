@@ -379,6 +379,8 @@ test('a later backup beside an earlier one holds what did not change as the same
     fs.mkdirSync(saved('1575400000000000001'), { recursive: true })
     fs.writeFileSync(saved('1575400000000000001', '0-same.pdf'), 'never changes '.repeat(50_000))
     fs.writeFileSync(saved('1575400000000000001', '1-again.pdf'), 'as it was '.repeat(50_000))
+    // A time past the half millisecond: its copy's time is rounded up, not cut down.
+    fs.utimesSync(saved('1575400000000000001', '0-same.pdf'), 1_766_000_000.0006, 1_766_000_000.0006)
     const shelf = path.join(work, 'shelf')
     const first = path.join(shelf, 'first')
     await backup(h.paths, first)
