@@ -48,6 +48,26 @@ async function defaultRow(db: string, directory: string, waitMs: number) {
   }
 }
 
+// True only when the channel and every thread in it (Kimaki's welcome starts one, and every session is
+// one) hold the bot's messages alone, each within one page. Anything unread, or an error, keeps it.
+async function onlyKimaki(bot: DiscordRest, guild: string, channel: string) {
+  const PAGE = 100
+  try {
+    const me = (await bot.get<{ id: string }>('/users/@me')).id
+    const active = (await bot.get<{ threads: Channel[] }>(`/guilds/${guild}/threads/active`)).threads.filter((c) => c.parent_id === channel)
+    const archived = await Promise.all(['public', 'private'].map((kind) => bot.get<{ threads: Channel[]; has_more?: boolean }>(`/channels/${channel}/threads/archived/${kind}?limit=${PAGE}`)))
+    if (archived.some((page) => page.has_more)) return false
+    const threads = [...active, ...archived.flatMap((page) => page.threads)]
+    for (const id of [channel, ...new Set(threads.map((c) => c.id))]) {
+      const messages = await bot.get<Message[]>(`/channels/${id}/messages?limit=${PAGE}`)
+      if (messages.length >= PAGE || !messages.every((m) => m.author?.id === me)) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machine, waitMs = 300_000, hubUrl = `http://127.0.0.1:${config.port}` }: { machine: string; waitMs?: number; hubUrl?: string }): Promise<GeneralResult> {
   const bot = new DiscordRest(botToken(paths, machine), `${hubUrl}/api/v10`)
   const guild = config.guildId
@@ -76,12 +96,10 @@ export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machin
     } finally {
       conn.close()
     }
-    // The extra channel goes only when nobody but Kimaki wrote in it.
+    // The extra channel goes only when nobody but Kimaki wrote in it or in any of its threads.
     const extra = channels.find((c) => c.id === own)
     if (extra) {
-      const me = (await bot.get<{ id: string }>('/users/@me')).id
-      const messages = await bot.get<Message[]>(`/channels/${own}/messages?limit=100`)
-      if (messages.every((m) => m.author?.id === me)) {
+      if (await onlyKimaki(bot, guild, own)) {
         const gone = await bot.call('DELETE', `/channels/${own}`)
         if (gone.status >= 200 && gone.status < 300) removed.push(own)
         else kept.push(own)

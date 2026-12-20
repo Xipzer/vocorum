@@ -83,3 +83,36 @@ test('a Home server without #general gets one, and an extra channel someone wrot
   expect(done.kept).toEqual([k.own.id])
   expect(await t.hub.twin.prisma.channel.findUnique({ where: { id: k.own.id } })).not.toBeNull()
 })
+
+// Review T1: Kimaki's welcome starts a thread, and a session is a thread on the bot's message, so a
+// channel where only the bot wrote can still hold his words in a thread. Such a channel is kept; a
+// thread with only the bot's own prompt is still what onboarding leaves.
+test('an extra channel whose welcome thread he answered in is kept; one with only the bot\'s thread goes', async () => {
+  const { kimakiGeneral } = await import('../src/kimaki-general.ts')
+  const { generateSnowflake } = await import('discord-digital-twin/src')
+  for (const [machine, answered] of [['studio', true], ['den', false]] as const) {
+    fs.rmSync(path.join(t.paths.root, 'kimaki-data', 'kimaki.db'), { force: true })
+    const k = await freshKimaki(machine)
+    const [welcome] = await k.bot.get<{ id: string }[]>(`/channels/${k.own.id}/messages?limit=1`)
+    const thread = (await k.bot.call<Channel>('POST', `/channels/${k.own.id}/messages/${welcome!.id}/threads`, { name: 'Welcome' })).data!
+    await k.bot.call('POST', `/channels/${thread.id}/messages`, { content: 'Ask me anything here' })
+    if (answered) await t.hub.twin.mirrorMessage({ id: generateSnowflake(), channelId: thread.id, authorId: t.config.ownerUserId, content: 'my plan', timestamp: new Date() })
+    const done = await kimakiGeneral(loadConfig(t.paths)!, t.paths, { machine, waitMs: 5_000, hubUrl: t.hub.localUrl })
+    expect(done.kept).toEqual(answered ? [k.own.id] : [])
+    expect(done.removed).toEqual(answered ? [] : [k.own.id])
+  }
+})
+
+// Review W1: only one page of messages is read, so a channel with more than that is kept.
+test('an extra channel with more messages than one read returns is kept', async () => {
+  const { kimakiGeneral } = await import('../src/kimaki-general.ts')
+  const { generateSnowflake } = await import('discord-digital-twin/src')
+  fs.rmSync(path.join(t.paths.root, 'kimaki-data', 'kimaki.db'), { force: true })
+  const k = await freshKimaki('attic', { personSays: 'first words' })
+  const me = (await k.bot.get<{ id: string }>('/users/@me')).id
+  const start = Date.now()
+  for (let i = 0; i < 100; i++) await t.hub.twin.mirrorMessage({ id: generateSnowflake(), channelId: k.own.id, authorId: me, content: `log ${i}`, timestamp: new Date(start + 1000 + i) })
+  const done = await kimakiGeneral(loadConfig(t.paths)!, t.paths, { machine: 'attic', waitMs: 5_000, hubUrl: t.hub.localUrl })
+  expect(done.kept).toEqual([k.own.id])
+  expect(await t.hub.twin.prisma.channel.findUnique({ where: { id: k.own.id } })).not.toBeNull()
+})
