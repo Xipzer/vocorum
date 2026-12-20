@@ -87,7 +87,8 @@ export function Tooltips() {
   useEffect(() => {
     let timer = 0
     let gone = 0
-    let lastHidden = 0
+    // On the steady clock: a time sync stepping the wall clock must not change the hand-off.
+    let lastHidden = -Infinity
     let current: HTMLElement | null = null
     // A tip on screen or on its way out: with none, a hide (every scroll of anything) does nothing.
     let up = false
@@ -103,7 +104,7 @@ export function Tooltips() {
         setTip({ text, anchor: el, beside: el.matches(BESIDE), wide: 'tipWide' in el.dataset })
       }
       // Moving between controls keeps the tooltip up without waiting again.
-      if (now || !el.matches('.channel-list *') || Date.now() - lastHidden < 600) place()
+      if (now || !el.matches('.channel-list *') || performance.now() - lastHidden < 600) place()
       else timer = window.setTimeout(place, ROW_DELAY)
     }
     // Discord fades a tooltip out over ~50 ms.
@@ -111,7 +112,7 @@ export function Tooltips() {
       clearTimeout(timer)
       if (!up && !current) return
       up = false
-      if (current) lastHidden = Date.now()
+      if (current) lastHidden = performance.now()
       current = null
       setTip((t) => (t && !t.out ? { ...t, out: true } : t))
       clearTimeout(gone)

@@ -147,7 +147,8 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
   const view = { display, onCompose, onV, thread, item: item.id, hub: item, title: item.title, v: version.v, attachment, newest: item.v, last: item.versions.length - 1 }
   // A replacement page is a new action target, even under the same item ID.
   const lastAction = useRef<{ attachment?: string; at: number } | null>(null)
-  const live = useRef({ ...view, asking: false, said: 0, kit: 1 })
+  // Times on the steady clock: a time sync stepping the wall clock must not open or shut these.
+  const live = useRef({ ...view, asking: false, said: -Infinity, kit: 1 })
   Object.assign(live.current, view)
 
   // The bridge: only this frame's own window is heard, and every request is answered.
@@ -170,10 +171,10 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         const words = messageText(m.params)
         if (!words) return refuse('The message is empty.')
         if (words.length > MESSAGE_MAX) return refuse(`The message is over ${MESSAGE_MAX} characters.`)
-        if (Date.now() - state.said < MESSAGE_EVERY_MS) return refuse('Too soon after the last message.')
+        if (performance.now() - state.said < MESSAGE_EVERY_MS) return refuse('Too soon after the last message.')
         // Into his message box, under the page's name; he reads it and presses Send.
         if (!typeIntoBox(`[${state.title}] ${words}`)) return refuse('There is no message box to write in here.')
-        state.said = Date.now()
+        state.said = performance.now()
         state.onCompose()
         return reply({})
       }
@@ -197,14 +198,14 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         if (state.v !== state.newest) return refuse(`${NEWEST_ONLY}.`)
         if (!state.attachment) return refuse('This page cannot send answers.')
       }
-      const repeated = () => lastAction.current && lastAction.current.attachment === state.attachment && Date.now() - lastAction.current.at < ACTION_EVERY_MS
+      const repeated = () => lastAction.current && lastAction.current.attachment === state.attachment && performance.now() - lastAction.current.at < ACTION_EVERY_MS
       if (m.method === 'vocorum/action') {
         const { name, data } = (m.params ?? {}) as { name?: unknown; data?: unknown }
         if (typeof name !== 'string' || !name) return refuse('An action needs a name.')
         const refusal = sendRefusal(state.thread, state.hub)
         if (refusal) return refuse(refusal)
         if (repeated()) return refuse('Too soon after the last action.')
-        lastAction.current = { attachment: state.attachment, at: Date.now() }
+        lastAction.current = { attachment: state.attachment, at: performance.now() }
         // The hub hands it to the machine that published the page, and says whether its agent took it.
         return void call<{ result: 'done' | 'unanswered' }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, attachment: state.attachment, name, data: data ?? null } }).then(
           (answer) => (answer.result === 'done' ? reply({}) : refuse('The agent did not answer.')),
@@ -256,7 +257,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         const refusal = sendRefusal(state.thread, state.hub)
         if (refusal) return refuse(refusal)
         if (repeated()) return refuse('Too soon after the last send.')
-        lastAction.current = { attachment: state.attachment, at: Date.now() }
+        lastAction.current = { attachment: state.attachment, at: performance.now() }
         return void call<{ result: 'done' | 'unanswered'; sent?: { v: number; at: string; picks: Picks; user_id: string } }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, attachment: state.attachment, name: 'briefing', data } }).then(
           (answer) => {
             if (answer.result !== 'done' || !answer.sent) return refuse('The agent did not answer. Your answers are kept: send again.')

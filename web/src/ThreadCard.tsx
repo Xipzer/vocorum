@@ -24,7 +24,8 @@ import { selectedModel } from './models.ts'
 // moving to the next row soon after keeps the card up without waiting again.
 const DELAY = 400
 const AGAIN = 600
-let lastHidden = 0
+// On the steady clock: a time sync stepping the wall clock must not change the hand-off.
+let lastHidden = -Infinity
 let lastTop = 0
 
 // All sidebar previews keep the row clear. Size to the room beside the list
@@ -78,7 +79,7 @@ export function useThreadCard() {
     clearTimeout(timer.current)
     // Crossing a row before its preview opens isn't a card-to-card handoff.
     if (!current.shown) return
-    lastHidden = leavingRow ? Date.now() : 0
+    lastHidden = leavingRow ? performance.now() : -Infinity
     setOut(true)
     timer.current = window.setTimeout(() => (setAt(null), setOut(false)), motion() === 'auto' ? 0 : 50)
   }
@@ -100,7 +101,7 @@ export function useThreadCard() {
     }
     // The browser can send pointerleave before the list's scroll event.
     // Only hand off a visible card while the list is still in the same place.
-    if (top === lastTop && Date.now() - lastHidden < AGAIN) show()
+    if (top === lastTop && performance.now() - lastHidden < AGAIN) show()
     else {
       setAt(null)
       timer.current = window.setTimeout(show, DELAY)

@@ -236,6 +236,38 @@ test.skipIf(!behaviour || !kit)('a page the agent wrote is shown live, with no o
   await p.context().close()
 }, 90_000)
 
+test.skipIf(!behaviour || !kit)('the page\'s one message a second is timed on the steady clock: a time sync stepping the wall clock neither lets one through nor holds one back', async () => {
+  const p = await device('desktop')
+  // The wall clock as a time sync steps it, in the app's window only; the steady clock runs on.
+  await p.addInitScript(() => {
+    const real = Date.now.bind(Date)
+    const w = window as unknown as { stepped: number }
+    w.stepped = 0
+    Date.now = () => real() + w.stepped
+  })
+  const step = (ms: number) => p.evaluate((ms) => { (window as unknown as { stepped: number }).stepped += ms }, ms)
+  try {
+    await openThread(p)
+    await workspaceButton(p).click()
+    const ask = inPage(p).getByRole('button', { name: 'Ask about the slow deploy' })
+    const draft = p.locator('.app > .chat .composer textarea')
+    const words = '[Deploy dashboard] Why did the 14:20 deploy take 9 minutes?'
+    await ask.click()
+    await expect.poll(() => draft.inputValue()).toBe(words)
+    await draft.fill('')
+    // Ahead by 5 s straight after: still within the second, so refused.
+    await step(5000)
+    await ask.click()
+    await expect.poll(() => textOf(inPage(p).locator('#out'))).toBe('Too soon after the last message.')
+    expect(await draft.inputValue()).toBe('')
+    // Back by 5 s, and a second and a little of steady time on: due, so taken.
+    await step(-10_000)
+    await p.waitForTimeout(1100)
+    await ask.click()
+    await expect.poll(() => draft.inputValue()).toBe(words)
+  } finally { await p.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour || !kit)('a new version arrives while he looks, an ask to look marks the button and opens nothing, and what he has seen is kept', async () => {
   const p = await device('desktop')
   await openThread(p)
