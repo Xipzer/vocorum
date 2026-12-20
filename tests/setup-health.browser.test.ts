@@ -136,6 +136,34 @@ test.skipIf(!behaviour)('Bring over starts the import of that server and reads t
   }
 }, 60_000)
 
+test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New project, there; the rows are read again after', async () => {
+  const p = await f.page('desktop')
+  try {
+    const folders = { id: 'projects desk', group: 'machines', state: 'todo', title: 'Projects on desk', line: 'New projects go in /srv/work. 1 connected. 1 more folder there looks like a project.', run: { id: 'project-folders', label: 'Add folders', machine: 'desk' } }
+    const create = { id: 'projects bench', group: 'machines', state: 'done', title: 'Projects on bench', line: 'New projects go in /srv/work. None connected yet.', run: { id: 'project-new', label: 'New project', machine: 'bench' } }
+    let reads = 0
+    await p.route('**/client/setup/health?*', (r) => r.fallback())
+    await p.route('**/client/setup/health', (r) => (reads++, r.fulfill({ json: { ...HEALTH, rows: [folders, create, ...HEALTH.rows] } })))
+    const list = { root: { path: '/srv/work', how: 'found' }, projects: [], candidates: [{ path: '/srv/old/tool', name: 'tool', kind: 'git', under_root: false }] }
+    await p.route('**/client/machines/*/projects', (r) => r.fulfill({ json: list }))
+    const content = await open(p, 'desktop')
+    await content.locator('[data-check="projects desk"]').waitFor()
+    if (process.env['PROJECT_SHOTS']) await content.locator('.settings-list').filter({ has: p.locator('[data-check="projects desk"]') }).screenshot({ path: `${process.env['PROJECT_SHOTS']}/health-projects.png` })
+    await content.locator('[data-check="projects desk"]').getByRole('button', { name: 'Add folders' }).click()
+    const existing = p.getByRole('dialog', { name: 'Add existing folders' })
+    await existing.getByText('on desk', { exact: true }).waitFor()
+    await existing.locator('.project-folder', { hasText: 'tool' }).waitFor()
+    const before = reads
+    await existing.getByRole('button', { name: 'Done' }).click()
+    await expect.poll(() => existing.count()).toBe(0)
+    await expect.poll(() => reads).toBeGreaterThan(before)
+    await content.locator('[data-check="projects bench"]').getByRole('button', { name: 'New project' }).click()
+    await p.getByRole('dialog', { name: 'New project' }).getByText('on bench').waitFor()
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('a computer that is no machine can be ignored; ignored rows are counted at the end and can come back', async () => {
   const p = await f.page('desktop')
   try {

@@ -2,6 +2,7 @@
 // and what went wrong, in plain words, from the same checks as `vocorum doctor`. No line on it is a
 // command to type: fixing is the page's own buttons, never a terminal.
 import { once } from 'node:events'
+import { ChannelType } from 'discord-api-types/v10'
 import { Client, GatewayIntentBits } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
@@ -9,7 +10,7 @@ import type { Check } from '../src/doctor.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ServerInventory, ServerRow } from '../src/discord-servers.ts'
-import { discordServerRows, healthRows, tailnetRows, type Health } from '../src/setup-health.ts'
+import { discordServerRows, healthRows, projectRows, tailnetRows, type Health } from '../src/setup-health.ts'
 import { memberDevice, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 const COMMAND = /\bvocorum\b|\bsystemctl\b|\bchmod\b|\bpnpm\b|\bjournalctl\b|\btailscale (serve|funnel|status)\b|\bcd \/|\bkimaki project\b|--[a-z]/
@@ -311,6 +312,51 @@ test('a machine that says which computer it is takes that computer off the list 
     const hello = await fetch(`${t.hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ features: [], node: { hostname: 'laptop', tailnet: { host_name: 'laptop-of-someone', dns_name: 'laptop-of-someone.example.ts.net.' } } }) })
     expect(hello.status).toBe(200)
     expect(await rows()).toEqual(['tailnet workshop', 'tailnet desk'])
+  } finally {
+    await client.destroy()
+  }
+}, 60_000)
+
+test('each machine that makes projects says where new ones go, and offers the folders not yet connected', () => {
+  const list = (candidates: number | null, root: string | null = '/srv/work') => ({
+    root: root ? { path: root, how: 'found' } : null,
+    projects: [{ channel_id: '140000000000000101', name: 'site', directory: '/srv/work/site' }],
+    candidates: candidates === null ? null : Array.from({ length: candidates }, (_, i) => ({ path: `/srv/old/tool${i}`, name: `tool${i}`, kind: 'git', under_root: false })),
+  })
+  expect(projectRows([{ machine: 'desk', list: list(0) }])).toEqual([
+    { id: 'projects desk', group: 'machines', state: 'done', title: 'Projects on desk', line: 'New projects go in /srv/work. 1 connected.', run: { id: 'project-new', label: 'New project', machine: 'desk' } },
+  ])
+  expect(projectRows([{ machine: 'desk', list: list(2) }])[0]).toMatchObject({ state: 'todo', line: 'New projects go in /srv/work. 1 connected. 2 more folders there look like projects.', run: { id: 'project-folders', label: 'Add folders', machine: 'desk' } })
+  expect(projectRows([{ machine: 'desk', list: list(1) }])[0]!.line).toBe('New projects go in /srv/work. 1 connected. 1 more folder there looks like a project.')
+  // Still looking for folders: what is known, nothing offered yet.
+  expect(projectRows([{ machine: 'desk', list: list(null) }])[0]).toMatchObject({ state: 'done', line: 'New projects go in /srv/work. 1 connected.' })
+  expect(projectRows([{ machine: 'desk', list: list(0, null) }])[0]).toMatchObject({ state: 'todo', line: 'No projects folder yet: the first new project makes one.', run: { id: 'project-new', label: 'New project', machine: 'desk' } })
+  expect(projectRows([{ machine: 'desk', list: null }])).toEqual([
+    { id: 'projects desk', group: 'machines', state: 'problem', title: 'Projects on desk', line: "desk didn't say where its projects are. Check now asks again." },
+  ])
+  for (const row of projectRows([{ machine: 'desk', list: list(2) }, { machine: 'desk', list: null }])) expect(row.line).not.toMatch(COMMAND)
+})
+
+test('the hub asks each machine that makes projects, and only those', async () => {
+  await t.hub.twin.simulateChannelCreate({ guildId: t.config.guildId, name: 'Kimaki bench', type: ChannelType.GuildCategory })
+  const made = await t.hub.store.addBot('bench')
+  await t.hub.reload()
+  const credential = `${made.clientId}:${made.secret}`
+  const client = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api` } })
+  client.on('raw', (p: { t: string; d: Record<string, unknown> }) => {
+    if (p.t !== 'PROJECTS') return
+    void fetch(`${t.hub.localUrl}/hub/projects/answers/${p.d['request']}`, { method: 'PUT', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ status: 200, body: { root: { path: '/srv/work', how: 'found' }, projects: [], candidates: [] } }) })
+  })
+  const ready = once(client, 'clientReady')
+  await client.login(credential)
+  await ready
+  const rows = async () => (await owner.json<Health>('/client/setup/health')).rows.filter((r) => r.id.startsWith('projects '))
+  try {
+    // Connected, but its Kimaki cannot make projects: no row.
+    expect(await rows()).toEqual([])
+    const hello = await fetch(`${t.hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ features: ['projects'] }) })
+    expect(hello.status).toBe(200)
+    expect(await rows()).toEqual([{ id: 'projects bench', group: 'machines', state: 'done', title: 'Projects on bench', line: 'New projects go in /srv/work. None connected yet.', run: { id: 'project-new', label: 'New project', machine: 'bench' } }])
   } finally {
     await client.destroy()
   }

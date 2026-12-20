@@ -43,6 +43,9 @@ import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } from './discord-servers.ts'
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
+import { PROJECTS_FEATURE } from './machine-projects.ts'
+
+const PROJECTS_ROW_MS = 8_000
 
 const INTERACTION_WAIT_MS = 3000
 // Code in a message, fenced or inline: a mention inside it is text.
@@ -129,7 +132,16 @@ export class ClientApi {
   private readonly commandAttempts = new Map<string, { fingerprint: string; answer: Promise<InteractionAnswer> }>()
   private setupHealth: SetupHealth | null = null
   get health() {
-    return (this.setupHealth ??= new SetupHealth(this.hub.options.paths, () => this.hub.discordServers.inventory(), () => this.hub.machineNodes(), {
+    return (this.setupHealth ??= new SetupHealth(this.hub.options.paths, () => this.hub.discordServers.inventory(), {
+      nodes: () => this.hub.machineNodes(),
+      // Each machine whose Kimaki makes projects, asked at once; one that has not answered within
+      // PROJECTS_ROW_MS is null, so the page does not wait for the slowest machine.
+      projects: async () => {
+        const machines = (await this.hub.sessions.machines()).filter((m) => m.features?.includes(PROJECTS_FEATURE))
+        const late = () => new Promise<null>((resolve) => setTimeout(resolve, PROJECTS_ROW_MS, null).unref())
+        return Promise.all(machines.map(async ({ name }) => ({ machine: name, list: await Promise.race([this.hub.machineProjects.list(name), late()]) })))
+      },
+    }, {
       ids: () => this.hub.options.config.ownerDiscordIds ?? [],
       // config.json as it is now, with only his Discord accounts changed (the CLI writes it too, and
       // the running hub's copy is the one from its start); the running copy then takes the same ids.

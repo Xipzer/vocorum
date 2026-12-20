@@ -19,7 +19,7 @@ export type HealthState = 'done' | 'todo' | 'problem'
 // action of the page's own (discord-servers-check: read his server list from Discord;
 // discord-server-import: bring that server over with the bot of this computer that is in it).
 // ignorable: he may hide it (a computer that is no machine, a server he does not want); ignored: he did.
-export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string }; alt?: { id: 'discord-servers-check'; label: string } }
+export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string } }
 // servers_checked_at: when his Discord server list was last read (the app tells a sign-in that came
 // back with nothing from one that worked).
 export type Health = { checked_at: number; servers_checked_at: string | null; rows: HealthRow[] }
@@ -180,11 +180,29 @@ export function tailnetRows(peers: TailnetPeer[], nodes: MachineNode[]): HealthR
 }
 const IGNORABLE = /^(tailnet|discord-server) \S+$/
 
+// Each machine that makes projects (Rails from #general to projects): where new ones go, and the
+// project folders on it not yet connected, offered (Add folders opens them in the app). list null:
+// the machine did not answer.
+export type MachineProjectsList = { root: { path: string; how: string } | null; projects: unknown[]; candidates: unknown[] | null }
+export function projectRows(machines: Array<{ machine: string; list: MachineProjectsList | null }>): HealthRow[] {
+  return machines.map(({ machine, list }): HealthRow => {
+    const base = { id: `projects ${plain(machine).replace(/\s+/g, '-')}`, group: 'machines' as const, title: `Projects on ${plain(machine)}` }
+    if (!list) return { ...base, state: 'problem', line: `${plain(machine)} didn't say where its projects are. Check now asks again.` }
+    const create = { id: 'project-new' as const, label: 'New project', machine }
+    if (!list.root) return { ...base, state: 'todo', line: 'No projects folder yet: the first new project makes one.', run: create }
+    const connected = list.projects.length ? `${list.projects.length} connected` : 'None connected yet'
+    const more = list.candidates?.length ?? 0
+    const where = `New projects go in ${plain(list.root.path)}.`
+    if (!more) return { ...base, state: 'done', line: `${where} ${connected}.`, run: create }
+    return { ...base, state: 'todo', line: `${where} ${connected}. ${more} more ${more === 1 ? 'folder there looks like a project' : 'folders there look like projects'}.`, run: { id: 'project-folders', label: 'Add folders', machine } }
+  })
+}
+
 // What this computer can do for a Discord server: its Kimaki's bot, a background import (the same
 // as `vocorum discord import <id> --kimaki --detach`), and whether one runs. One import at a time:
 // two would write over each other's progress.
 // Also what the hub computer sees: its Tailscale peers, and the computer each machine says it is.
-export type LocalDiscord = { bot(): Promise<string | null>; start(argv: string[]): Promise<void>; importing(): Promise<boolean>; tailnet(): Promise<TailnetPeer[]>; nodes(): Promise<MachineNode[]> }
+export type LocalDiscord = { bot(): Promise<string | null>; start(argv: string[]): Promise<void>; importing(): Promise<boolean>; tailnet(): Promise<TailnetPeer[]>; nodes(): Promise<MachineNode[]>; projects(): Promise<Array<{ machine: string; list: MachineProjectsList | null }>> }
 function localDiscord(paths: HubPaths): LocalDiscord {
   return {
     async bot() {
@@ -227,6 +245,9 @@ function localDiscord(paths: HubPaths): LocalDiscord {
     async nodes() {
       return []
     },
+    async projects() {
+      return []
+    },
   }
 }
 
@@ -239,13 +260,14 @@ export class SetupHealth {
   constructor(
     private readonly paths: HubPaths,
     private readonly servers: () => Promise<ServerInventory>,
-    nodes?: () => Promise<MachineNode[]>,
+    // The hub's own view of its machines: which computers they are, and their projects.
+    machines?: Partial<Pick<LocalDiscord, 'nodes' | 'projects'>>,
     // His Discord accounts as the hub's config knows them; add keeps one he confirmed.
     // readBy: who read the list last, when, from which device of his.
     private readonly accounts: { ids: () => string[]; add: (id: string) => void; readBy: () => { id: string; at: string; device: string | null } | null } = { ids: () => [], add: () => {}, readBy: () => null },
     private readonly keepMs = 60_000,
   ) {
-    this.local = { ...localDiscord(paths), ...(nodes && { nodes }) }
+    this.local = { ...localDiscord(paths), ...machines }
   }
 
   // Check now runs doctor again at most this often; sooner, the last run answers (doctor spawns
@@ -255,9 +277,9 @@ export class SetupHealth {
   local: LocalDiscord
 
   async read(fresh = false): Promise<Health> {
-    const [checks, inventory, bot, importing, peers, nodes, ignored] = await Promise.all([this.checks(fresh), this.inventory(), this.local.bot(), this.local.importing(), this.local.tailnet(), this.local.nodes(), this.ignoredIds()])
+    const [checks, inventory, bot, importing, peers, nodes, projects, ignored] = await Promise.all([this.checks(fresh), this.inventory(), this.local.bot(), this.local.importing(), this.local.tailnet(), this.local.nodes(), this.local.projects(), this.ignoredIds()])
     const hidden = new Set(ignored)
-    const rows = [...discordServerRows(inventory, { bot, importing }), ...tailnetRows(peers, nodes), ...checks.rows]
+    const rows = [...discordServerRows(inventory, { bot, importing }), ...tailnetRows(peers, nodes), ...projectRows(projects), ...checks.rows]
     return { checked_at: checks.checked_at, servers_checked_at: inventory.checked_at, rows: rows.map((r) => (r.ignorable && hidden.has(r.id) ? { ...r, ignored: true } : r)) }
   }
 

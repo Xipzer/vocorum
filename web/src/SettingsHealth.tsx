@@ -3,13 +3,15 @@
 // first in each group. A row whose fix is a page of the app's own has its button; "Check my servers"
 // sends him to Discord to read his server list, and Discord sends him back to /settings/setup;
 // "Bring over" starts the import of a server the hub computer's bot is in. A computer that is no
-// machine, or a server he does not want, can be ignored; ignored rows are counted at the end.
+// machine, or a server he does not want, can be ignored; ignored rows are counted at the end. A
+// machine's projects row opens New project or Add existing folders there (NewProject.tsx).
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
+import { ProjectDialogs } from './NewProject.tsx'
 import { ago, Group, Page } from './SettingsKit.tsx'
 
 const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
@@ -81,13 +83,16 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
     }, () => setFailed({ text: "Couldn't check the hub.", retry: () => check(true) })).finally(() => setChecking(false))
   }, [servers])
   const [running, setRunning] = useState<string | null>(null)
+  const [projects, setProjects] = useState<{ machine: string; existing: boolean } | null>(null)
   const run = (row: SetupHealthRow) => {
     const action = row.run
     if (!action) return
     if (action.id === 'discord-servers-check') return servers()
+    if (action.id === 'project-new' || action.id === 'project-folders') return setProjects({ machine: action.machine, existing: action.id === 'project-folders' })
     setRunning(row.id)
     setFailed(null)
     if (action.id === 'discord-account-confirm') return void api.confirmDiscordAccount(action.account).then(() => check(false), () => setFailed({ text: "Couldn't confirm your Discord account. Read your server list again on this device, then confirm.", retry: servers })).finally(() => setRunning(null))
+    if (action.id !== 'discord-server-import') return
     api.bringServerOver(action.server).then(() => check(false), () => setFailed({ text: `Couldn't start bringing ${row.title} over.`, retry: () => run(row) })).finally(() => setRunning(null))
   }
   useEffect(() => {
@@ -170,6 +175,8 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
           {showHidden ? 'Hide ignored' : `${hidden} ignored · Show`}
         </button>
       )}
+      {/* Closed: read again, so the row says what changed. */}
+      {projects && <ProjectDialogs machine={projects.machine} existing={projects.existing} onClose={() => (setProjects(null), check(false))} />}
     </Page>
   )
 }

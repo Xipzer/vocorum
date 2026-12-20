@@ -162,7 +162,7 @@ export function ExistingFoldersDialog({ machine, onClose }: { machine: string; o
 }
 
 // One of the two at a time, for one machine: New project, or the folders already there.
-export function ProjectDialogs({ machine, onClose }: { machine: string; onClose: () => void }) {
-  const [existing, setExisting] = useState(false)
+export function ProjectDialogs({ machine, existing: first = false, onClose }: { machine: string; existing?: boolean; onClose: () => void }) {
+  const [existing, setExisting] = useState(first)
   return existing ? <ExistingFoldersDialog machine={machine} onClose={onClose} /> : <NewProjectDialog machine={machine} onClose={onClose} onExisting={() => setExisting(true)} />
 }

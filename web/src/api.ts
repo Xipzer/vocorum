@@ -265,7 +265,7 @@ export type MachineSummary = { name: string; online: boolean | null; waiting: nu
 // A machine's projects folder, its connected projects, and its project-like folders not yet connected
 // (null while the machine is still looking). Paths with ~ for home.
 export type ProjectFolder = { path: string; name: string; kind: 'git' | 'package' | 'other'; under_root: boolean }
-export type MachineProjects = { root: { path: string; how: 'found' | 'created' | 'set' } | null; projects: Array<{ channel_id: string; name: string; directory: string }>; candidates: ProjectFolder[] | null }
+export type MachineProjects = { root: { path: string; how: string } | null; projects: Array<{ channel_id: string; name: string; directory: string }>; candidates: ProjectFolder[] | null }
 export type InteractionResult = { interactionId: string; acknowledged: boolean; type: number | null; data: any }
 
 export type HubRelease = { commit: string; date: string; title: string; notes: string[] }
@@ -378,7 +378,7 @@ const states = new StateReader()
 const readState = (resume?: boolean) => resume === undefined ? call<HubStateIn>('/client/state')
   : states.read(resume, since => call('/client/state', { headers: { 'x-vocorum-state': since } }))
 
-export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string }; alt?: { id: 'discord-servers-check'; label: string } }
+export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string } }
 // What the app is installed from (app-releases.ts downloads): a public file (url), or one the hub
 // serves signed in.
 export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }
