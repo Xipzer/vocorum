@@ -564,6 +564,8 @@ export class ClientApi {
     if (terminal !== undefined) return send(200, terminal)
     const machines = await this.hub.machineLive.handleClient(req, pathname, v)
     if (machines !== undefined) return send(200, machines)
+    const projects = await this.hub.machineProjects.handleClient(req, pathname, v)
+    if (projects !== undefined) return send(200, projects)
     if (vaulted !== undefined) return send(200, vaulted)
     const requested = await this.hub.requests.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     if (requested !== undefined) return send(200, requested)

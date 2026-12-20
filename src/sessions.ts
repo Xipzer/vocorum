@@ -3,6 +3,7 @@
 // messages agent bots already send. Deterministic and event-driven: it runs
 // only when a message, edit, typing event or thread change arrives.
 
+import { PROJECTS_FEATURE } from './machine-projects.ts'
 import { Links } from './links.ts'
 import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
@@ -42,7 +43,8 @@ export type SessionSummary = {
   // The model its agent runs on, from its bot's own lines (thread-model.ts).
   model?: ThreadModel
 }
-export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number }
+// features: what its Kimaki can do for the app ("projects": machine-projects.ts).
+export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[] }
 
 export type LiteMessage = {
   id: string
@@ -652,6 +654,7 @@ export class Sessions {
           name,
           online: bot ? connected.has(`${bot.clientId}:${bot.secretHash}`) : null,
           ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
+          ...(this.hub.queues.hasFeature(name, PROJECTS_FEATURE) && { features: [PROJECTS_FEATURE] }),
         },
       ]
     })

@@ -43,6 +43,7 @@ import { UiBundles } from './ui-bundles.ts'
 import { Jobs } from './jobs.ts'
 import { StepUp } from './step-up.ts'
 import { MachineLive } from './machine-live.ts'
+import { MachineProjects } from './machine-projects.ts'
 import { Terminal, TERMINAL_CLIENT_PATH, TERMINAL_RELAY_PATH } from './terminal.ts'
 import { LiveRuns } from './live-runs.ts'
 import { MessageFiles } from './message-files.ts'
@@ -173,6 +174,7 @@ export class Hub {
   readonly stepUp: StepUp
   readonly terminal: Terminal
   readonly machineLive: MachineLive
+  readonly machineProjects: MachineProjects
   readonly threadNames: ThreadNames
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
@@ -351,6 +353,7 @@ export class Hub {
     this.stepUp = new StepUp(this)
     this.terminal = new Terminal(this)
     this.machineLive = new MachineLive(this)
+    this.machineProjects = new MachineProjects(this)
     this.threadNames = new ThreadNames(this)
     this.workspace = new WorkspaceItems(this)
     this.siteRelay = new WorkspaceRelay(this)
@@ -826,6 +829,7 @@ export class Hub {
         if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname === '/hub/jobs' || pathname.startsWith('/hub/jobs/')) return sendJson(res, 200, await this.jobs.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/machines/')) return sendJson(res, 200, await this.machineLive.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/projects/')) return sendJson(res, 200, await this.machineProjects.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))
         if (pathname === '/hub/workspace/sites' && req.method === 'GET') return sendJson(res, 200, await this.workspace.sites.registry(machine))
         if (pathname.startsWith('/hub/workspace/')) return sendJson(res, 200, await this.workspace.handleBot(req, pathname, machine))
