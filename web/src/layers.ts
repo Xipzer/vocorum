@@ -485,8 +485,11 @@ let setOff: { entries: number; at: number | undefined; href: string } | null = n
 let passing = false
 export const passingEntry = () => passing
 let overtaken = false
+// A fragment navigation's new entry has no state until the app stamps it (after this file has looked):
+// known so also where the browser keeps no more entries (Chromium's 50, where neither the count nor the
+// index moves) and where there is no Navigation API (WebKit).
 const cameFromOutside = () => steps > 0 && setOff !== null && location.href !== setOff.href &&
-  (history.length > setOff.entries || (setOff.at !== undefined && (nav?.currentEntry?.index ?? -1) > setOff.at))
+  (history.state === null || history.length > setOff.entries || (setOff.at !== undefined && (nav?.currentEntry?.index ?? -1) > setOff.at))
 function travel(forward: boolean) {
   const at = nav?.currentEntry?.index
   if (forward && at !== undefined && at >= nav!.entries().length - 1) forward = false
@@ -513,16 +516,34 @@ export function afterLanding(enter: () => void) {
  *  the Agents drawer, when the thread's messages came before the step landed). Of two pages asked
  *  for during one wait the last is gone to, and only that one. With no step on its way the page
  *  is gone to at once, in the same turn; `then` runs right after the hash is set. */
-let asked: { hash: string; then?: () => void } | null = null
-export function goTo(hash: string, then?: () => void) {
+let asked: (() => void) | null = null
+function whenSteady(run: () => void) {
   const waiting = asked !== null
-  asked = { hash, then }
+  asked = run
   if (waiting) return
   afterLanding(() => {
-    const page = asked!
+    const page = asked
     asked = null
-    location.hash = page.hash
-    page.then?.()
+    page?.()
+  })
+}
+export function goTo(hash: string, then?: () => void) {
+  whenSteady(() => {
+    location.hash = hash
+    then?.()
+  })
+}
+/** The app's other writes of its own address with a state of its own (the Workspace's item), in place
+ *  or as a new entry, wait as goTo's pages do, and are decided when they run. A new entry keeps only the
+ *  layers still open of those it names: an entry naming a closed layer is that layer's, stepped over. */
+export function writeEntry(make: () => { push: boolean; url: string; state: Record<string, unknown> } | null, then?: () => void) {
+  whenSteady(() => {
+    const entry = make()
+    if (!entry) return
+    const { state, url } = entry
+    if (entry.push) history.pushState(Array.isArray(state['layers']) ? { ...state, layers: (state['layers'] as string[]).filter((id) => backOpen.has(id)) } : state, '', url)
+    else history.replaceState(state, '', url)
+    then?.()
   })
 }
 if (typeof window !== 'undefined') {
@@ -535,14 +556,19 @@ if (typeof window !== 'undefined') {
     traverse = change.navigationType === 'traverse'
   })
   // A link followed in the page is a new entry, with or without a popstate (engines differ).
+  // An address from outside drops a page of the app's own still waiting: the newer intent wins.
+  const overtake = () => {
+    overtaken = true
+    asked = null
+  }
   window.addEventListener('hashchange', () => {
     hereLayers = entryLayers()
-    if (cameFromOutside()) overtaken = true
+    if (cameFromOutside()) overtake()
   })
   window.addEventListener('popstate', () => {
     passing = false
     const outside = cameFromOutside()
-    if (outside) overtaken = true
+    if (outside) overtake()
     const ours = steps > 0 && !outside
     if (ours && overtaken) {
       // The step has landed on the entry it set off from, under the address that came meanwhile:

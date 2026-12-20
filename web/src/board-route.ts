@@ -1,3 +1,4 @@
+import { writeEntry } from './layers.ts'
 import { isPhone } from './viewport.ts'
 
 const key = (account: string, thread: string) => `board-open:${account}:${thread}`
@@ -36,12 +37,11 @@ export function workspaceItem(): string | null {
 /** Show another item: a step Back returns to the one before (`push`), or in its place. */
 export function setWorkspaceItem(thread: string, item: string, push: boolean) {
   const url = `#/c/${thread}?w=${item}`
-  if (location.hash === url) return
-  const depth = (history.state?.vocorumWs ?? 0) + (push ? 1 : 0)
-  const state = { ...history.state, vocorumBoard: { account: history.state?.vocorumBoard?.account, thread, open: true }, vocorumWs: depth }
-  if (push) history.pushState(state, '', url)
-  else history.replaceState(state, '', url)
-  window.dispatchEvent(new Event('hashchange'))
+  writeEntry(() => {
+    if (location.hash === url) return null
+    const depth = (history.state?.vocorumWs ?? 0) + (push ? 1 : 0)
+    return { push, url, state: { ...history.state, vocorumBoard: { account: history.state?.vocorumBoard?.account, thread, open: true }, vocorumWs: depth } }
+  }, () => window.dispatchEvent(new Event('hashchange')))
 }
 /** How many items were shown before this one in this visit, so the item menu's Back has one to go to. */
 export const workspaceDepth = (): number => history.state?.vocorumWs ?? 0
@@ -64,13 +64,13 @@ export function setBoardLocation(account: string, thread: string, open: boolean,
     else localStorage.removeItem(key(account, thread))
   }
   const base = `#/c/${thread}`, url = open ? `${base}?w=${item}` : base
-  // Returning Back to the entry preceding Open must really close the board,
-  // even though opening it just set the desktop preference for this thread.
-  if (push && location.hash !== url) {
+  writeEntry(() => {
+    // Returning Back to the entry preceding Open must really close the board,
+    // even though opening it just set the desktop preference for this thread.
+    if (!push || location.hash === url) return { push: false, url, state: { ...history.state, vocorumBoard: { account, thread, open } } }
     if (location.hash === base) history.replaceState({ ...history.state, vocorumBoard: { account, thread, open: false } }, '')
-    history.pushState({ vocorumBoard: { account, thread, open } }, '', url)
-  } else history.replaceState({ ...history.state, vocorumBoard: { account, thread, open } }, '', url)
-  window.dispatchEvent(new Event('hashchange'))
+    return { push: true, url, state: { vocorumBoard: { account, thread, open } } }
+  }, () => window.dispatchEvent(new Event('hashchange')))
 }
 
 // Agent auto-open: a version published with `open: true` opens the Workspace on a desktop, once
