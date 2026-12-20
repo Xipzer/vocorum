@@ -2404,10 +2404,17 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   for (const step of ['Get the Vocorum app', 'Connect a machine', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
   // #general is where the first machine's agent answers: said here, as "here".
   expect(await p.locator('.channel-start .start-steps > p').innerText()).toBe('Once a machine is connected, ask anything here. One-off tasks fit here; for lasting work, start a new project.')
-  // A hub with no private network: Add a device says no other device can reach it yet.
+  // A hub open on this computer only: Add a device says no other device can reach it yet, and offers
+  // the app here (its download, then Open in app on the loopback link), never an AI agent's help.
+  await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: null, qr: null, app_link: 'vocorum://pair?h=localhost&a=127.0.0.1&c=ABC123',
+    downloads: [{ platform: 'linux-x86_64-appimage', file: 'Vocorum-linux.AppImage', url: 'https://example.invalid/latest/Vocorum-linux.AppImage' }] } }))
   await p.locator('.channel-start .welcome-step', { hasText: 'Get the Vocorum app' }).click()
-  await p.locator('.settings-layer').getByRole('button', { name: 'Add a device' }).click()
-  await p.locator('.settings-layer').getByText(/No other device can reach this hub yet/).waitFor()
+  const layer = p.locator('.settings-layer')
+  await layer.getByRole('button', { name: 'Add a device' }).click()
+  await layer.getByText(/No other device can reach this hub yet/).waitFor()
+  expect(await layer.getByText(/AI agent/).count()).toBe(0)
+  await expect.poll(() => layer.locator('.settings-add-app a').allTextContents()).toEqual(['Linux, AppImage'])
+  expect(await layer.getByRole('link', { name: 'Open in app' }).getAttribute('href')).toBe('vocorum://pair?h=localhost&a=127.0.0.1&c=ABC123')
   await p.close()
 }, 60_000)
 

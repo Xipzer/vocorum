@@ -1374,6 +1374,26 @@ function ThisComputerApp({ downloads }: { downloads: AppDownload[] }) {
   )
 }
 
+// A hub open on its own computer only: no other device can reach it yet, but the app on this computer
+// can (its loopback link), so that is offered, with the app to download first.
+function ThisComputerOnly({ link, downloads }: { link: string | null; downloads: AppDownload[] }) {
+  return (
+    <div className="settings-add-text">
+      <p className="settings-item-note">No other device can reach this hub yet: it is open on this computer only. Your phone and other computers need a private network between your devices first, such as Tailscale.</p>
+      {link && (
+        <>
+          <ThisComputerApp downloads={downloads} />
+          <div className="settings-add-actions">
+            <a className="button small success" href={link}>
+              Open in app
+            </a>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: { name: string; onClose: () => void } }) {
   const [code, setCode] = useState<Awaited<ReturnType<typeof api.pairDevice>> | null>(null)
   const [added, setAdded] = useState<string | null>(null)
@@ -1442,9 +1462,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
           <b>Add a device</b>
           <span role="status">{added ? `${added} was added.` : making ? 'Making a code…' : code && !code.qr ? '' : code ? 'Waiting for the device…' : feedback.text ? 'Could not make a code.' : made ? 'The code expired.' : 'Making a code…'}</span>
         </div>
-      {code && !code.qr && (
-        <p className="settings-item-note">No other device can reach this hub yet: it is open on its own computer only. It needs a private network between your devices first, such as Tailscale. Ask your AI agent on this computer to add your devices to Vocorum.</p>
-      )}
+      {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} />}
       {code?.qr && (
         <div className="settings-add">
           <QrCode text={code.qr} />
@@ -1503,9 +1521,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
     >
       {added && <p className="settings-added" role="status">{added} was added.</p>}
       {!added && !code && (making || made) && <p className="settings-item-note" role="status">{making ? 'Making a code…' : dismissed ? 'Setup closed. The code can still be used until it expires.' : 'The code expired. Add a device to try again.'}</p>}
-      {code && !code.qr && (
-        <p className="settings-item-note">No other device can reach this hub yet: it is open on its own computer only. It needs a private network between your devices first, such as Tailscale. Ask your AI agent on this computer to add your devices to Vocorum.</p>
-      )}
+      {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} />}
       {code?.qr && (
         <div className="settings-add">
           <QrCode text={code.qr} />

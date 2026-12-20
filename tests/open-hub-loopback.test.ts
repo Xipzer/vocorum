@@ -122,3 +122,21 @@ test('doctor asks no name of a loopback listener to resolve', async () => {
   expect(checks.filter((c) => c.id.startsWith('name '))).toEqual([])
   expect(checks.find((c) => c.id === 'private-listener')).toMatchObject({ status: 'ok' })
 })
+
+test('Add a device on such a hub offers the app on this computer (download, Open in app) and no other device', async () => {
+  // Open on this computer: the browser here signs in as its owner with no passkey.
+  const origin = `http://localhost:${hub.port}`
+  const local = await fetch(`${origin}/client/auth/local`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: '{}' })
+  const cookie = local.headers.get('set-cookie')!.split(';')[0]!
+  const response = await fetch(`${origin}/client/devices/pair`, { method: 'POST', headers: { 'content-type': 'application/json', origin, cookie }, body: '{}' })
+  expect(response.status).toBe(200)
+  const added = (await response.json()) as { qr: string | null; hub: unknown; app_link: string | null; downloads: unknown[] }
+  // No QR and no hub name: nothing another device could use.
+  expect(added.qr).toBeNull()
+  expect(added.hub).toBeNull()
+  // The app here: its loopback link, and the app to download first.
+  const query = new URL(added.app_link!).searchParams
+  expect(added.app_link).toMatch(/^vocorum:\/\/pair\?/)
+  expect([query.get('a'), query.get('h')]).toEqual(['127.0.0.1', 'localhost'])
+  expect(added.downloads.length).toBeGreaterThan(0)
+})

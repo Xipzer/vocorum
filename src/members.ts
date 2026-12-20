@@ -88,10 +88,12 @@ export class Members {
     const name = typeof body['name'] === 'string' && body['name'].trim() ? body['name'].trim().slice(0, 64) : ''
     const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId
     const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId })
-    // Not an open hub's loopback listener: no other device reaches it.
-    const listener = deviceListener(this.hub.options.config) ? this.hub.privateListener : null
-    const links = listener?.pairingLinks(full) ?? { setup: null, app: null }
-    return { code, expires_at: Date.now() + 10 * 60_000, hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: links.setup, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
+    // An open hub's loopback listener reaches only the app on this computer (where its browser is):
+    // its app link, but no QR or hub name for another device.
+    const own = this.hub.privateListener
+    const listener = deviceListener(this.hub.options.config) ? own : null
+    const links = own?.pairingLinks(full) ?? { setup: null, app: null }
+    return { code, expires_at: Date.now() + 10 * 60_000, hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
   }
 
   // Whether the code Add a device showed has been used, and by which device. Only its maker asks.
