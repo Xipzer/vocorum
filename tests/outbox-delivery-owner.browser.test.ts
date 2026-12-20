@@ -17,7 +17,7 @@ vi.mock('../web/src/haptics.ts', () => ({ sendFeedback: () => {} }))
 vi.mock('../web/src/SecretGuard.tsx', () => ({ heldSpans: () => false }))
 vi.mock('../web/src/Sheet.tsx', () => ({ sessionActions: {} }))
 vi.mock('../web/src/Avatar.tsx', () => ({}))
-vi.mock('../web/src/message-cache.ts', () => ({ KEEP_CHATS: 8 }))
+vi.mock('../web/src/message-cache.ts', () => ({ KEEP_CHATS: 8, changeKeptPage: () => {} }))
 
 const channelId = '71', me = { id: '32', username: 'Reader' }, content = 'Identical caption'
 const state = (bot = '20') => ({ input_guild_id: '12', bot: { id: bot }, me, users: [me], channels: [{ id: channelId }], threads: [], features: ['message-nonce'] }) as unknown as HubState

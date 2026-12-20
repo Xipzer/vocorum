@@ -50,10 +50,16 @@ export function AnswerScope({ children }: { children: ReactNode }) {
   return <Pending.Provider value={value}>{children}</Pending.Provider>
 }
 
+// A row whose controls wait for the hub to say what the row is now (Chat.tsx: a row in doubt for
+// longer than a moment, store.ts `unsure`): each control of it is disabled and dims, as beside a
+// pressed button, until the row is known.
+export const ControlsWaiting = createContext(false)
+
 // Buttons keep the style the bot gave them, as in Discord: primary (accent), secondary
 // (neutral), success (green), danger (red); link buttons open the URL.
 export function Button({ c, interact, disabled, first }: { c: Component; interact: Interact; disabled: boolean; first: boolean }) {
   const pending = useContext(Pending)!
+  const waiting = useContext(ControlsWaiting)
   // Retry and a model selector can share the same bot custom_id.
   const control = useId()
   const busy = pending.id === control
@@ -74,7 +80,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
   return (
     <button
       className={`button ${kind}${busy ? ' busy' : ''}`}
-      disabled={disabled || c['disabled'] || pending.id !== null}
+      disabled={disabled || waiting || c['disabled'] || pending.id !== null}
       onClick={async () => {
         // One request in flight per message: a double click, or another button, must not answer too.
         if (!pending.take(control)) return
@@ -132,7 +138,8 @@ export function Select(props: SelectProps) {
 
 function SelectPage({ c, interact, disabled, source = c, control }: SelectProps & { control: string }) {
   const first = useContext(OpenFirst)
-  const opens = Boolean(first && first.select === source && !disabled)
+  const waiting = useContext(ControlsWaiting)
+  const opens = Boolean(first && first.select === source && !disabled && !waiting)
   const options: Option[] = c['options'] ?? []
   const [picked, setPicked] = useState<string[]>(options.filter((o) => o.default).map((o) => o.value))
   const pending = useContext(Pending)!
@@ -143,7 +150,7 @@ function SelectPage({ c, interact, disabled, source = c, control }: SelectProps 
       if (await interact({ type: 'select', customId: c['custom_id'], values }) !== false) setPicked(values)
     } finally { pending.release() }
   }
-  return <SelectMenu options={options} min={c['min_values'] ?? 1} max={c['max_values'] ?? 1} placeholder={c['placeholder']} picked={picked} busy={busy} disabled={disabled || c['disabled'] || (pending.id !== null && !busy)} onPick={(values) => void submit(values)} onOpen={opens ? first!.opened : undefined} />
+  return <SelectMenu options={options} min={c['min_values'] ?? 1} max={c['max_values'] ?? 1} placeholder={c['placeholder']} picked={picked} busy={busy} disabled={disabled || waiting || c['disabled'] || (pending.id !== null && !busy)} onPick={(values) => void submit(values)} onOpen={opens ? first!.opened : undefined} />
 }
 
 /** A select's trigger and its field-anchored list (a sheet on phones). A modal's optional

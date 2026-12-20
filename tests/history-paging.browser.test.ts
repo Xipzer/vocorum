@@ -210,8 +210,9 @@ test.skipIf(!ready)('a page landing at any point of a Page Up glide moves the gl
     const real = window.fetch.bind(window)
     window.fetch = async (input, init) => {
       const res = await real(input, init)
-      // Only the first older page is held; any after it come as they are.
-      if (!String(input instanceof Request ? input.url : input).includes('before=') || w.fetched) return res
+      // Only the first older page is held; any after it come as they are. Not the re-read of rows
+      // kept from before the reload that the newest page no longer reaches (100 at a time).
+      if (!String(input instanceof Request ? input.url : input).includes('limit=50&before=') || w.fetched) return res
       const body = await res.arrayBuffer()
       w.fetched = true
       await new Promise<void>(r => { release = () => { w.landed = performance.now() - key; r() } })

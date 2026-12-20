@@ -109,6 +109,23 @@ export function removeKeptMessages(channelId: string, ids: readonly string[]) {
   else void ready.then(remove)
 }
 
+/** A change of rows the app heard (store.ts `patchMessages`: an edit, a reaction, a deletion)
+ *  reaches the page kept for that chat too, also when the chat is not in memory: `change` is given
+ *  the page and gives it back changed, or as it was. Until 19 Dec only a deletion did; an edit heard
+ *  while the chat was closed left the kept page with the old row. */
+export function changeKeptPage(channelId: string, change: (page: Message[]) => Message[]) {
+  if (!owner) return
+  const target = generation
+  const apply = () => {
+    const page = pages.get(channelId)
+    if (!page?.length || generation !== target) return
+    const next = change(page)
+    if (next.length !== page.length || next.some((m, i) => m !== page[i])) savePage(channelId, next)
+  }
+  if (pages.has(channelId)) apply()
+  else void ready.then(apply)
+}
+
 function savePage(channelId: string, page: Message[]) {
   pages.set(channelId, page)
   due.set(channelId, page)

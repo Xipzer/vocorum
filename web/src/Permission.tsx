@@ -2,10 +2,10 @@
 // as an approval card: what the agent wants to do in plain words, the exact command in
 // a copyable block, Accept / Accept Always / Deny, and once decided, what was decided.
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import type { Component } from './api.ts'
-import type { Interact } from './components.tsx'
+import { ControlsWaiting, type Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
 
 export type PermissionAsk = { type: string; patterns: string[]; from: string | null; outside: boolean; outcome: 'accepted' | 'always' | 'rejected' | 'expired' | 'dismissed' | null }
@@ -45,6 +45,8 @@ const OUTCOMES = {
 
 export function PermissionCard({ ask, components, interact }: { ask: PermissionAsk; components?: Component[]; interact: Interact }) {
   const [busy, setBusy] = useState<string | null>(null)
+  // The card's row is in doubt (components.tsx ControlsWaiting): its answers wait with it.
+  const waiting = useContext(ControlsWaiting)
   const { copied, copy } = useCopyMark()
   const what = ASKS[ask.type] ?? { title: `Allow ${ask.type.replace(/_/g, ' ')}?`, icon: 'key' as const }
   const buttons = (components ?? []).flatMap((row) => (row.type === 1 ? (row['components'] ?? []) : [])).filter((c: Component) => c.type === 2 && c['custom_id'] && !c['disabled'])
@@ -80,15 +82,15 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
       )}
       {open ? (
         <div className="approval-actions">
-          {id('once') && <button className="button success" disabled={Boolean(busy)} onClick={() => press(id('once'))}>
+          {id('once') && <button className="button success" disabled={Boolean(busy) || waiting} onClick={() => press(id('once'))}>
             Accept
           </button>}
           {id('always') && (
-            <button className="button" disabled={Boolean(busy)} onClick={() => press(id('always'))} title="Accept this and similar requests from now on">
+            <button className="button" disabled={Boolean(busy) || waiting} onClick={() => press(id('always'))} title="Accept this and similar requests from now on">
               Always allow
             </button>
           )}
-          {id('reject') && <button className="button" disabled={Boolean(busy)} onClick={() => press(id('reject'))}>
+          {id('reject') && <button className="button" disabled={Boolean(busy) || waiting} onClick={() => press(id('reject'))}>
             Deny
           </button>}
         </div>
