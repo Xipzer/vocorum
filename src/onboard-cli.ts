@@ -703,7 +703,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       console.log(`Hub bot "${machine}" made. Its token is only in ${result.envFile} (0600).`)
       console.log(result.unit ? `Service: ${result.unit} (started). Log: ${result.log}` : `Start it with:\n  ${result.command}`)
       console.log(`It uses its own data folder (${result.dataDir}) and lock port ${result.lockPort}, so it never answers for a Kimaki on Discord.`)
-      console.log('Then, in the hub: run /model in its first channel to pick your usual model (a fresh Kimaki may start on a free one with tight limits).')
+      console.log('Then, in the hub, in its first channel: connect your AI plan with /login, then pick your usual model with /model. Until then a fresh Kimaki uses a free model with tight limits.')
     })
     return true
   }

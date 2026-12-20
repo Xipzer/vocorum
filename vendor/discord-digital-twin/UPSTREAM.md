@@ -85,8 +85,11 @@ order by position then id.
   `componentType`). Only members, roles and channels of the same guild resolve.
 - Modal submits take `components` with selects, radio groups, checkboxes, text displays
   and file uploads, with the ids Discord echoes.
+- A guild command's create, edit, delete or bulk overwrite tells observers (never bots)
+  `GUILD_APPLICATION_COMMANDS_UPDATE` with the guild and application, so a host can give
+  people the new list. Discord sends people no such event.
 - Twin tests: interactions, gateway-proxy. Hub tests: interactions, interaction-scope,
-  slash-options.browser, modal-fields.browser.
+  slash-options.browser, modal-fields.browser, commands-live.
 
 ## 6. Messages and REST coverage
 

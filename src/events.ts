@@ -60,6 +60,8 @@ export const CLIENT_EVENTS = new Set([
   'GUILD_MEMBER_ADD',
   'GUILD_MEMBER_UPDATE',
   'GUILD_MEMBER_REMOVE',
+  // A guild's slash commands, as the whole new list (the twin says only which guild).
+  'GUILD_APPLICATION_COMMANDS_UPDATE',
 ])
 
 // The most threads one window is sent live runs of, and channels typing notices of.
@@ -530,6 +532,11 @@ export class ClientEvents {
     }
     const guildId = typeof data?.guild_id === 'string' ? data.guild_id : undefined
     if (guildId && !this.hub.guildIds.has(guildId)) return
+    if (event === 'GUILD_APPLICATION_COMMANDS_UPDATE') {
+      // Only the hub's own application's commands are offered (client-api.ts state).
+      if (!guildId || (data as { application_id?: string }).application_id !== this.hub.options.config.botUserId) return
+      data = { guild_id: guildId, commands: await this.hub.twin.getRegisteredCommands({ guildId }) } as Data
+    }
     if ((event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') && await this.hub.boards.isCarrier(data)) data = { ...data, board_carrier: true }
     if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = { ...data, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }
     // A DM's deletion says what its list line shows now; only its two sides hear it.

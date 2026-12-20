@@ -380,6 +380,10 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
       const linger = (await out('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger']))?.includes('yes')
       log({ step: 'service', status: exists ? 'already' : 'done', detail: `${file}${exists && fs.readFileSync(file, 'utf8') !== body ? ' (kept your own unit)' : ''}${linger ? '' : ', stops when you log out'}`, ...(!linger && { fix: 'loginctl enable-linger $USER' }) })
     }
+    // A hub Kimaki an earlier version set up: today's defaults (kimaki-setup.ts).
+    const kimaki = await (await import('./kimaki-setup.ts')).kimakiDefaults(paths).catch((error: Error) => error)
+    if (kimaki instanceof Error) log({ step: 'kimaki', status: 'failed', detail: `its service could not be brought up to date: ${kimaki.message}` })
+    else if (kimaki) log({ step: 'kimaki', status: kimaki.changed ? 'done' : 'already', detail: kimaki.changed ? `${kimaki.file}: coordinator mode off (a message in a project channel starts its own thread); restarted` : kimaki.file })
     // 6. wait for it
     let latency: number | null | 'other' = null
     for (let i = 0; i < 30 && latency === null; i++) {

@@ -2407,6 +2407,14 @@ class Store {
       case 'GUILD_CREATE':
         void this.loadState()
         break
+      // A bot registered its commands after this page loaded: '/' offers the new list at once.
+      case 'GUILD_APPLICATION_COMMANDS_UPDATE': {
+        const { guild_id, commands } = d as { guild_id: string; commands: Command[] }
+        const state = this.data.state
+        if (!state) break
+        this.set({ state: { ...state, guildCommands: { ...state.guildCommands, [guild_id]: commands }, ...(state.guild.id === guild_id && { commands }) } })
+        break
+      }
       // A server removed from the hub: off the rail and out of the lists at once, its chats noted
       // for the page (App leaves an open one for the home server), then the hub's own list.
       case 'GUILD_DELETE': {

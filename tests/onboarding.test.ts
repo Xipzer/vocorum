@@ -213,6 +213,15 @@ test('kimaki setup: its own bot, data folder and lock port, token only in a 0600
   await expect(kimakiSetup(config(), hub.paths, { machine: 'desktop', guilds: [], kimaki: '/usr/bin/true', service: false, extraArgs: [] })).rejects.toThrow(/already has a hub bot/)
 })
 
+test('kimaki setup starts Kimaki with coordinator mode off, unless the person asks for it after --', async () => {
+  const { kimakiSetup } = await import('../src/kimaki-setup.ts')
+  const plain = await kimakiSetup(config(), hub.paths, { machine: 'laptop', guilds: [], kimaki: '/usr/bin/true', service: false, extraArgs: [] })
+  expect(plain.command).toMatch(/ --coordinator false( |$)/)
+  const asked = await kimakiSetup(config(), hub.paths, { machine: 'tablet', guilds: [], kimaki: '/usr/bin/true', service: false, extraArgs: ['--coordinator'] })
+  expect(asked.command).not.toContain('--coordinator false')
+  expect(asked.command).toMatch(/ --coordinator$/)
+})
+
 // batch420 C1: the hub gives the machine named "talk" the right to post as the person who spoke in a talk
 // room, and "admin" the Admin server. A Kimaki set up under either name would get those rights.
 test('kimaki setup refuses the reserved machine names talk and admin, and makes no bot for them', async () => {

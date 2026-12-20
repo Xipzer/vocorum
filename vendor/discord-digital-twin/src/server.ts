@@ -626,6 +626,10 @@ export function createServer({
   // Route handlers close over `gateway`. It's assigned after httpServer
   // creation but before any request arrives (server hasn't started listening).
   let gateway!: DiscordGateway
+  // Hub only (Discord sends people no such event): a guild's commands changed, so a client that
+  // loaded the list earlier can take the new one.
+  const commandsChanged = (params: { application_id: string; guild_id: string }) =>
+    gateway.notifyObservers('GUILD_APPLICATION_COMMANDS_UPDATE', { guild_id: params.guild_id, application_id: params.application_id })
 
   // A message by id, only if it is in this channel (Discord answers Unknown
   // Message otherwise): a route's channel decides what it may reach.
@@ -928,6 +932,7 @@ export function createServer({
         for (const cmd of commands) {
           results.push(await createGuildCommand(prisma, { applicationId: params.application_id, guildId: params.guild_id, body: cmd }))
         }
+        commandsChanged(params)
         return results
       },
     })
@@ -946,7 +951,9 @@ export function createServer({
       path: '/applications/:application_id/guilds/:guild_id/commands',
       async handler({ params, request }): Promise<APIApplicationCommand> {
         const body = (await request.json()) as RESTPostAPIApplicationCommandsJSONBody
-        return createGuildCommand(prisma, { applicationId: params.application_id, guildId: params.guild_id, body })
+        const created = await createGuildCommand(prisma, { applicationId: params.application_id, guildId: params.guild_id, body })
+        commandsChanged(params)
+        return created
       },
     })
     .route({
@@ -975,6 +982,7 @@ export function createServer({
             version: generateSnowflake(),
           },
         })
+        commandsChanged(params)
         return commandFromRow(updated)
       },
     })
@@ -984,6 +992,7 @@ export function createServer({
       async handler({ params }) {
         const row = await findGuildCommand(prisma, { applicationId: params.application_id, guildId: params.guild_id, commandId: params.command_id })
         await prisma.applicationCommand.delete({ where: { id: row.id } })
+        commandsChanged(params)
         return new Response(null, { status: 204 })
       },
     })

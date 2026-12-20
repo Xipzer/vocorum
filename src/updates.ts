@@ -322,6 +322,9 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
       for (const dir of [...earlier.whole.map((b) => b.dir), kept].slice(0, -3)) fs.rmSync(dir, { recursive: true, force: true })
     }
     await source(repo).install(paths, repo, { ...checked, target: checked.target }, step, kept)
+    // A hub Kimaki set up by an earlier version starts with today's defaults from now on.
+    const kimaki = await (await import('./kimaki-setup.ts')).kimakiDefaults(paths).catch(() => null)
+    if (kimaki?.changed) log('The hub Kimaki on this computer now starts with coordinator mode off (restarted).')
     state.status = 'done'
     // What the app shows next: what was just installed, named by its newest listed change, and nothing waiting.
     save(paths, { checked: { ...checked, current: { ...checked.available[0]!, commit: checked.target }, target: null, available: [] } })

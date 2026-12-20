@@ -837,6 +837,9 @@ export function Composer({
   const [pick, setPick] = useState(0)
   // The text Escape closed the command list on: it opens again once the text changes.
   const [slashClosed, setSlashClosed] = useState<string | null>(null)
+  // A "/name" sent that ran nothing: before the bot's commands came (it runs when they come), or a
+  // name no command has (said so; the same send again posts it as a message).
+  const [heldName, setHeldName] = useState<{ name: string; why: 'loading' | 'unknown' } | null>(null)
   // Where the thread takes it, how a message reaches its agent (SendWay.tsx): a plain send
   // interrupts, as it always has; the send button offers queue and fork (SendChoices.tsx).
   // Offered in this thread (whether or not its agent works), and working now.
@@ -1386,11 +1389,24 @@ export function Composer({
     ? matchCommands(typedInvite ? own.filter(c => c === inviteCommand)
       : [...own, ...withSubcommands(commands.filter(c => !reservedInvite(c.name)))], slashQuery, appOf)
     : [], slashQuery)
+  const exactCommand = (name: string) => [...own, ...withSubcommands(commands.filter(c => !reservedInvite(c.name)))].find((c) => c.name === name && (!typedInvite || c === inviteCommand))
+  const named = heldName && text.trim() === `/${heldName.name}` ? heldName : null
+  useEffect(() => {
+    if (heldName && !named) setHeldName(null)
+  }, [heldName, named])
+  useEffect(() => {
+    if (named?.why !== 'loading' || !commands.length) return
+    const known = exactCommand(named.name)
+    setHeldName(known ? null : { name: named.name, why: 'unknown' })
+    if (known) chooseCommand(known)
+  }, [named, commands])
   const token = tokenAt(text, caret.start)
   useEffect(() => {
     if (token?.trigger === ':' && !emojiReady) void loadEmoji().then(() => setEmojiReady(true))
   }, [token?.trigger, emojiReady])
   const guildId = hub?.channels.find((c) => c.id === channelId)?.guild_id ?? hub?.threads.find((c) => c.id === channelId)?.guild_id ?? hub?.guild.id
+  // The agents' bot is in this server: its commands are to come, even when none have yet.
+  const botHere = Boolean(hub && guildId && hub.members?.[guildId]?.some((m) => m.user_id === hub.bot.id))
   const [serverList, setServerList] = useState<CustomEmojiInfo[]>([])
   useEffect(() => {
     if (token?.trigger === ':') void serverEmoji(guildId).then(setServerList)
@@ -1908,6 +1924,17 @@ export function Composer({
       chooseCommand(matches[pick] ?? matches[0]!)
       return
     }
+    // An exact command name runs, the list put away or not; never a message. Before the bot's
+    // commands have come (a fresh install: "/login" went as text), it waits for them. A name no
+    // command has is said so; sent again, it goes as a message.
+    const name = !uploads.length && /^\/([\w-]+)$/.exec(text.trim())?.[1]
+    if (name) {
+      const known = exactCommand(name)
+      if (known) return chooseCommand(known)
+      if (botHere && !commands.length) return setHeldName({ name, why: 'loading' })
+      if (named?.why !== 'unknown') return setHeldName({ name, why: 'unknown' })
+      setHeldName(null)
+    }
     if (localInput) return
     const files = uploads
     const { body, flags } = quiet(text)
@@ -2155,6 +2182,11 @@ export function Composer({
         )}
         {guard && <SecretGuard key={guard.nonce} text={guard.text} spans={guard.spans} channelId={channelId} onSend={guard.resend} onCancel={() => setGuard(null)} />}
         {!pausedForm && slash.header}
+        {named && (
+          <div className="send-waiting" data-row-action="" role="status">
+            <span>{named.why === 'loading' ? `Commands are loading. /${named.name} runs when they come.` : `No command is called /${named.name} here. Send again to post it as a message.`}</span>
+          </div>
+        )}
         {card && <CommandCard command={card} channelId={channelId} args={cardArgs} onClose={closeCard} />}
         {matches.length > 0 && <CommandPicker rows={matches} pick={pick} onPick={setPick} onChoose={chooseCommand} appOf={appOf} app={app} />}
         {suggestions.length > 0 && (

@@ -16,6 +16,56 @@ import { TALK_MACHINE } from './talk-post.ts'
 
 const run = promisify(execFile)
 
+// What a hub Kimaki starts with besides its folders, unless the person said otherwise: coordinator
+// mode off, so a message in a project channel starts its own thread, as on the hub's own machines.
+const DEFAULT_ARGS = ['--coordinator', 'false']
+const COORDINATOR = /^--coordinator(=|$)/
+
+async function kimakiService(paths: HubPaths) {
+  const { serviceName } = await import('./setup.ts')
+  const hubUnit = serviceName(paths)
+  return hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`
+}
+
+// A hub Kimaki that an earlier version set up keeps the arguments it was started with. `vocorum
+// setup` and an update bring its service to today's defaults and restart it once; a choice the person
+// made (--coordinator in it) stays. Null: no hub Kimaki service on this computer.
+export async function kimakiDefaults(
+  paths: HubPaths,
+  { platform = process.platform, run: exec = async (cmd: string, args: string[]) => void (await run(cmd, args)) }: { platform?: NodeJS.Platform; run?: (cmd: string, args: string[]) => Promise<void> } = {},
+): Promise<{ changed: boolean; file: string } | null> {
+  const name = await kimakiService(paths)
+  if (platform === 'linux') {
+    const file = path.join(os.homedir(), `.config/systemd/user/${name}.service`)
+    if (!fs.existsSync(file)) return null
+    const text = fs.readFileSync(file, 'utf8')
+    const line = /^ExecStart=(.*)$/m.exec(text)
+    if (!line || line[1]!.split(/\s+/).some((arg) => COORDINATOR.test(arg)) || !/ --data-dir \S+/.test(line[1]!)) return { changed: false, file }
+    const start = line[1]!.replace(/( --data-dir \S+)/, `$1 ${DEFAULT_ARGS.join(' ')}`)
+    fs.writeFileSync(file, text.replace(line[0], `ExecStart=${start}`))
+    await exec('systemctl', ['--user', 'daemon-reload'])
+    await exec('systemctl', ['--user', 'try-restart', name])
+    return { changed: true, file }
+  }
+  if (platform === 'darwin') {
+    const { launchdFile } = await import('./platform.ts')
+    const file = launchdFile(name)
+    if (!fs.existsSync(file)) return null
+    const text = fs.readFileSync(file, 'utf8')
+    const program = /<key>ProgramArguments<\/key><array>(.*?)<\/array>/s.exec(text)
+    const args = [...(program?.[1] ?? '').matchAll(/<string>(.*?)<\/string>/gs)].map((m) => m[1]!)
+    if (!program || args.some((arg) => COORDINATOR.test(arg)) || !args.includes('--data-dir')) return { changed: false, file }
+    const at = /<string>--data-dir<\/string><string>.*?<\/string>/s.exec(program[1]!)
+    if (!at) return { changed: false, file }
+    const rewritten = program[0].replace(at[0], `${at[0]}${DEFAULT_ARGS.map((a) => `<string>${a}</string>`).join('')}`)
+    fs.writeFileSync(file, text.replace(program[0], rewritten), { mode: 0o600 })
+    await exec('launchctl', ['bootout', `gui/${process.getuid?.()}`, file]).catch(() => {})
+    await exec('launchctl', ['bootstrap', `gui/${process.getuid?.()}`, file])
+    return { changed: true, file }
+  }
+  return null
+}
+
 const portFree = (port: number) =>
   new Promise<boolean>((resolve) => {
     const server = net.createServer()
@@ -75,13 +125,16 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   fs.writeFileSync(envFile, `${env}\nKIMAKI_LOCK_PORT=${lockPort}\n# kimaki: ${command}\n`, { mode: 0o600 })
   await fetch(`http://127.0.0.1:${config.port}/admin/reload`, { method: 'POST', headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) }).catch(() => null)
 
-  const args = [`--data-dir`, dataDir, ...(options.peerDataDir ? ['--peer-data-dir', options.peerDataDir] : []), ...options.extraArgs]
+  // Coordinator mode off: a message in a project channel starts its own thread, as on the hub's own
+  // machines. The person's own --coordinator after -- wins.
+  const coordinator = options.extraArgs.some((arg) => COORDINATOR.test(arg)) ? [] : DEFAULT_ARGS
+  const args = [`--data-dir`, dataDir, ...(options.peerDataDir ? ['--peer-data-dir', options.peerDataDir] : []), ...coordinator, ...options.extraArgs]
   const log = path.join(paths.root, 'kimaki.log')
   const ca = config.privateListener ? path.join(paths.ca, 'ca.crt') : null
   let unit: string | null = null
   const { serviceName } = await import('./setup.ts')
   const hubUnit = serviceName(paths)
-  const name = hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`
+  const name = await kimakiService(paths)
   if (options.service && process.platform === 'linux') {
     unit = path.join(os.homedir(), `.config/systemd/user/${name}.service`)
     if (fs.existsSync(unit)) throw new Error(`${unit} exists already. Remove it or pass --no-service.`)
