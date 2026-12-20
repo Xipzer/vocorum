@@ -62,7 +62,9 @@ export type RecorderEvents = {
 
 type Point = { x: number; y: number }
 type Press = { pointerId: number; pointerType: string; clientX: number; clientY: number; currentTarget: Element }
-type Hold = { id: number; el: Element; at: number; from: Point; last: Point }
+/** `line`: how far left of where the finger began a slide cancels (zone), set once from the bin as it is
+ *  first drawn under this hold. */
+type Hold = { id: number; el: Element; at: number; from: Point; last: Point; line?: number }
 // An open microphone, its level meter with it.
 type Mic = { stream: MediaStream; audio: AudioContext | null; source: MediaStreamAudioSourceNode | null; analyser: AnalyserNode | null; dead: boolean }
 type Take = {
@@ -528,10 +530,25 @@ export class Recorder {
   }
 
   // Where the finger is: from moves, since some browsers report 0,0 on release.
-  // Up past the lock's middle locks; over the bin drops.
+  /** How far left of where the finger began a slide cancels this hold, once the bin has been drawn. */
+  cancelLine() {
+    const hold = this.hold
+    if (!hold) return undefined
+    if (hold.line === undefined) {
+      const bin = this.events().bin()
+      if (bin) hold.line = Math.max(1, hold.from.x - (bin.right + 16))
+    }
+    return hold.line
+  }
+
+  // Left past a line measured from where the finger began cancels, at any height: the line is the bin's
+  // edge as drawn under this hold (16 px past it), read once and then fixed, so neither a finger that
+  // drifts up or down nor a box that moves under it (a keyboard going) turns a cancel into a send (19 Dec:
+  // a slide left lifted beside the bin's new place and sent). Past the line and up too, it cancels.
+  // Else up past the lock's middle locks.
   private zone(hold: Hold): HoldZone {
-    const bin = this.events().bin()
-    if (bin && hold.last.x < bin.right + 16 && Math.abs(hold.last.y - (bin.top + bin.height / 2)) < 44) return 'trash'
+    const line = this.cancelLine()
+    if (line !== undefined && hold.from.x - hold.last.x >= line) return 'trash'
     return hold.from.y - hold.last.y >= 72 ? 'lock' : 'hold'
   }
 }
@@ -543,6 +560,8 @@ function keyIsForRecording(e: KeyboardEvent) {
   // A popout (Threads, Pinned, Inbox) is not a layer over the app, but Esc is still its own.
   if (layerOpen() || document.querySelector('.side-panel.popout')) return false
   const at = e.target
+  // The message field kept under a recording (Composer: it holds the keyboard) types nothing then.
+  if (at instanceof HTMLElement && at.dataset.recording !== undefined) return true
   return !(at instanceof HTMLElement && (at.isContentEditable || at.matches('input, textarea, select')))
 }
 

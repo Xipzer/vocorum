@@ -15,7 +15,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { CDPSession, Page } from 'playwright-core'
-import { behaviour, ready, shots, startFold, type Fold, engine } from './fold-kit.ts'
+import { appKeyboard, behaviour, ready, shots, startFold, type Fold, engine } from './fold-kit.ts'
 
 let f: Fold
 // Every case holds the mic with a CDP touch, which only Chromium has: a WebKit run reports them as skipped.
@@ -843,3 +843,85 @@ test.skipIf(!fingers)('phone, as the app (X008): lifted towards the lock, Send i
     await drop()
   } finally { await p.context().close() }
 }, 120_000)
+
+// The mic held with the keyboard up (Devices, 20 Dec: in the Simulator, the keyboard went down at the press
+// and the mic moved from y 570 to 893 within 0.35 s while the finger stayed at 570; his device run of 19 Dec
+// slid left along the old height, never reached the bin, and SENT). The hold must not move what is held:
+// the keyboard stays up for the length of it and the mic stays under the finger; a slide left past the
+// line then cancels, and nothing is sent. Here the app's keyboard goes down when the field loses the focus,
+// as an iPhone's does.
+test.skipIf(!fingers)('phone, as the app, keyboard up: the hold keeps the keyboard and the mic under the finger, and a slide left cancels', async () => {
+  const { p, touch, slide, notes } = await phone()
+  try {
+    const field = p.locator('.composer textarea')
+    await field.focus()
+    await p.evaluate(() => document.addEventListener('focusout', () => setTimeout(() => {
+      if (document.activeElement?.matches('textarea, input, [contenteditable]')) return
+      const r = document.documentElement
+      r.style.setProperty('--kb-height', '0px'); r.style.setProperty('--kb-cover', '0px'); r.dataset.kb = 'closed'
+      dispatchEvent(new Event('vocorum:viewport'))
+    }), true))
+    await appKeyboard(p, 336)
+    const mic = p.getByRole('button', { name: 'Record a voice message' })
+    await expect.poll(async () => Math.round((await mic.boundingBox())!.y), { timeout: 5000 }).toBeLessThan(844 - 336)
+    await frames(p, 10)
+    const box = (await mic.boundingBox())!
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    const count = await notes()
+    await touch('touchStart', at)
+    await p.locator('.recording-label[aria-busy="false"]').waitFor()
+    await pageWait(p, 450)
+    const held = await p.evaluate(([x, y]) => ({
+      focused: document.activeElement?.matches('.composer textarea') ?? false,
+      kb: document.documentElement.dataset.kb,
+      under: Boolean(document.elementFromPoint(x!, y!)?.closest('.composer .mic')),
+    }), [at.x, at.y])
+    expect(held).toEqual({ focused: true, kb: 'open', under: true })
+    // Left past the line, at the height the finger began.
+    await slide({ x: 30, y: at.y })
+    await p.getByText('Release to Cancel', { exact: true }).waitFor()
+    await touch('touchEnd', { x: 30, y: at.y })
+    await p.locator('.recording-label').waitFor({ state: 'detached' })
+    await pageWait(p, 600)
+    expect(await notes()).toBe(count)
+    expect(await field.evaluate((el) => el === document.activeElement)).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
+// Cancel goes by a line measured from where the finger began, whatever the height: a slide left lifted
+// beside the bin (over it, under it) cancels, and past the line and up (where the lock also is) it cancels
+// too. Slid back right of the line and lifted, it sends.
+for (const [name, dy, sends] of [['level with the bin', 0, false], ['50 px over it', -50, false], ['past the line and up the lock\'s way', -100, false]] as const)
+  test.skipIf(!fingers)(`phone, as the app: a slide left lifted ${name} cancels, nothing sent`, async () => {
+    const { p, at, touch, slide, notes } = await phone()
+    try {
+      const count = await notes()
+      await touch('touchStart')
+      await p.locator('.recording-label[aria-busy="false"]').waitFor()
+      await pageWait(p, 450)
+      const b = (await p.getByRole('button', { name: 'Discard voice message' }).boundingBox())!
+      const to = { x: b.x + b.width / 2, y: at.y + dy }
+      await slide(to)
+      expect(await p.locator('.rec-tip').textContent()).toBe('Release to Cancel')
+      await touch('touchEnd', to)
+      await p.locator('.recording-label').waitFor({ state: 'detached' })
+      await pageWait(p, 600)
+      expect(await notes()).toBe(count + (sends ? 1 : 0))
+    } finally { await p.context().close() }
+  }, 60_000)
+
+test.skipIf(!fingers)('phone, as the app: slid left past the line, then back, and lifted: it sends', async () => {
+  const { p, at, touch, slide, notes } = await phone()
+  try {
+    const count = await notes()
+    await touch('touchStart')
+    await p.locator('.recording-label[aria-busy="false"]').waitFor()
+    await pageWait(p, 450)
+    await slide({ x: 30, y: at.y })
+    await p.getByText('Release to Cancel', { exact: true }).waitFor()
+    await slide(at)
+    expect(await p.locator('.rec-tip').textContent()).toBe('Release to Send')
+    await touch('touchEnd', at)
+    await expect.poll(notes, { timeout: 10_000 }).toBe(count + 1)
+  } finally { await p.context().close() }
+}, 60_000)

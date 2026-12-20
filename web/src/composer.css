@@ -667,6 +667,18 @@
   background: var(--danger);
   color: #fff;
 }
+/* The message field under a recording (Composer.tsx): in the page, so it keeps the focus and an iPhone's
+   keyboard for the length of the hold, but neither seen nor taking room, a tap or what is typed. */
+.composer textarea[data-recording] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+  caret-color: transparent;
+}
 .recording-label {
   flex: 1;
   display: flex;

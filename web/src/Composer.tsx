@@ -2031,7 +2031,8 @@ export function Composer({
     if (!from || from.id !== e.pointerId || !recorder.read().held) return
     const dx = Math.min(0, e.clientX - from.x), dy = Math.min(0, e.clientY - from.y)
     const bin = binAt()
-    const reach = bin ? Math.max(1, from.x - (bin.left + bin.width / 2)) : 200
+    // The bin grows as the finger nears the line the recorder cancels at (recorder.ts zone), full there.
+    const reach = recorder.cancelLine() ?? (bin ? Math.max(1, from.x - (bin.right + 16)) : 200)
     const near = Math.min(1, -dx / reach), up = Math.min(1, -dy / 72)
     if (lockPart.current) {
       lockPart.current.style.translate = `0 ${Math.round(-24 * up)}px`
@@ -2280,16 +2281,23 @@ export function Composer({
                 e.target.value = ''
               }} />
             {!recording && !pausedForm && slash.backdrop}
-            {recording ? (
+            {recording && (
               <div className="recording-label" aria-busy={rec.phase === 'starting'}>
                 {/* Hold controls are immediate. The clock and meter wait for live input. */}
                 <span className="rec-dot" />
                 <span className="num">{clockSecs(rec.seconds)}</span>
                 {rec.phase === 'starting' ? <span className="subtext">Preparing…</span> : <Wave analyser={rec.analyser} />}
               </div>
-            ) : (
+            )}
+            {
+              // The field stays in the page under the recording (hidden, taking nothing in): a hold must not
+              // move what is held. Taken out, it took the focus with it, an iPhone's keyboard went down at
+              // the press, the box fell to the foot under the held finger and the bin went 300 pt from it
+              // (Devices, 20 Dec: the mic from y 570 to 893 within 0.35 s), so a slide to it missed.
               <textarea
                 ref={textarea}
+                data-recording={recording || undefined}
+                aria-hidden={recording || undefined}
                 onCompositionStart={e => {
                   const { value, selectionStart: start, selectionEnd: end, selectionDirection: direction } = e.currentTarget
                   composition.current = { key: draftKey, range: { value, start, end, direction }, before: '', after: '' }
@@ -2308,6 +2316,8 @@ export function Composer({
                 placeholder={fittedPlaceholder}
                 aria-label={modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder}
                 onChange={(e) => {
+                  // Under a recording it keeps the keyboard, not what is typed (the draft stays as it was).
+                  if (recording) return
                   if (composition.current) {
                     // The browser says of each change whether a composition is going on.
                     if ((e.nativeEvent as InputEvent).isComposing !== false) return setPreedit(e.target.value)
@@ -2337,6 +2347,8 @@ export function Composer({
                   }
                 }}
                 onKeyDown={(e) => {
+                  // Under a recording a key is the recording's (recorder.ts: Enter sends, Esc drops).
+                  if (recording) return
                   // Focus can return from a modal before compositionend. The
                   // confirming key may have lost its individual IME flag.
                   if (e.nativeEvent.isComposing || e.currentTarget.dataset.composing !== undefined) {
@@ -2413,7 +2425,7 @@ export function Composer({
                   }
                 }}
               />
-            )}
+            }
             {!recording && (
               phone && touchPhone ? (
               // A phone: Discord's iPhone box, the picker in the keyboard's place; while it is open

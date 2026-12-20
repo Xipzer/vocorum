@@ -210,17 +210,19 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { await f.close() }
   })
 
-  for (const offset of [43, 45]) test.skipIf(!ready)(`vertical cancel edge ${offset} after crossing ${theme}`, async () => {
+  // Cancel is a line left of where the finger began, at any height (recorder.ts zone): slid onto the bin
+  // and then up, past the 44 px band the bin had (which sent at 45), it still cancels, and up as far as
+  // the lock's height too.
+  for (const offset of [43, 45, 80]) test.skipIf(!ready)(`past the cancel line, ${offset} px over the bin, cancels ${theme}`, async () => {
     const f = await phone(theme, 'mic')
     try {
       await f.down(); await f.p.locator('.recording-label[aria-busy=false]').waitFor()
       const bin = await centre(f, '.rec-trash')
       await f.touch('touchMove', bin); await f.frames()
       await f.touch('touchMove', { x: bin.x, y: bin.y - offset }); await f.p.waitForTimeout(360)
-      expect(await f.p.locator('.rec-tip').textContent()).toBe(offset === 43 ? 'Release to Cancel' : 'Release to Send')
-      await f.up(); await f.frames()
-      if (offset === 43) { expect(f.uploads).toEqual([]); expect(f.posts).toEqual([]) }
-      else await once(f, 'interrupt')
+      expect(await f.p.locator('.rec-tip').textContent()).toBe('Release to Cancel')
+      await f.up(); await f.frames(); await f.p.waitForTimeout(160)
+      expect(f.uploads).toEqual([]); expect(f.posts).toEqual([])
     } finally { await f.close() }
   })
 
