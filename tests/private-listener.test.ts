@@ -331,3 +331,15 @@ test.skipIf(!('setDefaultCACertificates' in (await import('node:tls')).default))
     tls.setDefaultCACertificates(before)
   }
 })
+
+test('the enrolment page wears the default theme, Discord Dark: its ground, surfaces, text and accent', () => {
+  const html = enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '', code: null })
+  const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'))
+  expect(css).toContain('background:#121214')
+  expect(css).toContain('.card{background:#1a1a1e')
+  expect(css).toContain('background:#5865f2')
+  const colours = new Set(css.match(/#[0-9a-f]{6}\b/gi)!.map((c) => c.toLowerCase()))
+  // Only the theme's own colours (web/src/theme-discord-dark.css); none of the old near-black ones.
+  const theme = new Set(['#121214', '#1a1a1e', '#242429', '#2e2e33', '#fbfbfb', '#efeff1', '#abacb2', '#81828a', '#4d96ee', '#323237', '#5865f2', '#ffffff', '#1c1c20', '#343439'])
+  expect([...colours].filter((c) => !theme.has(c))).toEqual([])
+})
