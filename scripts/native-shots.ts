@@ -1,0 +1,39 @@
+// The demo hub (demo-hub.ts) for pictures and films of the native apps, which come from the apps
+// themselves (Xipz, 20 Dec): a phone app in the iOS Simulator pairs to it (Max's native-shots-ios.sh,
+// through an SSH forward to this machine). Nothing here reads your own hub.
+//
+//   node --import tsx scripts/native-shots.ts --serve [--only overview,thread]
+//
+// Prints one JSON line: the private listener's ports, a pairing link, and the places to picture
+// ([name, the app's address for it, text that says it has drawn]); runs until its input closes.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { parseArgs } from 'node:util'
+import { startDemoHub } from './demo-hub.ts'
+
+const { values } = parseArgs({ options: { serve: { type: 'boolean' }, only: { type: 'string' } } })
+if (!values.serve) throw new Error('usage: native-shots.ts --serve [--only overview,thread]')
+const only = values.only ? new Set(values.only.split(',')) : null
+
+// The apps draw their own pages: the hub's web folder only has to exist.
+const built = path.resolve(import.meta.dirname, '../web/dist')
+const stub = fs.existsSync(built) ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-shots-web-'))
+if (stub) fs.writeFileSync(path.join(stub, 'index.html'), '<!doctype html><title>hub</title>')
+const demo = await startDemoHub(stub ?? built, { apps: true })
+// You, as every picture shows you.
+await demo.hub.twin.simulateUserUpdate({ userId: demo.owner, globalName: 'Sam' })
+
+const shots: Array<[string, string, string]> = [
+  ['overview', '#/overview', 'Needs you'],
+  ['thread', `#/c/${demo.t1.id}`, 'Pushed, and added'],
+  ['question', `#/c/${demo.t2.id}`, 'How should old blog links'],
+  ['admin', `#/c/${demo.adminChannel.id}`, 'Revoking it signs it out'],
+]
+const listener = demo.hub.privateListener!
+console.log(JSON.stringify({ port: listener.port, httpPort: listener.httpPort, link: await demo.pairLink('iPhone'), shots: shots.filter(([name]) => !only || only.has(name)) }))
+await new Promise((resolve) => process.stdin.on('end', resolve).on('close', resolve).resume())
+await demo.stop()
+if (stub) fs.rmSync(stub, { recursive: true, force: true })
+process.exit(0)
