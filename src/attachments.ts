@@ -99,12 +99,13 @@ export class AttachmentStore {
   private previewSlots = PREVIEW_JOBS
   private previewQueue: Array<() => void> = []
 
-  // The preview file for this width, made if needed; null: serve the original.
-  async preview(row: AttachmentRow, width: number | 'poster'): Promise<string | null> {
+  // The preview file for this width, made if needed; null: serve the original. `always`: made even
+  // when the picture is no wider (then at its own width), so what is served is never the original.
+  async preview(row: AttachmentRow, width: number | 'poster', { always = false } = {}): Promise<string | null> {
     const type = row.contentType.split(';')[0]!.trim().toLowerCase()
     if (width === 'poster') {
       if (!Object.hasOwn(VIDEO_FORMATS, type)) return null
-    } else if (!PREVIEW_TYPES.has(type) || (row.width !== null && row.width <= width)) return null
+    } else if (!PREVIEW_TYPES.has(type) || (!always && row.width !== null && row.width <= width)) return null
     const key = `${row.id}/${width}`
     if (this.failedPreviews.has(key)) return null
     const file = path.join(this.dir, row.id, '.previews', width === 'poster' ? 'poster.jpg' : `${width}.webp`)
@@ -281,19 +282,26 @@ export class AttachmentStore {
   }
 
   // GET /attachments/:id/:name. `authorized` = device session or bot token.
+  // GET /attachments/:id?width=w (or ?poster=1): a picture by its id alone, for a device session only
+  // (`authorized` is then that alone), so the name is in neither the address nor the reply: a
+  // spoilered picture drawn blurred does not give its name away. Only a picture made by the hub (a
+  // webp at most that wide, without the original's metadata) or a video still; never the original,
+  // which stays on the named address with everything else.
   async serve(req: http.IncomingMessage, res: http.ServerResponse, { authorized, cache = true }: { authorized: boolean; cache?: boolean }): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
-    const [, , id = '', rawName = ''] = url.pathname.split('/')
-    const filename = decodeURIComponent(rawName)
+    const [, , id = '', rawName] = url.pathname.split('/')
+    const byId = rawName === undefined
+    const filename = decodeURIComponent(rawName ?? '')
     const row = /^\d+$/.test(id) ? await this.store.getAttachment(id) : null
-    if (!row || row.filename !== filename || !(authorized || this.verify(id, filename, url.searchParams.get('ex'), url.searchParams.get('hm')))) {
+    const width = url.searchParams.get('poster') === '1' ? 'poster' : previewWidth(url.searchParams.get('width'))
+    const allowed = byId ? authorized && width !== null : row?.filename === filename && (authorized || this.verify(id, filename, url.searchParams.get('ex'), url.searchParams.get('hm')))
+    if (!row || !allowed) {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
       return
     }
-    const width = url.searchParams.get('poster') === '1' ? 'poster' : previewWidth(url.searchParams.get('width'))
-    const preview = width ? await this.preview(row, width) : null
+    const preview = width ? await this.preview(row, width, { always: byId }) : null
     // A missing encoder or invalid clip must never turn a poster request into a video download.
-    if (width === 'poster' && !preview) {
+    if ((width === 'poster' || byId) && !preview) {
       res.writeHead(404, { 'cache-control': 'no-store' }).end()
       return
     }
@@ -331,7 +339,7 @@ export class AttachmentStore {
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; sandbox",
       'cache-control': cache ? 'private, max-age=31536000, immutable' : 'no-store',
-      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
+      'content-disposition': byId ? 'inline' : `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
     })
     if (req.method === 'HEAD') {
       res.end()

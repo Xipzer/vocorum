@@ -849,6 +849,8 @@ export class Hub {
           }
           return await this.attachments.serve(req, res, { authorized: true, cache: false })
         }
+        // By id alone (no name in the address): a signed-in device that can see it, nothing else.
+        if (pathname.split('/').length === 3) return await this.attachments.serve(req, res, { authorized: device !== null && (await this.canSeeAttachment(this.userOf(device), attachmentId)) })
         // A valid signed URL grants the file by itself: nothing is looked up for it.
         const authorized = this.attachments.signed(req) || (machine ? await this.botCanSeeAttachment(machine, attachmentId) : device !== null && (await this.canSeeAttachment(this.userOf(device), attachmentId)))
         return await this.attachments.serve(req, res, { authorized })

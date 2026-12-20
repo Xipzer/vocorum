@@ -1,6 +1,8 @@
 // Sized image previews: /attachments/...?width=w, like Discord's media proxy.
 
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -63,3 +65,57 @@ test('never upscaled; anything that is not a resizable image gets the original',
   expect(fallback.status).toBe(200)
   expect(await fallback.text()).toBe('not really a jpeg')
 })
+
+test('a picture by its id alone, for a signed-in device: a preview with no name in the address or the reply, nothing else', async () => {
+  const photo = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#3a7' } }).jpeg().toBuffer()
+  const up = await upload('hidden-name.jpg', 'image/jpeg', photo)
+  const res = await phone.fetch(`/attachments/${up.id}?width=400`)
+  expect(res.status).toBe(200)
+  expect(res.headers.get('content-type')).toBe('image/webp')
+  expect(res.headers.get('content-disposition')).toBe('inline')
+  expect(res.headers.get('cache-control')).toContain('immutable')
+  expect((await sharp(Buffer.from(await res.arrayBuffer())).metadata()).width).toBe(400)
+  // A picture no wider than asked is made again at its own width, without its metadata: never the original.
+  const tiny = await upload('tiny-hidden.png', 'image/png', await sharp({ create: { width: 100, height: 80, channels: 4, background: '#0000' } }).png().toBuffer())
+  const small = await phone.fetch(`/attachments/${tiny.id}?width=320`)
+  expect([small.status, small.headers.get('content-type'), small.headers.get('content-disposition')]).toEqual([200, 'image/webp', 'inline'])
+  expect((await sharp(Buffer.from(await small.arrayBuffer())).metadata()).width).toBe(100)
+  const located = await sharp({ create: { width: 1200, height: 800, channels: 3, background: '#357' } }).jpeg().withExif({ IFD0: { Copyright: 'located' } }).toBuffer()
+  const mid = await upload('mid-hidden.jpg', 'image/jpeg', located)
+  const midRes = await phone.fetch(`/attachments/${mid.id}?width=1920`)
+  expect([midRes.status, midRes.headers.get('content-type')]).toEqual([200, 'image/webp'])
+  const midBytes = Buffer.from(await midRes.arrayBuffer())
+  expect(midBytes.equals(located)).toBe(false)
+  const midMeta = await sharp(midBytes).metadata()
+  expect([midMeta.width, midMeta.exif]).toEqual([1200, undefined])
+  // A type the hub makes no picture of: nothing by id, at any size.
+  const tiff = await upload('wide-hidden.tiff', 'image/tiff', await sharp({ create: { width: 3000, height: 200, channels: 3, background: '#357' } }).tiff().toBuffer())
+  expect((await phone.fetch(`/attachments/${tiff.id}?width=80`)).status).toBe(404)
+  // Not the original, not a file that is no picture, not without a session (a signature is of the name).
+  expect((await phone.fetch(`/attachments/${up.id}`)).status).toBe(404)
+  const text = await upload('notes.txt', 'text/plain', Buffer.from('words'))
+  expect((await phone.fetch(`/attachments/${text.id}?width=400`)).status).toBe(404)
+  const signature = up.url.split('?')[1]
+  expect((await fetch(`${t.hub.localUrl}/attachments/${up.id}?${signature}&width=400`, { headers: { 'tailscale-user-login': LOGIN } })).status).toBe(404)
+})
+
+let ffmpeg = true
+try {
+  execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' })
+} catch {
+  ffmpeg = false
+}
+
+test.skipIf(!ffmpeg)('a video by its id alone gives its poster only: a still with no name, and nothing to play', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'poster-by-id-')), 'clip.mp4')
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=10:duration=1', '-c:v', 'mpeg4', '-f', 'mp4', file])
+  const clip = await upload('hidden-clip.mp4', 'video/mp4', fs.readFileSync(file))
+  const poster = await phone.fetch(`/attachments/${clip.id}?poster=1`)
+  expect([poster.status, poster.headers.get('content-type'), poster.headers.get('content-disposition')]).toEqual([200, 'image/jpeg', 'inline'])
+  expect((await sharp(Buffer.from(await poster.arrayBuffer())).metadata()).format).toBe('jpeg')
+  expect((await phone.fetch(`/attachments/${clip.id}`)).status).toBe(404)
+  // No still to be made (a file that only says it is a video): 404, never the file.
+  const fake = await upload('not-a-clip.mp4', 'video/mp4', Buffer.from('not a video'))
+  const none = await phone.fetch(`/attachments/${fake.id}?poster=1`)
+  expect([none.status, none.headers.get('cache-control')]).toEqual([404, 'no-store'])
+}, 60_000)
