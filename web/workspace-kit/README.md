@@ -207,6 +207,14 @@ A form with `data-vk-action` sends its fields as the data (a submit button's own
 `aria-busy="true"`; afterwards `data-vk-state="sent"` or `"failed"`, and a `vk:result` event
 bubbles from it with the reply as `detail`.
 
+One press is one send, in every version. While a call is out a second press of the same button, or
+a second submit of the same form, is not sent. A held Enter or Space counts once: a repeated key on
+a button or a link does nothing (Space never presses a link, so held on one it goes on scrolling), and
+a held Enter in a field of one line does not send its form again (a text of several lines keeps its
+new lines, every field its spaces). A control of your own
+that should step while the key is held (next, previous) says so with `data-vk-key-repeat`, on
+itself or on its group.
+
 ### The bridge, for the Workspace side
 
 JSON-RPC 2.0 over `postMessage` to `window.parent`, a subset of MCP Apps (protocol `2026-01-26`):

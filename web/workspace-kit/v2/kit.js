@@ -773,6 +773,30 @@ async function run(element, job) {
   return reply
 }
 
+// A held Enter or Space presses a control once (the app's own rule; a page is in a frame of its own,
+// where the app does not hear its keys). A repeated key on a button or a link does nothing: a button
+// that sends would otherwise send again each time its reply came back. Space never presses a link (on
+// one it scrolls the page), so held there it goes on scrolling. In a field typing goes on (new lines,
+// spaces), but a held Enter in a field of one line sends no form again. A control meant to step while
+// the key is held says so with data-vk-key-repeat, on itself or on its group.
+const FIELD = 'input:not([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]), select, textarea, [contenteditable]:not([contenteditable="false"])'
+const CONTROL = 'button, a[href], area[href], summary, input[type=button], input[type=submit], input[type=reset], [role=button], [role=link], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab]'
+window.addEventListener('keydown', (event) => {
+  if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ') || !(event.target instanceof Element)) return
+  const field = event.target.closest(FIELD)
+  if (field) {
+    if (event.key === 'Enter' && field.form && !field.matches('textarea, [contenteditable]')) event.preventDefault()
+    return
+  }
+  const control = event.target.closest(CONTROL)
+  if (!control || event.target.closest('[data-vk-key-repeat]') || (event.key === ' ' && control.matches('a[href], area[href], [role=link]'))) return
+  event.preventDefault()
+  event.stopPropagation()
+}, true)
+
+// The wired forms with a send away: one at a time, as a button's (aria-busy).
+const sending = new WeakSet()
+
 document.addEventListener('click', (event) => {
   const target = event.target instanceof Element ? event.target.closest('[data-vk-action], [data-vk-message]') : null
   if (!target || target instanceof HTMLFormElement || target.getAttribute('aria-busy') === 'true') return
@@ -786,10 +810,12 @@ document.addEventListener('submit', (event) => {
   const form = event.target
   if (!(form instanceof HTMLFormElement) || !form.matches('[data-vk-action]')) return
   event.preventDefault()
+  if (sending.has(form)) return
   const submitter = event.submitter
   const name = submitter?.dataset.vkAction ?? form.dataset.vkAction
   const data = { ...formData(form), ...readJson(submitter?.dataset.vkData) }
-  void run(submitter ?? form, send(name, data))
+  sending.add(form)
+  void run(submitter ?? form, send(name, data)).finally(() => sending.delete(form))
 })
 
 /** Wires up sortable tables, data-vk-chart elements and Briefings under `root` (done once on load). */
