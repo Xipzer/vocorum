@@ -1334,9 +1334,12 @@ function UseRecording({ state }: { state: HubState }) {
   )
 }
 
-// A gesture as the page timed it, or a move the app timed itself (its kind starts with "native-").
+// A gesture as the page timed it, a move the app timed itself (its kind starts with "native-"), or
+// a sheet let go of: what it did, and what the page decided that on.
 const feltLine = (e: FeltMark['events'][number]) =>
-  e.k.startsWith('native-')
+  e.k === 'sheet-release'
+    ? `${e.k}: ${e.s ?? 'unknown'} after ${e.dy ?? 0} px, last move ${e.sp ?? 0} px/ms, ${e.gap ?? 0} ms before the touch ended, ${e.moves ?? 0} ${e.moves === 1 ? 'move' : 'moves'}`
+    : e.k.startsWith('native-')
     ? `${e.k.replace('-', ' ')}: ${e.ms ?? 0} ms, ${e.frames ?? 0} ${e.frames === 1 ? 'frame' : 'frames'}, ${e.late ?? 0} late, longest ${e.longestMs ?? 0} ms at ${e.hz ?? 0} Hz`
     : `${e.k}: ${e.ms === undefined ? 'no change' : `${e.ms} ms to the first change`}, ${e.c ?? 0} ${e.c === 1 ? 'frame' : 'frames'} lost`
 

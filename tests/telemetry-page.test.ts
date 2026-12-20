@@ -2,8 +2,8 @@
 // source calls it, a view by its kind, and raw touches sort into taps, holds and swipes. What the
 // hub keeps of it: tests/telemetry.test.ts.
 import { expect, test } from 'vitest'
-import { cleanName, GESTURES, NATIVE } from '../src/telemetry.ts'
-import { GESTURE_KINDS, NATIVE_KINDS } from '../web/src/perf.ts'
+import { cleanEvent, cleanName, GESTURES, NATIVE, RELEASE, RELEASE_STATES } from '../src/telemetry.ts'
+import { GESTURE_KINDS, NATIVE_KINDS, onFeel, perfLog, RELEASE_KINDS, RELEASE_OUTCOMES, released, type FeltRecord } from '../web/src/perf.ts'
 import { Gestures, nameOf, viewOf, type Named } from '../web/src/telemetry.ts'
 
 const el = (tagName: string, attrs: Record<string, string> = {}, parentElement: Named | null = null): Named => ({ tagName, className: attrs['class'] ?? '', getAttribute: (name) => attrs[name] ?? null, parentElement })
@@ -63,4 +63,35 @@ test('raw touches sort into taps, holds and swipes', () => {
 test("the gestures the page times are the hub's kinds, one list", () => {
   expect([...GESTURE_KINDS]).toEqual([...GESTURES])
   expect([...NATIVE_KINDS]).toEqual([...NATIVE])
+  expect([...RELEASE_KINDS]).toEqual([...RELEASE])
+  expect([...RELEASE_OUTCOMES]).toEqual([...RELEASE_STATES])
+})
+
+test('a sheet let go of is kept as it was measured, rounded, told as it is done, and is an event the hub keeps whole', () => {
+  const told: FeltRecord[] = []
+  const off = onFeel((r) => told.push(r))
+  const before = Date.now()
+  released({ dy: 89.6, v: 0.31249, gap: 30.4, moves: 4, out: 'back' })
+  // A number that is not one is 0, and none is below what it can be.
+  released({ dy: Number.NaN, v: Infinity, gap: -5, moves: -1, out: 'cut' })
+  off()
+  released({ dy: 300, v: 1.1, gap: 8, moves: 12, out: 'closed' })
+  const kept = perfLog().feel.filter((r) => r.kind === 'sheet-release')
+  expect(kept.map(({ at, m, ...rest }) => rest)).toEqual([
+    { kind: 'sheet-release', dy: 90, v: 0.312, gap: 30, moves: 4, out: 'back' },
+    { kind: 'sheet-release', dy: 0, v: 0, gap: 0, moves: 0, out: 'cut' },
+    { kind: 'sheet-release', dy: 300, v: 1.1, gap: 8, moves: 12, out: 'closed' },
+  ])
+  for (const r of kept) {
+    expect(Object.keys(r).sort()).toEqual(['at', 'dy', 'gap', 'kind', 'm', 'moves', 'out', 'v'])
+    expect(r.at).toBeGreaterThanOrEqual(before)
+    expect(Number.isInteger(r.m) && r.m >= 0).toBe(true)
+  }
+  // Told to who listens (telemetry.ts sends it while his recording is on), not after it stopped listening.
+  expect(told).toEqual(kept.slice(0, 2))
+  // As the page sends it (telemetry.ts `felt`), the hub keeps every field of it.
+  const [first] = kept
+  if (!first || first.kind !== 'sheet-release') throw new Error('no record')
+  const sent = { k: first.kind, t: first.at, m: first.m, v: 'thread', s: first.out, dy: first.dy, sp: first.v, gap: first.gap, moves: first.moves }
+  expect(cleanEvent(sent)).toEqual(sent)
 })

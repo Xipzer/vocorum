@@ -55,10 +55,17 @@ export const GESTURES = ['mic-hold', 'mic-lock', 'mic-cancel', 'drawer-open', 'd
 // thread against the screen: how long (ms), the frames it drew, those late, the longest gap and the
 // screen's rate. Nothing else is kept of them.
 export const NATIVE = ['native-keyboard', 'native-touch'] as const
-export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE] as const
+// A sheet let go of (web/src/perf.ts RELEASE_KINDS): what the page decided on as the touch ended.
+// What the sheet did (s, one of RELEASE_STATES), how far it had come (dy), the speed of the last move
+// (sp, px/ms), the time from that move to the end of the touch (gap) and the moves the page saw.
+// Nothing else is kept of it.
+export const RELEASE = ['sheet-release'] as const
+export const RELEASE_STATES = new Set(['closed', 'back', 'half', 'full', 'cut'])
+export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE] as const
 export type Kind = (typeof KINDS)[number]
 const GESTURE_KINDS = new Set<string>(GESTURES)
 const NATIVE_KINDS = new Set<string>(NATIVE)
+const RELEASE_KINDS = new Set<string>(RELEASE)
 // What a batch may be flagged as: "wrong", the gestures of the seconds before he marked that something felt wrong.
 export const FELT = new Set(['wrong'])
 
@@ -66,7 +73,8 @@ export const FELT = new Set(['wrong'])
 // (steady). v: the kind of view he is on. n: the control or list, as the code names it. s: a state
 // word of the kind (a direction, "front", "up" ...). x, y: where, as a share of the window. dx, dy:
 // how far, in px. ms: how long. c: how many. frames, late, longestMs, hz: an app's move (NATIVE).
-export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number }
+// sp, gap, moves: a sheet let go of (RELEASE).
+export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number }
 // ui: the commit of the screens the device ran, as its app told the hub (events.ts), never as the batch says.
 // felt: the batch is a "felt wrong" mark (FELT).
 export type TelemetryBatch = { at: number; sent: number; session: string; size: [number, number]; app: string; ui?: string; dropped: number; felt?: 'wrong'; events: TelemetryEvent[] }
@@ -119,11 +127,12 @@ export function cleanView(value: unknown, pages: Set<string>): string | undefine
 }
 const num = (value: unknown, min: number, max: number): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? Math.round(value * 1000) / 1000 : undefined)
 // The numbers an event may carry, each within its bounds, and which kinds carry which.
-const FIELDS = [['x', 0, 1], ['y', 0, 1], ['dx', -1e6, 1e6], ['dy', -1e6, 1e6], ['ms', 0, 3.6e6], ['c', 0, 1e6], ['frames', 0, 1e6], ['late', 0, 1e6], ['longestMs', 0, 3.6e6], ['hz', 1, 1000]] as const
+const FIELDS = [['x', 0, 1], ['y', 0, 1], ['dx', -1e6, 1e6], ['dy', -1e6, 1e6], ['ms', 0, 3.6e6], ['c', 0, 1e6], ['frames', 0, 1e6], ['late', 0, 1e6], ['longestMs', 0, 3.6e6], ['hz', 1, 1000], ['sp', -1000, 1000], ['gap', 0, 3.6e6], ['moves', 0, 1e6]] as const
 type Field = (typeof FIELDS)[number][0]
 const EVENT_FIELDS = new Set<Field>(['x', 'y', 'dx', 'dy', 'ms', 'c'])
 const GESTURE_FIELDS = new Set<Field>(['ms', 'c'])
 const NATIVE_FIELDS = new Set<Field>(['ms', 'frames', 'late', 'longestMs', 'hz'])
+const RELEASE_FIELDS = new Set<Field>(['dy', 'sp', 'gap', 'moves'])
 
 const PLATFORMS = new Set(['ios', 'macos', 'windows', 'linux', 'android'])
 const BROWSERS = new Set(['Firefox', 'Edg', 'Chrome', 'Safari'])
@@ -163,13 +172,14 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
   const t = num(e['t'], 1.6e12, 1e13), m = num(e['m'], 0, 1e11)
   if (!k || t === undefined || m === undefined) return null
   const out: TelemetryEvent = { k, t, m }
-  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k)
-  // A layer event names the layers that are open, one part each, joined by spaces. A gesture or a move names nothing.
-  const v = cleanView(e['v'], pages), n = gesture || native ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
+  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k)
+  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move or a sheet let go of names nothing.
+  const v = cleanView(e['v'], pages), n = gesture || native || release ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
   if (v) out.v = v
   if (n) out.n = n
-  if (!gesture && !native && typeof e['s'] === 'string' && STATES.has(e['s'])) out.s = e['s']
-  const fields = native ? NATIVE_FIELDS : gesture ? GESTURE_FIELDS : EVENT_FIELDS
+  // A state word of the kind's own vocabulary: what a sheet did is not a word of the other events, nor theirs of it.
+  if (!gesture && !native && typeof e['s'] === 'string' && (release ? RELEASE_STATES : STATES).has(e['s'])) out.s = e['s']
+  const fields = release ? RELEASE_FIELDS : native ? NATIVE_FIELDS : gesture ? GESTURE_FIELDS : EVENT_FIELDS
   for (const [field, min, max] of FIELDS) {
     if (!fields.has(field)) continue
     const value = num(e[field], min, max)

@@ -238,7 +238,10 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
   /** A resize handle starts measuring at the first deliberate move. */
   resizeHandle?: boolean
   move: (dy: number, event: TouchEvent, first: boolean) => void
-  end: (dy: number, velocity: number, cancelled: boolean) => void
+  /** `last`, for a drag that took the drawer: the last move's speed as measured (`velocity` is it
+   *  only when the lift came soon enough after), the ms from that move to the end of the touch, and
+   *  the moves of the finger that were seen. For the record only (perf.ts released). */
+  end: (dy: number, velocity: number, cancelled: boolean, last?: { v: number; gap: number; moves: number }) => void
 } | null) {
   let stop: (() => void) | undefined
   drawerStarts.set(host, e => {
@@ -266,7 +269,7 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
       pull.returning?.cancel()
       pull.move(caught, e, false)
     }
-    let y = first.clientY, t = e.timeStamp, dy = caught, v = 0, vertical = false, owned = false
+    let y = first.clientY, t = e.timeStamp, dy = caught, v = 0, vertical = false, owned = false, moves = 0
     const rise = Math.max(-caught, lists.length && lists[0]!.el !== host ? 0 : pull.rise ?? 0)
     // A resized viewport invalidates the captured edge and list ranges. The
     // original node may still receive a late lift after its replacement.
@@ -274,7 +277,7 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
     const resized = () => window.innerWidth !== width || window.innerHeight !== height
     const onResize = () => { if (resized()) stop?.() }
     window.addEventListener('resize', onResize)
-    const finish = (cancelled: boolean, velocity: number) => {
+    const finish = (cancelled: boolean, velocity: number, gap = 0) => {
       window.removeEventListener('resize', onResize)
       stop = undefined
       if (!owned) {
@@ -283,13 +286,14 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
         return
       }
       for (const { el, overflow } of lists) el.style.overflowY = overflow
-      pull.end(dy, velocity, cancelled)
+      pull.end(dy, velocity, cancelled, { v, gap, moves })
     }
     const free = followTouch(e, {
       move(m) {
         if (resized()) return stop?.()
         const point = m.touches[0]
         if (!point) return
+        moves++
         if (!vertical) {
           const x = point.clientX - first.clientX, distance = point.clientY - first.clientY
           if (Math.hypot(x, distance) <= SLOP) return
@@ -330,7 +334,7 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
         pull.move(dy, m, taking)
       },
       end(at) {
-        finish(resized() || !('type' in at && at.type === 'touchend'), at.timeStamp - t < 100 ? v : 0)
+        finish(resized() || !('type' in at && at.type === 'touchend'), at.timeStamp - t < 100 ? v : 0, at.timeStamp - t)
       },
     })
     stop = () => { free(); finish(true, 0) }

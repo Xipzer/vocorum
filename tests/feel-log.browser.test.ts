@@ -10,8 +10,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { CDPSession, Page } from 'playwright-core'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
+import { finger, settle } from './touch-kit.ts'
 import type { TelemetryBatch } from '../src/telemetry.ts'
 
 let f: Fold
@@ -28,6 +29,11 @@ const batches = (): TelemetryBatch[] => (fs.existsSync(dir()) ? fs.readdirSync(d
 const raw = () => JSON.stringify(batches())
 const GESTURE = /^(mic-|drawer-|kb-|press-|sheet-|list-)/
 const gestures = (list: TelemetryBatch[]) => list.flatMap((b) => b.events).filter((e) => GESTURE.test(e.k))
+// By when each was (`m`): a sheet let go of is kept at the lift, the drag it ends only once its frames
+// are counted, so the two can come in either order.
+const byTime = <T extends { m: number }>(list: T[]) => [...list].sort((a, b) => a.m - b.m)
+// What a sheet let go of carries: what it did and what that was decided on, nothing else.
+const RELEASE_KEYS = ['dy', 'gap', 'k', 'm', 'moves', 's', 'sp', 't', 'v']
 
 async function drag(p: Page, cdp: CDPSession, x: number, from: number, to: number) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: from }] })
@@ -98,12 +104,21 @@ test.skipIf(!behaviour)('in the app: each gesture reaches the hub as its kind wi
     await p.evaluate(() => window.dispatchEvent(new Event('vocorum:felt-wrong')))
     await waitFor(() => batches().some((b) => b.felt === 'wrong'))
     await sendNow(p)
-    await waitFor(() => gestures(batches().filter((b) => !b.felt)).length >= 6)
+    await waitFor(() => gestures(batches().filter((b) => !b.felt)).length >= 7)
 
-    const expected = ['list-scroll', 'press-sheet', 'sheet-open', 'sheet-drag', 'drawer-open', 'drawer-close', 'list-scroll']
-    const flowing = gestures(batches().filter((b) => !b.felt))
+    const expected = ['list-scroll', 'press-sheet', 'sheet-open', 'sheet-drag', 'sheet-release', 'drawer-open', 'drawer-close', 'list-scroll']
+    const flowing = byTime(gestures(batches().filter((b) => !b.felt)))
     expect(flowing.map((e) => e.k)).toEqual(expected)
     for (const e of flowing) {
+      if (e.k === 'sheet-release') {
+        // The sheet drawn down 300 px went: its word, how far, the last move's speed, the gap to the lift and the moves seen.
+        expect(Object.keys(e).sort()).toEqual(RELEASE_KEYS)
+        expect(e.s).toBe('closed')
+        expect(e.dy).toBeGreaterThan(110)
+        expect(e.moves).toBeGreaterThanOrEqual(1)
+        expect(e.gap).toBeGreaterThanOrEqual(0)
+        continue
+      }
       // Its kind, when, the kind of view, its time to the first change and its frames lost: nothing else.
       expect(Object.keys(e).sort(), e.k).toEqual(['c', 'k', 'm', 'ms', 't', 'v'])
       expect(e.ms, e.k).toBeGreaterThanOrEqual(0)
@@ -118,9 +133,9 @@ test.skipIf(!behaviour)('in the app: each gesture reaches the hub as its kind wi
     const mark = marks[0]!
     expect(mark.app).toBe('0.2.70; ios')
     // The ten seconds before it only: the first scroll is not in it.
-    expect(mark.events.map((e) => e.k)).toEqual(expected.slice(1))
+    expect(byTime(mark.events).map((e) => e.k)).toEqual(expected.slice(1))
     for (const e of mark.events) {
-      expect(Object.keys(e).sort(), e.k).toEqual(['c', 'k', 'm', 'ms', 't', 'v'])
+      expect(Object.keys(e).sort(), e.k).toEqual(e.k === 'sheet-release' ? RELEASE_KEYS : ['c', 'k', 'm', 'ms', 't', 'v'])
       expect(e.t).toBeGreaterThanOrEqual(since - 50)
     }
     // Nothing he wrote, no name of the thread, no id of it or of a message.
@@ -145,8 +160,9 @@ test.skipIf(!behaviour)('the owner sees the mark in Settings, each gesture with 
       const group = p.locator('.settings-group', { has: p.getByRole('heading', { name: 'Felt wrong' }) })
       await group.evaluate((el) => el.scrollIntoView({ block: 'start' }))
       const lines = (await group.locator('.settings-item-note > div').allInnerTexts())
-      expect(lines.map((line) => line.split(':')[0])).toEqual(['press-sheet', 'sheet-open', 'sheet-drag', 'drawer-open', 'drawer-close', 'list-scroll'])
-      for (const line of lines) expect(line).toMatch(/^[a-z-]+: \d+ ms to the first change, \d+ frames? lost$/)
+      // In the order they were kept: the sheet let go of may stand before the drag it ended.
+      expect(lines.map((line) => line.split(':')[0]).sort()).toEqual(['press-sheet', 'sheet-open', 'sheet-drag', 'sheet-release', 'drawer-open', 'drawer-close', 'list-scroll'].sort())
+      for (const line of lines) expect(line).toMatch(line.startsWith('sheet-release') ? /^sheet-release: closed after \d+ px, last move -?[\d.]+ px\/ms, \d+ ms before the touch ended, \d+ moves?$/ : /^[a-z-]+: \d+ ms to the first change, \d+ frames? lost$/)
       if (!stillsTo) continue
       await p.mouse.move(0, 0)
       await p.waitForTimeout(500)
@@ -154,6 +170,102 @@ test.skipIf(!behaviour)('the owner sees the mark in Settings, each gesture with 
     } finally {
       await p.context().close()
     }
+  }
+}, 120_000)
+
+// A sheet that stays after a flick on his phone is read from this record (GEST-005 on his iPhone,
+// 19 Dec: the sheet took the flick and stayed, and nothing said what the page had seen of the touch).
+// The finger here keeps its own clock (touch-kit), so each speed and gap is the one written. That
+// clock is Chromium's (a CDP session), as is the touch of this file's first case: not run in WebKit.
+test.skipIf(!behaviour || engine === 'webkit')('in the app: a sheet let go of leaves what it did and what that was decided on: held, ended on a slow move or cut it stays; thrown up or drawn down it takes its other height; thrown it goes', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Sheet let go' })
+  for (let i = 0; i < 4; i++) await thread.send(`Row ${i}.`)
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator('.messages .message').last().waitFor()
+    const cdp = await p.context().newCDPSession(p)
+    const sheet = p.locator('.sheet-layer.phone .sheet')
+    // A long press on a message, to its sheet, standing at its half height.
+    const m = (await p.locator('.messages .message').last().boundingBox())!
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: m.x + 60, y: m.y + 12 }] })
+    await sheet.waitFor()
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await settle(p, '.sheet-layer.phone')
+    type Release = { dy: number; v: number; gap: number; moves: number; out: string }
+    const releases = () => p.evaluate(() => (window as unknown as { perfLog(): { feel: Array<Release & { kind: string }> } }).perfLog().feel.filter((r) => r.kind === 'sheet-release').map(({ dy, v, gap, moves, out }) => ({ dy, v, gap, moves, out })))
+    // Down on the handle, then `steps` moves of 18 px (`by`: up is less), 16 ms apart on the finger's
+    // clock: 1.125 px/ms.
+    const pull = async (steps: number, by = 18) => {
+      const grab = (await p.locator('.sheet-layer.phone .grab').boundingBox())!
+      const hand = await finger(p, { x: grab.x + grab.width / 2, cdp })
+      const y = grab.y + grab.height / 2
+      await hand.down(y)
+      for (let i = 1; i <= steps; i++) await hand.move(y + by * i, undefined, { quick: true })
+      return { hand, y: y + by * steps }
+    }
+    // The `n`th record, as written: its word, distance and moves exactly; its speed and gap as the
+    // finger's clock reached the page (to a part of a millisecond: 18 px in 16 ms reads 1.125 or 1.132).
+    const last = async (n: number, want: Release) => {
+      await expect.poll(async () => (await releases()).length).toBe(n)
+      const { v, gap, ...rest } = (await releases()).at(-1)!
+      expect(rest).toEqual({ dy: want.dy, moves: want.moves, out: want.out })
+      expect(Math.abs(v - want.v), `speed ${v}`).toBeLessThan(0.03)
+      expect(Math.abs(gap - want.gap), `gap ${gap}`).toBeLessThanOrEqual(1)
+    }
+
+    // 90 px down and held 300 ms before the lift: the last move was fast, but long ago. It goes back.
+    let { hand } = await pull(5)
+    hand.rest(300)
+    await hand.up({ quick: true })
+    await last(1, { dy: 90, v: 1.125, gap: 308, moves: 5, out: 'back' })
+    await settle(p, '.sheet-layer.phone')
+    expect(await sheet.count()).toBe(1)
+
+    // 90 px in 80 ms, then one more move of a single px before the lift: the last move is all but
+    // still, and it is the last move's speed that counts. Back. (A move that goes nowhere is not told
+    // to the page at all: the throw before it would stand.)
+    let at: number
+    ;({ hand, y: at } = await pull(5))
+    await hand.move(at + 1, undefined, { quick: true })
+    await hand.up({ quick: true })
+    await last(2, { dy: 91, v: 0.0625, gap: 8, moves: 6, out: 'back' })
+    await settle(p, '.sheet-layer.phone')
+    expect(await sheet.count()).toBe(1)
+
+    // The same throw, but the touch is taken and not lifted (a touchcancel): cut, and back whatever its speed.
+    ;({ hand } = await pull(5))
+    await hand.cancel({ quick: true })
+    await last(3, { dy: 90, v: 1.125, gap: 8, moves: 5, out: 'cut' })
+    await settle(p, '.sheet-layer.phone')
+    expect(await sheet.count()).toBe(1)
+
+    // Thrown up from its half height: its whole one. It follows the finger no further than it can rise.
+    const top = async () => Math.round((await sheet.boundingBox())!.y)
+    const half = await top()
+    const room = await sheet.evaluate((el) => parseFloat((el as unknown as { style: { getPropertyValue(name: string): string } }).style.getPropertyValue('--half-down')))
+    expect(room).toBeGreaterThan(0)
+    ;({ hand } = await pull(5, -18))
+    await hand.up({ quick: true })
+    await last(4, { dy: -Math.min(90, room), v: -1.125, gap: 8, moves: 5, out: 'full' })
+    await settle(p, '.sheet-layer.phone')
+    await expect.poll(top).toBe(half - room)
+
+    // From its whole height, 90 px down and held before the lift: its half height again.
+    ;({ hand } = await pull(5))
+    hand.rest(300)
+    await hand.up({ quick: true })
+    await last(5, { dy: 90, v: 1.125, gap: 308, moves: 5, out: 'half' })
+    await settle(p, '.sheet-layer.phone')
+    await expect.poll(top).toBe(half)
+
+    // The throw itself, 90 px in 80 ms and lifted 8 ms after its last move: it goes.
+    ;({ hand } = await pull(5))
+    await hand.up({ quick: true })
+    await last(6, { dy: 90, v: 1.125, gap: 8, moves: 5, out: 'closed' })
+    await p.locator('.sheet-layer').waitFor({ state: 'detached' })
+  } finally {
+    await p.context().close()
   }
 }, 120_000)
 

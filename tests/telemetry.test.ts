@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, GESTURES, KEEP_DAYS, KINDS, NATIVE, RECORDING_DEFAULT, Telemetry } from '../src/telemetry.ts'
+import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, GESTURES, KEEP_DAYS, KINDS, NATIVE, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, Telemetry } from '../src/telemetry.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
@@ -91,6 +91,26 @@ test("an app's own move keeps its kind and its numbers (ms, frames, late, longes
   expect(cleanEvent({ k: 'list-scroll', t, m: 5, ms: 30, c: 0, frames: 26, hz: 60 })).toEqual({ k: 'list-scroll', t, m: 5, ms: 30, c: 0 })
   expect(cleanEvent({ k: 'tap', t, m: 5, ms: 30, late: 1, longestMs: 9 })).toEqual({ k: 'tap', t, m: 5, ms: 30 })
   expect(cleanEvent({ k: 'native-scroll', t, m: 5, ms: 3 })).toBeNull()
+})
+
+test('a sheet let go of keeps what it did and what that was decided on (distance, last speed, gap, moves) within bounds, and nothing else', () => {
+  const t = Date.now()
+  const classes = new Set(['sheet', 'grab'])
+  expect([...RELEASE]).toEqual(['sheet-release'])
+  expect([...RELEASE_STATES]).toEqual(['closed', 'back', 'half', 'full', 'cut'])
+  expect(KINDS).toContain('sheet-release')
+  // Its word, its four numbers and the kind of view: no name of what was touched, no place, and none of the other kinds' numbers.
+  expect(cleanEvent({ k: 'sheet-release', t, m: 5, v: 'thread', s: 'back', dy: 90, sp: 0.3124, gap: 30, moves: 4, n: 'div.sheet > div.grab', x: 0.5, y: 0.4, dx: 3, ms: 12, c: 2, frames: 9, hz: 120, text: 'hello', id: '1400000000000000123' }, classes))
+    .toEqual({ k: 'sheet-release', t, m: 5, v: 'thread', s: 'back', dy: 90, sp: 0.312, gap: 30, moves: 4 })
+  for (const s of RELEASE_STATES) expect(cleanEvent({ k: 'sheet-release', t, m: 5, s, dy: -40, sp: -1.2, gap: 0, moves: 0 }), s).toEqual({ k: 'sheet-release', t, m: 5, s, dy: -40, sp: -1.2, gap: 0, moves: 0 })
+  // A word that is not one of its own is left out: another event's ("open", "up"), or anything else.
+  for (const s of ['open', 'up', 'thrown', 'Line 3 of a chat']) expect(cleanEvent({ k: 'sheet-release', t, m: 5, s, dy: 90 }), s).toEqual({ k: 'sheet-release', t, m: 5, dy: 90 })
+  // Out of bounds or not numbers: left out, one by one.
+  expect(cleanEvent({ k: 'sheet-release', t, m: 5, s: 'closed', dy: 2e6, sp: 5000, gap: -1, moves: 'many' })).toEqual({ k: 'sheet-release', t, m: 5, s: 'closed' })
+  // Its words and numbers belong to it only.
+  expect(cleanEvent({ k: 'sheet-drag', t, m: 5, ms: 18, c: 3, s: 'closed', sp: 1.1, gap: 8, moves: 5, dy: 90 })).toEqual({ k: 'sheet-drag', t, m: 5, ms: 18, c: 3 })
+  expect(cleanEvent({ k: 'swipe', t, m: 5, s: 'cut', dy: 90, sp: 1.1, gap: 8, moves: 5 })).toEqual({ k: 'swipe', t, m: 5, dy: 90 })
+  expect(cleanEvent({ k: 'native-touch', t, m: 5, ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120, sp: 1.1, gap: 8, moves: 5 })).toEqual({ k: 'native-touch', t, m: 5, ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120 })
 })
 
 describe('on a hub', () => {

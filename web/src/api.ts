@@ -228,8 +228,8 @@ export type Guild = { id: string; name: string; icon: string | null; owner_id?: 
 export type SecretInfo = { name: string; machines: string[]; created_at: number; updated_at: number; last_used: { at: number; machine: string; thread: string } | null }
 // app.ui is what the shell would serve its page; loaded is the bundle a page last said it drew (device-ui.ts).
 export type { DeviceLoaded, DeviceUi }
-/** A "felt wrong" mark as the hub kept it: when, which device, the app and screens it ran, and each gesture's kind, ms to its first change and frames lost (c). */
-export type FeltMark = { at: number; device: string; name: string | null; app: string; ui?: string; events: Array<{ k: string; t: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number }> }
+/** A "felt wrong" mark as the hub kept it: when, which device, the app and screens it ran, and each gesture's kind, ms to its first change and frames lost (c); a sheet let go of has what it did (s) and what that was decided on (dy, sp, gap, moves). */
+export type FeltMark = { at: number; device: string; name: string | null; app: string; ui?: string; events: Array<{ k: string; t: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; s?: string; dy?: number; sp?: number; gap?: number; moves?: number }> }
 export type DeviceInfo = { id: string; name: string; created_at: number | string; last_seen_at: number | string | null; current: boolean; online: boolean; push: boolean; open?: boolean; kind?: 'web' | 'app'; app?: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null; at: number }; loaded?: DeviceLoaded }
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'

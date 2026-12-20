@@ -13,7 +13,7 @@ import { DESKTOP, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewp
 import { sheetOpens } from './keyboard.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
-import { handling, listen, mark } from './perf.ts'
+import { handling, listen, mark, released, type ReleaseOutcome } from './perf.ts'
 import { dragging, drawerPull, longPress, SLOP } from './gesture.ts'
 import { popSheetMotion, settleAtOnce } from './motion.ts'
 import { store } from './store.ts'
@@ -129,7 +129,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // press on a control is the sheet's from the slop on), how far the sheet follows it, and its
   // speed over the last move (`v`, px/ms, from the events' own times). `control`: it came down on
   // a control.
-  const drag = useRef<{ x: number; from: number; y: number; dy: number; control?: boolean; moved?: boolean; last: { y: number; t: number }; v: number } | null>(null)
+  const drag = useRef<{ x: number; from: number; y: number; dy: number; control?: boolean; moved?: boolean; last: { y: number; t: number }; v: number; moves: number } | null>(null)
   // Where a finger has the sheet (null: let go) is written straight to it, not through a render:
   // what is inside, an emoji grid at its largest, would be rendered again at each move. A sheet
   // with a half height also says how far (--sheet-dy), for what it keeps at the foot of the screen.
@@ -145,24 +145,28 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     if (!d || !el) return
     // How fast it was thrown: the last move's speed, if the finger was still moving as it lifted.
     const speed = t - d.last.t < 100 ? d.v : 0
-    settle(d, speed)
+    const out = settle(d, speed)
+    // For his own record, once the sheet was the finger's: what it did, and on what (perf.ts released).
+    if (out && d.moved) released({ dy: d.dy, v: d.v, gap: t - d.last.t, moves: d.moves, out })
   }
-  const settle = (d: { dy: number }, speed: number) => {
+  // What it did is told back, for the record of the release.
+  const settle = (d: { dy: number }, speed: number): ReleaseOutcome | undefined => {
     const el = panel.current
     if (!el) return
     // A light tap as it settles at its other height (a detent), as iOS's sheets.
-    if (atHalf && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setHalf(false); return }
+    if (atHalf && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setHalf(false); return 'full' }
     if (spec.half && !atHalf && d.dy > 0 && d.dy < 260 && speed < 1 && (!picker || room.current > 0)) {
       follow(null)
       haptic('light')
       el.scrollTop = 0
       if (picker) el.querySelector('.choice-options')?.scrollTo({ top: 0 })
       setHalf(true)
-      return
+      return 'half'
     }
     // Going, it goes from where the finger left it.
-    if (d.dy > 110 || speed > 0.55) { el.classList.remove('held'); close() }
-    else follow(null)
+    if (d.dy > 110 || speed > 0.55) { el.classList.remove('held'); close(); return 'closed' }
+    follow(null)
+    return 'back'
   }
   useEffect(() => () => unDrag.current?.(), [])
   const follow = (dy: number | null) => {
@@ -314,9 +318,13 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           if (first) { swallowRelease(); mark('sheet-drag', { at: event, shown: true }) }
           follow(dy)
         },
-        end(dy, speed, cancelled) {
-          if (cancelled || (dy >= 0 && speed < -0.55)) return follow(null)
-          settle({ dy }, speed)
+        end(dy, speed, cancelled, last) {
+          // A touch that did not end with a lift, or one thrown back up, sends it back.
+          const back = cancelled ? 'cut' : dy >= 0 && speed < -0.55 ? 'back' : undefined
+          if (back) follow(null)
+          const out = back ?? settle({ dy }, speed)
+          // For his own record: what it did, and on what (perf.ts released).
+          if (out && last) released({ dy, ...last, out })
         },
       }
     })
@@ -597,7 +605,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           if (!at.closest('.grab, .sheet-head') && scrolled(at, e.currentTarget)) return
           // A second finger ends the drag of the first, as its lift would, and starts none.
           if (drag.current) return letGo(e.timeStamp)
-          drag.current = { x: e.clientX, from: e.clientY, y: e.clientY, dy: 0, control: Boolean(control), last: { y: e.clientY, t: e.timeStamp }, v: 0 }
+          drag.current = { x: e.clientX, from: e.clientY, y: e.clientY, dy: 0, control: Boolean(control), last: { y: e.clientY, t: e.timeStamp }, v: 0, moves: 0 }
           // Ended by anything other than its lift, it settles as the lift would (gesture.ts).
           unDrag.current = dragging((at) => letGo(at.timeStamp))
           if (!control) e.currentTarget.setPointerCapture(e.pointerId)
@@ -605,6 +613,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         onPointerMove={handling('pointermove', (e) => {
           const d = drag.current
           if (!d) return
+          d.moves++
           if (e.timeStamp > d.last.t) d.v = (e.clientY - d.last.y) / (e.timeStamp - d.last.t)
           d.last = { y: e.clientY, t: e.timeStamp }
           // A finger on a control has to mean it: past the slop, and more up or down than across

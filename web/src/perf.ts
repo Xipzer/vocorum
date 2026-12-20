@@ -450,7 +450,22 @@ export type NativeKind = (typeof NATIVE_KINDS)[number]
  *  display link gave; `late`: the gaps over a frame and a half; `longestMs`: the longest gap, never
  *  more than `ms`; `hz`: the screen's rate. `at` and `m`: when it began, as a gesture's touch. */
 export type NativeRecord = { kind: NativeKind; at: number; m: number; ms: number; frames: number; late: number; longestMs: number; hz: number }
-export type FeltRecord = GestureRecord | NativeRecord
+// A sheet let go of (Sheet.tsx): what the page decided on as the touch ended, so that a sheet that
+// stayed after a flick on his phone is read from the phone's own record and not from a film. Kept
+// here beside the gestures and sent the same way: numbers and one word, never what was touched.
+export const RELEASE_KINDS = ['sheet-release'] as const
+export type ReleaseKind = (typeof RELEASE_KINDS)[number]
+// What the sheet did: went away, went back to where it stood, settled at its half height or at its
+// whole one. `cut`: the touch did not end with a lift (the system or another gesture took it), which
+// sends the sheet back whatever its speed.
+export const RELEASE_OUTCOMES = ['closed', 'back', 'half', 'full', 'cut'] as const
+export type ReleaseOutcome = (typeof RELEASE_OUTCOMES)[number]
+/** One sheet let go of. `dy`: how far it had followed the finger, px (down is more). `v`: the speed
+ *  of the last move the page saw, px/ms (down is more), as measured; it counts as a throw only when
+ *  `gap`, the ms from that move to the end of the touch, is under 100. `moves`: the moves of the
+ *  finger the page saw. `out`: what the sheet did. `at` and `m`: when the touch ended. */
+export type ReleaseRecord = { kind: ReleaseKind; at: number; m: number; dy: number; v: number; gap: number; moves: number; out: ReleaseOutcome }
+export type FeltRecord = GestureRecord | NativeRecord | ReleaseRecord
 type Feel = { kind: GestureKind; start: number; at: number; ms?: number; lost?: number; waiting: boolean; done: boolean; scroll: boolean }
 
 const FELT_KEPT = 60
@@ -493,6 +508,12 @@ export function nativeMove(detail: unknown) {
   kept({ kind, at: Math.round(Date.now() - ms), m: Math.max(0, Math.round(now - ms)), ms: Math.round(ms), frames: Math.round(frames), late: Math.round(late), longestMs: Math.round(Math.min(longest, ms)), hz: Math.round(hz * 10) / 10 })
 }
 if (typeof window !== 'undefined') window.addEventListener('vocorum:native-move', (e) => nativeMove((e as CustomEvent).detail))
+
+/** A sheet was let go of (ReleaseRecord): kept as it was measured, rounded; a number that is not one is 0. */
+export function released(r: { dy: number; v: number; gap: number; moves: number; out: ReleaseOutcome }) {
+  const n = (value: number) => (Number.isFinite(value) ? value : 0)
+  kept({ kind: 'sheet-release', at: Date.now(), m: Math.max(0, Math.round(clock())), dy: Math.round(n(r.dy)), v: Math.round(n(r.v) * 1000) / 1000, gap: Math.max(0, Math.round(n(r.gap))), moves: Math.max(0, Math.round(n(r.moves))), out: r.out })
+}
 
 // The first frame after a change: what was changed is drawn in it.
 function drawnNext(list: Feel[]) {

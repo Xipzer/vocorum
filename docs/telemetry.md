@@ -41,6 +41,15 @@ and is never sent anywhere else.
   with `ms`, `frames`, `late` (gaps over a frame and a half), `longestMs` and `hz`, numbers only, and
   sends them the same way, felt-wrong marks included. The hub keeps those fields, bounded, and nothing
   else of them. The page's own timings of the same touch stay: this is a second source.
+- **A sheet let go of:** when a finger (or a pen) that had drawn a sheet lets it go, one event
+  `sheet-release` (`web/src/perf.ts` `RELEASE_KINDS`) with what the page decided on: `s`, what the sheet
+  did (`closed`, `back` to where it stood, `half` or `full` for its other height, or `cut` when the touch
+  did not end with a lift, which sends it back whatever its speed); `dy`, how far it had followed the
+  finger in px; `sp`, the speed of the last move it saw in px/ms; `gap`, the ms from that move to the end
+  of the touch (a throw counts under 100); and `moves`, the moves it saw. It is kept beside the gestures
+  and sent the same way, felt-wrong marks included; the hub keeps that word and those four numbers,
+  bounded, and nothing else of it. It is there so that a sheet that stays after a flick on a phone can be
+  read from the phone's own record.
 - **Felt wrong:** the app calls `feltWrong()` (`web/src/telemetry.ts`; window event `vocorum:felt-wrong`,
   sent when he shakes his phone) and the gestures of the last 10 s go at once as one batch flagged
   `felt: "wrong"`. Settings, Privacy, Felt wrong lists the latest marks.
