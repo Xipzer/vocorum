@@ -10,16 +10,13 @@ import { startDemoBot } from './demo-bot.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import type { BoardPage } from '../web/src/board-document.ts'
 
-// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
-const OLD_BOARD_HIDDEN = true
-
 const dist = process.env['VOCORUM_BOARD_WEB'] || path.resolve(import.meta.dirname, '../web/dist')
 function chromiumPath() {
   const cache = path.join(os.homedir(), '.cache/ms-playwright')
   return process.env['PLAYWRIGHT_CHROMIUM'] || (fs.existsSync(cache) && fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a,b) => Number(b.slice(9))-Number(a.slice(9))).map(d => path.join(cache, d, 'chrome-linux64/chrome')).find(p => fs.existsSync(p))) || undefined
 }
 
-test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a published board survives edits, navigation and device-scoped visits without paging chat or sending corrections', async () => {
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a published board survives edits, navigation and device-scoped visits without paging chat or sending corrections', async () => {
   const t = await startTestHub()
   await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
@@ -47,7 +44,7 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
     await p.goto(pathTo); await draft.waitFor(); await draft.fill('Keep this unsent draft.')
     await p.getByRole('button',{name:'Workspace',exact:true}).click(); await reg.getByText('First brief.').waitFor()
     await waitFor(async () => (await data()).seen_version === 1)
-    await p.goBack(); await reg.waitFor({state:'detached'}); await p.goForward(); await reg.getByText('First brief.').waitFor()
+    await p.getByRole('complementary',{name:'Workspace'}).getByRole('button',{name:'Close',exact:true}).click(); await reg.waitFor({state:'detached'}); await p.getByRole('button',{name:'Workspace',exact:true}).click(); await reg.getByText('First brief.').waitFor()
     await m.edit({content:'Board updated',attachments:[],files:[file(2,'Ready to review.')]})
     // A newer version waits until asked for: the board on screen does not change by itself.
     await reg.getByRole('button',{name:'v2 is ready · Show'}).click()
@@ -79,7 +76,7 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root,{recursive:true,force:true}) }
 },90_000)
 
-test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('evicted versions, a same-version clear and a missed socket update resolve from the authoritative board', async () => {
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('evicted versions, a same-version clear and a missed socket update resolve from the authoritative board', async () => {
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
   const demo = await startDemoBot(hub), id = demo.thread.id, route = `/client/threads/${id}/panels`
@@ -132,10 +129,10 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
     expect(await board.getByRole('button', {name:'Older board version'}).isDisabled()).toBe(true)
     expect(await board.locator('.board-correct').count()).toBe(0)
     const draft = p.locator('.composer textarea'); await draft.fill('Unsent note.')
-    const reread = p.waitForResponse(r => new URL(r.url()).pathname === route && r.ok())
     await first.delete()
-    expect(await (await reread).json()).toEqual({ board: null, seen_version: null })
-    await board.waitFor({ state: 'detached' }); await panel.getByRole('heading',{ name: 'Now', exact:true }).waitFor()
+    // The carrier gone, the hub has no board and the Workspace no Board item: nothing of it is left.
+    await waitFor(async () => JSON.stringify(await state()) === JSON.stringify({ board: null, seen_version: null }))
+    await board.waitFor({ state: 'detached' })
     expect(updates.slice(-2)).toEqual([23,23]); expect(await panel.getByText('Delivery 4.').count()).toBe(0)
     expect(await draft.inputValue()).toBe('Unsent note.')
     const replacement = await demo.thread.send({ content: 'Revised brief', files: [file(1,'Replacement document.')] })
@@ -157,7 +154,7 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
   } finally { resume?.(); await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root,{recursive:true,force:true}) }
 }, 90_000)
 
-test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('typed blocks widen the Workspace into a plane, draw inert, and the carrier leaves the chat', async () => {
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('typed blocks draw inert in the Workspace, within its width, and the carrier leaves the chat', async () => {
   const { default: sharp } = await import('sharp')
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
@@ -188,13 +185,12 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
       const foreign: string[] = []; p.on('request', r => { if (!r.url().startsWith(origin) && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) foreign.push(r.url()) })
       return { c, p, foreign }
     }
-    const widthOf = (p: import('playwright-core').Page) => p.locator('.side-panel.workspace').evaluate(el => el.getBoundingClientRect().width)
+    const widthOf = (p: import('playwright-core').Page) => p.locator('.workspace-pop').evaluate(el => el.getBoundingClientRect().width)
     const shot = (p: import('playwright-core').Page, name: string) => process.env['HUB_SCREENSHOTS'] ? p.screenshot({ path: path.join(process.env['HUB_SCREENSHOTS'], name) }) : null
 
     const desk = await context(device.cookie!, { width: 1584, height: 991 })
     const p = desk.p, board = p.getByRole('region', { name: 'Agent board' })
     await visit(p, `${origin}/#/c/${id}?p=board`); await board.locator('.board-block[data-kind="diff"]').waitFor()
-    expect(Math.abs(await widthOf(p) - 1584 * 0.4)).toBeLessThan(1.5)
     expect(await p.locator(`#m-${carrier.id}`).count()).toBe(0); await p.locator(`#m-${plain.id}`).waitFor()
     const timer = board.getByRole('timer'), first = await timer.textContent()
     expect(first).toMatch(/^1m 0\ds$/); await waitFor(async () => (await timer.textContent()) !== first)
@@ -206,33 +202,12 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
     expect(await p.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined()
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await shot(p, 'plane-desktop.png')
-    await visit(p, `${origin}/#/c/${plainThread.id}?p=board`); await board.getByText('Only Markdown.').waitFor()
-    expect(Math.round(await widthOf(p))).toBe(400)
-    expect(desk.foreign).toEqual([])
-
-    // The plane leaves the chat usable: beside a docked plane the message column keeps 480px (the
-    // wide panels' shared rule); where a 400px plane cannot dock on those terms it lies over the
-    // chat's right side, which keeps its whole width under it. 40px shows beside one under 1101px.
-    const columns = 72 + 264, chatMin = 480
-    for (const [width, plane, docked] of [[1101, 1101 * 0.4, false], [1200, 1200 * 0.4, false], [1215, 1215 * 0.4, false], [1216, 400, true], [1280, 1280 - columns - chatMin, true], [1440, 1440 * 0.4, true]] as const) {
-      const at = await context(device.cookie!, { width, height: 900 })
-      await visit(at.p, `${origin}/#/c/${id}?p=board`); await at.p.locator('.board-block[data-kind="diff"]').waitFor()
-      const chat = await at.p.locator('.chat').first().evaluate(el => el.getBoundingClientRect().width)
-      expect([width, Math.round(await widthOf(at.p))]).toEqual([width, Math.round(plane)])
-      expect([width, Math.round(chat)]).toEqual([width, docked ? width - columns - Math.round(plane) : width - columns])
-      expect(chat).toBeGreaterThanOrEqual(chatMin - 0.5)
-      expect(await at.p.evaluate(() => document.querySelector('.side-panel.workspace')!.getBoundingClientRect().right)).toBe(width)
-      expect(await at.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-      await at.c.close()
-    }
-    for (const width of [1100, 1024, 800, 768]) {
-      const at = await context(device.cookie!, { width, height: 900 })
-      await visit(at.p, `${origin}/#/c/${id}?p=board`); await at.p.locator('.board-block[data-kind="diff"]').waitFor()
-      const showing = await at.p.evaluate(() => document.querySelector('.side-panel.workspace')!.getBoundingClientRect().left - document.querySelector('.chat')!.getBoundingClientRect().left)
-      const plane = Math.min(680, width - columns - 40)
-      expect([width, Math.round(await widthOf(at.p))]).toEqual([width, plane]); expect(Math.round(showing)).toBe(Math.max(40, width - columns - 680))
-      await at.c.close()
-    }
+    // Each thread's board opened on its own page: a board is its thread's, and a Markdown-only one is drawn as such.
+    const plainDesk = await context(device.cookie!, { width: 1584, height: 991 })
+    await visit(plainDesk.p, `${origin}/#/c/${plainThread.id}?p=board`); await plainDesk.p.getByRole('region', { name: 'Agent board' }).getByText('Only Markdown.').waitFor()
+    expect(await plainDesk.p.getByText('Running the suite').count()).toBe(0)
+    expect(desk.foreign).toEqual([]); expect(plainDesk.foreign).toEqual([])
+    await plainDesk.c.close()
 
     // A file a block names is the agent's own, whatever a person attaches under the same name, and
     // however far back in the thread it is.
@@ -247,17 +222,17 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
     await long.send({ content: 'Screenshot', files: [{ name: 'early.png', attachment: png }] })
     for (let i = 0; i < 7; i++) await Promise.all(Array.from({ length: 10 }, (_, j) => long.send(`Progress note ${i * 10 + j}`)))
     await long.send({ files: [{ name: 'board.panel.md', attachment: Buffer.from(`---\npanel: board\ntitle: Long\nv: 1\n---\n${fence('image', { file: 'early.png', alt: 'Early screenshot' })}\n${fence('image', { file: 'later.png', alt: 'Later screenshot' })}\n`) }] })
-    await visit(p, `${origin}/#/c/${long.id}?p=board`); await board.getByRole('img', { name: 'Early screenshot' }).waitFor()
-    expect(await board.getByRole('img', { name: 'Early screenshot' }).getAttribute('src')).toMatch(/^\/attachments\/\d+\/early\.png/)
+    const longDesk = await context(device.cookie!, { width: 1584, height: 991 }), longBoard = longDesk.p.getByRole('region', { name: 'Agent board' })
+    await visit(longDesk.p, `${origin}/#/c/${long.id}?p=board`); await longBoard.getByRole('img', { name: 'Early screenshot' }).waitFor()
+    expect(await longBoard.getByRole('img', { name: 'Early screenshot' }).getAttribute('src')).toMatch(/^\/attachments\/\d+\/early\.png/)
     // A file that arrives after the board was published shows without a reload.
-    await board.getByText('The agent has not attached later.png to this thread').waitFor()
+    await longBoard.getByText('The agent has not attached later.png to this thread').waitFor()
     await long.send({ content: 'One more', files: [{ name: 'later.png', attachment: png }] })
-    await board.getByRole('img', { name: 'Later screenshot' }).waitFor()
+    await longBoard.getByRole('img', { name: 'Later screenshot' }).waitFor()
+    await longDesk.c.close()
 
     const wide = await context(device.cookie!, { width: 3840, height: 2160 })
     await visit(wide.p, `${origin}/#/c/${id}?p=board`); await wide.p.locator('.board-block[data-kind="diff"]').waitFor()
-    // 40% of the window, at any size: it used to stop at 1320px.
-    expect(Math.round(await widthOf(wide.p))).toBe(1536)
     expect(await wide.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await shot(wide.p, 'plane-wide.png')
 
@@ -266,6 +241,8 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
     await mp.waitForTimeout(800)
     expect(await mp.getByRole('region', { name: 'Agent board' }).count()).toBe(0); expect(await mp.locator(`#m-${carrier.id}`).count()).toBe(0)
     await mp.locator('.chat-title').first().click(); await mp.getByRole('button', { name: 'More options' }).click(); await mp.getByText(/^Workspace( · needs you)?$/).filter({ visible: true }).click()
+    // The Workspace opens on the thread's newest file (his own picture, above); the board is one pick away.
+    await mp.locator('.workspace-pop .wsp-title').click(); await mp.locator('.sheet-item', { hasText: 'Board' }).first().click()
     await mp.locator('.board-block[data-kind="diff"]').waitFor()
     expect(Math.round(await widthOf(mp))).toBe(393)
     expect(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
@@ -274,7 +251,7 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
 }, 180_000)
 
-test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a board carrier arriving live leaves its thread read, unbadged and in place; the next message is news', async () => {
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a board carrier arriving live leaves its thread read, unbadged and in place; the next message is news', async () => {
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
   const demo = await startDemoBot(hub), owner = t.config.ownerUserId
@@ -312,7 +289,7 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
 }, 90_000)
 
-test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('live blocks redraw alone, actions reach the agent with a danger confirm, and open: true opens the desktop board once per turn', async () => {
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('live blocks redraw alone, actions reach the agent with a danger confirm, and open: true opens nothing but asks on the Workspace button', async () => {
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
   const demo = await startDemoBot(hub), id = demo.thread.id
@@ -390,53 +367,19 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
       await p.unroute(`**/client/threads/${id}/panels`)
     }
 
-    // Auto-open, chosen in Settings (the default only marks the Workspace button): in the thread with the board closed and the composer focused.
-    await p.evaluate(() => localStorage.setItem('boardAsks', 'open'))
+    // An agent asking him to look (open: true) opens nothing: the Workspace opens only from his click.
+    // With it shut, the thread's Workspace button says the agent asks (fold-01-board-asks has the rest).
     await p.getByRole('complementary', { name: 'Workspace' }).getByRole('button', { name: 'Close', exact: true }).click()
     await reg.waitFor({ state: 'detached' })
     await p.locator('.composer textarea').focus()
-    // Closed by the person: v6 asks to open, and the board stays shut until their next turn, also after a reload.
     const latest = async (v: number) => { await waitFor(async () => (await desktop.json<BoardPage>(`/client/threads/${id}/panels`)).board?.versions.at(-1)?.v === v); await hub.events.flush() }
-    const settle = () => p.evaluate(() => new Promise(r => setTimeout(r, 1000)))
-    const kept = () => p.evaluate(() => [location.hash, Object.keys(localStorage).filter(k => k.startsWith('board-open:')).length] as const)
     await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(6, { open: true }) }] })
-    await latest(6); await settle()
-    expect(await reg.count()).toBe(0)
-    await p.reload(); await p.locator('.composer textarea').waitFor()
-    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(7, { open: true }) }] })
-    await latest(7); await settle()
-    expect(await reg.count()).toBe(0)
-    await p.locator('.composer textarea').fill('Carry on.'); await p.keyboard.press('Enter')
-    await p.locator('.message', { hasText: 'Carry on.' }).waitFor()
-    await p.locator('.composer textarea').focus()
-    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(8, { open: true }) }] })
-    await reg.getByText('v8').waitFor()
-    expect(await p.evaluate(() => document.activeElement?.matches('.composer textarea'))).toBe(true)
-    // The agent opened it, the person did not: their address and keep-open choice are as they were,
-    // so a reload does not open it again.
-    expect(await kept()).toEqual([`#/c/${id}`, 0])
-    await p.reload(); await p.locator('.composer textarea').waitFor(); await settle()
-    expect(await reg.count()).toBe(0); expect(await kept()).toEqual([`#/c/${id}`, 0])
-    // Once per version: the same update arriving again opens nothing, shut by the person or not.
-    const replay = (v: number) => p.evaluate(([thread, version]) => { window.dispatchEvent(new CustomEvent('vocorum:board-auto-open', { detail: { thread, v: version } })) }, [id, v] as const)
-    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(9, { open: true }) }] })
-    await reg.getByText('v9').waitFor()
-    await p.getByRole('complementary', { name: 'Workspace' }).getByRole('button', { name: 'Close', exact: true }).click(); await reg.waitFor({ state: 'detached' })
-    await replay(9); await settle(); expect(await reg.count()).toBe(0)
-    await p.locator('.composer textarea').fill('And again.'); await p.keyboard.press('Enter'); await p.locator('.message', { hasText: 'And again.' }).waitFor()
-    await replay(9); await settle(); expect(await reg.count()).toBe(0)
-    // It never takes the place of a panel the person has open.
-    const members = p.locator('.side-panel.members-panel')
-    await p.getByRole('button', { name: 'Members', exact: true }).click(); await members.waitFor()
-    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(10, { open: true }) }] })
-    await latest(10); await settle()
-    expect(await reg.count()).toBe(0); expect(await members.count()).toBe(1)
-    await p.getByRole('button', { name: 'Members', exact: true }).click(); await members.waitFor({ state: 'detached' })
-    // Somewhere else, a board asking to open stays shut there.
-    const other = await demo.kimaki.threads.create({ name: 'Other work' }); await other.send('Elsewhere.')
-    await other.send({ files: [{ name: 'board.panel.md', attachment: board(1, { open: true }) }] }); await hub.events.flush()
+    await latest(6)
+    await p.getByRole('button', { name: 'Workspace: the agent asks you to look' }).waitFor()
     await p.evaluate(() => new Promise(r => setTimeout(r, 1000)))
     expect(await reg.count()).toBe(0)
+    expect(await p.evaluate(() => document.activeElement?.matches('.composer textarea'))).toBe(true)
+    expect(await p.evaluate(() => location.hash)).toBe(`#/c/${id}`)
     // A phone never opens it by itself.
     const m = await context(phone.cookie!, { width: 393, height: 852 }, true)
     await visit(m, `${origin}/#/c/${id}`); await m.locator('.composer textarea').waitFor()
@@ -447,7 +390,7 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
 }, 180_000)
 
-test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a choice waits for the agent: everyone sees it waiting, a silent agent releases it with a brief failure, an answer makes it stand', async () => {
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a choice waits for the agent: everyone sees it waiting, a silent agent releases it with a brief failure, an answer makes it stand', async () => {
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
   const demo = await startDemoBot(hub), id = demo.thread.id

@@ -17,8 +17,6 @@ import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 import { createClient } from '@libsql/client'
 
-// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
-const OLD_BOARD_HIDDEN = true
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 // A solid-colour PNG of the given size, so tests need no image files.
@@ -1539,53 +1537,6 @@ test.skipIf(!ready)('a handoff uses the message width and can be read to the end
     await expect.poll(() => relay.getByRole('button', { name: 'Show all' }).count()).toBe(0)
   } finally { await p.close() }
 })
-
-test.skipIf(OLD_BOARD_HIDDEN || !ready)('workspace: a thread\'s outputs, waiting items and versions in one panel; Look opens docs, tables and compares', async () => {
-  const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } = await import('discord.js')
-  const file = (name: string, data: Buffer | string) => new AttachmentBuilder(Buffer.from(data), { name })
-  const notes = '# Weekly build report\n\nBuild times are **stable**: 4.1 min against 4.3 min last week.\n\n## Pipelines\n| Pipeline | Runs | Median |\n|---|---|---|\n| web | 212 | 4.1 min |\n| api | 148 | 6.0 min |\n'
-  const data = 'pipeline,runs,median_min,cache_hits\nweb,212,4.1,81%\napi,148,6.0,74%\ndocs,37,1.2,95%\n'
-  const log = '09:12:01 INFO  build started pipeline=web\n09:16:07 INFO  build finished in 4.1 min\n09:16:08 WARN  cache upload slow (1.8 s)\n'
-  const pin = await demo.thread.send('Weekly build report: build times are stable (4.1 min vs 4.3 min). Next check Monday 09:00.')
-  await pin.pin()
-  await demo.thread.send({ content: 'First pass of the chart.', files: [file('chart.png', png(480, 300, [88, 101, 242]))] })
-  const budgets = JSON.stringify(Array.from({length: 530}, (_, i) => ({ run: `batch-${i}`, seconds: 530 - i })))
-  await demo.thread.send({ content: 'Raw data and the build log.', files: [file('data.csv', data), file('build.log', log), file('budgets.json', budgets)] })
-  await demo.thread.send({ content: 'Chart after the fix.', files: [file('chart-2.png', png(480, 300, [35, 165, 90])), file('timeline.png', png(640, 360, [250, 166, 26])), file('notes.md', notes)] })
-  await demo.thread.send({ content: 'Ship the cache change on Monday?', components: [new ActionRowBuilder<any>().addComponents(new ButtonBuilder().setCustomId('ship-yes').setLabel('Ship on Monday').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('ship-no').setLabel('Wait a week').setStyle(ButtonStyle.Secondary))] })
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await visit(page, `${origin}/#/c/${demo.thread.id}`)
-  await page.locator('.chat-header [aria-label="Workspace"]').click()
-  const ws = page.locator('.side-panel.workspace')
-  await ws.locator('.ws-shot').first().waitFor()
-  await ws.locator('.ws-waiting').first().waitFor()
-  await page.waitForTimeout(600)
-  await page.screenshot({ path: path.join(shots, 'workspace-board.png') })
-  await ws.locator('.ws-row', { hasText: 'notes.md' }).click()
-  await page.locator('.look-doc h1').waitFor()
-  await page.screenshot({ path: path.join(shots, 'workspace-look-md.png') })
-  await page.locator('.look-back').click()
-  await ws.locator('.ws-row', { hasText: 'data.csv' }).click()
-  await page.locator('.ws-table td').first().waitFor()
-  await page.screenshot({ path: path.join(shots, 'workspace-look-csv.png') })
-  await page.getByRole('searchbox',{name:'Filter table rows'}).fill('api')
-  expect(await page.locator('.ws-table tbody tr').count()).toBe(1)
-  await page.locator('.look-back').click()
-  await ws.locator('.ws-row',{hasText:'budgets.json'}).click()
-  await page.getByText('First 500 of 530 rows').waitFor()
-  await page.getByRole('button',{name:'seconds', exact:true}).click()
-  expect(await page.locator('.ws-table tbody td').first().textContent()).toBe('batch-529')
-  await page.getByRole('searchbox',{name:'Filter table rows'}).fill('batch-527')
-  expect(await page.locator('.ws-table tbody td.n').textContent()).toBe('3')
-  await page.getByRole('button',{name:'Show the JSON source'}).click()
-  expect(await page.locator('pre.look-code').textContent()).toContain('batch-529')
-  await page.locator('.look-back').click()
-  await ws.locator('.ws-shot').filter({ has: page.locator('.ws-badge') }).first().click()
-  await page.locator('[aria-label="Compare with the previous version"]').click()
-  await page.locator('.look-compare img').nth(1).waitFor()
-  await page.waitForTimeout(400)
-  await page.screenshot({ path: path.join(shots, 'workspace-compare.png') })
-}, 120_000)
 
 test.skipIf(!ready)('command results: private receipt, paged picker, edited next step and cancel', async () => {
   const channelId = demo.website.id

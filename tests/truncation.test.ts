@@ -116,6 +116,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/07-buttons-containers.css: .button',
   ]],
   ['a table cell: the table sizes its columns, and its wrapper scrolls on purpose', [
+    'board-blocks.css: .bb-table th',
     'styles/37-agent-markdown.css: .kv-table tbody th',
     'styles/40-workspace.css: .ws-table th button',
     'styles/40-workspace.css: .ws-table td',

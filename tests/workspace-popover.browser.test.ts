@@ -3,14 +3,14 @@
 // (clear of the message box, resized by its left edge, the width kept per kind), Cover over the
 // chat and Activity, Full screen with Escape stepping down; on a phone a bottom sheet at 40%, 90%
 // and full. Only his click opens it; the address holds the item. FOLD_SHOTS takes the stills of
-// the walk at 1440, 3840 and 390 instead (fold-kit.ts; "before" runs the main build's old panel).
+// the walk at 1440, 3840 and 390 instead (fold-kit.ts).
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder, type Message, type ThreadChannel } from 'discord.js'
 import type { CDPSession, Page } from 'playwright-core'
-import { behaviour, engine, ready, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let work: ThreadChannel
@@ -271,20 +271,8 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: a bottom sheet at 40%, 
   await p.context().close()
 }, 90_000)
 
-// --- stills for the before and after pairs (FOLD_SHOTS=before against the main build, FOLD_WEB).
+// --- stills of the walk (FOLD_SHOTS).
 
-const isAfter = stage === 'after'
-async function openOld(p: Page, name?: string) {
-  const button = p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true })
-  if (!(await p.locator('.side-panel.workspace').count())) await button.click()
-  await p.locator('.side-panel.workspace').waitFor()
-  if (name) {
-    if (await p.locator('.side-panel.workspace.look').count()) await p.getByRole('button', { name: 'Back to workspace' }).click()
-    if (name.endsWith('.png')) await p.locator('.ws-shot').first().click()
-    else await p.locator('.ws-row', { hasText: name }).click()
-    await p.locator('.side-panel.workspace.look').waitFor()
-  }
-}
 async function openNew(p: Page, name?: string) {
   if (!(await pop(p).count())) await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
   await pop(p).waitFor()
@@ -301,14 +289,6 @@ for (const [label, size] of [['1440', DESK], ['3840', BIG]] as const) {
     const p = await f.page(size)
     await openThread(p)
     await still(p, `ws-${label}-closed`)
-    if (!isAfter) {
-      await openOld(p); await settle(p); await still(p, `ws-${label}-panel`)
-      for (const [n, file] of [['md', 'report.md'], ['pdf', 'release-notes.pdf'], ['image', 'hero-2.png'], ['csv', 'row-counts.csv']] as const) { await openOld(p, file); await settle(p); await still(p, `ws-${label}-${n}`) }
-      await p.locator('.app > .chat .composer textarea').fill('Still typing beside the Workspace')
-      await still(p, `ws-${label}-composer`)
-      await p.context().close()
-      return
-    }
     await openNew(p); await settle(p); await still(p, `ws-${label}-panel`)
     for (const [n, file] of [['md', 'report.md'], ['pdf', 'release-notes.pdf'], ['image', 'hero-2.png'], ['csv', 'row-counts.csv']] as const) { await openNew(p, file); await settle(p); await still(p, `ws-${label}-${n}`) }
     await pop(p).locator('.wsp-title').click(); await settle(p); await still(p, `ws-${label}-menu`)
@@ -329,14 +309,6 @@ test.skipIf(!stills)('stills 390: the phone sheet at peek, tall and full', async
   const p = await f.page('phone')
   await openThread(p)
   await still(p, 'ws-390-closed')
-  if (!isAfter) {
-    // The old panel on a phone: the thread's More sheet, then Workspace.
-    await f.go(p, `#/c/${work.id}?p=board`)
-    await p.locator('.side-panel.workspace').waitFor(); await settle(p); await still(p, 'ws-390-peek')
-    for (const [n, file] of [['md', 'report.md'], ['pdf', 'release-notes.pdf'], ['image', 'hero-2.png'], ['csv', 'row-counts.csv']] as const) { await openOld(p, file); await settle(p); await still(p, `ws-390-${n}`) }
-    await p.context().close()
-    return
-  }
   await p.locator(`#m-${sent.md!.id}`).getByRole('button', { name: 'Open in Workspace' }).click()
   await pop(p).waitFor(); await settle(p); await still(p, 'ws-390-peek')
   const cdp = await p.context().newCDPSession(p)

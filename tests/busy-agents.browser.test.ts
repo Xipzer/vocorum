@@ -27,9 +27,6 @@ import { BLOCK_BYTES, CAPS, parseBlock } from '../src/board-blocks.ts'
 import type { Route } from 'playwright-core'
 import { holdRow } from './hold-in-view.ts'
 
-// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
-const OLD_BOARD_HIDDEN = true
-
 const stage = (process.env['BUSY_SHOTS'] ?? 'after') as 'before' | 'after' | 'two'
 const dist = process.env['BUSY_DIST'] || path.resolve(import.meta.dirname, '../web/dist')
 const older = process.env['BUSY_OLDER'] === '1'
@@ -605,8 +602,6 @@ const fits = (page: Page) => page.evaluate(() => {
   const out = [...line.querySelectorAll<HTMLElement>(':scope > .num, .strip-status, .strip-count')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > (el.matches('.strip-count') ? box : edge).right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || el.scrollWidth > el.clientWidth + 1))
   return document.documentElement.scrollWidth <= innerWidth && out.length === 0 ? true : out.map((el) => el.className).join(', ') || 'page scrolls sideways'
 })
-// What inside a block reaches past its right edge.
-const spill = (l: Locator) => l.evaluate((el) => { const edge = el.getBoundingClientRect().right; return [...el.querySelectorAll<HTMLElement>('*')].filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => c.className || c.tagName).slice(0, 5) })
 const WORKING = '2m 14s'
 const QUEUE = '6m 02s'
 
@@ -1485,76 +1480,6 @@ test.skipIf(!full)('tags: where each queued and fork message stands, after its t
     }
   }
 }, 120_000)
-
-test.skipIf(OLD_BOARD_HIDDEN || !full)('V3: the request ledger on the board, docked, wide and on a phone', async () => {
-  for (const view of ['desktop', 'wide', 'phone'] as const) {
-    const { context, page } = await open(view)
-    const region = page.getByRole('region', { name: 'Agent board' })
-    const show = async (key: Key) => {
-      if (view === 'phone') {
-        await go(page, key)
-        await page.locator('.chat-title').first().tap()
-        await page.getByRole('button', { name: 'More options' }).tap()
-        await page.getByText('Workspace', { exact: true }).filter({ visible: true }).tap()
-      } else await visit(page, `${origin}/#/c/${ids[key]}?p=board`)
-      await region.waitFor()
-      await region.locator(stage === 'before' ? '.ws-table' : '.bb-requests').first().waitFor()
-      await page.mouse.move(0, 0)
-      await page.waitForTimeout(400)
-    }
-    try {
-      await show('ledger')
-      await still(page, `v3-ledger-${view}`)
-      if (!after) continue
-      const block = region.locator('.bb-requests')
-      expect((await block.locator('.bb-req-summary > *').allInnerTexts()).join(' ')).toBe('9 asks · 3 done · 1 doing · 2 waiting on you · 1 waiting on the agent · 1 open · 1 not doing')
-      expect(await block.locator('.bb-req-bar > i').evaluateAll((all) => all.map((i) => [(i as HTMLElement).dataset['state'], getComputedStyle(i).backgroundColor, (i as HTMLElement).style.flexGrow]))).toEqual([
-        ['done', 'rgb(63, 182, 139)', '3'], ['doing', 'rgb(255, 46, 136)', '1'], ['waiting-you', 'rgb(0, 210, 255)', '2'], ['waiting-agent', 'rgb(229, 165, 10)', '1'], ['open', 'rgb(142, 142, 154)', '1'], ['not-doing', 'rgb(39, 39, 46)', '1']])
-      // Newest first; a message whose asks are all settled is one line.
-      expect(await block.locator('.bb-req-group').evaluateAll((all) => all.map((g) => g.hasAttribute('data-folded')))).toEqual([false, true, false, true])
-      expect(await shownTexts(block.locator('.bb-req-fold-count'))).toEqual(['2 asks, all settled', '2 asks, all settled'])
-      expect(await shownTexts(block.locator('.bb-ask-state'))).toEqual(['Doing', 'Waiting on the agent', 'Waiting on you', 'Open', 'Waiting on you'])
-      expect(await block.locator('.bb-asks li[data-state="not-doing"] .bb-ask-text > span').count()).toBe(0)
-      // His words: two lines, and the rest on request.
-      const words = block.locator('.bb-req-words').first()
-      const lines = () => words.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
-      if (view !== 'wide') {
-        expect(await lines()).toBe(2)
-        await block.getByRole('button', { name: 'Show more' }).first().click()
-        expect(await lines()).toBeGreaterThan(2)
-        await block.getByRole('button', { name: 'Show less' }).first().click()
-      }
-      // A settled message opens, and its "not doing" ask is muted, not struck through.
-      await block.locator('.bb-req-fold').last().click()
-      const skipped = block.locator('.bb-asks li[data-state="not-doing"] .bb-ask-text > span').first()
-      expect(await skipped.evaluate((el) => [getComputedStyle(el).textDecorationLine, getComputedStyle(el).color])).toEqual(['none', 'rgb(163, 163, 174)'])
-      await page.mouse.move(0, 0)
-      await still(page, `v3-ledger-open-${view}`)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      expect(await spill(block)).toEqual([])
-      if (view === 'desktop') {
-        // Only a message of this thread links (the hub lists those); m2 names one that is not.
-        expect(await block.getByRole('button', { name: 'Open message' }).count()).toBe(1)
-        // "Open message" shows his message in the chat beside the board.
-        await block.getByRole('button', { name: 'Open message' }).click()
-        await page.locator(`#m-${sent['ask']}.highlight`).waitFor()
-      }
-      if (view === 'wide') continue
-      // At the caps: 40 messages, 12 asks under the first, long words and notes.
-      await show('long')
-      expect(await block.locator('.bb-req-group').count()).toBe(CAPS.requests)
-      expect(await block.locator('.bb-req-group').first().locator('.bb-asks > li').count()).toBe(CAPS.asks)
-      expect(await spill(block)).toEqual([])
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      await still(page, `v3-ledger-caps-${view}`)
-      await page.locator('.side-panel.workspace .panel-body, .side-panel.workspace .ws-body').first().evaluate((el) => { const scroller = el.closest('.panel-body') ?? el; scroller.scrollTop = scroller.scrollHeight / 2 })
-      await page.waitForTimeout(200)
-      await still(page, `v3-ledger-caps-middle-${view}`)
-    } finally {
-      await context.close()
-    }
-  }
-}, 180_000)
 
 test.skipIf(!full)('the schedule dialog asks the same for a message scheduled into an agent thread', async () => {
   const { context, page } = await open('desktop')

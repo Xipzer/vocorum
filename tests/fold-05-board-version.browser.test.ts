@@ -1,14 +1,12 @@
 // Row 5 of the fold defaults: the board on screen stays while he reads it. A newer version waits
 // behind "vN is ready · Show" in the byline, so the Workspace neither changes nor widens by itself
-// (a first typed block used to take it from 400px to 40% of the window). FOLD_SHOTS takes stills.
+// (a first typed block used to take the old side panel from 400px to 40% of the window); in the
+// popover a board's typed blocks never change its width. FOLD_SHOTS takes stills.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Message, ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
-
-// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
-const OLD_BOARD_HIDDEN = true
 
 let f: Fold
 let work: ThreadChannel
@@ -29,7 +27,7 @@ beforeAll(async () => {
 afterAll(async () => { if (ready) await f.stop() })
 
 const region = (p: Page) => p.getByRole('region', { name: 'Agent board' })
-const panelWidth = (p: Page) => p.locator('.side-panel.workspace').evaluate((el) => Math.round(el.getBoundingClientRect().width))
+const panelWidth = (p: Page) => p.locator('.workspace-pop').evaluate((el) => Math.round(el.getBoundingClientRect().width))
 async function publish(body: (v: number) => string) {
   version++
   await carrier.edit({ content: 'Board updated', attachments: [], files: [file(body(version))] })
@@ -42,7 +40,7 @@ async function open(size: 'desktop' | 'phone') {
   return p
 }
 
-test.skipIf(OLD_BOARD_HIDDEN || !behaviour)('a new version waits behind "is ready" and neither changes nor widens the Workspace until asked for', async () => {
+test.skipIf(!behaviour)('a new version waits behind "is ready" and neither changes nor widens the Workspace, also once shown', async () => {
   await publish(plain)
   const p = await open('desktop')
   const width = await panelWidth(p)
@@ -54,12 +52,12 @@ test.skipIf(OLD_BOARD_HIDDEN || !behaviour)('a new version waits behind "is read
   expect(await panelWidth(p)).toBe(width)
   await ready.click()
   await region(p).getByText('Running the cache tests').waitFor()
-  expect(await panelWidth(p)).toBeGreaterThan(width)
+  expect(await panelWidth(p)).toBe(width)
   expect(await region(p).getByRole('button', { name: /is ready/ }).count()).toBe(0)
   await p.context().close()
 }, 60_000)
 
-test.skipIf(OLD_BOARD_HIDDEN || !stills)('stills: the agent publishes a version with typed blocks while he reads the board', async () => {
+test.skipIf(!stills)('stills: the agent publishes a version with typed blocks while he reads the board', async () => {
   for (const size of ['desktop', 'phone'] as const) {
     await publish(plain)
     const p = await open(size)

@@ -342,6 +342,14 @@ svg.flip {
   display: flex;
   flex-direction: column;
 }
+/* The agent's board (WorkspacePopover.tsx BoardFrame): its blocks inset from the pane's edges, as a
+   document's text is, and scrolled down the pane; only a wide table scrolls sideways, in itself. */
+.wsp-body.look-board {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px 16px;
+}
 /* A spoilered file not yet asked for: its cover (media.css .spoiler-file), alone in the pane. */
 .wsp-body.look-spoiler {
   align-items: center;

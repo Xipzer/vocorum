@@ -10,7 +10,8 @@
 // then the files posted in the thread. A page is shown live in a frame (WorkspacePage.tsx).
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type { Attachment, Message } from './api.ts'
+import type { Attachment, Channel, Message } from './api.ts'
+import { AgentBoard } from './AgentBoard.tsx'
 import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
 import { drawerPull } from './gesture.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -18,6 +19,7 @@ import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { bytes, SpoilerCover } from './Media.tsx'
+import { can, P } from './perms.ts'
 import { isSpoiler } from './spoiler-file.ts'
 import { drawn, listen } from './perf.ts'
 import { below, Sheet, swallowRelease, type SheetSpec } from './Sheet.tsx'
@@ -451,7 +453,9 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       className={`workspace-pop ${phone ? `wsp-sheet at-${sheetAt}` : mode}${held || pulling ? ' held' : ''}${!phone && mode === 'panel' && panelWidth < NARROW ? ' narrow' : ''}`} style={geometry} role="complementary" aria-label="Workspace" data-mode={phone ? sheetAt : mode}>
       {!phone && mode === 'panel' && <div className="wsp-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Workspace" {...resize} />}
       {item ? (
-        item.output ? (
+        item.output?.name === BOARD ? (
+          <BoardFrame key={channelId} thread={channelId} channel={channel} ctx={ctx} onJump={onJump} onCorrect={() => { if (phone) close() }} head={head} />
+        ) : item.output ? (
           <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
           <SiteFrame key={item.id} item={item.hub!} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
@@ -490,6 +494,26 @@ function FileFrame({ onAsk, ...frame }: FrameProps & { onAsk: (a: Attachment) =>
     </>
   )
 }
+
+// The agent's board: its typed blocks drawn as components (AgentBoard, BoardBlocks), live, with its own
+// versions, choices and corrections, read from the hub's board and not from the carrier's file. He may
+// write to it (choose, correct) where he may write in the thread, as the board always allowed.
+function BoardFrame({ thread, channel, ctx, onJump, onCorrect, head }: { thread: string; channel: Channel | undefined; ctx: MarkdownContext; onJump: (channelId: string, messageId: string) => void; onCorrect: () => void; head: (tools: ReactNode) => ReactNode }) {
+  const outputOnly = useStore((d) => d.output[thread])
+  const writable = Boolean(channel && !outputOnly && !channel.thread_metadata?.archived && !channel.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, channel))
+  const boardCtx = useMemo(() => ({ ...ctx, openMessage: onJump }), [ctx, onJump])
+  return (
+    <>
+      {head(null)}
+      <div className="wsp-body look-board">
+        <AgentBoard thread={thread} ctx={boardCtx} writable={writable} onCarrier={noCarrier} onCorrect={onCorrect}>
+          <p className="ws-meta ws-pad">The board is no longer available.</p>
+        </AgentBoard>
+      </div>
+    </>
+  )
+}
+const noCarrier = () => {}
 
 // One item: its viewer's tools in the header, its body below. Its source and compare switches start
 // afresh with each item.

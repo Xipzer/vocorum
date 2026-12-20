@@ -66,6 +66,9 @@
 .bb-failure { display: flex; flex-direction: column; padding: 6px 0 0 8px; border-inline-start: 2px solid var(--danger); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 
 .bb-table { max-height: 320px; margin: -4px; }
+/* Its heads are plain text, not the Workspace table's sort buttons: the same inset and type as those. */
+.bb-table th { padding: 8px 12px; font: 600 12px/16px var(--font); color: var(--text-muted); white-space: nowrap; }
+.bb-table th.n { text-align: right; }
 
 .bb-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; line-height: 18px; padding-bottom: 6px; }
 .bb-legend > span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
