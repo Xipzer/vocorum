@@ -15,6 +15,11 @@ export const isEnd = (el: HTMLElement) => fromEnd(el) <= 3
 // A wheel, a key or a finger let go of moves the list for a moment after its event (a wheel's
 // smooth step, a fling's momentum); each scroll of that run carries it on by as much.
 const MOMENT = 200
+// After Jump to present the end is the list's for this long, whatever moves the view, unless he
+// puts a hand to it again: what is left of a fling he made before the press is not him leaving.
+// While such moves keep coming it stays so, for no longer than TAKEN_MOST from the press.
+const TAKEN = 1000
+const TAKEN_MOST = 3000
 
 // The keyboard trades list translation for scroll outside React. It must ask the
 // same reader as the chat's layout and ResizeObserver paths before doing so.
@@ -49,6 +54,11 @@ export class Following {
     }
   }
   private his = 0
+  // Until when Jump to present has the list (TAKEN), and the frames for which it has switched the
+  // list's own scrolling off to end a fling (toPresent).
+  private taken = 0
+  private takenMost = 0
+  private stilled = 0
   // A finger that went down on the list itself: where, where it is now, and the touchmove that
   // set it moving. Its drag sends the keyboard down once (Chat.tsx), as Discord's on-drag dismissal
   // does: on its first scroll of the list, or, where the list cannot go its way (at an end), once
@@ -106,6 +116,8 @@ export class Following {
   private upright = () => Boolean(this.finger && Math.abs(this.finger.dy) > Math.abs(this.finger.dx))
   nudge() {
     this.his = performance.now() + MOMENT
+    // His hand again (a wheel, a key, a finger; a scroll that carries one of them on): no longer Jump to present's.
+    this.taken = 0
   }
 
   // A stream can grow without a scroll event. Yield before the first automatic
@@ -129,6 +141,7 @@ export class Following {
 
   // The view is the reader's or the list's by where it is now, or as the caller knows it to be.
   settle(el: HTMLElement, state: 'end' | 'free' = isEnd(el) ? 'end' : 'free') {
+    this.still(el)
     this.state = state
     this.at = el.scrollTop
     this.look(el)
@@ -190,9 +203,14 @@ export class Following {
     const hand = this.held || performance.now() < this.his
     if (hand) this.nudge()
     const his = hand || !laid
+    // Just after Jump to present, with no hand of his on the list: a move from the end is what a
+    // fling of before the press still does (on an iPhone its deceleration goes on writing its own
+    // offset), never him leaving. The end is put back.
+    const taken = !hand && performance.now() < this.taken
+    if (taken) this.taken = Math.min(this.takenMost, Math.max(this.taken, performance.now() + MOMENT))
     if (this.state === 'end') {
-      if (his && el.scrollTop < this.at && !isEnd(el)) this.state = 'free'
-      else if (!his) this.keep(el)
+      if (his && !taken && el.scrollTop < this.at && !isEnd(el)) this.state = 'free'
+      else if (!his || taken) this.keep(el)
     } else if ((this.state === 'free' || this.state.glide === 'end') && isEnd(el) && !(this.leaving && el.scrollTop <= this.at)) this.state = 'end'
     if (!isEnd(el) || this.state === 'end') this.leaving = false
     this.at = el.scrollTop
@@ -204,6 +222,7 @@ export class Following {
   // the end or free by where it was going, not by a later scroll event.
   glide(el: HTMLElement, to: 'end' | number) {
     const end = to === 'end'
+    this.still(el)
     this.leaving = false
     if (end && isEnd(el)) this.settle(el, 'end')
     else this.state = { glide: end ? 'end' : 'place' }
@@ -217,10 +236,38 @@ export class Following {
 
   // Jump to present takes over the previous fling, but never a held finger
   // or a new gesture. Otherwise keep() can drop a jump that trims old pages.
+  // For a moment after the press no move without his hand is his (TAKEN): what was left of the
+  // fling, or a late word of where it had been, is not him leaving the end.
   toPresent(el: HTMLElement) {
+    this.still(el)
     this.stop(el)
     this.coasting = false
     this.his = 0
+    this.taken = performance.now() + TAKEN
+    this.takenMost = performance.now() + TAKEN_MOST
+  }
+
+  // The list is about to be put somewhere by the app (Jump to present, a jump to a message, a
+  // glide, a place settled): a fling of his still running ends here. On an iPhone a tap that is not
+  // on the list does not end it, and its deceleration goes on writing its own offset over whatever
+  // the page writes: the place was drawn for one frame and the old offset came back, which in a
+  // list just cut to its newest messages is some other place, or past its end with nothing drawn
+  // (Xipz, 19 Dec 21:47: the arrow "did random things each time"). The list's own scrolling is
+  // switched off for two frames, which ends a deceleration; the page's own writes still land.
+  // Only after a finger's drag: a computer's list is never switched off (its bar would blink).
+  private still(el: HTMLElement) {
+    if (!this.coasting || performance.now() >= this.his) return
+    this.coasting = false
+    this.his = 0
+    if (this.stilled) return
+    const was = el.style.overflowY
+    el.style.overflowY = 'hidden'
+    this.stilled = requestAnimationFrame(() => {
+      this.stilled = requestAnimationFrame(() => {
+        this.stilled = 0
+        el.style.overflowY = was
+      })
+    })
   }
 
   // Input stops a glide, and the view is by where that left it.
