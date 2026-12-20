@@ -74,7 +74,7 @@ import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns
 initColumns()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { goTo, layerOpen, linkEntry, useLayer } from './layers.ts'
+import { afterLanding, goTo, layerOpen, linkEntry, passingEntry, useLayer } from './layers.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
@@ -262,10 +262,24 @@ function useRoute(): [string | null, (id: string) => void] {
         }
       }
       entryRoutes.set(entries.at, next)
+      // An entry history only passes through (layers.ts) is not drawn: the route is taken where the
+      // steps end, which may have the same address and then no event of its own.
+      if (passingEntry()) return void afterLanding(ended)
+      take(next)
+    }
+    const take = (next: string | null) => {
       if (next === taken) return
       taken = next
       beforeRoute.current?.(next)
       setId(next)
+    }
+    const ended = () => {
+      const at = history.state?.vocorumRoute
+      if (typeof at === 'number') {
+        entries.at = at
+        entryRoutes.set(at, read())
+      }
+      take(read())
     }
     takeRoute.current = onHash
     window.addEventListener('hashchange', onHash)

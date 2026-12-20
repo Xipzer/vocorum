@@ -466,6 +466,7 @@ const LAND_MS = 1000
 let lost = 0
 const arrive = () => {
   window.clearTimeout(lost)
+  passing = false
   steps = 0
   landing = null
   landed()
@@ -478,6 +479,11 @@ const arrive = () => {
 // landed (on the entry it set off from) it goes forward again, onto the address. The address
 // stays one entry, over the entry left behind, which Back steps over.
 let setOff: { entries: number; at: number | undefined; href: string } | null = null
+// The entry just landed on is only passed: this file goes on from it at once (forward onto an address
+// that came meanwhile, over a closed layer's entry, past a link's entry). Its page is not drawn: the
+// route waits for where the steps end (passingEntry, afterLanding).
+let passing = false
+export const passingEntry = () => passing
 let overtaken = false
 const cameFromOutside = () => steps > 0 && setOff !== null && location.href !== setOff.href &&
   (history.length > setOff.entries || (setOff.at !== undefined && (nav?.currentEntry?.index ?? -1) > setOff.at))
@@ -496,7 +502,7 @@ function travel(forward: boolean) {
   else history.back()
 }
 /** Runs `enter` once no step of this file is on its way through history (at once when none is). */
-function afterLanding(enter: () => void) {
+export function afterLanding(enter: () => void) {
   const wait = (): unknown => (landing ? landing.then(wait) : enter())
   wait()
 }
@@ -534,6 +540,7 @@ if (typeof window !== 'undefined') {
     if (cameFromOutside()) overtaken = true
   })
   window.addEventListener('popstate', () => {
+    passing = false
     const outside = cameFromOutside()
     if (outside) overtaken = true
     const ours = steps > 0 && !outside
@@ -545,6 +552,7 @@ if (typeof window !== 'undefined') {
       note()
       window.clearTimeout(lost)
       lost = window.setTimeout(arrive, LAND_MS)
+      passing = true
       history.forward()
       return
     }
@@ -559,9 +567,13 @@ if (typeof window !== 'undefined') {
     // Without the Navigation API, a traversal is known by its entry's state: a link's new entry has none.
     if (!ours) offLink = (nav ? traverse : history.state !== null) && !forward && left.at(-1) === LINK
     const innermost = entryLayers().at(-1)
-    if (innermost !== undefined && !backOpen.has(innermost)) return travel(forward)
+    if (innermost !== undefined && !backOpen.has(innermost)) {
+      passing = true
+      return travel(forward)
+    }
     if (!offLink) return
     offLink = false
+    passing = true
     travel(false)
   })
 }
