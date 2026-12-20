@@ -17,6 +17,7 @@ import { discordAliases, hubUserOfDiscord } from './config.ts'
 import { match, readBody, readJson } from './http.ts'
 import { isVoice, projectVoice, storedVoiceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
 import { componentFiles, isDiscordCdn, pointAtCopies, withComponentFiles } from './mirror-files.ts'
+import { fillMirroredWaveforms } from './voice-waveforms.ts'
 import type { Hub } from './hub.ts'
 
 
@@ -630,6 +631,8 @@ export class Mirror {
     const machineBot = /^\/admin\/mirror\/machine-bots\/([^/]+)$/.exec(pathname)
     if (machineBot) return this.machineBot(decodeURIComponent(machineBot[1]!), await readJson(req))
     if (pathname === '/admin/mirror/rewrite-mentions') return this.rewriteStoredMentions()
+    // Levels for the voice notes mirrored without them (voice-waveforms.ts). Counts only, unless {dry: false}.
+    if (pathname === '/admin/mirror/voice-waveforms' && req.method === 'POST') return fillMirroredWaveforms(this.hub, { dry: (await readJson<{ dry?: unknown }>(req)).dry !== false })
     // A community's shape: roles, members, overwrites, private thread members, reactions, emoji (community.ts).
     const structure = /^\/admin\/mirror\/guilds\/(\d{1,20})\/structure$/.exec(pathname)
     if (structure) return this.hub.community.structure(structure[1]!, await readJson(req))

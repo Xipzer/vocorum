@@ -1,4 +1,5 @@
 // In-process import, including the raw archive upload. No listener, CDN or real recordings.
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -126,4 +127,30 @@ test('a pending voice descriptor remains the raw upload target beside another au
   expect(file('34').missing).toBeUndefined()
   expect(await disk('34')).toEqual(bytes)
   expect((await store.getAttachment('67'))?.waveform).toBe(alternate)
+})
+
+let ffmpeg = true
+try {
+  execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' })
+} catch {
+  ffmpeg = false
+}
+// Two seconds of a steady tone at a tenth of full scale: every 100ms is 147 on Discord's scale.
+const tone = () => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=48000', '-af', 'volume=0.8', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1'])
+
+for (const archive of [false, true]) test.skipIf(!ffmpeg)(`a note delivered without levels gets them from its audio, archive=${archive}`, async () => {
+  const recording = tone()
+  await put('40', { attachments: [audio('70')] }, archive ? undefined : new Map([['70', recording]]))
+  if (archive) await upload('40', '70', recording)
+  const made = file('40').waveform!
+  const levels = [...Buffer.from(made, 'base64')]
+  expect(levels.length).toBeGreaterThanOrEqual(19)
+  for (const b of levels.slice(1, -1)) expect(Math.abs(b - 147)).toBeLessThanOrEqual(2)
+  expect((await store.getAttachment(file('40').id))?.waveform).toBe(made)
+}, 30_000)
+
+test('a delivery whose audio cannot be read keeps no levels, as before', async () => {
+  await put('41', { attachments: [audio('71')] }, new Map([['71', bytes]]))
+  expect(file('41').waveform).toBeUndefined()
+  expect((await store.getAttachment(file('41').id))?.waveform ?? null).toBeNull()
 })

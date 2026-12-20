@@ -1,8 +1,10 @@
 // Voice notes recorded before the waveform took Discord's loudness scale are made again from their
 // audio: the stored row and the message both, and a note already on the scale is left alone.
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { oldScale, rebuildOldWaveforms } from '../src/voice-waveforms.ts'
+import { fillMirroredWaveforms, oldScale, rebuildOldWaveforms } from '../src/voice-waveforms.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 let ffmpeg = true
@@ -70,4 +72,36 @@ test.skipIf(!ffmpeg)('an older note gets the waveform of its audio, in its row a
 
   // Once: a second start finds nothing left to make.
   expect(await rebuildOldWaveforms(t.hub, (line) => lines.push(line))).toBe(0)
+}, 60_000)
+
+// A note as the mirror kept it from 2 Dec: its row owned by mirror-voice, no levels in the row or in
+// its message.
+async function mirrored() {
+  const made = await note(Buffer.from(Array.from({ length: 20 }, () => 150)).toString('base64'))
+  await t.hub.store.db.execute({ sql: 'UPDATE attachments SET uploaded_by = ?, waveform = NULL WHERE id = ?', args: [`mirror-voice:${made.message}`, made.attachment] })
+  const row = await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: made.message } })
+  const list = (JSON.parse(row.attachments) as Array<Record<string, unknown>>).map(({ waveform: _w, ...a }) => a)
+  await t.hub.twin.prisma.message.update({ where: { id: made.message }, data: { attachments: JSON.stringify(list) } })
+  return made
+}
+
+test.skipIf(!ffmpeg)('a voice note mirrored without levels gets them from its audio: counted first, then in its row and its message, once', async () => {
+  const one = await mirrored()
+  const gone = await mirrored()
+  const row = (await t.hub.store.getAttachment(gone.attachment))!
+  fs.rmSync(path.join(t.paths.attachments, gone.attachment, row.filename), { force: true })
+
+  // The count changes nothing.
+  expect(await fillMirroredWaveforms(t.hub, { dry: true })).toEqual({ dry: true, found: 2, noFile: 1, filled: 0, failed: 0, messages: 0 })
+  expect((await t.hub.store.getAttachment(one.attachment))!.waveform).toBeNull()
+
+  expect(await fillMirroredWaveforms(t.hub, { dry: false })).toEqual({ dry: false, found: 2, noFile: 1, filled: 1, failed: 0, messages: 1 })
+  const made = (await t.hub.store.getAttachment(one.attachment))!.waveform!
+  for (const b of bytes(made).slice(1, -1)) expect(Math.abs(b - 147)).toBeLessThanOrEqual(2)
+  const { messages } = (await phone.json(`/client/channels/${general}/messages`)) as { messages: Array<{ id: string; attachments: Array<{ id: string; waveform?: string }> }> }
+  expect(messages.find((m) => m.id === one.message)!.attachments[0]!.waveform).toBe(made)
+  expect(messages.find((m) => m.id === gone.message)!.attachments[0]!.waveform).toBeUndefined()
+
+  // Again: only the note with no file is left, and it is left alone.
+  expect(await fillMirroredWaveforms(t.hub, { dry: false })).toEqual({ dry: false, found: 1, noFile: 1, filled: 0, failed: 0, messages: 0 })
 }, 60_000)

@@ -6,6 +6,7 @@ import { MessageFlags } from 'discord-api-types/v10'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { safeFilename } from './attachments.ts'
 import { MAX_POINTS, waveformBytes } from './waveform.ts'
+import { waveformOfFile } from './voice-waveforms.ts'
 import type { Hub } from './hub.ts'
 
 export type MirrorFile = { id: string; filename: string; size?: number; url?: string; proxy_url?: string; content_type?: string; width?: number | null; height?: number | null; duration_secs?: number; waveform?: string; missing?: boolean; mirror_voice_source?: string }
@@ -64,6 +65,14 @@ async function cachedAudio(hub: Hub, messageId: string, item: MirrorFile | undef
   return { id: row.id, filename: row.filename, size: row.size, content_type: mime, url: local, proxy_url: local, ...(waveform && { waveform }) }
 }
 
+// The levels of a saved copy, made from its audio and kept in its row where it has none. None when
+// the audio cannot be read (no ffmpeg, or not a recording).
+async function madeLevels(hub: Hub, id: string, filename: string) {
+  const made = await waveformOfFile(path.join(hub.options.paths.attachments, id, filename)).then(levels, () => undefined)
+  if (made) await hub.store.db.execute({ sql: 'UPDATE attachments SET waveform = ? WHERE id = ? AND waveform IS NULL', args: [made, id] })
+  return made
+}
+
 export async function projectVoice(hub: Hub, m: Input, before: Stored | undefined | null, files: ReadonlyMap<string, Buffer>) {
   if (!isVoice(m.flags) && !isVoice(before?.flags)) return null
   const previous: MirrorFile[] = before ? JSON.parse(before.attachments) : []
@@ -91,7 +100,10 @@ export async function projectVoice(hub: Hub, m: Input, before: Stored | undefine
     const free = /^\d{1,20}$/.test(source.id) && !(await hub.store.getAttachment(source.id))
     const saved = await hub.attachments.save({ id: free ? source.id : generateSnowflake(), filename: source.filename, contentType: mime, data: bytes, uploadedBy: `mirror-voice:${m.id}`, durationSecs: secs, waveform })
     const url = new URL(saved.url), local = url.pathname + url.search
-    copy = { id: saved.id, filename: saved.filename, size: saved.size, content_type: mime, url: local, proxy_url: local, ...(waveform && { waveform }) }
+    // A note mirrored without Discord's levels gets them from its audio, on the same scale, so it
+    // draws its shape before it is played instead of a flat line.
+    const levels = waveform ?? await madeLevels(hub, saved.id, saved.filename)
+    copy = { id: saved.id, filename: saved.filename, size: saved.size, content_type: mime, url: local, proxy_url: local, ...(levels && { waveform: levels }) }
   }
   // A raw archive may supply the bytes in its subsequent attachment upload. Keep the descriptor
   // for that route, with no playable URL. A transcript-only prompt needs no placeholder.

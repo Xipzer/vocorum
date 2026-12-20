@@ -4,6 +4,7 @@
 // scale) and are made again from their audio, once, in the background after the hub starts. The
 // note's message is updated where it is kept and readers are told.
 import { execFile } from 'node:child_process'
+import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { messageToAPI } from 'discord-digital-twin/src/serializers'
@@ -35,22 +36,13 @@ export async function rebuildOldWaveforms(hub: Hub, log: (line: string) => void 
     log(`[voice] ${old.length} older voice notes keep their first waveform: ffmpeg is not installed`)
     return 0
   }
-  const prisma = hub.twin.prisma
   let done = 0
   for (const row of old) {
     const id = String(row['id'])
     try {
       const waveform = await waveformOfFile(path.join(hub.options.paths.attachments, id, String(row['filename'])))
       await hub.store.db.execute({ sql: 'UPDATE attachments SET waveform = ? WHERE id = ?', args: [waveform, id] })
-      for (const message of await prisma.message.findMany({ where: { attachments: { contains: `"${id}"` } } })) {
-        const list = JSON.parse(message.attachments) as Array<{ id: string; waveform?: string }>
-        if (!list.some((a) => a.id === id && a.waveform)) continue
-        const saved = await prisma.message.update({ where: { id: message.id }, data: { attachments: JSON.stringify(list.map((a) => (a.id === id ? { ...a, waveform } : a))) } })
-        const channel = await prisma.channel.findUnique({ where: { id: saved.channelId }, select: { guildId: true } })
-        const guildId = channel?.guildId ?? undefined
-        const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: saved.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: saved.authorId } }, include: { user: true } }) : null])
-        if (author) hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: saved.channelId })
-      }
+      await tellMessages(hub, id, waveform, (a) => Boolean(a.waveform))
       done++
     } catch (error) {
       log(`[voice] the waveform of voice note ${id} was not made again: ${error instanceof Error ? error.message : String(error)}`)
@@ -58,4 +50,51 @@ export async function rebuildOldWaveforms(hub: Hub, log: (line: string) => void 
   }
   log(`[voice] ${done} of ${old.length} older voice notes have Discord's waveform now`)
   return done
+}
+
+// The messages that carry this file get its waveform where `which` says, where they are kept, and
+// their readers are told. Answers how many messages it changed.
+async function tellMessages(hub: Hub, id: string, waveform: string, which: (a: { id: string; waveform?: string }) => boolean) {
+  const prisma = hub.twin.prisma
+  let told = 0
+  for (const message of await prisma.message.findMany({ where: { attachments: { contains: `"${id}"` } } })) {
+    const list = JSON.parse(message.attachments) as Array<{ id: string; waveform?: string }>
+    if (!list.some((a) => a.id === id && which(a))) continue
+    const saved = await prisma.message.update({ where: { id: message.id }, data: { attachments: JSON.stringify(list.map((a) => (a.id === id && which(a) ? { ...a, waveform } : a))) } })
+    const channel = await prisma.channel.findUnique({ where: { id: saved.channelId }, select: { guildId: true } })
+    const guildId = channel?.guildId ?? undefined
+    const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: saved.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: saved.authorId } }, include: { user: true } }) : null])
+    if (author) hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: saved.channelId })
+    told++
+  }
+  return told
+}
+
+// Voice notes mirrored from Discord without its levels (mirror-voice.ts kept them only when the
+// delivery carried them, from 2 Dec until they were made on arrival) get them from their audio:
+// the row, and the messages that carry the file where it has none. Run once by hand
+// (POST /admin/mirror/voice-waveforms); `dry` counts and changes nothing. Again, it finds nothing
+// left: only a row with no waveform is taken, and only a file entry with none is filled.
+export async function fillMirroredWaveforms(hub: Hub, { dry }: { dry: boolean }) {
+  const rows = (await hub.store.db.execute("SELECT CAST(id AS TEXT) AS id, filename FROM attachments WHERE waveform IS NULL AND uploaded_by LIKE 'mirror-voice:%'")).rows
+  const out = { dry, found: rows.length, noFile: 0, filled: 0, failed: 0, messages: 0 }
+  for (const row of rows) {
+    const id = String(row['id'])
+    const file = path.join(hub.options.paths.attachments, id, String(row['filename']))
+    if (!(await stat(file).then((s) => s.isFile() && s.size > 0, () => false))) {
+      out.noFile++
+      continue
+    }
+    if (dry) continue
+    try {
+      const waveform = await waveformOfFile(file)
+      const changed = await hub.store.db.execute({ sql: 'UPDATE attachments SET waveform = ? WHERE id = ? AND waveform IS NULL', args: [waveform, id] })
+      if (!changed.rowsAffected) continue
+      out.filled++
+      out.messages += await tellMessages(hub, id, waveform, (a) => !a.waveform)
+    } catch {
+      out.failed++
+    }
+  }
+  return out
 }
