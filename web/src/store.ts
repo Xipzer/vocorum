@@ -18,6 +18,7 @@ import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../
 import { activitySummary } from './activity.ts'
 import { displayName, machineLabel } from './text.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
+import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
 import { deliveryOf, forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
@@ -2305,7 +2306,7 @@ class Store {
           const forkThread = forkThreadOf(d as Message)
           if (forkThread && d.author?.id === this.data.state?.me.id && this.data.messages[d.channel_id]?.list.some((m) => m.id === d.id && !forkThreadOf(m))) {
             const here = /^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null
-            if (forkToOpen(d.channel_id, d.id, here)) location.hash = `#/c/${forkThread}`
+            if (forkToOpen(d.channel_id, d.id, here)) goTo(`#/c/${forkThread}`)
             else this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
           }
           this.patchMessages(d.channel_id, replace)

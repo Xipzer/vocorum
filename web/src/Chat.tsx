@@ -75,7 +75,7 @@ import { isFailure, isRetryOnly, resumeParts, waitLine } from './resume.ts'
 import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
-import { layerOpen, useLayerOpen } from './layers.ts'
+import { goTo, layerOpen, useLayerOpen } from './layers.ts'
 import { barCount, barHeight, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
@@ -1151,7 +1151,7 @@ const MessageItem = memo(function MessageItem({
           ...pinAction(at),
           ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, chevron: true, run: () => remind(at) }] : []),
-          ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => (location.hash = `#/c/${c.id}`)).catch(() => {}) }] : []),
+          ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => goTo(`#/c/${c.id}`)).catch(() => {}) }] : []),
           ...(message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           ...(developerMode() ? [{ label: W.copyMessageId, icon: 'hash' as const, run: () => void copyText(message.id) }] : []),
@@ -2339,7 +2339,7 @@ export function Chat({
       if (id === channel.id) setRenaming(plain(channel.name ?? ''))
       else {
         sessionActions.pendingRename = id
-        location.hash = `#/c/${id}`
+        goTo(`#/c/${id}`)
       }
     }
     if (sessionActions.pendingRename === channel.id) {

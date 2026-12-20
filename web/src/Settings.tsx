@@ -25,7 +25,7 @@ import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { chrome, WindowFrame } from './TitleBar.tsx'
-import { useBackEntry, useLayer, useModal } from './layers.ts'
+import { goTo, useBackEntry, useLayer, useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
@@ -2103,7 +2103,7 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
       await api.deleteChannel(channel.id)
       for (const t of threads) store.apply('THREAD_DELETE', { id: t.id })
       store.apply('CHANNEL_DELETE', { id: channel.id })
-      if (location.hash === `#/c/${channel.id}` || threads.some((t) => location.hash === `#/c/${t.id}`)) location.hash = '#/overview'
+      if (location.hash === `#/c/${channel.id}` || threads.some((t) => location.hash === `#/c/${t.id}`)) goTo('#/overview')
     })
   return (
     <Page title={`Delete ${kind}`}>

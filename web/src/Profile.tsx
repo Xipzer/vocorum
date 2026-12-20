@@ -12,6 +12,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { plain, wallHue } from './text.ts'
 import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
+import { goTo } from './layers.ts'
 import { liveCustom, ownStatus, STATUS_SUB, STATUS_TEXT } from './Status.tsx'
 import { askLogOut } from './LogOut.tsx'
 import type { ChosenStatus } from './api.ts'
@@ -96,7 +97,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const allowed = () => (!current || current()) && member() === target
   const openDm = (to: { recipient_id: string }) => {
     void store.openDm(to).then(c => {
-      if (allowed()) location.hash = `#/c/${c.id}`
+      if (allowed()) goTo(`#/c/${c.id}`)
     }).catch(() => {})
   }
   const actions: Action[] = [

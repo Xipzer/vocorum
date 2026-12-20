@@ -8,6 +8,7 @@ import { P } from './perms.ts'
 import { Item, Radios } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
 import { store } from './store.ts'
+import { goTo } from './layers.ts'
 
 // Discord's words for each type.
 const TYPES = [
@@ -41,7 +42,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, onClose
         store.apply('CHANNEL_CREATE', channel)
         if (!open.current) return
         close()
-        if (!category && channel.type !== 2) location.hash = `#/c/${channel.id}`
+        if (!category && channel.type !== 2) goTo(`#/c/${channel.id}`)
       },
       (e: Error) => {
         setError(e.message)

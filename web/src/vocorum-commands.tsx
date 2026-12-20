@@ -14,7 +14,7 @@ import { Settings } from './Settings.tsx'
 import { currentGuild } from './SettingsKit.tsx'
 import { AddDevice, InvitePending } from './SettingsPeople.tsx'
 import { currentInput, inputGeneration } from './input-owner.ts'
-import { useBackEntry, useLayer } from './layers.ts'
+import { goTo, useBackEntry, useLayer } from './layers.ts'
 import { can, canInvite, P } from './perms.ts'
 import { STATUS_TEXT } from './Status.tsx'
 import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
@@ -148,7 +148,7 @@ function PinsCard({ channelId, close }: Ctx) {
             className="vcard-row"
             onClick={() => {
               close()
-              location.hash = `#/c/${channelId}/${m.id}`
+              goTo(`#/c/${channelId}/${m.id}`)
             }}
           >
             <b className="vcard-name">{name(m)}</b>
@@ -408,7 +408,7 @@ function LinksCard({ channelId, close }: Ctx) {
             const state = sessions[l.id]?.state
             return (
               <li key={l.id}>
-                <button type="button" className="vcard-row" onClick={() => (close(), (location.hash = `#/c/${l.id}`))}>
+                <button type="button" className="vcard-row" onClick={() => (close(), goTo(`#/c/${l.id}`))}>
                   <i className={`st ${state ?? 'idle'}`} />
                   <span className="vcard-text">{chatOf(l.id)?.name ?? 'A thread you cannot see'}</span>
                   {state && <span className="vcard-meta">{STATE_WORDS[state]}</span>}

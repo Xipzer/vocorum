@@ -458,11 +458,40 @@ const nav = typeof window === 'undefined' ? undefined : (window as { navigation?
 let landing: Promise<void> | null = null
 let steps = 0
 let landed = () => {}
+// A step whose popstate does not come (nothing behind to go to, a shell that swallows it) is given
+// up after this long: what waited for it goes on, on the entry that was to be left, which is then
+// an entry left behind and stepped over as any other. A step lands in a few milliseconds; a second
+// is far past a slow device's, and short enough that a tap is not lost.
+const LAND_MS = 1000
+let lost = 0
+const arrive = () => {
+  window.clearTimeout(lost)
+  steps = 0
+  landing = null
+  landed()
+}
+// An address that arrives from outside this file while a step back is on its way (a link followed,
+// the app's shell opening a place, the address bar; the app's own pages wait, see goTo) is a new
+// entry on the entry being left. The step then lands on that entry, not on the one under it, and
+// the address was undone: he stayed where he was. Such an arrival is known by one more entry and
+// another address than the step set off from; it is not the step's landing, and once the step has
+// landed (on the entry it set off from) it goes forward again, onto the address. The address
+// stays one entry, over the entry left behind, which Back steps over.
+let setOff: { entries: number; at: number | undefined; href: string } | null = null
+let overtaken = false
+const cameFromOutside = () => steps > 0 && setOff !== null && location.href !== setOff.href &&
+  (history.length > setOff.entries || (setOff.at !== undefined && (nav?.currentEntry?.index ?? -1) > setOff.at))
 function travel(forward: boolean) {
   const at = nav?.currentEntry?.index
   if (forward && at !== undefined && at >= nav!.entries().length - 1) forward = false
-  if (!steps) landing = new Promise<void>(done => (landed = done))
+  if (!steps) {
+    landing = new Promise<void>(done => (landed = done))
+    setOff = forward ? null : { entries: history.length, at, href: location.href }
+    overtaken = false
+  }
   steps++
+  window.clearTimeout(lost)
+  lost = window.setTimeout(arrive, LAND_MS)
   if (forward) history.forward()
   else history.back()
 }
@@ -470,6 +499,25 @@ function travel(forward: boolean) {
 function afterLanding(enter: () => void) {
   const wait = (): unknown => (landing ? landing.then(wait) : enter())
   wait()
+}
+/** The app goes to a page of its own (a route's hash): every place that does goes through here.
+ *  While a step of this file is on its way through history (a drawer's entry being taken back as a
+ *  row in it was tapped), the page waits for that step to land: pushed on the entry being left it
+ *  would be left with it, and he stayed where he was with the drawer closed ("Open to answer" in
+ *  the Agents drawer, when the thread's messages came before the step landed). Of two pages asked
+ *  for during one wait the last is gone to, and only that one. With no step on its way the page
+ *  is gone to at once, in the same turn; `then` runs right after the hash is set. */
+let asked: { hash: string; then?: () => void } | null = null
+export function goTo(hash: string, then?: () => void) {
+  const waiting = asked !== null
+  asked = { hash, then }
+  if (waiting) return
+  afterLanding(() => {
+    const page = asked!
+    asked = null
+    location.hash = page.hash
+    page.then?.()
+  })
 }
 if (typeof window !== 'undefined') {
   note()
@@ -481,13 +529,26 @@ if (typeof window !== 'undefined') {
     traverse = change.navigationType === 'traverse'
   })
   // A link followed in the page is a new entry, with or without a popstate (engines differ).
-  window.addEventListener('hashchange', () => { hereLayers = entryLayers() })
+  window.addEventListener('hashchange', () => {
+    hereLayers = entryLayers()
+    if (cameFromOutside()) overtaken = true
+  })
   window.addEventListener('popstate', () => {
-    const ours = steps > 0
-    if (steps && --steps === 0) {
-      landing = null
-      landed()
+    const outside = cameFromOutside()
+    if (outside) overtaken = true
+    const ours = steps > 0 && !outside
+    if (ours && overtaken) {
+      // The step has landed on the entry it set off from, under the address that came meanwhile:
+      // forward again, onto it. That landing is this step's.
+      overtaken = false
+      setOff = null
+      note()
+      window.clearTimeout(lost)
+      lost = window.setTimeout(arrive, LAND_MS)
+      history.forward()
+      return
     }
+    if (ours && --steps === 0) arrive()
     const left = hereLayers
     note()
     const forward = from >= 0 && (nav?.currentEntry?.index ?? -1) > from

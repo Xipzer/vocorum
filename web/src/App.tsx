@@ -74,7 +74,7 @@ import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns
 initColumns()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { layerOpen, linkEntry, useLayer } from './layers.ts'
+import { goTo, layerOpen, linkEntry, useLayer } from './layers.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
@@ -215,8 +215,7 @@ const takeRoute: { current: (() => void) | null } = { current: null }
 // this reads as the tap not taken.
 const OPEN_WAIT_MS = 250
 function navigate(next: string) {
-  location.hash = next === 'overview' || next === 'inbox' ? `#/${next}` : next.startsWith('x:') ? `#/x/${next.slice(2)}` : `#/c/${next}`
-  takeRoute.current?.()
+  goTo(next === 'overview' || next === 'inbox' ? `#/${next}` : next.startsWith('x:') ? `#/x/${next.slice(2)}` : `#/c/${next}`, () => takeRoute.current?.())
 }
 
 // Runs as the route changes, before anything renders for the new one (the chat stack's copy).
@@ -2486,7 +2485,7 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
           if (!current()) return
           void store.setDmClosed(channel.id, true).then(() => {
             // A new message can reopen the row before the close reply arrives.
-            if (current() && location.hash === `#/c/${channel.id}` && dmClosed(channel.id, store.data.closedDms, store.lasts)) location.hash = '#/dms'
+            if (current() && location.hash === `#/c/${channel.id}` && dmClosed(channel.id, store.data.closedDms, store.lasts)) goTo('#/dms')
           }, store.say)
         } }],
         developerMode() ? [{ label: W.copyChannelId, icon: 'hash', run: () => { if (current() && developerMode()) void copyText(channel.id) } }] : [],
@@ -3477,9 +3476,9 @@ function Main() {
     const target = [...state.channels, ...state.threads].find((c) => c.id === last && belongs(c) && available(c)) ?? (id === DM_GUILD ? newest(state.channels.filter(c => isDm(c) && available(c))) : state.channels.find((c) => c.type === 0 && belongs(c)))
     if (target) setCurrent(target.id)
     // No conversations yet: leave the open channel for the direct messages' own page.
-    else if (id === DM_GUILD) location.hash = '#/dms'
+    else if (id === DM_GUILD) goTo('#/dms')
     else {
-      location.hash = '#/'
+      goTo('#/')
       takeRoute.current?.()
     }
   }
