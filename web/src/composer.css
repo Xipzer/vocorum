@@ -239,7 +239,7 @@
 
 /* Phones: Discord's row of thumbnails, in a strip of the box's own above it (measured on iPhone;
    the chat ends above the strip, never behind the pictures). 60pt
-   squares with 16pt corners, 8pt apart, the first 20pt from the screen's edge and the row 11pt
+   squares with 16pt corners, 8pt apart, the first 20pt from the screen's edge and the row 12pt
    above the box. The remove mark is a 20pt disc 6pt above the corner and 2pt past it. The row
    scrolls sideways between the box's edges, 16pt in from the screen's, where Discord's clips its
    thumbnails. A file with no picture is a tile of the same height with its name. */
@@ -248,9 +248,10 @@
   display: flex;
   gap: 8px;
   /* 18pt more above than it shows, given back by the margin: room for the remove mark's full
-     touch target, which the scroller would otherwise cut. */
+     touch target, which the scroller would otherwise cut. 12pt above the box, as Discord's (his
+     iPhone, 20 Dec 14:04). */
   margin: -18px 0 0;
-  padding: 24px 4px 11px;
+  padding: 24px 4px 12px;
   list-style: none;
   /* Scrolled sideways by a finger, with momentum and the bounce at either end (iOS scrolls only
      a scroller a touch can land on: it takes touches itself), and never by the page's swipes. */
@@ -524,21 +525,12 @@
     left: 16px;
     right: 16px;
   }
-  /* With files above the box, the line sits between their row and the box: the box keeps its
-     24pt under the row, the line lies there, and the chat keeps no room of its own for it, so the
-     chat gives up the row's height and no more. Whatever opens above the box opens above the row. */
-  .footer:has(> .upload-row) > .composer-box {
-    margin-top: 24px;
-  }
-  .footer:has(> .upload-row) > .status-line {
-    top: var(--stack-h, 77px);
-    bottom: auto;
-  }
-  .chat:has(.footer > .upload-row) .status-room {
-    display: none;
-  }
+  /* With files above the box, Discord's order (his choice, 20 Dec 14:11, over his 2 Dec one of the
+     line under the row): the line that says what waits or works stays above everything, in the
+     fade, on the room the chat keeps for it; the row is 12pt above the box. The chat gives up the
+     row's height and no more. The suggestions open above the row. */
   .footer:has(> .upload-row) .composer-box > .palette {
-    bottom: calc(100% + 24px + var(--stack-h, 77px) + 8px);
+    bottom: calc(100% + var(--stack-h, 77px) + 8px);
   }
   /* While a recording is held, its hint takes the line above the box. */
   .footer:has(.rec-tip) > .footer-line,
@@ -600,11 +592,20 @@
     pointer-events: none;
     visibility: visible;
   }
-  /* The files' row is the box's own strip: the chat ends above it, as it ends above the box (his
-     iPhone, 19 Dec: continued behind the pictures and faded there, a message's words showed
-     through and round them). The line between the row and the box has no chat behind it to fade. */
-  .footer:has(> .upload-row) > .status-line::before {
-    content: none;
+  /* The files' row is the box's own strip: the chat never shows behind the pictures (his iPhone,
+     19 Dec: a message's words showed through and round them). It fades out above the strip and its
+     line, as Discord's (his iPhone, 20 Dec 14:04: from whole to gone over about 20pt, the line in
+     it, the ground solid under it), not cut at its edge: the line keeps its full 24pt, empty or
+     not, and ends where the remove marks' room does (the row's 18pt above the footer), so the ramp
+     ends on the ground before the marks and no chat shows between them. */
+  .footer:has(> .upload-row) > .status-line {
+    min-height: 24px;
+    bottom: calc(100% - 18px);
+    /* Over the remove marks' room: a finger there is the marks' and the row's, but what the line says. */
+    pointer-events: none;
+  }
+  .footer:has(> .upload-row) > .status-line > * {
+    pointer-events: auto;
   }
 }
 

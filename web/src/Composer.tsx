@@ -1084,9 +1084,8 @@ export function Composer({
   // original file survives. Track the row's keys and actions, not progress.
   const thumbLayout = useMemo(() => JSON.stringify(rowUploads.map(u => [u.key, !!u.preview, !!u.error, !!u.waiting])), [rowUploads])
   const thumbPress = useLayerPress(thumbLayout)
-  // Phones: the line above the box (who works or sleeps, the send choice) goes between the files'
-  // row and the box, as his order has it: the footer says where the row (and any failed files'
-  // reasons) ends, for the line to lie there (composer.css).
+  // Phones: the footer says where the files' row (and any failed files' reasons) ends, for the
+  // suggestions to open above it (composer.css).
   const rowEnd = useRef<HTMLUListElement>(null)
   const reasonsEnd = useRef<HTMLUListElement>(null)
   const anyFailed = thumbs.some(({ u }) => u.error)
@@ -1304,10 +1303,9 @@ export function Composer({
     if (footer && app && box) {
       // What the + sheet takes is the keyboard's room, not the box's.
       const sheet = footer.querySelector<HTMLElement>(':scope > .attach-sheet')
-      // The line lies above the footer, or inside it under the files' row (composer.css).
+      // The line lies above the box, or over the top of the files' row, in its fade (composer.css).
       const line = footer.querySelector<HTMLElement>(':scope > .status-line')
-      const inside = Boolean(footer.querySelector(':scope > .upload-row'))
-      const top = footer.getBoundingClientRect().top - (inside ? 0 : (line?.offsetHeight ?? 0)), bottom = box.getBoundingClientRect().bottom, view = app.getBoundingClientRect()
+      const top = Math.min(footer.getBoundingClientRect().top, line?.getBoundingClientRect().top ?? Infinity), bottom = box.getBoundingClientRect().bottom, view = app.getBoundingClientRect()
       // Where the keyboard lies over the page (the app's overlay) the box rises over it: that room is not the box's.
       const visible = sheet ? sheet.getBoundingClientRect().top - view.top : view.height - keyboardLift(footer)
       const under = sheet ? 0 : footer.getBoundingClientRect().bottom - bottom

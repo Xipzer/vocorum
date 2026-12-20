@@ -229,9 +229,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect(await page.locator('.composer-box .upload-thumb').count()).toBe(0)
       const [row, box, a, b, file] = [await rect(page, '.upload-row'), await rect(page, '.composer-box'), await rect(page, '.upload-thumb', 0), await rect(page, '.upload-thumb', 1), await rect(page, '.upload-thumb', 2)]
       // Discord's numbers: 60pt squares with 16pt corners, 8pt apart, the first 20pt from the
-      // screen's edge, 11pt above the box; the box where it was, one line tall.
-      // ...and the line above the box (empty here) sits between them: 11pt under the row, 24pt tall, on the box.
-      expect([a.w, a.h, a.x, b.x - a.right, Math.round(box.y - a.bottom)]).toEqual([60, 60, 20, 8, 11 + 24])
+      // screen's edge, 12pt above the box (his iPhone beside Discord's, 20 Dec 14:04); the box where
+      // it was, one line tall.
+      expect([a.w, a.h, a.x, b.x - a.right, Math.round(box.y - a.bottom)]).toEqual([60, 60, 20, 8, 12])
       expect([box.x, box.w, box.h, box.bottom]).toEqual([16, viewport.width - 32, 58, empty.bottom])
       expect(await page.locator('.upload-thumb-open').first().evaluate((el) => [getComputedStyle(el).borderRadius, getComputedStyle(el.querySelector('img')!).objectFit])).toEqual(['16px', 'cover'])
       // It scrolls between the box's edges, where Discord's clips its thumbnails.
@@ -365,7 +365,58 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
   }, 90_000)
 }
 
-test.skipIf(!ready)('a phone: the files are above the line that says what waits or works, and the line is on the box; the chat gives up only the row', async () => {
+// His iPhone beside Discord's (20 Dec 14:04, a picture attached, nothing on the line): Discord's
+// thumbnail is 12pt above the box, and the chat fades out over about 20pt above the strip, whole
+// above that and gone at its edge; ours sat 35pt above (the empty line's 24pt under it) and the chat
+// was cut. In each theme the chat's own text is read off the screen, a band at a time.
+for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!ready)(`a phone at 390, ${theme}: a picture's row is 12pt above the box, and the chat fades out above the strip instead of being cut`, async () => {
+    const id = await thread(`Strip ${theme}`)
+    for (let i = 0; i < 12; i++) await owner.json(`/client/channels/${id}/messages`, { method: 'POST', json: { content: `Line ${i}: ${'a bright run of words that fills the row from edge to edge '.repeat(3)}` } })
+    const page = await open({ width: 390, height: 844 }, id, `Strip ${theme}`, theme)
+    try {
+      await pick(page, [png('first.png')])
+      await expect.poll(() => page.locator('.upload-row > .upload-thumb:not(.busy)').count()).toBe(1)
+      await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.upload-row img')].every((i) => i.complete && i.naturalWidth > 0))
+      await page.waitForTimeout(300)
+      const [tile, box, mark] = [await rect(page, '.upload-thumb'), await rect(page, '.composer-box'), await rect(page, '.upload-thumb-remove')]
+      expect([tile.w, tile.h, tile.x]).toEqual([60, 60, 20])
+      expect.soft(Math.round(box.y - tile.bottom)).toBe(12)
+      await still(page, `strip-390-${theme}`)
+      // Scrolled back a little, the chat's text runs on under the strip. Read off the screen in 2pt
+      // bands over the 56pt above the remove marks: the brightest pixel's distance from the ground.
+      await page.locator('.messages').evaluate((el) => { el.scrollTop -= 140 })
+      await page.waitForTimeout(300)
+      const shot = await page.screenshot({ clip: { x: 0, y: mark.y - 56, width: 390, height: 56 }, scale: 'css', animations: 'disabled' })
+      const { default: sharp } = await import('sharp')
+      const { data, info } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+      const ground = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.background = 'var(--backdrop, var(--bg-2))'; const c = getComputedStyle(probe).backgroundColor; probe.remove(); return c.match(/\d+/g)!.slice(0, 3).map(Number) })
+      const bands = Array.from({ length: 28 }, (_, b) => {
+        let most = 0
+        for (let y = b * 2; y < b * 2 + 2; y++) for (let x = 40; x < info.width - 20; x++) {
+          const k = (y * info.width + x) * 3
+          most = Math.max(most, Math.abs(data[k]! - ground[0]!) + Math.abs(data[k + 1]! - ground[1]!) + Math.abs(data[k + 2]! - ground[2]!))
+        }
+        return most
+      })
+      // Whole text above, then a ramp of at least 8pt of text between a tenth and nine tenths of its
+      // brightness, then the ground to the marks:
+      // a cut goes from whole to nothing in a band or two.
+      const top = Math.max(...bands)
+      const whole = bands.findIndex((v) => v > 150)
+      const gone = bands.findLastIndex((v) => v > 12) + 1
+      expect(whole, `bands ${bands}`).toBeGreaterThanOrEqual(0)
+      expect(gone, `bands ${bands}`).toBeLessThan(28)
+      const dimmed = bands.slice(whole, gone).filter((v) => v > top * 0.1 && v < top * 0.9).length
+      expect(dimmed, `bands ${bands}`).toBeGreaterThanOrEqual(4)
+    } finally { await page.context().close() }
+  }, 90_000)
+}
+
+// Discord's order, his choice on 20 Dec 14:11 over his 2 Dec one (162c26485, the line between the
+// row and the box): the line that says what waits or works stays above the files' row, in the chat's
+// fade, and the row is 12pt above the box.
+test.skipIf(!ready)('a phone: the line that says what waits or works is above the files, in the fade; the row is 12pt above the box; the chat gives up only the row', async () => {
   for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }]) {
     const id = await thread(`Order ${viewport.width}`)
     // Something on the line: a message scheduled in this thread.
@@ -382,17 +433,21 @@ test.skipIf(!ready)('a phone: the files are above the line that says what waits 
       await expect.poll(() => page.locator('.upload-row > .upload-thumb:not(.busy)').count()).toBe(2)
       await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.upload-row img')].every((i) => i.complete && i.naturalWidth > 0))
       await still(page, `order-${viewport.width}x${viewport.height}`)
-      // Top to bottom: the thumbnails, the line, the box; the box has not moved.
-      const [thumb, at, box] = [await rect(page, '.upload-thumb'), await rect(page, '.footer > .status-line'), await rect(page, '.composer-box')]
-      expect(at.y).toBeGreaterThanOrEqual(thumb.bottom)
-      expect(Math.round(box.y - at.bottom)).toBe(0)
+      // Top to bottom: the line, the thumbnails (their remove marks under the line), the box; the box has not moved.
+      const [thumb, mark, at, box] = [await rect(page, '.upload-thumb'), await rect(page, '.upload-thumb-remove'), await rect(page, '.footer > .status-line'), await rect(page, '.composer-box')]
+      expect(at.bottom).toBeLessThanOrEqual(mark.y + 0.5)
+      expect(Math.round(box.y - thumb.bottom)).toBe(12)
       expect(Math.round(at.h)).toBe(Math.round(lineBefore.h))
       expect(box.bottom).toBe(boxBefore.bottom)
       expect(await line.getByText('1 scheduled message').isVisible()).toBe(true)
-      // The chat's end moved up by the row's 77pt and no more: the room it kept for the line under
-      // its last message is the line's place now, under the row.
-      expect(Math.round(endBefore - (await lastLine()).bottom)).toBe(77)
-      // The suggestions open above the row, the topmost of the three.
+      // The line is in the fade: its ground is drawn, not cut off.
+      expect(await line.evaluate((el) => getComputedStyle(el, '::before').content)).not.toBe('none')
+      // The chat gives up the row's 78pt (6 for the marks, 60, 12) and no more: it keeps its room for the line.
+      expect(Math.round(chatBefore - (await rect(page, '.messages')).h)).toBe(78)
+      expect(Math.round(endBefore - (await lastLine()).bottom)).toBe(78)
+      // The line ends on the marks: no chat between them.
+      expect(Math.round(mark.y - at.bottom)).toBe(0)
+      // The suggestions open above the row.
       await page.locator('.composer textarea').fill(':smi')
       const palette = page.locator('.composer-box > .palette')
       await palette.waitFor()

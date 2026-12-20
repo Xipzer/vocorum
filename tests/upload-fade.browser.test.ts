@@ -75,8 +75,8 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 390]) {
         const pixels = await sharp(image).removeAlpha().raw().toBuffer()
         const colour = (x: number, y: number) => [...pixels.subarray((y * width + x) * 3, (y * width + x) * 3 + 3)]
         const top = Math.round(bounds.photo.top)
-        const contrast = Array.from({ length: 101 }, (_, i) => {
-          const reds = Array.from({ length: 100 }, (_, x) => colour(x + 110, top + i - 30)[0]!)
+        const contrast = Array.from({ length: 161 }, (_, i) => {
+          const reds = Array.from({ length: 100 }, (_, x) => colour(x + 110, top + i - 70)[0]!)
           return Math.max(...reds) - Math.min(...reds)
         })
         const centre = colour(Math.round(bounds.photo.x + 30), top + 30)
@@ -92,10 +92,12 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 390]) {
         expect.soft(await box.inputValue()).toBe(caption)
         const raw = contrast[0]!
         expect.soft(raw).toBeGreaterThan(190)
-        // Whole up to the strip (its top is 6px above the pictures', where their remove marks reach), and
-        // none of it from there down: beside the pictures, and on to the box.
-        expect.soft(contrast[20]!).toBeGreaterThan(raw * 0.94)
-        for (const row of [30, 34, 60, 90]) expect.soft(contrast[row]!, `row ${row - 30} from the pictures' top`).toBeLessThan(raw * 0.05)
+        // Whole 60px above the pictures, then fading out as Discord's (his iPhone, 20 Dec 14:04) over
+        // the line above the strip, and none of it from 18px above the pictures down: over the remove
+        // marks' room, beside the pictures, and on to the box.
+        expect.soft(contrast[10]!).toBeGreaterThan(raw * 0.94)
+        expect.soft(contrast.slice(18, 52).some((c) => c > raw * 0.1 && c < raw * 0.9), `a ramp above the strip: ${contrast.slice(10, 60)}`).toBe(true)
+        for (const row of [52, 64, 70, 74, 100, 130]) expect.soft(contrast[row]!, `row ${row - 70} from the pictures' top`).toBeLessThan(raw * 0.05)
       }
       await appKeyboard(p, 0)
       await box.blur()

@@ -596,7 +596,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       })).toEqual(['rgb(255, 255, 255)', true, true])
       expect(await thumbs.evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), new URL(el.querySelector('img')!.src).pathname, el.classList.contains('busy')]))).toEqual([['IMG_4150.jpg', '/app/photos/thumb/P000-L0-001', false], ['IMG_4148.jpg', '/app/photos/thumb/P002-L0-001', false], ['IMG_4146.mov', '/app/photos/thumb/P004-L0-001', false]])
       const [strip, a] = [await rect(page, '.upload-row'), await rect(page, '.upload-thumb')]
-      expect([a.w, a.h, a.x, Math.round((await rect(page, '.composer-box')).y - a.bottom)]).toEqual([60, 60, 20, 11 + 24])
+      expect([a.w, a.h, a.x, Math.round((await rect(page, '.composer-box')).y - a.bottom)]).toEqual([60, 60, 20, 12])
       expect(strip.y).toBeGreaterThan(0)
       await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.upload-row img')].every((i) => i.complete && i.naturalWidth > 0))
       await still(page, `sheet-${at}-ticked`)
