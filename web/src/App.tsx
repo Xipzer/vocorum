@@ -27,7 +27,7 @@ import { extensions, type ClientExtension, type RailEntry } from './extensions.t
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { SettingsHost } from './Settings.tsx'
 import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
-import { FirstSteps } from './FirstSteps.tsx'
+import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { ChatMentions, Empty, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
 import { addShortcut, below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -2747,8 +2747,7 @@ function Welcome({ name }: { name: string }) {
         <br />
         {name}
       </h1>
-      {/* The first machine's agent answers in Home #general (no channel of its own). */}
-      <p>Once a machine is connected, ask anything in #general.</p>
+      <AskInGeneral />
       <FirstSteps />
     </div>
   )

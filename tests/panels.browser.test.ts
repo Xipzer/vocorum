@@ -2331,7 +2331,7 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
   try {
     await ctx.addCookies(await page.context().cookies())
     const p = await ctx.newPage()
-    await rewriteState(p, state => ({ ...state, channels: [], threads: [], hub_owner: true, features: [...(state.features ?? []), 'setup-health'] }))
+    await rewriteState(p, state => ({ ...state, channels: [], threads: [], hub_owner: true, features: [...(state.features ?? []), 'setup-health'], general_agent: { channel_id: '140000000000000099', machine: 'desk' } }))
     await p.route('**/client/setup/health*', route => route.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [] } }))
     const file = (platform: string, name: string) => ({ platform, file: name, url: `https://example.invalid/latest/${name}` })
     await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.ts.net', short: 'hub' }, qr: 'https://fixture.invalid/?code=ABC123', app_link: 'vocorum://pair?c=ABC123',
@@ -2345,6 +2345,8 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     const welcome = p.locator('.welcome')
     await welcome.getByRole('heading', { name: /Welcome to/ }).waitFor()
     expect(await welcome.locator('> p').innerText()).toBe('Once a machine is connected, ask anything in #general.')
+    // The hub says which channel #general is: the words open it.
+    await welcome.locator('> p').getByRole('button', { name: '#general' }).waitFor()
     // In a browser the app comes first; machines and Discord open Setup and health, the agent's way is the line under them.
     await expect.poll(async () => (await welcome.locator('.welcome-step b').allTextContents()).slice(0, 4)).toEqual(['Get the Vocorum app', 'Connect a machine', 'Move from Discord', 'Invite people'])
     await welcome.locator('.welcome-agent').getByRole('button', { name: 'move from Discord' }).waitFor()
@@ -2399,7 +2401,7 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   await page.keyboard.press('Escape')
   // A new hub: no machine yet.
   const p = await page.context().newPage()
-  await rewriteState(p, state => ({ ...state, machines: [] }))
+  await rewriteState(p, state => ({ ...state, machines: [], general_agent: { channel_id: general, machine: 'desk' } }))
   await visit(p, `${origin}/#/c/${general}`)
   for (const step of ['Get the Vocorum app', 'Connect a machine', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
   // #general is where the first machine's agent answers: said here, as "here".

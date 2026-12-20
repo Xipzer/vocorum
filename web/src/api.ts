@@ -153,6 +153,8 @@ export type VoiceState = { guild_id?: string; channel_id: string | null; user_id
 export type HubStateIn = HubState & { presence?: Record<string, Presence> }
 export type InboxAlerts = { revision: number; keys: string[] }
 export type HubState = {
+  // Home #general, where the first machine's agent answers (no channel of its own), and that machine.
+  general_agent?: { channel_id: string; machine: string } | null
   inbox_alerts?: InboxAlerts
   input_guild_id?: string
   history?: { instance: string; versions: Record<string, number> }

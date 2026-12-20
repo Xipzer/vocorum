@@ -6,7 +6,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
-import { FirstSteps } from './FirstSteps.tsx'
+import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Icon } from './icons.tsx'
 import { bits, can, channelIcon, isPrivate, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
@@ -43,8 +43,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       {locked && <WhoCanSee channel={channel} />}
       {firstRun && !thread && (
         <div className="start-steps">
-          {/* The first machine's agent answers in Home #general (no channel of its own). */}
-          <p>{channel.name === 'general' ? 'Once a machine is connected, ask anything here. One-off tasks fit here; for lasting work, start a new project.' : 'Once a machine is connected, ask anything in #general.'}</p>
+          <AskInGeneral channelId={channel.id} />
           <FirstSteps />
         </div>
       )}

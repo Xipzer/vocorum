@@ -9,12 +9,26 @@ import type { ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { HubDiscordCopy } from './DiscordCopy.tsx'
 import { native } from './native.ts'
+import { goTo } from './layers.ts'
 import { useStore } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
 
 const MACHINE = 'Connect the Kimaki agent on this computer to my Vocorum hub so its sessions post there. In the Vocorum folder, run vocorum kimaki setup with a short name for this computer, then check it with vocorum doctor and tell me what it says.'
 const DISCORD = 'Move my Discord history into my Vocorum hub. In the Vocorum folder, follow docs/migrate-from-discord.md step by step. Ask me before each step that reads or changes my Discord, and check each step with vocorum doctor. Leave the copy of conversations to Discord off unless I turn it on.'
+
+// Where to ask: Home #general, where the first machine's agent answers. In #general itself, "here",
+// and what goes there. #general opens from the words once the hub says which channel it is.
+export function AskInGeneral({ channelId }: { channelId?: string }) {
+  const general = useStore((d) => d.state?.general_agent?.channel_id ?? null)
+  if (channelId && channelId === general) return <p>Once a machine is connected, ask anything here. One-off tasks fit here; for lasting work, start a new project.</p>
+  return (
+    <p>
+      Once a machine is connected, ask anything in{' '}
+      {general ? <button className="link-button" onClick={() => goTo(`#/c/${general}`)}>#general</button> : '#general'}.
+    </p>
+  )
+}
 
 export function FirstSteps() {
   const { copied, copy } = useCopyMark()
