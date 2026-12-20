@@ -205,13 +205,15 @@ test.skipIf(!behaviour || engine === 'webkit')('in the app: a sheet let go of le
       return { hand, y: y + by * steps }
     }
     // The `n`th record, as written: its word, distance and moves exactly; its speed and gap as the
-    // finger's clock reached the page (to a part of a millisecond: 18 px in 16 ms reads 1.125 or 1.132).
+    // finger's clock reached the page. A move is put on the page's clock as it is sent, so on a loaded
+    // machine its 16 ms reads up to about a millisecond either way (1.091 to 1.176 for 1.125): the
+    // speed is held to a tenth of itself, which still tells a throw from a move that is all but still.
     const last = async (n: number, want: Release) => {
       await expect.poll(async () => (await releases()).length).toBe(n)
       const { v, gap, ...rest } = (await releases()).at(-1)!
       expect(rest).toEqual({ dy: want.dy, moves: want.moves, out: want.out })
-      expect(Math.abs(v - want.v), `speed ${v}`).toBeLessThan(0.03)
-      expect(Math.abs(gap - want.gap), `gap ${gap}`).toBeLessThanOrEqual(1)
+      expect(Math.abs(v - want.v), `speed ${v}`).toBeLessThan(Math.max(0.03, Math.abs(want.v) * 0.1))
+      expect(Math.abs(gap - want.gap), `gap ${gap}`).toBeLessThanOrEqual(3)
     }
 
     // 90 px down and held 300 ms before the lift: the last move was fast, but long ago. It goes back.
