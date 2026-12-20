@@ -18,7 +18,6 @@ import { store, useStore } from './store.ts'
 import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
 import { endedTalk, holdTalk, join, leave, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
-import { focusHome } from './live-rows.ts'
 
 const NONE: Message[] = []
 
@@ -144,8 +143,8 @@ function TalkEnded() {
   const why = useVoice().talkEnded
   if (!why) return null
   return createPortal(
-    <div className="talk-ended" {...focusHome}>
-      <div className="snackbar" data-row-action="" role="alert">
+    <div className="talk-ended">
+      <div className="snackbar" role="alert">
         <Icon name="error" size={18} />
         <span>{why}</span>
         <button className="icon-button" onClick={dismissEnded} aria-label="Dismiss">

@@ -739,7 +739,7 @@ export function useSlashCommand({
     : /```|https?:\/\//i.test(text) && <DraftInk textarea={textarea}>{draftText(text)}</DraftInk>
   const send = command && <RunCommand desktop={desktop} disabled={busy || Boolean(uploading)} textarea={textarea} run={run} />
   const recovery = !command && pending.map(form => (
-    <div className="send-waiting" data-row-action="" role="status" key={form.saved.key}>
+    <div className="send-waiting" role="status" key={form.saved.key}>
       <span>Check the thread. This command may have run.{form.ref && ` Ref ${form.ref}.`}</span>
       <button className="link-button" onClick={async () => {
         if (text && text !== form.text) return onError('Keep or clear your current draft before reviewing this command.')

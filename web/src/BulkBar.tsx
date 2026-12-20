@@ -5,7 +5,6 @@ import { bulkActions, selection, useSelection, type BulkKind } from './bulk.ts'
 import { Icon } from './icons.tsx'
 import { useLayer } from './layers.ts'
 import { below, type SheetSpec } from './Sheet.tsx'
-import { focusHome } from './live-rows.ts'
 
 const NOUN: Record<BulkKind, [string, string]> = { threads: ['thread', 'threads'] }
 
@@ -22,7 +21,7 @@ export function BulkBar({ kind, onSheet }: { kind: BulkKind; onSheet: (spec: She
   const rest = actions.filter((a) => !a.primary)
   const n = s.ids.length
   return (
-    <div className="selection-dock bulk-bar" {...focusHome} data-row-action="" role="region" aria-label={`Selected ${NOUN[kind][1]}`}>
+    <div className="selection-dock bulk-bar" role="region" aria-label={`Selected ${NOUN[kind][1]}`}>
       <div className="selection-controls">
         <strong className="num" role="status">{n ? `${n} selected` : `Select ${NOUN[kind][1]}`}</strong>
         {shown.map((a) => (

@@ -20,7 +20,7 @@
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 
 const LINES = 'textarea, [contenteditable]:not([contenteditable="false"])'
-export const FIELD = `input:not([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]), select, ${LINES}`
+const FIELD = `input:not([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]), select, ${LINES}`
 const CONTROL = 'button, a[href], area[href], summary, input[type=button], input[type=submit], input[type=reset], [role=button], [role=link], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab]'
 // Space never presses a link: on one it scrolls the page, and held it goes on scrolling.
 const LINK = 'a[href], area[href], [role=link]'
@@ -58,15 +58,3 @@ export function pressOnce(e: ReactKeyboardEvent | KeyboardEvent) {
 
 /** In onClick: whether the click is a key's (no pointer made it) whose press began on another control. */
 export const strayPress = (e: ReactMouseEvent | MouseEvent) => e.detail === 0 && pressOn !== null && pressOn !== e.currentTarget && performance.now() - pressAt < STRAY_MS
-
-/** Runs `then` once no Enter or Space is down: at once, or when it comes up. A field given the focus
- *  under a held key would take its repeats as typing (a held Enter would send the composer). */
-export function afterPress(then: () => void) {
-  if (pressOn === null || performance.now() - pressAt >= STRAY_MS) return then()
-  const up = (e: KeyboardEvent) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return
-    window.removeEventListener('keyup', up, true)
-    then()
-  }
-  window.addEventListener('keyup', up, true)
-}

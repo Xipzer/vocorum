@@ -15,7 +15,6 @@ import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { authorName, dmName, isDm, machineOf, mentionsUser, onIncoming, rolesHere, store, THREAD_TYPES } from './store.ts'
 import { plain } from './text.ts'
 import { handling } from './perf.ts'
-import { focusHome } from './live-rows.ts'
 
 const SHOWN_MS = 5000
 
@@ -132,8 +131,6 @@ function Card({ state, message, onOpen, onClose, onSheet }: { state: HubState; m
   return (
     <div
       className={`notice${paused ? ' paused' : ''}`}
-      {...focusHome}
-      data-row-action=""
       data-edge="info"
       role="status"
       aria-live="polite"

@@ -1,6 +1,5 @@
 import type { FocusEvent, TouchEvent } from 'react'
 import { handling, listen } from './perf.ts'
-import { afterPress, FIELD } from './own-press.ts'
 
 // A row's control in this list: liveRows owns its focus when it goes. In a hold row, or a desktop
 // row's own button, which is no hold row and says so with data-row-action (on itself or its group):
@@ -25,8 +24,6 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', () => { pressed = null }, true)
   window.addEventListener('focusin', e => { fingerFocus = pressed instanceof Node && e.target instanceof Node && e.target.contains(pressed) }, true)
 }
-// What a touch screen opens a keyboard for: never given the focus there.
-const typing = (el: Element) => el.matches(FIELD) && matchMedia('(hover: none)').matches
 
 // Focus a row's action held, gone with it: the list takes it, unless something else already did.
 export function parkOnList(list: HTMLElement) {
@@ -41,10 +38,6 @@ export function parkOnList(list: HTMLElement) {
   list.focus({ preventScroll: true })
 }
 
-// Where the keyboard came from into a list (or a home): when the list goes too and nothing around it
-// stays (a banner over the app, a bar that goes with its last choice), it goes back there.
-const cameFrom = new WeakMap<HTMLElement, HTMLElement>()
-
 
 // A place that keeps the keyboard's place for what comes and goes in it, with no rows of its own to
 // hold (a message for its reactions, the chat for its messages, a field for its chips): the same rule.
@@ -52,7 +45,6 @@ export const focusHome = {
   'data-live-rows': '',
   onFocusCapture(e: FocusEvent<HTMLElement>) {
     const action = e.target, list = e.currentTarget
-    if (e.relatedTarget instanceof HTMLElement && !list.contains(e.relatedTarget)) cameFrom.set(list, e.relatedTarget)
     // The nearest list owns its rows' controls. When it goes with its last row (a list drawn only
     // while it has rows: the attachments, a chip row), the list it sits in takes the focus.
     if (action.parentElement?.closest('[data-live-rows]') !== list || !rowControl(action, list)) return
@@ -64,12 +56,6 @@ export const focusHome = {
       if (action.isConnected) return
       const home = lists.find(standing)
       if (home) return parkOnList(home)
-      const back = lists.map(l => cameFrom.get(l)).find(at => at && standing(at))
-      if (!back || fingerFocus || typing(back)) return
-      const give = () => { if (!fingerFocus && document.activeElement === document.body && standing(back)) back.focus({ preventScroll: true }) }
-      // A field only once the key is up: its repeats would be typing there.
-      if (back.matches(FIELD)) afterPress(give)
-      else give()
     }
     const watch = new MutationObserver(() => {
       if (action.isConnected) return
