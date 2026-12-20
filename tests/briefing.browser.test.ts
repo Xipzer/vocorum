@@ -73,6 +73,9 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const pop = (p: Page) => p.locator('.workspace-pop')
+// The version label without the line breaks WebKit's innerText puts around its buttons (workspace-page
+// reads it so too); the older version's note is read the same way.
+const versions = (p: Page) => pop(p).locator('.look-versions').innerText().then((t) => t.trim())
 const inPage = (p: Page) => p.frameLocator('.wsp-frame')
 const card = (p: Page, id: string) => inPage(p).locator(`.vk-brief-item[data-item="${id}"]`)
 const bar = (p: Page) => inPage(p).locator('.vk-brief-bar')
@@ -200,7 +203,7 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
 
   // A newer version starts from what was sent; a second Send says what changed.
   await publish(await spec())
-  await expect.poll(() => pop(p).locator('.look-versions').innerText()).toBe('v2/2')
+  await expect.poll(() => versions(p)).toBe('v2/2')
   await expect.poll(() => bar(p).locator('.vk-brief-hint').innerText()).toMatch(/^Last sent at \d\d:\d\d\. Change any answer and send again\.$/)
   await card(p, 'accent').getByRole('button', { name: 'Change' }).click()
   await card(p, 'accent').getByRole('button', { name: 'Looks right, land it' }).click()
@@ -214,10 +217,10 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   // The earlier version: its controls are off, it says why, and it opens the newest.
   await pop(p).getByRole('button', { name: 'Older version' }).click()
   const older = pop(p).locator('.wsp-older')
-  await expect.poll(() => older.innerText()).toMatch(/^An earlier version \(v1 of 2\)\. Answers go from the newest version\.\s*Open the newest$/)
+  await expect.poll(() => older.innerText().then((t) => t.trim())).toMatch(/^An earlier version \(v1 of 2\)\. Answers go from the newest version\.\s*Open the newest$/)
   await expect.poll(() => bar(p).locator('.vk-brief-hint').innerText()).toBe('Answers go from the newest version.')
   await bar(p).getByRole('button', { name: 'Open the newest' }).click()
-  await expect.poll(() => pop(p).locator('.look-versions').innerText()).toBe('v2/2')
+  await expect.poll(() => versions(p)).toBe('v2/2')
   await p.context().close()
 }, 120_000)
 
@@ -269,7 +272,7 @@ test.skipIf(!behaviour || !kit)('private recovery: account switch, corrupt tab, 
     await reopen()
     expect.soft(await note.inputValue()).toBe('Original private draft')
     await publish(await spec('privacy'),true,mine)
-    await expect.poll(()=>pop(p).locator('.look-versions').innerText()).toBe('v2/2')
+    await expect.poll(()=>versions(p)).toBe('v2/2')
     await note.fill('Broken newest')
     await expect.poll(()=>p.evaluate(()=>Object.values(localStorage).some(x=>String(x).includes('Broken newest')))).toBe(true)
     await p.evaluate(()=>{for(const s of [sessionStorage,localStorage])for(const k of Object.keys(s))if(s.getItem(k)?.includes('Broken newest'))s.setItem(k,JSON.stringify({panels:{text:42}}))})
@@ -333,7 +336,7 @@ for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${v
     await expect.poll(()=>note(second).inputValue()).toBe('Winner draft')
     expect(await note(second).isDisabled()).toBe(true)
     await bar(second).getByRole('button',{name:'Open the newest'}).click()
-    await expect.poll(()=>pop(second).locator('.look-versions').innerText()).toBe('v2/2')
+    await expect.poll(()=>versions(second)).toBe('v2/2')
     await expect.poll(()=>note(second).inputValue()).toBe('Latest version only')
   } finally {release.resolve();await p.context().close()}
 },45000)
@@ -402,7 +405,7 @@ for (const theme of ['vocorum', 'og'] as const) {
       await open(p, size === 'phone')
       if (size === 'phone') await pop(p).getByRole('button', { name: 'Full screen' }).click()
       else await pop(p).getByRole('button', { name: 'Cover the chat' }).click()
-      await expect.poll(() => pop(p).locator('.look-versions').innerText()).toBe(`v${v}/${v}`)
+      await expect.poll(() => versions(p)).toBe(`v${v}/${v}`)
       await p.waitForTimeout(600)
       await still(p, name('1-top'))
       await card(p, 'accent').getByRole('button', { name: 'Looks right, land it' }).click()
@@ -423,7 +426,7 @@ for (const theme of ['vocorum', 'og'] as const) {
       await card(p, 'accent').scrollIntoViewIfNeeded()
       await still(p, name('5-sent'))
       await publish(await spec(id))
-      await expect.poll(() => pop(p).locator('.look-versions').innerText()).toBe(`v${v + 1}/${v + 1}`)
+      await expect.poll(() => versions(p)).toBe(`v${v + 1}/${v + 1}`)
       await pop(p).getByRole('button', { name: 'Older version' }).click()
       await pop(p).locator('.wsp-older').waitFor()
       await p.waitForTimeout(600)
