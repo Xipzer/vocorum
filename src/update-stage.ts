@@ -84,9 +84,9 @@ export async function rehearse(paths: HubPaths, tree: string, data: string, seco
     child.once('exit', () => (exited = true))
     const token = fs.readFileSync(path.join(dir, 'admin-token'), 'utf8').trim()
     const limit = seconds + startAllowance(trial) - 30
-    const until = Date.now() + limit * 1000
+    const until = performance.now() + limit * 1000
     let answers = false
-    while (Date.now() < until && !exited && !answers) {
+    while (performance.now() < until && !exited && !answers) {
       await new Promise((r) => setTimeout(r, 500))
       answers = await fetch(`http://127.0.0.1:${port}/admin/stats`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) }).then(
         (r) => r.ok,

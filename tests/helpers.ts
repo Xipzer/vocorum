@@ -328,3 +328,14 @@ export function wallClockForward(ms: number): () => void {
     Date.now = real
   }
 }
+
+// Sets the wall clock back by `ms` right after it is first read, as a time sync can between the
+// start of a job and its end: the first Date.now() reads true, every later one `ms` earlier.
+export function wallClockBackOnceRead(ms: number): () => void {
+  const real = Date.now
+  let read = false
+  Date.now = () => real.call(Date) - (read ? ms : ((read = true), 0))
+  return () => {
+    Date.now = real
+  }
+}

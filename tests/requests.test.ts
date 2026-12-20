@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { readSecret } from '../src/config.ts'
-import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { pairedDevice, startTestHub, wallClockForward, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let owner: TestDevice
@@ -88,6 +88,20 @@ test('a request changes nothing until the owner approves it with a passkey', asy
   expect(String(stored.rows[0]!['result'])).not.toContain(body.result.code)
 })
 
+// A time sync that sets the wall clock forward is not time gone by (clock-step.test.ts).
+test('a passkey confirm keeps its five minutes when the wall clock is set forward', async () => {
+  const created = await admin('POST', '/admin/requests', { method: 'POST', route: `/client/guilds/${t.config.guildId}/invites`, body: { username: 'clockstep' }, reason: 'sample', origin: 'fixture' })
+  const { challengeId, options } = await owner.json(`/client/requests/${created.json.id}/approve/options`, { method: 'POST', json: {} })
+  const back = wallClockForward(6 * 60_000)
+  try {
+    const res = await owner.fetch(`/client/requests/${created.json.id}/approve`, { method: 'POST', json: { challengeId, response: owner.authenticator.authenticate(options, owner.origin) } })
+    expect(res.status).toBe(200)
+  } finally {
+    back()
+  }
+  expect(await t.hub.twin.prisma.user.count({ where: { username: 'clockstep' } })).toBe(1)
+})
+
 test('only allowed changes can be requested, and only the owner decides', async () => {
   expect((await admin('POST', '/admin/requests', { method: 'POST', route: '/client/devices/pair', body: {} })).status).toBe(400)
   expect((await admin('POST', '/admin/requests', { method: 'POST', route: '/client/services/x/restart' })).status).toBe(400)
@@ -134,11 +148,11 @@ test('retry cannot move a confirmation to the adjacent item or reuse it',async()
 
 for(const change of ['expiry','rights','challenge']) test(`recheck ${change} after preparing the reversal snapshot`,async()=>{
   const id=await proposal(`Guard ${change}`)
-  const access=vi.spyOn(t.hub.access,'isHubOwner'), now=vi.spyOn(Date,'now')
+  const access=vi.spyOn(t.hub.access,'isHubOwner'), now=vi.spyOn(performance,'now')
   const snapshot=vi.spyOn(t.hub.requests as unknown as {snapshot:()=>Promise<null>},'snapshot').mockImplementationOnce(async()=>{
     if(change==='expiry')await t.hub.store.db.execute({sql:'UPDATE change_requests SET expires_at=0 WHERE id=?',args:[id]})
     if(change==='rights')access.mockReturnValue(false)
-    if(change==='challenge')now.mockReturnValue(Date.now()+301000)
+    if(change==='challenge')now.mockReturnValue(performance.now()+301000)
     return null
   })
   const before=t.hub.guilds.find(g=>g.id===t.config.guildId)?.name

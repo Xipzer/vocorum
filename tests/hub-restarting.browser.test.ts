@@ -97,6 +97,26 @@ for (const mode of MODES) {
   }, 60_000)
 }
 
+// A time sync that sets the wall clock forward is not the minute gone by (clock-step.test.ts).
+test.skipIf(!behaviour || Boolean(stage))('a restart the hub announced keeps its quiet minute and its quick tries when the wall clock is set forward (desktop)', async () => {
+  const { p, away, back, tries } = await open(MODES[0]!)
+  await away({ update: false })
+  await p.waitForTimeout(500)
+  await p.evaluate(() => {
+    const real = Date.now
+    Date.now = () => real.call(Date) + 120_000
+  })
+  const stepped = tries().length
+  await p.waitForTimeout(4000)
+  expect(await pillText(p)).toBe('Restarting the hub…')
+  expect((await pills(p)).filter((s) => s.alarm)).toEqual([])
+  // Still every 300 ms: a doubling delay would make 3 in 4 s.
+  expect(tries().length - stepped).toBeGreaterThanOrEqual(8)
+  await back()
+  await expect.poll(() => pillText(p)).toBe('')
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour || Boolean(stage))('a restart that is not back after a minute is the alarm (iPhone app)', async () => {
   const { p, away, back } = await open(MODES[1]!, {}, true)
   const started = await p.evaluate(() => Date.now())

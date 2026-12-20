@@ -406,7 +406,10 @@ export class Updates {
   private repo = path.resolve(import.meta.dirname, '..')
   private checking: Promise<Checked> | null = null
   private quiet: NodeJS.Timeout | null = null
+  // When this hub last started an updater: begun as a wall stamp, to know the run it wrote (stored
+  // stamps are wall time); begunTick on the monotonic clock, for the waits.
   private begun = 0
+  private begunTick = -Infinity
   private following: NodeJS.Timeout | null = null
 
   constructor(private readonly hub: Hub) {}
@@ -497,8 +500,9 @@ export class Updates {
   // The update runs as its own process: it has to outlive the hub it restarts.
   private async begin() {
     // Not twice: the updater takes a moment to write that it runs.
-    if (running(load(this.paths).run) || Date.now() - this.begun < 60_000) return
+    if (running(load(this.paths).run) || performance.now() - this.begunTick < 60_000) return
     this.begun = Date.now()
+    this.begunTick = performance.now()
     const { detach } = await import('./discord/local.ts')
     const { backgroundPid } = await import('./setup.ts')
     // A hub run as a service is restarted by its service manager, so the updater needs a unit of
@@ -514,6 +518,7 @@ export class Updates {
   private follow(since: number) {
     if (this.following) clearTimeout(this.following)
     let told: Run['status'] | null = null
+    const began = performance.now()
     const tick = () => {
       this.following = null
       const run = load(this.paths).run
@@ -525,7 +530,7 @@ export class Updates {
         this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
       }
       // The updater writes its run within moments; one that never does is let go.
-      if (status ? status !== 'running' : Date.now() - since > 60_000) return
+      if (status ? status !== 'running' : performance.now() - began > 60_000) return
       this.following = setTimeout(tick, 1000).unref()
     }
     tick()

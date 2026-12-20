@@ -218,7 +218,7 @@ export function readManifest(dir: string): Manifest | null {
 export const PARTIAL = '.partial'
 
 export async function backup(paths: HubPaths, to: string, { files = true } = {}) {
-  const started = Date.now()
+  const started = performance.now()
   const dir = path.resolve(to)
   if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(`${dir} is not empty. Give a new folder.`)
   if (path.resolve(dir).startsWith(path.resolve(paths.root) + path.sep) && !path.resolve(dir).startsWith(path.join(path.resolve(paths.root), 'backups') + path.sep)) throw new Error('Put the backup outside the hub folder, or in its backups folder.')
@@ -231,7 +231,7 @@ export async function backup(paths: HubPaths, to: string, { files = true } = {})
   try {
     const manifest = await fill(paths, work, files)
     if (!inPlace) fs.renameSync(work, dir)
-    return { dir, manifest, seconds: (Date.now() - started) / 1000 }
+    return { dir, manifest, seconds: (performance.now() - started) / 1000 }
   } catch (error) {
     if (!inPlace) fs.rmSync(work, { recursive: true, force: true })
     else for (const entry of fs.readdirSync(dir)) fs.rmSync(path.join(dir, entry), { recursive: true, force: true })
@@ -285,7 +285,7 @@ export async function hubAnswers(paths: HubPaths): Promise<boolean> {
 // Restores a backup into this machine's hub folder. The folder must be empty, or --replace
 // moves what is there aside first. The hub must not be running.
 export async function restore(paths: HubPaths, dir: string, { replace = false } = {}) {
-  const started = Date.now()
+  const started = performance.now()
   const source = path.resolve(dir)
   for (const required of ['config.json', 'hub.db', 'twin.db', 'admin-token', 'signing-key']) if (!fs.existsSync(path.join(source, required))) throw new Error(`${source} is not a Vocorum backup (no ${required}).`)
   const manifest = readManifest(source)
@@ -329,5 +329,5 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     if (manifest.ca_fingerprint !== fingerprint) problems.push('the CA differs from the backup\'s')
   }
   const config = loadConfig(paths)!
-  return { root, from: source, manifest, counts: now, ca_fingerprint: fingerprint, problems, moved_aside: movedAside, files, address: config.privateListener?.address ?? null, names: config.privateListener?.names ?? [], seconds: (Date.now() - started) / 1000 }
+  return { root, from: source, manifest, counts: now, ca_fingerprint: fingerprint, problems, moved_aside: movedAside, files, address: config.privateListener?.address ?? null, names: config.privateListener?.names ?? [], seconds: (performance.now() - started) / 1000 }
 }

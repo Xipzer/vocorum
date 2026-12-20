@@ -314,7 +314,7 @@ export class VoiceRooms {
     const waitingMs = c.sentFrames ? (waiting * c.sentFrames * FRAME_MS) / c.sentBytes : 0
     if (waitingMs >= MAX_WAITING_AUDIO_MS) {
       if (!c.dropping) {
-        c.dropping = { since: Date.now(), frames: 0 }
+        c.dropping = { since: performance.now(), frames: 0 }
         debug(`user ${c.userId} device ${c.deviceId} in channel ${c.channelId}: ${Math.round(waitingMs)} ms of audio waiting, dropping new frames`)
       }
       c.dropping.frames++
@@ -328,7 +328,7 @@ export class VoiceRooms {
 
   private resumed(c: Connection) {
     if (!c.dropping) return
-    debug(`user ${c.userId} device ${c.deviceId} in channel ${c.channelId}: resumed, dropped ${c.dropping.frames} frames over ${Date.now() - c.dropping.since} ms`)
+    debug(`user ${c.userId} device ${c.deviceId} in channel ${c.channelId}: resumed, dropped ${c.dropping.frames} frames over ${Math.round(performance.now() - c.dropping.since)} ms`)
     c.dropping = null
   }
 

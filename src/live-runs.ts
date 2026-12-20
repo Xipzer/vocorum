@@ -44,8 +44,8 @@ export class LiveRuns {
 
   start() {
     this.timer = setInterval(() => {
-      for (const [thread, entry] of this.live) if (Date.now() - entry.at > STALE_MS) this.clear(thread)
-      for (const [thread, end] of this.ended) if (Date.now() - end.at > STALE_MS) this.ended.delete(thread)
+      for (const [thread, entry] of this.live) if (performance.now() - entry.at > STALE_MS) this.clear(thread)
+      for (const [thread, end] of this.ended) if (performance.now() - end.at > STALE_MS) this.ended.delete(thread)
     }, 60_000)
     this.timer.unref()
   }
@@ -110,7 +110,7 @@ export class LiveRuns {
       // Different runs can have PUTs in flight at the same time. A retry of a
       // terminal update is an acknowledgement of that run only.
       if (before && before.run !== run) return { seq, length: 0, stale: true }
-      this.ended.set(thread, { machine, seq, at: Date.now() })
+      this.ended.set(thread, { machine, seq, at: performance.now() })
       if (!before) return { seq, length: 0, stale: true }
       this.clear(thread)
       return { seq, length: 0 }
@@ -193,7 +193,7 @@ export class LiveRuns {
       } else answer = { ...answer, told: null }
     }
     this.ended.delete(thread)
-    this.live.set(thread, { machine, seq, run, block, text, tools, toolTexts, at: Date.now(), answer })
+    this.live.set(thread, { machine, seq, run, block, text, tools, toolTexts, at: performance.now(), answer })
     if (!same) this.hub.sessions.liveChanged(thread)
     const d: LiveView = { thread_id: thread, run, seq, reasoning: block === null ? null : { block, offset: from, text: rest }, tools }
     this.hub.events.send('THREAD_LIVE', d, { channelId: thread, live: thread })

@@ -151,6 +151,34 @@ test.skipIf(!behaviour)('Archive chosen while the hub is away waits for it and a
   await p.context().close()
 }, 60_000)
 
+// A time sync that sets the wall clock forward is not the minute gone by (clock-step.test.ts).
+test.skipIf(!behaviour)('Archive that met a hub away keeps its minute to wait for it when the wall clock is set forward (desktop)', async () => {
+  const th = await thread('Archive through a clock step')
+  const { p, away, back } = await open(`#/c/${f.demo.website.id}`)
+  await row(p, th.id).waitFor()
+  // The first try is answered for the hub, as by a proxy while it restarts, and the page's wall
+  // clock is set two minutes forward as it fails.
+  let tried = 0
+  await p.route(`**/client/channels/${th.id}`, async (r) => {
+    if (r.request().method() !== 'PATCH' || tried++ > 0) return r.fallback()
+    await p.evaluate(() => {
+      const real = Date.now
+      Date.now = () => real.call(Date) + 120_000
+    })
+    return r.fulfill({ status: 503, body: '' })
+  })
+  await row(p, th.id).click({ button: 'right' })
+  await p.getByRole('menuitem', { name: 'Close Thread', exact: true }).click()
+  await waitFor(() => tried > 0)
+  await p.waitForTimeout(1000)
+  expect(await p.getByText('The thread was not archived.', { exact: false }).count()).toBe(0)
+  await away()
+  await p.waitForTimeout(500)
+  await back()
+  await expect.poll(async () => (await f.demo.bot.channels.fetch(th.id, { force: true }) as ThreadChannel).archived, { timeout: 10_000 }).toBe(true)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('Archive chosen for picked threads while the hub is away waits for it and archives them all (desktop)', async () => {
   const picked = [await thread('Bulk archive in the gap, first'), await thread('Bulk archive in the gap, second')]
   const { p, away, back } = await open(`#/c/${f.demo.website.id}`)

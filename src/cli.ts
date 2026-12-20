@@ -277,9 +277,9 @@ async function main() {
           console.error('vocorum: stop took over 5s, exiting anyway')
           process.exit(0)
         }, 5000).unref()
-        const started = Date.now()
+        const started = performance.now()
         await hub.stop()
-        console.log(`vocorum stopped in ${Date.now() - started} ms`)
+        console.log(`vocorum stopped in ${Math.round(performance.now() - started)} ms`)
         process.exit(0)
       }
       process.on('SIGINT', stop)

@@ -17,7 +17,7 @@ type Row = Record<string, unknown>
 const safe = (name: string) => (name.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '-').replace(/^[.\s-]+|[.\s]+$/g, '').slice(0, 80) || 'unnamed')
 
 export async function exportHub(config: HubConfig, paths: HubPaths, dir: string) {
-  const started = Date.now()
+  const started = performance.now()
   if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(`${dir} is not empty. Give a new folder.`)
   if (path.resolve(dir).startsWith(path.resolve(paths.root) + path.sep)) throw new Error('Put the export outside the hub folder: uninstall may delete that folder.')
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -124,7 +124,7 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
       ].join('\n'),
       { mode: 0o600 },
     )
-    return { dir, messages, files: copied, files_missing: missing.length, servers: guilds.length, channels: written.channels, threads: written.threads, direct_messages: dms.length, seconds: (Date.now() - started) / 1000 }
+    return { dir, messages, files: copied, files_missing: missing.length, servers: guilds.length, channels: written.channels, threads: written.threads, direct_messages: dms.length, seconds: (performance.now() - started) / 1000 }
   } finally {
     twin.close()
     hub.close()

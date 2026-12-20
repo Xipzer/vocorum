@@ -91,13 +91,13 @@ export class MessageFiles {
   // Runs the first fill without holding anything up: one step, then everything else gets a turn.
   fill(): Promise<void> {
     this.running ??= (async () => {
-      const started = Date.now()
+      const started = performance.now()
       let steps = 0
       while (!this.stopped && !(await this.fillStep())) {
         steps++
         await new Promise((resolve) => setTimeout(resolve, 5))
       }
-      if (steps && this.filled) console.log(`[files] indexed the files of earlier messages in ${Math.round((Date.now() - started) / 1000)} s`)
+      if (steps && this.filled) console.log(`[files] indexed the files of earlier messages in ${Math.round((performance.now() - started) / 1000)} s`)
     })().catch((error) => console.error('[files]', error))
     return this.running
   }

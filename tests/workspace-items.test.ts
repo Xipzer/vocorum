@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type ButtonInteraction, type CategoryChannel, type Interaction, type TextChannel, type ThreadChannel } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 type Item = { id: string; kind: string; title: string; v: number; machine: string; versions: Array<{ v: number; size: number; content_type: string; filename: string; url: string }>; seen_v: number | null }
 const machine = 'fixture-runner'
@@ -187,6 +187,13 @@ test('a page asks its agent: the click goes to the machine of the item alone, wh
     const read = (credential: string) => fetch(`${t.hub.localUrl}/hub/workspace/${thread.id}/actions/${actionId}`, { headers: { authorization: `Bot ${credential}` } })
     expect(await (await read(token)).json()).toEqual({ item: 'deploy-dash', v: 2, name: 'approve', data, user: { id: t.config.ownerUserId, name: expect.any(String) } })
     expect((await read(peer)).status).toBe(404)
+    // A time sync that sets the wall clock forward is not ten minutes gone by (clock-step.test.ts).
+    const back = wallClockForward(11 * 60_000)
+    try {
+      expect((await read(token)).status).toBe(200)
+    } finally {
+      back()
+    }
     // An old version, an unknown item or a bad name asks nothing.
     expect((await act({ v: 1, name: 'approve' })).status).toBe(409)
     expect((await act({ v: 2, name: 'approve' }, 'nope')).status).toBe(404)

@@ -175,7 +175,7 @@ export class Services {
   private next: Promise<void> | null = null
   private origins = new Map<string, string[]>()
   private agents = new Map<string, string[]>()
-  private originsAt = 0
+  private originsAt = -Infinity
   // The messages that may name a unit, kept as each is written.
   readonly named: MessageUnits
   // The unit names each of them held when the origins were last read, by message.
@@ -353,8 +353,8 @@ export class Services {
 
   // Threads whose messages run systemctl on a unit or write its unit file, newest first.
   private async loadOrigins() {
-    if (Date.now() - this.originsAt < 5 * 60_000) return
-    this.originsAt = Date.now()
+    if (performance.now() - this.originsAt < 5 * 60_000) return
+    this.originsAt = performance.now()
     await this.links?.whenReady()
     // On the first start with the index, until it has the earlier messages (in steps, between
     // which everything else gets a turn).
@@ -437,7 +437,7 @@ export class Services {
     const agent = typeof named === 'string' ? named.toLowerCase() : machine
     await this.hub.store.addServiceOwner(unit, agent, machine)
     // The next poll (within 15 s) reads the owners again; the call itself costs no scan.
-    this.originsAt = 0
+    this.originsAt = -Infinity
     return { unit, agent, machine }
   }
 
@@ -453,7 +453,7 @@ export class Services {
       if (/systemctl --user|systemd-run --user|systemd\/user\//.test(data.content)) names = [...unitNames(data.content)].sort().join(' ')
     } else if (event !== 'MESSAGE_DELETE') return
     if (names === (this.known.get(data.id) ?? '')) return
-    this.originsAt = 0
+    this.originsAt = -Infinity
     this.soon ??= setTimeout(() => {
       this.soon = null
       void this.poll(false).catch(() => {})

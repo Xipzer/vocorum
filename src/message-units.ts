@@ -94,13 +94,13 @@ export class MessageUnits {
   // Resolves when it is done, or was stopped, or could not go on (said once, on the log).
   fill(): Promise<void> {
     this.running ??= (async () => {
-      const started = Date.now()
+      const started = performance.now()
       let steps = 0
       while (!this.stopped && !(await this.fillStep())) {
         steps++
         await new Promise((resolve) => setTimeout(resolve, 5))
       }
-      if (steps && this.filled) console.log(`[services] indexed the earlier messages that name a unit in ${Math.round((Date.now() - started) / 1000)} s`)
+      if (steps && this.filled) console.log(`[services] indexed the earlier messages that name a unit in ${Math.round((performance.now() - started) / 1000)} s`)
     })().catch((error) => {
       if (!this.stopped) console.error('[services]', error)
     })

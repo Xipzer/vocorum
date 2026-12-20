@@ -69,6 +69,22 @@ test.skipIf(!behaviour)('the ring counts down on the clock that makes the try: a
   await p.context().close()
 }, 60_000)
 
+// A time sync that sets the wall clock forward is not the seconds gone by (clock-step.test.ts).
+test.skipIf(!behaviour)('the ring keeps counting and no try goes out early when the wall clock is set forward', async () => {
+  const { p, tries } = await unreachable()
+  await expect.poll(() => seconds(p), { timeout: 8_000, interval: 50 }).toBe(5)
+  const from = tries.length
+  await p.evaluate(() => {
+    const real = Date.now
+    Date.now = () => real.call(Date) + 10_000
+  })
+  await p.waitForTimeout(1500)
+  expect(tries.length).toBe(from)
+  expect(await seconds(p)).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => tries.length, { timeout: 6_000, interval: 100 }).toBe(from + 1)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('a try that is out turns the ring; when the hub answers the ring completes into a tick and the card fades into the app under it, in under a second', async () => {
   const { p } = await unreachable()
   await p.emulateMedia({ reducedMotion: 'no-preference' })

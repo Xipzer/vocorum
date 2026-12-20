@@ -12,7 +12,7 @@ import { APP_APPROVE_PREFIX, APP_LOGIN_PREFIX } from '../src/auth.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { IDLE_MS, TOTAL_MS } from '../src/terminal.ts'
-import { LOGIN, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 const MACHINE = 'desk'
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -167,6 +167,24 @@ test('a session: one confirm, bytes both ways and kept nowhere, commands recorde
   expect(stored).not.toContain('echo:')
 })
 
+// A time sync that sets the wall clock forward is not time gone by (clock-step.test.ts).
+test('a wall clock set forward keeps a confirm its five minutes and ends no session as idle', async () => {
+  const confirmed = await confirm('open')
+  const back = wallClockForward(16 * 60_000)
+  try {
+    const opened = await priv(`/client/machines/${MACHINE}/terminal/open`, { method: 'POST', json: { ...confirmed, cols: 80, rows: 24 } })
+    expect(opened.status).toBe(200)
+    const { session, token: st } = opened.json()
+    const s = stream(session, st)
+    await once(s.ws, 'open')
+    await hub.terminal.sweep()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(s.got.filter((g) => typeof g === 'string' && g.includes('"end"'))).toEqual([])
+  } finally {
+    back()
+  }
+})
+
 test('limits: idle, total, a takeover, the switch going off, and the level dropping end a session', async () => {
   const open = async () => {
     const { session, token: st } = (await priv(`/client/machines/${MACHINE}/terminal/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 80, rows: 24 } })).json()
@@ -176,11 +194,11 @@ test('limits: idle, total, a takeover, the switch going off, and the level dropp
   }
   const ended = (s: ReturnType<typeof stream>) => waitFor(() => s.got.find((g) => typeof g === 'string' && g.includes('"end"')) as string)
   let s = await open()
-  await hub.terminal.sweep(Date.now() + IDLE_MS + 1000)
+  await hub.terminal.sweep(performance.now() + IDLE_MS + 1000)
   expect(await ended(s)).toContain('15 minutes')
   s = await open()
   s.ws.send(Buffer.from('x'))
-  const total = Date.now() + TOTAL_MS + 1000
+  const total = performance.now() + TOTAL_MS + 1000
   await hub.terminal.sweep(total)
   expect(await ended(s)).toMatch(/15 minutes|2 hours/)
   // A second confirm takes the machine over.

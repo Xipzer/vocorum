@@ -259,19 +259,19 @@ export class LinkPreviews {
   // A page's preview, from the cache when it was read in the last day.
   private async page(link: string, signal: AbortSignal): Promise<Cached> {
     const hit = this.cache.get(link)
-    if (hit && Date.now() - hit.at < CACHE_MS) return hit
-    let found: Cached = { at: Date.now(), embed: null, image: null }
+    if (hit && performance.now() - hit.at < CACHE_MS) return hit
+    let found: Cached = { at: performance.now(), embed: null, image: null }
     try {
       const got = await this.fetcher(link, 'text/html,application/xhtml+xml,image/*;q=0.8', HTML_BYTES, signal)
-      if (got.type.startsWith('image/')) found = { at: Date.now(), embed: { type: 'image', url: link }, image: link }
+      if (got.type.startsWith('image/')) found = { at: performance.now(), embed: { type: 'image', url: link }, image: link }
       else if (/text\/html|application\/xhtml/.test(got.type)) {
         const page = readPage(got.body.toString('utf8'), got.url)
         if (page.title || page.description || page.image)
-          found = { at: Date.now(), embed: { type: page.kind, url: link, ...(page.title && { title: page.title }), ...(page.description && { description: page.description }), provider: { name: page.site ?? got.url.hostname.replace(/^www\./, '') } }, image: page.image ?? null }
+          found = { at: performance.now(), embed: { type: page.kind, url: link, ...(page.title && { title: page.title }), ...(page.description && { description: page.description }), provider: { name: page.site ?? got.url.hostname.replace(/^www\./, '') } }, image: page.image ?? null }
       }
     } catch {}
     this.cache.set(link, found)
-    if (this.cache.size > 2000) for (const [k, c] of this.cache) if (Date.now() - c.at > CACHE_MS) this.cache.delete(k)
+    if (this.cache.size > 2000) for (const [k, c] of this.cache) if (performance.now() - c.at > CACHE_MS) this.cache.delete(k)
     return found
   }
 

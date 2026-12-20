@@ -196,7 +196,7 @@ test.skipIf(!behaviour)('the hub records a service\'s agents; a machine\'s direc
   await f.demo.website.send('Restarted the site: `systemctl --user restart site-preview`')
   expect(f.hub.sessions.summaryOf(f.demo.website.id)).toBeUndefined()
   await f.hub.twin.simulateUserMessage({ channelId: f.demo.website.id, userId: f.owner, content: 'I ran `systemctl --user restart backup` myself' })
-  services.originsAt = 0
+  services.originsAt = -Infinity
   await services.poll()
   const agents = (unit: string) => services.list().find((s) => s.unit === unit)?.agents
   expect(agents('footer-preview.service')).toEqual(['workstation'])
@@ -228,7 +228,7 @@ test.skipIf(!behaviour)('the hub records a service\'s agents; a machine\'s direc
   await services.poll()
   expect(agents('backup.service')?.sort()).toEqual(['voice', 'workstation'])
   // Kept: the next look at the origins still has it.
-  services.originsAt = 0
+  services.originsAt = -Infinity
   await services.poll()
   expect(agents('backup.service')?.sort()).toEqual(['voice', 'workstation'])
   expect(await owners()).toEqual(['backup.service voice', 'backup.service workstation'])
@@ -239,7 +239,7 @@ test.skipIf(!behaviour)('the hub records a service\'s agents; a machine\'s direc
   fs.writeFileSync(state, JSON.stringify({ units: [u('footer-preview.service'), u('site-preview.service'), u('backup.service')] }))
   // Back to a hand-made unit for what follows.
   await f.hub.store.db.execute('DELETE FROM service_owners')
-  services.originsAt = 0
+  services.originsAt = -Infinity
   await services.poll()
 
   const p = await f.page('desktop')

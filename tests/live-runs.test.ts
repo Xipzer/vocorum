@@ -151,6 +151,26 @@ test('a late progress update cannot replace the next run, clear it or resurrect 
   expect(await read()).toMatchObject({ run: 'third', seq: 7 })
 })
 
+// A time sync that sets the wall clock forward is not ten minutes gone by (clock-step.test.ts).
+test('a live run is not cleared as stale when the wall clock is set forward', async () => {
+  const thread = await session('stale through a clock step')
+  await live(thread.id, { seq: 1, run: 'kept', reasoning: { block: 'k', text: 'Kept' } })
+  // The sweep runs each minute: its interval is driven by hand here, the clocks are not.
+  t.hub.liveRuns.stop()
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const back = wallClockForward(11 * 60_000)
+  try {
+    t.hub.liveRuns.start()
+    vi.advanceTimersByTime(60_000)
+  } finally {
+    back()
+    t.hub.liveRuns.stop()
+    vi.useRealTimers()
+    t.hub.liveRuns.start()
+  }
+  expect(await owner.json(`/client/threads/${thread.id}/live`)).toMatchObject({ run: 'kept', seq: 1 })
+})
+
 test('a late end for the preceding run does not clear its successor', async () => {
   const thread = await session('handover')
   await live(thread.id, { seq: 1, run: 'first', reasoning: { block: 'a', text: 'First' } })

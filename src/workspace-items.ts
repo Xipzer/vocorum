@@ -151,10 +151,10 @@ export class WorkspaceItems {
     const carriers = await this.hub.boards.carriers(recent.map((r) => r.id))
     const target = recent.find((r) => !carriers.has(r.id))
     if (!target) throw new HttpError(409, 'The agent has no message in this thread')
-    const action = { thread, item: id, v, attachment: String(item['attachment']), name, data: body['data'] ?? null, user: userId, machine, at: Date.now() }
+    const action = { thread, item: id, v, attachment: String(item['attachment']), name, data: body['data'] ?? null, user: userId, machine, at: performance.now() }
     if (!(await this.currentAction(action))) throw new HttpError(409, 'Open the current page before sending')
     const answers = name === BRIEFING_KIND ? await this.checkSend(thread, id, v, body['data']) : null
-    for (const [key, kept] of this.actions) if (Date.now() - kept.at > ACTION_TTL_MS) this.actions.delete(key)
+    for (const [key, kept] of this.actions) if (performance.now() - kept.at > ACTION_TTL_MS) this.actions.delete(key)
     const actionId = crypto.randomBytes(9).toString('base64url')
     this.actions.set(actionId, action)
     let active = true
@@ -248,7 +248,7 @@ export class WorkspaceItems {
     if (asked) {
       if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed')
       const action = this.actions.get(asked[2]!)
-      if (!action || action.thread !== asked[1] || action.machine !== machine.toLowerCase() || Date.now() - action.at > ACTION_TTL_MS) throw new HttpError(404, 'Unknown action')
+      if (!action || action.thread !== asked[1] || action.machine !== machine.toLowerCase() || performance.now() - action.at > ACTION_TTL_MS) throw new HttpError(404, 'Unknown action')
       const user = await this.hub.twin.prisma.user.findUnique({ where: { id: action.user }, select: { id: true, username: true, globalName: true } })
       if (!user || !(await this.currentAction(action)) || this.actions.get(asked[2]!) !== action) throw new HttpError(404, 'Unknown action')
       return { item: action.item, v: action.v, name: action.name, data: action.data, user: { id: action.user, name: user?.globalName || user?.username || 'user' } }
@@ -268,7 +268,7 @@ export class WorkspaceItems {
       if (v !== Number(row['v'])) throw new HttpError(409, 'This version is no longer the newest')
       const userId = typeof body['user_id'] === 'string' && (await this.hub.twin.prisma.user.findUnique({ where: { id: body['user_id'] }, select: { id: true } })) ? body['user_id'] : bad('user_id is the person who answered')
       if (body['attachment'] !== undefined && body['attachment'] !== String(row['attachment'])) throw new HttpError(409, 'Page replaced')
-      if (!(await this.currentAction({ thread, item: id, v, attachment: String(row['attachment']), name: BRIEFING_KIND, user: userId, machine: machine.toLowerCase(), data: null, at: Date.now() }))) throw new HttpError(403, 'Cannot record answers here')
+      if (!(await this.currentAction({ thread, item: id, v, attachment: String(row['attachment']), name: BRIEFING_KIND, user: userId, machine: machine.toLowerCase(), data: null, at: performance.now() }))) throw new HttpError(403, 'Cannot record answers here')
       const answers = await this.checkSend(thread, id, v, body)
       try { return await this.keepAnswers(thread, id, v, answers, userId, String(row['attachment'])) }
       finally { this.sending.delete(answers.key) }

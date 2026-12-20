@@ -21,12 +21,12 @@ export class StepUp {
     if (v.device.kind === 'app') {
       const challenge = crypto.randomBytes(32).toString('base64url')
       const challengeId = crypto.randomBytes(16).toString('base64url')
-      this.challenges.set(challengeId, { purpose, deviceId: v.device.id, at: Date.now(), challenge })
+      this.challenges.set(challengeId, { purpose, deviceId: v.device.id, at: performance.now(), challenge })
       return { challengeId, challenge, purpose }
     }
     if (!origin) throw new HttpError(400, 'Confirm from the app or a browser')
     const options = await this.hub.auth.loginOptions(origin)
-    this.challenges.set(options.challengeId, { purpose, deviceId: v.device.id, at: Date.now() })
+    this.challenges.set(options.challengeId, { purpose, deviceId: v.device.id, at: performance.now() })
     return options
   }
 
@@ -34,8 +34,8 @@ export class StepUp {
     const id = typeof body['challengeId'] === 'string' ? body['challengeId'] : ''
     const confirming = this.challenges.get(id)
     this.challenges.delete(id)
-    for (const [key, c] of this.challenges) if (Date.now() - c.at > STEP_UP_MS) this.challenges.delete(key)
-    if (!confirming || confirming.purpose !== purpose || confirming.deviceId !== v.device.id || Date.now() - confirming.at > STEP_UP_MS) throw new HttpError(400, 'Confirm with your passkey again')
+    for (const [key, c] of this.challenges) if (performance.now() - c.at > STEP_UP_MS) this.challenges.delete(key)
+    if (!confirming || confirming.purpose !== purpose || confirming.deviceId !== v.device.id || performance.now() - confirming.at > STEP_UP_MS) throw new HttpError(400, 'Confirm with your passkey again')
     if (v.device.kind === 'app') {
       if (!confirming.challenge) throw new HttpError(400, 'Confirm on this device again')
       return this.hub.auth.verifyAppApproval(v.device.id, confirming.challenge, purpose, body)

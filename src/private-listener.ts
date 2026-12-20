@@ -656,12 +656,12 @@ export class PrivateListener {
     if (allowed.size === 0 || !(inCidr(ip, '100.64.0.0/10') || inCidr(ip, 'fd7a:115c:a1e0::/48'))) return null
     const cached = this.whoisCache.get(ip)
     const login =
-      cached && Date.now() - cached.at < 60_000
+      cached && performance.now() - cached.at < 60_000
         ? cached.login
         : await promisify(execFile)(tool('tailscale'), ['whois', '--json', ip], { timeout: 5000, windowsHide: true })
             .then(({ stdout }) => (JSON.parse(stdout) as { UserProfile?: { LoginName?: string } }).UserProfile?.LoginName ?? null)
             .catch(() => null)
-    this.whoisCache.set(ip, { login, at: Date.now() })
+    this.whoisCache.set(ip, { login, at: performance.now() })
     if (login && !allowed.has(login)) this.unknownLogins.set(req, login)
     return login && allowed.has(login) ? login : false
   }

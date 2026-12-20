@@ -225,7 +225,7 @@ export class HubAuth {
   }
 
   private putChallenge(challenge: Challenge): string {
-    const now = Date.now()
+    const now = performance.now()
     for (const [id, entry] of this.challenges) if (entry.expiresAt < now) this.challenges.delete(id)
     const id = crypto.randomBytes(16).toString('base64url')
     this.challenges.set(id, challenge)
@@ -235,7 +235,7 @@ export class HubAuth {
   private takeChallenge(id: unknown, kind: Challenge['kind'], origin: string): Challenge {
     const challenge = typeof id === 'string' ? this.challenges.get(id) : undefined
     if (typeof id === 'string') this.challenges.delete(id)
-    if (!challenge || challenge.kind !== kind || challenge.expiresAt < Date.now() || challenge.origin !== origin) {
+    if (!challenge || challenge.kind !== kind || challenge.expiresAt < performance.now() || challenge.origin !== origin) {
       throw new HttpError(400, 'Challenge expired, try again')
     }
     return challenge
@@ -249,7 +249,7 @@ export class HubAuth {
 
   // One peer guessing codes cannot lock everyone else out of pairing.
   private pairingLocked(peer: string): boolean {
-    const since = Date.now() - PAIRING_FAILURE_WINDOW_MS
+    const since = performance.now() - PAIRING_FAILURE_WINDOW_MS
     for (const [key, times] of this.pairingFailures) {
       const recent = times.filter((at) => at > since)
       if (recent.length) this.pairingFailures.set(key, recent)
@@ -288,7 +288,7 @@ export class HubAuth {
       codeHash: pairing.codeHash,
       deviceName: pairing.deviceName || ownName(body.name),
       userId: pairing.userId,
-      expiresAt: Date.now() + CHALLENGE_TTL_MS,
+      expiresAt: performance.now() + CHALLENGE_TTL_MS,
     })
     return { challengeId, options }
   }
@@ -319,7 +319,7 @@ export class HubAuth {
   // POST /client/auth/login/options
   async loginOptions(origin: string) {
     const options = await (await webauthn()).generateAuthenticationOptions({ rpID: new URL(origin).hostname, userVerification: 'required', allowCredentials: [] })
-    const challengeId = this.putChallenge({ challenge: options.challenge, kind: 'login', origin, expiresAt: Date.now() + CHALLENGE_TTL_MS })
+    const challengeId = this.putChallenge({ challenge: options.challenge, kind: 'login', origin, expiresAt: performance.now() + CHALLENGE_TTL_MS })
     return { challengeId, options }
   }
 
@@ -384,7 +384,7 @@ export class HubAuth {
   }
 
   noteWrongCode(peer: string) {
-    this.pairingFailures.set(peer, [...(this.pairingFailures.get(peer) ?? []), Date.now()])
+    this.pairingFailures.set(peer, [...(this.pairingFailures.get(peer) ?? []), performance.now()])
   }
 
   // POST /client/auth/app/register {code, publicKey}: the pairing code, used up
@@ -413,7 +413,7 @@ export class HubAuth {
   // POST /client/auth/app/challenge
   appChallenge() {
     const challenge = crypto.randomBytes(32).toString('base64url')
-    return { challengeId: this.putChallenge({ challenge, kind: 'app', origin: '', expiresAt: Date.now() + CHALLENGE_TTL_MS }), challenge }
+    return { challengeId: this.putChallenge({ challenge, kind: 'app', origin: '', expiresAt: performance.now() + CHALLENGE_TTL_MS }), challenge }
   }
 
   // A request approval from an app: its approval key signed

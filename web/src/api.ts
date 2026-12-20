@@ -614,7 +614,7 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
         onOpen(frame.s === 0)
         return
       }
-      if (t === 'HUB_RESTARTING') restarting = Date.now() + RESTART_MS
+      if (t === 'HUB_RESTARTING') restarting = performance.now() + RESTART_MS
       onEvent(t, d)
     }
     ws.onclose = () => {
@@ -622,7 +622,7 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
       if (liveSocket === ws) liveSocket = null
       onStatus(false)
       if (closed) return
-      if (Date.now() < restarting) return void (retry = setTimeout(open, 300))
+      if (performance.now() < restarting) return void (retry = setTimeout(open, 300))
       retry = setTimeout(open, delay)
       delay = Math.min(delay * 2, 15_000)
     }

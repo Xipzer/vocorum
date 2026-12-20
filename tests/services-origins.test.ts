@@ -25,7 +25,9 @@ const post = async (channel: string, content: string): Promise<string> => (await
 const copied = (rows: Array<{ id?: string; channel: string; content: string; author?: string }>) => prisma().message.createMany({ data: rows.map((r) => ({ id: r.id ?? generateSnowflake(), channelId: r.channel, authorId: r.author ?? t.config.ownerUserId, content: r.content })) })
 
 // The hub looks again at who named what every five minutes: the next time it does.
+// Both clocks: the five minutes are counted on the monotonic one, the stamps on the wall one.
 const realNow = Date.now.bind(Date)
+const realTick = performance.now.bind(performance)
 let ahead = 0
 const refresh = async () => {
   ahead += 5 * 60_000 + 1000
@@ -115,6 +117,7 @@ beforeAll(async () => {
   vi.stubEnv('VOCORUM_SYSTEMCTL', path.resolve(import.meta.dirname, 'fake-systemctl.mjs'))
   vi.stubEnv('VOCORUM_KIMAKI_DIRS', path.join(os.tmpdir(), 'no-kimaki-fixture'))
   vi.spyOn(Date, 'now').mockImplementation(() => realNow() + ahead)
+  vi.spyOn(performance, 'now').mockImplementation(() => realTick() + ahead)
 
   // The twin's connection, to count on: found by a statement only this test prepares.
   let twin: DatabaseSync | undefined

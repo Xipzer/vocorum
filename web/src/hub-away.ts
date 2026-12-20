@@ -16,7 +16,7 @@ let restart: { update: boolean; until: number } | null = null
 const restartListeners = new Set<() => void>()
 const tellRestart = () => void restartListeners.forEach((tell) => tell())
 store.onEvent((type, d: { update?: boolean } | null) => {
-  if (type === 'HUB_RESTARTING') restart = { update: d?.update === true, until: Date.now() + RESTART_MS }
+  if (type === 'HUB_RESTARTING') restart = { update: d?.update === true, until: performance.now() + RESTART_MS }
   else if (type === 'RESYNC' && restart) restart = null
   else return
   tellRestart()
@@ -32,10 +32,10 @@ export function useHubRestarting(): { update: boolean } | null {
   const [, expired] = useState(0)
   useEffect(() => {
     if (!now) return
-    const timer = window.setTimeout(() => expired((n) => n + 1), Math.max(0, now.until - Date.now()))
+    const timer = window.setTimeout(() => expired((n) => n + 1), Math.max(0, now.until - performance.now()))
     return () => window.clearTimeout(timer)
   }, [now])
-  return now && Date.now() < now.until ? now : null
+  return now && performance.now() < now.until ? now : null
 }
 
 /** Runs `run` each time the hub is back after a gap. Returns the way to stop. */
@@ -90,7 +90,7 @@ function backSince(since: number, until: number): Promise<boolean> {
     const timer = window.setTimeout(() => {
       stop()
       done(false)
-    }, Math.max(0, until - Date.now()))
+    }, Math.max(0, until - performance.now()))
   })
 }
 
@@ -111,7 +111,7 @@ export const STOP_WAIT_MS = 10_000
  */
 export async function whenHubAnswers<T>(act: () => Promise<T>, notDone: string, within = WAIT_MS): Promise<T> {
   count()
-  const until = Date.now() + within
+  const until = performance.now() + within
   let seen = hellos
   if (!store.data.online && !(await backSince(seen, until))) throw new ApiError(0, `${notDone} Can't reach the hub.`)
   for (;;) {

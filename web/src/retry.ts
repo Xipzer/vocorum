@@ -17,11 +17,11 @@ export function useRetry(waiting: boolean, run: () => void, every = RETRY_MS): n
   useEffect(() => {
     setLeft(whole)
     if (!waiting) return
-    let at = Date.now() + every
+    let at = performance.now() + every
     const timer = window.setInterval(() => {
-      const now = Math.max(0, Math.round((at - Date.now()) / 1000))
+      const now = Math.max(0, Math.round((at - performance.now()) / 1000))
       if (now > 0) return setLeft(now)
-      at = Date.now() + every
+      at = performance.now() + every
       setLeft(whole)
       fn.current()
     }, 1000)

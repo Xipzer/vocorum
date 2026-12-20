@@ -243,7 +243,7 @@ export class Requests {
     const before = await this.snapshot(row)
     const check = () => {
       if (!this.hub.access.isHubOwner(viewer.userId)) throw new HttpError(403, 'Only the hub owner decides requests')
-      if (Date.now() >= confirmedAt + STEP_UP_MS) throw new HttpError(400, 'Confirm again')
+      if (performance.now() >= confirmedAt + STEP_UP_MS) throw new HttpError(400, 'Confirm again')
       if (Date.now() >= Number(row.expires_at)) throw new HttpError(409, 'This request is expired')
     }
     const current = await this.pending(row.id)
@@ -345,18 +345,18 @@ export class Requests {
       if (v.device.kind === 'app') {
         const challenge = crypto.randomBytes(32).toString('base64url')
         const challengeId = crypto.randomBytes(16).toString('base64url')
-        this.challenges.set(challengeId, { requestId: params['id']!, deviceId: v.device.id, at: Date.now(), challenge })
+        this.challenges.set(challengeId, { requestId: params['id']!, deviceId: v.device.id, at: performance.now(), challenge })
         return { challengeId, challenge }
       }
       const options = await this.hub.auth.loginOptions(origin!)
-      this.challenges.set(options.challengeId, { requestId: params['id']!, deviceId: v.device.id, at: Date.now() })
+      this.challenges.set(options.challengeId, { requestId: params['id']!, deviceId: v.device.id, at: performance.now() })
       return options
     }
     if ((params = match('/client/requests/:id/approve', pathname)) && method === 'POST') {
       const body = await readJson(req)
       const challenge = typeof body['challengeId'] === 'string' ? this.challenges.get(body['challengeId']) : undefined
       if (typeof body['challengeId'] === 'string') this.challenges.delete(body['challengeId'])
-      if (!challenge || challenge.requestId !== params['id'] || challenge.deviceId !== v.device.id || Date.now() - challenge.at > STEP_UP_MS) throw new HttpError(400, 'Confirm with your passkey again')
+      if (!challenge || challenge.requestId !== params['id'] || challenge.deviceId !== v.device.id || performance.now() - challenge.at > STEP_UP_MS) throw new HttpError(400, 'Confirm with your passkey again')
       const row = await this.pending(params['id']!)
       if (v.device.kind === 'app') {
         if (!challenge.challenge) throw new HttpError(400, 'Confirm on this device again')

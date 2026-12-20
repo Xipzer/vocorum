@@ -49,6 +49,8 @@ type Session = {
   token: string | null
   client: WebSocket | null
   openedAt: number
+  // On the monotonic clock, for the limits: openedAt is the stamp that is shown.
+  openedTick: number
   lastInput: number
   ready: boolean
   ended: boolean
@@ -214,11 +216,11 @@ export class Terminal {
   }
 
   // Idle, too long, a device no longer paired, the level dropped, a switch went off.
-  async sweep(now = Date.now()) {
+  async sweep(now = performance.now()) {
     for (const s of [...this.sessions.values()]) {
       if (now - s.lastInput > IDLE_MS) await this.end(s, 'Ended after 15 minutes without input')
-      else if (now - s.openedAt > TOTAL_MS) await this.end(s, 'Ended after 2 hours')
-      else if (s.token && now - s.openedAt > STREAM_MS) await this.end(s, 'The app did not connect')
+      else if (now - s.openedTick > TOTAL_MS) await this.end(s, 'Ended after 2 hours')
+      else if (s.token && now - s.openedTick > STREAM_MS) await this.end(s, 'The app did not connect')
       else if (!this.levelOk()) await this.end(s, 'The hub is no longer private enough for a terminal')
       else if (!(await this.hubOn(s.machine)) || !this.machineOn(s.machine)) await this.end(s, 'The terminal was turned off')
       else if ((await this.hub.store.getDevice(s.deviceId))?.revokedAt) await this.end(s, 'The device was removed')
@@ -301,7 +303,8 @@ export class Terminal {
     const link = await this.link(machine)
     if (!link) throw new TerminalRefused('offline', 'The machine is offline')
     const now = Date.now()
-    const s: Session = { id: crypto.randomBytes(12).toString('base64url'), num: link.next, machine, link, deviceId: v.device.id, deviceName: v.device.name, userId: v.userId, token: crypto.randomBytes(24).toString('base64url'), client: null, openedAt: now, lastInput: now, ready: false, ended: false, early: [] }
+    const tick = performance.now()
+    const s: Session = { id: crypto.randomBytes(12).toString('base64url'), num: link.next, machine, link, deviceId: v.device.id, deviceName: v.device.name, userId: v.userId, token: crypto.randomBytes(24).toString('base64url'), client: null, openedAt: now, openedTick: tick, lastInput: tick, ready: false, ended: false, early: [] }
     link.next += 2
     this.sessions.set(s.id, s)
     this.toBot(s, 'TERMINAL_OPEN', { cols, rows })
@@ -351,7 +354,7 @@ export class Terminal {
         ws.on('message', (raw, binary) => {
           if (s.ended) return
           if (binary) {
-            s.lastInput = Date.now()
+            s.lastInput = performance.now()
             const bytes = raw as Buffer
             const frame = Buffer.allocUnsafe(4 + bytes.length)
             frame.writeUInt32BE(s.num, 0)
