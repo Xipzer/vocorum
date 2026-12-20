@@ -5,7 +5,7 @@
 //   photos_status / photos_request / photos_manage  -> "undetermined" | "granted" | "limited" | "denied"
 //   photos_settings                                 -> opens the app's page in Settings
 //   photos_recent({ limit, before? }), photos_get({ ids })  -> Item[]
-//   photos_upload({ id, filename?, token, progress })       -> the hub's Attachment
+//   photos_upload({ id, filename?, token, progress })       -> the hub's Attachment; fails with an UploadFailure
 //   photos_upload_cancel({ token })
 //   GET /app/photos/thumb/<id>?w=N                  -> JPEG, or 404 when the photo is gone
 //   GET /app/photos/thumb/<id>?edit=1&w=N           -> the picture for the editor (longer side N, up to 4096)
@@ -24,6 +24,66 @@ type Reply = Response<Cow<'static, [u8]>>;
 #[cfg(not(target_os = "ios"))]
 const ELSEWHERE: &str = "The photo library is only in the iPhone and iPad app.";
 
+/// Why an upload did not arrive, as the page gets it: the words to show and, beside them, the one
+/// thing the page acts on. The page read that out of the words before ("The hub answered 503." was
+/// told from a reason by its wording, and the status was lost whenever the hub gave a reason of its
+/// own), so a refusal worded another way was a failure to retry by hand where it should have gone
+/// again by itself.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct UploadFailure {
+  /// The hub's HTTP status when it answered and refused. 0: the hub was not reached, or the
+  /// connection went before its answer. Absent: a reason on this device, or the person stopped it.
+  /// The contract with the page (web/src/photos.ts): when there, a whole JSON number, 0 or 100 to 599,
+  /// never text. A status the hub gave outside 100 to 599 is left out (the words keep it): the page
+  /// would not take it as one, and both sides must agree on what a status is.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub status: Option<u16>,
+  pub message: String,
+}
+
+impl From<String> for UploadFailure {
+  fn from(message: String) -> Self {
+    UploadFailure { status: None, message }
+  }
+}
+
+impl From<&str> for UploadFailure {
+  fn from(message: &str) -> Self {
+    message.to_string().into()
+  }
+}
+
+#[cfg(any(target_os = "ios", test))]
+impl From<crate::hub::HubError> for UploadFailure {
+  fn from(error: crate::hub::HubError) -> Self {
+    use crate::hub::HubError;
+    let status = match &error {
+      HubError::Unreachable(_) => Some(0),
+      HubError::Answered(status, _) => UploadFailure::hub_status(*status),
+      // A device the hub no longer accepts, and this device's own reasons: nothing to try again.
+      HubError::Removed(_) | HubError::Other(_) => None,
+    };
+    UploadFailure { status, message: error.message() }
+  }
+}
+
+#[cfg(any(target_os = "ios", test))]
+impl UploadFailure {
+  fn unreached(message: &str) -> Self {
+    UploadFailure { status: Some(0), message: message.into() }
+  }
+
+  // The hub's answer to the upload itself.
+  fn answered(status: reqwest::StatusCode, body: &[u8]) -> Self {
+    UploadFailure { status: UploadFailure::hub_status(status.as_u16()), message: crate::hub::refused_words(status, body) }
+  }
+
+  // A status the hub gave, as the page takes one: an HTTP status 100 to 599, or none.
+  fn hub_status(status: u16) -> Option<u16> {
+    (100..=599).contains(&status).then_some(status)
+  }
+}
+
 fn plain(status: StatusCode) -> Reply {
   Response::builder().status(status).header(header::CACHE_CONTROL, "no-store").body(Cow::Borrowed(&b""[..])).unwrap()
 }
@@ -41,6 +101,8 @@ mod ios {
   use tauri::{AppHandle, Manager, Wry};
   use tokio::sync::{mpsc, watch, Notify};
   use vocorum_photos::Photos;
+
+  use super::UploadFailure;
 
   const CANCELLED: &str = "cancelled";
   // Uploads that run at once; the rest wait their turn (still cancellable). Each one prepares a
@@ -144,13 +206,13 @@ mod ios {
     hold: i64,
   }
 
-  pub async fn upload(app: &AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<Value>) -> Result<Value, String> {
+  pub async fn upload(app: &AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<Value>) -> Result<Value, UploadFailure> {
     let stop = Arc::new(Notify::new());
     stops().lock().unwrap().insert(token.clone(), stop.clone());
     let result = async {
       let _turn = tokio::select! {
-        turn = turns().acquire() => turn.map_err(|_| CANCELLED.to_string())?,
-        _ = stop.notified() => return Err(CANCELLED.to_string()),
+        turn = turns().acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
+        _ = stop.notified() => return Err(CANCELLED.into()),
       };
       let hold = call::<Hold>(app, "holdBegin", json!({})).await.ok();
       let result = send(app, &id, filename, &token, &progress, &stop).await;
@@ -164,7 +226,7 @@ mod ios {
     result
   }
 
-  async fn send(app: &AppHandle, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, stop: &Notify) -> Result<Value, String> {
+  async fn send(app: &AppHandle, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, stop: &Notify) -> Result<Value, UploadFailure> {
     let state = app.state::<crate::State>();
     let Some(hub) = state.hub().filter(|h| !h.config.signed_out) else { return Err("Not signed in".into()) };
     let export: Export = tokio::select! {
@@ -175,7 +237,7 @@ mod ios {
     let total = export.size;
     let _ = progress.send(json!({ "sent": 0, "total": total }));
     // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
-    let bearer = hub.proved_token().await.map_err(|e| e.message())?;
+    let bearer = hub.proved_token().await?;
 
     // The file is read on its own thread, a piece ahead of the network at most.
     let (pieces, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(2);
@@ -226,18 +288,17 @@ mod ios {
       .body(reqwest::Body::wrap_stream(body))
       .send();
     let response = tokio::select! {
-      response = request => response.map_err(|_| "Can't reach the hub. Check the connection and try again.".to_string())?,
+      response = request => response.map_err(|_| UploadFailure::unreached("Can't reach the hub. Check the connection and try again."))?,
       _ = stop.notified() => return Err(CANCELLED.into()),
     };
     drop(file);
     let status = response.status();
-    let body = response.bytes().await.map_err(|_| "The hub closed the connection.".to_string())?;
+    let body = response.bytes().await.map_err(|_| UploadFailure::unreached("The hub closed the connection."))?;
     let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     if status.is_success() {
       return Ok(value);
     }
-    // The hub's own reason, as it gives it to the page.
-    Err(value.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("The hub answered {}.", status.as_u16())))
+    Err(UploadFailure::answered(status, &body))
   }
 
   /// iOS warns the app when memory is short (MemoryWarning.swift), often shortly before it takes the
@@ -442,7 +503,7 @@ pub async fn photos_get(app: AppHandle, ids: Vec<String>) -> Result<Vec<serde_js
 }
 
 #[tauri::command]
-pub async fn photos_upload(app: AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>) -> Result<serde_json::Value, String> {
+pub async fn photos_upload(app: AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>) -> Result<serde_json::Value, UploadFailure> {
   #[cfg(target_os = "ios")]
   return ios::upload(&app, id, filename, token, progress).await;
   #[cfg(not(target_os = "ios"))]
@@ -684,6 +745,80 @@ fn evict(folder: &std::path::Path, keep: &std::path::Path, cap: u64) {
     if path != keep && std::fs::remove_file(&path).is_ok() {
       total -= size;
     }
+  }
+}
+
+#[cfg(test)]
+mod upload_failure_tests {
+  use super::UploadFailure;
+  use crate::hub::HubError;
+  use reqwest::StatusCode;
+  use serde_json::json;
+
+  // As the page gets it.
+  fn said(failure: UploadFailure) -> serde_json::Value {
+    serde_json::to_value(failure).unwrap()
+  }
+
+  #[test]
+  fn a_refused_upload_says_its_status_beside_the_words_however_they_are_worded() {
+    // The hub's own reason: the words say no status, the number is beside them.
+    assert_eq!(
+      said(UploadFailure::answered(StatusCode::SERVICE_UNAVAILABLE, br#"{"error":"The hub is restarting. Try again in a moment."}"#)),
+      json!({ "status": 503, "message": "The hub is restarting. Try again in a moment." })
+    );
+    // No reason: the app's words, the same ones wherever the refusal came.
+    assert_eq!(said(UploadFailure::answered(StatusCode::SERVICE_UNAVAILABLE, b"")), json!({ "status": 503, "message": "The hub answered 503." }));
+    // Refused at the sign-in before the upload.
+    assert_eq!(said(HubError::Answered(503, "The hub answered 503.".into()).into()), json!({ "status": 503, "message": "The hub answered 503." }));
+  }
+
+  #[test]
+  fn an_upload_the_hub_never_answered_says_0_and_a_reason_on_this_device_says_no_status() {
+    let unreached = "Can't reach the hub. Check the connection and try again.";
+    assert_eq!(said(HubError::Unreachable(unreached.into()).into()), json!({ "status": 0, "message": unreached }));
+    assert_eq!(said(UploadFailure::unreached("The hub closed the connection.")), json!({ "status": 0, "message": "The hub closed the connection." }));
+    // Nothing to send again: the hub no longer accepts this device, the key store, the photo
+    // library, a stop the person asked for.
+    assert_eq!(said(HubError::Removed("This device was removed.".into()).into()), json!({ "message": "This device was removed." }));
+    assert_eq!(said(HubError::Other("The saved device key is damaged.".into()).into()), json!({ "message": "The saved device key is damaged." }));
+    assert_eq!(said("cancelled".into()), json!({ "message": "cancelled" }));
+  }
+
+  // The contract with the page (web/src/photos.ts reads it so): `status`, when there, is a JSON
+  // number, a whole one, and either 0 or an HTTP status 100 to 599; never text, never another number.
+  // A status the page would not take as one is left out, so the shell and the page agree on what it is.
+  #[test]
+  fn status_is_always_a_number_0_or_100_to_599_and_never_text() {
+    let stranger = StatusCode::from_u16(799).unwrap();
+    let all = [
+      UploadFailure::unreached("Can't reach the hub."),
+      UploadFailure::answered(StatusCode::SERVICE_UNAVAILABLE, b""),
+      UploadFailure::answered(StatusCode::CONTINUE, b""),
+      UploadFailure::answered(StatusCode::from_u16(599).unwrap(), b""),
+      UploadFailure::answered(stranger, b""),
+      HubError::Unreachable("No way to the hub.".into()).into(),
+      HubError::Answered(503, "The hub answered 503.".into()).into(),
+      HubError::Answered(799, "The hub answered 799.".into()).into(),
+      HubError::Answered(42, "The hub answered 42.".into()).into(),
+      HubError::Removed("Removed.".into()).into(),
+      HubError::Other("Here.".into()).into(),
+      "cancelled".into(),
+    ];
+    for f in all {
+      let v = said(f.clone());
+      assert!(v["message"].is_string(), "{v}");
+      match v.get("status") {
+        None => {}
+        Some(n) => {
+          let n = n.as_u64().unwrap_or_else(|| panic!("status not a whole number: {v}"));
+          assert!(n == 0 || (100..=599).contains(&n), "status the page does not take: {v}");
+        }
+      }
+    }
+    // A status out of that range keeps its words and has none beside them.
+    assert_eq!(said(UploadFailure::answered(stranger, b"")), json!({ "message": "The hub answered 799." }));
+    assert_eq!(said(HubError::Answered(799, "The hub answered 799.".into()).into()), json!({ "message": "The hub answered 799." }));
   }
 }
 

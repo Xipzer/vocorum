@@ -182,15 +182,40 @@ fn session_ended(status: reqwest::StatusCode, body: &[u8]) -> bool {
 pub enum HubError {
   Unreachable(String),
   Removed(String),
+  /// The hub answered with this HTTP status and refused. The status is kept beside the words, so
+  /// whoever passes the refusal on can say it as a number and nobody has to read it out of them.
+  Answered(u16, String),
   Other(String),
 }
 
 impl HubError {
   pub fn message(&self) -> String {
     match self {
-      HubError::Unreachable(m) | HubError::Removed(m) | HubError::Other(m) => m.clone(),
+      HubError::Unreachable(m) | HubError::Removed(m) | HubError::Answered(_, m) | HubError::Other(m) => m.clone(),
     }
   }
+}
+
+/// The words for an answer of the hub that is not a success: the hub's own reason when it gave one,
+/// as it gives it to the page. The one place they are made (there were three wordings of the same
+/// thing, and the page told them apart by reading them).
+pub fn refused_words(status: reqwest::StatusCode, body: &[u8]) -> String {
+  serde_json::from_slice::<serde_json::Value>(body)
+    .ok()
+    .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+    .unwrap_or_else(|| format!("The hub answered {}.", status.as_u16()))
+}
+
+// What an answer of the hub that is not a success means.
+fn refusal(status: reqwest::StatusCode, body: &[u8]) -> HubError {
+  let message = refused_words(status, body);
+  if status == reqwest::StatusCode::FORBIDDEN || status == reqwest::StatusCode::UNAUTHORIZED {
+    return HubError::Removed(message);
+  }
+  if status == reqwest::StatusCode::NOT_FOUND {
+    return HubError::Other("This hub is too old for the app. Update Vocorum on the hub machine.".into());
+  }
+  HubError::Answered(status.as_u16(), message)
 }
 
 fn unreachable(error: reqwest::Error) -> HubError {
@@ -466,7 +491,7 @@ impl Hub {
     if sent.status().is_success() || sent.status() == reqwest::StatusCode::NOT_FOUND {
       Ok(())
     } else {
-      Err(HubError::Other(format!("the hub answered {}", sent.status())))
+      Err(HubError::Answered(sent.status().as_u16(), refused_words(sent.status(), &[])))
     }
   }
 
@@ -504,17 +529,7 @@ impl Hub {
     if status.is_success() {
       return serde_json::from_slice(&bytes).map_err(|e| HubError::Other(format!("Unexpected answer from the hub: {e}")));
     }
-    let message = serde_json::from_slice::<serde_json::Value>(&bytes)
-      .ok()
-      .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
-      .unwrap_or_else(|| format!("The hub answered {status}"));
-    if status == reqwest::StatusCode::FORBIDDEN || status == reqwest::StatusCode::UNAUTHORIZED {
-      return Err(HubError::Removed(message));
-    }
-    if status == reqwest::StatusCode::NOT_FOUND {
-      return Err(HubError::Other("This hub is too old for the app. Update Vocorum on the hub machine.".into()));
-    }
-    Err(HubError::Other(message))
+    Err(refusal(status, &bytes))
   }
 
   // One request with the bearer token; on 401 sign in once more and retry.
@@ -612,6 +627,24 @@ fn utc(secs: u64) -> String {
   let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
   let year = yoe + era * 400 + i64::from(month <= 2);
   format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+#[cfg(test)]
+mod refusal_tests {
+  use super::{refusal, HubError};
+  use reqwest::StatusCode;
+
+  #[test]
+  fn a_refusal_keeps_the_status_the_hub_gave() {
+    // With no reason of the hub's, the words name the status; the number is there without them.
+    assert!(matches!(refusal(StatusCode::SERVICE_UNAVAILABLE, b"<html>"), HubError::Answered(503, m) if m == "The hub answered 503."));
+    // With a reason, the words are the hub's and say no status at all.
+    assert!(matches!(refusal(StatusCode::TOO_MANY_REQUESTS, br#"{"error":"Too many tries. Wait a minute."}"#), HubError::Answered(429, m) if m == "Too many tries. Wait a minute."));
+    // A device the hub no longer accepts, and a hub without the route, as before.
+    assert!(matches!(refusal(StatusCode::UNAUTHORIZED, b"{}"), HubError::Removed(_)));
+    assert!(matches!(refusal(StatusCode::FORBIDDEN, br#"{"error":"This device was removed."}"#), HubError::Removed(m) if m == "This device was removed."));
+    assert!(matches!(refusal(StatusCode::NOT_FOUND, b""), HubError::Other(_)));
+  }
 }
 
 #[cfg(test)]

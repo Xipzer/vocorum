@@ -672,7 +672,7 @@ async fn copy_image(app: AppHandle, state: tauri::State<'_, State>, path: String
   let hub = state.hub().ok_or("Not signed in")?;
   let response = hub.send(reqwest::Method::GET, &path, Default::default(), bytes::Bytes::new()).await.map_err(|e| e.message())?;
   if !response.status().is_success() {
-    return Err(format!("The hub answered {}", response.status().as_u16()));
+    return Err(hub::refused_words(response.status(), &[]));
   }
   let data = response.bytes().await.map_err(|e| e.to_string())?;
   let rgba = tauri::async_runtime::spawn_blocking(move || image::load_from_memory(&data).map(|i| i.to_rgba8()))
