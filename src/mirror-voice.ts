@@ -67,8 +67,8 @@ async function cachedAudio(hub: Hub, messageId: string, item: MirrorFile | undef
 
 // The levels of a saved copy, made from its audio and kept in its row where it has none. None when
 // the audio cannot be read (no ffmpeg, or not a recording).
-async function madeLevels(hub: Hub, id: string, filename: string) {
-  const made = await waveformOfFile(path.join(hub.options.paths.attachments, id, filename)).then(levels, () => undefined)
+async function madeLevels(hub: Hub, id: string, filename: string, contentType: string) {
+  const made = await waveformOfFile(path.join(hub.options.paths.attachments, id, filename), contentType).then(levels, () => undefined)
   if (made) await hub.store.db.execute({ sql: 'UPDATE attachments SET waveform = ? WHERE id = ? AND waveform IS NULL', args: [made, id] })
   return made
 }
@@ -102,7 +102,7 @@ export async function projectVoice(hub: Hub, m: Input, before: Stored | undefine
     const url = new URL(saved.url), local = url.pathname + url.search
     // A note mirrored without Discord's levels gets them from its audio, on the same scale, so it
     // draws its shape before it is played instead of a flat line.
-    const levels = waveform ?? await madeLevels(hub, saved.id, saved.filename)
+    const levels = waveform ?? await madeLevels(hub, saved.id, saved.filename, mime)
     copy = { id: saved.id, filename: saved.filename, size: saved.size, content_type: mime, url: local, proxy_url: local, ...(levels && { waveform: levels }) }
   }
   // A raw archive may supply the bytes in its subsequent attachment upload. Keep the descriptor

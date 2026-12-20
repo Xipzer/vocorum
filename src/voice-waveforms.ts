@@ -19,15 +19,22 @@ export function oldScale(base64: string): boolean {
   return bytes.length > 0 && Math.max(...bytes) > SCALE_TOP
 }
 
-// The first channel of a recording as float samples, as the recording device read it.
-export async function waveformOfFile(file: string): Promise<string> {
-  const { stdout } = await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe', '-i', file, '-vn', '-af', 'pan=mono|c0=c0', '-ar', String(RATE), '-f', 'f32le', 'pipe:1'], { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 60_000 })
+// ffmpeg reads a note in the format its type names, never one it guesses from the bytes: a "voice
+// note" from any Discord sender could otherwise be a playlist or a concat list naming other files.
+const DEMUXERS: Record<string, string> = { 'audio/ogg': 'ogg', 'audio/opus': 'ogg', 'application/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'mov', 'audio/x-m4a': 'mov', 'audio/m4a': 'mov', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/flac': 'flac' }
+
+// The first channel of a recording as float samples, as the recording device read it. Refused for
+// a type with no known format.
+export async function waveformOfFile(file: string, contentType: string): Promise<string> {
+  const format = DEMUXERS[contentType.split(';')[0]!.trim().toLowerCase()]
+  if (!format) throw new Error(`no audio format for ${contentType || 'a file with no type'}`)
+  const { stdout } = await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe', '-f', format, '-i', file, '-vn', '-af', 'pan=mono|c0=c0', '-ar', String(RATE), '-f', 'f32le', 'pipe:1'], { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 60_000 })
   const samples = new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4))
   return Buffer.from(waveformOf(samples, RATE)).toString('base64')
 }
 
 export async function rebuildOldWaveforms(hub: Hub, log: (line: string) => void = (line) => console.log(line)) {
-  const rows = (await hub.store.db.execute("SELECT CAST(id AS TEXT) AS id, filename, waveform FROM attachments WHERE waveform IS NOT NULL AND uploaded_by LIKE 'device:%'")).rows
+  const rows = (await hub.store.db.execute("SELECT CAST(id AS TEXT) AS id, filename, content_type, waveform FROM attachments WHERE waveform IS NOT NULL AND uploaded_by LIKE 'device:%'")).rows
   const old = rows.filter((r) => oldScale(String(r['waveform'])))
   if (!old.length) return 0
   try {
@@ -40,7 +47,7 @@ export async function rebuildOldWaveforms(hub: Hub, log: (line: string) => void 
   for (const row of old) {
     const id = String(row['id'])
     try {
-      const waveform = await waveformOfFile(path.join(hub.options.paths.attachments, id, String(row['filename'])))
+      const waveform = await waveformOfFile(path.join(hub.options.paths.attachments, id, String(row['filename'])), String(row['content_type'] ?? ''))
       await hub.store.db.execute({ sql: 'UPDATE attachments SET waveform = ? WHERE id = ?', args: [waveform, id] })
       await tellMessages(hub, id, waveform, (a) => Boolean(a.waveform))
       done++
@@ -82,7 +89,7 @@ async function tellMessages(hub: Hub, id: string, waveform: string, which: (a: {
 // left: only a row with no waveform is taken, and only a file entry with none is filled. It answers
 // the ids it filled (attachments) and changed (messages), so they can be put back one by one.
 export async function fillMirroredWaveforms(hub: Hub, { dry }: { dry: boolean }) {
-  const rows = (await hub.store.db.execute("SELECT CAST(id AS TEXT) AS id, filename FROM attachments WHERE waveform IS NULL AND uploaded_by LIKE 'mirror-voice:%'")).rows
+  const rows = (await hub.store.db.execute("SELECT CAST(id AS TEXT) AS id, filename, content_type FROM attachments WHERE waveform IS NULL AND uploaded_by LIKE 'mirror-voice:%'")).rows
   const out = { dry, found: rows.length, noFile: 0, filled: 0, failed: 0, messages: 0, ids: [] as string[], messageIds: [] as string[] }
   for (const row of rows) {
     const id = String(row['id'])
@@ -93,7 +100,7 @@ export async function fillMirroredWaveforms(hub: Hub, { dry }: { dry: boolean })
     }
     if (dry) continue
     try {
-      const waveform = await waveformOfFile(file)
+      const waveform = await waveformOfFile(file, String(row['content_type'] ?? ''))
       const changed = await hub.store.db.execute({ sql: 'UPDATE attachments SET waveform = ? WHERE id = ? AND waveform IS NULL', args: [waveform, id] })
       if (!changed.rowsAffected) continue
       out.filled++

@@ -2,9 +2,10 @@
 // audio: the stored row and the message both, and a note already on the scale is left alone.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { fillMirroredWaveforms, oldScale, rebuildOldWaveforms } from '../src/voice-waveforms.ts'
+import { fillMirroredWaveforms, oldScale, rebuildOldWaveforms, waveformOfFile } from '../src/voice-waveforms.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let ffmpeg = true
@@ -124,3 +125,20 @@ test.skipIf(!ffmpeg)('a mirror write to the message while its levels are filled 
   expect(kept.map((a) => a.id)).toEqual([one.attachment, '123456789012345678'])
   expect(kept[0]!.waveform).toBe((await t.hub.store.getAttachment(one.attachment))!.waveform)
 }, 60_000)
+
+test.skipIf(!ffmpeg)('the audio is read in the format its type names: a concat list saved as a voice note is refused, a type with no format too', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-format-'))
+  try {
+    fs.writeFileSync(path.join(dir, 'real.ogg'), tone())
+    fs.writeFileSync(path.join(dir, 'real.webm'), execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', path.join(dir, 'real.ogg'), '-c:a', 'copy', '-f', 'webm', 'pipe:1']))
+    expect(bytes(await waveformOfFile(path.join(dir, 'real.ogg'), 'audio/ogg')).length).toBeGreaterThanOrEqual(19)
+    // A device's note from a browser that records webm.
+    expect(bytes(await waveformOfFile(path.join(dir, 'real.webm'), 'audio/webm; codecs=opus')).length).toBeGreaterThanOrEqual(19)
+    // A list that names the note beside it, sent as audio/ogg: ffmpeg would read the other file.
+    fs.writeFileSync(path.join(dir, 'note.ogg'), 'ffconcat version 1.0\nfile real.ogg\n')
+    await expect(waveformOfFile(path.join(dir, 'note.ogg'), 'audio/ogg')).rejects.toThrow()
+    await expect(waveformOfFile(path.join(dir, 'real.ogg'), 'audio/x-unknown')).rejects.toThrow(/no audio format/)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
