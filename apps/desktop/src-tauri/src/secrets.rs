@@ -593,8 +593,14 @@ mod tests {
   fn a_store_that_refuses_now_is_told_from_a_key_that_is_gone() {
     use super::Unreadable::{Faulty, Gone, Refused};
     let cause = || -> Box<dyn std::error::Error + Send + Sync> { Box::new(std::io::Error::other("the service said so")) };
-    // As these tests run, on Linux: the Secret Service's locked collection is "no access".
-    assert!(matches!(super::unreadable(&keyring_core::Error::NoStorageAccess(cause())), Refused(_)));
+    // "No access" (the Secret Service's locked collection) is for now where `passes` says so for the
+    // system these tests run on (Linux, macOS), and a fault elsewhere (Windows).
+    let no_access = super::unreadable(&keyring_core::Error::NoStorageAccess(cause()));
+    if super::passes(std::env::consts::OS, true, None) {
+      assert!(matches!(no_access, Refused(_)));
+    } else {
+      assert!(matches!(no_access, Faulty(_)));
+    }
     assert!(matches!(super::unreadable(&keyring_core::Error::NoEntry), Gone(_)));
     assert!(matches!(super::unreadable(&keyring_core::Error::BadEncoding(vec![1, 2])), Gone(_)));
     assert!(Refused("x".into()).message().contains("does not give the device key now"));
@@ -605,8 +611,14 @@ mod tests {
   #[test]
   fn a_fault_of_the_key_store_that_does_not_pass_by_itself_is_not_a_refusal_for_now() {
     let cause = || -> Box<dyn std::error::Error + Send + Sync> { Box::new(std::io::Error::other("the service failed")) };
-    // Any other error of the store: nothing to wait for.
-    assert!(matches!(super::unreadable(&keyring_core::Error::PlatformFailure(cause())), super::Unreadable::Faulty(_)));
+    // Any other error of the store: nothing to wait for, except on macOS, where every keychain error
+    // still counts as for now (`passes`); the test runs on the system it is built for.
+    let other = super::unreadable(&keyring_core::Error::PlatformFailure(cause()));
+    if std::env::consts::OS == "macos" {
+      assert!(matches!(other, super::Unreadable::Refused(_)));
+    } else {
+      assert!(matches!(other, super::Unreadable::Faulty(_)));
+    }
     // The keychain, by its status: locked or unable to ask, and in dark wake, are for now.
     for not_now in [-25308, -25315, -25320, -2147415834] {
       assert!(super::keychain_says_not_now(not_now), "{not_now}");
