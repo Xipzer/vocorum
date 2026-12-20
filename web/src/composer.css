@@ -701,12 +701,18 @@
 .rec-wave {
   flex: 1;
   min-width: 0;
-  height: 16px;
+  height: 22px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
   overflow: hidden;
+}
+.rec-wave-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  will-change: transform;
 }
 .rec-wave i {
   flex: none;
@@ -714,6 +720,27 @@
   height: 2px;
   border-radius: 1px;
   background: var(--text-strong);
+}
+/* A bar coming in rises past its height and settles, as Discord's (12 Dec film: about 115% at
+   200ms, its own height by 500ms). */
+.rec-wave:not(.still) i {
+  animation: rec-rise 500ms ease-out both;
+}
+@keyframes rec-rise {
+  0% {
+    transform: scaleY(0.4);
+  }
+  40% {
+    transform: scaleY(1.15);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rec-wave i {
+    animation: none;
+  }
 }
 
 /* While holding: the hint centred above the bar and the lock over Send. A 36x68pt pill

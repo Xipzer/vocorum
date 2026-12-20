@@ -39,6 +39,20 @@ export function waveBars(bytes: ArrayLike<number>, count: number): number[] {
 
 export const barHeight = (value: number) => MIN_HEIGHT + Math.min(1, Math.max(0, value)) * (MAX_HEIGHT - MIN_HEIGHT)
 
+// The live strip while recording (Composer.tsx Wave), as Discord iPhone draws it: a 2pt dot up to
+// -45 dBFS, then 2pt plus 17pt across the 25 dB to -20 dBFS, the rest full. Read from his 12 Dec
+// screen film (Discord's speech bars 10 / 17.3 / 18.7pt low / median / high, up to 22pt as one
+// enters, in device-pixel steps): fitted to the shape of the heights, the input level of neither
+// take being known. A stored note's bytes and its player are not drawn by this.
+export const LIVE_FLOOR = 81
+export const LIVE_SPAN = 75
+export const LIVE_DOT = 2
+export const LIVE_RISE = 17
+export function liveHeight(byte: number): number {
+  const t = Math.min(1, Math.max(0, (byte - LIVE_FLOOR) / LIVE_SPAN))
+  return t < 0.06 ? LIVE_DOT : LIVE_DOT + LIVE_RISE * t
+}
+
 // The byte for a stretch of sound with this RMS (1 = full scale).
 export const levelByte = (rms: number) => (rms > 0 ? Math.min(255, Math.max(0, Math.round(216 + 60 * Math.log10(rms)))) : 0)
 

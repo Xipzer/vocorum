@@ -607,8 +607,9 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!fingers)(`returning from v
 test.skipIf(!fingers)('phone, as the app: however a hold ends, everything is back at rest, Send\'s square full and nothing left moving', async () => {
   const { p, at, touch, slide, notes } = await phone()
   try {
-    // Every animation in the box once it should have settled, but for the red dot's blink.
-    const moving = () => p.evaluate(() => [...document.querySelectorAll('.composer, .composer *')].flatMap((el) => el.getAnimations().filter((a) => a.playState === 'running' && !(a as CSSAnimation).animationName?.startsWith('rec-blink')).map((a) => `${el.className} ${(a as CSSTransition).transitionProperty ?? (a as CSSAnimation).animationName}`)))
+    // Every animation in the box once it should have settled, but for the red dot's blink and the
+    // live strip's newest bars rising (one every 100ms, as long as it records).
+    const moving = () => p.evaluate(() => [...document.querySelectorAll('.composer, .composer *')].flatMap((el) => el.getAnimations().filter((a) => a.playState === 'running' && !/^rec-(blink|rise)/.test((a as CSSAnimation).animationName ?? '')).map((a) => `${el.className} ${(a as CSSTransition).transitionProperty ?? (a as CSSAnimation).animationName}`)))
     const atRest = async () => {
       await pageWait(p, 500)
       expect(await moving()).toEqual([])

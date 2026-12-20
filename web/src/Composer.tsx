@@ -46,7 +46,7 @@ import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 import { keepSelection } from './message-box.ts'
-import { levelByte } from './waveform.ts'
+import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 import { CommandPicker, noteUsed, pickerRows, revealChoice, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
@@ -503,16 +503,22 @@ const FORMATS: Array<{ key: string; label: string; wrap: [string, string]; glyph
 
 const clockSecs = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
-// The live waveform, as Discord's: a dotted track that fills from the right with one
-// sample every 100ms, a bar where there was sound. With reduced motion the track stays
-// still and only the bars at its end follow the level.
+// The live waveform, as Discord's: a dotted track that fills from the right with one level every
+// 100ms, a bar where there was sound (waveform.ts liveHeight: Discord's heights, not the stored
+// note's). The row slides left by one bar over each 100ms, the newest coming in from the right
+// edge, and a new bar rises past its height and settles. With reduced motion the track stays still
+// and only the bars at its end follow the level.
 const WAVE_PITCH = 6
+const WAVE_STEP_MS = 100
 const STILL_SHAPE = [0.5, 0.8, 1, 0.8, 0.5]
+type WaveBar = { id: number; height: number }
 function Wave({ analyser }: { analyser: AnalyserNode | null }) {
   const track = useRef<HTMLSpanElement>(null)
+  const row = useRef<HTMLSpanElement>(null)
   const [slots, setSlots] = useState(0)
-  const [samples, setSamples] = useState<number[]>([])
+  const [samples, setSamples] = useState<WaveBar[]>([])
   const [still] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const lastAt = useRef(0)
   useLayoutEffect(() => {
     const el = track.current
     if (!el) return
@@ -525,25 +531,48 @@ function Wave({ analyser }: { analyser: AnalyserNode | null }) {
   useEffect(() => {
     if (!analyser) return
     const data = new Float32Array(analyser.fftSize)
+    let serial = 0
     const sample = () => {
-      // The same loudness as the note's waveform, so the bars look alike before and after sending.
+      // Over about the last 100ms (recorder.ts sets the window), on the note's own loudness scale.
       let sum = 0
       analyser.getFloatTimeDomainData(data)
       for (const v of data) sum += v * v
-      const level = levelByte(Math.sqrt(sum / data.length)) / 255
-      setSamples((s) => (still ? [level] : [...s.slice(-255), level]))
+      const bar = { id: ++serial, height: liveHeight(levelByte(Math.sqrt(sum / data.length))) }
+      lastAt.current = performance.now()
+      setSamples((s) => (still ? [bar] : [...s.slice(-255), bar]))
     }
     // Show the first real level without waiting a full meter interval.
     const first = requestAnimationFrame(sample)
-    const id = window.setInterval(sample, 100)
+    const id = window.setInterval(sample, WAVE_STEP_MS)
     return () => { cancelAnimationFrame(first); window.clearInterval(id) }
   }, [analyser, still])
-  const shown = still ? Array.from({ length: slots }, (_, i) => (i >= slots - STILL_SHAPE.length ? (samples[0] ?? 0) * STILL_SHAPE[i - slots + STILL_SHAPE.length]! : 0)) : samples.slice(-slots)
+  // The glide: one pitch over each step, written straight to the row (no render per frame).
+  useEffect(() => {
+    if (still) return
+    let frame = 0
+    const glide = () => {
+      const phase = Math.min(1, (performance.now() - lastAt.current) / WAVE_STEP_MS)
+      if (row.current) row.current.style.transform = `translateX(${(WAVE_PITCH * (1 - phase)).toFixed(2)}px)`
+      frame = requestAnimationFrame(glide)
+    }
+    frame = requestAnimationFrame(glide)
+    return () => cancelAnimationFrame(frame)
+  }, [still])
+  // Heights in whole device pixels, as Discord's thirds of a point on the iPhone.
+  const pixel = window.devicePixelRatio || 1
+  const sized = (h: number) => (h > 2 ? { height: `${Math.round(h * pixel) / pixel}px` } : undefined)
+  const level = samples[0]?.height ?? 2
   return (
-    <span ref={track} className="rec-wave" aria-hidden>
-      {shown.map((h, i) => (
-        <i key={i} style={h >= 0.1 ? { height: `${Math.round(2 + h * 13)}px` } : undefined} />
-      ))}
+    <span ref={track} className={`rec-wave${still ? ' still' : ''}`} aria-hidden>
+      <span ref={row} className="rec-wave-row">
+        {still
+          ? Array.from({ length: slots }, (_, i) => {
+            const shape = i >= slots - STILL_SHAPE.length ? STILL_SHAPE[i - slots + STILL_SHAPE.length]! : 0
+            return <i key={i} style={shape ? sized(2 + (level - 2) * shape) : undefined} />
+          })
+          // One more than fits: the newest is still coming in at the right edge.
+          : samples.slice(-(slots + 1)).map((b) => <i key={b.id} style={sized(b.height)} />)}
+      </span>
     </span>
   )
 }

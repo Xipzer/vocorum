@@ -510,7 +510,9 @@ export class Recorder {
     try {
       const audio = (mic.audio = new AudioContext())
       mic.analyser = audio.createAnalyser()
-      mic.analyser.fftSize = 256
+      // About the last 100ms of sound (4096 samples at 44.1 or 48 kHz): the live strip takes one
+      // level per 100ms, of all of it and not of a 5ms glimpse (Composer.tsx Wave).
+      mic.analyser.fftSize = 4096
       mic.source = audio.createMediaStreamSource(mic.stream)
       mic.source.connect(mic.analyser)
       void audio.resume().catch(() => {})

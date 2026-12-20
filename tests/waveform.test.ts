@@ -1,6 +1,6 @@
 // Voice message waveforms as Discord makes and draws them (web/src/waveform.ts).
 import { expect, test } from 'vitest'
-import { barCount, barHeight, levelByte, voiceClock, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
+import { barCount, barHeight, levelByte, liveHeight, voiceClock, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
 
 // A 35.2s voice message recorded in Discord: its waveform bytes, and the bar heights in px that
 // Discord's desktop player drew for them (40 bars, 2px wide at a 6px pitch, 236px), measured
@@ -68,4 +68,19 @@ test('a long recording is averaged down to 256 points', () => {
 
 test("the clock rounds up as Discord's does", () => {
   expect([voiceClock(35.22), voiceClock(59.5), voiceClock(60), voiceClock(0), voiceClock(4)]).toEqual(['0:36', '1:00', '1:00', '0:00', '0:04'])
+})
+
+test('the live strip draws a level as Discord iPhone does: a dot to -45 dBFS, 2 + 17px across to -20 dBFS', () => {
+  const at = (dbfs: number) => liveHeight(levelByte(10 ** (dbfs / 20)))
+  expect(liveHeight(0)).toBe(2)
+  expect(at(-60)).toBe(2)
+  expect(at(-45)).toBe(2)
+  // Just over the dot's last step (6% of the span): a short bar, not a jump to mid height.
+  expect(at(-44)).toBe(2)
+  expect(at(-40)).toBeCloseTo(2 + 17 * (15 / 75), 5)
+  expect(at(-30)).toBeCloseTo(2 + 17 * (45 / 75), 5)
+  expect(at(-20)).toBe(19)
+  expect(at(-6)).toBe(19)
+  // Never lower for a louder sound.
+  for (let b = 1; b < 256; b++) expect(liveHeight(b)).toBeGreaterThanOrEqual(liveHeight(b - 1))
 })
