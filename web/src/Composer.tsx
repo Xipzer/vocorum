@@ -2052,7 +2052,7 @@ export function Composer({
           ))}
         </ul>
       )}
-      {target && heldTarget && <div className="upload-reasons" role="status">
+      {target && heldTarget && <div className="upload-reasons" data-row-action="" role="status">
         <span>Saved on this device: {[heldTarget.text, ...heldTarget.files.map(f => f.name)].filter(Boolean).join(' · ').slice(0, 100)}</span>
         <button type="button" className="button small" onClick={() => void retryTarget(heldTarget)}>Retry</button>
         <button type="button" className="button small" onClick={e => setSheet({
@@ -2087,7 +2087,7 @@ export function Composer({
             fixed={uploads.length || retained ? 'Attachments start with the channel’s model' : replyTo ? 'Replies start with the channel’s model' : null} />
         )}
         {retained && (
-          <div className="footer-line voice-recovery" role="group" aria-label="Voice recording">
+          <div className="footer-line voice-recovery" data-row-action="" role="group" aria-label="Voice recording">
             <div className="voice-recovery-copy">
               <span>{voiceBusy ? 'Sending voice note…' : 'Unsent voice note'}</span>
               {!voiceBusy && retained.reason && <span>{retained.reason}</span>}
@@ -2103,7 +2103,7 @@ export function Composer({
           </div>
         )}
         {replyTo && (
-          <div className="footer-line">
+          <div className="footer-line" data-row-action="">
             <span>
               Replying to <strong>{shownAuthor(hub, channelId, replyTo.author)}</strong>
             </span>
@@ -2220,7 +2220,7 @@ export function Composer({
             }}
           >
             {recording ? (
-              <button ref={trash} className={`icon-button rec-trash${rec.zone === 'trash' ? ' over' : ''}`} onClick={() => recorder.cancel()} aria-label="Discard voice message" title="Discard (Esc)">
+              <button ref={trash} data-row-action="" className={`icon-button rec-trash${rec.zone === 'trash' ? ' over' : ''}`} onClick={() => recorder.cancel()} aria-label="Discard voice message" title="Discard (Esc)">
                 <TrashGlyph />
               </button>
             ) : (

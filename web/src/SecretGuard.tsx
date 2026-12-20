@@ -98,7 +98,7 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
       await onSend(withNames(text, named), true)
     })
   return (
-    <section className="secret-bar" role="alert" aria-label={what}>
+    <section className="secret-bar" data-row-action="" role="alert" aria-label={what}>
       <header className="secret-head">
         <Icon name="key" size={18} />
         <span className="secret-title">{what}</span>
