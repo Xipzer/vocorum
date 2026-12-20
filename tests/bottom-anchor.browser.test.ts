@@ -81,6 +81,25 @@ const pinned = async (p: Page) => {
   })
   return off <= 1
 }
+// Said when pinned() is false, the verdict unchanged: where the list was, and the probe's distance
+// from the end after 4 frames and again after 34. Followed late: the 4 frames are too few under that
+// load. Still off: the list was not pinned (a full run's load made this once; alone it never did).
+const unpinned = (p: Page) => p.evaluate(async () => {
+  const el = document.querySelector<HTMLElement>('.app > .chat .chat-history')!
+  const frame = () => new Promise((r) => requestAnimationFrame(r))
+  const end = () => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)
+  const before = end()
+  const probe = document.createElement('div')
+  probe.style.height = '80px'
+  el.firstElementChild!.append(probe)
+  for (let i = 0; i < 4; i++) await frame()
+  const at4 = end()
+  for (let i = 0; i < 30; i++) await frame()
+  const at34 = end()
+  probe.remove()
+  for (let i = 0; i < 2; i++) await frame()
+  return `from the end before ${before} px, probe off by ${at4} px after 4 frames, ${at34} px after 34`
+})
 const box = (p: Page) => p.locator('.app > .chat .composer textarea')
 async function type(p: Page, lines: string[]) {
   await box(p).click()
@@ -337,14 +356,16 @@ for (const mode of modes)
       const p = await open(mode, c.thread?.() ?? long)
       try {
         base = await settle(p)
-        expect(await pinned(p), 'pinned at first').toBe(true)
+        const first = await pinned(p)
+        expect(first, first ? 'pinned at first' : `pinned at first: ${await unpinned(p)}`).toBe(true)
         await c.run(p, mode)
         const after = await settle(p)
         if (c.room?.includes(mode)) {
           expect(after, 'the newest message clears the box').toBeGreaterThanOrEqual(0)
           expect(await p.evaluate(() => { const el = document.querySelector('.app > .chat .chat-history')!; return el.scrollHeight - el.clientHeight - el.scrollTop }), 'the list at its end').toBeLessThanOrEqual(1)
         } else expect(Math.abs(after - base), 'the newest message moved against the box').toBeLessThanOrEqual(1)
-        expect(await pinned(p), 'still pinned').toBe(true)
+        const still = await pinned(p)
+        expect(still, still ? 'still pinned' : `still pinned: ${await unpinned(p)}`).toBe(true)
       } finally { await p.context().close() }
     }, 90_000)
 
