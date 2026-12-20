@@ -237,8 +237,9 @@ for (const { name, views, reduce } of holdGroups)
         expect([into.duration, away.duration]).toEqual([PILL_FADE_MS, PILL_FADE_MS])
       } else {
         expect(into.keys).toContain('transform')
-        // The browser writes the curve back with every stop's place: 0 at 0%, 1 at 100%.
-        const stops = (curve: string) => curve.replace(/^linear\(0( 0%)?, /, 'linear(0, ').replace(/, 1( 100%)?\)$/, ', 1)')
+        // The browser writes the curve back with every stop's place (0 at 0%, 1 at 100%), and WebKit
+        // its numbers to two places (1.00): read back as the curve was written.
+        const stops = (curve: string) => curve.replace(/\d+\.\d+/g, (n) => String(Number(n))).replace(/^linear\(0( 0%)?, /, 'linear(0, ').replace(/, 1( 100%)?\)$/, ', 1)')
         // On a computer the top strip takes the bottom strip's spring, mirrored: it slides down from the edge.
         const desk = !w.phone && !!w.desk
         expect([stops(into.easing), into.duration, away.duration]).toEqual(desk ? [RISE, RISE_MS, RETREAT_MS] : [PILL_SPRING, PILL_IN_MS, PILL_OUT_MS])
