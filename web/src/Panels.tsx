@@ -1876,23 +1876,9 @@ function useSavedRow(target: Bookmark | Reminder) {
   const viewer = store.viewerGuard()
   const current = () => viewer() && grant === store.data.accessVersion && Boolean('saved_at' in target
     ? store.data.bookmarks?.includes(target) : store.data.reminders?.includes(target))
+  // A row that goes while it holds the keyboard gives the focus to its list (live-rows.ts), never to
+  // the next row's control: a key still down would open that one.
   useLayoutEffect(() => { setSheet(null); setError(null) }, [target, grant])
-  useLayoutEffect(() => {
-    const el = row.current
-    return () => {
-      const panel = el?.closest('.inbox-panel')
-      if (!el || !panel || !el.contains(document.activeElement)) return
-      const rows = Array.from(panel.querySelectorAll<HTMLElement>('.reminder-row'))
-      const index = rows.indexOf(el)
-      queueMicrotask(() => {
-        if (el.isConnected || !panel.isConnected || document.activeElement !== document.body) return
-        const neighbour = [...rows.slice(index + 1), ...rows.slice(0, index).reverse()]
-          .find(r => r.isConnected && r.querySelector('.reminder-main:enabled'))
-        const next = neighbour?.querySelector<HTMLElement>('.reminder-main') ?? panel.querySelector<HTMLElement>('.inbox-tabs [aria-selected=true]')
-        next?.focus({ preventScroll: true })
-      })
-    }
-  }, [])
   return { row, current, sheet, setSheet, error, setError }
 }
 
