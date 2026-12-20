@@ -596,6 +596,13 @@ export class ClientApi {
     if (method === 'POST' && pathname === '/client/interactions') return send(200, await this.interaction(v, await readJson(req)))
     if (method === 'POST' && pathname === '/client/commands') return send(200, await this.command(v, await readJson(req)))
     if (method === 'POST' && pathname === '/client/autocomplete') return send(200, await this.autocomplete(v, await readJson(req)))
+    // The last /model lists this person was given in the channel's project (model-catalogue.ts).
+    if (method === 'GET' && pathname === '/client/model-catalogue') {
+      const channelId = new URL(req.url ?? '/', 'http://x').searchParams.get('channelId') ?? ''
+      await this.checkCommand(v, str(channelId, 'channelId'), 'model')
+      const catalogue = await this.hub.modelCatalogues.get(v.userId, channelId)
+      return catalogue ? send(200, catalogue) : send(204, undefined)
+    }
     for (const extension of this.hub.extensions) {
       if (!pathname.startsWith(`/client/x/${extension.id}/`)) continue
       const value = await extension.handleClient?.(req, pathname, v)
@@ -1851,11 +1858,13 @@ export class ClientApi {
     const channelId = str(body['channelId'], 'channelId')
     const name = str(body['name'], 'name')
     const guildId = await this.checkCommand(v, channelId, name)
+    const options = commandOptions(body['options'])
     const choices = await this.hub.twin
-      .simulateAutocomplete({ channelId, userId: v.userId, name: str(body['name'], 'name'), options: await this.visibleOptions(v, guildId, commandOptions(body['options'])), focused: str(body['focused'], 'focused'), timeout: INTERACTION_WAIT_MS })
+      .simulateAutocomplete({ channelId, userId: v.userId, name: str(body['name'], 'name'), options: await this.visibleOptions(v, guildId, options), focused: str(body['focused'], 'focused'), timeout: INTERACTION_WAIT_MS })
       .catch(() => [])
     // A bot can answer after access to its thread or command was withdrawn.
     if (choices.length && (await this.checkCommand(v, channelId, name)) !== guildId) return { choices: [] }
+    await this.hub.modelCatalogues.record(v.userId, channelId, name, str(body['focused'], 'focused'), options, choices as never).catch(() => {})
     return { choices }
   }
 }

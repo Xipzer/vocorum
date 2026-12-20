@@ -34,6 +34,8 @@ export type Job = {
   ended_at: number | null
   run_id?: string
   cancellable?: boolean
+  // Its bot says it is queued (for a lock or a slot), not working yet; absent: not waiting.
+  waiting?: boolean
   cancel?: { id: string; state: 'requested' | 'cancelled' | 'failed'; error?: string }
 }
 
@@ -357,6 +359,7 @@ export class Jobs {
     let entry = this.open.get(k)
     const run = body['run_id']
     const capable = body['cancellable']
+    const waits = body['waiting'] === undefined ? false : typeof body['waiting'] === 'boolean' ? body['waiting'] : bad('waiting is true or false')
     const result = body['cancel_result']
     const request = body['cancel_id']
     if (run !== undefined && (typeof run !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(run) || at === null)) bad('A run needs a unique run_id and at')
@@ -395,6 +398,7 @@ export class Jobs {
       const anotherCard = stored?.message_id && messageId && stored.message_id !== messageId
       if (stored && !run && ended(state) && !anotherCard) {
         const job: Job = { ...stored, state, label: label ?? stored.label, value: value === undefined ? stored.value : value, max: max === undefined ? stored.max : max, unit: unit === undefined ? stored.unit : unit, detail: detail === undefined ? stored.detail : detail, error: error === undefined ? stored.error : error, message_id: messageId === undefined ? stored.message_id : messageId, updated_at: now }
+        delete job.waiting
         await this.save({ job, botAt: at ?? measured, heard: tick, set: false, gaps: [] })
         this.tell(job)
         return { job }
@@ -429,6 +433,9 @@ export class Jobs {
       updated_at: now,
       ended_at: ended(state) ? now : null,
     }
+    // Each word says whether the job waits: a later one without it means it does not.
+    if (waits && !ended(state)) entry.job.waiting = true
+    else delete entry.job.waiting
     if (before.cancel && result === 'cancelled') entry.job.cancel = { id: before.cancel.id, state: 'cancelled' }
     else if (before.cancel && result === 'failed') entry.job.cancel = { id: before.cancel.id, state: 'failed', error: text('cancel_error', 500) || 'Cancellation failed' }
     else if (ended(state)) delete entry.job.cancel

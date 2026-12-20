@@ -477,3 +477,21 @@ test('a job goes with its delete, with its card\'s message and with its thread; 
   await waitFor(async () => (await t.hub.store.db.execute({ sql: 'SELECT count(*) AS n FROM jobs WHERE thread_id = ?', args: [thread.id] })).rows[0]!['n'] === 0)
   expect(((await (await hub('/hub/jobs', 'GET')).json()) as { jobs: Job[] }).jobs.filter((j) => j.thread_id === thread.id)).toEqual([])
 })
+
+test('a job its bot says waits is marked waiting, read by the apps, until a later word without it', async () => {
+  const thread = await session('queued')
+  const made = (await (await put(thread.id, 'build', { label: 'Build', detail: 'test lock', waiting: true })).json()) as { job: Job }
+  expect(made.job).toMatchObject({ state: 'running', waiting: true, detail: 'test lock' })
+  await waitFor(() => events(thread.id).at(-1)?.job?.waiting === true)
+  expect((await jobs(thread.id))[0]).toMatchObject({ id: 'build', waiting: true })
+  expect((await put(thread.id, 'build', { waiting: 'yes' })).status).toBe(400)
+  // The next word without it: running, no longer waiting.
+  const going = (await (await put(thread.id, 'build', { value: 1, max: 4 })).json()) as { job: Job }
+  expect(going.job.state).toBe('running')
+  expect(going.job.waiting).toBeUndefined()
+  await waitFor(() => events(thread.id).at(-1)?.job?.value === 1)
+  expect(events(thread.id).at(-1)!.job!.waiting).toBeUndefined()
+  // A finished job never waits.
+  const done = (await (await put(thread.id, 'build', { state: 'done', waiting: true })).json()) as { job: Job }
+  expect(done.job.waiting).toBeUndefined()
+})

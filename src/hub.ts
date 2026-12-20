@@ -36,6 +36,7 @@ import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { removalRefused } from './home-server.ts'
 import { DiscordServers } from './discord-servers.ts'
+import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
 import { UiBundles } from './ui-bundles.ts'
@@ -162,6 +163,7 @@ export class Hub {
   extensions: HubExtension[]
   readonly machineIcons: MachineIconStore
   readonly discordServers: DiscordServers
+  readonly modelCatalogues: ModelCatalogues
   readonly mirror: Mirror
   readonly community: Community
   readonly updates: Updates
@@ -340,6 +342,7 @@ export class Hub {
     this.routines = new Routines(this)
     this.machineIcons = new MachineIconStore(this)
     this.discordServers = new DiscordServers(this)
+    this.modelCatalogues = new ModelCatalogues(this)
     this.mirror = new Mirror(this)
     this.community = new Community(this)
     this.updates = new Updates(this)
@@ -1096,6 +1099,7 @@ export class Hub {
     }
     for (const member of await this.twin.prisma.guildMember.findMany({ where: { userId: user.id } })) await this.twin.removeGuildMember({ guildId: member.guildId, userId: user.id })
     await this.store.setProfile(user.id, { tailscaleLogin: null })
+    this.modelCatalogues.forget(user.id)
     await this.refreshLogins()
     this.access.invalidate()
     await this.voice.settled()
