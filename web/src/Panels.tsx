@@ -13,7 +13,7 @@ import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
 import { below, measured, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { drawerPull } from './gesture.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
-import { liveRows, placeOnly, rowControl } from './live-rows.ts'
+import { focusHome, liveRows, placeOnly, rowControl } from './live-rows.ts'
 import { openSiteInWorkspace } from './board-route.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { profileSheet, type ProfileOf } from './Profile.tsx'
@@ -1199,7 +1199,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
         </div>
       </div>
       {undo?.toast && (
-        <div className="snackbar ok cm-toast" role="status">
+        <div className="snackbar ok cm-toast" {...focusHome} data-row-action="" role="status">
           <Icon name="check" size={18} />
           <span>{`Cleared ${undo.count} old FYI ${undo.count === 1 ? 'mention' : 'mentions'}`}</span>
           <button className="link-button snackbar-action" onClick={back}>
@@ -1781,7 +1781,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           ...(desktop || tab === 'reminders' ? [{ id: 'reminders' as const, label: 'Reminders' }] : []),
         ]} />
       </div>}
-      {tab === 'you' && feedback?.viewer === alerts.viewer && <div className="panel-meta inbox-feedback" role={feedback.error ? 'alert' : 'status'}>
+      {tab === 'you' && feedback?.viewer === alerts.viewer && <div className="panel-meta inbox-feedback" {...focusHome} data-row-action="" role={feedback.error ? 'alert' : 'status'}>
         {feedback.text}
         {feedback.undo && <button className="link-button" disabled={marking} onClick={feedback.undo}>Undo</button>}
       </div>}
@@ -2180,7 +2180,7 @@ export function RequestCard({ request }: { request: HubRequest }) {
   const invite = inviteOf(request)
   const failure = request.status !== 'failed' ? null : typeof request.result === 'string' ? request.result : ((request.result as { error?: string } | null)?.error ?? null)
   return (
-    <div className={`request-card ${request.status}`} data-edge={pending ? 'waiting' : request.status === 'failed' ? 'failed' : undefined}>
+    <div className={`request-card ${request.status}`} {...focusHome} data-row-action="" data-edge={pending ? 'waiting' : request.status === 'failed' ? 'failed' : undefined}>
       <div className="request-summary">{request.summary}</div>
       {/* The summary above is the hub's own account of the change; the reason is the asker's. */}
       {request.reason && (

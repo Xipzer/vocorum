@@ -39,6 +39,10 @@ export function useMessageToolbar() {
     },
     onFocus: (e: React.FocusEvent) => {
       if (pointer.current === 'touch' || (e.target as Element).closest('[role=dialog]')) return
+      // The message only keeping the keyboard's place for a control of its own that went (live-rows
+      // parkOnList: its bar's button, as the pointer took the bar to another message) owns no bar: it
+      // would take the bar back from the message under the pointer. A key on it takes the bar.
+      if ((e.target as Element).matches('[data-row-focus]')) return
       if (!window.matchMedia('(any-hover: hover)').matches && !(e.target as Element).matches(':focus-visible')) return
       take(pointer.current && !(e.target as Element).matches(':focus-visible') ? 'pointer' : 'keyboard')
     },

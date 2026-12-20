@@ -82,6 +82,7 @@ import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, type UnsentActions } from './unsent.ts'
 import { useFailed, whenHubAnswers } from './hub-away.ts'
 import { W } from './menu-words.ts'
+import { focusHome, liveRows } from './live-rows.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -1348,7 +1349,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -1457,7 +1458,7 @@ const MessageItem = memo(function MessageItem({
         {unanswered && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{name} didn't respond in time</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
-          <div className="reactions">
+          <div className="reactions" {...focusHome}>
             {message.reactions_summary.map((r) => (
               <ReactionPill key={r.emoji} reaction={r} channelId={channelId} messageId={message.id} onToggle={() => toggle(r.emoji)} onList={() => showReactions(r.emoji)} />
             ))}
@@ -1800,7 +1801,7 @@ function CommandReceipt({ name, id, channelId, dismiss, say }: { name: string; i
     say(text)
     return () => say('')
   }, [text, say])
-  return <div className="footer-line command-receipt">
+  return <div className="footer-line command-receipt" data-row-action="">
     <span>{text}</span>
     {late && <><small>Ref {id}</small><button className="link-button" disabled={checking} onClick={() => void refresh()}>{checking ? 'Checking…' : 'Check for reply'}</button></>}
     <button className="icon-button" aria-label="Dismiss command status" onClick={dismiss}><Icon name="close" size={14} /></button>
@@ -2090,7 +2091,7 @@ const UNDER_PX = 54
 function Snackbar({ ok, children }: { ok?: boolean; children: ReactNode }) {
   const phone = useMediaQuery(PHONE)
   const over = useLayerOpen() && phone
-  const bar = <div className={`snackbar${ok ? ' ok' : ''}${over ? ' over-layer' : ''}`} role={ok ? 'status' : 'alert'}>{children}</div>
+  const bar = <div className={`snackbar${ok ? ' ok' : ''}${over ? ' over-layer' : ''}`} data-row-action="" role={ok ? 'status' : 'alert'}>{children}</div>
   return over ? createPortal(bar, document.body) : bar
 }
 
@@ -3150,6 +3151,7 @@ export function Chat({
       <div
         className={`messages chat-history${output ? ' feed' : ''}`}
         ref={scroller}
+        {...focusHome}
         tabIndex={0}
         aria-label="Messages"
         onWheelCapture={handling('wheel', () => { follow.nudge(); stopGlide() })}
@@ -3311,7 +3313,7 @@ export function Chat({
         </div>
         {selection.picked && <SelectionDock selection={selection} />}
         {output || note ? (
-          <div className="output-bar">
+          <div className="output-bar" {...liveRows}>
             {toast ? (
               <Snackbar>
                 <Icon name="error" size={18} />
@@ -3342,7 +3344,7 @@ export function Chat({
             You don’t have permission to send messages here.
           </div>
         ) : channel.thread_metadata?.archived ? (
-          <div className="archived-bar">
+          <div className="archived-bar" {...liveRows}>
             {toast && (
               <Snackbar>
                 <Icon name="error" size={18} />
@@ -3361,7 +3363,7 @@ export function Chat({
             )}
           </div>
         ) : (
-          <div className="footer" onChange={(event) => {
+          <div className="footer" {...liveRows} onChange={(event) => {
             if (event.target instanceof HTMLTextAreaElement && !heldAt && follow.state === 'end' && document.hasFocus()) setCaughtUp(true)
           }}>
             {toast ? (
