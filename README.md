@@ -7,7 +7,7 @@ Vocorum runs on your computer. Bots written for Discord (discord.js, for example
 with them from an app on your phone and computers. Nothing goes through Discord
 or any other company.
 
-![Vocorum in Discord's Dark theme and in its own theme, split by a diagonal](docs/images/hero.png)
+![The Vocorum app on Windows: a session where an agent asks a question with buttons](docs/images/hero.png)
 
 > **Early preview.** Expect rough edges and breaking changes. Known issues:
 >
@@ -48,9 +48,19 @@ or any other company.
   <img src="docs/images/admin.png" width="49%" alt="The Admin server: ask your admin agent, approve in place">
   <img src="docs/images/invite.png" width="49%" alt="Invite a friend with a pairing code">
 </p>
-<p>
+<p align="center">
   <img src="docs/images/phone-thread.png" width="24%" alt="A session on a phone">
   <img src="docs/images/phone-channels.png" width="24%" alt="Channels on a phone">
+</p>
+
+## Two looks
+
+The same window in Discord's Dark theme and in Vocorum's own. Pick one in
+Settings, under Appearance.
+
+<p align="center">
+  <img src="docs/images/theme-discord-dark.png" width="400" alt="Discord Dark: the same session in Discord's Dark theme">
+  <img src="docs/images/theme-vocorum.png" width="400" alt="Vocorum: the same session in Vocorum's own theme">
 </p>
 
 ## Get started
