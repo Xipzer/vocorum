@@ -86,6 +86,20 @@
 .search-tabs::-webkit-scrollbar {
   display: none;
 }
+/* A touch screen with the wide layout: the strip scrolls sideways, so it clips its tabs' 44pt reach
+   (`.reach`, 52-accessibility.css), and the results under it lie over what is left. It gives the reach
+   room above and below, keeps its place, and stands over the results' first 6px. */
+@media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
+  .search-tabs {
+    position: relative;
+    z-index: 1;
+    padding-block: 6px;
+    margin-block: -6px;
+    /* Its line stays under the tabs, where the border drew it, not under the room below them. */
+    border-bottom-color: transparent;
+    background: linear-gradient(var(--line-strong), var(--line-strong)) left 0 bottom 5px / 100% 1px no-repeat;
+  }
+}
 .search-tab {
   flex: none;
   height: var(--hit);

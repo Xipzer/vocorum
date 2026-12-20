@@ -159,17 +159,17 @@ button.sub-topic:hover, button.channel-page-topic:hover {
 }
 
 
-/* A touch screen wide enough for the desktop header (an iPad, a phone on its side): the icons
-   keep their 32px look and spacing, and each takes a 44pt touch target around it. */
+/* A touch screen with the wide layout (an iPad): its buttons keep the wide layout's small look and
+   spacing (32px, as Discord's iPad app draws its own), and each takes a finger over 44pt round its
+   middle. One rule for every button and icon button, wherever it stands; `:where` so that a control
+   with its own place or its own ::before keeps them. (A tab's word has its `.reach` child, 52-accessibility.css.) */
 @media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
-  .chat-header .icon-button,
-  .panel-head .icon-button {
+  :where(.icon-button, .button) {
     position: relative;
   }
-  .chat-header .icon-button::before,
-  .panel-head .icon-button::before {
+  :where(.icon-button, .button)::before {
     content: '';
     position: absolute;
-    inset: calc((var(--hit) - 44px) / 2);
+    inset: min(0px, calc((100% - 44px) / 2));
   }
 }
