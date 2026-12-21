@@ -6,6 +6,7 @@ import path from 'node:path'
 import { chromium, type WebSocketRoute } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { appKeyboard, behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
+import { finger } from './touch-kit.ts'
 
 const ready = behaviour && engine === 'chromium'
 const origin = 'http://127.0.0.1:9876', permissions = '1099511627775'
@@ -133,6 +134,15 @@ async function once(f: Phone, way: string) {
   expect(f.posts).toHaveLength(1)
   expect(f.posts[0]).toMatchObject({ voice: true, attachmentIds: ['750030'], nonce: expect.stringMatching(/^\d+$/) })
   expect(f.posts[0]!.delivery).toBe(way === 'interrupt' ? undefined : way)
+}
+
+// The words in the box went once, this way.
+async function typed(f: Phone, way: string) {
+  await expect.poll(() => f.posts.length).toBe(1)
+  await f.frames()
+  expect(f.posts).toHaveLength(1)
+  expect(f.posts[0]).toMatchObject({ content: words, delivery: way })
+  expect(await f.field.inputValue()).toBe('')
 }
 
 for (const theme of ['vocorum', 'dark']) {
@@ -369,6 +379,58 @@ for (const theme of ['vocorum', 'dark']) {
       f.allow()
       await expect.poll(() => f.posts.length, { timeout: 2000 }).toBe(1)
       expect(f.posts[0]!.delivery).toBe(voice ? 'fork' : 'queue')
+    } finally { await f.close() }
+  })
+
+  // The thumb's place on Queue's top edge, and where it rolls to as it leaves: the gap above it, and Fork.
+  // It sent nothing, or a fork (his report of 13 Dec: "Queue turns into Fork").
+  for (const [onto, by] of [['the gap', 5], ['Fork', 9]] as const) test.skipIf(!ready)(`a thumb settled on Queue that rolls onto ${onto} as it lifts queues ${theme}`, async () => {
+    const f = await phone(theme)
+    try {
+      const hand = await finger(f.p)
+      await hand.down(f.at.y, f.at.x)
+      await f.menu.waitFor()
+      const y = await f.menu.locator('[data-way=queue]').evaluate(el => el.getBoundingClientRect().top + 2)
+      await hand.move(y, f.at.x - 20)
+      await f.menu.locator('[data-way=queue][data-over]').waitFor()
+      hand.rest(200)
+      await hand.move(y - by / 2, f.at.x - 20, { quick: true })
+      await hand.move(y - by, f.at.x - 20, { quick: true })
+      await hand.up({ quick: true })
+      await typed(f, 'queue')
+    } finally { await f.close() }
+  })
+
+  test.skipIf(!ready)(`a thumb that goes on to Fork and lifts there at once forks ${theme}`, async () => {
+    const f = await phone(theme)
+    try {
+      const hand = await finger(f.p)
+      await hand.down(f.at.y, f.at.x)
+      await f.menu.waitFor()
+      const [queue, fork] = await Promise.all(['queue', 'fork'].map(way => f.menu.locator(`[data-way=${way}]`).evaluate(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 })))
+      await hand.move(queue!, f.at.x - 20)
+      hand.rest(200)
+      await hand.move((queue! + fork!) / 2, f.at.x - 20, { quick: true })
+      await hand.move(fork!, f.at.x - 20, { quick: true })
+      await hand.up({ quick: true })
+      await typed(f, 'fork')
+    } finally { await f.close() }
+  })
+
+  // Never at rest: it lights Fork on its way and lifts there, no further than a roll from Queue's edge.
+  test.skipIf(!ready)(`a thumb that slides slowly on to Fork and lifts on its way forks ${theme}`, async () => {
+    const f = await phone(theme)
+    try {
+      const hand = await finger(f.p)
+      await hand.down(f.at.y, f.at.x)
+      await f.menu.waitFor()
+      const top = await f.menu.locator('[data-way=queue]').evaluate(el => el.getBoundingClientRect().top)
+      await hand.move(top + 24, f.at.x - 20)
+      await f.menu.locator('[data-way=queue][data-over]').waitFor()
+      for (let y = top + 22; y > top - 12; y -= 2) await hand.move(y, f.at.x - 20, { quick: true })
+      await f.menu.locator('[data-way=fork][data-over]').waitFor()
+      await hand.up({ quick: true })
+      await typed(f, 'fork')
     } finally { await f.close() }
   })
 

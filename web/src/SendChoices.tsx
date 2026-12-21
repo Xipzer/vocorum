@@ -18,6 +18,12 @@ export { DESKTOP as DESK } from './viewport.ts'
 // Leave room for a normal tap. A locked recording already has the thumb on Send.
 export const HOLD_MS = 240
 const LOCKED_HOLD_MS = 180
+// A thumb rolls as it leaves the glass. One that kept its place this long, to a few pixels, had
+// settled there; what it did in its last moment, if it is no more than the app calls still (SLOP),
+// is not a choice. A thumb that lifts on its way had not settled.
+const SETTLED_MS = 100
+const SETTLED_PX = 4
+const ROLL_MS = 60
 // A hold with no word from its finger this long is over, however its end was lost.
 const HOLD_IDLE_MS = 8000
 export const KEYS: Record<Way, string> = isMac
@@ -69,13 +75,27 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
     let x = x0, y = y0
     let opened = false, moved = false, heard = performance.now()
     let selected: Way | null = null
+    const lit = () => menu.current?.querySelector<HTMLElement>('[data-over]')?.dataset['way']
+    // The last of the thumb's way, and what was lit under it as it went on from each place.
+    const trail = [{ x, y, t: e.timeStamp, lit: lit() }]
+    const note = (x: number, y: number, t: number) => {
+      trail.push({ x, y, t, lit: lit() })
+      while (t - trail[1]!.t >= SETTLED_MS + ROLL_MS) trail.shift()
+    }
     prepareHaptic('medium')
     const mine = (ev: Event) => !('pointerId' in ev) || (ev as PointerEvent).pointerId === id
-    const release = (x: number, y: number) => {
+    const release = (x: number, y: number, t: number) => {
       if (!button.isConnected) return stop()
-      // A lift can report a different position from the last move. Only commit the way
-      // actually highlighted under the thumb. A final jump is a cancel, never a new choice.
-      const way = selected && selected === menu.current?.querySelector<HTMLElement>('[data-over]')?.dataset['way'] && under(x, y) === selected ? selected : null
+      // The way the thumb had settled on, whatever it rolled onto as it left: the row beside it, or
+      // the gap between them. Else the one it is on: a lift can report another place than the last
+      // move, and a jump at the end is a cancel, never a new choice. Either way only one that was
+      // seen lit is sent.
+      note(x, y, t)
+      const rest = trail.findLast((p) => t - p.t >= ROLL_MS)
+      const settled = opened && rest && trail.every((p) => Math.hypot(p.x - rest.x, p.y - rest.y) <= (p.t > rest.t ? SLOP : SETTLED_PX))
+      const on = settled ? under(rest.x, rest.y) : under(x, y) === selected ? selected : null
+      const seen = settled ? trail.some((p) => p.t > rest.t && p.lit === on) : lit() === on
+      const way = seen ? on : null
       const tap = !opened && !moved && Math.hypot(x - x0, y - y0) <= SLOP
       stop()
       consumed.current = !tap
@@ -93,6 +113,7 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
       heard = performance.now()
       x = ev.clientX
       y = ev.clientY
+      note(x, y, ev.timeStamp)
       if (opened) return highlight()
       const dx = x - x0, dy = y - y0
       if (Math.hypot(dx, dy) > SLOP) moved = true
@@ -100,12 +121,12 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
       // still cancel. An early slide without a visible choice never counts as a tap.
       if (dy > 24 || Math.abs(dx) > Math.max(36, -dy)) stop()
     }
-    const onUp = (ev: PointerEvent) => { if (mine(ev)) release(ev.clientX, ev.clientY) }
+    const onUp = (ev: PointerEvent) => { if (mine(ev)) release(ev.clientX, ev.clientY, ev.timeStamp) }
     // A touch that ends without a pointer event of its own (an old WebKit, a lost capture).
     const onTouchEnd = (ev: TouchEvent) => {
       if (ev.touches.length) return
       const t = ev.changedTouches[0]
-      release(t?.clientX ?? -1, t?.clientY ?? -1)
+      release(t?.clientX ?? -1, t?.clientY ?? -1, ev.timeStamp)
     }
     const cancel = (ev: Event) => { if (mine(ev)) stop() }
     const second = (ev: Event) => { if (!mine(ev)) stop() }
