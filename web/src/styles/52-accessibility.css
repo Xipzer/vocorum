@@ -212,8 +212,8 @@ html[data-still] {
     position: relative;
   }
 }
-/* The same 44pt for a control that is a line of words, with no child to add: an Agents row's own
-   line, its "Open to answer", and Running's Select. It was a phone's only (a width), or missing; it
+/* The same 44pt for a control with no child to add: an Agents row's own line, its "Open to answer",
+   Running's Select, a chat's Jump to present and a message sheet's Edit. It was a phone's only (a width), or missing; it
    is the finger's, so an iPad has it too. Drawn no larger. The reach lies under the control's own
    words (isolated, so "under" is inside the control and not behind the row): each word in it is
    still what stands at its own place (a row's age), and the reach is what is round them. Up and down
@@ -235,11 +235,11 @@ html[data-still] {
   .ov-item :where(button, a[href]):not(.ov-main, .ov-open, .run-select, .hold-row-a11y) {
     position: relative;
   }
-  :where(.ov-main, .ov-open, .run-select) {
+  :where(.ov-main, .ov-open, .run-select, .present-button, .sheet-double-tap-edit) {
     position: relative;
     isolation: isolate;
   }
-  :where(.ov-main, .ov-open, .run-select)::before {
+  :where(.ov-main, .ov-open, .run-select, .present-button, .sheet-double-tap-edit)::before {
     content: '';
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));
