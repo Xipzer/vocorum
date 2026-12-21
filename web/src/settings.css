@@ -573,6 +573,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
   margin: 8px 0 0;
   font: 400 14px/18px var(--font);
   color: var(--text-muted);
+  white-space: pre-line;
 }
 .settings-feedback.bad {
   color: var(--danger-text);

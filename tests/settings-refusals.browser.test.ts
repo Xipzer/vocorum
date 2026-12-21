@@ -171,3 +171,73 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     await p.context().close()
   }
 }, 30_000)
+
+// Two changes on one target, the first still on its way when the page is closed and opened again.
+// Two permissions are two changes: each refusal is told. A level picked again is one choice: the
+// older pick's refusal is nobody's news, in the page open now or the next one.
+for (const kind of ['two permissions', 'one level'] as const) test.skipIf(!behaviour)(`settings refusal: ${kind}, changed again after a reopen`, async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  p.setDefaultTimeout(3000)
+  const both = kind === 'two permissions'
+  const answers = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  let writes = 0
+  await p.route(both ? '**/client/channels/*/permissions/*' : '**/client/notifications/**', async r => {
+    if (r.request().method() === 'GET') return r.continue()
+    const n = writes++
+    await answers[n]!.promise
+    return n && !both ? r.fulfill({ json: {} }) : r.fulfill({ status: 403, json: { error: `Edit refused ${n + 1}` } })
+  })
+  const server = p.getByRole('dialog', { name: 'Server settings' }), channel = p.getByRole('dialog', { name: 'Channel settings' })
+  const layer = both ? channel : server
+  const alerts = () => p.locator('.settings-layer [role=alert]').allTextContents()
+  const close = async () => {
+    for (let i = 0; i < 4 && await p.locator('.settings-layer').count(); i++) {
+      await p.keyboard.press('Escape')
+      await settle(p)
+    }
+  }
+  const open = async () => {
+    await close()
+    await p.locator('.side-title').click()
+    await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
+    await server.getByRole('button', { name: both ? 'Channels' : 'Notification settings', exact: true }).click()
+    if (both) {
+      await server.getByRole('button', { name: `Edit ${f.demo.website.name}`, exact: true }).click()
+      await channel.getByRole('button', { name: 'Permissions', exact: true }).click()
+    }
+    await settle(p)
+  }
+  const change = (n: number) => both
+    ? layer.getByRole('radio', { name: n ? 'Allow Manage channels' : 'Allow Create invite', exact: true }).click()
+    : layer.getByRole('radio', { name: n ? /^Only @mentions/ : /^Nothing/ }).check({ force: true })
+  const answer = async (n: number) => {
+    const reply = p.waitForResponse(r => r.request().method() !== 'GET' && /permissions|notifications/.test(r.url()))
+    answers[n]!.resolve()
+    await (await reply).finished()
+    await settle(p)
+    await settle(p)
+  }
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await open()
+    await change(0)
+    await expect.poll(() => writes).toBe(1)
+    await open()
+    await change(1)
+    if (both) await expect.poll(() => writes).toBe(2)
+    await answer(0)
+    const first = await alerts()
+    await expect.poll(() => writes).toBe(2)
+    await answer(1)
+    if (both) {
+      expect(first).toEqual(['An earlier change was not saved. Edit refused 1'])
+      expect(await alerts()).toEqual(['An earlier change was not saved. Edit refused 1\nEdit refused 2'])
+    } else expect([...first, ...await alerts()]).toEqual([])
+    await open()
+    expect(await alerts()).toEqual([])
+  } finally {
+    for (const a of answers) a.resolve()
+    await p.unrouteAll({ behavior: 'wait' })
+    await p.context().close()
+  }
+}, 30_000)

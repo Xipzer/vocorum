@@ -238,10 +238,16 @@ export function Feedback({ text }: { text: { ok: boolean; text: string } | null 
 // refusal for the person who made it, on the same target, until they open it.
 // Only the hub's own refusal says the change was not made; a later local check
 // or a server error leaves the outcome open, so neither is parked as unsaved.
-const parkedRefusals = new Map<string, string>()
+// Each refusal is kept, unless the target is a single choice (`latestOnly`) made again since: an
+// older choice's answer says nothing about the newer one, whichever opening of the page it came from.
+const parkedRefusals = new Map<string, string[]>()
+const newest = new Map<string, number>()
+type Said = { ok: boolean; text: string }
+const alsoRefused = (was: Said | null, text: string): Said =>
+  !was || was.ok ? { ok: false, text } : was.text.split('\n').includes(text) ? was : { ok: false, text: `${was.text}\n${text}` }
 const parkedWatchers = new Set<() => void>()
 export function useFeedback({ latestOnly = false, target }: { latestOnly?: boolean; target?: string } = {}) {
-  const [text, setText] = useState<{ ok: boolean; text: string } | null>(null)
+  const [text, setText] = useState<Said | null>(null)
   // For a single choice an older response must not label its replacement.
   const latest = useRef(0)
   // A page open on the target, now or later, shows the refusal once.
@@ -252,8 +258,7 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
       const parked = parkedRefusals.get(key)
       if (!parked) return
       parkedRefusals.delete(key)
-      latest.current++
-      setText({ ok: false, text: `An earlier change was not saved. ${parked}` })
+      setText(was => parked.reduce((said, why) => alsoRefused(said, `An earlier change was not saved. ${why}`), was))
     }
     take()
     parkedWatchers.add(take)
@@ -271,18 +276,24 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
     const request = ++latest.current
     const viewer = store.settingsViewer()
     const asked = target ? JSON.stringify([viewer, target]) : ''
+    const turn = (newest.get(asked) ?? 0) + 1
+    if (target) newest.set(asked, turn)
+    if (latestOnly) parkedRefusals.delete(asked)
+    const replaced = () => latestOnly && !!target && newest.get(asked) !== turn
     setText(null)
     try {
       await fn()
-      if (done && (!latestOnly || request === latest.current)) setText({ ok: true, text: done })
+      // What was saved does not hide what another change was refused.
+      if (done && (!latestOnly || request === latest.current)) setText(was => !latestOnly && was && !was.ok ? was : { ok: true, text: done })
       return true
     } catch (e) {
       if (target && (showing.current !== asked || viewer !== store.settingsViewer())) {
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
-          parkedRefusals.set(asked, message(e))
+        if (!replaced() && e instanceof ApiError && e.status >= 400 && e.status < 500) {
+          parkedRefusals.set(asked, [...(parkedRefusals.get(asked) ?? []), message(e)])
           for (const take of [...parkedWatchers]) take()
         }
-      } else if (!latestOnly || request === latest.current) setText({ ok: false, text: message(e) })
+      } else if (!latestOnly) setText(was => alsoRefused(was, message(e)))
+      else if (request === latest.current && !replaced()) setText({ ok: false, text: message(e) })
       return false
     }
   }

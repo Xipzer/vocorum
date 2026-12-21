@@ -1057,7 +1057,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   const resolving = useStore(d => d.pendingAccess?.has(guildId) || d.pendingAccess?.has('*'))
   const [busy, setBusy] = useState(false)
   const editable = scope.editable && !busy && !resolving
-  const feedback = useFeedback({ latestOnly: true, target: `overwrites:${guildId}:${channel.id}` })
+  const feedback = useFeedback({ target: `overwrites:${guildId}:${channel.id}` })
   const [selected, setSelected] = useState<string | null>(`0:${guildId}`)
   const [review, setReview] = useState<{ revision: string; current: () => boolean } | null>(null)
   const selection = useRef(0)
