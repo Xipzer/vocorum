@@ -434,3 +434,37 @@ test.skipIf(!behaviour || !kit)('the file menu stays open while the agent publis
   expect(await p.locator('.sheet-item', { hasText: 'Rollout notes' }).count()).toBe(1)
   await p.context().close()
 }, 60_000)
+
+test.skipIf(!behaviour || !kit)('touch Workspace: versions leave the file menu and each neighbouring tool reachable', async () => {
+  const headers = { 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': 'Weekly deployment report' }
+  await put('weekly', page('First week'), headers)
+  await put('weekly', page('Second week'), headers)
+  const p = await device({ width: 390, height: 844 }, {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${work.id}?w=weekly`)
+    const head = pop(p).locator('.wsp-head')
+    const menu = head.locator('.wsp-title')
+    const missed = () => head.locator('button:enabled:visible, a:visible').evaluateAll(controls => controls.flatMap(el => {
+      const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
+      const owns = (dx: number, dy: number) => el.contains(document.elementFromPoint(x + dx, y + dy))
+      return [-21, 0, 21].every(d => owns(d, 0) && owns(0, d)) ? [] : [el.getAttribute('aria-label')]
+    }))
+    for (const [width, height] of [[390, 844], [320, 568], [568, 320], [834, 1194], [1194, 834]] as const) {
+      await p.setViewportSize({ width, height })
+      await p.locator(width < 768 ? '.workspace-pop.wsp-sheet' : '.workspace-pop.panel').waitFor()
+      const older = head.getByRole('button', { name: 'Older version' })
+      await older.waitFor()
+      expect.soft(await missed(), `controls at ${width}`).toEqual([])
+      expect.soft(await menu.locator('.look-name').evaluate(el => el.clientWidth), `name at ${width}`).toBeGreaterThan(44)
+      await older.tap()
+      await pop(p).locator('.wsp-older').waitFor()
+      expect.soft(await pop(p).locator('.wsp-frame').evaluate(el => el.clientHeight), `preview at ${width}`).toBeGreaterThan(0)
+      await head.getByRole('button', { name: 'Newer version' }).tap()
+      await pop(p).locator('.wsp-older').waitFor({ state: 'detached' })
+    }
+    await menu.tap()
+    await p.locator('.sheet-item', { hasText: 'Rollout notes' }).first().tap()
+    await pop(p).locator('.look-doc').waitFor()
+    expect(await missed()).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)

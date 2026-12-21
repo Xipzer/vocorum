@@ -336,6 +336,52 @@ svg.flip {
 .wsp-tools {
   display: contents;
 }
+/* The iPad's 32px icons reach 6px beyond each edge. Reserve that space so
+   the next button cannot take the tap, including inside the version picker. */
+html:not([data-desktop]) {
+  .wsp-grab-area {
+    container: workspace-head / inline-size;
+  }
+  .workspace-pop .wsp-head {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--header);
+    padding-inline: 8px;
+    gap: 0;
+  }
+  .wsp-head .icon-button:not(.panel-close) {
+    margin: calc((44px - var(--hit)) / 2);
+  }
+  .wsp-title {
+    flex: 1 1 0;
+    height: 44px;
+  }
+  .wsp-title .look-name {
+    min-width: 0;
+  }
+  .wsp-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  /* The panel needs space for three window buttons; the sheet only has
+     one. Drop the viewer tools below the name when the two compete. */
+  @container workspace-head (width < 600px) {
+    .workspace-pop:not(.wsp-sheet) .wsp-tools:has(.look-versions) {
+      order: 1;
+      flex-basis: 100%;
+    }
+  }
+  @container workspace-head (width < 480px) {
+    .wsp-tools:has(.look-versions),
+    .workspace-pop:not(.wsp-sheet) .wsp-tools:has(> :nth-child(3)) {
+      order: 1;
+      flex-basis: 100%;
+    }
+  }
+}
 .wsp-body {
   flex: 1;
   min-height: 0;
