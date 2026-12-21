@@ -31,8 +31,9 @@ Everything the machine runs on now: a report replaces the machine's last one. Pe
   name, and the one model when the refusal is not the whole account's).
 - `limits`: each `{label, used}` with `used` a percent (0 to 100), or a count with `limit` and
   `unit` ("requests", "tokens"); `window` (ms) and `resets_at` when known; `id` optional.
-- `spend: {today, month}`, `balance: {amount, unit?}` (credit a provider reports for a login; no
-  provider gives an API key's balance), `extra: {enabled, used?, limit?}` (paid use beyond the plan),
+- `spend: {today, month}` (this machine's own runs on the key, by UTC day and month),
+  `balance: {amount, unit?}` (credit a provider reports for a login; no provider gives an API key's
+  balance), `extra: {enabled, used?, limit?}` (paid use beyond the plan),
   `last_limited: {at, ms? | until?, limit?, model?}`, `threads` (thread ids, or `{id, working?}`),
   `read_at`: all optional. Leave out what
   cannot be read.
@@ -43,9 +44,10 @@ masked, never whole.
 ## Reading (the hub's owner)
 
 `GET /client/usage/plans` answers `{accounts}`: one line per account, with `machines` (every machine
-that reported it), the numbers of the machine that read them last, and `threads` as `{id, name,
-working}` for threads the hub has. A refusal one machine met stands for the account until that
-machine reports again or its `until` has passed (not every machine tracks refusals); `active` is
+that reported it), the numbers of the machine that read them last, a key's `spend` added up over the
+machines (a figure sent on an earlier UTC day or month is left out of `today` or `month`), and
+`threads` as `{id, name, working}` for threads the hub has. A refusal one machine met stands for the
+account until that machine reports again or its `until` has passed (not every machine tracks refusals); `active` is
 true when any machine runs sessions on it, and `active_on` names those machines. Other people get 403. `USAGE_PLANS` is sent to the owner's
 devices when a machine reports. Reports are kept over a hub restart; a machine whose bot was removed
 no longer counts.

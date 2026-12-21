@@ -143,15 +143,30 @@ function account(v: unknown): Reported {
 // same login), else by id.
 const lineOf = (a: Reported) => (a.account ? `${a.provider}\0${a.kind}\0${a.account.toLowerCase()}` : a.id)
 
+// A key's spend is each machine's own count of its own runs, by UTC day and month: over the machines
+// it is their sum, and a figure from an earlier day or month is not today's or this month's.
+function spendNow(counts: Array<{ spend: NonNullable<Reported['spend']>; at: number }>, now: number) {
+  const day = (t: number) => new Date(t).toISOString().slice(0, 10)
+  const today = day(now)
+  const sum = { today: 0, month: 0 }
+  for (const { spend, at } of counts) {
+    if (day(at) === today) sum.today += spend.today
+    if (day(at).slice(0, 7) === today.slice(0, 7)) sum.month += spend.month
+  }
+  const cents = (n: number) => Math.round(n * 100) / 100
+  return { today: cents(sum.today), month: cents(sum.month) }
+}
+
 export class PlanUsage {
-  private reports = new Map<string, Reported[]>()
+  // `at`: when the machine sent it, by the hub's clock.
+  private reports = new Map<string, { accounts: Reported[]; at: number }>()
   private actions = new Map<string, { machine: string; done: (answer: { ok: boolean; error?: string }) => void }>()
 
   constructor(private readonly hub: Hub) {}
 
   async init() {
     await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS plan_usage (machine TEXT PRIMARY KEY, accounts TEXT NOT NULL, at INTEGER NOT NULL)')
-    for (const row of (await this.hub.store.db.execute('SELECT machine, accounts FROM plan_usage')).rows) this.reports.set(String(row['machine']), JSON.parse(String(row['accounts'])) as Reported[])
+    for (const row of (await this.hub.store.db.execute('SELECT machine, accounts, at FROM plan_usage')).rows) this.reports.set(String(row['machine']), { accounts: JSON.parse(String(row['accounts'])) as Reported[], at: Number(row['at']) })
   }
 
   // PUT /hub/usage/plans {accounts}: everything this machine runs on now. It replaces the
@@ -172,9 +187,10 @@ export class PlanUsage {
     const accounts = (Array.isArray(body['accounts']) ? body['accounts'] : bad('accounts must be a list')).map(account)
     if (new Set(accounts.map((a) => a.id)).size !== accounts.length) bad('account ids must differ')
     const key = machine.toLowerCase()
-    this.reports.set(key, accounts)
-    await this.hub.store.db.execute({ sql: 'INSERT INTO plan_usage (machine, accounts, at) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET accounts = excluded.accounts, at = excluded.at', args: [key, JSON.stringify(accounts), Date.now()] })
-    this.hub.events.send('USAGE_PLANS', { at: Date.now() }, { hubOwner: true })
+    const at = Date.now()
+    this.reports.set(key, { accounts, at })
+    await this.hub.store.db.execute({ sql: 'INSERT INTO plan_usage (machine, accounts, at) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET accounts = excluded.accounts, at = excluded.at', args: [key, JSON.stringify(accounts), at] })
+    this.hub.events.send('USAGE_PLANS', { at }, { hubOwner: true })
     return { accounts: accounts.length }
   }
 
@@ -188,17 +204,18 @@ export class PlanUsage {
   async read(): Promise<{ accounts: PlanAccount[] }> {
     const active = await this.machines()
     const key = lineOf
-    const merged = new Map<string, { newest: Reported; refused: Reported | null; active: boolean; machines: Set<string>; activeOn: Set<string>; threads: Map<string, boolean | undefined> }>()
+    const merged = new Map<string, { newest: Reported; refused: Reported | null; spent: Parameters<typeof spendNow>[0]; active: boolean; machines: Set<string>; activeOn: Set<string>; threads: Map<string, boolean | undefined> }>()
     const now = Date.now()
-    for (const [machine, accounts] of this.reports) {
+    for (const [machine, { accounts, at }] of this.reports) {
       if (!active.has(machine)) continue
       for (const reported of accounts) {
-        const entry = merged.get(key(reported)) ?? { newest: reported, refused: null, active: false, machines: new Set<string>(), activeOn: new Set<string>(), threads: new Map<string, boolean | undefined>() }
+        const entry = merged.get(key(reported)) ?? { newest: reported, refused: null, spent: [], active: false, machines: new Set<string>(), activeOn: new Set<string>(), threads: new Map<string, boolean | undefined>() }
         if (reported.read_at > entry.newest.read_at) entry.newest = reported
         // A refusal is the account's, whichever machine met it (not every machine tracks them):
         // it stands until that machine says otherwise or its time has passed.
         const stands = reported.status !== 'ok' && !(typeof reported.until === 'number' && reported.until <= now)
         if (stands && (!entry.refused || reported.read_at > entry.refused.read_at)) entry.refused = reported
+        if (reported.spend) entry.spent.push({ spend: reported.spend, at })
         entry.active ||= reported.active === true
         entry.machines.add(machine)
         if (reported.active === true) entry.activeOn.add(machine)
@@ -208,8 +225,8 @@ export class PlanUsage {
     }
     const ids = [...new Set([...merged.values()].flatMap((entry) => [...entry.threads.keys()]))]
     const names = new Map(ids.length ? (await this.hub.twin.prisma.channel.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((c) => [c.id, c.name ?? '']) : [])
-    const accounts = [...merged.values()].map(({ newest, refused, active: used, machines, activeOn, threads }): PlanAccount => {
-      const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, ...rest } = newest
+    const accounts = [...merged.values()].map(({ newest, refused, spent, active: used, machines, activeOn, threads }): PlanAccount => {
+      const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, spend: _spend, ...rest } = newest
       // No refusal stands: usable, also when the newest report is a refusal whose time has passed.
       const state: Pick<Reported, 'status' | 'since' | 'until' | 'limited_by'> = refused ?? (newest.status === 'ok' ? newest : { status: 'ok' })
       return {
@@ -218,6 +235,7 @@ export class PlanUsage {
         ...(state.since !== undefined && { since: state.since }),
         ...(state.until !== undefined && { until: state.until }),
         ...(state.limited_by && { limited_by: state.limited_by }),
+        ...(spent.length > 0 && { spend: spendNow(spent, now) }),
         ...((used || newest.active !== undefined) && { active: used }),
         machines: [...machines].map((m) => active.get(m) ?? m).sort((a, b) => a.localeCompare(b)),
         ...((used || newest.active !== undefined) && { active_on: [...activeOn].map((m) => active.get(m) ?? m).sort((a, b) => a.localeCompare(b)) }),
@@ -244,7 +262,7 @@ export class PlanUsage {
     const active = await this.machines()
     // The line as read() makes it, named by its newest report's id; each machine on it with its own id.
     const lines = new Map<string, { newest: Reported; holders: Map<string, string> }>()
-    for (const [machine, accounts] of this.reports) {
+    for (const [machine, { accounts }] of this.reports) {
       if (!active.has(machine)) continue
       for (const reported of accounts) {
         const entry = lines.get(lineOf(reported)) ?? { newest: reported, holders: new Map<string, string>() }

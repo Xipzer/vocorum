@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, one: string, two: string, bot: Client<true>, socket: WebSocket
 const frames: Array<{ t: string }> = []
@@ -93,4 +93,27 @@ test('one login on two machines is one line by its account; a refusal one machin
   await report([{ ...base, id: 'cred_desk', status: 'ok', threads: [thread.id], last_limited: { at: 1000, until: 61_000, limit: 'seven_day', model: 'gpt-5' }, read_at: 9000 }])
   expect((await plans()).find((a) => a['provider'] === 'ChatGPT')).toMatchObject({ threads: [{ id: thread.id, name: 'By id' }], last_limited: { at: 1000, ms: 60_000, limit: 'seven_day', model: 'gpt-5' } })
   for (const wrong of [{ active: 'yes' }, { balance: { amount: -1 } }, { extra: { used: 1 } }, { limited_by: 'x' }]) expect((await report([{ ...base, id: 'x', status: 'ok', ...wrong }])).status, JSON.stringify(wrong)).toBe(400)
+})
+
+test("a key's spend is every machine's runs on it, and only of this day and this month", async () => {
+  const key = (today: number, month: number, read_at = Date.now()) => ({ id: 'openai:key:77aa', provider: 'OpenAI', kind: 'key', name: 'Shared key', status: 'ok', limits: [], spend: { today, month }, threads: [], read_at })
+  // Read at the hub: forty days on, this device is no longer signed in.
+  const spend = async () => (await t.hub.planUsage.read()).accounts.find((a) => a.id === 'openai:key:77aa')?.spend
+  await report([key(12.1, 210.2)], one)
+  await report([key(0.2, 3.1)], two)
+  expect(await spend()).toEqual({ today: 12.3, month: 213.3 })
+  // The machine that reads last does not decide it, and its next report replaces only its own part.
+  await report([key(13.1, 211.2)], one)
+  expect(await spend()).toEqual({ today: 13.3, month: 214.3 })
+  // Forty days on, one machine has been off since: its old total is not this month's.
+  const back = wallClockForward(40 * 86_400_000)
+  try {
+    expect(await spend()).toEqual({ today: 0, month: 0 })
+    await report([key(1, 5)], two)
+    expect(await spend()).toEqual({ today: 1, month: 5 })
+  } finally { back() }
+  // An account that counts no spend claims none.
+  await report([{ ...key(0, 0), spend: undefined }], one)
+  await report([], two)
+  expect(await spend()).toBeUndefined()
 })
