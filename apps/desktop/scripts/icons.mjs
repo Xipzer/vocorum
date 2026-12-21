@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
-import { COLOURWAYS, INK_BOX, MARK, markBody, tileBody } from '../../../scripts/app-icons.mjs'
+import { COLOURWAYS, INK_BOX, MARK, markBody, pageIconSource, tileBody } from '../../../scripts/app-icons.mjs'
 
 const web = path.resolve(import.meta.dirname, '../../../web/public')
 const dest = path.resolve(import.meta.dirname, '../src-tauri/icons')
@@ -67,8 +67,9 @@ if (!process.argv.includes('--tray')) {
   const dock = (n) => sharp(Buffer.from(rounded(tileBody(first, 0, n <= 32), n, (48 * (1024 / 824) - 48) / 2))).ensureAlpha().png().toBuffer()
   const mac = Object.fromEntries(await Promise.all([16, 32, 64, 128, 256, 512, 1024].map(async (n) => [n, await dock(n)])))
   await fs.writeFile(path.join(dest, 'icon.icns'), icns([['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024]].map(([t, n]) => [t, mac[n]])))
-  // The page's own icon (web/public/icon.svg, the first choice with its corners cut) as pictures.
-  const page = await fs.readFile(path.join(web, 'icon.svg'), 'utf8')
+  // The page's own icon (web/public/icon.svg, the first choice with its corners cut) as pictures,
+  // painted from its filtered drawing (the files in web/public carry none: a browser blurs it).
+  const page = pageIconSource()
   for (const size of [192, 512]) await paint(page, size, path.join(web, `icon-${size}.png`))
   // iPhone and iPad: the first choice's tile (web/public/icons/<id>.svg), the mark on its ground.
   // iOS cuts the corners itself, so the ground fills the square and the default image has no alpha
@@ -77,7 +78,8 @@ if (!process.argv.includes('--tray')) {
   // which iOS colours with the person's tint. The build copies this folder into the Xcode project
   // in place of the default icon that `tauri ios init` puts there.
   const choices = JSON.parse(await fs.readFile(path.resolve(web, '../src/app-icons.json'), 'utf8'))
-  const tileOf = async (id) => (await fs.readFile(path.join(web, 'icons', `${id}.svg`), 'utf8')).replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')
+  // Painted from the filtered drawing; web/public/icons/<id>.svg is the same tile without the filter.
+  const tileOf = async (id) => `\n  ${tileBody(COLOURWAYS.find((c) => c.id === id))}\n`
   const ios = (inner) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="1024" height="1024">${inner}</svg>`)
   const tinted = (file) => sharp(ios(`<rect width="48" height="48" fill="black"/>${MARK('white')}`)).flatten({ background: 'black' }).removeAlpha().toColourspace('b-w').png().toFile(file)
   const set = path.join(dest, 'ios/AppIcon.appiconset')

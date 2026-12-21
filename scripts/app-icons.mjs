@@ -11,7 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // The original V. Round caps and join extend the centre line by half a stroke on every side.
-export const MARK = (ink) => `<path d="M12 14 24 34 36 14" fill="none" stroke="${ink}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`
+export const MARK = (ink, width = 4.5, extra = '') => `<path d="M12 14 24 34 36 14" fill="none" stroke="${ink}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${extra}/>`
 export const INK_BOX = { x: 9.75, y: 11.75, width: 28.5, height: 24.5 }
 
 // In picker order; the first is the default. `tile` is a solid colour or a pair of
@@ -54,8 +54,29 @@ const grad = (id, [x1, y1, x2, y2], stops, user) =>
 // The mark's light runs from the top of its ink to its foot, the same for every finish.
 const inkSpan = (id, stops) => grad(id, [0, INK_BOX.y, 0, INK_BOX.y + INK_BOX.height], stops, true)
 const dark = (c) => hex(c).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0) < 128
+// The soft shadow under the mark: its ink blurred by BLUR and dropped by DROP, in the ground's shade.
+const BLUR = 0.7, DROP = 0.8
 const shadow = (tile, strength) =>
-  `<filter id="d" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="0.7"/><feOffset dy="0.8" result="b"/><feFlood flood-color="${mix(tile, K, 0.65)}" flood-opacity="${strength}"/><feComposite in2="b" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>`
+  `<filter id="d" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="${BLUR}"/><feOffset dy="${DROP}" result="b"/><feFlood flood-color="${mix(tile, K, 0.65)}" flood-opacity="${strength}"/><feComposite in2="b" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>`
+// The same shadow without a filter, for a tile a browser draws as a picture: WebKit paints an SVG
+// filter inside an <img> or a CSS url() at one pixel per CSS pixel, so on a 3x screen the whole
+// mark goes soft (Xipz, 21 Dec: Satin and Mercury blurred beside the flat tiles on his iPhone).
+// Strokes 0.4 apart, widest and faintest first, each with the opacity that brings the stack to
+// the blurred edge's coverage there: the shadow's strength times the normal curve's tail.
+const tail = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2), e = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-x * x / 2); return x >= 0 ? e / 2 : 1 - e / 2 }
+const softShadow = (tile, strength) => {
+  const colour = mix(tile, K, 0.65)
+  let below = 0
+  const layers = []
+  for (let r = 1.4; r > -1.5; r -= 0.4) {
+    const reach = Math.round(r * 10) / 10
+    const cover = strength * tail((reach - 0.2) / BLUR)
+    const alpha = 1 - (1 - cover) / (1 - below)
+    below = cover
+    layers.push(MARK(colour, Math.round((4.5 + 2 * reach) * 10) / 10, ` stroke-opacity="${alpha.toFixed(3)}"`))
+  }
+  return `<g transform="translate(0 ${DROP})">${layers.join('')}</g>`
+}
 // A lit upper rim and a shaded foot, inside the curve the tile is shown with (a full tile is cut
 // by iOS and the Dock, so its rim follows their curve while its ground stays square).
 const rim = (rx, top, foot) => [
@@ -70,8 +91,9 @@ const sky = (rx) => `<path d="M0 ${rx}${rx ? `A${rx} ${rx} 0 0 1 ${rx} 0H${48 - 
 // Use its midpoint for the tab, the shadow and the tint at the foot of the V.
 const baseColour = (tile) => Array.isArray(tile) ? mix(tile[0], tile[1], 0.5) : tile
 const diagonal = [0, 0, 1, 1]
+// `picture`: drawn by a browser as an image (no filter); otherwise painted to PNG, where it may use one.
 const FINISHES = {
-  satin: (c, rx) => {
+  satin: (c, rx, picture) => {
     const [r, edge] = rim(rx, 0.55, 0.25)
     const tile = baseColour(c.tile)
     const [start, end] = Array.isArray(c.tile) ? c.tile : [tile, tile]
@@ -79,32 +101,33 @@ const FINISHES = {
     return {
       defs: grad('t', Array.isArray(c.tile) ? diagonal : [0.25, 0, 0.75, 1], [[0, mix(start, W, 0.12)], [0.5, tile], [1, mix(end, K, 0.16)]]) +
         `<radialGradient id="s" cx="14" cy="3" r="34" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${W}" stop-opacity="0.24"/><stop offset="1" stop-color="${W}" stop-opacity="0"/></radialGradient>` +
-        r + inkSpan('i', [[0, mix(c.ink, W, 0.4)], [0.38, c.ink], [0.72, mix(c.ink, foot, 0.55)], [1, foot]]) + shadow(tile, 0.45),
+        r + inkSpan('i', [[0, mix(c.ink, W, 0.4)], [0.38, c.ink], [0.72, mix(c.ink, foot, 0.55)], [1, foot]]) + (picture ? '' : shadow(tile, 0.45)),
       ground: square(rx, 'url(#t)') + square(rx, 'url(#s)') + edge,
-      mark: `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
+      mark: picture ? softShadow(tile, 0.45) + MARK('url(#i)') : `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
     }
   },
-  mercury: (c, rx) => {
+  mercury: (c, rx, picture) => {
     const [r, edge] = rim(rx, 0.9, 0.3)
     return {
       defs: grad('t', [0.15, 0, 0.85, 1], [[0, '#fbfcff'], [0.4, '#d3d6e0'], [0.62, '#b3b8c8'], [1, '#e9ebf1']]) +
         grad('s', [0, 0, 0, 1], [[0, W, 0.5], [1, W, 0]]) + r +
-        inkSpan('i', [[0, mix(c.ink, W, 0.28)], [0.55, c.ink], [1, mix(c.ink, K, 0.22)]]) + shadow('#8a90a6', 0.5),
+        inkSpan('i', [[0, mix(c.ink, W, 0.28)], [0.55, c.ink], [1, mix(c.ink, K, 0.22)]]) + (picture ? '' : shadow('#8a90a6', 0.5)),
       ground: square(rx, 'url(#t)') + sky(rx) + edge,
-      mark: `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
+      mark: picture ? softShadow('#8a90a6', 0.5) + MARK('url(#i)') : `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
     }
   },
 }
 
 /** A choice's tile and mark, without the <svg> around them. `rx` rounds the ground (and its rim);
- * `flat` draws a finished choice in its flat colours, for the small sizes. */
-export function tileBody(c, rx = 0, flat = false) {
+ * `flat` draws a finished choice in its flat colours, for the small sizes; `picture` draws it for a
+ * browser to show as an image (web/public), with no filter. */
+export function tileBody(c, rx = 0, flat = false, picture = false) {
   if (!c.finish || flat) {
     const wash = !flat && Array.isArray(c.tile) && grad('g', diagonal, [[0, c.tile[0]], [1, c.tile[1]]])
     const ground = wash ? `<defs>${wash}</defs>${square(rx, 'url(#g)')}` : square(rx, baseColour(c.tile))
     return `${ground}\n  ${MARK(c.ink)}`
   }
-  const f = FINISHES[c.finish](c, rx)
+  const f = FINISHES[c.finish](c, rx, picture)
   return `<defs>${f.defs}</defs>\n  ${f.ground}\n  ${f.mark}`
 }
 /** The mark alone with its finish (no ground), for iOS's dark appearance. */
@@ -113,7 +136,9 @@ export const markBody = (c) => {
   const f = FINISHES[c.finish](c, 0)
   return `<defs>${f.defs}</defs>${f.mark}`
 }
-const svg = (c, rx, flat) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="512" height="512">\n  ${tileBody(c, rx, flat)}\n</svg>\n`
+const svg = (c, rx, flat, picture = true) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="512" height="512">\n  ${tileBody(c, rx, flat, picture)}\n</svg>\n`
+/** The page's own icon as the PNGs are painted from it (a painter draws the filter at full size). */
+export const pageIconSource = () => svg(COLOURWAYS[0], ROUND, false, false)
 
 /** Every text file this writes, by its path from the repository's root. */
 export function appIconFiles() {
@@ -139,5 +164,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   // Painted as apps/desktop/scripts/icons.mjs paints them, so either script leaves the same pictures.
   const { default: sharp } = await import('sharp')
-  for (const [size, file] of Object.entries(PAGE_PNGS)) await sharp(Buffer.from(files['web/public/icon.svg'])).resize(Number(size), Number(size)).ensureAlpha().png().toFile(path.join(root, file))
+  for (const [size, file] of Object.entries(PAGE_PNGS)) await sharp(Buffer.from(pageIconSource())).resize(Number(size), Number(size)).ensureAlpha().png().toFile(path.join(root, file))
 }

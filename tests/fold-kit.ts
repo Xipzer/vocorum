@@ -264,7 +264,7 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
   // `windows`: the page is told it is the Windows app (its title bar drawn), with the app's
   // bridge standing in for the Rust side and its events from the hub's own socket.
   // `ios`: the page is told it is the iPhone or iPad app (IOS_APP_FEATURES, or the features given).
-  const page = async (size: Size = 'desktop', storage: Record<string, string> = {}, { touch = size === 'phone', windows = false, ios = false, locale }: { touch?: boolean; windows?: boolean; ios?: boolean | string[]; /** The device's language ('en-US'): what Auto time follows. */ locale?: string } = {}): Promise<Page> => {
+  const page = async (size: Size = 'desktop', storage: Record<string, string> = {}, { touch = size === 'phone', windows = false, ios = false, locale, scale }: { touch?: boolean; windows?: boolean; ios?: boolean | string[]; /** The device's language ('en-US'): what Auto time follows. */ locale?: string; /** Device pixels per CSS pixel (an iPhone's 3). */ scale?: number } = {}): Promise<Page> => {
     const phone = size === 'phone'
     const key = phone ? 'phone' : 'desktop'
     if (!cookies.has(key)) cookies.set(key, (await pairedDevice(hub, key)).cookie!)
@@ -277,6 +277,7 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
       reducedMotion: 'reduce',
       extraHTTPHeaders: { 'tailscale-user-login': LOGIN },
       ...(locale && { locale }),
+      ...(scale && { deviceScaleFactor: scale }),
       ...(windows && { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' }),
       // The app's web view says what the device is, as his do: what the page decides by the device (no title bar
       // on a handheld, no desktop updates) is then decided as on them, not as on the test machine's Linux.

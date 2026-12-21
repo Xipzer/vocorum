@@ -12,7 +12,7 @@ import { COLOURWAYS, INK_BOX, MARK, PAGE_PNGS, RETIRED, appIconFiles, tileBody }
 
 const root = path.resolve(import.meta.dirname, '..')
 const colourways = COLOURWAYS as Array<{ id: string; name: string; tile: string | string[]; ink: string; finish?: string }>
-const body = tileBody as (c: (typeof colourways)[number], rx?: number, flat?: boolean) => string
+const body = tileBody as (c: (typeof colourways)[number], rx?: number, flat?: boolean, picture?: boolean) => string
 const files = appIconFiles() as Record<string, string>
 
 test('app icons: the tiles, the page’s own icon and the picker’s list are what the script draws (run node scripts/app-icons.mjs)', async () => {
@@ -83,14 +83,16 @@ test('app icons: every tile is the one mark in one colour on its ground', () => 
     if (c.finish) {
       expect(drawn, c.id).toContain(mark.replace('INK', 'url(#i)'))
       expect(drawn.match(/<(circle|image|text)\b/g), c.id).toBeNull()
-      expect(drawn.split(mark.replace(/ stroke="INK"[\s\S]*/, '')).length, c.id).toBe(2)
+      // Its shadow is that mark again, widened in steps (no filter: web/public is drawn as images).
+      expect(drawn.split(mark.replace('INK', 'url(#i)')).length, c.id).toBe(2)
+      expect(drawn.replace(/<g transform="translate\(0 0\.8\)">[\s\S]*?<\/g>/, '').split(mark.replace(/ stroke="INK"[\s\S]*/, '')).length, c.id).toBe(2)
     }
   }
   // The page's own icon is the first choice with its corners cut.
-  expect(files['web/public/icon.svg']).toContain(body(colourways[0]!, 10))
+  expect(files['web/public/icon.svg']).toContain(body(colourways[0]!, 10, false, true))
   // The tab uses solid colours even when the full-size tile has a gradient.
   expect(files['web/public/favicon.svg']).toContain(body(colourways[0]!, 10, true))
-  for (const c of colourways) expect(files[`web/public/icons/small/${c.id}.svg`], c.id).toBe(c.finish || Array.isArray(c.tile) ? files[`web/public/icons/${c.id}.svg`]!.replace(body(c), body(c, 0, true)) : files[`web/public/icons/${c.id}.svg`])
+  for (const c of colourways) expect(files[`web/public/icons/small/${c.id}.svg`], c.id).toBe(c.finish || Array.isArray(c.tile) ? files[`web/public/icons/${c.id}.svg`]!.replace(body(c, 0, false, true), body(c, 0, true)) : files[`web/public/icons/${c.id}.svg`])
   expect(colourways[0]!.id).toBe('blurple-satin')
 })
 
