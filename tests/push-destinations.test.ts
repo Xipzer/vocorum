@@ -112,9 +112,43 @@ test('a changed web account is refused even with the same endpoint', async () =>
   expect(counts()).toEqual([1, 0])
 })
 
-test('an endpoint also bound to a second pairing is ambiguous', async () => {
+test('someone else subscribing the same browser takes it over: the owner notice does not reach it', async () => {
   await during(async () => { await t.hub.store.setPushSubscription(await device('web', 'other'), sub()) })
   expect(counts()).toEqual([1, 0])
+  await message(`<@${owner}> later`)
+  await t.hub.notifications.flush()
+  expect(web).not.toHaveBeenCalled()
+})
+
+test('an endpoint still held by two live pairings is ambiguous', async () => {
+  const other = await device('web', 'other')
+  await t.hub.store.db.execute({ sql: 'INSERT INTO push_subscriptions (device_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)', args: [other, sub().endpoint, 'unused', 'unused', Date.now()] })
+  await message()
+  await t.hub.notifications.flush()
+  expect(counts()).toEqual([1, 0])
+})
+
+// Reviewer Part 22j: signing out ended only the session, so the same browser paired again held
+// its endpoint on two live pairings and got no Web Push at all.
+test('a browser that signs out and pairs again gets its notices', async () => {
+  const login = await t.hub.store.createSession(browser, 60_000, 'bearer')
+  // What /client/auth/logout runs for this browser's sign-out.
+  await t.hub.auth.logout({ headers: { authorization: `Bearer ${login.token}` } } as never)
+  expect((await t.hub.store.pushSubscriptions()).some(x => x.deviceId === browser)).toBe(false)
+  const again = await device('web')
+  await t.hub.store.setPushSubscription(again, sub())
+  await message()
+  await t.hub.notifications.flush()
+  expect(web.mock.calls.map(([x]) => x.deviceId)).toEqual([again])
+})
+
+test('a browser paired again without signing out moves its endpoint to the new pairing', async () => {
+  const again = await device('web')
+  await t.hub.store.setPushSubscription(again, sub())
+  await message()
+  await t.hub.notifications.flush()
+  expect(web.mock.calls.map(([x]) => x.deviceId)).toEqual([again])
+  expect((await t.hub.store.pushSubscriptions()).filter(x => x.endpoint === sub().endpoint).map(x => x.deviceId)).toEqual([again])
 })
 
 test('a stale endpoint does not suppress an unchanged browser', async () => {

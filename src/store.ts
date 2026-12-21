@@ -1027,13 +1027,18 @@ export class HubStore {
   // millisecond. Only reads made by this running Hub can still be waiting to send.
   private lastSubscriptionAt = 0
 
+  // An endpoint is one browser, and it belongs to the pairing that subscribed it last: a browser
+  // signed in again, or by someone else, takes it from its earlier pairing in the same write.
   async setPushSubscription(deviceId: string, target: { endpoint: string; p256dh: string; auth: string }) {
     this.lastSubscriptionAt = Math.max(Date.now(), this.lastSubscriptionAt + 1)
-    await this.db.execute({
-      sql: `INSERT INTO push_subscriptions (device_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(device_id) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at`,
-      args: [deviceId, target.endpoint, target.p256dh, target.auth, this.lastSubscriptionAt],
-    })
+    await this.db.batch([
+      { sql: 'DELETE FROM push_subscriptions WHERE endpoint = ? AND device_id != ?', args: [target.endpoint, deviceId] },
+      {
+        sql: `INSERT INTO push_subscriptions (device_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
+              ON CONFLICT(device_id) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at`,
+        args: [deviceId, target.endpoint, target.p256dh, target.auth, this.lastSubscriptionAt],
+      },
+    ], 'write')
   }
 
   async deletePushSubscription(deviceId: string) {
@@ -1054,7 +1059,8 @@ export class HubStore {
   }
 
   // The same pairing, owner and subscription as when it was read, and no other live pairing
-  // holds its endpoint (then it is not clear whose browser it is).
+  // holds its endpoint (then it is not clear whose browser it is: only rows written before a new
+  // subscription took the endpoint over can be left that way).
   private subscriptionMatch(t: PushSubscription) {
     return {
       sql: `SELECT p.device_id FROM push_subscriptions p JOIN devices d ON d.id = p.device_id
@@ -1248,8 +1254,13 @@ export class HubStore {
     return device
   }
 
+  // Signing out also ends the pairing's Web Push: the browser no longer speaks for it.
   async deleteSession(token: string) {
-    await this.db.execute({ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [sha256(token)] })
+    const hash = sha256(token)
+    await this.db.batch([
+      { sql: 'DELETE FROM push_subscriptions WHERE device_id IN (SELECT device_id FROM sessions WHERE token_hash = ?)', args: [hash] },
+      { sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [hash] },
+    ], 'write')
   }
 
   // --- attachments
