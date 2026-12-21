@@ -599,6 +599,8 @@ export const api = {
   deleteRole: (guildId: string, roleId: string) => call<{ deleted: string }>(`/client/guilds/${guildId}/roles/${roleId}`, { method: 'DELETE' }),
   setOverwrite: (channelId: string, targetId: string, body: { type: 0 | 1; allow: string; deny: string } | null) =>
     call<{ channel_id: string; permission_overwrites: Overwrite[] }>(`/client/channels/${channelId}/permissions/${targetId}`, body ? { method: 'PUT', json: body } : { method: 'DELETE' }),
+  setPrivate: (channelId: string, body: { private: boolean; seen: string }) =>
+    call<{ channel_id: string; permission_overwrites: Overwrite[] }>(`/client/channels/${channelId}/private`, { method: 'PUT', json: body }),
   reviewCategory: (id: string) => call<{ channel_id: string; category_id: string; channel: string; category: string; before: Overwrite[]; source: Overwrite[]; revision: string }>(`/client/channels/${id}/category-sync`, { cache: 'no-store' }),
   syncCategory: (id: string, revision: string) => call<{ channel_id: string; category_id: string }>(`/client/channels/${id}/category-sync`, { method: 'POST', json: { revision } }),
 }

@@ -107,6 +107,7 @@ export const MESSAGE_NONCE_FEATURE = 'message-nonce'
 const MENTIONS_DISMISS_FEATURE = 'mentions-dismiss'
 // In /client/state features: PATCH /client/guilds/:id/roles moves several roles at once (Members.moveRoles).
 const ROLE_POSITIONS_FEATURE = 'role-positions'
+const PRIVATE_CHANNEL_FEATURE = 'private-channel'
 const SEARCH_SCOPE_FEATURE = 'search-scope'
 const SEARCH_TOOLS_FEATURE = 'search-tools'
 
@@ -860,7 +861,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, 'suppress-embeds', 'delete-if-unchanged', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE] : [])],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'delete-if-unchanged', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.

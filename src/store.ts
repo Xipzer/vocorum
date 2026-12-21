@@ -3,7 +3,7 @@
 
 import crypto from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { openSqlite, type InStatement, type InValue, type Row, type SqliteDb } from './sqlite.ts'
+import { openSqlite, type InStatement, type InValue, type ResultSet, type Row, type SqliteDb } from './sqlite.ts'
 import { loadConfig, snowflake, type HubPaths } from './config.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust, type TrustConfig } from './machine-trust.ts'
 import { outsideWriter } from './switch-fence.ts'
@@ -355,6 +355,21 @@ export type ChosenStatus = 'online' | 'idle' | 'dnd' | 'invisible'
 export type CustomStatus = { text: string; expiresAt: number | null }
 export type Profile = { color: number | null; showPresence: boolean; showActivity: boolean; tailscaleLogin: string | null; status: ChosenStatus; customStatus: CustomStatus | null }
 export type Overwrite = { id: string; type: 0 | 1; allow: string; deny: string }
+export type OverwriteChange = Overwrite | { id: string; remove: true }
+const overwriteStatement = (channelId: string, o: OverwriteChange): InStatement => 'remove' in o
+  ? { sql: 'DELETE FROM channel_overwrites WHERE channel_id = ? AND target_id = ?', args: [channelId, o.id] }
+  : {
+      sql: 'INSERT INTO channel_overwrites (channel_id, target_id, type, allow, deny) VALUES (?, ?, ?, ?, ?) ON CONFLICT(channel_id, target_id) DO UPDATE SET type = excluded.type, allow = excluded.allow, deny = excluded.deny',
+      args: [channelId, o.id, o.type, o.allow, o.deny],
+    }
+// Read under the lock of the write they guard.
+type Read = (input: InStatement) => ResultSet
+const overwritesAre = (read: Read, channelId: string, expected: Overwrite[]) => {
+  const { rows } = read({ sql: 'SELECT target_id, type, allow, deny FROM channel_overwrites WHERE channel_id = ?', args: [channelId] })
+  return rows.length === expected.length && rows.every(r => expected.some(o =>
+    o.id === r['target_id'] && o.type === r['type'] && o.allow === r['allow'] && o.deny === r['deny']))
+}
+const deviceStays = (read: Read, device: string) => read({ sql: 'SELECT id FROM devices WHERE id = ? AND revoked_at IS NULL', args: [device] }).rows.length === 1
 
 export type GuildRow = { id: string; name: string; icon: string | null; position: number }
 
@@ -706,27 +721,20 @@ export class HubStore {
       { sql: 'DELETE FROM channel_overwrites WHERE channel_id = ?', args: [channel] },
       { sql: `INSERT INTO channel_overwrites (channel_id, target_id, type, allow, deny)
               SELECT ?, target_id, type, allow, deny FROM channel_overwrites WHERE channel_id = ?`, args: [channel, category] },
-    ], 'write', read => {
-      const matches = (id: string, expected: Overwrite[]) => {
-        const { rows } = read({ sql: 'SELECT target_id, type, allow, deny FROM channel_overwrites WHERE channel_id = ?', args: [id] })
-        return rows.length === expected.length && rows.every(r => expected.some(o =>
-          o.id === r['target_id'] && o.type === r['type'] && o.allow === r['allow'] && o.deny === r['deny']))
-      }
-      return current() && read({ sql: 'SELECT id FROM devices WHERE id = ? AND revoked_at IS NULL', args: [device] }).rows.length === 1 &&
-        matches(channel, before) && matches(category, source)
-    })
+    ], 'write', read => current() && deviceStays(read, device) && overwritesAre(read, channel, before) && overwritesAre(read, category, source))
     return result.length === 2
   }
 
-  async setOverwrite(channelId: string, overwrite: Overwrite | { id: string; remove: true }) {
-    if ('remove' in overwrite) {
-      await this.db.execute({ sql: 'DELETE FROM channel_overwrites WHERE channel_id = ? AND target_id = ?', args: [channelId, overwrite.id] })
-      return
-    }
-    await this.db.execute({
-      sql: 'INSERT INTO channel_overwrites (channel_id, target_id, type, allow, deny) VALUES (?, ?, ?, ?, ?) ON CONFLICT(channel_id, target_id) DO UPDATE SET type = excluded.type, allow = excluded.allow, deny = excluded.deny',
-      args: [channelId, overwrite.id, overwrite.type, overwrite.allow, overwrite.deny],
-    })
+  async setOverwrite(channelId: string, overwrite: OverwriteChange) {
+    await this.db.execute(overwriteStatement(channelId, overwrite))
+  }
+
+  // Several at once or none: false when the channel's are not `before` any more, the device was
+  // signed out or `current` ended.
+  async setOverwrites(channelId: string, changes: OverwriteChange[], before: Overwrite[], device: string, current: () => boolean) {
+    const result = await this.db.batch(changes.map(c => overwriteStatement(channelId, c)), 'write',
+      read => current() && deviceStays(read, device) && overwritesAre(read, channelId, before))
+    return result.length === changes.length
   }
 
   // A unit's history is read newest first, SERVICE_HISTORY events at most (serviceEvents): what

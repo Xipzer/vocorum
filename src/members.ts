@@ -11,8 +11,10 @@ import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { ALL, P, parseBits, THREAD_TYPES } from './access.ts'
+import { channelAudience } from './channel-audience.ts'
 import type { Viewer } from './client-api.ts'
 import { deviceListener } from './config.ts'
+import type { Overwrite } from './store.ts'
 
 const INVITE_TTL_MS = 24 * 3600_000
 // Kimaki gives agent (shell) access to members with a role of this name, and
@@ -57,6 +59,7 @@ export class Members {
     if ((params = match('/client/guilds/:id/roles/:role', pathname)) && method === 'PATCH') return this.updateRole(v, params['id']!, params['role']!, await readJson(req))
     if ((params = match('/client/guilds/:id/roles/:role', pathname)) && method === 'DELETE') return this.deleteRole(v, params['id']!, params['role']!)
     if ((params = match('/client/channels/:id/category-sync', pathname)) && (method === 'GET' || method === 'POST')) return this.categorySync(req, v, params['id']!, method === 'POST' ? await readJson(req) : undefined)
+    if ((params = match('/client/channels/:id/private', pathname)) && method === 'PUT') return this.setPrivate(v, params['id']!, await readJson(req))
     if ((params = match('/client/channels/:id/permissions/:target', pathname)) && (method === 'PUT' || method === 'DELETE')) return this.setOverwrite(v, params['id']!, params['target']!, method === 'PUT' ? await readJson(req) : null)
     return undefined
   }
@@ -361,42 +364,82 @@ export class Members {
   // { type: 0 role | 1 member, allow, deny } or null to remove.
   private async setOverwrite(v: Viewer, channelId: string, targetId: string, body: Record<string, unknown> | null) {
     const channel = await this.hub.access.viewable(v.userId, channelId)
+    const change = await this.overwriteChange(v, channel, targetId, body)
+    if (change) await this.hub.store.setOverwrite(channelId, change)
+    return this.overwritesChanged(channel)
+  }
+
+  // { private, seen }: both rules of a private channel in one write, or neither. Who asks keeps access,
+  // and @everyone may not view it. seen: the audience his page showed (channel-audience.ts).
+  private async setPrivate(v: Viewer, channelId: string, body: Record<string, unknown>) {
+    const on = body['private']
+    if (typeof on !== 'boolean' || typeof body['seen'] !== 'string') throw new HttpError(400, 'Expected { private, seen }')
+    const { access, store } = this.hub
+    const channel = await access.viewable(v.userId, channelId)
+    const guildId = channel.guildId!
+    const view = await access.view(v.userId)
+    const before = (await store.overwrites()).get(channelId) ?? []
+    const roles = await this.prisma.role.findMany({ where: { guildId } })
+    const members = await this.prisma.guildMember.findMany({ where: { guildId }, select: { userId: true, roles: true } })
+    const stale = () => new HttpError(409, 'Server access changed. Check the audience and try again.')
+    if (body['seen'] !== channelAudience({
+      guildId, overwrites: before, botId: this.hub.options.config.botUserId,
+      roles: roles.map((r) => ({ id: r.id, permissions: String(r.permissions) })),
+      members: members.map((m) => ({ user_id: m.userId, roles: JSON.parse(m.roles) as string[] })),
+    })) throw stale()
+    const now = (id: string) => {
+      const o = before.find((o) => o.id === id)
+      return { allow: BigInt(o?.allow ?? '0'), deny: BigInt(o?.deny ?? '0') }
+    }
+    const rule = (type: 0 | 1, allow: bigint, deny: bigint) => (type === 0 && !allow && !deny ? null : { type, allow: String(allow), deny: String(deny) })
+    const everyone = now(guildId), self = now(v.userId)
+    const changes = [await this.overwriteChange(v, channel, guildId, on
+      ? rule(0, everyone.allow & ~P.VIEW_CHANNEL, everyone.deny | P.VIEW_CHANNEL)
+      : rule(0, everyone.allow, everyone.deny & ~P.VIEW_CHANNEL))]
+    if (on) changes.push(await this.overwriteChange(v, channel, v.userId, rule(1, self.allow | P.VIEW_CHANNEL, self.deny & ~P.VIEW_CHANNEL)))
+    if (!await store.setOverwrites(channelId, changes.filter((c) => c !== null), before, v.device.id, () => access.isCurrent(view))) throw stale()
+    return this.overwritesChanged(channel)
+  }
+
+  // What one override becomes (null: nothing to change), once it is this person's to change.
+  private async overwriteChange(v: Viewer, channel: { id: string; type: number; guildId: string | null }, targetId: string, body: Record<string, unknown> | null): Promise<Overwrite | { id: string; remove: true } | null> {
     if (THREAD_TYPES.has(channel.type)) throw new HttpError(400, 'Threads follow their channel\'s permissions')
     const guildId = channel.guildId!
     const actor = await this.me(v, guildId, 0n)
-    const inChannel = await this.hub.access.channel(v.userId, channelId)
+    const inChannel = await this.hub.access.channel(v.userId, channel.id)
     if (!actor.owner && (inChannel & P.ADMINISTRATOR) === 0n && (inChannel & P.MANAGE_ROLES) === 0n) throw new HttpError(403, 'Missing permissions')
-    const existing = (await this.hub.store.overwrites()).get(channelId)?.find((o) => o.id === targetId)
+    const existing = (await this.hub.store.overwrites()).get(channel.id)?.find((o) => o.id === targetId)
+    const scope = { owner: actor.owner, perms: actor.owner ? ALL : inChannel }
     if (body === null) {
-      if (existing) {
-        if (existing.type === 0 && targetId !== guildId) this.below(actor, (await this.role(guildId, targetId)).position)
-        if (existing.type === 1) await this.reachable(v, actor, guildId, targetId)
-        this.checkGrant({ owner: actor.owner, perms: actor.owner ? ALL : inChannel }, 0n, BigInt(existing.deny))
-        await this.hub.store.setOverwrite(channelId, { id: targetId, remove: true })
-      }
-    } else {
-      const type = body['type']
-      if (type !== 0 && type !== 1) throw new HttpError(400, 'type must be 0 (role) or 1 (member)')
-      if (type === 0) {
-        const role = await this.role(guildId, targetId)
-        if (targetId !== guildId) this.below(actor, role.position)
-      } else {
-        if (!(await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: targetId } } }))) throw new HttpError(404, 'Unknown member')
-        await this.reachable(v, actor, guildId, targetId)
-      }
-      const allow = bits(body['allow'] ?? '0', 'allow')
-      const deny = bits(body['deny'] ?? '0', 'deny')
-      if (allow & deny) throw new HttpError(400, 'A permission cannot be both allowed and denied')
-      const scope = { owner: actor.owner, perms: actor.owner ? ALL : inChannel }
-      this.checkGrant(scope, BigInt(existing?.allow ?? '0'), allow)
-      this.checkGrant(scope, BigInt(existing?.deny ?? '0'), deny)
-      await this.hub.store.setOverwrite(channelId, { id: targetId, type, allow: String(allow), deny: String(deny) })
+      if (!existing) return null
+      if (existing.type === 0 && targetId !== guildId) this.below(actor, (await this.role(guildId, targetId)).position)
+      if (existing.type === 1) await this.reachable(v, actor, guildId, targetId)
+      this.checkGrant(scope, 0n, BigInt(existing.deny))
+      return { id: targetId, remove: true }
     }
-    // Who can see what changed: devices refetch, and the channel's overwrites go to those who still see it.
+    const type = body['type']
+    if (type !== 0 && type !== 1) throw new HttpError(400, 'type must be 0 (role) or 1 (member)')
+    if (type === 0) {
+      const role = await this.role(guildId, targetId)
+      if (targetId !== guildId) this.below(actor, role.position)
+    } else {
+      if (!(await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: targetId } } }))) throw new HttpError(404, 'Unknown member')
+      await this.reachable(v, actor, guildId, targetId)
+    }
+    const allow = bits(body['allow'] ?? '0', 'allow')
+    const deny = bits(body['deny'] ?? '0', 'deny')
+    if (allow & deny) throw new HttpError(400, 'A permission cannot be both allowed and denied')
+    this.checkGrant(scope, BigInt(existing?.allow ?? '0'), allow)
+    this.checkGrant(scope, BigInt(existing?.deny ?? '0'), deny)
+    return { id: targetId, type, allow: String(allow), deny: String(deny) }
+  }
+
+  // Who can see what changed: devices refetch, and the channel's overwrites go to those who still see it.
+  private async overwritesChanged({ id: channelId, guildId }: { id: string; guildId: string | null }) {
     this.hub.access.invalidate()
     const permission_overwrites = (await this.hub.store.overwrites()).get(channelId) ?? []
     this.hub.events.send('CHANNEL_PERMISSIONS_UPDATE', { channel_id: channelId, guild_id: guildId, permission_overwrites }, { channelId })
-    this.hub.events.send('ACCESS_CHANGED', { guild_id: guildId }, { guildId })
+    this.hub.events.send('ACCESS_CHANGED', { guild_id: guildId }, { guildId: guildId! })
     return { channel_id: channelId, permission_overwrites }
   }
 }

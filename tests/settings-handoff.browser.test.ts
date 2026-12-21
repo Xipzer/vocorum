@@ -6,7 +6,55 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90000)
 afterAll(async () => { if (f) await f.stop() })
 
-test.skipIf(!ready)('a departed permission subject cannot fall back to editing everyone, and Back stops the second private write', async () => {
+test.skipIf(!ready)('Private channel is one request: closing the page after it leaves both rules, and nothing says Private before', async () => {
+  const p = await f.page('desktop')
+  const { id: channel, guildId: guild } = f.demo.website
+  const held = Promise.withResolvers<void>()
+  const writes: string[] = []
+  const rules = async () => (await f.hub.store.overwrites()).get(channel) ?? []
+  const before = await rules()
+  try {
+    await p.route(`**/client/channels/${channel}/**`, async r => {
+      if (r.request().method() !== 'PUT') return r.continue()
+      writes.push(r.request().url().split(channel)[1]!)
+      await held.promise
+      await r.continue()
+    })
+    const open = async () => {
+      await f.go(p, `#/c/${channel}`)
+      await p.locator('.side-title').click()
+      await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
+      await p.locator('.settings-nav-item', { hasText: /^Channels$/ }).click()
+      await p.getByRole('button', { name: 'Edit website', exact: true }).click()
+      await p.locator('.settings-nav-item', { hasText: /^Permissions$/ }).click()
+    }
+    await open()
+    const toggle = p.getByRole('switch', { name: 'Private channel' })
+    await toggle.click()
+    await expect.poll(() => writes).toEqual(['/private'])
+    expect(await toggle.getAttribute('aria-checked')).toBe('false')
+    await p.evaluate(() => history.back())
+    await p.locator('.settings-overwrites').waitFor({ state: 'detached' })
+    held.resolve()
+    await expect.poll(async () => (await rules()).map(o => [o.id, BigInt(o.allow) & 1024n, BigInt(o.deny) & 1024n]).sort()).toEqual([[f.owner, 1024n, 0n], [guild, 0n, 1024n]].sort())
+    await p.keyboard.press('Escape')
+    await p.locator('.settings-layer').waitFor({ state: 'detached' })
+    await open()
+    await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('true')
+    await toggle.click()
+    await expect.poll(async () => (await rules()).map(o => o.id)).toEqual([f.owner])
+    expect(writes).toEqual(['/private', '/private'])
+  } finally {
+    held.resolve()
+    await p.context().close()
+    for (const o of await rules()) await f.hub.store.setOverwrite(channel, { id: o.id, remove: true })
+    for (const o of before) await f.hub.store.setOverwrite(channel, o)
+    f.hub.access.invalidate()
+  }
+}, 30_000)
+
+// An older hub has no such request: access for him first, then @everyone's.
+test.skipIf(!ready)('a departed permission subject cannot fall back to editing everyone, and with an older hub Back stops the second private write', async () => {
   const p = await f.page('desktop')
   const channel = f.demo.website.id, guild = f.demo.website.guildId
   const person = { id: '802', username: 'Sample' }
@@ -17,6 +65,7 @@ test.skipIf(!ready)('a departed permission subject cannot fall back to editing e
     await p.route('**/client/state', async r => {
       const response = await r.fetch()
       const state = await response.json()
+      state.features = state.features?.filter((name: string) => name !== 'private-channel')
       if (state.members?.[guild]) {
         state.users.push(person)
         state.members[guild].push({ user_id: person.id, roles: [] })

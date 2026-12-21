@@ -4,6 +4,7 @@
 // below your highest, never a permission you lack); the UI disables what would
 // be refused and shows the hub's reason when something still is.
 
+import { channelAudience } from '../../src/channel-audience.ts'
 import { qrMatrix } from '../../src/qr.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -26,6 +27,7 @@ const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'So
 
 type RoleChange = Parameters<typeof api.patchRole>[2]
 const ROLE_POSITIONS_FEATURE = 'role-positions'
+const PRIVATE_CHANNEL_FEATURE = 'private-channel'
 const roleChanged = () => new Error('Roles changed. Check the current settings and try again.')
 const confirmsRole = (role: Role, change: RoleChange) =>
   (Object.keys(change) as Array<keyof RoleChange>).every(key => role[key] === change[key])
@@ -1101,12 +1103,12 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
     setReview(null)
     void feedback.run(() => oneAtATime(writes, work))
   }
-  const write = async (t: Subject, body: Omit<Overwrite, 'id'> | null) => {
+  const send = async (t: Subject, ask: () => ReturnType<typeof api.setOverwrite>) => {
     const live = store.data.state
     const access = store.data.viewerVersion
     const here = store.channel(channel.id)
     if (!live || !here || !visible() || !overrideScope(live, here).reachable(t)) return false
-    const result = await api.setOverwrite(channel.id, t.id, body)
+    const result = await ask()
     // The response contains the entire list, also for a page opened since. A newer channel or
     // membership snapshot supersedes it, including our own event echoed before the reply.
     const now = store.data.state
@@ -1115,15 +1117,22 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
     store.apply('CHANNEL_PERMISSIONS_UPDATE', result)
     return true
   }
+  const write = (t: Subject, body: Omit<Overwrite, 'id'> | null) => send(t, () => api.setOverwrite(channel.id, t.id, body))
   const put = (t: Subject, a: bigint, d: bigint) => write(t, { type: t.type, allow: String(a), deny: String(d) })
   const set = (bit: bigint, v: Tri) => run(async () => {
     if (target && scope.grant(bit)) await put(target, v === 'allow' ? allow | bit : allow & ~bit, v === 'deny' ? deny | bit : deny & ~bit)
   })
   const everyoneOw = overwrites.find((o) => o.id === guildId)
   const privateNow = isPrivate(channel)
-  // Private: you keep access first, then @everyone loses View channel.
+  // Private: you keep access and @everyone loses View channel, both in one request, for the audience
+  // shown here. An older hub takes two: access for you first, and closing this page retires the second.
   const setPrivate = (on: boolean) =>
     run(async () => {
+      if (state.features?.includes(PRIVATE_CHANNEL_FEATURE)) {
+        const seen = channelAudience({ guildId, overwrites, roles, members, botId: state.bot?.id })
+        await send({ id: guildId, type: 0 }, () => api.setPrivate(channel.id, { private: on, seen }))
+        return
+      }
       const ea = bits(everyoneOw?.allow)
       const ed = bits(everyoneOw?.deny)
       if (on) {
