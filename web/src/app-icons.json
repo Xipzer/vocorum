@@ -11,5 +11,7 @@
   { "id": "blurple", "name": "Blurple" },
   { "id": "cyan", "name": "Cyan" },
   { "id": "paper", "name": "Paper" },
-  { "id": "onyx", "name": "Onyx" }
+  { "id": "onyx", "name": "Onyx" },
+  { "id": "dusk", "name": "Dusk" },
+  { "id": "dusk-satin", "name": "Dusk Satin" }
 ]

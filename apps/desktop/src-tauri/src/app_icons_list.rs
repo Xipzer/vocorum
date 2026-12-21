@@ -1,7 +1,7 @@
 // Written by apps/desktop/scripts/icons.mjs from web/src/app-icons.json. Do not edit.
 
 // The icon choices this app was built with; the first is the default.
-pub const IDS: &[&str] = &["blurple-satin", "mercury", "vocorum-satin", "pink-satin", "cyan-satin", "paper-satin", "onyx-satin", "vocorum", "pink", "blurple", "cyan", "paper", "onyx"];
+pub const IDS: &[&str] = &["blurple-satin", "mercury", "vocorum-satin", "pink-satin", "cyan-satin", "paper-satin", "onyx-satin", "vocorum", "pink", "blurple", "cyan", "paper", "onyx", "dusk", "dusk-satin"];
 
 // Choices taken out (web/src/app-icons-retired.json), each with the one a device that kept it shows.
 pub const RETIRED: &[(&str, &str)] = &[("blurple-liquid", "blurple-satin"), ("onyx-liquid", "onyx-satin")];
@@ -23,6 +23,8 @@ pub fn image(id: &str) -> Option<&'static [u8]> {
     "cyan" => Some(include_bytes!("../icons/alt/cyan-mac.png")),
     "paper" => Some(include_bytes!("../icons/alt/paper-mac.png")),
     "onyx" => Some(include_bytes!("../icons/alt/onyx-mac.png")),
+    "dusk" => Some(include_bytes!("../icons/alt/dusk-mac.png")),
+    "dusk-satin" => Some(include_bytes!("../icons/alt/dusk-satin-mac.png")),
     _ => None,
   };
   #[cfg(not(target_os = "macos"))]
@@ -39,6 +41,8 @@ pub fn image(id: &str) -> Option<&'static [u8]> {
     "cyan" => Some(include_bytes!("../icons/alt/cyan.png")),
     "paper" => Some(include_bytes!("../icons/alt/paper.png")),
     "onyx" => Some(include_bytes!("../icons/alt/onyx.png")),
+    "dusk" => Some(include_bytes!("../icons/alt/dusk.png")),
+    "dusk-satin" => Some(include_bytes!("../icons/alt/dusk-satin.png")),
     _ => None,
   };
 }

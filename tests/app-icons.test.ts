@@ -88,10 +88,24 @@ test('app icons: every tile is the one mark in one colour on its ground', () => 
   }
   // The page's own icon is the first choice with its corners cut.
   expect(files['web/public/icon.svg']).toContain(body(colourways[0]!, 10))
-  // The tab's: the small cut, a flat choice's own tile, a finished one's flat colours.
+  // The tab uses solid colours even when the full-size tile has a gradient.
   expect(files['web/public/favicon.svg']).toContain(body(colourways[0]!, 10, true))
-  for (const c of colourways) expect(files[`web/public/icons/small/${c.id}.svg`], c.id).toBe(c.finish ? files[`web/public/icons/${c.id}.svg`]!.replace(body(c), body(c, 0, true)) : files[`web/public/icons/${c.id}.svg`])
+  for (const c of colourways) expect(files[`web/public/icons/small/${c.id}.svg`], c.id).toBe(c.finish || Array.isArray(c.tile) ? files[`web/public/icons/${c.id}.svg`]!.replace(body(c), body(c, 0, true)) : files[`web/public/icons/${c.id}.svg`])
   expect(colourways[0]!.id).toBe('blurple-satin')
+})
+
+test('app icons: both Dusk tiles use the same diagonal and a solid small cut', () => {
+  const dusk = colourways.find((c) => c.id === 'dusk')!
+  const [start, end] = dusk.tile as string[]
+  const full = files['web/public/icons/dusk.svg']!
+  expect(full).toContain('<linearGradient id="g" x1="0" y1="0" x2="1" y2="1">')
+  expect(full).toContain(`<stop offset="0" stop-color="${start}"/><stop offset="1" stop-color="${end}"/>`)
+  expect(full).toContain(MARK('#ffffff'))
+  expect(files['web/public/icons/dusk-satin.svg']).toContain('<linearGradient id="t" x1="0" y1="0" x2="1" y2="1">')
+  const small = files['web/public/icons/small/dusk.svg']!
+  expect(small).toBe(files['web/public/icons/small/dusk-satin.svg'])
+  expect(small).not.toContain('<defs>')
+  expect(small).toContain(MARK('#ffffff'))
 })
 
 const luminance = (hex: string) => {

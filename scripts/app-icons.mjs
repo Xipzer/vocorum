@@ -14,9 +14,8 @@ import { fileURLToPath } from 'node:url'
 export const MARK = (ink) => `<path d="M12 14 24 34 36 14" fill="none" stroke="${ink}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`
 export const INK_BOX = { x: 9.75, y: 11.75, width: 28.5, height: 24.5 }
 
-// In picker order; the first is the default. `tile` and `ink` are the flat colours: the flat
-// choices are drawn in them, and a finished choice uses them for its small cut (16 to 32 pixels,
-// where a sheen would only blur the mark) and as the base its sheen is shaded from.
+// In picker order; the first is the default. `tile` is a solid colour or a pair of
+// diagonal gradient stops. The small cut uses a solid ground and plain ink at 16 to 32 pixels.
 // `finish`: 'satin' is brushed metal, as Discord's own icon reads on a phone: light from the top,
 // a soft fall-off to the foot, a lit rim and a soft shadow under the mark, which is lit at its
 // top and picks up the ground's colour at its foot. Every flat colour has a satin twin.
@@ -28,6 +27,7 @@ const FLAT = [
   { id: 'cyan', name: 'Cyan', tile: '#00d2ff', ink: '#060608' },
   { id: 'paper', name: 'Paper', tile: '#f2f3f5', ink: '#060608' },
   { id: 'onyx', name: 'Onyx', tile: '#000000', ink: '#ffffff' },
+  { id: 'dusk', name: 'Dusk', tile: ['#0090af', '#ff2e88'], ink: '#ffffff' },
 ]
 const satin = (id) => ({ ...FLAT.find((c) => c.id === id), id: `${id}-satin`, name: `${FLAT.find((c) => c.id === id).name} Satin`, finish: 'satin' })
 export const COLOURWAYS = [
@@ -35,6 +35,7 @@ export const COLOURWAYS = [
   { id: 'mercury', name: 'Mercury', tile: '#d9dbe3', ink: '#5865f2', finish: 'mercury' },
   ...['vocorum', 'pink', 'cyan', 'paper', 'onyx'].map(satin),
   ...FLAT,
+  satin('dusk'),
 ]
 // Choices taken out, and the one each becomes: a device that kept one shows its twin.
 export const RETIRED = { 'blurple-liquid': 'blurple-satin', 'onyx-liquid': 'onyx-satin' }
@@ -65,14 +66,20 @@ const square = (rx, fill) => `<rect width="48" height="48"${rx ? ` rx="${rx}"` :
 // The curved reflection across the top of a polished ground, inside its corners.
 const sky = (rx) => `<path d="M0 ${rx}${rx ? `A${rx} ${rx} 0 0 1 ${rx} 0H${48 - rx}A${rx} ${rx} 0 0 1 48 ${rx}` : 'H48'}V18C36 23.5 12 23.5 0 18Z" fill="url(#s)"/>`
 
+// A two-colour ground runs from the top left to the bottom right.
+// Use its midpoint for the tab, the shadow and the tint at the foot of the V.
+const baseColour = (tile) => Array.isArray(tile) ? mix(tile[0], tile[1], 0.5) : tile
+const diagonal = [0, 0, 1, 1]
 const FINISHES = {
   satin: (c, rx) => {
     const [r, edge] = rim(rx, 0.55, 0.25)
-    const foot = dark(c.ink) ? mix(c.ink, K, 0.18) : mix(c.ink, c.tile, 0.32)
+    const tile = baseColour(c.tile)
+    const [start, end] = Array.isArray(c.tile) ? c.tile : [tile, tile]
+    const foot = dark(c.ink) ? mix(c.ink, K, 0.18) : mix(c.ink, tile, 0.32)
     return {
-      defs: grad('t', [0.25, 0, 0.75, 1], [[0, mix(c.tile, W, 0.12)], [0.5, c.tile], [1, mix(c.tile, K, 0.16)]]) +
+      defs: grad('t', Array.isArray(c.tile) ? diagonal : [0.25, 0, 0.75, 1], [[0, mix(start, W, 0.12)], [0.5, tile], [1, mix(end, K, 0.16)]]) +
         `<radialGradient id="s" cx="14" cy="3" r="34" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${W}" stop-opacity="0.24"/><stop offset="1" stop-color="${W}" stop-opacity="0"/></radialGradient>` +
-        r + inkSpan('i', [[0, mix(c.ink, W, 0.4)], [0.38, c.ink], [0.72, mix(c.ink, foot, 0.55)], [1, foot]]) + shadow(c.tile, 0.45),
+        r + inkSpan('i', [[0, mix(c.ink, W, 0.4)], [0.38, c.ink], [0.72, mix(c.ink, foot, 0.55)], [1, foot]]) + shadow(tile, 0.45),
       ground: square(rx, 'url(#t)') + square(rx, 'url(#s)') + edge,
       mark: `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
     }
@@ -92,7 +99,11 @@ const FINISHES = {
 /** A choice's tile and mark, without the <svg> around them. `rx` rounds the ground (and its rim);
  * `flat` draws a finished choice in its flat colours, for the small sizes. */
 export function tileBody(c, rx = 0, flat = false) {
-  if (!c.finish || flat) return `${square(rx, c.tile)}\n  ${MARK(c.ink)}`
+  if (!c.finish || flat) {
+    const wash = !flat && Array.isArray(c.tile) && grad('g', diagonal, [[0, c.tile[0]], [1, c.tile[1]]])
+    const ground = wash ? `<defs>${wash}</defs>${square(rx, 'url(#g)')}` : square(rx, baseColour(c.tile))
+    return `${ground}\n  ${MARK(c.ink)}`
+  }
   const f = FINISHES[c.finish](c, rx)
   return `<defs>${f.defs}</defs>\n  ${f.ground}\n  ${f.mark}`
 }
