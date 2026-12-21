@@ -1273,8 +1273,12 @@ select.settings-input {
 }
 /* A section is pushed over the list as the app pushes a conversation over its list (navFrame in
    App.tsx): in from the right over the whole width on the navigation curve, the list giving way
-   30% to the left and dimming beneath it; Back runs the same the other way. Transforms and a
+   30% to the left and dimming a little beneath it; Back runs the same the other way. Transforms and a
    filter only: nothing is laid out. Once covered the list is not drawn at all. */
+.settings-layer.phone {
+  /* How bright the list is beneath a section: Discord's iPhone app starts it at 0.9 on the way Back. */
+  --list-under: 0.9;
+}
 .settings-push.page {
   position: absolute;
   inset: 0;
@@ -1312,13 +1316,13 @@ select.settings-input {
   to {
     visibility: visible;
     transform: translateX(-30%);
-    filter: brightness(0.55);
+    filter: brightness(var(--list-under));
   }
 }
 @keyframes settings-list-back {
   from {
     transform: translateX(-30%);
-    filter: brightness(0.55);
+    filter: brightness(var(--list-under));
   }
 }
 @media (prefers-reduced-motion: reduce) {

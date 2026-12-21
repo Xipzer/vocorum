@@ -350,11 +350,13 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     let start: { x: number; y: number; t: number } | null = null
     let dx = 0, on = false, last = { x: 0, t: 0 }, v = 0
     const parts = () => [el.querySelector<HTMLElement>('.settings-push.page'), el.querySelector<HTMLElement>('.settings-push.list')] as const
+    // How bright the list is with the page this much of the way off it (--list-under, settings.css).
+    const lit = (off: number) => `brightness(calc(var(--list-under) + (1 - var(--list-under)) * ${off}))`
     const place = (x: number) => {
       const [page, list] = parts()
       const w = el.clientWidth || 1
       if (page) page.style.transform = `translateX(${x}px)`
-      if (list) { list.style.visibility = 'visible'; list.style.transform = `translateX(${-30 * (1 - x / w)}%)`; list.style.filter = `brightness(${0.55 + 0.45 * (x / w)})` }
+      if (list) { list.style.visibility = 'visible'; list.style.transform = `translateX(${-30 * (1 - x / w)}%)`; list.style.filter = lit(x / w) }
     }
     const clear = () => { for (const p of parts()) if (p) { p.style.transform = ''; p.style.visibility = ''; p.style.filter = '' } }
     const down = (e: TouchEvent) => {
@@ -396,7 +398,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       const timing = { duration: Math.max(120, 350 * (gone ? 1 - dx / w : dx / w)), easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' as const }
       const runs = [
         page?.animate([{ transform: `translateX(${dx}px)` }, { transform: gone ? `translateX(${w}px)` : 'translateX(0)' }], timing),
-        list?.animate([{ transform: `translateX(${-30 * (1 - dx / w)}%)`, filter: `brightness(${0.55 + 0.45 * (dx / w)})` }, gone ? { transform: 'translateX(0)', filter: 'brightness(1)' } : { transform: 'translateX(-30%)', filter: 'brightness(0.55)' }], timing),
+        list?.animate([{ transform: `translateX(${-30 * (1 - dx / w)}%)`, filter: lit(dx / w) }, gone ? { transform: 'translateX(0)', filter: lit(1) } : { transform: 'translateX(-30%)', filter: lit(0) }], timing),
       ].filter(Boolean) as Animation[]
       void Promise.all(runs.map((a) => a.finished)).then(() => {
         if (gone) { swiped.current = true; returnToList() }

@@ -67,6 +67,10 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   // At its start the page stands wholly off the right edge and the list is where it was.
   await run(p, 0)
   expect([await left(p, page), await left(p, list)]).toEqual([390, 0])
+  // At its end the list has dimmed as little as Discord's, whose list is at 90% as Back sets off.
+  const lit = () => p.locator(list).evaluate((el) => Number(/brightness\(([\d.]+)\)/.exec(getComputedStyle(el).filter)?.[1] ?? 1))
+  await run(p, 0.999)
+  expect(await lit()).toBeCloseTo(0.9, 1)
   // Under way both show: the page part of the way in, the list giving way to the left.
   await run(p, 0.5)
   const [pageAt, listAt] = [await left(p, page), await left(p, list)]
@@ -95,6 +99,8 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
     { name: 'settings-list-back', ms: back, ease, props: 'filter transform' },
     { name: 'settings-page-out', ms: back, ease, props: 'transform' },
   ])
+  await run(p, 0)
+  expect(await lit()).toBeCloseTo(0.9, 2)
   // The page going off still shows what it showed, out of reach; the list is back in reach.
   await run(p, 0.5)
   expect(await p.locator(`${page} .settings-content`).innerText()).toContain('Themes')
@@ -128,6 +134,7 @@ test.skipIf(!ready || engine !== 'chromium')('a finger from the left edge takes 
   await drag(108, false)
   expect(Math.abs((await left(p, page)) - 100)).toBeLessThanOrEqual(2)
   expect(await left(p, list)).toBeLessThan(0)
+  expect(await p.locator(list).evaluate((el) => Number(/brightness\(([\d.]+)\)/.exec(getComputedStyle(el).filter)?.[1]))).toBeCloseTo(0.93, 1)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   // Short of a third: back where it was, still the section.
   await expect.poll(() => left(p, page)).toBe(0)
