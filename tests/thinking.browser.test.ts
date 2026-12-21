@@ -115,7 +115,7 @@ check('a private deferral shows only to the caller, and the first follow-up repl
   // A reply only he can see, as Discord's: the accent's faint tint behind the row, Dismiss message
   // in the link colour, the shell line's command word coloured and its flag in the attribute colour
   // (beyond Discord, as before 509ab52a), and the copy button's box in the
-  // code block's own colour (tinted with the accent), not grey. Both themes.
+  // theme's own control fill (code-tools.browser.test.ts), not grey. Both themes.
   const mine = p.locator(`#${id}`)
   for (const theme of ['vocorum', 'dark']) {
     await p.evaluate((t) => { if (t === 'vocorum') delete document.documentElement.dataset['theme']; else document.documentElement.dataset['theme'] = t }, theme)

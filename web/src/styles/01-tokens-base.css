@@ -193,10 +193,12 @@
   /* A reply only he can see: the accent at 5% behind the row, as Discord's (measured 11 Dec). */
   --private-reply-bg: rgb(var(--accent-rgb) / 0.05);
   /* A code block in a message is 1280 wide at most, as Discord's (measured on two of its blocks in a
-     2070 wide lane); its copy button's box is the block's own colour with the accent at 9%, 18% on hover. */
+     2070 wide lane). Its copy button is a small control in the chat: the theme's own button fill at rest,
+     hovered and pressed, so it carries the accent only where the theme's buttons do (Xipz, 21 Dec). */
   --code-block-max: 1280px;
-  --code-tool-bg: color-mix(in srgb, var(--code-bg, var(--bg-3)) 91%, var(--accent));
-  --code-tool-hover: color-mix(in srgb, var(--code-bg, var(--bg-3)) 82%, var(--accent));
+  --code-tool-bg: var(--button-fill, var(--fill-control-hover));
+  --code-tool-hover: var(--button-fill-hover);
+  --code-tool-press: var(--button-fill-press);
   --r-control: 8px;
   --r-field: var(--r-control);
   --r-card: var(--r-control);

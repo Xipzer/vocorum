@@ -348,7 +348,7 @@ img.emoji.jumbo {
   width: 28px;
   height: 28px;
   padding: 0;
-  /* Its box is the code block's own: the block's rule and colour, tinted with the accent. */
+  /* The block's rule around the theme's own control fill, and the icon in its icon colours. */
   border: 1px solid var(--code-line, var(--line-raised));
   border-radius: 6px;
   background: var(--code-tool-bg);
@@ -357,8 +357,15 @@ img.emoji.jumbo {
   cursor: pointer;
   transition: background var(--t-fast), color var(--t-fast);
 }
-.codeblock .codeblock-copy:hover {
-  background: var(--code-tool-hover);
+/* Only a pointer hovers: a tap on a phone must not leave the hover look behind. */
+@media (hover: hover) {
+  .codeblock .codeblock-copy:hover {
+    background: var(--code-tool-hover);
+    color: var(--text-strong);
+  }
+}
+.codeblock .codeblock-copy:active {
+  background: var(--code-tool-press);
   color: var(--text-strong);
 }
 .codeblock.folded pre {
