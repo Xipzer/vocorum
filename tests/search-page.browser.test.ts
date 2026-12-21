@@ -108,9 +108,10 @@ inBoth('Members and Channels narrow as he types; a person searches from: them, a
   expect(await p.locator('.find-row').count()).toBe(1)
   // Members: a pick narrows to what they wrote.
   await p.getByRole('tab', { name: 'Members' }).click()
-  await p.locator('.search-head', { hasText: /^Members — \d+$/ }).waitFor()
-  // The machine's bot under its machine's name, as in the channel's Members (memberName).
-  await p.locator('.search-place', { hasText: /Workstation/ }).first().tap()
+  await p.locator('.search-head', { hasText: /^(Members|Online) — \d+$/ }).first().waitFor()
+  // The machine's bot under its machine's name, as in the channel's Members (memberName). A phone
+  // shows them as the member list's rows in group cards (MEM-002).
+  await p.locator(':is(.search-place, .member-card .member)', { hasText: /Workstation/ }).first().tap()
   expect(await field(p).inputValue()).toMatch(/^from:kimaki $/i)
   expect(await p.getByRole('tab', { name: /^Messages/ }).getAttribute('aria-selected')).toBe('true')
   await p.locator('.result', { hasText: 'flamingo docs' }).waitFor()

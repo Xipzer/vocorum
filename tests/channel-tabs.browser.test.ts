@@ -83,8 +83,8 @@ test.skipIf(!ready)("a phone: a machine's bot has the same name in Search's Memb
     await search(p)
     // Search opens on Recent (its Suggested channels are .search-place rows too): Members is picked.
     await p.locator('.search-panel .search-tab', { hasText: 'Members' }).first().tap()
-    await p.locator('.search-panel .search-head', { hasText: /^Members/ }).waitFor()
-    expect((await names(p, '.search-panel .search-place b')).sort()).toEqual(listed)
+    await p.locator('.search-panel .search-head', { hasText: /^Online/ }).waitFor()
+    expect((await names(p, '.search-panel .member-card .member .member-line > b')).sort()).toEqual(listed)
     expect(listed).toContain('Workstation')
   } finally { await p.context().close() }
 }, 60_000)

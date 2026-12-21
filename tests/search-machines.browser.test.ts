@@ -28,14 +28,14 @@ test.skipIf(!ready)("a phone: a bot on two machines is one row in Search's Membe
     await p.getByRole('button', { name: 'Search messages', exact: true }).filter({ visible: true }).first().tap()
     // Search opens on Recent, as Discord's: Members is picked.
     await p.locator('.search-panel .search-tab', { hasText: 'Members' }).first().tap()
-    await p.locator('.search-panel .search-head', { hasText: /^Members — \d+$/ }).waitFor()
-    const rows = () => p.locator('.search-panel .search-place b').filter({ visible: true }).allInnerTexts()
+    await p.locator('.search-panel .search-head', { hasText: /^Online — \d+$/ }).waitFor()
+    const rows = () => p.locator('.search-panel .member-card .member .member-line > b').filter({ visible: true }).allInnerTexts()
     const name = bot.global_name ?? bot.username
     await expect.poll(rows).toContain(name)
     const listed = await rows()
     expect(listed.filter((n) => /workstation|laptop/i.test(n))).toEqual([])
     expect(listed.filter((n) => n === name)).toHaveLength(1)
-    await p.locator('.search-panel .search-place', { hasText: name }).first().tap()
+    await p.locator('.search-panel .member-card .member', { hasText: name }).first().tap()
     expect(await p.locator('.search-panel input').first().inputValue()).toBe(`from:${bot.username} `)
   } finally { await p.context().close() }
 }, 60_000)

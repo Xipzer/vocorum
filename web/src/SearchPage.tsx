@@ -6,7 +6,7 @@
 // device, each with ×, and Clear all, then Suggested channels and the newest Photos & Media. Members and Channels narrow as he types and pick a from: or in: filter;
 // Media, Pins, Links and Files are the hub's has: searches.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { ApiError, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
 import { can, P } from './perms.ts'
@@ -16,7 +16,8 @@ import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
-import { Empty, memberName, Panel, revealTab, Snippet, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
+import { Empty, memberName, Panel, revealTab, shownStatus, Snippet, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
+import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { byId, DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
@@ -749,7 +750,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
           </>
         )}
         {/* A group with nothing in it is not shown, its heading neither (as Discord's). */}
-        {tab === 'members' && matchedPeople.length > 0 && (
+        {tab === 'members' && matchedPeople.length > 0 && (desktop ? (
           <>
             <div className="search-head">{`Members — ${matchedPeople.length}`}</div>
             {matchedPeople
@@ -767,7 +768,39 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
                 )
               })}
           </>
-        )}
+        ) : (
+          // On a phone or iPad, as Discord iOS's search Members (his crawl 2130/040) and our own channel
+          // page: the people in rounded group cards under "Online — N" and "Offline — N", each with
+          // their status on their picture (the member list's rows, 49-member-rows-approvals.css).
+          (['online', 'offline'] as const).map((side) => {
+            const status = (r: MemberRow) => (r.machine ? (r.machine.online ? 'online' : 'offline') : shownStatus(state!, r.user, presence))
+            const on = (r: MemberRow) => !['offline', 'invisible'].includes(status(r))
+            const these = matchedPeople.slice(0, 100).filter((r) => on(r) === (side === 'online'))
+            if (!these.length) return null
+            return (
+              <Fragment key={side}>
+                <div className="search-head">{`${side === 'online' ? 'Online' : 'Offline'} — ${these.length}`}</div>
+                <div className="member-card">
+                  {these.map((r) => {
+                    const u = r.user, name = memberName(r, machineName), st = status(r)
+                    return (
+                      <button key={r.key} className={`member${side === 'offline' ? ' away' : ''}`} onClick={() => applyFilter(`from:${u.username} `)}>
+                        <span className="member-avatar">
+                          <Avatar id={u.id} name={name} size="panel" machine={r.machine?.machine} />
+                          <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />
+                        </span>
+                        <span className="member-name">
+                          <span className="member-line"><b>{name}</b>{(u.bot || r.machine) && <BotTag />}</span>
+                          {!r.machine && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="member-note">{u.username}</span>}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </Fragment>
+            )
+          })
+        ))}
         {(tab === 'members' || tab === 'channels') && text && !typing && (tab === 'members' ? matchedPeople.length : guildChannels.filter((c) => like(c.name ?? '')).length) === 0 && (
           <Empty icon="search" title="No results">{`No ${tab} match these words.`}</Empty>
         )}
