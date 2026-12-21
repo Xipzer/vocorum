@@ -108,6 +108,8 @@
   left: 0;
   right: 0;
   bottom: 0;
+  /* Said here, for every sheet: one that said it for itself also undid the tablet's width below. */
+  width: auto;
   max-width: none;
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
   padding: 8px 16px max(24px, env(safe-area-inset-bottom));

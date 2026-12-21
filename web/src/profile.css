@@ -146,7 +146,6 @@
 
 /* Phones: the existing bottom sheet, the banner along its top under the grab. */
 .sheet-layer.phone .sheet.profile-sheet {
-  width: auto;
   max-width: none;
   padding: 0 0 max(24px, env(safe-area-inset-bottom));
 }

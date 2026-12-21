@@ -178,8 +178,6 @@
 }
 /* Phones: the emoji run along the top as chips, the people below. */
 .sheet-layer.phone .sheet.reactions-sheet {
-  width: auto;
-  max-width: none;
   padding: 8px 0 max(24px, env(safe-area-inset-bottom));
 }
 .sheet-layer.phone .reactions-list {

@@ -1,7 +1,7 @@
 // An iPad, as Discord's there: what a long press opens is a sheet card, centred and of a fixed
 // width with the page dimmed behind it, not a menu at the finger. It is the Sheet's own rule for
 // a sheet opened at a point on a touch tablet, so every long press has it: a channel's row (headed
-// by the server's picture and the channel's name), a thread's row, a message.
+// by the server's picture and the channel's name), a thread's row, a message, a reaction.
 
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -15,6 +15,7 @@ beforeAll(async () => {
   f = await startFold()
   const t = await f.demo.kimaki.threads.create({ name: 'Live deal board' })
   await t.send('First note.')
+  await (await f.demo.kimaki.send('Shipped.')).react('🎉')
   thread = t.id
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
@@ -35,7 +36,7 @@ const card = (p: Page) => p.locator('.sheet-layer .sheet').evaluate((el) => {
 
 for (const size of [{ width: 1376, height: 1032 }, { width: 1032, height: 1376 }, { width: 834, height: 1210 }]) {
   // Its long presses are touches sent through CDP, which only Chromium has.
-  test.skipIf(!behaviour || engine !== 'chromium')(`iPad ${size.width}x${size.height}: a long press on a channel, a thread and a message each opens a centred sheet card`, async () => {
+  test.skipIf(!behaviour || engine !== 'chromium')(`iPad ${size.width}x${size.height}: a long press on a channel, a thread, a message and a reaction each opens a centred sheet card`, async () => {
     const p = await f.page(size, {}, { touch: true })
     const cdp = await p.context().newCDPSession(p)
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -63,6 +64,12 @@ for (const size of [{ width: 1376, height: 1032 }, { width: 1032, height: 1376 }
     await hold(p, cdp, '.messages .message .markdown')
     expect(await card(p)).toMatchObject({ card: true, width: wide, centre: size.width / 2, dim: true })
     expect(await sheet.locator('.sheet-lead .sheet-quick').count()).toBeGreaterThan(0)
+    // A reaction: who reacted. (Its own width for a phone undid the card's: a strip 206 wide, left of the middle.)
+    await p.keyboard.press('Escape')
+    await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
+    await hold(p, cdp, '.messages .message .reaction')
+    expect(await p.locator('.sheet.reactions-sheet').count()).toBe(1)
+    expect(await card(p)).toMatchObject({ card: true, width: wide, centre: size.width / 2, dim: true })
     // A menu opened from a control in a chat's own page fills the screen as that page does (his ruling,
     // 20 Dec), over the page: Back is to the page. ipad-forms.browser has its rows.
     await p.keyboard.press('Escape')
