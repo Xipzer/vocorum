@@ -337,9 +337,20 @@ export function PanelTabs<T extends string>({ tabs, value, onChange, label, inst
 // same lists in a panel of their own and under a tab, with no second copy of any of them.
 const Embedded = createContext(false)
 export const EmbeddedPanels = Embedded.Provider
-export function Panel(props: Parameters<typeof PanelFrame>[0]) {
+// One thing opened from such a list (`back`) is not named by the tab above it: its name and the way
+// back to the list stand over it there, and in the head of a panel of its own.
+export function Panel({ back, ...rest }: Parameters<typeof PanelFrame>[0] & { back?: { label: string; run: () => void } }) {
   const drawer = useContext(InDrawer)
-  if (useContext(Embedded)) return <>{props.extra && <div className="panel-tools">{props.extra}</div>}{props.children}</>
+  const title = back ? (
+    <span className="panel-here">
+      <button type="button" className="icon-button" onClick={back.run} aria-label={back.label} title={back.label}>
+        <Icon name="back" size={18} />
+      </button>
+      <span className="panel-here-name" title={typeof rest.title === 'string' ? rest.title : undefined}>{rest.title}</span>
+    </span>
+  ) : rest.title
+  const props = { ...rest, title }
+  if (useContext(Embedded)) return <>{back && <div className="panel-subhead">{title}</div>}{props.extra && <div className="panel-tools">{props.extra}</div>}{props.children}</>
   return drawer ? <DrawerPanel {...props} close={drawer} /> : <PanelFrame {...props} />
 }
 
@@ -2519,6 +2530,10 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const services = narrowed && all ? all.filter((s) => inScope(narrowed, s) || all.some((t) => inScope(narrowed, t) && t.runs === s.unit)) : all
   const threadId = narrowed && 'thread' in narrowed ? narrowed.thread : undefined
   const [unit, setUnit] = useState<string | null>(null)
+  // Back from one service, the list stands where he left it.
+  const listBox = useRef<HTMLDivElement>(null), left = useRef(0)
+  useLayoutEffect(() => { if (!unit && listBox.current) listBox.current.scrollTop = left.current }, [unit])
+  const open = (next: string) => { left.current = listBox.current?.scrollTop ?? 0; setUnit(next) }
   const [target, setTarget] = useState(() => new AbortController())
   useLayoutEffect(() => {
     const before = serviceTarget(all, unit, narrowed)
@@ -2556,7 +2571,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
           {extra}
         </div>
         {items.map((s) => (
-          <ServiceRow key={s.unit} service={s} status={status(s)} onOpen={() => setUnit(s.unit)} />
+          <ServiceRow key={s.unit} service={s} status={status(s)} onOpen={() => open(s.unit)} />
         ))}
       </>
     )
@@ -2567,7 +2582,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
           <PanelTabs label="Services" value={tab} onChange={pick} tabs={[{ id: 'thread', label: 'thread' in offered ? 'This thread' : 'This agent' }, { id: 'all', label: 'All' }]} />
         </div>
       )}
-      <div className="panel-body">
+      <div ref={listBox} className="panel-body">
         {error && <div className="error panel-pad">{error}</div>}
         {!narrowed && <Replicas details />}
         {sites && sites.length > 0 && (
@@ -2593,7 +2608,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
               Stopped <span className="num">{stopped.length}</span>
               <Icon name="chevron" size={14} />
             </button>
-            {showStopped && stopped.map((s) => <ServiceRow key={s.unit} service={s} status={s.status} onOpen={() => setUnit(s.unit)} />)}
+            {showStopped && stopped.map((s) => <ServiceRow key={s.unit} service={s} status={s.status} onOpen={() => open(s.unit)} />)}
           </>
         )}
       </div>
@@ -2674,14 +2689,8 @@ function ServiceDetail({ unit, signal, service, all, onBack, onClose, onOpen }: 
   const live = service && ['running', 'starting', 'restarting', 'waiting'].includes(service.status)
   return (
     <Panel
-      title={
-        <span className="service-title">
-          <button className="icon-button" onClick={onBack} aria-label="All services">
-            <Icon name="back" size={18} />
-          </button>
-          {short(unit)}
-        </span>
-      }
+      title={short(unit)}
+      back={{ label: 'All services', run: onBack }}
       onClose={onClose}
     >
       <div className="panel-body service-detail">

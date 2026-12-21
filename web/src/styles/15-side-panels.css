@@ -499,4 +499,13 @@ mark {
 .find-sub { color: var(--text-muted); font-size: var(--thread-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (hover: hover) { .find-row:hover { background: var(--fill-hover); } }
 /* What a panel keeps in its head (the threads' search), when the panel is a tab of the page. */
+/* One thing opened from a list: Back and its name, in a panel's head or over it under a tab. */
+.panel-here { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: -8px; }
+.panel-here .icon-button { flex: none; }
+.panel-here-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-subhead { flex: none; padding: 8px 16px 0; font: 600 16px/20px var(--font); color: var(--text-strong); }
+/* The arrow starts where the page's words do; a finger's reach goes past it. */
+.panel-subhead .panel-here { margin-left: -13px; }
+.panel-subhead .icon-button { position: relative; width: 32px; height: 32px; }
+@media (pointer: coarse) { .panel-subhead .icon-button::before { content: ''; position: absolute; inset: -6px; } }
 .panel-tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; }

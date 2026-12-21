@@ -457,8 +457,10 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
   const counts = useServiceCounts()
   const log = useMachineLog(tab === 'logs')
   const copies = useStore(d => Object.keys(d.replicas ?? {}).length)
+  // Pressed again, Services goes back to its list from one that is open.
+  const [again, setAgain] = useState(0)
   return <>
-    <div className="panel-meta dashboard-tabs"><PanelTabs instant label="Machines" value={tab} onChange={setTab} tabs={[
+    <div className="panel-meta dashboard-tabs"><PanelTabs instant label="Machines" value={tab} onChange={next => { if (next === tab) setAgain(n => n + 1); setTab(next) }} tabs={[
       { id: 'stats', label: 'Stats' }, { id: 'logs', label: 'Logs' }, { id: 'services', label: 'Services' }, { id: 'copies', label: 'Copies' }, { id: 'usage', label: 'Usage' },
     ]} /></div>
     {tab === 'services' ? <>
@@ -466,7 +468,7 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
         {counts.failed > 0 && <span><CountBadge count={counts.failed} /> Needs attention</span>}
         {counts.healthy > 0 && <span><CountBadge count={counts.healthy} quiet /> Healthy</span>}
       </div>}
-      <EmbeddedPanels value>{services}</EmbeddedPanels>
+      <EmbeddedPanels key={again} value>{services}</EmbeddedPanels>
     </> : (
       <div key={tab} className="panel-body db">
         {tab === 'stats' && <Stats onLog={name => { selectLog(name); setTab('logs') }} />}

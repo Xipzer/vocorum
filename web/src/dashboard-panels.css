@@ -58,7 +58,7 @@
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0; padding-bottom: env(safe-area-inset-bottom);
   &::before { content: ''; display: block; position: relative; inset: auto; flex: none; margin: 8px auto 0; width: 36px; height: 4px; border-radius: 4px; background: var(--fill-press); }
   & .dashboard-tabs .tab { font-size: 13px; }
-  & .panel-body { padding-inline: 12px; }
+  & :is(.panel-body, .panel-subhead) { padding-inline: 12px; }
   & .run-row { padding-bottom: 2px; }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
@@ -74,6 +74,8 @@
   display: flex; align-items: center; gap: 6px;
 }
 .dashboard-panel .service-counts { flex-wrap: wrap; padding: 10px 16px 4px; gap: 16px; color: var(--text-muted); font: 500 13px/18px var(--font); }
+/* The counts are the list's, not the one opened from it. */
+.dashboard-panel .service-counts:has(+ .panel-subhead) { display: none; }
 .dashboard-panel .schedule-scope { justify-content: space-between; overflow-wrap: anywhere; }
 .dashboard-panel .schedule-scope .link-button { flex: none; }
 .side-panel.dashboard-panel:not(.popout) .dashboard-tabs .panel-tabs { gap: 0; justify-content: space-evenly; }

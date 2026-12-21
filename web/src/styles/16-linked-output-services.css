@@ -277,12 +277,6 @@
 .service-row .result-where {
   padding-left: 16px;
 }
-.service-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: -8px;
-}
 .service-detail {
   padding: 8px 16px 24px;
 }
