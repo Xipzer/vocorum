@@ -72,7 +72,7 @@ export class LiveRuns {
     if (!this.live.delete(thread)) return
     if (entry?.answer.told !== null) this.toTalk(thread, { thread_id: thread, run: null })
     this.hub.sessions.liveChanged(thread)
-    this.hub.events.send('THREAD_LIVE', { thread_id: thread, run: null }, { channelId: thread, live: thread })
+    this.hub.events.send('THREAD_LIVE', { thread_id: thread, run: null }, { channelId: thread, history: true, live: thread })
   }
 
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
@@ -196,7 +196,7 @@ export class LiveRuns {
     this.live.set(thread, { machine, seq, run, block, text, tools, toolTexts, at: performance.now(), answer })
     if (!same) this.hub.sessions.liveChanged(thread)
     const d: LiveView = { thread_id: thread, run, seq, reasoning: block === null ? null : { block, offset: from, text: rest }, tools }
-    this.hub.events.send('THREAD_LIVE', d, { channelId: thread, live: thread })
+    this.hub.events.send('THREAD_LIVE', d, { channelId: thread, history: true, live: thread })
     return { seq, length: text.length, ...(answerIn !== undefined && { answer_length: answer.text.length }) }
   }
 

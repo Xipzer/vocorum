@@ -271,7 +271,7 @@ export class AgentQueues {
   // Readers of the threads get their lists; the summaries' fields follow.
   private changed(threads: Iterable<string>) {
     const ids = [...new Set(threads)]
-    for (const id of ids) this.hub.events.send('THREAD_QUEUE', this.read(id), { channelId: id })
+    for (const id of ids) this.hub.events.send('THREAD_QUEUE', this.read(id), { channelId: id, history: true })
     this.hub.sessions.queueChanged(ids)
   }
 

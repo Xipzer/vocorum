@@ -197,7 +197,7 @@ export class Jobs {
       const current = this.open.get(k)?.job ?? job
       p.sent = performance.now()
       p.state = current.state
-      this.hub.events.send('THREAD_JOB', { thread_id: current.thread_id, job: current }, { channelId: current.thread_id })
+      this.hub.events.send('THREAD_JOB', { thread_id: current.thread_id, job: current }, { channelId: current.thread_id, history: true })
       if (ended(current.state)) this.pace.delete(k)
     }
     const wait = p.sent + EVENT_GAP_MS - performance.now()
@@ -234,7 +234,7 @@ export class Jobs {
     this.pace.delete(k)
     this.open.delete(k)
     this.syncWatch()
-    if (tell) this.hub.events.send('THREAD_JOB', { thread_id: job.thread_id, id: job.id, deleted: true }, { channelId: job.thread_id })
+    if (tell) this.hub.events.send('THREAD_JOB', { thread_id: job.thread_id, id: job.id, deleted: true }, { channelId: job.thread_id, history: true })
   }
 
   private async thread(machine: string, id: string) {

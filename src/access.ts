@@ -66,6 +66,8 @@ type View = {
   listed: Map<string, bigint>
 }
 
+export const readable = (view: View) => new Set([...view.listed].filter(([, perms]) => (perms & P.READ_MESSAGE_HISTORY) !== 0n).map(([id]) => id))
+
 export class Access {
   private version = 0
   private views = new Map<string, View>()

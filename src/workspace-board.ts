@@ -600,7 +600,7 @@ export class WorkspaceBoards {
 
   private changed(thread: string, v: number, open = false) {
     const d = { thread_id: thread, slot: 'board', v, ...(open && { open: true }) }
-    this.hub.events.send('PANEL_UPDATE', d, { channelId: thread, shape: async user => await this.canRead(user, thread) ? d : null })
+    this.hub.events.send('PANEL_UPDATE', d, { channelId: thread, history: true })
   }
 
   private async clear(thread: string) {
@@ -811,7 +811,7 @@ export class WorkspaceBoards {
       const at = new Date(Math.max(Date.now(), ...rows.map(r => Date.parse(String(r.updated_at)) + 1))).toISOString()
       await this.db.execute({ sql: 'INSERT INTO panel_blocks VALUES(?,?,?,?,?) ON CONFLICT(thread,id) DO UPDATE SET v=excluded.v,text=excluded.text,updated_at=excluded.updated_at', args: [thread, v, id, text, at] })
       const d = { thread_id: thread, slot: 'board', v, id, text, updated_at: at }
-      this.hub.events.send('PANEL_BLOCK', d, { channelId: thread, shape: async user => await this.canRead(user, thread) ? d : null })
+      this.hub.events.send('PANEL_BLOCK', d, { channelId: thread, history: true })
       return { v, id, updated_at: at, ...(parsed.block.redacted && { redacted: true }) }
     })
   }

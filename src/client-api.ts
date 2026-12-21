@@ -29,7 +29,7 @@ import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT } from './http
 import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, sha256, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
-import { P, THREAD_TYPES } from './access.ts'
+import { readable, P, THREAD_TYPES } from './access.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
@@ -245,34 +245,35 @@ export class ClientApi {
     }
     // Every item in every thread this person can read (pages, documents, sites), newest first.
     if (method === 'GET' && pathname === '/client/workspace') return send(200, await this.hub.workspace.sites.list(v.userId))
+    // Kept beside the thread, so a person reads it (and acts on it) where they may read its earlier messages.
     // What agents put beside the thread (workspace-items.ts): its items and all their versions.
     if (method === 'GET' && (params = match('/client/threads/:id/workspace', pathname))) {
-      await this.channel(v, params['id']!)
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       return send(200, await this.hub.workspace.read(params['id']!, v.device.id, v.userId))
     }
     if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/seen', pathname))) {
-      await this.channel(v, params['id']!)
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       return send(200, await this.hub.workspace.seen(params['id']!, params['item']!, v.device.id, (await readJson(req))['v']))
     }
     if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/actions', pathname))) return send(200, await this.workspaceAction(v, params['id']!, params['item']!, await readJson(req)))
     // What the thread's agent is doing right now (live-runs.ts): its reasoning and tools, whole.
     if (method === 'GET' && (params = match('/client/threads/:id/live', pathname))) {
-      await this.channel(v, params['id']!)
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       return send(200, this.hub.liveRuns.read(params['id']!))
     }
     // The thread's long jobs, running and finished (jobs.ts).
     if (method === 'POST' && (params = match('/client/threads/:id/jobs/:job/cancel', pathname))) {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner can cancel jobs')
-      await this.channel(v, params['id']!)
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       return send(200, await this.hub.jobs.cancel(params['id']!, params['job']!, (await readJson(req))['run_id']))
     }
     if (method === 'GET' && (params = match('/client/threads/:id/jobs', pathname))) {
-      await this.channel(v, params['id']!)
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       return send(200, await this.hub.jobs.read(params['id']!))
     }
     // What the thread's agent holds back, as its machine's bot last reported it (agent-queues.ts).
     if (method === 'GET' && (params = match('/client/threads/:id/queue', pathname))) {
-      await this.channel(v, params['id']!)
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       return send(200, this.hub.queues.read(params['id']!))
     }
     // Remove, move first or retry an item: a click to that bot alone, and what it answered.
@@ -1019,7 +1020,7 @@ export class ClientApi {
     const { channelId, guildId, offset, order } = options
     if ((channelId != null && !/^\d{1,20}$/.test(channelId)) || (guildId != null && !/^\d{1,20}$/.test(guildId)) || (channelId && guildId)) throw new HttpError(400, 'Choose one channel or server')
     const view = await this.hub.access.view(v.userId)
-    const channels = new Set([...view.listed].filter(([, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n).map(([id]) => id))
+    const channels = readable(view)
     if (guildId || channelId) {
       if (guildId && !view.guilds.has(guildId)) throw new HttpError(404, 'Unknown server')
       if (channelId && !channels.has(channelId)) throw new HttpError(404, 'Unknown channel')
@@ -1058,7 +1059,7 @@ export class ClientApi {
   async dismissMentions(v: Viewer, body: Body, restore: boolean) {
     const snowflake = (value: unknown, name: string) => (typeof value === 'string' && /^\d{1,20}$/.test(value) ? value : (() => { throw new HttpError(400, `${name} must be an id`) })())
     const view = await this.hub.access.view(v.userId)
-    const channels = new Set([...view.listed].filter(([, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n).map(([id]) => id))
+    const channels = readable(view)
     const given = ['message_ids', 'channel_id', 'before'].filter((key) => body[key] !== undefined)
     if (given.length !== 1) throw new HttpError(400, 'Give one of message_ids, channel_id or before')
     let pick: Parameters<typeof this.hub.search.dismissMentions>[2]
@@ -1761,7 +1762,7 @@ export class ClientApi {
 
   // A Workspace page's action, clicked to the item's machine; the answer says whether its agent took it.
   async workspaceAction(v: Viewer, threadId: string, item: string, body: Body) {
-    const channel = await this.channel(v, threadId)
+    const channel = await this.channel(v, threadId, P.READ_MESSAGE_HISTORY)
     if (!THREAD_TYPES.has(channel.type) || !(await this.hub.access.can(v.userId, threadId, P.SEND_MESSAGES_IN_THREADS))) throw new HttpError(403, 'You cannot send messages here')
     const click = await this.hub.workspace.action(threadId, item, v.userId, body)
     let started: { id: string }
@@ -1788,7 +1789,7 @@ export class ClientApi {
   }
 
   async queueAction(v: Viewer, threadId: string, body: Body, revision?: string) {
-    const channel = await this.channel(v, threadId)
+    const channel = await this.channel(v, threadId, P.READ_MESSAGE_HISTORY)
     if (!THREAD_TYPES.has(channel.type) || !(await this.hub.access.can(v.userId, threadId, P.SEND_MESSAGES_IN_THREADS))) throw new HttpError(403, 'You cannot send messages here')
     const click = await this.hub.queues.click(threadId, body, revision)
     if (click.result !== undefined) return { custom_id: click.customId, result: click.result }

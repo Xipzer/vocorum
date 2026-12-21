@@ -111,6 +111,8 @@ export type Audience = {
   guildId?: string
   channelId?: string
   hubOwner?: boolean
+  // With channelId: something kept beside it, for those who may read its earlier messages.
+  history?: true
   // Only windows that show this thread's live run (and those that have not said what they show).
   live?: string
   // Only windows that said they take this form; or only those that did not.
@@ -562,7 +564,7 @@ export class ClientEvents {
   }
 
   private async sendLive(socket: WebSocket, connection: DeviceConnection, thread: string) {
-    if (!(await this.hub.access.can(connection.userId, thread, 0n)) || !connection.live?.has(thread) || socket.readyState !== socket.OPEN) return
+    if (!(await this.hub.access.can(connection.userId, thread, P.READ_MESSAGE_HISTORY)) || !connection.live?.has(thread) || socket.readyState !== socket.OPEN) return
     this.write(socket, this.hub.relativize(JSON.stringify({ t: 'THREAD_LIVE', d: this.hub.liveRuns.read(thread) })))
   }
 
@@ -578,7 +580,7 @@ export class ClientEvents {
     if (audience.userId && audience.userId !== userId) return false
     if (audience.users && !audience.users.has(userId)) return false
     if (audience.guildId && !(await access.guild(userId, audience.guildId))) return false
-    if (audience.channelId && !(await access.can(userId, audience.channelId, 0n))) return false
+    if (audience.channelId && !(await access.can(userId, audience.channelId, audience.history ? P.READ_MESSAGE_HISTORY : 0n))) return false
     return true
   }
 

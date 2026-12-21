@@ -10,6 +10,7 @@
 
 import type http from 'node:http'
 import type { Duplex, Readable } from 'node:stream'
+import { P, readable } from './access.ts'
 import { HttpError } from './auth.ts'
 import { LOCAL_COOKIE, SESSION_COOKIE } from './auth.ts'
 import type { Hub } from './hub.ts'
@@ -189,7 +190,7 @@ export class WorkspaceSites {
     if (!listener) return false
     const login = await listener.checkPeer(req)
     const user = typeof login === 'string' ? this.hub.tailscaleLogins.get(login) : undefined
-    return Boolean(user && (await this.hub.access.visibleChannels(user)).has(thread))
+    return Boolean(user && (await this.hub.access.can(user, thread, P.READ_MESSAGE_HISTORY)))
   }
 
   // The gate knows the person's device, not which page of its browser asks, and any website open
@@ -264,7 +265,7 @@ export class WorkspaceSites {
 
   // GET /client/workspace: what this person can read, with the thread's name and machine.
   async list(userId: string) {
-    const visible = await this.hub.access.listedChannels(userId)
+    const visible = readable(await this.hub.access.view(userId))
     const items = (await this.db.execute('SELECT thread, id, kind, title, machine, v, updated_at FROM workspace_items ORDER BY updated_at DESC')).rows.filter((r) => visible.has(String(r['thread'])))
     const names = new Map((await this.hub.twin.prisma.channel.findMany({ where: { id: { in: [...new Set(items.map((r) => String(r['thread'])))] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name ?? '']))
     return { items: await Promise.all(items.map(async (r) => ({ ...(await this.entry(r)), machine: String(r['machine']), thread_name: names.get(String(r['thread'])) ?? '' }))) }

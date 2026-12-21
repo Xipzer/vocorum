@@ -102,7 +102,7 @@ export class WorkspaceItems {
     if (items.length === 0) return { thread_id: thread, items: [] }
     const versions = (await this.db.execute({ sql: 'SELECT id, v, attachment, at FROM workspace_versions WHERE thread = ? ORDER BY v', args: [thread] })).rows
     const seen = new Map((await this.db.execute({ sql: 'SELECT id, v FROM workspace_seen WHERE device = ? AND thread = ?', args: [device, thread] })).rows.map((r) => [String(r['id']), Number(r['v'])]))
-    const sent = viewer && await this.hub.access.can(viewer, thread, P.READ_MESSAGE_HISTORY)
+    const sent = viewer
       ? (await this.db.execute({ sql: 'SELECT id, v, briefing, user, picks, answers, text, at FROM workspace_briefing_answers WHERE thread = ? AND user = ? ORDER BY v, at', args: [thread, viewer] })).rows : []
     const out: WorkspaceItem[] = []
     for (const item of items) {
@@ -116,8 +116,7 @@ export class WorkspaceItems {
       }
       out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }), ...answersOf(sent, id) })
     }
-    if (viewer && !(await this.hub.access.can(viewer, thread, P.VIEW_CHANNEL))) throw new HttpError(403, 'Workspace no longer visible')
-    if (viewer && sent.length && !(await this.hub.access.can(viewer, thread, P.READ_MESSAGE_HISTORY))) for (const item of out) delete item.answers
+    if (viewer && !(await this.hub.access.can(viewer, thread, P.READ_MESSAGE_HISTORY))) throw new HttpError(403, 'Workspace no longer visible')
     return { thread_id: thread, items: out }
   }
 
@@ -194,7 +193,7 @@ export class WorkspaceItems {
     const saved = await this.db.execute({ sql: 'INSERT OR IGNORE INTO workspace_briefing_answers (thread, id, v, briefing, user, picks, answers, text, at) SELECT thread,id,v,?,?,?,?,?,? FROM workspace_versions WHERE thread=? AND id=? AND v=? AND attachment=?', args: [answers.briefing, userId, JSON.stringify(answers.picks), JSON.stringify(answers.answers), answers.text, at, thread, id, v, attachment] })
     if (!saved.rowsAffected) throw new HttpError(409, 'Answers already sent or page closed')
     const item = (await this.db.execute({ sql: 'SELECT kind, title, machine, v, updated_at FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
-    if (item) this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: String(item['kind']), title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString() }, { channelId: thread })
+    if (item) this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: String(item['kind']), title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString() }, { channelId: thread, history: true })
     return { v, briefing: answers.briefing, picks: answers.picks, answers: answers.answers, text: answers.text, user_id: userId, at: new Date(at).toISOString() }
   }
 
@@ -304,7 +303,7 @@ export class WorkspaceItems {
       for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen', 'workspace_briefing_answers']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ? AND id = ?`, args: [thread, id] })
       for (const file of files) await this.drop(file)
       await this.sites.close(thread, id)
-      this.hub.events.send('WORKSPACE_ITEM_CLOSED', { thread_id: thread, id }, { channelId: thread })
+      this.hub.events.send('WORKSPACE_ITEM_CLOSED', { thread_id: thread, id }, { channelId: thread, history: true })
       return { id, closed: true }
     }
 
@@ -377,7 +376,7 @@ export class WorkspaceItems {
   async siteChanged(thread: string, id: string, site: SiteInfo) {
     const row = (await this.db.execute({ sql: 'SELECT title, machine, v, updated_at FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
     if (!row) return
-    this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: 'site', title: String(row['title']), v: Number(row['v']), machine: String(row['machine']), updated_at: new Date(Number(row['updated_at'])).toISOString(), site }, { channelId: thread })
+    this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: 'site', title: String(row['title']), v: Number(row['v']), machine: String(row['machine']), updated_at: new Date(Number(row['updated_at'])).toISOString(), site }, { channelId: thread, history: true })
   }
 
   // GET /w/:file/:name (a page, shown live) and /kit/... (the starter kit pages build on). Neither
@@ -453,7 +452,7 @@ export class WorkspaceItems {
   // card's text reads on its own where the card is not drawn (Discord).
   private async announce(item: { thread: string; id: string; kind: ItemKind; title: string; v: number; machine: string; at: number; show: boolean; site?: SiteInfo }) {
     const { thread, id, kind, title, v, machine, at, show, site } = item
-    this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind, title, v, machine, updated_at: new Date(at).toISOString(), ...(site && { site }), ...(show && { show: true }) }, { channelId: thread })
+    this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind, title, v, machine, updated_at: new Date(at).toISOString(), ...(site && { site }), ...(show && { show: true }) }, { channelId: thread, history: true })
     if (!show) return false
     const first = (await this.db.execute({ sql: 'UPDATE workspace_items SET shown_v = ? WHERE thread = ? AND id = ? AND shown_v < ?', args: [v, thread, id, v] })).rowsAffected > 0
     if (first) {
