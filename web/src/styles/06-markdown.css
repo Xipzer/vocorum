@@ -6,12 +6,6 @@
 }
 .paragraph {
   white-space: pre-wrap;
-  text-wrap: pretty;
-}
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .paragraph {
-    text-wrap: wrap;
-  }
 }
 .markdown h1,
 .markdown h2,

@@ -43,13 +43,3 @@ for (const [mode, app] of MODES)
       expect(at.drawn).toEqual(at.plain)
     } finally { await p.context().close() }
   }, 60_000)
-
-test.skipIf(!behaviour)('computer: a message keeps its pretty wrap', async () => {
-  await f.demo.kimaki.send(TEXT)
-  const p = await f.page('desktop')
-  try {
-    await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    await p.locator('.message .paragraph', { hasText: 'The tide came in' }).last().waitFor()
-    expect((await lines(p)).style).toBe('pretty')
-  } finally { await p.context().close() }
-}, 60_000)
