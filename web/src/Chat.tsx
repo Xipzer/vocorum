@@ -69,7 +69,7 @@ import type { HubRequest } from './api.ts'
 
 const NO_REQUESTS: HubRequest[] = []
 import { bellSheet, effective, threadActions } from './notify.ts'
-import { HoldsLayers, below, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
 import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, listen, mark, ownScroll, rendered, timed } from './perf.ts'
@@ -3107,7 +3107,7 @@ export function Chat({
   const direct = hasModel && switchesDirect(channel.id)
   const modelChange = useMemo<ModelChange>(() => {
     const model = () => store.data.sessions[channel.id]?.model
-    const open = (from: Element) => (spec: SheetSpec) => setSheet({ ...spec, at: below(from, 'start') })
+    const open = (from: Element) => (spec: SheetSpec) => setSheet({ ...spec, at: belowInChat(from) })
     return direct ? {
       model: (from) => open(from)(modelSheet(channel.id, model(), open(from))),
       effort: (from) => open(from)(levelSheet(channel.id, model())),

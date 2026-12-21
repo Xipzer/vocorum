@@ -148,3 +148,52 @@ for (const size of ['phone', 'desktop'] as const) check(`${size}: the model chip
     expect(calls.slice(before)).toEqual([])
   } finally { await p.context().close() }
 }, 90_000)
+
+// It opened small while its models loaded, under the chip, and grew over the message box and off the window.
+for (const height of [900, 560]) check(`desktop at 1280x${height}: the model chip's menu, and the menu beside it, stay inside the window and off the message box as the models come`, async () => {
+  const p = await f.page({ width: 1280, height }, { theme: 'dark' }, { touch: false })
+  const shots = process.env['HUB_SCREENSHOTS']
+  const box = async (at: Locator) => (await at.boundingBox())!
+  try {
+    await far(p)
+    await f.go(p, `#/c/${ids[3]!}`)
+    const chip = p.locator('.model-badge .model-name').last()
+    await chip.click()
+    const menu = p.locator('.sheet-layer .sheet').first()
+    await menu.getByText('Loading models…').waitFor()
+    const name = await box(chip)
+    const opened = await box(menu)
+    expect(opened.y + opened.height, 'over the chip from the start').toBeCloseTo(name.y - 8, 0)
+    await menu.getByRole('menuitem', { name: 'Anthropic', exact: true }).waitFor({ timeout: FAR * 4 })
+    await p.waitForTimeout(300)
+    const filled = await box(menu)
+    expect(filled.height).toBeGreaterThan(opened.height)
+    expect(filled.y).toBeGreaterThanOrEqual(8)
+    expect(filled.y + filled.height, 'still over the chip').toBeCloseTo(name.y - 8, 0)
+    expect(filled.y + filled.height).toBeLessThanOrEqual((await box(p.locator('.composer').first())).y)
+    await menu.getByRole('menuitem', { name: 'Anthropic', exact: true }).hover()
+    await p.locator('.sheet-layer').getByRole('menuitemradio', { name: /Fable/ }).waitFor()
+    if (shots) await p.screenshot({ path: `${shots}/model-chip-${height}.png`, animations: 'disabled' })
+    for (const panel of await p.locator('.sheet-layer .sheet').all()) {
+      const b = await box(panel)
+      expect(b.y).toBeGreaterThanOrEqual(0)
+      expect(b.y + b.height).toBeLessThanOrEqual(height)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
+check('desktop: a menu opened at the bottom of the thread list stays inside the window when its models come', async () => {
+  const p = await f.page({ width: 1280, height: 420 }, { theme: 'dark' }, { touch: false })
+  try {
+    await far(p)
+    await f.go(p, `#/c/${ids[3]!}`)
+    await row(p, ids[3]!).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: /^Model/ }).hover()
+    const models = p.locator('.sheet-layer .sheet').last()
+    await models.getByRole('menuitem', { name: 'Anthropic', exact: true }).waitFor({ timeout: FAR * 4 })
+    await p.waitForTimeout(200)
+    const b = (await models.boundingBox())!
+    expect(b.y).toBeGreaterThanOrEqual(0)
+    expect(b.y + b.height).toBeLessThanOrEqual(420)
+  } finally { await p.context().close() }
+}, 60_000)

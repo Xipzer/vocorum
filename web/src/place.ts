@@ -27,12 +27,19 @@ export const fitY = (top: number, height: number) => {
 }
 
 /** Under the anchor, or over it when there is no room below; an edge lined up with the
- *  anchor's. `pane` keeps it over one column while the window has the room for that. */
-export function dropped(anchor: Rect, width: number, height: number, align: 'start' | 'end', pane?: Span | null) {
-  const left = align === 'end' ? anchor.right - width : anchor.left
+ *  anchor's. `pane` keeps it over one column while the window has the room for that. `floor`:
+ *  what it does not cover while there is room over the anchor (a chat's message box). Over the
+ *  anchor it stands on its bottom edge, so one that grows does so away from the anchor, and once
+ *  there (`up`) it stays while it fits. */
+export function dropped(anchor: Rect, width: number, height: number, align: 'start' | 'end', pane?: Span | null, { floor = Infinity, up = false } = {}): { left: number; top: number } | { left: number; bottom: number } {
+  const wanted = align === 'end' ? anchor.right - width : anchor.left
+  const left = fitX(pane ? fitX(wanted, width, pane) : wanted, width)
   const { top: above, bottom: below } = safe()
-  const top = anchor.bottom + GAP + height <= window.innerHeight - GAP - below ? anchor.bottom + GAP : Math.max(GAP + above, anchor.top - GAP - height)
-  return { left: fitX(pane ? fitX(left, width, pane) : left, width), top }
+  const end = anchor.bottom + GAP + height
+  const under = end <= window.innerHeight - GAP - below
+  const over = anchor.top - GAP - height >= GAP + above
+  if (under && !(over && (up || end > floor))) return { left, top: anchor.bottom + GAP }
+  return over ? { left, bottom: window.innerHeight - anchor.top + GAP } : { left, top: GAP + above }
 }
 
 /** Beside the anchor, its top level with the anchor's. */

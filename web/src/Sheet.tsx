@@ -27,7 +27,7 @@ import { keepPlace } from './sheet-place.ts'
 export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
-export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
+export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null; /** What it does not cover while there is room over the control. */ floor?: () => number | undefined } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
   /** Where the anchor is now, or null once it is gone: a window resized under an open sheet moves what it opened from. */
   measure?: () => DOMRect | null
 }
@@ -40,8 +40,13 @@ export const measured = (rect: () => DOMRect | null) => () => {
   return r && (r.width || r.height) ? r : null
 }
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align, measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null) })
+/** One that drops from a control in a chat: up, where down would cover the message box. */
+export const belowInChat = (el: Element): SheetAt => ({ rect: el.getBoundingClientRect(), align: 'start', measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null), floor: () => el.closest('.chat-history')?.getBoundingClientRect().bottom })
 /** A popout beside the clicked control, its top level with the control's. */
 export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect: el.getBoundingClientRect(), side, measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null) })
+
+// About the height of a filled menu (a thread's Model with its providers), for one that is still loading.
+const FILLED = 360
 
 // Rename lives in the chat header; a sheet elsewhere asks it to start.
 export const sessionActions: { /** A channel's own page (Panels.tsx ChannelPage). */ channelPage?: (id: string) => void; /** The open chat's options, from its header, or over its page. */ options?: (page?: { at: SheetAt; open: (spec: SheetSpec) => void; leave: () => void }) => void; rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string, section?: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}
@@ -390,7 +395,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     current?.scrollIntoView({ block: 'nearest' })
   }, [placed])
 
-  // Desktop: open at the pointer, kept inside the window.
+  // Desktop: open at the pointer, kept inside the window, and still inside it when the menu grows (a list
+  // that loads after it opened).
   const trigger = picker?.trigger
   useLayoutEffect(() => {
     const el = panel.current
@@ -428,13 +434,16 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       const at = 'rect' in opened ? { ...opened, rect: opened.measure?.() ?? opened.rect } : opened
       if ('above' in at) setPos({ left: fitX(at.above === 'end' ? at.rect.right - width : at.rect.left, width), bottom: window.innerHeight - at.rect.top + 8 })
       else if ('side' in at) setPos(placedBeside(at.rect, width, height, at.side))
-      else if ('rect' in at) setPos(dropped(at.rect, width, height, at.align, at.pane))
+      // Still loading, it takes the room it is about to need, and does not change sides once filled.
+      else if ('rect' in at) setPos((was) => dropped(at.rect, width, spec.later ? Math.max(height, FILLED) : height, at.align, at.pane, { floor: at.floor?.(), up: Boolean(was && 'bottom' in was) }))
       else setPos({ left: fitX(at.x, width), top: fitY(at.y, height) })
     }
     place()
+    const grown = new ResizeObserver(place)
+    grown.observe(el)
     window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
-  }, [isPhone, spec.at, trigger])
+    return () => { grown.disconnect(); window.removeEventListener('resize', place) }
+  }, [isPhone, spec.at, spec.later, trigger])
 
   // Beside this menu, its first item level with the item; to the left where the right has
   // no room, and up where the bottom has none.
