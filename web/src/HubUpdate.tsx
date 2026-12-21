@@ -10,16 +10,16 @@ import { sessionActions } from './Sheet.tsx'
 import { useStore } from './store.ts'
 import { clock } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
-import { changeHub, checkUpdates, desktopUpdates, holdsApp, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
+import { changeHub, checkUpdates, desktopUpdates, holdsApp, hubAsks, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
 
 type Status = ReturnType<typeof useUpdates>
 const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub’s data', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
 const ORDER = ['backup', 'download', 'build', 'check', 'restart']
 
-/** What the update arrow does, or null while there is nothing to install. */
+/** What the update arrow does, or null while nothing waits for him: Settings > Updates says when a hub that updates itself installs next. */
 export function useUpdateAction(): (() => void) | null {
   const status = useUpdates()
-  if (status.installing || (!pending(status.hub).length && !status.app)) return null
+  if (status.installing || (!hubAsks(status.hub) && !status.app)) return null
   return () => desktopUpdates ? window.dispatchEvent(new Event('vocorum-settings-update-check')) : sessionActions.settings?.('updates')
 }
 

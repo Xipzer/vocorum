@@ -297,8 +297,8 @@ export type HubUpdate = {
   whileBusy?: boolean
   // With mode auto: until when the hub starts no install by itself (wall time, ms). A hub from before this does not say.
   kept_until?: number | null
-  checked: { supported: false; reason: string } | { supported: true; current: HubRelease; checked_at: number; available: HubRelease[]; blocked: string | null } | null
-  run: { status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
+  checked: { supported: false; reason: string } | { supported: true; current: HubRelease; target?: string | null; checked_at: number; available: HubRelease[]; blocked: string | null } | null
+  run: { to?: string; status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
   // Where an update's new screens show: browser pages at once; the apps with their own next
   // update, or the next time they open when this hub serves signed UI bundles.
   reach?: { pages: true; apps: 'bundles' | 'next-app-update'; ui?: { seq: number; commit: string } }

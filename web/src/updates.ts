@@ -30,6 +30,10 @@ function set(patch: Partial<Updates>) {
 const owner = () => store.data.state?.hub_owner === true
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const pending = (hub: HubUpdate | null) => hub?.checked?.supported && !hub.checked.blocked ? hub.checked.available : []
+// Whether a pending version of the hub is for its owner to install: one that updates itself installs its
+// own, except a version that failed (the hub's Updates.next).
+export const hubAsks = (hub: HubUpdate | null) => pending(hub).length > 0 &&
+  (hub?.mode !== 'auto' || (hub.run?.status === 'failed' && hub.checked?.supported === true && hub.run.to === hub.checked.target))
 export const hubRunning = (s: Updates) => s.installing === 'hub' || s.hub?.run?.status === 'running'
 // The hub's pending versions go before this app's only when the owner installs them: a hub on automatic
 // updates installs its own, and on a busy hub one is nearly always pending, so holding the app for it

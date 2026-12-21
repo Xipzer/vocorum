@@ -212,6 +212,24 @@ for (const next of [null, '0.2.25']) check(`both offers: hub first, then check t
   await p.context().close()
 })
 
+check('the arrow is there only when a press does something he needs', async () => {
+  const arrow = '.hub-update-badge, .titlebar-update'
+  const target = 'b'.repeat(40)
+  for (const [answer, options, shown] of [
+    [{ checked: checked() }, {}, 1],
+    [{ mode: 'auto', kept_until: NOW + 3_600_000, checked: checked(MIXED, { target }) }, {}, 0],
+    [{ mode: 'auto', checked: checked(MIXED, { target }), run: run('failed', 'check', 'It did not start') }, {}, 1],
+    [{ mode: 'auto', checked: checked(MIXED, { target: 'c'.repeat(40) }), run: run('failed', 'check', 'It did not start') }, {}, 0],
+    [{ mode: 'auto', checked: checked() }, { app: APP }, 1],
+  ] as const) {
+    const p = await open(answer, options)
+    // The page itself offers the version all the same.
+    await expect.poll(() => status(p)).toContain('Vocorum update available')
+    expect(await p.locator(arrow).count()).toBe(shown)
+    await p.context().close()
+  }
+})
+
 // A hub on automatic updates installs its own pending versions; an app update waits only while the
 // hub is actually restarting. On a busy hub something is nearly always pending, and holding the app for
 // it kept the owner's open desktop app on an old version for hours (18 Dec, Mac on 0.2.82).
