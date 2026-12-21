@@ -10,7 +10,7 @@
   outline: none;
 }
 /* Keep the region ring inside the edges of its scrolling column. */
-html[data-desktop] :is(.rail-item, .channel-list .category-name, .channel-list .channel, .messages.chat-history, .members-panel .member, .search-panel .result):focus-visible {
+:is(.rail-item, .channel-list .category-name, .channel-list .channel, .messages.chat-history, .members-panel .member, .search-panel .result):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

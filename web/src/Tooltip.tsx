@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from './text.ts'
 import { listen } from './perf.ts'
+import { ringed } from './last-input.ts'
 import { placeTip } from './place.ts'
 
 const SCOPE = '.icon-button, .user-audio button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
@@ -123,11 +124,11 @@ export function Tooltips() {
       const el = (e.target as HTMLElement).closest<HTMLElement>(SCOPE)
       if (el === current) return
       if (el) show(el, false)
-      else if (current && !current.matches(':focus-visible')) hide()
+      else if (current && !ringed(current)) hide()
     }
     const focus = (e: FocusEvent) => {
       const el = (e.target as HTMLElement).closest?.<HTMLElement>(SCOPE)
-      if (el && el.matches(':focus-visible')) show(el, true)
+      if (el && ringed(el)) show(el, true)
     }
     // Asked for by a held control: shown at once, and gone by itself (the next touch hides it sooner).
     let said = 0
@@ -146,7 +147,7 @@ export function Tooltips() {
     // A resize can move the page under a stationary pointer and scroll the chat behind a
     // dropdown. Neither should dismiss the label of a keyboard-focused button in it.
     const offHide = listen(window, 'scroll', e => {
-      if (current?.matches(':focus-visible') && e.target instanceof Element && !e.target.contains(current)) return
+      if (current && ringed(current) && e.target instanceof Element && !e.target.contains(current)) return
       hide()
     }, true)
     return () => {

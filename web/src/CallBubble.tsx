@@ -13,6 +13,7 @@ import { Icon } from './icons.tsx'
 import { leave, setDeaf, setMute, useVoice } from './voice.ts'
 import { FOOT, keyboardLift, keyboardOverlay } from './keyboard.ts'
 import { listen } from './perf.ts'
+import { ringed } from './last-input.ts'
 
 const SIZE = 64
 const EDGE = 12 // from the sides, the status bar and the home bar
@@ -288,7 +289,7 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
     const fan = el?.querySelector('.call-bubble-actions')
     const attended = () => {
       const a = document.activeElement
-      return Boolean(a && fan?.contains(a) && a.matches(':focus-visible'))
+      return Boolean(a && fan?.contains(a) && ringed(a))
     }
     const fold = () => {
       if (el?.querySelector('.call-bubble-actions')?.contains(document.activeElement)) el.querySelector<HTMLElement>('.call-bubble-face')?.focus({ preventScroll: true })

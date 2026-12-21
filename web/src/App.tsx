@@ -24,7 +24,7 @@ import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
 import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, waitKey, type DashboardView } from './Dashboard.tsx'
-import { hovers } from './hover.ts'
+import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
 import { keptTab } from './tab-memory.ts'
 import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
@@ -34,7 +34,7 @@ import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { ChatMentions, Empty, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelCoversChat, panelShut, type ServicesScope } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
-import { addShortcut, below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
@@ -2200,9 +2200,9 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     },
     onMouseUpCapture: () => { if (document.activeElement !== focusedMatch.current) focusedMatch.current = null },
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(true),
-    onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && !e.currentTarget.querySelector(':focus-visible') && setHolding(false),
+    onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && !(document.activeElement && e.currentTarget.contains(document.activeElement) && ringed(document.activeElement)) && setHolding(false),
     // Keyboard focus walking the rows holds them too; a row focused by its click does not.
-    onFocus: (e: React.FocusEvent) => (e.target as Element).matches(':focus-visible') && setHolding(true),
+    onFocus: (e: React.FocusEvent) => ringed(e.target) && setHolding(true),
     onBlur: (e: React.FocusEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover') && setHolding(false),
   }
   // The list redraws when a recent thread stops being recent and when a mute ends: one timer for the
@@ -2905,7 +2905,7 @@ function Main() {
           // assistive technology. Transfer keyboard navigation, not a tap.
           const active = document.activeElement
           if (active instanceof HTMLElement && el.contains(active)) {
-            keyboard = active.matches('button:focus-visible')
+            keyboard = byKey() && active.matches('button')
             active.blur()
           }
           el.setAttribute('aria-hidden', 'true')

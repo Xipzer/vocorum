@@ -1,6 +1,7 @@
 // At most one row owns the action bar, including across a split view. Only
 // the old and new owner update when a pointer crosses a long list of messages.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ringed } from './last-input.ts'
 
 type Source = 'pointer' | 'keyboard'
 type Owner = { set: (on: boolean) => void; source: Source }
@@ -43,8 +44,8 @@ export function useMessageToolbar() {
       // parkOnList: its bar's button, as the pointer took the bar to another message) owns no bar: it
       // would take the bar back from the message under the pointer. A key on it takes the bar.
       if ((e.target as Element).matches('[data-row-focus]')) return
-      if (!window.matchMedia('(any-hover: hover)').matches && !(e.target as Element).matches(':focus-visible')) return
-      take(pointer.current && !(e.target as Element).matches(':focus-visible') ? 'pointer' : 'keyboard')
+      if (!window.matchMedia('(any-hover: hover)').matches && !ringed(e.target as Element)) return
+      take(pointer.current && !ringed(e.target as Element) ? 'pointer' : 'keyboard')
     },
     onBlur: (e: React.FocusEvent) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null) && (owner?.source === 'keyboard' || !e.currentTarget.matches(':hover'))) release()

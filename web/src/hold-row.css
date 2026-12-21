@@ -51,4 +51,4 @@
 .hold-row[data-quick='2'] > .hold-row-a11y:focus-visible { right: 96px; }
 .hold-row :focus-visible { outline-offset: -2px; }
 /* A list that took the focus of a row gone with its control (live-rows.ts): the keyboard's place, shown. */
-[data-live-rows][data-row-focus]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+[data-live-rows][data-row-focus]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

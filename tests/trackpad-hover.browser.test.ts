@@ -1,6 +1,6 @@
 // An iPad has a finger and a trackpad, and one answer to `(hover: hover)`: no. Its trackpad lit nothing, and
 // where hover was let through for it, a finger's tap stayed lit. Hover follows the pointer last used
-// (web/src/hover.ts): what the trackpad is over is lit, and a finger's touch puts every such light out.
+// (web/src/last-input.ts): what the trackpad is over is lit, and a finger's touch puts every such light out.
 // Read from the real iPad, 21 Dec: the trackpad's moves and presses say "mouse", a finger's press "touch".
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'

@@ -89,6 +89,7 @@ import { useFailed, whenHubAnswers } from './hub-away.ts'
 import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
+import { ringed } from './last-input.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
@@ -1595,7 +1596,7 @@ function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: {
         timer.current = window.setTimeout(() => setTip(el.getBoundingClientRect()), 150)
       }}
       onPointerLeave={hide}
-      onFocus={(e) => e.currentTarget.matches(':focus-visible') && setTip(e.currentTarget.getBoundingClientRect())}
+      onFocus={(e) => ringed(e.currentTarget) && setTip(e.currentTarget.getBoundingClientRect())}
       onBlur={hide}
     >
       <span className="reaction-emoji">{emojify(r.emoji)}</span>

@@ -102,7 +102,8 @@ async function listFocus(p: Page, list: Locator) {
     const b = el.getBoundingClientRect(), s = getComputedStyle(el)
     return document.activeElement === el && b.top < innerHeight && b.bottom > 0 && b.width > 0 && s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0
   })
-  expect(await ring()).toBe(true)
+  // The list has the focus from the moment the row goes. Its ring is there once he moves with a key (last-input.ts).
+  expect(await list.evaluate(el => document.activeElement === el)).toBe(true)
   // Region shortcuts must not leak to the channel list underneath the phone panel.
   for (const key of ['F6', 'Shift+F6', 'Enter']) {
     await p.keyboard.press(key)

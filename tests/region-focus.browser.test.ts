@@ -19,7 +19,7 @@ const focused = (p: Page) => p.evaluate(() => {
   const e = document.activeElement as HTMLElement
   const style = getComputedStyle(e), rect = e.getBoundingClientRect()
   return {
-    ring: e.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
+    ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
     visible: rect.top < innerHeight && rect.bottom > 0 && rect.left < innerWidth && rect.right > 0 }
 })
 

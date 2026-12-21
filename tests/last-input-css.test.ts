@@ -1,12 +1,13 @@
-// A stylesheet's `@media (hover: hover)` is about the pointer in use (web/pointer-hover.ts): a rule for
-// :hover in it is built for html[data-hover], at the weight it was written with, and nothing else moves.
+// What a stylesheet says of hover and of the focus ring is built for what he last used (web/last-input-css.ts),
+// at the weight it was written with, and nothing else moves: `@media (hover: hover)` is about the pointer in
+// use (html[data-hover]), and :focus-visible is the ring of a keyboard in use (html[data-keys]).
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import { preprocessCSS, resolveConfig } from 'vite'
-import { pointerHover } from '../web/pointer-hover.ts'
+import { lastInput } from '../web/last-input-css.ts'
 
-const config = await resolveConfig({ configFile: false, css: { postcss: { plugins: [pointerHover()] } } }, 'build')
+const config = await resolveConfig({ configFile: false, css: { postcss: { plugins: [lastInput()] } } }, 'build')
 const built = async (css: string) => (await preprocessCSS(css, 'x.css', config)).code.replace(/\s+/g, ' ').trim()
 const ON = ':where([data-hover] *)'
 
@@ -39,4 +40,23 @@ test("no rule the app ships for :hover is left to the device's first pointer", a
         if (/:hover/.test(selector!.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(/::[\w-]+:hover/g, ''))) left.push(`${file}: ${selector!.trim()}`)
   }
   expect(left).toEqual([])
+})
+
+const RING = ':focus:where([data-keys] *, :read-write)'
+test('a focus ring is drawn while he moves with the keyboard, and in a field he can type in', async () => {
+  expect(await built('.a:focus-visible { top: 0 }')).toBe(`.a${RING} { top: 0 }`)
+  expect(await built('.a:not(:hover, :focus-visible) > i, .b:has(input:focus-visible) { top: 0 }')).toBe(`.a:not(:hover, ${RING}) > i, .b:has(input${RING}) { top: 0 }`)
+  expect(await built('.a:focus-within { top: 0 }')).toBe('.a:focus-within { top: 0 }')
+})
+
+// A rule on plain :focus would draw its ring after a tap too: the chat had one of its own (his picture, 21 Dec).
+test('no stylesheet draws a ring on plain :focus, but on a field', async () => {
+  const dir = path.resolve(import.meta.dirname, '../web/src')
+  const drawn: string[] = []
+  for (const file of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css')))
+    for (const [, selectors, body] of fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)) {
+      if (!/(^|[;\s])(outline|outline-color|box-shadow|border|border-color):(?!\s*(none|0)\b)/.test(body!)) continue
+      for (const s of selectors!.split(',')) if (/:focus(?![\w-])/.test(s) && !/\b(input|textarea|select)\b|-(input|search|note)\b/.test(s)) drawn.push(`${file}: ${s.trim()}`)
+    }
+  expect(drawn).toEqual([])
 })

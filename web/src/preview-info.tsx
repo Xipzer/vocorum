@@ -5,7 +5,7 @@
 // fetched the page) or a picture that loads from outside the hub. Never on the hub's own files.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { hovers } from './hover.ts'
+import { hovers } from './last-input.ts'
 import { Icon } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { useStore } from './store.ts'

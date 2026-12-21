@@ -664,6 +664,9 @@ select {
   font: inherit;
   color: var(--text);
 }
+/* The one ring, and only while he moves with the keyboard: the build reads :focus-visible as that, in every
+   sheet (web/last-input-css.ts). The browser's own, for the rest, is off. */
+:where(:focus) { outline: none; }
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

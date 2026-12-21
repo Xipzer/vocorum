@@ -23,6 +23,7 @@ import { bytes, SpoilerCover } from './Media.tsx'
 import { can, P } from './perms.ts'
 import { isSpoiler } from './spoiler-file.ts'
 import { drawn, listen } from './perf.ts'
+import { byKey } from './last-input.ts'
 import { below, Sheet, swallowRelease, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, useStore } from './store.ts'
@@ -261,7 +262,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   // Enter on the opener should reach the popover even when that button
   // goes away. A Workspace restored by navigation must not take the draft.
   useLayoutEffect(() => {
-    if (opener?.matches('button:focus-visible') && (opener.matches('.chat-header .fold') || opener.getAttribute('aria-label') === 'Open in Workspace')) {
+    if (byKey() && opener?.matches('button') && (opener.matches('.chat-header .fold') || opener.getAttribute('aria-label') === 'Open in Workspace')) {
       box.current?.focus({ preventScroll: true })
     }
   }, [opener])

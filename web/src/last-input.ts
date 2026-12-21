@@ -1,0 +1,60 @@
+// What he last used: a key, a mouse or trackpad, a finger. Two marks on <html> say it to the stylesheets,
+// and the build puts them into every rule they concern (web/last-input-css.ts), so none can forget:
+//
+//   data-hover  the pointer in use hovers. On while it is a mouse or a trackpad, off from the moment a
+//               finger or a pencil touches. No media query can say it: an iPad has one answer for its
+//               screen and its trackpad, and keeps the last thing tapped under :hover. (Its `click` after
+//               a tap calls itself a mouse's, so only a move or a press is asked.)
+//   data-keys   he moves with the keyboard, so the focus shows as a ring. On from Tab, the arrows and F6,
+//               off from the next touch, click, scroll or move of the pointer. The browser's own guess
+//               (:focus-visible) is not enough: a focus that code hands on after a tap counts there as the
+//               keyboard's, and drew a ring round the whole chat on a phone. The focus itself is not
+//               touched: it goes where it always went, for VoiceOver and for the next key.
+
+const root = typeof document === 'undefined' ? null : document.documentElement
+const mark = (name: string, on: boolean) => { if (root && root.hasAttribute(name) !== on) root.toggleAttribute(name, on) }
+/** Whether the pointer in use hovers. Ask as something happens, not as it is drawn. */
+export const hovers = () => Boolean(root?.hasAttribute('data-hover'))
+const typable = (el: EventTarget | null) => el instanceof Element && el.matches(':read-write')
+/** Whether `el` has the focus and shows it: the keyboard's place, or a field he can type in. For code what
+ *  :focus-visible is in a stylesheet. */
+export const ringed = (el: Element) => el.matches(':focus') && (Boolean(root?.hasAttribute('data-keys')) || typable(el))
+/** Whether the last thing pressed was a key that works a control, not a pointer: where the focus goes as a menu opens. */
+export const byKey = () => key
+let key = false
+
+// Moves the focus from anywhere, or from anywhere but a field, where it moves the caret.
+const ALWAYS = ['Tab', 'F6', 'ContextMenu'], OUTSIDE = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']
+const moves = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing &&
+  (ALWAYS.includes(e.key) || (e.shiftKey && e.key === 'F10') || (OUTSIDE.includes(e.key) && !typable(e.target)))
+/** Discord's shortcut for a file: it opens a menu from the keyboard. */
+export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u'
+const works = (e: KeyboardEvent) => ['Tab', 'Enter', ' ', 'ContextMenu'].includes(e.key) || e.key.startsWith('Arrow') || (e.shiftKey && e.key === 'F10') || addShortcut(e)
+
+if (root) {
+  mark('data-hover', matchMedia('(hover: hover)').matches)
+  const heard = { capture: true, passive: true }
+  // Where the pointer was as the keyboard took over: a page that scrolls under a mouse at rest, or a nudged
+  // desk, is no move of his.
+  type Point = { x: number; y: number }
+  let at: Point | null = null, from: Point | null = null
+  addEventListener('pointerdown', (e) => {
+    key = false
+    mark('data-hover', e.pointerType === 'mouse')
+    mark('data-keys', false)
+  }, heard)
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return
+    mark('data-hover', true)
+    at = { x: e.clientX, y: e.clientY }
+    from ??= at
+    if (Math.hypot(at.x - from.x, at.y - from.y) > 6) mark('data-keys', false)
+  }, heard)
+  addEventListener('wheel', () => mark('data-keys', false), heard)
+  addEventListener('keydown', (e) => {
+    if (works(e)) key = true
+    if (!moves(e)) return
+    from = at
+    mark('data-keys', true)
+  }, true)
+}

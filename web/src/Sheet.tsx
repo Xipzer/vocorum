@@ -9,6 +9,7 @@ import { useBackEntry, useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
 import { leave } from './text.ts'
 import { strayPress } from './own-press.ts'
+import { byKey } from './last-input.ts'
 import { Switch } from './Switch.tsx'
 import { DESKTOP, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
 import { sheetOpens } from './keyboard.ts'
@@ -41,16 +42,6 @@ export const measured = (rect: () => DOMRect | null) => () => {
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align, measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null) })
 /** A popout beside the clicked control, its top level with the control's. */
 export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect: el.getBoundingClientRect(), side, measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null) })
-
-// Whether the last input was a key or a pointer, to decide where focus goes when a menu opens.
-export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u'
-let lastInput: 'key' | 'pointer' = 'pointer'
-if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab' || e.key === 'Enter' || e.key === ' ' || e.key.startsWith('Arrow') || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || addShortcut(e)) lastInput = 'key'
-  }, true)
-  window.addEventListener('pointerdown', () => (lastInput = 'pointer'), true)
-}
 
 // Rename lives in the chat header; a sheet elsewhere asks it to start.
 export const sessionActions: { /** A channel's own page (Panels.tsx ChannelPage). */ channelPage?: (id: string) => void; /** The open chat's options, from its header. */ options?: () => void; rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string, section?: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}
@@ -379,10 +370,10 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   useEffect(() => {
     if (!placed || focused.current) return
     focused.current = true
-    if (!picker && (spec.card || lastInput !== 'key')) {
+    if (!picker && (spec.card || !byKey())) {
       // Opened by a finger, a text field is left for the finger: focused, it raises the keyboard over the card.
       const start = panel.current?.querySelector<HTMLElement>('[data-autofocus]')
-      const typed = start?.matches('input, textarea') && lastInput !== 'key' && window.matchMedia(TOUCH).matches
+      const typed = start?.matches('input, textarea') && !byKey() && window.matchMedia(TOUCH).matches
       if (spec.card) onceLetGo(() => (typed ? panel.current : start ?? panel.current)?.focus({ preventScroll: true }))
       return
     }
@@ -533,7 +524,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           // An item answers only a key press that began on it (own-press.ts): the key that opened the
           // sheet, still down, never presses what the sheet holds. A held key repeats on no control.
           if (strayPress(e)) return
-          if (more && openFly(action, e.currentTarget, lastInput === 'key', depth)) return
+          if (more && openFly(action, e.currentTarget, byKey(), depth)) return
           finish(action.run, action.duringTap)
         }}
       >
@@ -856,7 +847,7 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
         if (own && own !== e.currentTarget && e.currentTarget.contains(own)) return
       }
       e.preventDefault()
-      if (fired.current && lastInput !== 'key') return
+      if (fired.current && !byKey()) return
       cancel()
       // A mouse's right click, or a touch screen's own long press (Android), which the arbiter
       // lets through only while the touch is nobody else's (gesture.ts).
