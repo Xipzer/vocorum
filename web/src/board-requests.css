@@ -38,9 +38,11 @@
 .bb-ask-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .bb-ask-text > .ws-meta { color: var(--text-muted); }
 .bb-ask-state { flex: none; font: 500 12px/20px var(--font); color: var(--text-muted); white-space: nowrap; }
-.bb-asks [data-state='done'] .bb-ask-mark, .bb-asks [data-state='done'] .bb-ask-state { color: var(--ok); }
-.bb-asks [data-state='doing'] .bb-ask-state { color: var(--busy); }
-.bb-asks [data-state='waiting-you'] .bb-ask-mark, .bb-asks [data-state='waiting-you'] .bb-ask-state { color: var(--accent); }
+.bb-asks [data-state='done'] .bb-ask-mark { color: var(--ok); }
+.bb-asks [data-state='done'] .bb-ask-state { color: var(--ok-text); }
+.bb-asks [data-state='doing'] .bb-ask-state { color: var(--busy-text); }
+.bb-asks [data-state='waiting-you'] .bb-ask-mark { color: var(--accent); }
+.bb-asks [data-state='waiting-you'] .bb-ask-state { color: var(--info-text); }
 .bb-asks [data-state='waiting-you'] .bb-ask-text > span:first-child { color: var(--text-strong); font-weight: 500; }
 .bb-asks [data-state='waiting-agent'] .bb-ask-mark, .bb-asks [data-state='waiting-agent'] .bb-ask-state { color: var(--warn-text); }
 .bb-asks [data-state='done'] .bb-ask-text > span:first-child, .bb-asks [data-state='not-doing'] .bb-ask-text > span:first-child { color: var(--text-muted); }
@@ -50,7 +52,7 @@
 .bb-req-fold:hover { background: var(--fill-selected); }
 .bb-req-fold > .ws-meta { flex: none; }
 .bb-req-fold-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; }
-.bb-req-fold-count { flex: none; font: 500 12px/16px var(--font); color: var(--ok); }
+.bb-req-fold-count { flex: none; font: 500 12px/16px var(--font); color: var(--ok-text); }
 .bb-req-fold > svg { flex: none; }
 
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {

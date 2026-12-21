@@ -166,6 +166,11 @@
   /* Text in the warning colour (a server's admin note, an offline hub, a waiting step), the ink on a
      green count badge, and the backing of a text file's preview. */
   --warn-text: var(--warn);
+  /* Discord's positive text for Ash (themes-ash.md); its green is 4.09:1 on a Board block. Working is
+     ours, pink or cyan as the accent decides, so its words lean to the text colour (pink is 3.92:1). */
+  --ok-text: #7ecb94;
+  --busy-text: color-mix(in oklab, var(--busy) 85%, var(--text-strong));
+  --info-text: var(--link);
   --ok-ink: #0a0a0d;
   --text-file-bg: #050507;
   /* Code colours: keywords, literals, strings, numbers, comments, functions, types, properties, tags and

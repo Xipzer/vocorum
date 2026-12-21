@@ -148,6 +148,17 @@
   /* Text in the warning colour (a server's admin note, an offline hub, a waiting step), and the backing
      of a text file's preview. */
   --warn-text: var(--warn);
+  /* Other status words, as --warn-text: the status colour where it reads as text (4.5:1) on the theme's
+     grounds, under the pointer too (a Board's files and asks). Info is the theme's link colour, never the
+     accent: an accent he picks is for fills and marks, not for words. */
+  --ok-text: var(--ok);
+  --busy-text: var(--busy);
+  --info-text: var(--link);
+  /* The picture viewer's words and buttons, on its own black backdrop in every theme, Light included. */
+  --on-media: #ffffff;
+  --on-media-muted: rgb(255 255 255 / 0.64);
+  --on-media-fill: rgb(255 255 255 / 0.08);
+  --on-media-fill-hover: rgb(255 255 255 / 0.16);
   /* The server owner's crown in member lists: the theme's own yellow. */
   --owner-crown: var(--warn);
   --text-file-bg: #050507;

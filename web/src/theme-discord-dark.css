@@ -167,6 +167,10 @@
   /* Text in the warning colour (a server's admin note, an offline hub, a waiting step), the ink on a
      green count badge, and the backing of a text file's preview. */
   --warn-text: var(--warn);
+  /* Status words: the status colours read on Dark's blocks, at rest and under the pointer. */
+  --ok-text: var(--ok);
+  --busy-text: var(--busy);
+  --info-text: var(--link);
   --ok-ink: #0a0a0d;
   --text-file-bg: #050507;
   /* Code colours: keywords, literals, strings, numbers, comments, functions, types, properties, tags and

@@ -21,10 +21,10 @@
 .bb-status > div { min-width: 0; }
 .bb-status dt { font: 600 11px/16px var(--font); letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-muted); }
 .bb-status dd { margin: 0; font: 600 14px/20px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
-.bb-status [data-tone='ok'] dd { color: var(--ok); }
+.bb-status [data-tone='ok'] dd { color: var(--ok-text); }
 .bb-status [data-tone='warn'] dd { color: var(--warn-text); }
 .bb-status [data-tone='bad'] dd { color: var(--danger-text); }
-.bb-status [data-tone='info'] dd { color: var(--accent); }
+.bb-status [data-tone='info'] dd { color: var(--info-text); }
 .bb-status [data-tone='muted'] dd { color: var(--text-muted); }
 
 .bb-progress { display: flex; flex-direction: column; gap: 10px; }
@@ -36,15 +36,15 @@
 .bb-files { display: flex; flex-direction: column; }
 .bb-files > .ws-meta { padding: 0 0 6px; }
 .bb-file { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 6px; margin: 0 -6px; border-radius: var(--r-inline); text-align: start; color: var(--text); }
-.bb-file:hover { background: var(--fill-selected); }
+.bb-file:hover { background: var(--fill-hover); }
 .bb-change { width: 18px; flex: none; font: 700 12px/16px var(--mono); text-align: center; color: var(--warn-text); }
-.bb-change[data-change='A'] { color: var(--ok); }
+.bb-change[data-change='A'] { color: var(--ok-text); }
 .bb-change[data-change='D'] { color: var(--danger-text); }
-.bb-change[data-change='R'] { color: var(--accent); }
+.bb-change[data-change='R'] { color: var(--info-text); }
 .bb-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; direction: ltr; }
 .bb-dir { color: var(--text-muted); }
 .bb-counts { display: flex; gap: 6px; font-size: 12px; }
-.bb-add { color: var(--ok); }
+.bb-add { color: var(--ok-text); }
 .bb-del { color: var(--danger-text); }
 
 .bb-diff, .bb-log, .bb-chart, .bb-image { margin: 0; min-width: 0; }
@@ -56,7 +56,7 @@
 .bb-diff figcaption { display: flex; justify-content: space-between; gap: 8px; }
 .bb-tests { display: flex; flex-direction: column; gap: 6px; }
 .bb-tests-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-.bb-tests-verdict { display: inline-flex; align-items: center; gap: 6px; font: 600 15px/20px var(--font); color: var(--ok); align-self: center; }
+.bb-tests-verdict { display: inline-flex; align-items: center; gap: 6px; font: 600 15px/20px var(--font); color: var(--ok-text); align-self: center; }
 .bb-tests[data-failed] .bb-tests-verdict { color: var(--danger-text); }
 .bb-tests-strip { display: flex; height: 6px; gap: 2px; border-radius: 3px; overflow: hidden; }
 .bb-tests-strip > i { min-width: 0; }
@@ -73,12 +73,17 @@
 .bb-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; line-height: 18px; padding-bottom: 6px; }
 .bb-legend > span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
 .bb-legend .num { color: var(--text-strong); font-weight: 600; }
-.bb-legend i { width: 10px; height: 3px; border-radius: 2px; background: currentColor; }
+.bb-legend > span { color: var(--text-muted); }
+.bb-legend i { width: 10px; height: 3px; border-radius: 2px; background: var(--series); }
 .bb-chart svg { display: block; width: 100%; height: 140px; }
 .bb-chart .bb-axis { stroke: var(--line-raised); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.bb-chart [data-series='0'] { color: var(--accent); fill: var(--accent); stroke: var(--accent); }
-.bb-chart [data-series='1'] { color: var(--pink); fill: var(--pink); stroke: var(--pink); }
-.bb-chart [data-series='2'] { color: var(--warn); fill: var(--warn); stroke: var(--warn); }
+/* A series' colour is its marks' and its legend swatch's; the legend's words are text. The series
+   take the theme's status words' colours, which read on every block: the accent (blurple is 2.98:1 on
+   Ash, and his own may be anything) and Light's amber (1.9:1) do not. */
+.bb-chart [data-series='0'] { --series: var(--info-text); }
+.bb-chart [data-series='1'] { --series: var(--ok-text); }
+.bb-chart [data-series='2'] { --series: var(--warn-text); }
+.bb-chart svg [data-series] { fill: var(--series); stroke: var(--series); }
 .bb-chart polyline[data-series] { fill: none; stroke-width: 2; }
 .bb-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); padding-top: 4px; }
 

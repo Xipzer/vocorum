@@ -617,7 +617,7 @@ button.file-link {
 }
 .lightbox-name {
   font: 500 16px/20px var(--font);
-  color: var(--text-strong);
+  color: var(--on-media);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -627,14 +627,19 @@ button.file-link {
   flex: 1;
   margin-left: 8px;
   font: 400 12px/16px var(--font);
-  color: var(--text-faint);
+  color: var(--on-media-muted);
   white-space: nowrap;
   flex-shrink: 0;
 }
 .lightbox-bar .icon-button {
   width: 40px;
   height: 40px;
-  color: var(--text);
+  color: var(--on-media);
+}
+@media (hover: hover) {
+  .lightbox-bar .icon-button:hover {
+    background: var(--on-media-fill-hover);
+  }
 }
 .lightbox-stage {
   position: absolute;
@@ -665,8 +670,8 @@ button.file-link {
   cursor: zoom-out;
   border-radius: 0;
 }
-.viewer-action { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 36px; padding: 0 8px; border-radius: var(--r-control); color: var(--text); font: 500 14px/20px var(--font); }
-.viewer-action:hover { background: var(--fill-hover); }
+.viewer-action { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 36px; padding: 0 8px; border-radius: var(--r-control); color: var(--on-media); font: 500 14px/20px var(--font); }
+.viewer-action:hover { background: var(--on-media-fill-hover); }
 .lightbox-nav {
   position: absolute;
   top: 50%;
@@ -676,8 +681,8 @@ button.file-link {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: var(--text-strong);
-  background: rgb(255 255 255 / 0.08);
+  color: var(--on-media);
+  background: var(--on-media-fill);
   z-index: 2;
   transition: background var(--t-fast);
 }
@@ -689,15 +694,15 @@ button.file-link {
 }
 @media (hover: hover) {
   .lightbox-nav:hover {
-    background: rgb(255 255 255 / 0.16);
+    background: var(--on-media-fill-hover);
   }
 }
 @media (hover: none) {
   .lightbox-nav:active {
-    background: rgb(255 255 255 / 0.16);
+    background: var(--on-media-fill-hover);
   }
   .viewer-action:active {
-    background: var(--fill-hover);
+    background: var(--on-media-fill-hover);
   }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
@@ -1574,10 +1579,10 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   flex: none;
   margin-right: 16px;
   font: 400 12px/16px var(--font);
-  color: var(--text-faint);
+  color: var(--on-media-muted);
   white-space: nowrap;
 }
 .lightbox-author {
   font: 600 16px/20px var(--font);
-  color: var(--text-strong);
+  color: var(--on-media);
 }
