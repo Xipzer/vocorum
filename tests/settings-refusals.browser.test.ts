@@ -13,11 +13,12 @@ afterAll(async () => { await f?.stop() })
 // one opened; nobody else does.
 // A late local check after an accepted change, and a server error, are not
 // refusals. All writes are intercepted; the first one is held.
-type Control = 'permission' | 'separately' | 'colour' | 'category' | 'override'
+// `everyone`: the server's Permissions page (@everyone), which stays open when another server opens.
+type Control = 'permission' | 'everyone' | 'separately' | 'colour' | 'category' | 'override'
 type Event = 'reopen' | 'server' | 'viewer'
 type Reply = 'refused' | 'accepted' | 'failed'
 const cases: Array<[Control, Event, Reply]> = []
-for (const control of ['permission', 'separately', 'colour', 'category', 'override'] as const) {
+for (const control of ['permission', 'everyone', 'separately', 'colour', 'category', 'override'] as const) {
   for (const event of ['reopen', 'server', 'viewer'] as const) cases.push([control, event, 'refused'])
   cases.push([control, 'viewer', 'accepted'], [control, 'reopen', 'failed'])
 }
@@ -35,7 +36,8 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
   let firstId = '', viewer: 'first' | 'second' = 'first'
   const writes: Array<{ path: string; body: Record<string, unknown> }> = []
   const held = Promise.withResolvers<void>()
-  const roleSide = control === 'permission' || control === 'separately' || control === 'colour'
+  const roleSide = control === 'permission' || control === 'everyone' || control === 'separately' || control === 'colour'
+  const everyone = { id: guild, name: '@everyone', color: 0, hoist: false, mentionable: false, managed: false, permissions: '0', position: 0 }
   await p.route('**/*', async r => {
     const req = r.request(), url = new URL(req.url()), path = url.pathname
     if (url.origin !== f.origin) return r.abort()
@@ -51,7 +53,7 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
       s.hub_owner = false
       s.guilds = [{ id: guild, name: 'Orchard', icon: null }, { id: other, name: 'Garden', icon: null }].map(g => ({ ...g, owner_id: owner, permissions: '8' }))
       if (s.guild?.id === guild) s.guild = { ...s.guild, name: 'Orchard', owner_id: owner, permissions: '8' }
-      s.roles = { ...s.roles, [guild]: [{ id: guild, name: '@everyone', color: 0, hoist: false, mentionable: false, managed: false, permissions: '0', position: 0 }, keeper, role] }
+      s.roles = { ...s.roles, [guild]: [{ ...everyone }, keeper, role] }
       s.members = { ...s.members, [guild]: [...(s.members?.[guild] ?? []).filter((m: { user_id: string }) => m.user_id !== me), { user_id: me, roles: [keeper.id], joined_at: new Date(0).toISOString() }] }
       s.channels.push({ ...channel }, { ...shelf })
       return r.fulfill({ response: res, json: s })
@@ -66,9 +68,10 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     // Accepted: the hub replies, then echoes the change to every open client.
     const echo = (type: string, data: unknown) => setTimeout(() => f.hub.events.send(type, data), 30)
     if (path.startsWith(`/client/guilds/${guild}/roles/`)) {
-      Object.assign(role, body)
-      echo('GUILD_ROLE_UPDATE', { guild_id: guild, role: { ...role } })
-      return r.fulfill({ json: { ...role } })
+      const edited = path.endsWith(`/${guild}`) ? everyone : role
+      Object.assign(edited, body)
+      echo('GUILD_ROLE_UPDATE', { guild_id: guild, role: { ...edited } })
+      return r.fulfill({ json: { ...edited } })
     }
     if (path === `/client/channels/${channel.id}/settings`) {
       Object.assign(channel, body)
@@ -102,7 +105,9 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     await p.locator('.side-title').click()
     await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
     await server.waitFor()
-    if (roleSide) {
+    if (control === 'everyone') {
+      await server.getByRole('button', { name: 'Permissions', exact: true }).click()
+    } else if (roleSide) {
       await server.getByRole('button', { name: 'Roles', exact: true }).click()
       await server.getByRole('button', { name: 'Edit Gardener', exact: true }).click()
     } else {
@@ -122,7 +127,7 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
   try {
     await f.go(p, `#/c/${f.demo.website.id}`)
     await open()
-    if (control === 'permission') await layer.getByRole('switch', { name: 'Create invite' }).click()
+    if (control === 'permission' || control === 'everyone') await layer.getByRole('switch', { name: 'Create invite' }).click()
     if (control === 'separately') await layer.getByRole('switch', { name: 'Show members separately' }).click()
     if (control === 'colour') await layer.getByRole('button', { name: '#1abc9c', exact: true }).click()
     if (control === 'category') await layer.getByLabel('Category', { exact: true }).selectOption(shelf.id)
@@ -146,6 +151,9 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
       await refresh()
     }
     const seen = await alerts()
+    // A server's own page follows the server picked: it never shows this server's answer as the
+    // other one's. (A channel's page stays on its channel.)
+    if (event === 'server' && roleSide) expect(seen.filter(text => text.includes('Edit refused')), 'shown on the other server').toEqual([])
     if (event === 'server') await select(guild)
     // A page still open on the target shows it there; otherwise the next one does.
     if (!await p.locator('.settings-layer').count()) await open()
@@ -155,7 +163,7 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     // Shown once: a later visit starts clean.
     await open()
     expect((await alerts()).filter(text => text.includes('not saved'))).toEqual([])
-    const target = roleSide ? `/client/guilds/${guild}/roles/${role.id}` : control === 'category' ? `/client/channels/${channel.id}/settings` : `/client/channels/${channel.id}/permissions/${guild}`
+    const target = control === 'everyone' ? `/client/guilds/${guild}/roles/${guild}` : roleSide ? `/client/guilds/${guild}/roles/${role.id}` : control === 'category' ? `/client/channels/${channel.id}/settings` : `/client/channels/${channel.id}/permissions/${guild}`
     expect(writes.map(w => w.path)).toEqual([target])
   } finally {
     held.resolve()

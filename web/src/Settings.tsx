@@ -1892,7 +1892,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'server-privacy' ? <PrivacyPage state={state} server={guild.name} />
     : section === 'roles' ? <RolesPage state={state} />
     : section === 'members' ? <MembersPage key={guild.id} state={state} />
-    : section === 'permissions' ? <ServerPermissionsPage state={state} />
+    : section === 'permissions' ? <ServerPermissionsPage key={guild.id} state={state} />
     : null
   return (
     <Shell label={serverList || (!phone && serverSection) ? 'Server settings' : phone ? 'Settings' : 'User Settings'} groups={groups} section={section} onSection={setPicked} title={serverList ? 'Server Settings' : 'Settings'} onClose={onClose} dialog={!serverSection && desktop} footer={(phone ? !serverList : !serverSection) && <AppVersion />}>

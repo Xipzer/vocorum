@@ -259,23 +259,27 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
     parkedWatchers.add(take)
     return () => void parkedWatchers.delete(take)
   }, [key])
-  const mounted = useRef(true)
+  // What this page shows now: nothing once it closed, else its account and target. An answer
+  // belongs to the account and target it was asked for; when the page has moved on (closed,
+  // another account, another server or role in the same page) it is not this page's to show.
+  const showing = useRef<string | null>(key)
   useEffect(() => {
-    mounted.current = true
-    return () => { mounted.current = false }
-  }, [])
+    showing.current = key
+    return () => { showing.current = null }
+  }, [key])
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     const request = ++latest.current
     const viewer = store.settingsViewer()
+    const asked = target ? JSON.stringify([viewer, target]) : ''
     setText(null)
     try {
       await fn()
       if (done && (!latestOnly || request === latest.current)) setText({ ok: true, text: done })
       return true
     } catch (e) {
-      if (target && (!mounted.current || viewer !== store.settingsViewer())) {
+      if (target && (showing.current !== asked || viewer !== store.settingsViewer())) {
         if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
-          parkedRefusals.set(JSON.stringify([viewer, target]), message(e))
+          parkedRefusals.set(asked, message(e))
           for (const take of [...parkedWatchers]) take()
         }
       } else if (!latestOnly || request === latest.current) setText({ ok: false, text: message(e) })
