@@ -47,18 +47,22 @@ export class ThreadNames {
     }
   }
 
-  // A thread was made or changed (the twin's THREAD_CREATE or THREAD_UPDATE): a new name is kept.
-  async seen(thread: string, name: string | null | undefined, at = Date.now()) {
-    if (!name) return
-    const list = this.titles.get(thread) ?? []
-    if (list.at(-1)?.name === name) return
-    await this.add(thread, { name, at })
+  // One title per thread in a committed channel batch. Keep new names together
+  // so the import does not wait for a disk sync for every thread.
+  async seen(rows: { thread: string; name: string }[], at = Date.now()) {
+    const changed = rows.filter(({ thread, name }) => this.titles.get(thread)?.at(-1)?.name !== name)
+    if (!changed.length) return
+    await this.save(changed.map(({ thread, name }) => ({ thread, name, at })))
   }
 
-  private async add(thread: string, title: Title) {
-    const list = [...(this.titles.get(thread) ?? []), title].sort((a, b) => a.at - b.at)
-    this.titles.set(thread, list)
-    await this.hub.store.db.execute({ sql: 'INSERT OR IGNORE INTO thread_titles (thread, name, at) VALUES (?, ?, ?)', args: [thread, title.name, title.at] })
+  private async save(rows: (Title & { thread: string })[]) {
+    await this.hub.store.db.batch(rows.map(({ thread, name, at }) => ({
+      sql: 'INSERT OR IGNORE INTO thread_titles (thread, name, at) VALUES (?, ?, ?)', args: [thread, name, at],
+    })), 'write')
+    for (const { thread, name, at } of rows) {
+      const list = [...(this.titles.get(thread) ?? []), { name, at }].sort((a, b) => a.at - b.at)
+      this.titles.set(thread, list)
+    }
   }
 
   lifecycle(thread: string, archived: boolean): Lifecycle | null {
@@ -148,7 +152,7 @@ export class ThreadNames {
         const list = this.titles.get(thread) ?? []
         // Only a title from before what the hub has: what it saw itself stays.
         if (list.some((t) => t.at <= at || t.name === name)) continue
-        await this.add(thread, { name, at })
+        await this.save([{ thread, name, at }])
         added++
       }
       return { added }

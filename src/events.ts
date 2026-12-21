@@ -83,7 +83,7 @@ function watched(ids: unknown[], active: string | null) {
 const TYPING_MS = 10_000
 
 // Events after which who-can-see-what may have changed.
-const STRUCTURE = new Set(['CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_DELETE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'THREAD_MEMBERS_UPDATE', 'THREAD_MEMBER_UPDATE'])
+const CHANNEL_WRITES = new Set(['CHANNEL_CREATE', 'CHANNEL_UPDATE', 'THREAD_CREATE', 'THREAD_UPDATE'])
 // Who is in a thread: access only for a private thread (Access.threadMembersChanged).
 const MEMBERSHIP = new Set(['THREAD_MEMBERS_UPDATE', 'THREAD_MEMBER_UPDATE'])
 // Gone after the event: who could see it is answered from before it.
@@ -117,6 +117,7 @@ export type Audience = {
 }
 
 type Data = { id?: string; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true; last_message?: unknown; name?: string; thread_metadata?: { archived?: boolean } }
+type ChannelWrites = Map<string, { event: string; data: Data }>
 
 export class ClientEvents {
   // A cheap invalidation frontier. Rotation or hub restart forces a fresh read.
@@ -244,7 +245,23 @@ export class ClientEvents {
     if (tracing()) void this.hub.store.deviceApps().then((apps) => {
       for (const [deviceId, app] of apps) if (app.platform && PLATFORMS.has(app.platform) && !this.platforms.has(deviceId)) this.platforms.set(deviceId, app.platform)
     }).catch((error) => console.error('[events]', error))
+    // mirrorChannels broadcasts the rows of one committed transaction synchronously.
+    // Share the invalidation and title write, never a reader's permission decision.
+    // Close the group at the first async boundary, other event or repeated channel.
+    let pending: ChannelWrites | undefined
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
+      if (CHANNEL_WRITES.has(event)) {
+        const row = data as Data
+        if (!pending || !row.id || pending.has(row.id)) {
+          const group: ChannelWrites = new Map()
+          pending = group
+          queueMicrotask(() => { if (pending === group) pending = undefined })
+          this.queue = this.queue.then(() => this.channelWrites(group)).catch(error => console.error('[events]', error))
+        }
+        pending.set(row.id ?? '', { event, data: row })
+        return
+      }
+      pending = undefined
       const id = (data as Data | null)?.channel_id
       if (event.startsWith('MESSAGE_') && id) this.historyChanged(id)
       // In order, one at a time: a delete must be judged before the next change.
@@ -493,9 +510,21 @@ export class ClientEvents {
     if (saved.count) return { last_message_id: id, last_author_id: last?.authorId, last_message: last ? messagePreview(last) : null }
   }
 
+  private async channelWrites(group: ChannelWrites) {
+    this.hub.access.invalidate()
+    const titles = [...group.values()].flatMap(({ event, data }) =>
+      event.startsWith('THREAD_') && data.id && data.name ? [{ thread: data.id, name: data.name }] : [])
+    // Title history is independent of a committed channel change. On a storage
+    // error leave the title unsaved for the next import and still deliver the row.
+    if (titles.length) await this.hub.threadNames.seen(titles).catch(error => console.error('[thread titles]', error))
+    for (const { event, data } of group.values()) {
+      await this.dispatch(event, data).catch(error => console.error('[events]', error))
+    }
+  }
+
   private async dispatch(event: string, data: Data) {
     if (MEMBERSHIP.has(event)) await this.hub.access.threadMembersChanged(data.id)
-    else if (STRUCTURE.has(event) && !REMOVALS.has(event)) this.hub.access.invalidate()
+    else if (ACCESS.has(event)) this.hub.access.invalidate()
     if (event === 'THREAD_MEMBERS_UPDATE' && data.id) {
       const id = data.id
       for (const added of data.added_members ?? []) if (added.user_id) await this.hub.api.threadRejoined(added.user_id, { id, guildId: data.guild_id })
@@ -519,7 +548,6 @@ export class ClientEvents {
     if (event === 'THREAD_DELETE' && data.id) await this.hub.workspace.removed(data.id)
     if (event === 'THREAD_DELETE' && data.id) await this.hub.jobs.removed(data.id)
     if (event === 'MESSAGE_DELETE' && data.channel_id && data.id) await this.hub.jobs.removed(data.channel_id, data.id)
-    if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) await this.hub.threadNames.seen(data.id, data.name)
     if (event === 'MESSAGE_DELETE' && data.id) await this.hub.api.gone({ messageIds: [data.id] })
     if (REMOVALS.has(event) && data.id) await this.hub.api.gone({ channelId: data.id })
     if (event === 'GUILD_MEMBER_REMOVE' && data.guild_id && data.user?.id) await this.hub.store.dropGuildSettings(data.user.id, data.guild_id)
@@ -559,7 +587,7 @@ export class ClientEvents {
     const grants = message ? new Map<string, number>() : undefined
     // A live channel is usable before the next full state read. Its effective
     // permissions belong to the reader, never to the raw gateway payload.
-    const channelChange = event === 'CHANNEL_CREATE' || event === 'CHANNEL_UPDATE' || event === 'THREAD_CREATE' || event === 'THREAD_UPDATE'
+    const channelChange = CHANNEL_WRITES.has(event)
     const to = event === 'MESSAGE_UPDATE' && tracing() ? new Map<string, number>() : undefined
     let sent = 0
     for (const [socket, connection] of this.sockets) {
