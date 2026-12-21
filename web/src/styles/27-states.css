@@ -299,12 +299,12 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
 .side-title:focus-visible {
   outline: none;
 }
-/* Hover toolbar: small buttons, corners nested in the bar. */
+/* Hover toolbar: small buttons, corners nested in the bar, all on Discord's 28px pitch. */
 .message-actions > button {
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  margin: 0 1px;
+  margin: 0;
   transition: background-color var(--t-fast), color var(--t-fast);
 }
 @media (hover: hover) {
