@@ -285,3 +285,247 @@ check('CPU history counts unique samples once and keeps the latest twelve', asyn
   await s.sampleBoth(21)
   expect(await s.page.locator('.db-meter').first().getAttribute('aria-valuenow')).toBe('24')
 })
+
+// Keep ids across edits and handoffs. Every write, including a delayed reply,
+// ends here. The real sheets, Back entries and account controls run in the page.
+async function controls(usage: boolean) {
+  const s = await scene()
+  const { p } = s
+  const actions = [...features, 'plan-account']
+  const rows = ['Current', 'Spare', 'Paid'].map((name, i) => ({
+    id: name, name, account: name, provider: 'Claude', kind: i === 2 ? 'key' : 'plan',
+    active: !i, active_on: i ? [] : ['maple'], machines: i ? ['maple', 'cedar'] : ['maple'],
+    status: 'ok', threads: [], limits: [{ id: 'week', label: 'Weekly', used: 12 }], read_at: 1,
+  }))
+  const writes: unknown[] = []
+  let hold = false
+  await p.route('**/client/usage/plans', r => r.fulfill({ json: { accounts: rows } }))
+  await p.route('**/client/usage/plans/**', r => {
+    const req = r.request(), body = req.postDataJSON()
+    writes.push([req.method(), new URL(req.url()).pathname, body])
+    return r.fulfill({ headers: hold ? { 'x-held': '1' } : {},
+      json: { results: body.machines.map((machine: string) => ({ machine, ok: true })) } })
+  })
+  const refresh = async () => {
+    const pending = p.waitForResponse('**/client/usage/plans')
+    s.send('USAGE_PLANS', {})
+    await (await pending).finished()
+    await s.frames()
+  }
+  const view = usage ? s.panel : s.page
+  const row = (name: string) => view.locator('.db-acct').filter({ has: p.locator('.db-acct-name', { hasText: name }) })
+  const more = (name: string) => row(name).locator('.db-acct-more').click()
+  const pick = () => view.locator('button.db-using-acct[aria-label*="on maple:"]').click()
+  const sheet = p.locator('.sheet-layer')
+  const item = (hasText: string) => sheet.locator('.sheet-item', { hasText })
+  const pay = item('Use this API key on maple')
+  const paid = async () => { await pick(); await item('Paid').click(); await pay.waitFor() }
+  const signOut = async () => { await more('Spare'); await item('Sign out').click(); await item('Only on maple').waitFor() }
+  const retired = async (label?: string) => {
+    expect.soft(await sheet.count()).toBe(0)
+    const stale = label ? item(label) : sheet.locator('.sheet-item:not(:disabled)').first()
+    if (await stale.count()) await stale.click()
+    await s.frames()
+    expect(writes).toEqual([])
+  }
+  await s.state('', actions)
+  if (usage) await s.open('Usage')
+  await row('Spare').waitFor()
+  return { ...s, rows, writes, actions, refresh, view, row, more, pick, sheet, item, paid, pay, signOut, retired,
+    hold: () => { hold = true } }
+}
+
+for (const usage of [false, true]) {
+  const where = usage ? 'Usage' : 'Dashboard'
+  check(`account controls: ${where} retires the menu and sign-out question when actions go away`, async () => {
+    const s = await controls(usage)
+    await s.more('Spare')
+    await s.item('Sign out').waitFor()
+    await s.state()
+    expect.soft(await s.sheet.count()).toBe(0)
+    await s.state('', s.actions)
+    expect.soft(await s.sheet.count()).toBe(0)
+    if (await s.sheet.count()) await s.p.keyboard.press('Escape')
+    await s.signOut()
+    await s.state()
+    await s.retired()
+  })
+  check(`account controls: ${where} sign-out cannot retain a machine no longer on the row`, async () => {
+    const s = await controls(usage)
+    await s.signOut()
+    s.rows[1]!.machines = ['cedar']
+    await s.refresh()
+    expect(await s.row('Spare').locator('.db-acct-where').innerText()).not.toContain('maple')
+    await s.retired()
+  })
+  check(`account controls: ${where} drops a removed choice from the machine picker`, async () => {
+    const s = await controls(usage)
+    await s.pick(); await s.item('Spare').waitFor()
+    s.rows.splice(1, 1)
+    await s.refresh()
+    expect(await s.row('Spare').count()).toBe(0)
+    await s.retired('Spare')
+  })
+  check(`account controls: ${where} binds paid confirmation to this machine and account`, async () => {
+    const s = await controls(usage)
+    await s.paid()
+    s.rows[2]!.machines = ['cedar']
+    await s.refresh()
+    await s.retired()
+  })
+  check(`account controls: ${where} preserves a valid question across ordinary samples`, async () => {
+    const s = await controls(usage)
+    await s.paid()
+    s.rows[2]!.read_at++
+    s.rows[2]!.limits[0]!.used++
+    s.rows[1]!.machines = ['maple']
+    await s.refresh()
+    expect(s.writes).toEqual([])
+    await s.pay.click()
+    await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]])
+    await s.view.locator('.db-using-said', { hasText: 'Paid is now active on maple' }).waitFor()
+  })
+  check(`account controls: ${where} keeps a valid activation result when the report arrives first`, async () => {
+    const s = await controls(usage)
+    s.hold()
+    if (usage) { await s.pick(); await s.item('Spare').click() }
+    else { await s.more('Spare'); await s.item('Make active on maple').click() }
+    await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+    s.rows[0]!.active_on = []
+    s.rows[0]!.active = false
+    s.rows[1]!.active_on = ['maple']
+    s.rows[1]!.active = true
+    await s.refresh()
+    await s.release()
+    await s.view.getByRole('status').filter({ hasText: 'Spare is now active on maple' }).waitFor()
+    expect(s.writes).toHaveLength(1)
+  })
+}
+
+for (const who of ['owner', 'device']) check(`account controls: ${who} handoff retires a question with identical accounts`, async () => {
+  const s = await controls(who === 'device')
+  await s.paid()
+  await s.state(who, s.actions)
+  await s.page.locator('.db-acct-more').first().waitFor()
+  await s.retired()
+})
+
+check('account controls: losing the report feature retires the key question even with actions enabled', async () => {
+  const s = await controls(true)
+  await s.paid()
+  await s.state('', ['machine-stats', 'plan-account'])
+  await s.retired()
+})
+
+check('account controls: losing the last active machine cannot hide and later revive a paid question', async () => {
+  const s = await controls(true)
+  await s.paid()
+  s.rows[0]!.active_on = []
+  s.rows[0]!.active = false
+  await s.refresh()
+  expect(await s.view.locator('.db-using').count()).toBe(0)
+  s.rows[0]!.active_on = ['maple']
+  s.rows[0]!.active = true
+  await s.refresh()
+  await s.retired()
+})
+
+check('account controls: changing the saved key under the same id retires its row confirmation', async () => {
+  const s = await controls(false)
+  await s.more('Paid')
+  await s.item('Make active on maple').click()
+  await s.pay.waitFor()
+  s.rows[2]!.name = 'Replacement'
+  await s.refresh()
+  await s.row('Replacement').waitFor()
+  await s.retired()
+})
+
+check('account controls: a picker reflects changed active machines when reopened', async () => {
+  const s = await controls(true)
+  await s.pick(); await s.item('Spare').waitFor()
+  s.rows[0]!.active_on = []
+  s.rows[0]!.active = false
+  s.rows[1]!.active_on = ['maple']
+  s.rows[1]!.active = true
+  await s.refresh()
+  await s.retired('Spare')
+  await s.pick()
+  expect(await s.item('Spare').getAttribute('aria-checked')).toBe('true')
+})
+
+// Hold the next task after Back lands. The selected action may already be
+// queued when its sheet unmounts.
+async function deferChoice(s: Awaited<ReturnType<typeof controls>>, choice: string) {
+  await s.p.evaluate(() => {
+    const target: Window = window
+    const later = target.setTimeout
+    const jobs: Array<() => void> = []
+    target.setTimeout = (fn, ms, ...args) => {
+      if (ms !== 0 || typeof fn !== 'function') return later(fn, ms, ...args)
+      jobs.push(() => fn(...args))
+      return -jobs.length
+    }
+    window.addEventListener('resume-choice', () => {
+      target.setTimeout = later
+      for (const run of jobs) run()
+    }, { once: true })
+  })
+  await s.item(choice).click()
+  await s.sheet.waitFor({ state: 'detached' })
+  expect(s.writes).toEqual([])
+  return async () => {
+    await s.p.evaluate(() => window.dispatchEvent(new Event('resume-choice')))
+    await s.frames()
+  }
+}
+
+for (const change of ['owner', 'device', 'scope', 'removal', 'refresh']) check(`account controls: queued login choice after ${change}`, async () => {
+  const s = await controls(change === 'device' || change === 'scope')
+  await s.more('Spare')
+  const resume = await deferChoice(s, 'Make active on maple')
+  if (change === 'scope') s.rows[1]!.machines = ['cedar']
+  if (change === 'removal') s.rows.splice(1, 1)
+  if (change === 'owner' || change === 'device') await s.state(change, s.actions)
+  else await s.refresh()
+  await resume()
+  if (change === 'refresh') await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Spare/activate', { machines: ['maple'] }]])
+  else expect(s.writes).toEqual([])
+})
+
+check('account controls: a queued picker choice cannot open a new question after feature loss', async () => {
+  const s = await controls(false)
+  await s.pick()
+  const resume = await deferChoice(s, 'Paid')
+  await s.state()
+  await resume()
+  await s.retired()
+})
+
+check('account controls: a newer answer on the same row wins over a delayed one', async () => {
+  const s = await controls(false)
+  s.hold()
+  await s.more('Spare'); await s.item('Make active on maple').click()
+  await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+  await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ json: { results: [{ machine: 'cedar', ok: false, error: 'offline' }] } }))
+  await s.more('Spare'); await s.item('Make active on cedar').click()
+  const answer = s.row('Spare').getByRole('status')
+  await answer.filter({ hasText: 'cedar is offline' }).waitFor()
+  await s.release()
+  expect(await answer.innerText()).toContain('cedar is offline')
+})
+
+for (const usage of [false, true]) check(`account controls: late ${usage ? 'picker' : 'row'} feedback cannot follow a removed target`, async () => {
+  const s = await controls(usage)
+  s.hold()
+  if (usage) { await s.pick(); await s.item('Spare').click() }
+  else { await s.more('Spare'); await s.item('Make active on maple').click() }
+  await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+  s.rows[1]!.machines = ['cedar']
+  await s.refresh()
+  s.rows[1]!.machines = ['maple', 'cedar']
+  await s.refresh()
+  await s.release()
+  expect(await s.view.locator('.db-acct-said, .db-using-said').count()).toBe(0)
+  expect(s.writes).toHaveLength(1)
+})

@@ -15,11 +15,11 @@ import { Replicas } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { useMachineName, useStore } from './store.ts'
-import { activeText, byUse, kindLine, makerTitle, named, share, shortName, slots, stateOf, stateText, moment, tightest, title, usable, usedLeft, resets, type PlanAccount, type Slot } from './plans.ts'
+import { activeOn, activeText, byUse, kindLine, makerTitle, named, share, shortName, slots, stateOf, stateText, moment, tightest, title, usable, usedLeft, resets, type PlanAccount, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { CountBadge } from './CountBadge.tsx'
-import { accountMenu, activate as makeActive, PAID_KEY, PLAN_ACCOUNT_FEATURE } from './account-actions.ts'
-import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { accountMenu, accountScope, activate as makeActive, PAID_KEY, pickerScope, useAccountActions } from './account-actions.ts'
+import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { clockSeconds } from './text.ts'
 import { selectLog, useLogAccess, useMachineLog, type LogLine, type MachineLog } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, usePlans, type Machine } from './dashboard-reports.ts'
@@ -162,27 +162,14 @@ function brief(a: PlanAccount & Spend, now: number) {
   return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now), room].filter(Boolean).join(' · ')
 }
 
-// Its own actions, for the hub's owner where the machines can do them.
-const useAccountActions = () => useStore((d) => d.state?.hub_owner === true && d.state.features?.includes(PLAN_ACCOUNT_FEATURE) === true)
-
-// What happened, said where it was asked for, for a while.
-function useSaid<T>() {
-  const [said, setSaid] = useState<T | null>(null)
-  useEffect(() => {
-    if (!said) return
-    const timer = window.setTimeout(() => setSaid(null), 8000)
-    return () => window.clearTimeout(timer)
-  }, [said])
-  return [said, setSaid] as const
-}
-
 function AccountRow({ a, all, now }: { a: PlanAccount & Spend; all: PlanAccount[]; now: number }) {
   const name = named(a, all)
   // A right click or More, a hold or More on touch.
-  const acts = useAccountActions()
-  const [menu, setMenu] = useState<SheetSpec | null>(null)
-  const [said, setSaid] = useSaid<string>()
-  const open = (at: SheetAt) => setMenu(accountMenu({ ...a, name }, at, setMenu, setSaid))
+  const { acts, begin, menu, close, said } = useAccountActions<string>(all)
+  const open = (at: SheetAt) => {
+    const controls = begin(accountScope(a.id), text => text)
+    if (controls) controls.ask(accountMenu({ ...a, name }, at, controls))
+  }
   const press = usePress(open)
   const st = toneOf(a)
   const status = stateWords(a, now)
@@ -238,7 +225,7 @@ function AccountRow({ a, all, now }: { a: PlanAccount & Spend; all: PlanAccount[
           )
         })
       )}
-      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
+      {menu && <Sheet spec={menu} onClose={close} />}
     </li>
   )
 }
@@ -248,14 +235,14 @@ function AccountRow({ a, all, now }: { a: PlanAccount & Spend; all: PlanAccount[
 // machine has for the provider, the one in use ticked, each with its room; a pick makes it the one there.
 // When the one in use cannot be used now and another saved there can, that is offered under the machine.
 function ActiveLines({ accounts, now }: { accounts: (PlanAccount & Spend)[]; now: number }) {
-  const acts = useAccountActions()
-  const [menu, setMenu] = useState<SheetSpec | null>(null)
-  const [said, setSaid] = useSaid<{ machine: string; text: string }>()
+  const { acts, begin, menu, close, said } = useAccountActions<{ machine: string; text: string }>(accounts)
   const lines = slots(accounts)
-  if (!lines.some((l) => l.slots.some((s) => s.active))) return null
   // A key asks first (account-actions.ts activate); a login is made active at once.
-  const activate = (a: PlanAccount, machine: string, at?: SheetAt) => makeActive({ ...a, name: title(a) }, [machine], at, setMenu, (text) => setSaid({ machine, text }))
-  const pick = (machine: string, s: Slot, el: HTMLElement) => setMenu({
+  const activate = (a: PlanAccount, machine: string, at?: SheetAt) => {
+    const controls = begin(accountScope(a.id), text => ({ machine, text }))
+    if (controls) makeActive({ ...a, name: title(a) }, [machine], at, controls)
+  }
+  const pick = (machine: string, s: Slot, el: HTMLElement) => begin(pickerScope(machine, s.maker), text => ({ machine, text }))?.ask({
     at: below(el, 'start'),
     title: `${makerTitle(s.maker)} on ${machine}`,
     subtitle: `What ${machine}\u2019s agents use`,
@@ -312,7 +299,7 @@ function ActiveLines({ accounts, now }: { accounts: (PlanAccount & Spend)[]; now
           )
         })}
       </ul>
-      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
+      {menu && <Sheet spec={menu} onClose={close} />}
     </>
   )
 }
@@ -354,7 +341,7 @@ function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; n
         <Icon name="key" size={16} />
         Accounts <span className="num">{room} of {accounts.length} with room</span>
       </h3>
-      <ActiveLines accounts={accounts} now={now} />
+      {accounts.some(a => activeOn(a).length) && <ActiveLines accounts={accounts} now={now} />}
       <ul className="db-accts">
         {shown.map((a) => (
           <AccountRow key={a.id} a={a} all={accounts} now={now} />
