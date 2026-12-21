@@ -74,7 +74,9 @@ const at = new WeakMap<Surface, { x: number; y: number }>()
 /** Moves the pointer to `target` (a point or the middle of an element) at a hand's pace. */
 export async function glide(page: Surface, target: Target | { x: number; y: number }, { ms = 450 } = {}) {
   const to = 'x' in target ? target : await centre(target)
-  const from = at.get(page) ?? { x: to.x - 120, y: to.y + 80 }
+  // With no move of its own yet, the pointer comes in from a little below and to the left, inside the window.
+  const { height } = page.viewportSize()!
+  const from = at.get(page) ?? { x: Math.max(4, to.x - 120), y: Math.min(height - 4, to.y + 80) }
   const steps = Math.max(8, Math.round(ms / 16))
   for (let i = 1; i <= steps; i++) {
     const t = i / steps, e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2

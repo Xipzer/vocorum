@@ -7,7 +7,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import type { TextChannel } from 'discord.js'
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type TextChannel } from 'discord.js'
 import { AppWindow } from './app-window.ts'
 import { FOOTER, startDemoHub } from './demo-hub.ts'
 import { film, glide, press, showPointer, type } from './gif-kit.ts'
@@ -102,9 +102,7 @@ const stats = setInterval(() => {
 
 async function device(name: string) {
   const page = await AppWindow.open(app!, await demo.pairLink(name))
-  await page.evaluate(`(localStorage.setItem('theme', ${JSON.stringify(process.env['GIF_THEME'] ?? 'dark')}), localStorage.setItem('timeFormat', '24'), fetch('/client/me', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ global_name: 'Sam' }) }).then(() => location.reload()), 1)`)
-  await page.waitForTimeout(1500)
-  await page.locator('.sidebar').waitFor()
+  await page.present({ theme: process.env['GIF_THEME'] ?? 'dark' })
   await showPointer(page)
   return page
 }
@@ -120,6 +118,49 @@ const gif = (name: string) => path.join(out, `${name}.gif`)
 const sizes: Record<string, number> = {}
 
 const desktop = await device('Desktop')
+
+// 0. The flow at the top of the README: ask the laptop's agent, it works, asks with two buttons, one click, it finishes.
+if (want('flow')) {
+  const toggle = await session(recipes, 'Add a dark mode toggle to the settings page', 'Dark mode toggle')
+  await toggle.send(`Starting. I will look at how the settings page picks its colours.\n${FOOTER('9s', 6)}`)
+  lap.bot.on('messageCreate', async (m) => {
+    if (m.author.bot || m.channelId !== toggle.id) return
+    await toggle.sendTyping()
+    await wait(2500)
+    await toggle.send({
+      content: ['The settings page reads the theme in one place, so a toggle is small. One choice first:', FOOTER('1m 12s', 8)].join('\n'),
+      components: [
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId('dark_system').setLabel('Follow the system').setStyle(ButtonStyle.Primary),
+          new ButtonBuilder().setCustomId('dark_always').setLabel('Always dark').setStyle(ButtonStyle.Secondary),
+        ),
+      ] as never,
+    })
+  })
+  lap.bot.on('interactionCreate', async (i) => {
+    if (!i.isButton() || !i.customId.startsWith('dark_')) return
+    await i.deferUpdate().catch(() => {})
+    await toggle.sendTyping()
+    await wait(2000)
+    await toggle.send(['Done. The toggle follows the system by default and remembers a choice.', '- `ThemeToggle.tsx` added to Settings', '- `pnpm test` passes (96 tests)', FOOTER('2m 03s', 10)].join('\n'))
+  })
+  await open(desktop, toggle, 'Starting. I will look')
+  await desktop.mouse.move(900, 200)
+  sizes['flow'] = await film(desktop, { out: gif('flow'), width: 1100 }, async () => {
+    await desktop.waitForTimeout(500)
+    await press(desktop, desktop.getByPlaceholder(/^Message /), { ms: 700 })
+    await type(desktop, 'Make it follow the system unless I pick one', { each: 45 })
+    await desktop.waitForTimeout(300)
+    await desktop.keyboard.press('Enter')
+    const go = desktop.getByRole('button', { name: 'Follow the system' })
+    await go.waitFor()
+    await desktop.waitForTimeout(900)
+    await press(desktop, go, { ms: 700 })
+    await desktop.getByText('remembers a choice').waitFor()
+    await glide(desktop, { x: 900, y: 200 }, { ms: 600 })
+    await desktop.waitForTimeout(1800)
+  })
+}
 
 // 1. The hover card: a session's live state, its current step and its model, as it works.
 if (want('hover-card')) {

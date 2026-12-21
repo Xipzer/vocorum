@@ -7,7 +7,7 @@ Vocorum runs on your computer. Bots written for Discord (discord.js, for example
 with them from an app on your phone and computers. Nothing goes through Discord
 or any other company.
 
-![The Vocorum app on Windows: a session where an agent asks a question with buttons](docs/images/hero.png)
+![The Vocorum desktop app: a session where an agent asks a question with buttons](docs/images/hero.png)
 
 > **Early preview.** Expect rough edges and breaking changes. Known issues:
 >
@@ -63,6 +63,7 @@ or any other company.
 <p align="center">
   <img src="docs/images/phone-thread.png" width="24%" alt="A session on a phone">
   <img src="docs/images/phone-channels.png" width="24%" alt="Channels on a phone">
+  <img src="docs/images/phone-reply.gif" width="24%" alt="On a phone: swipe a message to reply, then write and send the reply">
 </p>
 
 ## Two looks
@@ -116,7 +117,7 @@ Then, when you want them:
 
 ## Desktop and iPhone apps
 
-![The Vocorum desktop app on Windows](docs/images/desktop-app.png)
+![The Vocorum desktop app](docs/images/desktop-app.png)
 
 Small native apps for Windows, macOS and Linux, and an iPhone build, wrap the
 same UI. The UI is built into the app, the app trusts only your hub's own

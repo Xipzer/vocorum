@@ -96,7 +96,7 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
     },
     async actions(sources: unknown[]) {
       const r = await fetch(`${base}/session/${session}/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ actions: sources }) })
-      if (!r.ok) throw new Error(`actions: ${((await r.json()) as { value: { message?: string } }).value.message ?? r.status}`)
+      if (!r.ok) throw new Error(`actions: ${r.status} ${await r.text()}`)
     },
     async stop() {
       await fetch(`${base}/session/${session}`, { method: 'DELETE' }).catch(() => {})

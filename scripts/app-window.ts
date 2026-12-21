@@ -17,6 +17,7 @@ type Step =
   | { placeholder: string | RegExp }
   | { label: string | RegExp }
   | { first: true }
+  | { last: true }
 type Wire = Record<string, unknown>
 const wire = (steps: Step[]): Wire[] =>
   steps.map((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v instanceof RegExp ? { re: v.source, flags: v.flags } : v])))
@@ -26,15 +27,18 @@ const RESOLVE = `(steps) => {
   const match = (want, text, exact) => want && typeof want === 'object' ? new RegExp(want.re, want.flags).test(text) : exact ? text === want : text.toLowerCase().includes(String(want).toLowerCase())
   const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'
   const words = (e) => (e.innerText ?? e.textContent ?? '').replace(/\\s+/g, ' ').trim()
+  // The accessible name, as far as the app's controls need: a label of its own, a <label>, or its words.
+  const name = (e) => e.getAttribute('aria-label') || [...(e.getAttribute('aria-labelledby') ?? '').split(' ')].map((id) => id && document.getElementById(id)?.textContent).filter(Boolean).join(' ') || (e.labels?.[0] && words(e.labels[0])) || e.getAttribute('placeholder') || words(e)
   const implicit = { button: 'button,[role=button]', link: 'a[href],[role=link]', textbox: 'input,textarea,[role=textbox],[contenteditable=true]' }
   let found = [document]
   for (const s of steps) {
     if (s.first) { found = found.slice(0, 1); continue }
+    if (s.last) { found = found.slice(-1); continue }
     const next = []
     for (const root of found) {
       let all = []
-      if (s.css) all = [...root.querySelectorAll(s.css)].filter((e) => !s.hasText || words(e).includes(s.hasText))
-      else if (s.role) all = [...root.querySelectorAll(implicit[s.role] ?? '[role="' + s.role + '"]')].filter((e) => s.name == null || match(s.name, e.getAttribute('aria-label') || words(e), s.exact))
+      if (s.css) all = [...root.querySelectorAll(s.css)].filter((e) => !s.hasText || words(e).toLowerCase().includes(s.hasText.toLowerCase()))
+      else if (s.role) all = [...root.querySelectorAll(implicit[s.role] ?? '[role="' + s.role + '"]')].filter((e) => s.name == null || match(s.name, name(e).trim(), s.exact))
       else if (s.placeholder) all = [...root.querySelectorAll('[placeholder],[aria-placeholder],[data-placeholder]')].filter((e) => match(s.placeholder, e.getAttribute('placeholder') ?? e.getAttribute('aria-placeholder') ?? e.getAttribute('data-placeholder') ?? ''))
       else if (s.label) all = [...root.querySelectorAll('[aria-label]')].filter((e) => match(s.label, e.getAttribute('aria-label')))
       else if (s.text != null) {
@@ -57,6 +61,22 @@ export class AppLocator {
   getByPlaceholder(placeholder: string | RegExp) { return this.then_({ placeholder }) }
   getByLabel(label: string | RegExp) { return this.then_({ label }) }
   first() { return this.then_({ first: true }) }
+  last() { return this.then_({ last: true }) }
+  /** A plain click in its middle, with no glide (for setting a scene, not for a film). */
+  async click() {
+    await this.waitFor()
+    const box = (await this.boundingBox())!
+    await this.window.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await this.window.mouse.down()
+    await this.window.mouse.up()
+  }
+  /** Clicks into the field, empties it and types `text`. */
+  async fill(text: string) {
+    await this.click()
+    await this.window.keyboard.selectAll()
+    await this.window.keyboard.press('Backspace')
+    await this.window.keyboard.type(text)
+  }
   async boundingBox() {
     return this.window.run.eval<{ x: number; y: number; width: number; height: number } | null>(
       `((r) => r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null)((${RESOLVE})(${JSON.stringify(wire(this.steps))})[0]?.getBoundingClientRect())`,
@@ -81,9 +101,10 @@ export class AppWindow extends AppLocator {
     ;(this as { window: AppWindow }).window = this
   }
 
-  /** Starts the AppImage `app` on a profile of its own, paired with `link`, at `size`, and waits for its sidebar. */
-  static async open(app: string, link: string, size = { width: 1280, height: 800 }) {
-    const run = await launchLinux({ app, link })
+  /** Starts the AppImage `app` on a profile of its own, paired with `link`, at `size`, and waits for its sidebar.
+   * `scale` 2 draws it at twice the pixels, as on a high-density screen (GTK's own scale, under X11). */
+  static async open(app: string, link: string, size = { width: 1280, height: 800 }, { scale = 1 } = {}) {
+    const run = await launchLinux({ app, link, env: scale === 1 ? {} : { GDK_BACKEND: 'x11', GDK_SCALE: String(scale) } })
     const window = new AppWindow(run, size)
     await window.run.screenshot!(size)
     await window.locator('.sidebar').waitFor({ timeout: 60_000 })
@@ -95,6 +116,17 @@ export class AppWindow extends AppLocator {
   evaluate<T>(expression: string) { return this.run.eval<T>(expression) }
   /** Opens a route of the app (a hash such as `#/c/<id>`) the way its links do. */
   async goto(hash: string) { await this.run.eval(`(location.hash = ${JSON.stringify(hash)}, 1)`) }
+  /** The device's own settings a demo shows (its theme, a 24-hour clock) and the person's display name, then a fresh load. */
+  async present({ theme = 'dark', name = 'Sam' } = {}) {
+    await this.run.eval(`(localStorage.setItem('theme', ${JSON.stringify(theme)}), localStorage.setItem('timeFormat', '24'), fetch('/client/me', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ global_name: ${JSON.stringify(name)} }) }))`)
+    await this.reload()
+  }
+  /** Loads the app's page again and waits for its sidebar. */
+  async reload() {
+    await this.run.eval('(setTimeout(() => location.reload(), 50), 1)')
+    await sleep(1500)
+    await this.locator('.sidebar').waitFor({ timeout: 30_000 })
+  }
   screenshot() { return this.run.screenshot!() }
 
   private pointer(actions: unknown[]) { return this.run.actions!([{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }]) }
@@ -124,10 +156,11 @@ export class AppWindow extends AppLocator {
   }
   keyboard = {
     type: async (text: string) => { for (const ch of text) await this.keys([{ type: 'keyDown', value: ch }, { type: 'keyUp', value: ch }]) },
-    press: (key: 'Enter' | 'Escape') => {
-      const value = { Enter: '\uE007', Escape: '\uE00C' }[key]
+    press: (key: 'Enter' | 'Escape' | 'Backspace') => {
+      const value = { Enter: '\uE007', Escape: '\uE00C', Backspace: '\uE003' }[key]
       return this.keys([{ type: 'keyDown', value }, { type: 'keyUp', value }])
     },
+    selectAll: () => this.keys([{ type: 'keyDown', value: '\uE009' }, { type: 'keyDown', value: 'a' }, { type: 'keyUp', value: 'a' }, { type: 'keyUp', value: '\uE009' }]),
   }
 
   async close() {
