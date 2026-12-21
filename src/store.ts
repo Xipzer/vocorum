@@ -2,8 +2,9 @@
 // codes and attachments. Discord-shaped state lives in the twin's twin.db.
 
 import crypto from 'node:crypto'
-import { openSqlite, type InValue, type SqliteDb } from './sqlite.ts'
-import { snowflake, type HubPaths } from './config.ts'
+import { openSqlite, type InStatement, type InValue, type Row, type SqliteDb } from './sqlite.ts'
+import { loadConfig, snowflake, type HubPaths } from './config.ts'
+import { checkMachineGuilds, machineGuilds, machineTrust, type TrustConfig } from './machine-trust.ts'
 import { outsideWriter } from './switch-fence.ts'
 import { sqlSnowflakeNewer } from 'discord-digital-twin/src/snowflake'
 
@@ -362,10 +363,21 @@ export type AttachmentRow = {
   uploadedBy: string
 }
 
+const BOT_GUILDS = 'SELECT machine, guild_id FROM bot_guilds ORDER BY rowid'
+
+function memberships(rows: Row[]) {
+  const out = new Map<string, string[]>()
+  for (const row of rows) {
+    const machine = String(row['machine'])
+    out.set(machine, [...(out.get(machine) ?? []), String(row['guild_id'])])
+  }
+  return out
+}
+
 export class HubStore {
   readonly db: SqliteDb
 
-  constructor(url: string) {
+  constructor(url: string, private readonly trustConfig?: () => TrustConfig | null) {
     this.db = openSqlite(url)
   }
 
@@ -733,14 +745,14 @@ export class HubStore {
   }
 
   // Returns the secret in clear exactly once, for the bot's env; only its hash is stored.
-  async addBot(machine: string): Promise<BotRow & { secret: string }> {
-    const existing = await this.rows('SELECT machine FROM bots WHERE machine = ? AND revoked_at IS NULL', [machine])
-    if (existing.length > 0) throw new Error(`bot "${machine}" already exists; revoke it first`)
-    await this.db.execute({ sql: 'DELETE FROM bots WHERE machine = ?', args: [machine] })
+  async addBot(machine: string, guildIds?: string[]): Promise<BotRow & { secret: string }> {
     const secret = crypto.randomBytes(32).toString('hex')
     const row = { machine, clientId: crypto.randomUUID(), secret, secretHash: sha256(secret), createdAt: Date.now(), revokedAt: null }
     // secret stays empty: older hubs' bots table has it NOT NULL without a default.
-    await this.db.execute({ sql: "INSERT INTO bots (machine, client_id, secret, secret_hash, created_at) VALUES (?, ?, '', ?, ?)", args: [row.machine, row.clientId, row.secretHash, row.createdAt] })
+    await this.writeBot(machine, guildIds, [
+      { sql: 'DELETE FROM bots WHERE machine = ?', args: [machine] },
+      { sql: "INSERT INTO bots (machine, client_id, secret, secret_hash, created_at) VALUES (?, ?, '', ?, ?)", args: [row.machine, row.clientId, row.secretHash, row.createdAt] },
+    ])
     return row
   }
 
@@ -862,12 +874,7 @@ export class HubStore {
   }
 
   async botGuilds(): Promise<Map<string, string[]>> {
-    const out = new Map<string, string[]>()
-    for (const row of await this.rows('SELECT machine, guild_id FROM bot_guilds ORDER BY rowid')) {
-      const machine = String(row['machine'])
-      out.set(machine, [...(out.get(machine) ?? []), String(row['guild_id'])])
-    }
-    return out
+    return memberships(await this.rows(BOT_GUILDS))
   }
 
   async botUsers(): Promise<Map<string, { userId: string; name: string }>> {
@@ -883,13 +890,46 @@ export class HubStore {
   }
 
   async setBotGuilds(machine: string, guildIds: string[]) {
-    await this.db.batch(
-      [
-        { sql: 'DELETE FROM bot_guilds WHERE machine = ?', args: [machine] },
-        ...[...new Set(guildIds)].map((id) => ({ sql: 'INSERT INTO bot_guilds (machine, guild_id) VALUES (?, ?)', args: [machine, id] })),
-      ],
-      'write',
-    )
+    await this.writeBot(machine, guildIds, [])
+  }
+
+  // Setup, CLI and mirror share a single check under the write lock, including when a new login
+  // would inherit a revoked bot's assignments. A refusal leaves no half-created bot.
+  private async writeBot(machine: string, guildIds: string[] | undefined, mint: InStatement[]) {
+    const writes = [...mint]
+    if (guildIds) {
+      writes.push({ sql: 'DELETE FROM bot_guilds WHERE machine = ?', args: [machine] })
+      for (const id of new Set(guildIds)) writes.push({ sql: 'INSERT INTO bot_guilds (machine, guild_id) VALUES (?, ?)', args: [machine, id] })
+    }
+    await this.db.batch(writes, 'write', (read) => {
+      if (mint.length && read({ sql: 'SELECT 1 FROM bots WHERE machine = ? COLLATE NOCASE AND revoked_at IS NULL', args: [machine] }).rows.length) {
+        throw new Error(`bot "${machine}" already exists; revoke it first`)
+      }
+      const config = this.trustConfig?.()
+      if (!config && this.trustConfig) throw new Error('Missing hub configuration')
+      if (config?.semiTrusted?.length) {
+        const current = memberships(read(BOT_GUILDS).rows)
+        checkMachineGuilds(config, current, machine, guildIds ?? current.get(machine) ?? [])
+      }
+      return true
+    })
+  }
+
+  // Remove invalid legacy assignments in one pass, so another bot leaving cannot reactivate one.
+  // Both sides of a semi/semi conflict must be judged against the same original rows.
+  async pruneBotGuilds(config: TrustConfig, known: ReadonlySet<string>) {
+    if (!config.semiTrusted?.length) return 0
+    const removals: InStatement[] = []
+    await this.db.batch(removals, 'write', (read) => {
+      const current = memberships(read(BOT_GUILDS).rows)
+      for (const [machine, ids] of current) {
+        if (machineTrust(config, machine) !== 'semi') continue
+        const keep = machineGuilds(config, current, machine, known)
+        for (const id of ids) if (!keep.includes(id)) removals.push({ sql: 'DELETE FROM bot_guilds WHERE machine = ? AND guild_id = ?', args: [machine, id] })
+      }
+      return true
+    })
+    return removals.length
   }
 
   // --- notifications
@@ -1223,7 +1263,7 @@ function deviceFromRow(row: Record<string, unknown>): DeviceRow {
 export function outsideStore(paths: HubPaths) {
   const release = outsideWriter(paths)
   try {
-    const store = new HubStore(`file:${paths.hubDb}`)
+    const store = new HubStore(`file:${paths.hubDb}`, () => loadConfig(paths))
     const close = store.close.bind(store)
     store.close = () => {
       try {

@@ -5,6 +5,8 @@
 //   bots add <machine> [--guild ID|NAME,...] [--out PATH] [--local]   mint a clientId:secret, print or write the Kimaki env once
 //   bots list | bots revoke <machine>
 //   bots guilds <machine> <ID|NAME,...>             set which guilds a bot is in (default: the primary one)
+//   bots trust <machine> full|semi                  semi: dedicated servers only
+//   bots identity <machine> <DISCORD_BOT_ID> <NAME> bind a machine's Discord bot as the owner
 //   bots user <machine> <NAME> | --shared           the machine is its own bot user (named), or the shared bot again
 //   guilds add <name> | guilds list | guilds rename <ID|NAME> <new name> | guilds primary <ID|NAME> | guilds remove <ID|NAME>
 //   people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN]   a person with a 24-hour pairing code
@@ -20,7 +22,8 @@
 //                 getting started and moving from Discord: see src/onboard-cli.ts (all take --json)
 
 import fs from 'node:fs'
-import { botEnv, deviceListener, hubPaths, initHub, loadConfig, readSecret, snowflake, type HubConfig } from './config.ts'
+import { botEnv, deviceListener, hubPaths, initHub, loadConfig, readSecret, saveConfig, snowflake, type HubConfig } from './config.ts'
+import { checkMachineGuilds, machineGuilds, machineTrust } from './machine-trust.ts'
 import { HubStore, outsideStore } from './store.ts'
 
 const paths = hubPaths()
@@ -141,7 +144,7 @@ Move from Discord
 
 Bots and machines
   kimaki setup <machine>   a Kimaki on this machine that lives on the hub
-  bots add|list|revoke|guilds|user
+  bots add|list|revoke|guilds|trust|identity|user
   machines icon <machine> avatar|guild_icon <image file|none>
 
 People and devices
@@ -169,10 +172,15 @@ const COMMAND_HELP: Record<string, string> = {
 vocorum bots list
 vocorum bots revoke <machine>
 vocorum bots guilds <machine> <ID|NAME,...>
+vocorum bots trust <machine> full|semi
+vocorum bots identity <machine> <DISCORD_BOT_ID> <NAME>
 vocorum bots user <machine> <NAME> | --shared
 
 add makes a bot login for a machine and prints it once (or writes it to --out).
-guilds sets which servers the bot is in (default: the first one).`,
+guilds sets which servers the bot is in (default: Home for full, none for semi).
+trust semi removes Home, Admin and shared memberships. Only dedicated servers are allowed.
+The machine cannot join servers, set its Discord identity or start services for the hub.
+identity assigns a Discord bot to a machine through the running hub.`,
   people: `vocorum people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN]
 vocorum people list
 vocorum people remove <username>
@@ -293,9 +301,7 @@ async function main() {
       if (!name) throw new Error('usage: bots add <machine> [--guild ID|NAME,...] [--out PATH] [--local]')
       const bot = await withStore(async (store) => {
         const guildIds = guildFlag ? await resolveGuilds(store, config, guildFlag) : []
-        const minted = await store.addBot(name)
-        if (guildIds.length) await store.setBotGuilds(name, guildIds)
-        return minted
+        return store.addBot(name, guildIds.length ? guildIds : undefined)
       })
       const env = botEnv(config, bot, { local })
       if (envFile) {
@@ -314,8 +320,9 @@ async function main() {
       const { bots, guilds, memberships, users } = await withStore(async (store) => ({ bots: await store.listBots(), guilds: await guildList(store, config), memberships: await store.botGuilds(), users: await store.botUsers() }))
       const guildName = (id: string) => guilds.find((g) => g.id === id)?.name ?? id
       for (const bot of bots) {
-        const ids = memberships.get(bot.machine) ?? [config.guildId]
-        console.log(`${bot.machine}\tclient ${bot.clientId.slice(0, 8)}…\tcreated ${ago(bot.createdAt)}\t${bot.revokedAt ? `revoked ${ago(bot.revokedAt)}` : 'active'}\tin ${ids.map(guildName).join(', ')}${users.has(bot.machine) ? `\tas "${users.get(bot.machine)!.name}"` : ''}`)
+        const ids = machineGuilds(config, memberships, bot.machine, new Set(guilds.map((g) => g.id)))
+        const trust = machineTrust(config, bot.machine) === 'semi' ? '\tsemi-trusted' : ''
+        console.log(`${bot.machine}\tclient ${bot.clientId.slice(0, 8)}…\tcreated ${ago(bot.createdAt)}\t${bot.revokedAt ? `revoked ${ago(bot.revokedAt)}` : 'active'}${trust}\tin ${ids.length ? ids.map(guildName).join(', ') : 'no server'}${users.has(bot.machine) ? `\tas "${users.get(bot.machine)!.name}"` : ''}`)
       }
       if (bots.length === 0) console.log('No bots.')
       return
@@ -325,6 +332,31 @@ async function main() {
       if (!name) throw new Error('usage: bots revoke <machine>')
       const revoked = await withStore((store) => store.revokeBot(name))
       console.log(revoked ? `Revoked bot "${name}".` : `No active bot "${name}".`)
+      await reload(config)
+      return
+    }
+    case 'bots identity': {
+      const config = requireConfig()
+      const display = args.slice(4).join(' ').trim()
+      if (!name || !args[3] || !display) throw new Error('usage: bots identity <machine> <DISCORD_BOT_ID> <NAME>')
+      await admin(config, 'POST', `/admin/mirror/machine-bots/${encodeURIComponent(name)}`, { discord_user_id: args[3], name: display })
+      console.log(`Discord bot set for "${name}".`)
+      return
+    }
+    case 'bots trust': {
+      const config = requireConfig()
+      const level = args[3]
+      if (!name || (level !== 'full' && level !== 'semi')) throw new Error('usage: bots trust <machine> full|semi')
+      const others = (config.semiTrusted ?? []).filter((m) => m.toLowerCase() !== name.toLowerCase())
+      config.semiTrusted = level === 'semi' ? [...others, name.toLowerCase()] : others
+      await withStore(async (store) => {
+        const known = new Set((await guildList(store, config)).map((g) => g.id))
+        saveConfig(paths, config)
+        if (level === 'full') return console.log(`"${name}" is fully trusted.`)
+        const removed = await store.pruneBotGuilds(config, known)
+        const kept = machineGuilds(config, await store.botGuilds(), name, known)
+        console.log(`"${name}" is semi-trusted: ${kept.length ? `${kept.length} dedicated server(s)` : 'no server'}. Removed ${removed} unsafe membership(s).`)
+      })
       await reload(config)
       return
     }
@@ -377,8 +409,13 @@ async function main() {
       const config = requireConfig()
       if (!name) throw new Error('usage: guilds primary <ID|NAME>')
       const { choosePrimary } = await import('./home-server.ts')
-      const chosen = await withStore(async (store) => choosePrimary(await guildList(store, config), config, args.slice(2).join(' ')))
+      const chosen = await withStore(async (store) => {
+        const home = choosePrimary(await guildList(store, config), config, args.slice(2).join(' '))
+        checkMachineGuilds(config, await store.botGuilds(), null, [home.guildId])
+        return home
+      })
       initHub(paths, chosen)
+      if (config.semiTrusted?.length) await reload(config)
       console.log(`"${chosen.guildName}" is the home server. Restart the hub to apply: vocorum restart`)
       return
     }

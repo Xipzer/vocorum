@@ -57,8 +57,8 @@ export class ModelCatalogues {
     const thread = channel.type === 10 || channel.type === 11 || channel.type === 12
     const project = thread ? await prisma.channel.findUnique({ where: { id: channel.parentId ?? '' }, select: { id: true, parentId: true } }) : channel
     if (!project?.parentId) return null
-    const category = await prisma.channel.findUnique({ where: { id: project.parentId }, select: { name: true, type: true } })
-    const machine = category?.type === 4 ? this.hub.sessions.machineOf(category.name ?? '') : null
+    const category = await prisma.channel.findUnique({ where: { id: project.parentId }, select: { name: true, type: true, guildId: true } })
+    const machine = category?.type === 4 ? this.hub.sessions.machineOf(category.name ?? '', category.guildId) : null
     return machine ? { project: project.id, machine } : null
   }
 

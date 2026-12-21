@@ -21,6 +21,7 @@ import { ClientApi } from './client-api.ts'
 import { ClientEvents, type Audience } from './events.ts'
 import { RESUME, Sessions } from './sessions.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { machineGuilds, machineTrust } from './machine-trust.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
 import { portOpening } from './switch-fence.ts'
 import { readJson, sendError, sendJson } from './http.ts'
@@ -191,12 +192,16 @@ export class Hub {
   private botUsers = new Map<string, string>()
   // The hub's guilds (spaces), primary first. Refreshed on start and reload.
   guilds: GuildRow[] = []
+  private pendingHomeId?: string
+  private get trustConfig() {
+    return { ...this.options.config, pendingHomeId: this.pendingHomeId }
+  }
 
   constructor(readonly options: HubOptions) {
     const { paths, config } = options
     const host = options.host ?? '127.0.0.1'
     assertLoopback(host)
-    this.store = new HubStore(`file:${paths.hubDb}`)
+    this.store = new HubStore(`file:${paths.hubDb}`, () => this.trustConfig)
     this.boards = new WorkspaceBoards(this)
     this.queues = new AgentQueues(this)
     this.inbox = new Inbox(this)
@@ -587,13 +592,31 @@ export class Hub {
     releaseFolder(this.options.paths)
   }
 
-  // Applies bots and device revocations written by the CLI to the running hub.
-  async reload() {
-    // vocorum admin setup names the Admin server in config.json while the hub runs.
+  // A slow reload must never put older gateway memberships back after a downgrade.
+  private reloading = Promise.resolve()
+  reload() {
+    const next = this.reloading.then(() => this.applyConfig())
+    this.reloading = next.catch(() => {})
+    return next
+  }
+
+  private async applyConfig() {
     const fresh = loadConfig(this.options.paths)
-    this.options.config.adminGuildId = fresh?.adminGuildId ?? null
-    this.options.config.adminBotReady = fresh?.adminBotReady ?? false
-    this.options.config.generalAgent = fresh?.generalAgent ?? null
+    if (!fresh) throw new Error('Missing hub configuration')
+    this.pendingHomeId = fresh.guildId
+    this.options.config.adminGuildId = fresh.adminGuildId ?? null
+    this.options.config.adminBotReady = fresh.adminBotReady ?? false
+    this.options.config.generalAgent = fresh.generalAgent ?? null
+    if (fresh.ownerDiscordIds !== undefined) this.options.config.ownerDiscordIds = fresh.ownerDiscordIds
+    this.options.config.semiTrusted = fresh.semiTrusted ?? null
+    // Narrow connected clients before guild changes can be broadcast. New guilds join in syncBots.
+    if (fresh.semiTrusted?.length) {
+      const memberships = await this.store.botGuilds()
+      const known = this.guildIds
+      await Promise.all([...this.activeBotTokens].map(([token, machine]) => {
+        if (machineTrust(fresh, machine) === 'semi') return this.twin.setGatewayClientGuilds({ token, guildIds: machineGuilds(this.trustConfig, memberships, machine, known) })
+      }))
+    }
     const created = await this.syncGuilds()
     this.access.invalidate()
     for (const guild of created) this.events.send('GUILD_CREATE', { id: guild.id, name: guild.name, icon: guild.icon }, { guildId: guild.id })
@@ -654,9 +677,10 @@ export class Hub {
 
   private async syncBots() {
     const bots = await this.store.listBots()
+    const known = this.guildIds
+    await this.store.pruneBotGuilds(this.trustConfig, known)
     const memberships = await this.store.botGuilds()
     const ownUsers = await this.store.botUsers()
-    const known = this.guildIds
     const active = new Map<string, string>()
     for (const bot of bots) {
       const token = `${bot.clientId}:${bot.secretHash}`
@@ -667,15 +691,10 @@ export class Hub {
       active.set(token, bot.machine)
       // The Admin server holds the admin bot and nothing else, and the admin bot holds nothing else:
       // no other machine's bot (or a session on it) can read or post where the admin agent listens.
-      const admin = this.options.config.adminGuildId
       // Until vocorum admin setup has the admin Kimaki logged in once, the admin bot is in no server at all.
-      if (bot.machine === 'admin') {
-        await this.twin.setGatewayClientGuilds({ token, guildIds: admin && known.has(admin) && this.options.config.adminBotReady ? [admin] : [] })
-        continue
-      }
-      const guildIds = (memberships.get(bot.machine) ?? []).filter((id) => known.has(id) && id !== admin)
-      const inGuilds = guildIds.length ? guildIds : [this.options.config.guildId]
+      const inGuilds = machineGuilds(this.trustConfig, memberships, bot.machine, known)
       await this.twin.setGatewayClientGuilds({ token, guildIds: inGuilds })
+      if (bot.machine === 'admin') continue
       const own = ownUsers.get(bot.machine)
       if (own) await this.ownBotUser(own, inGuilds)
       // A change of user takes effect on the next connection, so the live one ends.
@@ -774,20 +793,19 @@ export class Hub {
     if (!/^\d{1,20}$/.test(attachmentId)) return false
     const row = await this.store.getAttachment(attachmentId)
     if (!row) return false
-    const guilds = (await this.store.botGuilds()).get(machine)?.filter((id) => this.guildIds.has(id))
-    const allowed = new Set(guilds?.length ? guilds : [this.options.config.guildId])
+    const allowed = new Set(await this.guildsOf(machine))
     const messages = await this.messagesWithAttachment(attachmentId)
     if (messages.length === 0) return row.uploadedBy === 'bot'
     return messages.some((m) => m.channel.guildId !== null && allowed.has(m.channel.guildId))
   }
 
-  // A server a machine's bot is in: the ones it joined, or the primary when it joined none. The
-  // Admin server only for the admin machine, once its bot is ready there.
+  // The servers a machine's bot is in (machine-trust.ts machineGuilds).
+  async guildsOf(machine: string) {
+    return machineGuilds(this.trustConfig, await this.store.botGuilds(), machine, this.guildIds)
+  }
+
   async machineInGuild(machine: string, guild: string) {
-    const { guildId, adminGuildId, adminBotReady } = this.options.config
-    if (machine.toLowerCase() === 'admin') return Boolean(adminBotReady && guild === adminGuildId)
-    const memberships = [...(await this.store.botGuilds())].find(([m]) => m.toLowerCase() === machine.toLowerCase())?.[1]?.filter(id => this.guildIds.has(id) && id !== adminGuildId)
-    return guild !== adminGuildId && (memberships?.length ? memberships.includes(guild) : guild === guildId)
+    return (await this.guildsOf(machine)).includes(guild)
   }
 
   isBotAuthorization(header: string | undefined) {
@@ -807,8 +825,8 @@ export class Hub {
     const machines = [...new Set([...bots, ...(await this.sessions.machines()).map((m) => m.name)])]
     if (this.access.isHubOwner(userId)) return new Set(machines.map((m) => m.toLowerCase()))
     const visible = await this.access.visibleChannels(userId)
-    const categories = await this.twin.prisma.channel.findMany({ where: { id: { in: [...visible] }, type: 4 }, select: { name: true } })
-    return new Set(categories.flatMap((c) => this.sessions.machineOf(c.name ?? '')?.toLowerCase() ?? []))
+    const categories = await this.twin.prisma.channel.findMany({ where: { id: { in: [...visible] }, type: 4 }, select: { name: true, guildId: true } })
+    return new Set(categories.flatMap((c) => this.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase() ?? []))
   }
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -833,10 +851,11 @@ export class Hub {
         if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))
         if (pathname === '/hub/workspace/sites' && req.method === 'GET') return sendJson(res, 200, await this.workspace.sites.registry(machine))
         if (pathname.startsWith('/hub/workspace/')) return sendJson(res, 200, await this.workspace.handleBot(req, pathname, machine))
-        if (pathname === '/hub/discord-copy' && req.method === 'GET') return sendJson(res, 200, this.discordCopy.current)
+        if (pathname === '/hub/discord-copy' && req.method === 'GET') return sendJson(res, 200, await this.discordCopy.currentFor(machine))
         if (pathname === '/hub/secrets' || pathname.startsWith('/hub/secrets/')) return sendJson(res, 200, await this.vault.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/usage/')) return sendJson(res, 200, await this.planUsage.handleBot(req, pathname, machine))
         if (pathname === '/hub/talk/messages') return sendJson(res, 200, await postSpoken(this, req, machine))
+        if (pathname.startsWith('/hub/services/') && machineTrust(this.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine starts no services for the hub')
         if (pathname.startsWith('/hub/services/')) return sendJson(res, 200, await this.sessions.services.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/delivery/')) return sendJson(res, 200, await this.inbox.handleBot(req, pathname, machine))
         if (pathname === '/hub/hello' || pathname === '/hub/activity' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))

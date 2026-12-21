@@ -4,6 +4,7 @@
 // only when a message, edit, typing event or thread change arrives.
 
 import { PROJECTS_FEATURE } from './machine-projects.ts'
+import { aliasKey, machineTrust } from './machine-trust.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { Links } from './links.ts'
@@ -318,14 +319,12 @@ export class Sessions {
   async reloadBots() {
     this.botMachines = (await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => b.machine)
     const machineBots = await this.hub.mirror.machineBots()
-    this.aliases = Object.fromEntries(Object.entries(machineBots).map(([machine, bot]) => [bot.name.toLowerCase(), machine]))
+    this.aliases = Object.fromEntries(Object.entries(machineBots).map(([machine, bot]) => [aliasKey(bot.name), machine]))
     this.byDiscordBot = new Map(Object.entries(machineBots).map(([machine, bot]) => [bot.discord_user_id, machine]))
     // A guild only one machine's hub bot is in: the hub bot's posts there are that machine's.
-    // A machine with no memberships of its own is in the hub's main guild, as everywhere else.
     const inGuild = new Map<string, string[]>()
-    const memberships = await this.hub.store.botGuilds()
     for (const machine of this.botMachines) {
-      for (const guild of memberships.get(machine) ?? [this.hub.options.config.guildId]) inGuild.set(guild, [...(inGuild.get(guild) ?? []), machine])
+      for (const guild of await this.hub.guildsOf(machine)) inGuild.set(guild, [...(inGuild.get(guild) ?? []), machine])
     }
     this.byGuild = new Map([...inGuild].filter(([, machines]) => machines.length === 1).map(([guild, machines]) => [guild, machines[0]!]))
   }
@@ -339,16 +338,27 @@ export class Sessions {
   // registered bot, or a machine's Discord bot name: a mirrored "Kimaki
   // Laptop" category is the machine whose Discord bot is "Laptop"). Other
   // "Kimaki ..." categories are project groups, not machines.
-  machineOf(category: string): string | null {
+  machineOf(category: string, guildId?: string | null): string | null {
     const name = machineName(category, this.botMachines, this.aliases)
-    return name && this.botMachines.some((m) => m.toLowerCase() === name.toLowerCase()) ? name : null
+    const machine = this.registered(name)
+    return machine && this.routesTo(machine, guildId) ? machine : null
+  }
+
+  // A dedicated server cannot route work elsewhere via a category name or a mirrored author.
+  // Likewise its own machine has no authority over an identically named category in another server.
+  routesTo(machine: string, guildId: string | null | undefined) {
+    const { config } = this.hub.options
+    const only = guildId ? this.byGuild.get(guildId) : undefined
+    if (only && machineTrust(config, only) === 'semi') return only === machine
+    return machineTrust(config, machine) === 'full'
   }
 
   // The machine a bot's message is from: its machine's Discord bot, or the hub bot (which every
   // hub-minted machine posts as) in a guild only one machine is in. The one rule for session
   // threads and services.
   machineOfAuthor(authorId: string, guildId: string | null | undefined): string | null {
-    return this.byDiscordBot.get(authorId) ?? (authorId === this.hub.options.config.botUserId && guildId ? this.byGuild.get(guildId) : undefined) ?? null
+    const machine = this.byDiscordBot.get(authorId) ?? (authorId === this.hub.options.config.botUserId && guildId ? this.byGuild.get(guildId) : undefined)
+    return machine && this.routesTo(machine, guildId) ? machine : null
   }
 
   // The machine whose agent last posted in a thread.
@@ -570,7 +580,8 @@ export class Sessions {
     const derived = deriveState(messages, config.ownerUserId, { typingUntil: typingLeft > 0 ? now + typingLeft : 0, now })
     const model = this.modelOf(channelId, messages)
     // Its agent's posts, its category, the credential that posted here, or a queue report.
-    const machine = this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '') : null) ?? this.registered(this.postedBy.get(channelId)) ?? this.registered(this.hub.queues.reporter(channelId))
+    const source = this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '', thread.guildId) : null) ?? this.registered(this.postedBy.get(channelId)) ?? this.registered(this.hub.queues.reporter(channelId))
+    const machine = source && this.routesTo(source, thread.guildId) ? source : null
     // Opening a thread, editing a tool line and reconnecting can all change `since`.
     // None can create a clock. A bound source can also report a run before any text arrives.
     const readClock = (quiet || derived.state === 'busy' || this.journal.cached(channelId)) && this.usesJournal(machine, channelId)
@@ -656,7 +667,7 @@ export class Sessions {
       }
     }
     const listed = categories.flatMap((category) => {
-      const name = this.machineOf(category.name ?? '')
+      const name = this.machineOf(category.name ?? '', category.guildId)
       if (!name || seen.has(name.toLowerCase())) return []
       seen.add(name.toLowerCase())
       return [summary(name)]

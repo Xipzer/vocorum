@@ -217,12 +217,14 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
     const existing = bots.find((b) => b.machine === ADMIN_MACHINE && !b.revokedAt)
     if (existing && !fs.existsSync(p.envFile)) throw new Error(`A bot called ${ADMIN_MACHINE} exists without ${p.envFile}. Revoke it (vocorum bots revoke ${ADMIN_MACHINE}) and run this again.`)
     if (!existing) {
-      const minted = await store.addBot(ADMIN_MACHINE)
+      const minted = await store.addBot(ADMIN_MACHINE, [guildId])
       const lockPort = await freeLockPort()
       fs.writeFileSync(p.envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\n`, { mode: 0o600 })
       steps.push({ step: 'bot', detail: `${ADMIN_MACHINE}, token in ${p.envFile} (0600)` })
-    } else steps.push({ step: 'bot', detail: `${ADMIN_MACHINE}, already there` })
-    await store.setBotGuilds(ADMIN_MACHINE, [guildId])
+    } else {
+      await store.setBotGuilds(ADMIN_MACHINE, [guildId])
+      steps.push({ step: 'bot', detail: `${ADMIN_MACHINE}, already there` })
+    }
   } finally {
     store.close()
   }

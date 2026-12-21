@@ -13,6 +13,7 @@ import { generateSnowflake } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
+import { aliasKey, machineTrust } from './machine-trust.ts'
 import { discordAliases, hubUserOfDiscord } from './config.ts'
 import { match, readBody, readJson } from './http.ts'
 import { isVoice, projectVoice, storedVoiceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
@@ -55,6 +56,8 @@ function keepCopies(stored: string, incoming: string) {
 
 const passthrough = (m: DiscordMessage) => Object.fromEntries(PASSTHROUGH.filter((k) => m[k] !== undefined && m[k] !== null).map((k) => [k, m[k]]))
 export type DiscordChannel = { id: string; guild_id?: string; type: number; name?: string | null; topic?: string | null; parent_id?: string | null; position?: number; owner_id?: string | null; last_message_id?: string | null; thread_metadata?: { archived?: boolean; locked?: boolean; auto_archive_duration?: number; archive_timestamp?: string | null }; available_tags?: unknown[]; applied_tags?: unknown[] }
+
+type BotIdentity = { machine: string; discord_user_id: string; name: string }
 
 export class Mirror {
   private pending = new Map<string, Promise<unknown>>()
@@ -127,13 +130,17 @@ export class Mirror {
   async guild(machine: string | null, id: string, name: string) {
     if (!/^\d{1,20}$/.test(id)) throw new HttpError(400, 'Bad guild id')
     const existing = this.hub.guilds.find((g) => g.id === id)
+    // A machine mirrors only a server new to the hub (then its own) or one it is already in; the
+    // owner names who else is in a server (vocorum bots guilds). A semi-trusted machine adds none.
+    if (machine && machineTrust(this.hub.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine is only in the servers the owner names for it')
+    if (machine && existing && !(await this.hub.machineInGuild(machine, id))) throw new HttpError(403, 'That server is already on the hub and this machine is not in it: the owner adds it (vocorum bots guilds)')
     if (!existing) {
       this.hub.mirroredGuilds.add(id)
       await this.hub.store.addGuild(name, { id })
     }
     else if (name && existing.name !== name) await this.hub.store.renameGuild(id, name)
     if (machine) {
-      const memberships = (await this.hub.store.botGuilds()).get(machine) ?? [this.hub.options.config.guildId]
+      const memberships = await this.hub.guildsOf(machine)
       if (!memberships.includes(id)) await this.hub.store.setBotGuilds(machine, [...memberships, id])
     }
     await this.hub.reload()
@@ -143,8 +150,7 @@ export class Mirror {
   private async ownGuild(machine: string | null, guildId: string | null | undefined) {
     if (!guildId || !this.hub.guildIds.has(guildId)) throw new HttpError(404, 'Unknown guild: mirror it first')
     if (machine === null) return guildId
-    const memberships = (await this.hub.store.botGuilds()).get(machine) ?? [this.hub.options.config.guildId]
-    if (!memberships.includes(guildId)) throw new HttpError(403, 'This machine has not joined that guild')
+    if (!(await this.hub.machineInGuild(machine, guildId))) throw new HttpError(403, 'This machine has not joined that guild')
     return guildId
   }
 
@@ -281,6 +287,10 @@ export class Mirror {
   // One write at a time to a message: every writer of its attachments takes this (the mirror's own, and
   // voice-waveforms.ts), so none is lost to a read made before another's write.
   withMessage<T>(id: string, write: () => Promise<T>) {
+    return this.serial(id, write)
+  }
+
+  private serial<T>(id: string, write: () => Promise<T>) {
     const job = (this.pending.get(id) ?? Promise.resolve()).then(write, write)
     this.pending.set(id, job)
     return job.finally(() => { if (this.pending.get(id) === job) this.pending.delete(id) })
@@ -630,8 +640,13 @@ export class Mirror {
     if (guildIcon) return this.hub.settings.setGuildIcon(await this.ownGuild(null, guildIcon[1]), await readBody(req, 4 * 1024 * 1024))
     const avatar = /^\/admin\/mirror\/avatars\/(\d{1,20})$/.exec(pathname)
     if (avatar) return this.hub.settings.setMirroredAvatar(avatar[1]!, await readBody(req, 4 * 1024 * 1024))
+    if (pathname === '/admin/mirror/machine-bots') {
+      const guild = await this.ownGuild(null, String((await readJson(req))['guild_id']))
+      const bots = Object.entries(await this.machineBots()).filter(([machine]) => this.hub.sessions.routesTo(machine, guild))
+      return { ids: bots.map(([, bot]) => bot.discord_user_id) }
+    }
     const machineBot = /^\/admin\/mirror\/machine-bots\/([^/]+)$/.exec(pathname)
-    if (machineBot) return this.machineBot(decodeURIComponent(machineBot[1]!), await readJson(req))
+    if (machineBot) return this.machineBot(decodeURIComponent(machineBot[1]!), await readJson(req), 'owner')
     if (pathname === '/admin/mirror/rewrite-mentions') return this.rewriteStoredMentions()
     // Levels for the voice notes mirrored without them (voice-waveforms.ts). Counts only, unless {dry: false}.
     if (pathname === '/admin/mirror/voice-waveforms' && req.method === 'POST') return fillMirroredWaveforms(this.hub, { dry: (await readJson<{ dry?: unknown }>(req)).dry !== false })
@@ -668,23 +683,60 @@ export class Mirror {
     throw new HttpError(404, 'Not found')
   }
 
-  // Which Discord bot is this machine's Kimaki on Discord: { discord_user_id, name }.
-  async machineBot(machine: string, body: Record<string, unknown>) {
-    const id = String(body['discord_user_id'] ?? '')
-    const name = String(body['name'] ?? '').trim().slice(0, 64)
-    if (!/^\d{1,20}$/.test(id) || !name) throw new HttpError(400, 'discord_user_id and name are required')
-    await this.hub.store.db.execute({ sql: 'INSERT INTO machine_bots (machine, discord_user_id, name) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET discord_user_id = excluded.discord_user_id, name = excluded.name', args: [machine, id, name] })
-    const bots = await this.machineBots()
-    await this.hub.sessions.reloadBots()
-    this.hub.events.send('MACHINE_BOTS_UPDATE', { machine, ...bots[machine] }, { shape: async (userId) => ((await this.hub.visibleMachines(userId)).has(machine.toLowerCase()) ? { machine, ...bots[machine] } : null) })
-    return { machine, ...bots[machine] }
+  // Check stored rows too: a registration made before these rules must not override a person,
+  // another machine, or the hub's own bots. An old semi-trusted row cannot displace a full one.
+  private async identities(candidate?: BotIdentity) {
+    const { store, options: { config } } = this.hub
+    const rows = (await store.db.execute('SELECT machine, discord_user_id, name FROM machine_bots')).rows
+      .map((r) => ({ machine: String(r['machine']), discord_user_id: String(r['discord_user_id']), name: String(r['name']) }))
+    const machines = (await store.listBots()).map((bot) => bot.machine)
+    const reserved = new Set([config.ownerUserId, config.botUserId, ...(config.ownerDiscordIds ?? [])])
+    for (const user of (await store.botUsers()).values()) reserved.add(user.userId)
+    const ids = rows.map((bot) => bot.discord_user_id)
+    if (candidate) ids.push(candidate.discord_user_id)
+    if (ids.length) {
+      const people = await this.prisma.user.findMany({ where: { id: { in: ids }, bot: false }, select: { id: true } })
+      for (const user of people) reserved.add(user.id)
+    }
+    const valid = (bot: BotIdentity) => {
+      if (reserved.has(bot.discord_user_id)) return false
+      const key = aliasKey(bot.name)
+      if (!key || machines.some((m) => m !== bot.machine && (aliasKey(m) === key || m.toLowerCase() === bot.machine.toLowerCase()))) return false
+      return !rows.some((other) => {
+        if (other.machine === bot.machine) return false
+        if (!candidate && machineTrust(config, bot.machine) === 'full' && machineTrust(config, other.machine) === 'semi') return false
+        return other.discord_user_id === bot.discord_user_id || aliasKey(other.name) === key || aliasKey(other.machine) === key || aliasKey(other.name) === aliasKey(bot.machine)
+      })
+    }
+    if (candidate && !valid(candidate)) throw new HttpError(409, 'That Discord identity or machine name is already in use')
+    return candidate ? rows : rows.filter(valid)
+  }
+
+  // Only the local owner can assign a semi-trusted machine's identity or replace an existing id.
+  // The hub is the sole writer. Serialise the check and write across all machines, including admin.
+  async machineBot(machine: string, body: Record<string, unknown>, source: 'machine' | 'owner' = 'machine') {
+    return this.serial('machine-bots', async () => {
+      const denied = () => source === 'machine' && machineTrust(this.hub.options.config, machine) === 'semi'
+      if (denied()) throw new HttpError(403, 'Only the owner sets this machine’s Discord identity')
+      const id = body['discord_user_id']
+      const name = typeof body['name'] === 'string' ? body['name'].trim() : ''
+      if (typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id) || !name || name.length > 64) throw new HttpError(400, 'A Discord bot id and a name of up to 64 characters are required')
+      const rows = await this.identities({ machine, discord_user_id: id, name })
+      if (denied()) throw new HttpError(403, 'Only the owner sets this machine’s Discord identity')
+      if (source !== 'owner' && rows.some((r) => r.machine === machine && r.discord_user_id !== id)) throw new HttpError(409, 'Only the owner can replace a Discord bot')
+      await this.hub.store.db.execute({ sql: 'INSERT INTO machine_bots (machine, discord_user_id, name) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET discord_user_id = excluded.discord_user_id, name = excluded.name', args: [machine, id, name] })
+      const bot = { machine, discord_user_id: id, name, color: (await this.hub.store.profiles())[id]?.color ?? null }
+      await this.hub.sessions.reloadBots()
+      this.hub.events.send('MACHINE_BOTS_UPDATE', bot, { shape: async (userId) => ((await this.hub.visibleMachines(userId)).has(machine.toLowerCase()) ? bot : null) })
+      return bot
+    })
   }
 
   // color: the machine's name colour, kept on its bot's profile (null: none chosen).
   async machineBots(): Promise<Record<string, { discord_user_id: string; name: string; color: number | null }>> {
-    const rows = await this.hub.store.db.execute('SELECT machine, discord_user_id, name FROM machine_bots')
+    const rows = await this.identities()
     const profiles = await this.hub.store.profiles()
-    return Object.fromEntries(rows.rows.map((r) => [String(r['machine']), { discord_user_id: String(r['discord_user_id']), name: String(r['name']), color: profiles[String(r['discord_user_id'])]?.color ?? null }]))
+    return Object.fromEntries(rows.map(({ machine, discord_user_id, name }) => [machine, { discord_user_id, name, color: profiles[discord_user_id]?.color ?? null }]))
   }
 
   // /hub/mirror/* with a machine's bot token.

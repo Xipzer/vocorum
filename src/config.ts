@@ -71,6 +71,9 @@ export type HubConfig = {
   generalAgent?: { channelId: string; machine: string } | null
   // Where new projects of the Kimaki on this computer go (machine-projects.ts). Absent: projectsRootFor().
   projectsRoot?: string | null
+  // Machines the hub trusts only in part (machine-trust.ts, vocorum bots trust): in the servers named
+  // for them and nowhere else. Absent: every machine is fully trusted.
+  semiTrusted?: string[] | null
 }
 
 export type HubPaths = ReturnType<typeof hubPaths>

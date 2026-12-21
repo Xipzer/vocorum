@@ -249,8 +249,8 @@ test('a thread an agent of the hub works in takes what else Discord has in it; t
   const now = Date.now()
   const reply = at(now + 1_000), script = at(now + 2 * 3_600_000), person = at(now + 2 * 3_600_000 + 1_000)
   ;(routes[`/channels/${PRIVATE}/messages`] as unknown[]).push(
-    message(reply, PRIVATE, BOT, 'The same reply, as the Discord bot posted it'),
-    message(script, PRIVATE, BOT, 'Daily total: 5,078'),
+    message(reply, PRIVATE, BOT, 'The same reply, as the Discord bot posted it', { author: user(BOT, 'helper', true) }),
+    message(script, PRIVATE, BOT, 'Daily total: 5,078', { author: user(BOT, 'helper', true) }),
     message(person, PRIVATE, BOB, 'Nice'),
   )
   const lines: string[] = []

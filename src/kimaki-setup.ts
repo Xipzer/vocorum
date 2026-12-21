@@ -115,8 +115,7 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   await store.migrate()
   let env: string
   try {
-    const minted = await store.addBot(options.machine)
-    if (options.guilds.length) await store.setBotGuilds(options.machine, options.guilds)
+    const minted = await store.addBot(options.machine, options.guilds.length ? options.guilds : undefined)
     env = botEnv(config, minted, { local: true })
   } finally {
     store.close()

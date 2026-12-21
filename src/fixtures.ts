@@ -59,7 +59,7 @@ export class Fixtures {
     if (!channel || !this.hub.guildIds.has(channel.guildId ?? '')) throw new HttpError(404, 'Unknown channel')
     if (THREAD_TYPES.has(channel.type)) return 'Mark the channel the thread is in'
     const category = channel.type === CATEGORY ? channel : channel.parentId ? await this.prisma.channel.findUnique({ where: { id: channel.parentId } }) : null
-    if (category && this.hub.sessions.machineOf(category.name ?? '')) return `${category.name} is a machine's: its agents' channels are never fixtures`
+    if (category && this.hub.sessions.machineOf(category.name ?? '', channel.guildId)) return `${category.name} is a machine's: its agents' channels are never fixtures`
     const all = await this.under(id)
     const ids = all.map((c) => c.id)
     const json = JSON.stringify(ids)

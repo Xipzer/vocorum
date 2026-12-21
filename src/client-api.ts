@@ -777,9 +777,8 @@ export class ClientApi {
     const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } } })
     const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...members.map((m) => m.userId), v.userId, config.botUserId])] } } })
     const activeMachines = new Set((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => b.machine))
-    // Each machine's guilds, or the primary one when none are set (as syncBots does).
-    const botGuilds = await this.hub.store.botGuilds()
-    const agentGuilds = new Set([...activeMachines].flatMap((machine) => (machine === 'admin' ? (config.adminGuildId ? [config.adminGuildId] : []) : (botGuilds.get(machine) ?? [config.guildId]))))
+    // Each machine's guilds, as syncBots puts its bot in them.
+    const agentGuilds = new Set((await Promise.all([...activeMachines].map((machine) => this.hub.guildsOf(machine)))).flat())
     const roles = await this.prisma.role.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } }, orderBy: [{ position: 'desc' }, { id: 'asc' }] })
     const profiles = await this.hub.store.profiles()
     const pending = await this.hub.community.pending()
@@ -807,7 +806,7 @@ export class ClientApi {
     const read = await this.hub.store.readState(v.userId)
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
     const machines = await this.hub.sessions.machines()
-    const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '')?.toLowerCase()))
+    const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase()))
     return {
       device: { id: v.device.id, name: v.device.name },
       history: this.hub.events.history((id) => ((view.listed.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n, v.userId),

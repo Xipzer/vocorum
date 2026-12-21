@@ -14,6 +14,7 @@ import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
 import { readJson } from './http.ts'
+import { machineTrust } from './machine-trust.ts'
 
 export const DISCORD_COPY_UPDATE = 'DISCORD_COPY_UPDATE'
 const HUB = 'hub'
@@ -58,6 +59,16 @@ export class DiscordCopySwitch {
     return { hub: this.settings.hub, channels: { ...this.settings.channels } }
   }
 
+  // What a machine's bot is told: a semi-trusted machine only the settings of channels in its own servers.
+  async currentFor(machine: string): Promise<DiscordCopy> {
+    const all = this.current
+    if (machineTrust(this.hub.options.config, machine) === 'full') return all
+    const ids = Object.keys(all.channels)
+    const guilds = await this.hub.guildsOf(machine)
+    const mine = await this.hub.twin.prisma.channel.findMany({ where: { id: { in: ids }, guildId: { in: guilds } }, select: { id: true } })
+    return { hub: all.hub, channels: Object.fromEntries(mine.map((c) => [c.id, all.channels[c.id]!])) }
+  }
+
   // Whether a channel or thread is copied: its own setting, else its parent's, else the hub's.
   // parentId: for a channel the hub does not have yet (a new thread), the one it will be under.
   async copies(channelId: string, parentId?: string | null): Promise<boolean> {
@@ -82,7 +93,7 @@ export class DiscordCopySwitch {
     if (copy === null) await this.db.execute({ sql: 'DELETE FROM discord_copy WHERE scope = ?', args: [scope] })
     else await this.db.execute({ sql: 'INSERT INTO discord_copy (scope, copy, at, chosen) VALUES (?, ?, ?, 1) ON CONFLICT(scope) DO UPDATE SET copy = excluded.copy, at = excluded.at, chosen = 1', args: [scope, copy ? 1 : 0, Date.now()] })
     await this.load()
-    for (const key of this.hub.botTokens.keys()) this.hub.twin.sendToGatewayToken(key, DISCORD_COPY_UPDATE, this.current)
+    for (const [key, machine] of this.hub.botTokens) this.hub.twin.sendToGatewayToken(key, DISCORD_COPY_UPDATE, await this.currentFor(machine))
     return this.current
   }
 

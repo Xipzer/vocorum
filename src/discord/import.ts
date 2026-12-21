@@ -134,7 +134,6 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   // bot is a reply when the hub's bot drew in that thread within REPLY_WINDOW of it.
   const live = async (channelId: string) => (await twin.execute({ sql: 'SELECT 1 FROM Message WHERE channelId = ? AND authorId = ? LIMIT 1', args: [channelId, config.botUserId] })).rows.length > 0
   const hubDb = openHubDb(paths)
-  const machineBots = new Set((await hubDb.execute('SELECT discord_user_id FROM machine_bots')).rows.map((r) => String(r['discord_user_id'])))
   const hubBots = [config.botUserId, ...(await hubDb.execute('SELECT user_id FROM bot_users')).rows.map((r) => String(r['user_id']))]
   hubDb.close()
   const drawn = async (channelId: string) => (await twin.execute({ sql: `SELECT timestamp FROM Message WHERE channelId = ? AND authorId IN (${hubBots.map(() => '?').join(', ')})`, args: [channelId, ...hubBots] })).rows.map((r) => Date.parse(String(r['timestamp'])))
@@ -157,6 +156,8 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const guild = await rest.get<Guild>(`/guilds/${guildId}`)
       log(`${guild.name}: reading channels and threads`)
       await hub.call('POST', '/admin/mirror/guild', { id: guildId, name: guild.name })
+      // Use the same validated, server-scoped identities as live routing. Never skip a person's post.
+      const machineBots = new Set((await hub.call<{ ids: string[] }>('POST', '/admin/mirror/machine-bots', { guild_id: guildId })).ids)
       if (guild.icon) {
         const icon = await download(`https://cdn.discordapp.com/icons/${guildId}/${guild.icon}.png?size=256`)
         if (icon) await hub.call('POST', `/admin/mirror/guilds/${guildId}/icon`, icon, { raw: true }).catch(() => {})
@@ -201,7 +202,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
           continue
         }
         const draws = agent ? await drawn(c.id) : []
-        const reply = (m: Message) => machineBots.has(m.author.id) && draws.some((at) => Math.abs(at - snowflakeTime(m.id)) <= REPLY_WINDOW)
+        const reply = (m: Message) => m.author.bot === true && machineBots.has(m.author.id) && draws.some((at) => Math.abs(at - snowflakeTime(m.id)) <= REPLY_WINDOW)
         for (const m of fresh) if (!reply(m)) seen.set(m.id, m)
         // Files shown only through components are the message's files too (mirror-files.ts).
         const messages = [...seen.values()].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((m) => ({ ...m, attachments: withComponentFiles(m, { isCdn }) }))

@@ -72,7 +72,7 @@ export class Inbox {
       machine = this.hub.sessions.summaryOf(message.channelId)?.machine ?? null
     } else if (channel.parentId) {
       const category = await prisma.channel.findUnique({ where: { id: channel.parentId }, select: { name: true, type: true } })
-      if (category?.type === 4) machine = this.hub.sessions.machineOf(category.name ?? '')
+      if (category?.type === 4) machine = this.hub.sessions.machineOf(category.name ?? '', channel.guildId)
     }
     return machine && this.machines.has(machine.toLowerCase()) && (await this.hub.machineInGuild(machine, channel.guildId)) ? machine : null
   }

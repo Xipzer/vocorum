@@ -1,0 +1,105 @@
+// A machine is fully trusted or semi-trusted (config semiTrusted). A semi-trusted machine is in the
+// servers named for it and nowhere else: never the home by default, and it cannot add itself to
+// one. No machine joins a server already on the hub by mirroring it, nor renames one it is not in.
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { machineGuilds, machineTrust } from '../src/machine-trust.ts'
+import { saveConfig } from '../src/config.ts'
+import { startTestHub } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let full: string
+let semi: string
+let own: { id: string; name: string }
+let other: { id: string; name: string }
+
+const hubCall = (token: string, path: string, init: { method?: string; json?: unknown } = {}) =>
+  fetch(`${t.hub.localUrl}${path}`, {
+    method: init.method ?? 'GET',
+    headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' },
+    ...(init.json !== undefined && { body: JSON.stringify(init.json) }),
+  })
+
+beforeAll(async () => {
+  t = await startTestHub()
+  const mint = async (machine: string) => {
+    const minted = await t.hub.store.addBot(machine)
+    return `${minted.clientId}:${minted.secret}`
+  }
+  full = await mint('desktop')
+  semi = await mint('kiosk')
+  own = await t.hub.store.addGuild('Kiosk Room')
+  other = await t.hub.store.addGuild('Family')
+  t.config.semiTrusted = ['kiosk']
+  saveConfig(t.paths, t.config)
+  await t.hub.reload()
+})
+
+afterAll(async () => {
+  await t.cleanup()
+})
+
+test('the trust rule: semi-trusted machines never fall back to the home server', () => {
+  const config = { guildId: 'home', semiTrusted: ['Kiosk'] }
+  expect(machineTrust(config, 'kiosk')).toBe('semi')
+  expect(machineTrust(config, 'desktop')).toBe('full')
+  expect(machineGuilds(config, new Map(), 'desktop')).toEqual(['home'])
+  expect(machineGuilds(config, new Map(), 'kiosk')).toEqual([])
+  expect(machineGuilds(config, new Map([['kiosk', ['room']]]), 'kiosk')).toEqual(['room'])
+})
+
+test('two semi-trusted machines cannot share; neither Home nor Admin can be named', () => {
+  const config = { guildId: 'home', adminGuildId: 'admin-room', adminBotReady: true, semiTrusted: ['Kiosk', 'hall', 'admin'] }
+  const members = new Map([['kiosk', ['home', 'admin-room', 'shared', 'safe']], ['hall', ['shared']]])
+  expect(machineGuilds(config, members, 'kiosk')).toEqual(['safe'])
+  expect(machineGuilds(config, members, 'hall')).toEqual([])
+  expect(machineGuilds(config, members, 'admin')).toEqual([])
+})
+
+test('a semi-trusted machine with no servers named is in none, not in the home', async () => {
+  expect(await t.hub.machineInGuild('kiosk', t.config.guildId)).toBe(false)
+  const general = await t.hub.twin.prisma.channel.findFirst({ where: { guildId: t.config.guildId, type: 0 } })
+  expect((await hubCall(semi, `/api/v10/channels/${general!.id}/messages`)).status).toBe(403)
+  expect(await t.hub.machineInGuild('desktop', t.config.guildId)).toBe(true)
+})
+
+test('a semi-trusted machine cannot add itself to a server, new or existing', async () => {
+  expect((await hubCall(semi, `/hub/mirror/guilds/${other.id}`, { method: 'PUT', json: { name: 'Family' } })).status).toBe(403)
+  expect((await hubCall(semi, '/hub/mirror/guilds/1234567890123', { method: 'PUT', json: { name: 'New' } })).status).toBe(403)
+  expect(await t.hub.machineInGuild('kiosk', other.id)).toBe(false)
+  expect(t.hub.guilds.some((g) => g.id === '1234567890123')).toBe(false)
+})
+
+test('the servers named for it are all it reaches', async () => {
+  await t.hub.store.setBotGuilds('kiosk', [own.id])
+  await t.hub.reload()
+  expect(await t.hub.machineInGuild('kiosk', own.id)).toBe(true)
+  expect(await t.hub.machineInGuild('kiosk', t.config.guildId)).toBe(false)
+  const room = await t.hub.twin.prisma.channel.findFirst({ where: { guildId: own.id, type: 0 } })
+  expect((await hubCall(semi, `/api/v10/channels/${room!.id}/messages`)).status).toBe(200)
+})
+
+test('no machine joins or renames a server already on the hub by mirroring it', async () => {
+  expect((await hubCall(full, `/hub/mirror/guilds/${other.id}`, { method: 'PUT', json: { name: 'Taken' } })).status).toBe(403)
+  expect(await t.hub.machineInGuild('desktop', other.id)).toBe(false)
+  expect(t.hub.guilds.find((g) => g.id === other.id)?.name).toBe('Family')
+  // A server new to the hub is the mirroring machine's own, and it may rename it later.
+  expect((await hubCall(full, '/hub/mirror/guilds/2234567890123', { method: 'PUT', json: { name: 'Desk Server' } })).status).toBe(200)
+  expect(await t.hub.machineInGuild('desktop', '2234567890123')).toBe(true)
+  expect(await t.hub.machineInGuild('desktop', t.config.guildId)).toBe(true)
+  expect((await hubCall(full, '/hub/mirror/guilds/2234567890123', { method: 'PUT', json: { name: 'Desk Server 2' } })).status).toBe(200)
+  expect(t.hub.guilds.find((g) => g.id === '2234567890123')?.name).toBe('Desk Server 2')
+})
+
+test('the copy settings a semi-trusted machine gets cover only its own servers', async () => {
+  const general = await t.hub.twin.prisma.channel.findFirst({ where: { guildId: t.config.guildId, type: 0 } })
+  const room = await t.hub.twin.prisma.channel.findFirst({ where: { guildId: own.id, type: 0 } })
+  await t.hub.discordCopy.set(general!.id, true)
+  await t.hub.discordCopy.set(room!.id, true)
+  expect(await (await hubCall(semi, '/hub/discord-copy')).json()).toEqual({ hub: false, channels: { [room!.id]: true } })
+  expect(Object.keys(((await (await hubCall(full, '/hub/discord-copy')).json()) as { channels: Record<string, boolean> }).channels).sort()).toEqual([general!.id, room!.id].sort())
+})
+
+test('a semi-trusted machine names no service as started by it', async () => {
+  expect((await hubCall(semi, '/hub/services/started-by', { method: 'POST', json: { unit: 'web-api.service' } })).status).toBe(403)
+})
