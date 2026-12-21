@@ -19,6 +19,7 @@ import { STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, machineIcon } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
+import { ChannelsButton } from './ChannelsButton.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
 import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, waitKey, type DashboardView } from './Dashboard.tsx'
 import { keptTab } from './tab-memory.ts'
@@ -3783,9 +3784,7 @@ function Main() {
         />
       ) : (
         <section className="chat no-channel">
-          <button className="icon-button menu" onClick={showChannels} aria-label="Channels">
-            <Icon name="back" />
-          </button>
+          <ChannelsButton onMenu={showChannels} />
           {chooseChannel ? <Empty icon="hash" title="Choose a channel" /> : unresolved && current ? (
             asking ? <LoadingMark /> : <Empty icon="hash" title="Channel unavailable">
               Check the link or your access.{' '}

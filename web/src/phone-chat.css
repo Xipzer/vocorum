@@ -154,7 +154,7 @@
       inset: 0;
     }
   }
-  .chat-header .icon-button.menu,
+  .icon-button.menu,
   .chat-header .chat-actions .icon-button {
     --box: var(--header-back);
     position: relative;
@@ -165,13 +165,13 @@
   .chat-header .chat-actions .icon-button {
     --box: var(--header-icon);
   }
-  .chat-header .icon-button.menu::before,
+  .icon-button.menu::before,
   .chat-header .chat-actions .icon-button::before {
     content: '';
     position: absolute;
     inset: calc((var(--box) - var(--hit)) / 2);
   }
-  .chat-header .icon-button.menu > .phone-only, .side-panel .panel-back > svg { stroke-width: 2.4; }
+  .icon-button.menu > .phone-only, .side-panel .panel-back > svg { stroke-width: 2.4; }
   .chat-header .icon-button.menu:has(.back-badge) > .phone-only { transform: translate(-3px, -5px); }
   .chat:not(.voice-view) > .chat-header .icon-button.menu > .back-badge {
     left: 16px;

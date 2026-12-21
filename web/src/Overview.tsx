@@ -10,6 +10,7 @@ import { runKey } from './run-actions.tsx'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type SessionSummary } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { ChannelsButton } from './ChannelsButton.tsx'
 import { Empty } from './Panels.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
@@ -280,10 +281,7 @@ export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onO
   return (
     <section className="chat overview">
       <header className="chat-header">
-        <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
-          <Icon name="backArrow" size={24} className="phone-only" />
-          <Icon name="sidebar" size={20} className="desk-only-icon" />
-        </button>
+        <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles">
           <span className="chat-title">
             <Icon name="eye" size={20} className="title-icon" />

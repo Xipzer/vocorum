@@ -31,6 +31,7 @@ import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
 import { useWorkspaceWaiting } from './Workspace.tsx'
+import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
 import { usePinNews, usePins } from './pin-news.ts'
@@ -3067,11 +3068,9 @@ export function Chat({
       }
     }}>
       {!split?.headless && <header className="chat-header" ref={header}>
-        {!split && <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
-          <Icon name="backArrow" size={24} className="phone-only" />
-          <Icon name="sidebar" size={20} className="desk-only-icon" />
+        {!split && <ChannelsButton onMenu={onMenu}>
           <CountBadge count={elsewhere} className="back-badge" label={`${elsewhere} waiting for you elsewhere`} />
-        </button>}
+        </ChannelsButton>}
         <div className="chat-titles">
           {renaming !== null ? (
             <input

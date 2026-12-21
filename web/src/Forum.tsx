@@ -7,6 +7,7 @@ import { api, type Channel, type ForumTag, type HubState } from './api.ts'
 import { Empty } from './Panels.tsx'
 import { SearchField } from './Chat.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
+import { ChannelsButton } from './ChannelsButton.tsx'
 import { CustomEmoji, E, Emoji } from './emoji.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { Icon } from './icons.tsx'
@@ -107,10 +108,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
   return (
     <section className="chat forum">
       <header className="chat-header">
-        <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
-          <Icon name="back" size={22} className="phone-only" />
-          <Icon name="sidebar" size={20} className="desk-only-icon" />
-        </button>
+        <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles">
           <div className="crumbs">
             <span className="chat-title">
