@@ -3056,16 +3056,25 @@ const memberOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric:
 export const memberName = (r: MemberRow, machineName: (machine: string) => string) => (r.machine ? machineName(r.machine.machine) : (r.user.global_name ?? r.user.username))
 export function memberRows(state: HubState, channel: Channel | undefined, presence: Record<string, Presence>, participants?: ReadonlySet<string>) {
   const rows = withMachines(state, peopleIn(state, channel).filter(u => !participants || participants.has(u.id)), presence, Boolean(participants))
-  const status = (u: HubState['users'][number]) => shownStatus(state, u, presence)
-  // Someone only on Discord whose Discord status no machine reports: not online, and not offline either (X057).
-  const onDiscord = (r: MemberRow) => !r.machine && r.user.discord === true && !presence[r.user.id]?.discord_status
-  const isOn = (r: MemberRow) => (r.machine ? r.machine.online : !onDiscord(r) && !['offline', 'invisible'].includes(status(r.user)))
+  const onDiscord = (r: MemberRow) => !r.machine && shownStatus(state, r.user, presence) === undefined
+  const isOn = (r: MemberRow) => r.machine ? r.machine.online : memberGroup(shownStatus(state, r.user, presence)) === 'Online'
   return { rows, isOn, onDiscord }
 }
-/** The status a person's dot shows: their own here, or for someone only on Discord their Discord one. */
-export function shownStatus(state: HubState, u: HubState['users'][number], presence: Record<string, Presence>): PresenceStatus {
+/** Only a reported Discord presence can put a mirrored person in Online or Offline (X057). */
+function shownStatus(state: HubState, u: HubState['users'][number], presence: Record<string, Presence>): PresenceStatus | undefined {
   if (u.id === state.me.id) return ownStatus(state, presence[u.id])
-  return (u.discord ? presence[u.id]?.discord_status : undefined) ?? presence[u.id]?.status ?? 'offline'
+  return u.discord ? presence[u.id]?.discord_status : presence[u.id]?.status ?? 'offline'
+}
+export function memberGroup(status: PresenceStatus | undefined) {
+  if (!status) return 'On Discord'
+  return status === 'offline' || status === 'invisible' ? 'Offline' : 'Online'
+}
+export function memberStatus(state: HubState, r: MemberRow, presence: Record<string, Presence>): PresenceStatus | undefined {
+  if (!r.machine) return shownStatus(state, r.user, presence)
+  if (!r.machine.online) return 'offline'
+  const ownId = machineBotId(state, r.machine.machine)
+  const status = ownId && presence[ownId]?.status
+  return status && status !== 'offline' && status !== 'invisible' ? status : 'online'
 }
 /** These people as rows: a shared bot as each of its machines, a machine's own bot only as its machine. */
 export function withMachines(state: HubState, people: HubState['users'], presence: Record<string, Presence>, participants = false): MemberRow[] {
@@ -3192,13 +3201,11 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   const row = (u: (typeof state.users)[number]) => {
     const st = shownStatus(state, u, presence)
     const notes = notesOf(u)
-    // Only on Discord: their Discord dot when a machine reports it, else none (the hub does not know it).
-    const known = u.discord !== true || presence[u.id]?.discord_status !== undefined
     return (
-      <button key={u.id} data-key={u.id} className={`member${known && (st === 'offline' || st === 'invisible') ? ' away' : ''}${opened === u.id ? ' open' : ''}`} onClick={(e) => profile(e, u.id, { user: u })}>
+      <button key={u.id} data-key={u.id} className={`member${memberGroup(st) === 'Offline' ? ' away' : ''}${opened === u.id ? ' open' : ''}`} onClick={(e) => profile(e, u.id, { user: u })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={u.global_name ?? u.username} size="panel" version={u.avatar} />
-          {known && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
+          {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
         </span>
         <span className="member-name">
           <span className="member-line">
@@ -3231,15 +3238,14 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     // icon of its own, and its status and line (Idle, what it is doing, its devices) kept.
     const ownId = machineBotId(state, r.machine.machine)
     const own = ownId ? state.users.find((x) => x.id === ownId) : undefined
-    const ownStatus = own ? presence[own.id]?.status : undefined
-    const st = !r.machine.online ? 'offline' : ownStatus && ownStatus !== 'offline' && ownStatus !== 'invisible' ? ownStatus : 'online'
+    const st = memberStatus(state, r, presence)
     const working = isTyping(u.id) || (own !== undefined && isTyping(own.id))
     const notes = working ? ['working here'] : compact ? [] : [...(r.machine.activity ? [r.machine.activity] : []), ...(own ? notesOf(own) : [])]
     return (
       <button key={r.key} data-key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} onClick={(e) => profile(e, r.key, { user: u, machine: r.machine!.machine })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={machineName(r.machine.machine)} size="panel" machine={r.machine.machine} />
-          <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />
+          {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
         </span>
         <span className="member-name">
           <span className="member-line">

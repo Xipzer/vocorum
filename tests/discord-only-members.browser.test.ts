@@ -33,6 +33,23 @@ const sectionOf = (p: Page, name: string) => p.locator('.members-panel .member',
   return n?.textContent?.replace(/\s+/g, ' ').trim()
 })
 
+test.skipIf(!ready)('mobile member search keeps an unreported Discord presence separate from Offline', async () => {
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${CHANNEL}`)
+    await p.locator('.message', { hasText: 'Anyone around?' }).waitFor()
+    await p.locator('.chat-header').getByRole('button', { name: /search/i }).first().tap()
+    await p.getByRole('tab', { name: 'Members' }).tap()
+    const friend = p.locator('.search-panel .member', { hasText: 'Falcon' })
+    await friend.waitFor()
+    expect(await friend.evaluate(el => el.parentElement?.previousElementSibling?.textContent)).toBe('On Discord — 1')
+    expect(await friend.locator('.presence').count()).toBe(0)
+    expect(await friend.evaluate(el => el.classList.contains('away'))).toBe(false)
+    await friend.tap()
+    expect(await p.locator('.search-page-field input').inputValue()).toBe('from:falcon ')
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('someone only on Discord: their Discord dot when a machine reports it, else under On Discord without a dot, never Offline', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {

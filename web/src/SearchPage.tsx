@@ -16,7 +16,7 @@ import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
-import { Empty, memberName, Panel, revealTab, shownStatus, Snippet, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
+import { Empty, memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { byId, DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
@@ -191,6 +191,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
   const presence = usePresences()
   const machineName = useMachineName()
   const matchedPeople = (state ? byAuthor(withMachines(state, people, presence)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
+  const memberCards = state && tab === 'members' && !desktop
+    ? matchedPeople.slice(0, 100).map(r => ({ r, st: memberStatus(state, r, presence) }))
+    : []
 
   // The place stays separate from the words: multiple explicit in: terms mean
   // any of those channels. Older hubs only understand the in: form.
@@ -769,25 +772,21 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
               })}
           </>
         ) : (
-          // On a phone or iPad, as Discord iOS's search Members (his crawl 2130/040) and our own channel
-          // page: the people in rounded group cards under "Online — N" and "Offline — N", each with
-          // their status on their picture (the member list's rows, 49-member-rows-approvals.css).
-          (['online', 'offline'] as const).map((side) => {
-            const status = (r: MemberRow) => (r.machine ? (r.machine.online ? 'online' : 'offline') : shownStatus(state!, r.user, presence))
-            const on = (r: MemberRow) => !['offline', 'invisible'].includes(status(r))
-            const these = matchedPeople.slice(0, 100).filter((r) => on(r) === (side === 'online'))
+          // Group by the same presence that draws the dot in the channel's member list.
+          (['Online', 'On Discord', 'Offline'] as const).map((side) => {
+            const these = memberCards.filter(({ st }) => memberGroup(st) === side)
             if (!these.length) return null
             return (
               <Fragment key={side}>
-                <div className="search-head">{`${side === 'online' ? 'Online' : 'Offline'} — ${these.length}`}</div>
+                <div className="search-head">{`${side} — ${these.length}`}</div>
                 <div className="member-card">
-                  {these.map((r) => {
-                    const u = r.user, name = memberName(r, machineName), st = status(r)
+                  {these.map(({ r, st }) => {
+                    const u = r.user, name = memberName(r, machineName)
                     return (
-                      <button key={r.key} className={`member${side === 'offline' ? ' away' : ''}`} onClick={() => applyFilter(`from:${u.username} `)}>
+                      <button key={r.key} className={`member${side === 'Offline' ? ' away' : ''}`} onClick={() => applyFilter(`from:${u.username} `)}>
                         <span className="member-avatar">
                           <Avatar id={u.id} name={name} size="panel" machine={r.machine?.machine} />
-                          <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />
+                          {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
                         </span>
                         <span className="member-name">
                           <span className="member-line"><b>{name}</b>{(u.bot || r.machine) && <BotTag />}</span>
