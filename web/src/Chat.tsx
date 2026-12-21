@@ -976,6 +976,9 @@ const MessageItem = memo(function MessageItem({
   }, [viewer, channelId, message.id, message.author.id, message.content, message.edited_timestamp])
   const dmsOn = useStore((d) => Boolean(d.state?.private_channels))
   const [dialog, setDialog] = useState<'thread' | 'forward' | null>(null)
+  // Forward and Create Thread confirm the message he saw, as the delete confirmation does. A
+  // started forward keeps its own saved plan (MessageDialogs.tsx) and is offered again on reopening.
+  useLayoutEffect(() => setDialog(null), [viewer, channelId, message.id, message.author.id, message.content, message.edited_timestamp])
   // Menu actions can outlive the row version they were built from. Resolve
   // the editor on activation and never replace an open edit, even an empty one.
   const mine = message.author.id === me

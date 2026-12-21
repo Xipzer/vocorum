@@ -217,9 +217,14 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   useEffect(() => {
     if (searchHistory && more && !loading) loadEarlier()
   }, [searchHistory, more, loading, loadEarlier])
-  // The address names what is shown, so a reload or a shared link comes back to it.
+  // The address names what is shown, so a reload or a shared link comes back to it. An address that
+  // stops naming an item was left by Back, Forward or a link: that entry is the chat's, and the
+  // route decides whether the Workspace stays. Writing the item into it would undo the move.
+  const named = useRef({ last: address, away: false })
   useEffect(() => {
-    if (!item) return
+    const was = named.current
+    named.current = { last: address, away: address === null && (was.away || was.last !== null) }
+    if (!item || named.current.away) return
     const value = addressOf(item, v)
     if (address !== value) setWorkspaceItem(viewer ?? '', channelId, value, false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -270,14 +275,21 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       box.current?.focus({ preventScroll: true })
     }
   }, [phone, mode, item?.id, item?.output?.kind, menuAt, items])
-  const close = () => {
+  const giveBack = () => {
     const now = opener && openerNow(opener)
     // Opened by its address (a reload, a link, Back), nothing had focus: the page body is no opener.
     const back = now && now !== document.body && now.getClientRects().length && !now.matches(':disabled')
       ? now : document.querySelector<HTMLElement>('.app > .chat .chat-history')
     focusBack(back, box.current)
+  }
+  const close = () => {
+    giveBack()
     onClose()
   }
+  // Closed by its address (Back, Forward, a link) it unmounts without close: the keyboard still goes back.
+  const leaving = useRef(giveBack)
+  leaving.current = giveBack
+  useLayoutEffect(() => () => leaving.current(), [])
   const lastDown = useRef<Mode>('panel')
   const grow = (next: Mode) => {
     if (next === 'full') lastDown.current = mode === 'full' ? lastDown.current : mode
