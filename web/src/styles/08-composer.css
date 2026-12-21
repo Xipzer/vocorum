@@ -397,7 +397,7 @@
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 8px + var(--notice-clearance, 0px));
   display: flex;
   align-items: center;
   gap: 10px;

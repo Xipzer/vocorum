@@ -2141,7 +2141,44 @@ const UNDER_PX = 54
 function Snackbar({ ok, children }: { ok?: boolean; children: ReactNode }) {
   const phone = useMediaQuery(PHONE)
   const over = useLayerOpen() && phone
-  const bar = <div className={`snackbar${ok ? ' ok' : ''}${over ? ' over-layer' : ''}`} data-row-action="" role={ok ? 'status' : 'alert'}>{children}</div>
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const bar = ref.current, footer = bar?.parentElement
+    if (!bar || !footer?.classList.contains('footer')) return
+    const foot = footer.parentElement!
+    // The status line floats above the footer. It can wrap, grow a panel,
+    // or sit partly over the upload row. Keep the notice out of its hit area
+    // and clear of Jump to present without resizing the history.
+    const place = () => {
+      const edge = footer.getBoundingClientRect().top + footer.clientTop
+      // A full-height popover needs to leave the same room above it.
+      const room = `${bar.offsetHeight + 12}px`
+      if (footer.style.getPropertyValue('--notice-room') !== room) footer.style.setProperty('--notice-room', room)
+      let clearance = 0
+      for (const el of targets) {
+        const box = el.getBoundingClientRect()
+        if (box.height) clearance = Math.max(clearance, edge - box.top)
+      }
+      bar.style.setProperty('--notice-clearance', `${clearance ? Math.ceil(clearance) + 4 : 0}px`)
+    }
+    const sizes = new ResizeObserver(place)
+    let targets: Element[]
+    const track = () => {
+      targets = [...foot.querySelectorAll(':scope > .jump-dock.bottom > *, :scope > .footer > .status-line, :scope > .footer > .status-line .wait-lift')]
+      sizes.disconnect()
+      sizes.observe(footer)
+      sizes.observe(bar)
+      for (const el of targets) sizes.observe(el)
+      place()
+    }
+    const changes = new MutationObserver(records => {
+      if (records.some(({ target }) => target === footer || (target instanceof Element && target.matches('.jump-dock, .status-line, .send-strip')))) track()
+    })
+    changes.observe(foot, { childList: true, subtree: true })
+    track()
+    return () => { changes.disconnect(); sizes.disconnect(); footer.style.removeProperty('--notice-room') }
+  }, [over])
+  const bar = <div ref={ref} className={`snackbar${ok ? ' ok' : ''}${over ? ' over-layer' : ''}`} data-row-action="" role={ok ? 'status' : 'alert'}>{children}</div>
   return over ? createPortal(bar, document.body) : bar
 }
 

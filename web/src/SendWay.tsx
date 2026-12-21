@@ -161,7 +161,7 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdi
       // the list even with the keyboard down. Let those sections scroll too.
       const notice = el.querySelector<HTMLElement>('.queue-merge-says, .queue-stale')
       el.toggleAttribute('data-compact', isPhone && room < (mixed ? 340 : LEAST + (notice?.offsetHeight ?? 0)))
-      el.style.setProperty('--wait-room', `${Math.max(0, Math.floor(room))}px`)
+      el.style.setProperty('--wait-room', `max(0px, ${Math.floor(room)}px - var(--notice-room, 0px))`)
     }
     el.style.setProperty('--label-h', `${bottom - l.top + PAD}px`)
     const p = el.getBoundingClientRect()

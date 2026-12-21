@@ -5,7 +5,7 @@ import path from 'node:path'
 import { chromium, type Browser, type WebSocketRoute } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
+import { appKeyboard, behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
 
 const check = test.skipIf(!behaviour)
 const origin = 'http://127.0.0.1:9876'
@@ -38,7 +38,7 @@ beforeAll(async () => {
 afterEach(async () => { for (const c of browser?.contexts() ?? []) await c.close() })
 afterAll(async () => { await browser?.close() })
 
-async function scene(phone?: 'browser' | 'app') {
+async function scene(phone?: 'browser' | 'app', history = messages) {
   const p = await browser.newPage({ serviceWorkers: 'block', ...(phone
     ? { viewport: { width: 390, height: 844 }, hasTouch: true, userAgent: IOS_USER_AGENT.phone }
     : { viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' as const }) })
@@ -91,7 +91,7 @@ async function scene(phone?: 'browser' | 'app') {
       return r.fulfill({ json: { job: { ...lime, cancel: { id: 'fixture', state: 'requested' } } } })
     }
     const other = key === `/client/channels/${sibling.id}/messages` ? [{ ...messages[0], id: '320025', channel_id: sibling.id }] : []
-    return r.fulfill({ json: { messages: key === `/client/channels/${tid}/messages` ? messages : other, hasMore: false,
+    return r.fulfill({ json: { messages: key === `/client/channels/${tid}/messages` ? history : other, hasMore: false,
       sessions: [], machines: [], requests: [], schedules: [], bookmarks: [], mentions: [], items: [], links: [], services: [] } })
   })
   const strip = p.locator('.strip-count'), panel = p.getByRole('dialog', { name: 'Jobs' })
@@ -428,3 +428,98 @@ check('job visibility: a checked thread withdrawal and regrant cannot revive the
   await s.retired()
   await s.count(['Lilac'])
 }, 15000)
+
+const centreHit = (el: Element) => {
+  const b = el.getBoundingClientRect()
+  return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+}
+for (const phone of [undefined, 'browser', 'app'] as const) {
+  check(`live regrant status leaves the strip usable: ${phone ?? 'desktop'}`, async () => {
+    const s = await scene(phone)
+    s.state.threads = []
+    await s.refresh('CHANNEL_PERMISSIONS_UPDATE')
+    await s.count([])
+    s.state.threads = [thread]
+    s.reply.jobs = [lilac]
+    await s.refresh('ACCESS_CHANGED')
+    await s.go(tid)
+    await s.strip.waitFor()
+    const status = s.p.locator('.snackbar[role=status]')
+    await status.waitFor()
+    expect(await status.getByRole('button').count()).toBe(0)
+    expect(await status.evaluate(centreHit)).toBe(true)
+    expect(await s.strip.evaluate(centreHit)).toBe(true)
+    const bar = (await status.boundingBox())!, strip = (await s.strip.boundingBox())!
+    expect(bar.y).toBeGreaterThan(0)
+    expect(bar.y + bar.height).toBeLessThanOrEqual(strip.y - (phone ? 10 : 0))
+    if (phone) await s.strip.tap()
+    else await s.strip.click()
+    await s.p.getByRole('dialog', { name: 'Jobs' }).waitFor()
+    await s.frames()
+    expect(await status.isVisible()).toBe(true)
+    if (phone) expect(await s.p.locator('.footer').evaluate(el => el.style.getPropertyValue('--notice-room'))).toBe('')
+    await s.release()
+    expect(s.posts).toEqual([])
+  }, 15_000)
+
+  check(`ordinary notice follows Jump and leaves history in place: ${phone ?? 'desktop'}`, async () => {
+    const fork = { ...messages[0]!, id: '320024', author: { ...me, bot: false }, content: 'Example' }
+    const older = Array.from({ length: 64 }, (_, i) => ({ ...messages[0]!, id: String(319900 + i), content: `Older ${i}` }))
+    const s = await scene(phone, [...older, ...messages, fork]), p = s.p
+    await p.keyboard.press('Escape')
+    await p.locator('.wait-lift').waitFor({ state: 'detached' })
+    if (phone) await p.setViewportSize({ width: 320, height: 568 })
+    const list = p.locator('.chat-history'), footer = p.locator('.footer')
+    const jump = p.locator('.jump-dock.bottom button:visible')
+    const notice = footer.locator('.snackbar[role=status]', { hasText: 'Fork started' })
+    const open = notice.getByRole('button', { name: 'Open' })
+    const position = () => list.evaluate(el => [el.scrollTop, el.clientHeight, el.scrollHeight])
+    const room = () => footer.evaluate(el => el.style.getPropertyValue('--notice-room'))
+    await list.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await jump.waitFor({ state: 'hidden' })
+    await s.frames()
+    const initial = await position()
+    const started = Date.now()
+    s.send('MESSAGE_UPDATE', { ...fork, fork_thread: sibling.id })
+    await open.waitFor()
+    const checkNotice = async () => {
+      await s.frames()
+      const n = (await notice.boundingBox())!, strip = (await s.strip.boundingBox())!
+      expect(n.y).toBeGreaterThan(0)
+      expect(n.y + n.height).toBeLessThanOrEqual(strip.y - (phone ? 10 : 0))
+      expect(await open.evaluate(centreHit)).toBe(true)
+      expect(await s.strip.evaluate(centreHit)).toBe(true)
+      expect(await room()).not.toBe('')
+      return n.y
+    }
+    const rest = await checkNotice()
+    expect(await position()).toEqual(initial)
+    await list.evaluate(el => { el.scrollTop = 80 })
+    await jump.waitFor()
+    expect(await checkNotice()).toBeLessThan(rest)
+    expect(await jump.evaluate(centreHit)).toBe(true)
+    expect((await position())[0]).toBe(80)
+    await list.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await jump.waitFor({ state: 'hidden' })
+    expect(await checkNotice()).toBeCloseTo(rest, 0)
+    if (phone === 'app') {
+      const top = async () => (await footer.boundingBox())!.y
+      const down = await top()
+      await p.locator('.composer textarea').first().focus()
+      await appKeyboard(p, 200)
+      await expect.poll(top).toBeCloseTo(down - 200, 0)
+      expect(await checkNotice()).toBeCloseTo(rest - 200, 0)
+      await appKeyboard(p, 0)
+      await expect.poll(top).toBeCloseTo(down, 0)
+      expect(await checkNotice()).toBeCloseTo(rest, 0)
+    }
+    expect(await position()).toEqual(initial)
+    await notice.waitFor({ state: 'detached', timeout: 5000 })
+    expect(Date.now() - started).toBeGreaterThanOrEqual(2900)
+    await s.frames()
+    expect(await room()).toBe('')
+    expect(await position()).toEqual(initial)
+    expect(s.posts).toEqual([])
+    await s.release()
+  }, 20_000)
+}
