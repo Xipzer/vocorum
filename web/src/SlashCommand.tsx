@@ -961,7 +961,7 @@ function DraftInk({ textarea, children }: { textarea: RefObject<HTMLTextAreaElem
     const unlisten = listen(el, 'scroll', place, { passive: true })
     // Let the native editor draw selection and marked text during IME input.
     let composing = el.dataset.composing !== undefined
-    const update = () => box.classList.toggle('native-ink', composing || el.selectionStart !== el.selectionEnd)
+    const update = () => box.toggleAttribute('data-native-ink', composing || el.selectionStart !== el.selectionEnd)
     const start = () => { composing = true; update() }
     const end = () => { composing = false; update() }
     update()

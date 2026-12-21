@@ -486,7 +486,7 @@ mark {
 .invite-row > span { flex: 1; }
 .invite-row > svg { flex: none; color: var(--text-muted); }
 @media (hover: hover) { .invite-row:hover { background-image: linear-gradient(var(--fill-hover), var(--fill-hover)); } }
-.invite-row:not(:where(.held *, html[data-moving] *)):active { background-image: linear-gradient(var(--fill-press), var(--fill-press)); }
+.invite-row:not(:where([data-dragging] *, html[data-moving] *)):active { background-image: linear-gradient(var(--fill-press), var(--fill-press)); }
 /* Media, Links and Files (Finds.tsx), on the page and in Search: a row is its mark (a picture,
    or a glyph on a tile), its title, and a quiet line under it. */
 .find-rows { display: flex; flex-direction: column; }

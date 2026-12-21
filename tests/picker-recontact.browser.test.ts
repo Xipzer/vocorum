@@ -85,7 +85,7 @@ const settled = async () => {
 const capture = () => p.evaluate(() => {
   const el = document.querySelector<HTMLElement>('.attach-sheet')!
   const list = el.querySelector('.attach-photos,.emoji-scroll')!
-  return { top: el.getBoundingClientRect().top, scroll: list.scrollTop, held: el.classList.contains('held'),
+  return { top: el.getBoundingClientRect().top, scroll: list.scrollTop, held: el.hasAttribute('data-dragging'),
     limit: parseFloat(getComputedStyle(el).getPropertyValue('--attach-limit')), down: Number(document.body.dataset.down),
     grid: document.body.dataset.grid, selected: document.querySelectorAll('.attach-tile.on').length }
 })
@@ -187,7 +187,7 @@ async function sendPhoto() {
 const cancelTouch = () => tip.cancel()
 const pickerState = () => p.evaluate(() => {
   const el = document.querySelector('.attach-sheet')
-  return { top: el?.getBoundingClientRect().top ?? null, held: !!el?.classList.contains('held'),
+  return { top: el?.getBoundingClientRect().top ?? null, held: !!el?.hasAttribute('data-dragging'),
     selected: document.querySelectorAll('.attach-tile.on').length,
     text: document.querySelector<HTMLTextAreaElement>('.composer textarea')!.value,
     clicks: document.body.dataset.click ?? '', sends: Reflect.get(window, 'sink').sends.length }

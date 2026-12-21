@@ -490,7 +490,7 @@ svg.flip {
   transform-origin: top left;
 }
 /* While the Workspace is resized or its sheet dragged, the pointer must not fall into the page. */
-.workspace-pop.held .wsp-frame {
+.workspace-pop[data-dragging] .wsp-frame {
   pointer-events: none;
 }
 /* A PDF that cannot be shown: said in the middle of its place, with its download under the words. */
@@ -563,13 +563,13 @@ svg.flip {
   touch-action: none;
 }
 .wsp-resize:hover,
-.workspace-pop.held .wsp-resize {
+.workspace-pop[data-dragging] .wsp-resize {
   background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
 }
-.workspace-pop.held {
+.workspace-pop[data-dragging] {
   user-select: none;
 }
-.workspace-pop.held .look-pdf {
+.workspace-pop[data-dragging] .look-pdf {
   pointer-events: none;
 }
 
@@ -583,7 +583,7 @@ svg.flip {
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
   transition: height var(--nav, 0.25s) var(--nav-ease, ease-out);
 }
-.workspace-pop.wsp-sheet.held {
+.workspace-pop.wsp-sheet[data-dragging] {
   transition: none;
 }
 .workspace-pop.wsp-sheet.at-full {

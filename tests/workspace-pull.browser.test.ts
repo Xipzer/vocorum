@@ -195,7 +195,7 @@ for (const theme of ['vocorum', 'dark']) for (const action of ['resize', 'file',
     const at = () => p.evaluate(() => {
       const el = document.querySelector<HTMLElement>('.wsp-sheet')
       return { mode: el?.dataset.mode, title: el?.querySelector('.wsp-title')?.textContent, height: el?.getBoundingClientRect().height,
-        viewport: innerHeight, held: el?.classList.contains('held'), focus: !!el?.contains(document.activeElement) }
+        viewport: innerHeight, held: el?.hasAttribute('data-dragging'), focus: !!el?.contains(document.activeElement) }
     })
     const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number) => {
       await c.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 142, y }] })

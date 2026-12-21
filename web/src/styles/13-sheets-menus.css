@@ -457,7 +457,7 @@ button.sheet-way-out:focus-visible {
 .sheet-layer.phone .choice-sheet.half > .choice-foot {
   translate: 0 calc(-1 * clamp(0px, var(--half-down, 0px) + var(--sheet-dy, 0px), var(--half-down, 0px)));
 }
-.sheet-layer.phone .choice-sheet.held > .choice-foot { transition: none; }
+.sheet-layer.phone .choice-sheet[data-dragging] > .choice-foot { transition: none; }
 .sheet-layer.phone .choice-options { margin: 0; touch-action: pan-y; }
 /* Discord on iPhone: a 36px handle, 16px labels over 12px descriptions, rows of 54 and 62. */
 .sheet-layer.phone .choice-sheet .grab { width: 36px; }
@@ -613,7 +613,7 @@ button.sheet-way-out:focus-visible {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 @media (hover: none) {
-  .sheet-layer.phone .sheet-quick:not(:where(.held *, html[data-moving] *)):active {
+  .sheet-layer.phone .sheet-quick:not(:where([data-dragging] *, html[data-moving] *)):active {
     background: var(--fill-press);
   }
 }

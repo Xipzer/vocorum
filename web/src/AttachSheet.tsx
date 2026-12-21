@@ -280,7 +280,7 @@ export function AttachSheet({
       drag.current = null
       hold.current?.off()
       hold.current = null
-      el.classList.remove('held')
+      el.removeAttribute('data-dragging')
     }
     if (interrupted || next !== top.current || el.style.getPropertyValue('--attach-limit') !== `${next}px`) {
       // Preserve the detent, not a pixel distance from the old orientation.
@@ -407,7 +407,7 @@ export function AttachSheet({
     const d = drag.current!
     d.on = true
     at.current = d.p = p
-    panel.current?.classList.add('held')
+    panel.current?.setAttribute('data-dragging', '')
     show(p)
   }
   const follow = (y: number, t: number) => {
@@ -434,12 +434,12 @@ export function AttachSheet({
     if (!d?.on) {
       // A tap or horizontal swipe lets the drawer continue to its original height.
       if (d?.caught) {
-        panel.current?.classList.remove('held')
+        panel.current?.removeAttribute('data-dragging')
         show(at.current)
       }
       return
     }
-    panel.current?.classList.remove('held')
+    panel.current?.removeAttribute('data-dragging')
     // Only a lift commits the stroke. An interruption restores the original height,
     // even if the finger caught the drawer partway through a return.
     if (e.type !== 'touchend' && e.type !== 'pointerup') {
@@ -484,7 +484,7 @@ export function AttachSheet({
         const d = drag.current!
         d.p = displayed()
         d.caught = true
-        el.classList.add('held')
+        el.setAttribute('data-dragging', '')
         show(d.p)
       }
       free = followTouch(e, { move, end: letGo })

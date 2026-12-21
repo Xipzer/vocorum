@@ -171,7 +171,7 @@
   }
 }
 @media (hover: none) {
-  .emoji-cell:not(:where(.held *, html[data-moving] *)):active {
+  .emoji-cell:not(:where([data-dragging] *, html[data-moving] *)):active {
     background: var(--fill-control-hover);
   }
 }
@@ -294,7 +294,7 @@
 .sheet-layer.phone .emoji-picker.half .emoji-rail {
   translate: 0 calc(-1 * clamp(0px, var(--half-down, 0px) + var(--sheet-dy, 0px), var(--half-down, 0px)));
 }
-.sheet-layer.phone .emoji-picker.held .emoji-rail {
+.sheet-layer.phone .emoji-picker[data-dragging] .emoji-rail {
   transition: none;
 }
 .sheet-layer.phone .emoji-picker .emoji-rail-item {

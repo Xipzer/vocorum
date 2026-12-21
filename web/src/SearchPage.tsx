@@ -559,7 +559,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
     if (!el.value) row.scrollLeft = Math.max(0, left + ctx.measureText(el.placeholder).width + 2 - room)
     else if (caret + 2 > row.scrollLeft + room) row.scrollLeft = caret + 2 - room
     else if (caret - 2 < row.scrollLeft) row.scrollLeft = Math.max(0, caret - 2)
-    row.classList.toggle('scrolled', row.scrollLeft > 0)
+    row.toggleAttribute('data-scrolled', row.scrollLeft > 0)
   }
   useLayoutEffect(fit, [q, placeholder, chip])
   useEffect(() => {
@@ -567,7 +567,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
     void document.fonts?.ready.then(fit)
     const resized = new ResizeObserver(() => fit())
     if (row) resized.observe(row)
-    const off = row ? listen(row, 'scroll', () => row.classList.toggle('scrolled', row.scrollLeft > 0)) : undefined
+    const off = row ? listen(row, 'scroll', () => row.toggleAttribute('data-scrolled', row.scrollLeft > 0)) : undefined
     return () => (resized.disconnect(), off?.())
   }, [])
   // Clearing the words or scope is separate from closing the whole panel.

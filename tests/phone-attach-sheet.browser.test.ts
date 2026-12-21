@@ -236,7 +236,7 @@ for (const theme of ['vocorum', 'dark']) {
       const point = (dy: number) => [{ x: grab.x + grab.w / 2, y: grab.y + grab.h / 2 + dy }]
       await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(0) })
       for (const dy of [20, 100, 200, 150, 95]) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(dy) })
-      expect(await sheet(p).evaluate(el => el.classList.contains('held'))).toBe(true)
+      expect(await sheet(p).evaluate(el => el.hasAttribute('data-dragging'))).toBe(true)
       await p.evaluate(a => { window.__shell.access = a; window.__shell.shared = 1 }, access)
       await resume(p)
       await expect.poll(() => tiles.count()).toBe(access === 'limited' ? 1 : 0)
@@ -247,7 +247,7 @@ for (const theme of ['vocorum', 'dark']) {
       expect.soft(await p.locator('.upload-thumb').count()).toBe(access === 'limited' ? 1 : 0)
       expect.soft(await p.locator('img[src*="P001-"]').count()).toBe(0)
       expect(await p.locator('.attach-tile.camera').count()).toBe(1)
-      expect(await p.locator('.sheet-layer, .attach-sheet.held').count()).toBe(0)
+      expect(await p.locator('.sheet-layer, .attach-sheet[data-dragging]').count()).toBe(0)
       expect(await shellState(p, s => s.uploads.length)).toBe(0)
       expect(await box.inputValue()).toBe('Keep this caption')
       if (access === 'limited') expect(await tiles.first().getAttribute('aria-pressed')).toBe('true')

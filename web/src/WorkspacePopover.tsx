@@ -450,7 +450,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
 
   return (
     <aside ref={box} tabIndex={-1} onFocusCapture={e => { focused.current = e.target }} onBlurCapture={e => { if (e.relatedTarget) focused.current = null }}
-      className={`workspace-pop ${phone ? `wsp-sheet at-${sheetAt}` : mode}${held || pulling ? ' held' : ''}${!phone && mode === 'panel' && panelWidth < NARROW ? ' narrow' : ''}`} style={geometry} role="complementary" aria-label="Workspace" data-mode={phone ? sheetAt : mode}>
+      className={`workspace-pop ${phone ? `wsp-sheet at-${sheetAt}` : mode}${!phone && mode === 'panel' && panelWidth < NARROW ? ' narrow' : ''}`} style={geometry} role="complementary" aria-label="Workspace" data-mode={phone ? sheetAt : mode} data-dragging={held || pulling ? '' : undefined}>
       {!phone && mode === 'panel' && <div className="wsp-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Workspace" {...resize} />}
       {item ? (
         item.output?.name === BOARD ? (

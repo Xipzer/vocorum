@@ -30,7 +30,7 @@
 .search-line::-webkit-scrollbar {
   display: none;
 }
-.search-line.scrolled {
+.search-line[data-scrolled] {
   mask-image: linear-gradient(to right, transparent, #000 var(--control-pad));
 }
 .search-page-field .search-line input {

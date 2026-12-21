@@ -279,13 +279,13 @@
   color: var(--text);
   pointer-events: none;
 }
-.slash-backdrop.native-ink { visibility: hidden; }
+.slash-backdrop[data-native-ink] { visibility: hidden; }
 /* Mirror the editor's normal advances even inside code. Changing the font
    on either layer rewraps unrelated prose or displaces the native caret. */
 .draft-fence { color: var(--text-faint); }
 .draft-url { color: var(--link); }
 @media (forced-colors: none) {
-  .composer > .slash-backdrop:not(.native-ink) ~ textarea {
+  .composer > .slash-backdrop:not([data-native-ink]) ~ textarea {
     color: transparent;
     caret-color: var(--text-strong);
   }

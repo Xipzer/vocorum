@@ -174,7 +174,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       return 'half'
     }
     // Going, it goes from where the finger left it.
-    if (d.dy > 110 || speed > 0.55) { el.classList.remove('held'); close(); return 'closed' }
+    if (d.dy > 110 || speed > 0.55) { el.removeAttribute('data-dragging'); close(); return 'closed' }
     follow(null)
     return 'back'
   }
@@ -182,7 +182,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const follow = (dy: number | null) => {
     const el = panel.current
     if (!el) return
-    el.classList.toggle('held', dy !== null)
+    el.toggleAttribute('data-dragging', dy !== null)
     el.style.transition = dy === null ? '' : 'none'
     el.style.transform = dy ? `translateY(${dy}px)` : ''
     if (spec.half) passDown(el, '--sheet-dy', `${dy ?? 0}px`)

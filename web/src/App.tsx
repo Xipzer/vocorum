@@ -895,7 +895,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
         el.style.filter = navFrame(Math.min(1, dx / window.innerWidth)).list.filter
         top.style.transform = `translateX(${dx}px)`
         holdEdge(top, dx / window.innerWidth)
-        top.classList.add('swiping')
+        top.setAttribute('data-swiping', '')
       }
     }
     const up = (e: { timeStamp: number }) => {
@@ -935,7 +935,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
           el.style.zIndex = el.style.transform = el.style.filter = top.style.transform = top.style.transition = el.style.transition = ''
           lower(el, top)
           holdEdge(top, null)
-          top.classList.remove('swiping')
+          top.removeAttribute('data-swiping')
         }
         // From where the finger let go, on the same curve as a tap on Back. The chat before
         // takes over once this one is off screen.

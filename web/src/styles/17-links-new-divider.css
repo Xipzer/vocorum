@@ -101,7 +101,7 @@
   }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .chat.swiping {
+  .chat[data-swiping] {
     position: relative;
     z-index: 31;
   }

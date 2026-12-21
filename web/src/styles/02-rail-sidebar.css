@@ -350,7 +350,7 @@ button img,
   background: var(--fill-selected);
   color: var(--text-strong);
 }
-.channel:not(:where(.held *, html[data-moving] *)):active:not(.active) {
+.channel:not(:where([data-dragging] *, html[data-moving] *)):active:not(.active) {
   background: var(--fill-press);
 }
 .channel.unread {

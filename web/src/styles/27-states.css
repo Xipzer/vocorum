@@ -105,8 +105,8 @@
     color: var(--text-strong);
   }
 }
-.user-panel-me:not(:where(.held *, html[data-moving] *)):active,
-.result:not(:where(.held *, html[data-moving] *)):active {
+.user-panel-me:not(:where([data-dragging] *, html[data-moving] *)):active,
+.result:not(:where([data-dragging] *, html[data-moving] *)):active {
   background: var(--fill-press);
 }
 .channel:focus-visible,
@@ -127,8 +127,8 @@
     background: color-mix(in srgb, var(--bg-3), rgb(var(--tint-rgb)) 6%);
   }
 }
-.thread-card:not(:where(.held *, html[data-moving] *)):active,
-:is(.side-panel, .threads-modal) .thread-row:not(:where(.held *, html[data-moving] *)):active {
+.thread-card:not(:where([data-dragging] *, html[data-moving] *)):active,
+:is(.side-panel, .threads-modal) .thread-row:not(:where([data-dragging] *, html[data-moving] *)):active {
   background: color-mix(in srgb, var(--bg-3), rgb(var(--tint-rgb)) 10%);
 }
 /* Grouped desktop menus share one gutter. The row follows the inside curve of
@@ -173,11 +173,11 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   color: currentColor;
 }
 /* A row is lit as pressed only while the touch on it is still a press. Once it is a move (a list
-   scrolled, a drawer drawn: html[data-moving], gesture.ts) or a drawer's drag (.held: Sheet.tsx,
+   scrolled, a drawer drawn: html[data-moving], gesture.ts) or a drawer's drag ([data-dragging]: Sheet.tsx,
    AttachSheet.tsx, a mouse's too) nothing under the finger shows as pressed, as Discord's. The same
    :where() goes on every row's :active (lists, sheets, the rail, the emoji and + drawers). */
-.sheet-item:not(:where(.held *, html[data-moving] *)):active,
-.menu-item:not(:where(.held *, html[data-moving] *)):active {
+.sheet-item:not(:where([data-dragging] *, html[data-moving] *)):active,
+.menu-item:not(:where([data-dragging] *, html[data-moving] *)):active {
   background: var(--fill-press);
 }
 .menu-item .swatch {
@@ -285,7 +285,7 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
     filter: brightness(1.08);
   }
 }
-.rail-item:not(:where(.held *, html[data-moving] *)):active .rail-guild {
+.rail-item:not(:where([data-dragging] *, html[data-moving] *)):active .rail-guild {
   transform: translateY(1px);
 }
 .rail-item:focus-visible {
@@ -318,6 +318,6 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   outline-offset: -2px;
 }
 /* Phone sheets: a real tap response. */
-.sheet-layer.phone .sheet-item:not(:where(.held *, html[data-moving] *)):active {
+.sheet-layer.phone .sheet-item:not(:where([data-dragging] *, html[data-moving] *)):active {
   background: var(--fill-press);
 }

@@ -120,7 +120,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 /* The stroke crossed the top of a native scroll. Only the drawer now applies its remaining
    travel (including a reversal); don't let the same finger scroll the grid a second time. */
-.attach-sheet.held .attach-photos {
+.attach-sheet[data-dragging] .attach-photos {
   overflow-y: hidden;
 }
 .attach-grid {
@@ -265,7 +265,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   color: var(--text);
 }
 .attach-bar button span { min-width: 40px; }
-.attach-bar button:not(:where(.held *, html[data-moving] *)):active {
+.attach-bar button:not(:where([data-dragging] *, html[data-moving] *)):active {
   color: var(--text-strong);
 }
 .attach-bar svg {
@@ -359,9 +359,9 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
    stand up by as much as it stands down: eased, they lagged behind it, carried up with the drawer
    drawn up and pushed off the screen with it drawn down, then sliding back (his recording, item 69).
    After their own rules, which would otherwise win. */
-.attach-sheet.held,
-.attach-sheet.held .attach-bar,
-.attach-sheet.held::after {
+.attach-sheet[data-dragging],
+.attach-sheet[data-dragging] .attach-bar,
+.attach-sheet[data-dragging]::after {
   transition: none;
 }
 
@@ -434,7 +434,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   translate: 0 calc(-1 * min(var(--attach-down), var(--attach-limit, 0px)));
   transition: translate var(--attach-move) var(--attach-ease);
 }
-.attach-sheet.content.held .emoji-drawer .emoji-rail {
+.attach-sheet.content[data-dragging] .emoji-drawer .emoji-rail {
   transition: none;
 }
 .attach-sheet.content .emoji-drawer .emoji-rail-item {
