@@ -54,6 +54,9 @@ function keepCopies(stored: string, incoming: string) {
   return JSON.stringify((JSON.parse(incoming) as DiscordAttachment[]).map((a) => copies.get(a.id) ?? a))
 }
 
+// Discord only moves a message's edit time forward. A copy with an older edit time, or none, for a
+// message the hub has edited is a stale read (an import page fetched before the edit arrived).
+const staleEdit = (stored: Date | null | undefined, incoming: Date | null) => !!stored && (!incoming || incoming.getTime() < stored.getTime())
 const passthrough = (m: DiscordMessage) => Object.fromEntries(PASSTHROUGH.filter((k) => m[k] !== undefined && m[k] !== null).map((k) => [k, m[k]]))
 export type DiscordChannel = { id: string; guild_id?: string; type: number; name?: string | null; topic?: string | null; parent_id?: string | null; position?: number; owner_id?: string | null; last_message_id?: string | null; thread_metadata?: { archived?: boolean; locked?: boolean; auto_archive_duration?: number; archive_timestamp?: string | null }; available_tags?: unknown[]; applied_tags?: unknown[] }
 
@@ -323,6 +326,8 @@ export class Mirror {
       const origin = (await this.hub.store.db.execute({ sql: 'SELECT origin FROM message_origins WHERE message_id = ?', args: [message.id] })).rows[0]?.['origin']
       if ((before.channelId !== message.channel_id && !starter) || origin !== 'discord') throw new HttpError(409, 'That message id belongs to another message')
     }
+    // A voice message keeps its transcript through an older copy below, and still takes its file.
+    if (before && !isVoice(message.flags) && !isVoice(before.flags) && staleEdit(before.editedTimestamp, message.edited_timestamp ? new Date(message.edited_timestamp) : null)) return { change: 'same' }
     const voice = await projectVoice(this.hub, message, before, files)
     const previousEdit = before?.editedTimestamp?.getTime() ?? null
     const incomingEdit = message.edited_timestamp ? new Date(message.edited_timestamp).getTime() : null
@@ -508,7 +513,7 @@ export class Mirror {
     const changed = rows.filter((r) => {
       const before = existing.get(r.id)
       // Also a copy from before the files its components show were kept (mirror-files.ts).
-      return before && (before.content !== r.content || (before.editedTimestamp?.getTime() ?? null) !== (r.editedTimestamp?.getTime() ?? null) || before.pinned !== r.pinned || (before.extra ?? null) !== r.extra || componentFiles(JSON.parse(r.components)).some((f) => !before.attachments.includes(`"${f.id}"`)))
+      return before && !staleEdit(before.editedTimestamp, r.editedTimestamp) && (before.content !== r.content || (before.editedTimestamp?.getTime() ?? null) !== (r.editedTimestamp?.getTime() ?? null) || before.pinned !== r.pinned || (before.extra ?? null) !== r.extra || componentFiles(JSON.parse(r.components)).some((f) => !before.attachments.includes(`"${f.id}"`)))
     })
     if (fresh.length) {
       const additions = new Map<string, { count: number; newest: string }>()
