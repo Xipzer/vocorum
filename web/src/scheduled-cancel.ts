@@ -61,10 +61,17 @@ if (typeof window !== 'undefined') {
   })
 }
 
+// Compare the whole wire row, including fields the list does not render
+// (owner, flags, delivery, zone) and any attached message excerpt.
+function sameOccurrence(row: Schedule, next: Schedule) {
+  const fields = Object.keys(row)
+  return row.status === 'pending' && Number.isSafeInteger(row.next_at) && Number.isSafeInteger(row.created_at) &&
+    fields.length === Object.keys(next).length && fields.every(key => Object.hasOwn(next, key) &&
+      JSON.stringify(Reflect.get(row, key)) === JSON.stringify(Reflect.get(next, key)))
+}
+
 async function cancel(row: Schedule, target: Target) {
   const viewer = store.viewerGuard()
-  // The same id can already be showing a new occurrence or a failure. Only
-  // the exact row the user acted on can be retired by this acknowledgement.
   const current = () => viewer() && store.data.scheduled.includes(row)
   // Losing the question cannot undo a confirmed cancellation or a post.
   // Only the original target may dispatch or show a refusal.
@@ -80,14 +87,27 @@ async function cancel(row: Schedule, target: Target) {
   const stop = store.onEvent((type, data: Schedule) => {
     if (type === 'SCHEDULE_UPDATE' && data.id === row.id && viewer()) receipt = data
   })
+  // A reconnect rebuilds the list. Only a positive acknowledgement can
+  // follow an identical copy, never a socket replacement or a row that
+  // disappeared and returned. Observe every change, even with the panel closed.
+  let occurrence: Schedule | undefined = row
+  const unwatch = store.onScheduled(() => {
+    if (!occurrence) return
+    const matches = store.data.scheduled.filter(s => s.id === row.id)
+    const next = matches[0]
+    if (matches.length !== 1 || !next || !viewer()) occurrence = undefined
+    else if (next !== occurrence) {
+      occurrence = store.data.inboxReads?.reminders === 'loading' && sameOccurrence(row, next) ? next : undefined
+    }
+  })
   try {
     const answer = await api.forget(row.id)
-    if (!current()) return
+    if (!viewer() || !occurrence || receipt) return
     if (!answer || typeof answer !== 'object' || !('cancelled' in answer) || answer.cancelled !== row.id) {
       if (attributable()) target.error = 'The hub did not confirm this cancellation.'
       return
     }
-    store.upsertScheduled({ ...row, status: 'cancelled' })
+    store.upsertScheduled({ ...occurrence, status: 'cancelled' })
   } catch (error) {
     if (!current()) return
     // A post can win without its socket event reaching this window. Read
@@ -103,6 +123,7 @@ async function cancel(row: Schedule, target: Target) {
     }
     if (attributable()) target.error = error instanceof Error ? error.message : 'Could not cancel this message.'
   } finally {
+    unwatch()
     stop()
     if (pending.get(row.id) === viewer) pending.delete(row.id)
     changed()

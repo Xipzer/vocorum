@@ -138,6 +138,8 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string) {
       return () => access.resolve()
     },
     event: (row: typeof known) => send('SCHEDULE_UPDATE', row),
+    refresh: () => send('GUILD_CREATE', guild),
+    reconnect: () => ws.close({ code: 1001, reason: 'Reconnect' }),
     access: (allowed: boolean) => { channels = allowed ? [home, other] : [other]; send('ACCESS_CHANGED', { guild_id: guild.id }) },
     changeViewer: () => {
       viewer = { ...me, id: '510003' }
@@ -366,6 +368,40 @@ for (const item of [known, reminder]) check(`Scheduled read: ${item.kind} acknow
   expect(await f.list.getByText(item === known ? reminder.content : known.content).count()).toBe(1)
   await f.verify(1, 1)
 }, 15000)
+for (const change of ['refresh', 'reconnect', 'removed', 'updated', 'socket'] as const) {
+  check(`Scheduled cancellation: acknowledgement after ${change}`, async () => {
+    const item = { ...known, user_id: me.id, flags: 0, zone: null, delivery: null, message: null }
+    const f = await fixture(false, [item, reminder], item.id)
+    await f.open()
+    await f.answer(1, [item, reminder])
+    const row = f.list.locator('.reminder-row.scheduled', { hasText: item.content })
+    const button = row.getByRole('button', { name: 'Cancel scheduled message' })
+    await button.click()
+    await expect.poll(() => f.writes.length).toBe(1)
+    let reads = 1
+    if (change === 'removed' || change === 'updated') {
+      f.refresh()
+      const updated = { ...item, flags: 4096 }
+      await f.answer(++reads, change === 'removed' ? [reminder] : [updated, reminder])
+      expect(await row.count()).toBe(change === 'removed' ? 0 : 1)
+    }
+    if (change === 'socket') f.event(item)
+    if (change === 'reconnect') await f.reconnect()
+    else f.refresh()
+    await f.answer(++reads, [item, reminder, found])
+    await f.list.getByText(found.content).waitFor()
+    expect(await button.isDisabled()).toBe(true)
+    const settled = f.p.waitForResponse(r => r.request().method() === 'DELETE')
+    f.deletion.resolve()
+    await (await settled).finished()
+    await f.frames()
+    await f.verify(reads, 1)
+    expect(await f.list.getByText(reminder.content).count()).toBe(1)
+    expect(await f.list.getByText(found.content).count()).toBe(1)
+    if (change === 'refresh' || change === 'reconnect') expect(await row.count()).toBe(0)
+    else expect(await button.isEnabled()).toBe(true)
+  }, 15000)
+}
 check('Scheduled read: changed occurrence survives an older cancellation', async () => {
   const f = await fixture(false, [known], known.id)
   await f.open()
