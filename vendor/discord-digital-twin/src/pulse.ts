@@ -11,16 +11,15 @@ import type { WebSocket } from 'ws'
 const ASK_MS = 15_000
 const GONE_MS = 45_000
 
-const heard = new Map<WebSocket, number>()
+const heard = new Map<WebSocket, { at: number; ask: () => void }>()
 let timer: ReturnType<typeof setInterval> | null = null
 let asked = 0
 let clock = () => performance.now()
 
-export function keepPulse(ws: WebSocket) {
-  const sign = () => {
-    if (heard.has(ws)) heard.set(ws, clock())
-  }
-  heard.set(ws, clock())
+export function keepPulse(ws: WebSocket, ask = () => ws.ping()) {
+  const end = { at: clock(), ask }
+  const sign = () => { end.at = clock() }
+  heard.set(ws, end)
   ws.on('pong', sign).on('ping', sign).on('message', sign)
   ws.once('close', () => {
     heard.delete(ws)
@@ -40,13 +39,13 @@ export function askAll() {
   // The hub itself was held up or asleep: what they said meanwhile is not read yet. Ask first.
   const late = now - asked > 2 * ASK_MS
   asked = now
-  for (const [ws, at] of [...heard]) {
-    if (late) heard.set(ws, now)
-    else if (now - at > GONE_MS) {
+  for (const [ws, end] of [...heard]) {
+    if (late) end.at = now
+    else if (now - end.at > GONE_MS) {
       ws.terminate()
       continue
     }
-    if (ws.readyState === ws.OPEN) ws.ping()
+    if (ws.readyState === ws.OPEN) end.ask()
   }
 }
 

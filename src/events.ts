@@ -710,7 +710,11 @@ export class ClientEvents {
       this.wss.handleUpgrade(req, socket, head, (ws) => {
         const connection: DeviceConnection & { sequence: number } = { sequence: 0, deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
         this.sockets.set(ws, connection)
-        keepPulse(ws)
+        keepPulse(ws, () => {
+          ws.ping()
+          // A page in a browser is not shown that: it is told in words, if it listens for them.
+          if (connection.takes.has('pulse')) ws.send('{"t":"PULSE"}')
+        })
         const opened = performance.now()
         // The recording this socket's time falls in: none when it was off at the open.
         const recorded = this.hub.telemetry.enabled ? this.hub.telemetry.generation : null
@@ -762,7 +766,7 @@ export class ClientEvents {
         const ui = commit ? { commit: commit.toLowerCase(), source: source!.toLowerCase(), ...(seq && { seq: Number(seq) }) } : undefined
         const auto = rest.map((part) => /^auto-update\s+(on|off)$/i.exec(part)?.[1]?.toLowerCase()).find(Boolean)
         if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui|auto-update)\s/i.test(part)), ui, ...(auto && { autoUpdate: auto === 'on' }) })
-        ws.send(JSON.stringify({ t: 'HELLO', d: { deviceId: device.id, userId }, s: 0 }))
+        ws.send(JSON.stringify({ t: 'HELLO', d: { deviceId: device.id, userId, pulse: true }, s: 0 }))
       })
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500

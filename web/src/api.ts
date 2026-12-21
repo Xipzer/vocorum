@@ -609,7 +609,8 @@ let liveSocket: WebSocket | null = null
 let openNow: (() => void) | null = null
 export const reconnectNow = () => openNow?.()
 // takes: the smaller forms of events this page reads (the hub sends the whole form to a page that does not say).
-let focus: { channel_id: string | null; visible: boolean; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, live: [], typing: [], takes: ['services-delta'] }
+// pulse: a browser's page wants to hear every 15 seconds that the hub is there; the apps ask for themselves (events.rs).
+let focus: { channel_id: string | null; visible: boolean; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, live: [], typing: [], takes: native ? ['services-delta'] : ['services-delta', 'pulse'] }
 const sendFocus = () => {
   if (native) return sendNativeFocus(focus)
   if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send(JSON.stringify({ op: 'focus', d: focus }))
@@ -645,6 +646,15 @@ export function reportTyping(channels: string[]) {
 // has not come back from it, and is out of reach as after a fault.
 export const RESTART_MS = 60_000
 
+// A connection whose other end went away without a word looks open for minutes: the page showed old
+// chats as if they were live. One that has not said a thing for this long is given up, as the hub
+// does (pulse.ts), and so is a try that gets no answer. After the page itself was held up or asleep
+// it gets a moment first: what the hub said meanwhile is not read yet.
+const SILENT_MS = 45_000
+const TRY_MS = 15_000
+const MOMENT_MS = 20_000
+const LOOK_MS = 5_000
+
 // Reconnecting event socket. `onOpen` runs after every (re)connect so the app can resync; `focus`
 // when the hub has just accepted the connection and is answering this window's focus, live runs included.
 export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean) => void, onStatus: (online: boolean) => void): () => void {
@@ -659,20 +669,26 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
   // Until when the hub said it is restarting: it is back in a second or two, so it is tried every
   // 300 ms until its hello, not at a doubling delay that would leave him waiting seconds after it is back.
   let restarting = 0
+  // When the hub was last heard. null: a hub of before, which sends no pulse, may be silent for long.
+  let heard: number | null = null
   // One socket at a time: opening clears the pending retry, and nothing is heard from a socket that was replaced.
   const open = () => {
     clearTimeout(retry)
-    if (closed || socket?.readyState === WebSocket.CONNECTING || socket?.readyState === WebSocket.OPEN) return
+    if (closed || socket) return
     const ws = (socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/client/events`))
+    heard = performance.now()
     const accept = eventSequence(onOpen)
     ws.onmessage = (message) => {
       if (socket !== ws) return
       const frame = JSON.parse(String(message.data)) as { t: string; d: any; s?: number }
+      if (heard !== null) heard = performance.now()
+      if (frame.t === 'PULSE') return
       if (!accept(frame)) return
       const { t, d } = frame
       if (t === 'HELLO') {
         delay = 500
         restarting = 0
+        if (!d?.pulse) heard = null
         liveSocket = ws
         ws.send(JSON.stringify({ op: 'focus', d: focus }))
         onStatus(true)
@@ -682,26 +698,39 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
       if (t === 'HUB_RESTARTING') restarting = performance.now() + RESTART_MS
       onEvent(t, d)
     }
-    ws.onclose = () => {
-      if (socket !== ws) return
-      if (liveSocket === ws) liveSocket = null
-      onStatus(false)
-      if (closed) return
-      if (performance.now() < restarting) return void (retry = setTimeout(open, 300))
-      retry = setTimeout(open, delay)
-      delay = Math.min(delay * 2, 15_000)
-    }
+    ws.onclose = () => { if (socket === ws) ended() }
+  }
+  const ended = () => {
+    socket = liveSocket = null
+    onStatus(false)
+    if (closed) return
+    if (performance.now() < restarting) return void (retry = setTimeout(open, 300))
+    retry = setTimeout(open, delay)
+    delay = Math.min(delay * 2, 15_000)
   }
   open()
-  openNow = () => { if (socket?.readyState === WebSocket.CLOSED) { delay = 500; open() } }
+  let looked = performance.now()
+  const watch = setInterval(() => {
+    const now = performance.now()
+    const limit = socket?.readyState === WebSocket.OPEN ? SILENT_MS : TRY_MS
+    if (heard !== null && now - looked > 2 * LOOK_MS) heard = Math.max(heard, now - limit + Math.min(limit, MOMENT_MS))
+    looked = now
+    if (!socket || heard === null || now - heard <= limit) return
+    const silent = socket
+    ended()
+    // Its goodbye waits for an answer that does not come: nothing waits for it.
+    silent.close()
+  }, LOOK_MS)
+  openNow = () => { if (!socket) { delay = 500; open() } }
   // Back on the page with the socket closed: reconnect now instead of when the retry is due.
   const wake = () => {
-    if (document.visibilityState === 'visible' && socket?.readyState === WebSocket.CLOSED) open()
+    if (document.visibilityState === 'visible' && !socket) open()
   }
   document.addEventListener('visibilitychange', wake)
   return () => {
     closed = true
     clearTimeout(retry)
+    clearInterval(watch)
     openNow = null
     document.removeEventListener('visibilitychange', wake)
     // Closing is asynchronous. Retire this viewer's callbacks before a new
