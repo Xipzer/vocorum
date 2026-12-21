@@ -2485,6 +2485,16 @@ export const chooseServicesTab = (tab: ServicesTab) => localStorage.setItem(SERV
 export type ServicesScope = { thread: string } | { agent: string }
 const inScope = (scope: ServicesScope, s: Service) => ('thread' in scope ? s.threads.includes(scope.thread) : Boolean(s.agents?.some((a) => a.toLowerCase() === scope.agent.toLowerCase())))
 
+// The facts behind the question and its two histories. A sibling's update
+// or a timer's next tick leaves the current question alone.
+function serviceTarget(all: Service[] | null, unit: string | null, scope?: ServicesScope) {
+  if (!all || !unit) return Boolean(all)
+  const row = all.find(s => s.unit === unit && (!scope || inScope(scope, s)))
+  const job = row?.runs ? all.find(s => s.unit === row.runs) : undefined
+  return JSON.stringify([unit, row?.kind, row?.status, row?.since, row?.runs,
+    job?.unit, job?.status, job?.since, job?.lastRun?.at])
+}
+
 export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void; onOpen: (id: string) => void; scope?: ServicesScope }) {
   const [tab, setTab] = useState(servicesTab)
   const pick = (next: ServicesTab) => { chooseServicesTab(next); setTab(next) }
@@ -2495,6 +2505,20 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const services = narrowed && all ? all.filter((s) => inScope(narrowed, s) || all.some((t) => inScope(narrowed, t) && t.runs === s.unit)) : all
   const threadId = narrowed && 'thread' in narrowed ? narrowed.thread : undefined
   const [unit, setUnit] = useState<string | null>(null)
+  const [target, setTarget] = useState(() => new AbortController())
+  useLayoutEffect(() => {
+    const before = serviceTarget(all, unit, narrowed)
+    const check = () => {
+      const next = store.data.services
+      if (before === serviceTarget(next, unit, narrowed) || target.signal.aborted) return
+      target.abort()
+      if (!next) setUnit(null)
+      setTarget(new AbortController())
+    }
+    const off = store.onServices(check)
+    check()
+    return off
+  }, [all, unit, narrowed, target])
   const [showStopped, setShowStopped] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -2503,7 +2527,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const allSites = useLaunchedSites()
   const sites = allSites && (threadId ? allSites.filter((x) => x.thread === threadId) : narrowed ? [] : allSites)
   const selected = unit ? services?.find((s) => s.unit === unit) : undefined
-  if (unit && services) return <ServiceDetail unit={unit} service={selected} all={services} onBack={() => setUnit(null)} onClose={onClose} onOpen={onOpen} />
+  if (unit && services) return <ServiceDetail unit={unit} signal={target.signal} service={selected} all={services} onBack={() => setUnit(null)} onClose={onClose} onOpen={onOpen} />
   const list = (services ?? []).filter((s) => !s.timer)
   const status = (s: Service) => (s.kind === 'timer' ? scheduled(s, services ?? []) : s.status)
   const attention = list.filter((s) => ['failed', 'restarting'].includes(status(s)))
@@ -2567,23 +2591,29 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
 const SYSTEMD_RESULT = /^(?:failed|exit-code|signal|core-dump|timeout|watchdog|resources|start-limit-hit|dead)$/
 const EVENT_TEXT: Record<string, string> = { started: 'Started', stopped: 'Stopped', failed: 'Failed', crashed: 'Crashed', restarted: 'Restarted', version: 'New version', appeared: 'First seen', removed: 'Removed', 'unit file changed': 'Unit file changed', 'start requested': 'Start requested', 'stop requested': 'Stop requested', 'restart requested': 'Restart requested' }
 
-function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: string; service?: Service; all: Service[]; onBack: () => void; onClose: () => void; onOpen: (id: string) => void }) {
+function ServiceDetail({ unit, signal, service, all, onBack, onClose, onOpen }: { unit: string; signal: AbortSignal; service?: Service; all: Service[]; onBack: () => void; onClose: () => void; onOpen: (id: string) => void }) {
   const [events, setEvents] = useState<ServiceEvent[] | null>(null)
-  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const [sheet, setSheet] = useState<(SheetSpec & { signal: AbortSignal }) | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const threads = useStore((d) => d.state?.threads)
   const job = service?.runs ? all.find((s) => s.unit === service.runs) : undefined
-  const key = `${service?.status}-${service?.since}-${job?.status}`
-  useEffect(() => {
-    let live = true
+  const [refresh, setRefresh] = useState(0)
+  useLayoutEffect(() => {
     setSheet(null)
+    setEvents(null)
+    setBusy(false)
+    setError(null)
+  }, [unit, signal, service?.runs, job?.unit])
+  useEffect(() => {
+    if (signal.aborted) return
+    let live = true
     Promise.all([api.serviceEvents(unit), job ? api.serviceEvents(job.unit) : Promise.resolve({ events: [] })]).then(
-      ([a, b]) => { if (live) setEvents([...a.events, ...b.events].sort((x, y) => y.at - x.at)) },
-      (e: Error) => { if (live) setError(e.message) },
+      ([a, b]) => { if (live && !signal.aborted) setEvents([...a.events, ...b.events].sort((x, y) => y.at - x.at)) },
+      (e: Error) => { if (live && !signal.aborted) setError(e.message) },
     )
     return () => { live = false }
-  }, [unit, key, job?.unit])
+  }, [unit, signal, job?.unit, refresh])
   // A timer's own words: Run now starts its job once, Pause and Resume stop and start the timer.
   const words = (verb: 'start' | 'stop' | 'restart', target: string) =>
     service?.kind === 'timer'
@@ -2596,6 +2626,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
   const act = (verb: 'start' | 'stop' | 'restart', at: SheetAt, target = unit) =>
     setSheet({
       at,
+      signal,
       title: words(verb, target).title,
       confirm: true,
       subtitle: words(verb, target).subtitle,
@@ -2608,12 +2639,16 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
             // It acts on the hub's machine (the hub itself among its services): never under the keyboard as it opens.
             costly: true,
             run: () => {
+              if (signal.aborted) return
               setBusy(true)
               setError(null)
               store
                 .controlService(target, verb)
-                .catch((e: Error) => setError(e.message))
-                .finally(() => setBusy(false))
+                // A quick job can finish with the same status. Its request
+                // still belongs in History, even without another list event.
+                .then(() => { if (!signal.aborted) setRefresh(n => n + 1) })
+                .catch((e: Error) => { if (!signal.aborted) setError(e.message) })
+                .finally(() => { if (!signal.aborted) setBusy(false) })
             },
           },
         ],

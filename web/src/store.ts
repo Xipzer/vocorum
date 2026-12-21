@@ -444,6 +444,7 @@ class Store {
   private set(patch: Partial<Data>) {
     const sessions = this.data.sessions
     this.data = { ...this.data, ...patch }
+    if (patch.services !== undefined) for (const check of this.serviceListeners) check()
     if (patch.sessions && patch.sessions !== sessions) for (const [id, told] of this.sessionListeners) if (sessions[id] !== patch.sessions[id]) for (const listener of told) listener()
     if (this.applying) this.untold = true
     else for (const listener of this.listeners) listener()
@@ -2888,6 +2889,14 @@ class Store {
   private servicesHeard = 0
   private replicasHeard = 0
 
+  // An accepted list, delta or access reset can interrupt a confirmation
+  // even when the next render will see the original unit again.
+  private serviceListeners = new Set<() => void>()
+  onServices(check: () => void) {
+    this.serviceListeners.add(check)
+    return () => { this.serviceListeners.delete(check) }
+  }
+
   private serviceRead = 0
   private serviceLanded = 0
   async loadServices() {
@@ -2896,8 +2905,17 @@ class Store {
     const read = ++this.serviceRead
     const heard = this.servicesHeard
     const copies = this.replicasHeard
-    const { services, replicas } = await api.services()
-    if (viewer !== this.data.viewerVersion || !this.ownsFleet() || read < this.serviceLanded) return
+    const current = () => viewer === this.data.viewerVersion && this.ownsFleet() && read >= this.serviceLanded
+    let reply: Awaited<ReturnType<typeof api.services>>
+    try {
+      reply = await api.services()
+    } catch (error) {
+      // A superseded failure must not put an error above a newer list.
+      if (current() && heard === this.servicesHeard) throw error
+      return
+    }
+    if (!current()) return
+    const { services, replicas } = reply
     this.serviceLanded = read
     if (heard === this.servicesHeard) this.set(copies === this.replicasHeard
       ? { services, replicas: sampleReplicas(this.data.replicas, replicas, performance.now()) } : { services })
@@ -2907,6 +2925,7 @@ class Store {
   // sent before it is older, one sent after it (a reconnect) is newer. Neither the answer nor the read
   // outranks the other by arriving last.
   async controlService(unit: string, verb: 'start' | 'stop' | 'restart') {
+    if (!this.ownsFleet() || !this.data.services?.some(s => s.unit === unit)) return
     const viewer = this.data.viewerVersion
     const read = ++this.serviceRead
     const heard = this.servicesHeard
