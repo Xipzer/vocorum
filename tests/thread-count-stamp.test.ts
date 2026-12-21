@@ -8,6 +8,8 @@ import { once } from 'node:events'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
 import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
+import path from 'node:path'
+import { Hub } from '../src/hub.ts'
 import { BOARD_FILE } from '../src/workspace-board.ts'
 import { memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
@@ -268,4 +270,37 @@ test('a recount on a live hub keeps the messages sent while it runs', async () =
   const rows = await t.hub.twin.prisma.message.count({ where: { channelId: th.id } })
   expect(rows).toBe(6)
   expect((await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: th.id } })).messageCount).toBe(rows)
+})
+
+test('a recount of many threads commits in batches and lets other work run between them', async () => {
+  const prisma = t.hub.twin.prisma
+  const ids = Array.from({ length: 250 }, (_, i) => String(7000000 + i))
+  await prisma.channel.createMany({ data: ids.map((id) => ({ id, guildId: t.config.guildId, parentId: parent.id, type: ChannelType.PublicThread, name: `Many ${id}`, messageCount: 3 })) })
+  let turns = 0, writes = 0, running = true
+  const turn = () => { if (running) { turns++; setImmediate(turn) } }
+  const query = vi.spyOn(prisma, '$queryRawUnsafe'), execute = vi.spyOn(prisma, '$executeRawUnsafe')
+  setImmediate(turn)
+  try {
+    expect((await t.hub.counts.recount()).filter((id) => ids.includes(id))).toHaveLength(ids.length)
+    writes = [...query.mock.calls, ...execute.mock.calls].filter(([sql]) => String(sql).startsWith('UPDATE "Channel"')).length
+  } finally { running = false; query.mockRestore(); execute.mockRestore() }
+  expect(writes).toBe(3)
+  expect(turns).toBeGreaterThanOrEqual(2)
+  expect(await prisma.channel.count({ where: { id: { in: ids }, messageCount: { not: 0 } } })).toBe(0)
+  await prisma.channel.deleteMany({ where: { id: { in: ids } } })
+})
+
+// Last: it replaces the hub the tests above listen to.
+test('a hub start recounts by itself', async () => {
+  const th = await parent.threads.create({ name: 'Drifted before a start' })
+  await th.send('One')
+  await th.send('Two')
+  await t.hub.twin.prisma.channel.update({ where: { id: th.id }, data: { messageCount: 11 } })
+  await bot.destroy()
+  await t.hub.stop()
+  t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: path.join(t.paths.root, 'web'), extensions: [] })
+  await t.hub.start()
+  const stored = async () => (await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: th.id } })).messageCount
+  await waitFor(async () => (await stored()) !== 11)
+  expect(await stored()).toBe(2)
 })

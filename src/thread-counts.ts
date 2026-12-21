@@ -11,6 +11,8 @@ import { randomUUID } from 'node:crypto'
 import { P, THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 
+const RECOUNT_BATCH = 100
+
 export class ThreadCounts {
   readonly epoch = randomUUID()
   private last = 0
@@ -41,8 +43,9 @@ export class ThreadCounts {
   }
 
   // A thread's stored count is its rows. Counts written before every write and removal kept them
-  // together drifted; this sets each wrong one from its rows. Each thread is one statement, so a
-  // message written meanwhile lands wholly before or after it. Only a changed count is raised and
+  // together drifted; this sets each wrong one from its rows. Each batch is one statement, so a
+  // message written meanwhile lands wholly before or after it, and one commit: a commit per thread
+  // held the hub for seconds on a large store. Other work runs between batches. Only a changed count is raised and
   // sent, so a second run changes nothing. Returns the threads it corrected.
   async recount() {
     const prisma = this.hub.twin.prisma
@@ -50,12 +53,15 @@ export class ThreadCounts {
     const wrong = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
       `SELECT c."id" FROM "Channel" c WHERE c."type" IN (${types}) AND c."messageCount" != (SELECT count(*) FROM "Message" m WHERE m."channelId" = c."id")`)
     const fixed: string[] = []
-    for (const { id } of wrong) {
-      const changed = await prisma.$executeRawUnsafe(
-        `UPDATE "Channel" SET "messageCount" = (SELECT count(*) FROM "Message" m WHERE m."channelId" = "Channel"."id") WHERE "id" = ? AND "messageCount" != (SELECT count(*) FROM "Message" m WHERE m."channelId" = "Channel"."id")`, id)
-      if (!changed) continue
-      fixed.push(id)
-      this.hub.events.countChanged(id)
+    for (let i = 0; i < wrong.length; i += RECOUNT_BATCH) {
+      if (i) await new Promise((resolve) => setImmediate(resolve))
+      const changed = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+        `UPDATE "Channel" SET "messageCount" = (SELECT count(*) FROM "Message" m WHERE m."channelId" = "Channel"."id") WHERE "id" IN (SELECT value FROM json_each(?)) AND "messageCount" != (SELECT count(*) FROM "Message" m WHERE m."channelId" = "Channel"."id") RETURNING "id"`,
+        JSON.stringify(wrong.slice(i, i + RECOUNT_BATCH).map((c) => c.id)))
+      for (const { id } of changed) {
+        fixed.push(id)
+        this.hub.events.countChanged(id)
+      }
     }
     return fixed
   }
