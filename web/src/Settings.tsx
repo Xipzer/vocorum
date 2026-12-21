@@ -1610,7 +1610,8 @@ function ChannelsPage({ state }: { state: HubState }) {
       if (!list) return
       const index = list.findIndex(c => c.id === source.id)
       if (index < 0) return
-      if (!list[index + by]) return []
+      // Another move may have put it at the end first: say so, not nothing.
+      if (!list[index + by]) throw new Error(`${source.name} is already ${by < 0 ? 'first' : 'last'}. Nothing was moved.`)
       list.splice(index, 1)
       list.splice(index + by, 0, source)
       return list.map((c, position) => ({ id: c.id, position }))
@@ -1922,10 +1923,14 @@ type ChannelChoice = { parent_id: string | null } | { applied_tags: string[] }
 type ChannelWrite = { pick: ChannelChoice | null; done: Promise<void>; uncertain?: boolean }
 const channelChoices = new Map<string, ChannelWrite>()
 const channelOrders = new Map<string, ChannelWrite>()
-const choiceListeners = new Set<(key: string, error?: string) => void>()
+// Whether a control showing that choice heard it.
+const choiceListeners = new Set<(key: string, error?: string) => boolean>()
 const tellChoice = (key: string, error?: string) => {
-  for (const show of choiceListeners) show(key, error)
+  let heard = false
+  for (const show of choiceListeners) heard = show(key, error) || heard
+  return heard
 }
+const ACCESS_CHANGED = 'Channel access changed. Check this edit again.'
 store.onViewerChange(() => {
   channelOrders.clear()
   for (const key of channelChoices.keys()) {
@@ -1990,8 +1995,9 @@ function useChannelChoice(channel: Channel, guild: string, target: string) {
   const [shown, setShown] = useState(() => ({ key, pick: channelChoices.get(key)?.pick, error: undefined as string | undefined }))
   useLayoutEffect(() => {
     const show = (changed: string, reason?: string) => {
-      if (changed !== key) return
+      if (changed !== key) return false
       setShown({ key, pick: channelChoices.get(key)?.pick, error: reason })
+      return true
     }
     show(key)
     choiceListeners.add(show)
@@ -2022,7 +2028,10 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
     const scopes: string[] = []
     if (order) {
       positions.set(channel.id, channel)
-      for (const move of order(channel) ?? []) {
+      let planned: ChannelMove[] = []
+      // The plan can be refused only once earlier moves settle; send says why.
+      try { planned = order(channel) ?? [] } catch { /* checked again in send */ }
+      for (const move of planned) {
         const member = listedChannel(move.id)
         if (member) positions.set(member.id, member)
       }
@@ -2035,13 +2044,31 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
     }
     const current = () => !step && channelChoices.get(key) === entry
     const pending = () => store.data.pendingAccess?.has(guild) || store.data.pendingAccess?.has('*')
+    // What authorised this write: the viewer's standing in the server and on
+    // every row it touches. An access check that returns exactly this keeps it.
+    const authority = () => {
+      const state = store.data.state
+      const server = state?.guilds?.find(g => g.id === guild)
+      // Sorted: a write refills its positions in the order it sends them.
+      const rows = [...new Set([channel.id, ...(parent ? [parent] : []), ...positions.keys()])].sort().map(id => {
+        const row = order ? listedChannel(id) : store.channel(id)
+        return row && [row.id, row.permissions ?? null, row.permission_overwrites ?? null]
+      })
+      return JSON.stringify([state?.me.id, server?.owner_id ?? null, server?.permissions ?? null, rows])
+    }
+    let granted = ''
+    let checking = false
     let retired = false
+    // Every waiting write that is retired tells the person: the control that
+    // shows it if one does, a step through its own promise, else a notice.
+    let untold = false
     const retire = () => {
       if (retired) return
       retired = true
+      if (step) return
       if (current()) {
         entry.pick = null
-        tellChoice(key, 'Channel access changed. Check this edit again.')
+        untold = !tellChoice(key, ACCESS_CHANGED)
       }
     }
     const sameGuild = (c: Channel) => (c.guild_id ?? store.data.state?.guild.id) === guild
@@ -2072,14 +2099,31 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
     // Check every accepted snapshot, even without an access event.
     const check = () => {
       try { liveRow() } catch { retire() }
+      if (checking && !pending()) {
+        checking = false
+        if (authority() !== granted) retire()
+      }
     }
     const snapshot = store.onSnapshot(check)
     const event = store.onEvent((type, data) => {
-      if (type === 'RESYNC' || pending()) retire()
-      else if (data?.id === channel.id || data?.id === parent || positions.has(data?.id)) check()
+      if (type === 'RESYNC') retire()
+      // The access check itself waits for its snapshot. Anything else that
+      // lands while the check is out cannot be verified, so it retires.
+      else if (pending()) {
+        if ((type === 'ACCESS_CHANGED' || type === 'CHANNEL_PERMISSIONS_UPDATE') && !retired) checking = true
+        else retire()
+      } else if (data?.id === channel.id || data?.id === parent || positions.has(data?.id)) check()
+    })
+    // An access check still out when this write's turn comes: wait for its
+    // snapshot rather than refuse, and retire if it never comes.
+    const settled = () => new Promise<void>(resolve => {
+      const finish = () => { clearTimeout(limit); off(); resolve() }
+      const off = store.onSnapshot(() => { if (!pending()) finish() })
+      const limit = setTimeout(() => { retire(); finish() }, 10_000)
     })
     const send = async () => {
       for (const earlier of previous) await earlier.done
+      if (checking && pending() && !retired) await settled()
       // An order can also move siblings. A subsequent parent choice must
       // never discard that batch. Simple replacement choices may coalesce.
       if (retired || !viewer()) return
@@ -2120,6 +2164,7 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
         snapshot()
         event()
         for (const scope of scopes) if (channelOrders.get(scope) === entry) channelOrders.delete(scope)
+        if (untold && viewer() && current()) store.notice(ACCESS_CHANGED)
         if (!current()) return
         channelChoices.delete(key)
         if (!retired) {
@@ -2128,9 +2173,12 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
         }
       }),
     }
+    granted = authority()
     for (const scope of scopes) channelOrders.set(scope, entry)
     if (step) return entry.done.then(() => {
-      if (error && !retired && viewer()) throw new Error(error)
+      if (!viewer()) return
+      if (retired) throw new Error(ACCESS_CHANGED)
+      if (error) throw new Error(error)
     })
     channelChoices.set(key, entry)
     tellChoice(key)
