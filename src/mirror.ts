@@ -57,6 +57,12 @@ function keepCopies(stored: string, incoming: string) {
 // Discord only moves a message's edit time forward. A copy with an older edit time, or none, for a
 // message the hub has edited is a stale read (an import page fetched before the edit arrived).
 const staleEdit = (stored: Date | null | undefined, incoming: Date | null) => !!stored && (!incoming || incoming.getTime() < stored.getTime())
+// A copy only ever updates its own copy: never a message in another channel (a DM, another
+// server) and never one typed in the hub. The message a thread was started from has the thread's
+// id: a session's first prompt was copied into its thread, and Discord lists it in the thread's
+// parent channel. It is the same message, and its copy stays where the hub has it.
+const ownCopy = (before: { channelId: string }, message: { id: string; channel_id: string }, origin: unknown) =>
+  origin === 'discord' && (before.channelId === message.channel_id || before.channelId === message.id)
 const passthrough = (m: DiscordMessage) => Object.fromEntries(PASSTHROUGH.filter((k) => m[k] !== undefined && m[k] !== null).map((k) => [k, m[k]]))
 export type DiscordChannel = { id: string; guild_id?: string; type: number; name?: string | null; topic?: string | null; parent_id?: string | null; position?: number; owner_id?: string | null; last_message_id?: string | null; thread_metadata?: { archived?: boolean; locked?: boolean; auto_archive_duration?: number; archive_timestamp?: string | null }; available_tags?: unknown[]; applied_tags?: unknown[] }
 
@@ -316,15 +322,10 @@ export class Mirror {
     }
     // Unchanged since the last copy (a re-run import, a repeated PUT): nothing to do.
     const before = await this.prisma.message.findUnique({ where: { id: message.id }, select: { channelId: true, content: true, timestamp: true, editedTimestamp: true, pinned: true, attachments: true, flags: true, extra: true } })
-    // A copy only ever updates its own copy: never a message in another channel
-    // (a DM, another server) and never one typed in the hub.
-    // The message a thread was started from has the thread's id. A session's first prompt was
-    // copied into its thread; Discord lists that message in the thread's parent channel. It is the
-    // same message: its copy stays where the hub has it.
     const starter = Boolean(before && before.channelId !== message.channel_id && before.channelId === message.id)
     if (before) {
       const origin = (await this.hub.store.db.execute({ sql: 'SELECT origin FROM message_origins WHERE message_id = ?', args: [message.id] })).rows[0]?.['origin']
-      if ((before.channelId !== message.channel_id && !starter) || origin !== 'discord') throw new HttpError(409, 'That message id belongs to another message')
+      if (!ownCopy(before, message, origin)) throw new HttpError(409, 'That message id belongs to another message')
     }
     // A voice message keeps its transcript through an older copy below, and still takes its file.
     if (before && !isVoice(message.flags) && !isVoice(before.flags) && staleEdit(before.editedTimestamp, message.edited_timestamp ? new Date(message.edited_timestamp) : null)) return { change: 'same' }
@@ -464,18 +465,29 @@ export class Mirror {
     const channelIds = [...new Set(messages.map((m) => m.channel_id))]
     const channels = new Map((await prisma.channel.findMany({ where: { id: { in: channelIds } } })).map((c) => [c.id, c]))
     for (const id of channelIds) if (!channels.has(id)) throw new HttpError(404, `Unknown channel ${id}: mirror it first`)
-    const existing = new Map((await prisma.message.findMany({ where: { id: { in: messages.map((m) => m.id) } }, select: { id: true, flags: true, content: true, editedTimestamp: true, pinned: true, extra: true, attachments: true } })).map((m) => [m.id, m]))
+    const existing = new Map((await prisma.message.findMany({ where: { id: { in: messages.map((m) => m.id) } }, select: { id: true, channelId: true, flags: true, content: true, editedTimestamp: true, pinned: true, extra: true, attachments: true } })).map((m) => [m.id, m]))
     const count = messages.length
     let voiceCreated = 0, voiceUpdated = 0
+    // One message the hub will not overwrite (its id is a message typed in the hub, or one in
+    // another place) must not stop the whole import: it is named in the answer and left alone.
     const refused: string[] = []
+    if (existing.size) {
+      const { rows: known } = await this.hub.store.db.execute({ sql: 'SELECT CAST(message_id AS TEXT) AS message_id, origin FROM message_origins WHERE message_id IN (SELECT value FROM json_each(?))', args: [JSON.stringify([...existing.keys()])] })
+      const origins = new Map(known.map((row) => [String(row['message_id']), row['origin']]))
+      messages = messages.filter((m) => {
+        const before = existing.get(m.id)
+        if (!before || ownCopy(before, m, origins.get(m.id))) return true
+        refused.push(m.id)
+        existing.delete(m.id)
+        return false
+      })
+    }
     const voiceIds = new Set(messages.filter((m) => isVoice(m.flags) || isVoice(existing.get(m.id)?.flags)).map((m) => m.id))
     const hasVoice = (m: DiscordMessage) => voiceIds.has(m.id)
     const voiced = messages.filter(hasVoice)
     if (voiced.length) {
       messages = messages.filter((m) => !hasVoice(m))
       for (const m of voiced) {
-        // One message the hub will not overwrite (its id is a message typed in the hub, or one in
-        // another place) must not stop the whole import: it is named in the answer and left alone.
         const result = await this.putOne(null, m, { quiet: true }).catch((error) => {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
           refused.push(m.id)
