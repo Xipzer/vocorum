@@ -77,7 +77,7 @@ export class Settings {
     if ((params = match('/client/guilds/:id/icon', pathname)) && method === 'PUT') return this.setImage('guild-icon', await this.guild(v, params['id']!, P.MANAGE_GUILD), await readBody(req, IMAGE_LIMIT), v)
     if ((params = match('/client/guilds/:id/icon', pathname)) && method === 'DELETE') return this.setImage('guild-icon', await this.guild(v, params['id']!, P.MANAGE_GUILD), null, v)
     if ((params = match('/client/guilds/:id/channels', pathname)) && method === 'POST') return this.createChannel(v, await this.guild(v, params['id']!, P.MANAGE_CHANNELS), await readJson(req))
-    if ((params = match('/client/guilds/:id/channels', pathname)) && method === 'PATCH') return this.reorder(v, await this.guild(v, params['id']!, P.MANAGE_CHANNELS), await readJson<unknown>(req))
+    if ((params = match('/client/guilds/:id/channels', pathname)) && method === 'PATCH') return this.reorder(req, v, await this.guild(v, params['id']!, P.MANAGE_CHANNELS), await readJson<unknown>(req))
     if ((params = match('/client/channels/:id/settings', pathname)) && method === 'PATCH') return this.patchChannel(v, params['id']!, await readJson(req))
     if ((params = match('/client/channels/:id', pathname)) && method === 'DELETE') return this.deleteChannel(v, params['id']!)
     if ((params = match('/client/emojis/:id', pathname)) && method === 'GET') {
@@ -367,20 +367,42 @@ export class Settings {
 
   // Discord's bulk move: [{ id, position?, parent_id? }]. Every entry is checked before any
   // moves, and only channels that change get a CHANNEL_UPDATE.
-  private async reorder(v: Viewer, guildId: string, body: unknown) {
+  private async reorder(req: http.IncomingMessage, v: Viewer, guildId: string, body: unknown) {
     if (!Array.isArray(body) || body.length > 500) throw new HttpError(400, 'Send a list of { id, position, parent_id }')
-    const updates = []
+    const moves: { channelId: string; type: number; parentId?: string | null; position?: number }[] = []
     for (const entry of body as Array<Record<string, unknown>>) {
       const channel = await this.channel(v, String(entry?.['id']), P.MANAGE_CHANNELS)
       if (channel.guildId !== guildId || THREAD_TYPES.has(channel.type)) throw new HttpError(400, 'Only this guild\'s channels and categories can be moved')
-      const update: { channelId: string; parentId?: string | null; position?: number } = { channelId: channel.id }
+      const update: typeof moves[number] = { channelId: channel.id, type: channel.type }
       if (entry['position'] !== undefined) update.position = this.position(entry['position'])
       if (entry['parent_id'] !== undefined && channel.type !== 4) update.parentId = await this.parent(v, guildId, entry['parent_id'])
-      if ((update.position ?? channel.position) !== channel.position || (update.parentId !== undefined && update.parentId !== channel.parentId)) updates.push(update)
+      moves.push(update)
     }
-    const updated = []
-    for (const update of updates) updated.push(await this.hub.twin.simulateChannelUpdate(update))
-    return { channels: updated }
+    const channels = await this.hub.twin.setChannelPositions(guildId, moves, async () => {
+      // Waiting for another viewer's reorder can outlive the device or any of the original grants.
+      const device = await this.hub.auth.requireDevice(req)
+      if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(401, 'Not signed in')
+      this.hub.checkIdentity(req, v.userId)
+      const access = this.hub.access
+      const view = await access.view(v.userId)
+      const guild = view.guilds.get(guildId)
+      if (!guild || !this.hub.guildIds.has(guildId)) throw new HttpError(404, 'Unknown guild')
+      if (!(guild.perms & P.MANAGE_CHANNELS)) throw new HttpError(403, 'Missing permissions')
+      return rows => {
+        if (!access.isCurrent(view)) throw new HttpError(409, 'Permissions are changing. Try again.')
+        for (const { channelId, type, parentId } of moves) {
+          const row = rows.get(channelId)
+          const grant = view.channels.get(channelId) ?? 0n
+          if (!row || !(grant & P.VIEW_CHANNEL)) throw new HttpError(404, 'Unknown channel')
+          if (!(grant & P.MANAGE_CHANNELS)) throw new HttpError(403, 'Missing permissions')
+          if (row.type !== type) throw new HttpError(400, 'Only this guild\'s channels and categories can be moved')
+          if (parentId != null && (rows.get(parentId)?.type !== 4 || !((view.channels.get(parentId) ?? 0n) & P.MANAGE_CHANNELS))) {
+            throw new HttpError(400, 'parent_id must be a category in this guild')
+          }
+        }
+      }
+    })
+    return { channels }
   }
 
   private async deleteChannel(v: Viewer, id: string) {

@@ -293,6 +293,7 @@ export class DigitalDiscord {
   // gatewayProxy mode: client token -> authorized guild IDs.
   private gatewayClients = new Map<string, Set<string>>()
   private gatewayClientUsers = new Map<string, string>()
+  private readonly channelReorders = new Map<string, Promise<void>>()
   private seeded = false
   private voiceServer: DiscordVoiceServer | null = null
   private interactionEvents: DigitalDiscordInteractionEvent[] = []
@@ -539,6 +540,52 @@ export class DigitalDiscord {
     const api = channelToAPI(channel)
     this.server?.gateway.broadcast(isThreadType(before.type) ? GatewayDispatchEvents.ThreadUpdate : GatewayDispatchEvents.ChannelUpdate, api)
     return api
+  }
+
+  // Keep the guild's turn through synchronous publication. A failed turn still releases its successor.
+  async setChannelPositions(
+    guildId: string,
+    moves: readonly { channelId: string; position?: number; parentId?: string | null }[],
+    authorize: () => Promise<(rows: ReadonlyMap<string, { type: number }>) => void>,
+  ): Promise<APIChannel[]> {
+    const previous = this.channelReorders.get(guildId)
+    const turn = Promise.withResolvers<void>()
+    this.channelReorders.set(guildId, turn.promise)
+    try {
+      await previous
+      // Authorisation can use the main Prisma client here. Inside the transaction the check is synchronous.
+      const check = await authorize()
+      const ids = new Set<string>()
+      for (const { channelId, parentId } of moves) {
+        ids.add(channelId)
+        if (parentId != null) ids.add(parentId)
+      }
+      const saved = await this.prisma.$transaction(async tx => {
+        const rows = await tx.channel.findMany({
+          where: { guildId, id: { in: [...ids] } },
+          select: { id: true, type: true, position: true, parentId: true },
+        })
+        const before = new Map(rows.map(row => [row.id, row]))
+        check(before)
+        // Compare every occurrence with the original row, retaining order and all supplied fields.
+        const changed = moves.filter(({ channelId, position, parentId }) => {
+          const row = before.get(channelId)!
+          return (position !== undefined && position !== row.position) || (parentId !== undefined && parentId !== row.parentId)
+        })
+        const result: APIChannel[] = []
+        for (const { channelId, position, parentId } of changed) {
+          const row = await tx.channel.update({ where: { id: channelId, guildId }, data: { position, parentId } })
+          result.push(channelToAPI(row))
+        }
+        check(before)
+        return result
+      })
+      for (const row of saved) this.server?.gateway.broadcast(GatewayDispatchEvents.ChannelUpdate, row)
+      return saved
+    } finally {
+      if (this.channelReorders.get(guildId) === turn.promise) this.channelReorders.delete(guildId)
+      turn.resolve()
+    }
   }
 
   // A user deletes a channel, like Discord: its threads and messages go with
