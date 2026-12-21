@@ -175,10 +175,13 @@ if (typeof window !== 'undefined') {
 // --- focus
 
 const TABBABLE = 'a[href], button, input, select, textarea, [tabindex]'
+const focusable = (el: HTMLElement) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0 && !el.closest('[inert]')
+// Out of reading is out of the keyboard too: what is aria-hidden (a phone's covered pane, App.tsx) takes no Tab stop.
+const unread = (el: Element) => Boolean(el.closest('[aria-hidden="true"]'))
 /** What Tab reaches inside `root`, in order. */
 export function tabbable(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter((el) => {
-    if (el.tabIndex < 0 || (el as HTMLButtonElement).disabled || !el.getClientRects().length || el.closest('[inert]')) return false
+    if (!focusable(el) || unread(el)) return false
     // Tab stops once on a radio group: at its checked radio.
     return !(el instanceof HTMLInputElement && el.type === 'radio' && !el.checked && root.querySelector(`input[type=radio][name="${CSS.escape(el.name)}"]:checked`))
   })
@@ -200,6 +203,30 @@ export function keepTab(e: KeyboardEvent, root: HTMLElement | null) {
   if (root.getAttribute('role') === 'menu' && root.scrollHeight > root.clientHeight) {
     next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
   }
+}
+
+// A phone's covered pane is aria-hidden and not inert (inert costs the whole pane's style and layout
+// on each open and Back, App.tsx), so the browser's own Tab would still step into it. Where its next
+// stop is in something hidden from reading, Tab goes on to the next one that is not, or round to the
+// first; Shift+Tab the same way back. Any other Tab is the browser's.
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+    // The whole document: a sheet or menu is drawn outside #root, and the browser's order runs through it.
+    const active = document.activeElement
+    const all = [...document.body.querySelectorAll<HTMLElement>(TABBABLE)].filter(focusable)
+    const order = e.shiftKey ? all.reverse() : all
+    // From outside the page (focus on the body) the browser comes in at the first stop in that direction.
+    const outside = !(active instanceof HTMLElement) || active === document.body
+    const ahead = (el: HTMLElement) => outside || (el !== active && Boolean(el.compareDocumentPosition(active) & (e.shiftKey ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING)))
+    // Nothing further on: the browser takes focus out of the page, as anywhere.
+    const next = order.find(ahead)
+    if (!next || !unread(next)) return
+    const to = order.find((el) => ahead(el) && !unread(el)) ?? order.find((el) => !unread(el))
+    if (!to) return
+    e.preventDefault()
+    to.focus()
+  })
 }
 
 // --- the app behind a modal
