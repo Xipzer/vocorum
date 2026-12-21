@@ -62,19 +62,30 @@ test.skipIf(!behaviour)('a chat this device opened before shows from its first f
   await p.reload()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
   // Every frame from the moment it is opened: was a kept message on screen, or the skeleton?
+  // The previous chat can still be on screen after the route changes.
+  // Record the actual heading and rows in the same animation frame.
+  type Frame = { title: string; rows: number; last: boolean; loading: boolean }
   await p.evaluate(() => {
-    const seen: Array<{ rows: number; skeleton: boolean }> = []
+    const seen: Frame[] = []
     ;(window as unknown as { __frames: typeof seen }).__frames = seen
-    const tick = () => { seen.push({ rows: document.querySelectorAll('.chat .messages .message').length, skeleton: Boolean(document.querySelector('.chat .history-skeleton')) }); if (seen.length < 400) requestAnimationFrame(tick) }
+    const tick = () => {
+      const chat = document.querySelector('.chat')
+      seen.push({
+        title: chat?.querySelector('.title-text')?.textContent ?? '',
+        rows: chat?.querySelectorAll('.messages .message').length ?? 0,
+        last: !!chat?.querySelector('.messages')?.textContent?.includes('Kept line 29'),
+        loading: !!chat?.querySelector('.history-skeleton[aria-label="Loading messages"]'),
+      })
+      if (seen.length < 400) requestAnimationFrame(tick)
+    }
     requestAnimationFrame(tick)
   })
   await p.evaluate((id) => { location.hash = `#/c/${id}` }, kept.id)
   await rows(p).filter({ hasText: 'Kept line 29' }).waitFor({ timeout: 3000 })
-  const frames = await p.evaluate(() => (window as unknown as { __frames: Array<{ rows: number; skeleton: boolean }> }).__frames)
-  const opened = frames.findIndex((x) => x.rows > 0)
-  // From the first frame that shows the chat, the kept messages; never a skeleton in its place.
-  expect(opened).toBeGreaterThanOrEqual(0)
-  expect(frames.slice(0, opened).some((x) => x.skeleton)).toBe(false)
+  await p.waitForFunction(() => (window as unknown as { __frames: Frame[] }).__frames.some(f => f.title === 'Kept on the device'))
+  const frames = await p.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames)
+  const first = frames.find(f => f.title === 'Kept on the device')
+  expect(first).toEqual({ title: 'Kept on the device', rows: 30, last: true, loading: false })
   expect(await rows(p).filter({ hasText: 'Arrived while away' }).count()).toBe(0)
   // The hub answers: what it has takes its place, the new message included, the kept ones once each.
   release()
