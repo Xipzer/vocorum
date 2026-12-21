@@ -21,6 +21,7 @@ import { pnpmPath } from '../bin/pnpm.mjs'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig, type HubPaths } from './config.ts'
 import { updateSources } from './extensions.ts'
+import { stillRuns, thisProcess } from './folder-owner.ts'
 import { backstage, CommandError, git, history, run, type Release } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
@@ -344,17 +345,27 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
 
 // One updater at a time, whatever its record says: a run read as failed (its beat late) can still be
 // working, and a second updater would remove its half-written backup and race it to the restart.
-// The lock names its updater's pid; one whose updater is gone is taken over.
+// The lock names its updater (its pid alone, from a version before this one); one whose updater is gone
+// is taken over, also when its pid now belongs to another program, as after a power cut.
+const lockFile = (paths: HubPaths) => path.join(paths.root, 'update.lock')
+// Whether an updater works on this hub now: what else changes its version or restarts it waits.
+export function updating(paths: HubPaths): boolean {
+  try {
+    const holder = JSON.parse(fs.readFileSync(lockFile(paths), 'utf8')) as number | { pid: number; started: string | null }
+    return stillRuns(typeof holder === 'number' ? { pid: holder, started: null } : holder)
+  } catch {
+    return false
+  }
+}
 function lock(paths: HubPaths): () => void {
-  const file = path.join(paths.root, 'update.lock')
+  const file = lockFile(paths)
   for (let attempt = 0; ; attempt++) {
     try {
-      fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 })
+      fs.writeFileSync(file, JSON.stringify(thisProcess()), { flag: 'wx', mode: 0o600 })
       return () => fs.rmSync(file, { force: true })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || attempt > 0) throw error
-      const holder = Number(fs.readFileSync(file, 'utf8').trim())
-      if (holder > 0 && alive(holder)) throw new Error('An update is already running.')
+      if (updating(paths)) throw new Error('An update is already running.')
       fs.rmSync(file, { force: true })
     }
   }

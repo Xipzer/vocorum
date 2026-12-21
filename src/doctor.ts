@@ -32,13 +32,18 @@ async function quiet(cmd: string, args: string[]) {
 }
 
 // Milliseconds for the hub to answer an admin request with our token; null when
-// nothing answers; 'other' when something else (another hub) holds the port.
+// nothing answers; 'other' when something else (another hub) holds the port. Asked without the
+// token first: a program that is no hub may answer 404 to anything, and is not handed our token.
 export async function hubLatency(config: HubConfig, paths: HubPaths): Promise<number | null | 'other'> {
   const started = performance.now()
   try {
-    const res = await fetch(`http://127.0.0.1:${config.port}/admin/none`, { headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) })
-    await res.arrayBuffer()
-    return res.status === 404 ? Math.round(performance.now() - started) : 'other'
+    const ask = async (headers: Record<string, string>) => {
+      const res = await fetch(`http://127.0.0.1:${config.port}/admin/none`, { headers, signal: AbortSignal.timeout(5000) })
+      await res.arrayBuffer()
+      return res.status
+    }
+    if ((await ask({})) !== 403) return 'other'
+    return (await ask({ authorization: `Bearer ${readSecret(paths.adminToken)}` })) === 404 ? Math.round((performance.now() - started) / 2) : 'other'
   } catch {
     return null
   }

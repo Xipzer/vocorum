@@ -129,10 +129,13 @@ export async function restartHub(paths: HubPaths, repo: string, within = 30, las
   return { unit, seconds: Math.round(performance.now() - started) / 1000 }
 }
 
-// Why a hub that did not start says it stopped: the last line it logged since `from` (a byte count).
+// Why a hub that did not start says it stopped: the last error it logged since `from` (a byte count),
+// or its last line. Node ends an error nobody caught with the stack and its own version, and quotes a
+// JSON file it cannot read: that may be a piece of a key.
 function lastWords(paths: HubPaths, from: number) {
   try {
-    const said = fs.readFileSync(path.join(paths.root, 'hub.log')).subarray(from).toString('utf8').trim().split('\n').at(-1)?.trim() ?? ''
+    const lines = fs.readFileSync(path.join(paths.root, 'hub.log')).subarray(from).toString('utf8').split('\n').map((line) => line.trim()).filter((line) => line && !/^Node\.js v\d/.test(line))
+    const said = (lines.findLast((line) => /^(\w*Error( \[\w+\])?|FATAL ERROR): /.test(line)) ?? lines.at(-1) ?? '').replace(/^Error( \[\w+\])?: /, '').replace(/, \.*".*"\.* is not valid JSON/, ' in a JSON file')
     if (/EADDRINUSE/.test(said)) return `another program on this computer is using its port (${/:(\d+)$/.exec(said)?.[1] ?? 'unknown'})`
     return said.slice(0, 200)
   } catch {
@@ -264,6 +267,8 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   }
 
   // 1. preflight
+  // It would build in the folder the update is switching, and restart the hub under it.
+  if (!options.dryRun && (await import('./updates.ts')).updating(paths)) throw new Error('An update is being installed on this hub right now. Try again in a few minutes.')
   if (!nodeSupported()) throw new Error(`Vocorum needs Node.js ${NODE_MIN} or newer (this is ${process.versions.node}).`)
   // A fresh clone: setup builds it, so the first command is the only one.
   const unbuilt = !fs.existsSync(path.join(options.repo, 'dist/hub.mjs')) || !fs.existsSync(path.join(options.repo, 'web/dist/index.html'))
@@ -445,12 +450,15 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
         const from = logSize(paths)
         await startBackground(paths, options.repo)
         latency = null
-        // One that has ended does not come back by itself: no wait for it.
-        for (let i = 0; i < 30 && latency === null && (i === 0 || backgroundPid(paths)); i++) {
+        // One that has ended does not come back by itself: no wait for it. One that runs gets the time
+        // its databases may take (update-stage.ts), and is not called down when it takes longer.
+        const wait = (await import('./update-stage.ts')).startAllowance(paths)
+        const began = performance.now()
+        do {
           await new Promise((r) => setTimeout(r, 500))
           latency = await hubLatency(config, paths)
-        }
-        log({ step: 'start', status: typeof latency === 'number' ? 'done' : 'failed', detail: typeof latency === 'number' ? `in the background, answering in ${latency} ms (log: ${path.join(paths.root, 'hub.log')})` : ['the hub did not start', lastWords(paths, from)].filter(Boolean).join(': '), ...(typeof latency !== 'number' && { fix: `tail -50 ${path.join(paths.root, 'hub.log')}` }) })
+        } while (latency === null && backgroundPid(paths) && performance.now() - began < wait * 1000)
+        log({ step: 'start', status: typeof latency === 'number' ? 'done' : 'failed', detail: typeof latency === 'number' ? `in the background, answering in ${latency} ms (log: ${path.join(paths.root, 'hub.log')})` : backgroundPid(paths) ? `the hub is still starting after ${wait} s` : ['the hub did not start', lastWords(paths, from)].filter(Boolean).join(': '), ...(typeof latency !== 'number' && { fix: `tail -50 ${path.join(paths.root, 'hub.log')}` }) })
       }
     } else log({ step: 'start', status: 'already', detail: typeof latency === 'number' ? `answering in ${latency} ms` : `starting (pid ${starting?.pid})` })
   }

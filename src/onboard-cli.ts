@@ -375,7 +375,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       const failed = result.steps.find((s) => s.step === 'start' && s.status === 'failed')
       if (failed) {
         process.exitCode = 1
-        console.log(`\nVocorum is set up, but it is not running: ${failed.detail}.\nRun setup again. If it still does not start, see: ${failed.fix}`)
+        console.log(`\nVocorum is set up, but ${failed.detail.replace(/\.$/, '')}.\nRun setup again. If it still does not start, see: ${failed.fix}`)
         return
       }
       if (result.open) console.log(`\nOpen ${result.open} in a browser on this computer. No code or passkey is needed.${result.pairing ? '' : '\nTo add your phone or another computer later: vocorum setup'}`)

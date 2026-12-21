@@ -14,6 +14,9 @@
 set -eu
 
 HOME_DIR=${VOCORUM_HOME:-$HOME/vocorum}
+# A slash at the end would put what goes beside the folder inside it.
+HOME_DIR=${HOME_DIR%/}
+case $HOME_DIR in /*) ;; *) HOME_DIR=$PWD/$HOME_DIR ;; esac
 NODE_DIR=$HOME/.vocorum-node
 REPO=${VOCORUM_REPO:-https://github.com/Xipzer/vocorum}
 BROWSER=yes
@@ -27,6 +30,19 @@ done
 say() { printf '\n%s\n' "$*"; }
 # Every failure says why and its one fix; every step by hand is in Advanced setup (docs/install.md).
 fail() { printf '\n%s\nEvery step by hand: https://github.com/Xipzer/vocorum/blob/main/docs/install.md\n' "$*" >&2; exit 1; }
+
+# One install at a time: two would delete each other's download and start the hub twice. The lock names
+# the process that has it; one whose process is gone is taken over. A folder that takes no lock is no reason to stop.
+lock=$HOME_DIR.installing
+mkdir -p "$(dirname "$HOME_DIR")"
+if ! ln -s $$ "$lock" 2>/dev/null; then
+  other=$(readlink "$lock" || :)
+  if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then fail "Vocorum is already being installed there (process $other). Wait until it is done, then open the address it names."; fi
+  rm -f "$lock"
+  ln -s $$ "$lock" 2>/dev/null || :
+fi
+trap 'rm -f "$lock"' EXIT
+trap 'exit 130' HUP INT TERM
 
 # Node 22.16 or newer, from the PATH or from an earlier run of this script.
 node_ok() {

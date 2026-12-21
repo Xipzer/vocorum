@@ -2,13 +2,21 @@
 // the newest version, and never say Vocorum runs when it does not. The real script runs against a
 // small stand-in repository; nothing is downloaded and no service is touched.
 
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
-import { hubPaths } from '../src/config.ts'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { hubPaths, initHub } from '../src/config.ts'
+import { hubLatency } from '../src/doctor.ts'
 import { setup } from '../src/setup.ts'
+import { waitFor } from './helpers.ts'
+
+// How long a hub that runs may take to answer: seconds here, not the half minute a real one gets.
+vi.mock('../src/update-stage.ts', async (original) => ({ ...(await original<object>()), startAllowance: () => 2 }))
 
 const script = path.resolve(import.meta.dirname, '../scripts/install.sh')
 const unix = process.platform !== 'win32'
@@ -22,8 +30,9 @@ function version(name: string, url = 'http://localhost:47999') {
   git('add', '-A')
   git('commit', '-qm', name)
 }
+const surroundings = () => ({ HOME: home, PATH: `${path.dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`, VOCORUM_REPO: source })
 const install = (env: Record<string, string> = {}) => {
-  const run = spawnSync('sh', [script, '--no-browser'], { encoding: 'utf8', env: { HOME: home, PATH: `${path.dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`, VOCORUM_REPO: source, ...env } })
+  const run = spawnSync('sh', [script, '--no-browser'], { encoding: 'utf8', cwd: root, timeout: 20_000, env: { ...surroundings(), ...env } })
   return { code: run.status, said: `${run.stdout}${run.stderr}` }
 }
 
@@ -83,13 +92,92 @@ test.skipIf(!unix)('a setup that ends with the hub down is a failure, not "runni
   expect(said).not.toContain('Vocorum is running')
 })
 
-test('setup says at once why the hub did not start', async () => {
+test.skipIf(!unix)('the folder may be written with a slash at the end, or from where you are', () => {
+  version('first')
+  for (const folder of [`${root}/apps/vocorum/`, 'here/vocorum']) {
+    expect(install({ VOCORUM_HOME: folder })).toMatchObject({ code: 0, said: expect.stringContaining('first ran setup --open') })
+    expect(fs.readdirSync(path.dirname(path.resolve(root, folder)))).toEqual(['vocorum'])
+  }
+})
+
+test.skipIf(!unix)('a second install at the same time waits its turn, and one that died is no reason to', async () => {
+  version('first')
+  const go = path.join(root, 'go')
+  fs.appendFileSync(path.join(source, 'bin/vocorum.js'), `const fs = await import('node:fs')\nwhile (!fs.existsSync(${JSON.stringify(go)})) await new Promise((r) => setTimeout(r, 50))\n`)
+  fs.writeFileSync(path.join(source, 'package.json'), '{"type":"module"}')
+  git('add', '-A')
+  git('commit', '-qm', 'one that takes a while')
+  const first = spawn('sh', [script, '--no-browser'], { env: surroundings(), stdio: 'ignore' })
+  const ended = once(first, 'exit')
+  try {
+    await waitFor(() => fs.existsSync(path.join(home, 'vocorum/bin/vocorum.js')))
+    expect(install()).toMatchObject({ code: 1, said: expect.stringContaining('already being installed') })
+  } finally {
+    fs.writeFileSync(go, '')
+  }
+  expect((await ended)[0]).toBe(0)
+  expect(fs.readdirSync(home)).toEqual(['vocorum'])
+  const gone = spawnSync(process.execPath, ['-e', '']).pid
+  fs.symlinkSync(String(gone), path.join(home, 'vocorum.installing'))
+  expect(install().code).toBe(0)
+  expect(fs.readdirSync(home)).toEqual(['vocorum'])
+})
+
+// A built checkout whose hub is this one line.
+function built(hub: string) {
   const repo = path.join(root, 'built')
   for (const f of ['dist', 'web/dist']) fs.mkdirSync(path.join(repo, f), { recursive: true })
   fs.writeFileSync(path.join(repo, 'web/dist/index.html'), '')
-  fs.writeFileSync(path.join(repo, 'dist/hub.mjs'), "console.error('listen EADDRINUSE: address already in use 127.0.0.1:47300')\nprocess.exit(1)\n")
+  fs.writeFileSync(path.join(repo, 'dist/hub.mjs'), hub)
+  return { open: true, service: false, yes: false, dryRun: false, json: true, repo }
+}
+const start = async (hub: string) => (await setup(hubPaths(path.join(root, 'state')), built(hub))).steps.find((s) => s.step === 'start')
+
+test('an error nobody caught is the reason, not the version Node ends with, and no piece of a file', async () => {
+  expect(await start("throw new Error('twin.db is locked')\n")).toMatchObject({ status: 'failed', detail: 'the hub did not start: twin.db is locked' })
+  expect((await start("await import('nothing-here')\n"))!.detail).toContain("Cannot find package 'nothing-here'")
+  const damaged = await start(`JSON.parse('{"privateKey":"aGVsbG8"x}')\n`)
+  expect(damaged!.detail).toContain('JSON')
+  expect(damaged!.detail).not.toContain('Vsb')
+})
+
+test('a hub that takes long to start is not called one that did not', async () => {
+  const step = await start('setTimeout(() => {}, 8000)\n')
+  expect(step).toMatchObject({ status: 'failed', detail: 'the hub is still starting after 2 s' })
+})
+
+test('setup leaves the hub alone while an update switches it', async () => {
+  const paths = hubPaths(path.join(root, 'state'))
+  initHub(paths, { port: 47999 })
+  const lock = path.join(paths.root, 'update.lock')
+  fs.writeFileSync(lock, String(process.ppid))
+  await expect(setup(paths, built(''))).rejects.toThrow('An update is being installed')
+  // The computer lost power in the middle of one, and another program has its number now.
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.ppid, started: 'before' }))
+  expect((await setup(paths, built('process.exit(1)'))).steps.length).toBeGreaterThan(0)
+})
+
+test('another program on the hub’s port is not taken for the hub, nor given its token', async () => {
+  const paths = hubPaths(path.join(root, 'state'))
+  const given: string[] = []
+  const other = http.createServer((req, res) => {
+    given.push(req.headers.authorization ?? '')
+    res.writeHead(404).end()
+  })
+  await new Promise<void>((r) => other.listen(0, '127.0.0.1', r))
+  try {
+    const config = initHub(paths, { port: (other.address() as AddressInfo).port })
+    expect(await hubLatency(config, paths)).toBe('other')
+    expect(given).toEqual([''])
+  } finally {
+    other.close()
+  }
+})
+
+test('setup says at once why the hub did not start', async () => {
+  const repo = built("console.error('listen EADDRINUSE: address already in use 127.0.0.1:47300')\nprocess.exit(1)\n")
   const began = performance.now()
-  const result = await setup(hubPaths(path.join(root, 'state')), { open: true, service: false, yes: false, dryRun: false, json: true, repo })
+  const result = await setup(hubPaths(path.join(root, 'state')), repo)
   expect(result.steps.find((s) => s.step === 'start')).toMatchObject({ status: 'failed', detail: 'the hub did not start: another program on this computer is using its port (47300)' })
   // It waited 15 s for a process that had already ended.
   expect(performance.now() - began).toBeLessThan(12_000)

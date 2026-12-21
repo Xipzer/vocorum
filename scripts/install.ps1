@@ -15,6 +15,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $HomeDir = if ($env:VOCORUM_HOME) { $env:VOCORUM_HOME } else { Join-Path $env:USERPROFILE 'vocorum' }
+# A slash at the end would put what goes beside the folder inside it.
+$HomeDir = $HomeDir.TrimEnd('\', '/')
 $Repo = if ($env:VOCORUM_REPO) { $env:VOCORUM_REPO } else { 'https://github.com/Xipzer/vocorum' }
 $NodeDir = Join-Path $env:LOCALAPPDATA 'vocorum-node'
 
