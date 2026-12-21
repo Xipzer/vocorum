@@ -2,7 +2,7 @@
 // themselves (Xipz, 20 Dec): a phone app in the iOS Simulator pairs to it (Max's native-shots-ios.sh,
 // through an SSH forward to this machine). Nothing here reads your own hub.
 //
-//   node --import tsx scripts/native-shots.ts --serve [--only overview,thread]
+//   node --import tsx scripts/native-shots.ts --serve [--only overview,thread] [--device iPad]
 //
 // Prints one JSON line: the private listener's ports, a pairing link, and the places to picture
 // ([name, the app's address for it, text that says it has drawn, and a page script that opens what the
@@ -14,8 +14,9 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { startDemoHub } from './demo-hub.ts'
 
-const { values } = parseArgs({ options: { serve: { type: 'boolean' }, only: { type: 'string' } } })
-if (!values.serve) throw new Error('usage: native-shots.ts --serve [--only overview,thread]')
+// --device: what the device that pairs is called, so its You bar names the device the picture is of.
+const { values } = parseArgs({ options: { serve: { type: 'boolean' }, only: { type: 'string' }, device: { type: 'string', default: 'iPhone' } } })
+if (!values.serve) throw new Error('usage: native-shots.ts --serve [--only overview,thread] [--device iPad]')
 const only = values.only ? new Set(values.only.split(',')) : null
 
 // The apps draw their own pages: the hub's web folder only has to exist.
@@ -38,7 +39,7 @@ const shots: Array<[string, string, string, string?]> = [
   ['channels', `#/c/${demo.t3.id}`, 'startup is now', openChannels],
 ]
 const listener = demo.hub.privateListener!
-console.log(JSON.stringify({ port: listener.port, httpPort: listener.httpPort, link: await demo.pairLink('iPhone'), shots: shots.filter(([name]) => !only || only.has(name)) }))
+console.log(JSON.stringify({ port: listener.port, httpPort: listener.httpPort, link: await demo.pairLink(values.device!), shots: shots.filter(([name]) => !only || only.has(name)) }))
 await new Promise((resolve) => process.stdin.on('end', resolve).on('close', resolve).resume())
 await demo.stop()
 if (stub) fs.rmSync(stub, { recursive: true, force: true })
