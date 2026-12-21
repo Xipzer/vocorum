@@ -259,6 +259,16 @@ html[data-desktop] .sidebar.with-rail::before {
 .user-audio-pair.off { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .user-audio-pair.off button { color: var(--danger); }
 .user-audio button:hover { background: var(--fill-hover); }
+/* Settings' cog turns on hover as Discord's (its Lottie, measured 20 Dec: a half turn, clockwise,
+   from 50 ms to 1050 ms of 1100 at 60 fps on cubic-bezier(.504, 0, .299, 1); leaving snaps it back;
+   reduced motion keeps it still). */
+@keyframes you-cog {
+  0%, 4.545% { transform: rotate(0); animation-timing-function: cubic-bezier(0.504, 0, 0.299, 1); }
+  95.455%, 100% { transform: rotate(180deg); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .user-audio .you-settings:hover svg { animation: you-cog 1100ms linear both; }
+}
 .user-audio button:disabled { opacity: 0.55; cursor: default; }
 html[data-desktop]:not([data-side-collapsed=true]) .voice-strip > .icon-button:not(.leave) { display: none; }
 /* A browser has no native title bar, so the global controls share this space. */

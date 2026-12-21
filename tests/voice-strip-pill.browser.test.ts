@@ -58,7 +58,8 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
     await p.locator('.voice-strip-status').filter({ hasText: 'Voice connected' }).waitFor()
     // 6px above the strip, as it is above the panel; never over the strip.
     await expect.poll(() => gap(p, '.voice-strip')).toBe(6)
-    for (const name of ['Mute', 'Deafen', 'Leave voice']) {
+    // The mic comes into the call muted, as Discord's bar carries it (you-bar-parity).
+    for (const name of ['Unmute', 'Deafen', 'Leave voice']) {
       const button = p.locator(name === 'Leave voice' ? '.voice-strip' : '.user-audio').getByRole('button', { name, exact: true })
       const hit = await button.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })
       expect(hit, `${name} is not covered`).toBe(true)

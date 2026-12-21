@@ -13,7 +13,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useSt
 import { api, type Command, type CommandOption, type InteractionResult } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { useBoxRoom } from './box-room.ts'
-import { Icon } from './icons.tsx'
+import { Icon, VocorumGlyph } from './icons.tsx'
 import { highlight } from './highlight.tsx'
 import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
 import { store, useStore } from './store.ts'
@@ -84,9 +84,7 @@ export function pickerRows<T extends Command>(rows: T[], query: string | false |
 export function VocorumMark({ size = 32 }: { size?: number }) {
   return (
     <span className="command-mark" style={{ width: size, height: size }} aria-hidden="true">
-      <svg viewBox="0 0 48 48" width={size * 0.62} height={size * 0.62}>
-        <path d="M12 14 24 34 36 14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <VocorumGlyph size={size * 0.62} />
     </span>
   )
 }

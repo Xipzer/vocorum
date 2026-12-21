@@ -48,11 +48,11 @@ test.skipIf(!behaviour)('a narrow user bar folds Agents, Machines and the Inbox 
     await p.context().close()
   }
   // At the list's first width the bar is as it was: each button its own, no More.
-  expect(seen['first']!.shown).toEqual(['me', 'agents-button', 'machines-button', 'inbox-button', 'Mute', 'Microphone options', 'Deafen', 'Audio output options', 'Open settings'])
+  expect(seen['first']!.shown).toEqual(['me', 'agents-button', 'machines-button', 'inbox-button', 'Unmute', 'Microphone options', 'Deafen', 'Audio output options', 'Open settings'])
   // Narrower: one More in their place, nothing outside the bar, and his name keeps its room
   // (before, 72 and then 42 px for his avatar and name together: the name cut to nothing).
   for (const label of ['narrower', 'narrowest']) {
-    expect(seen[label]!.shown, label).toEqual(['me', 'user-panel-more', 'Mute', 'Microphone options', 'Deafen', 'Audio output options', 'Open settings'])
+    expect(seen[label]!.shown, label).toEqual(['me', 'user-panel-more', 'Unmute', 'Microphone options', 'Deafen', 'Audio output options', 'Open settings'])
     expect(seen[label]!.outside, label).toEqual([])
     expect(seen[label]!.me, label).toBeGreaterThanOrEqual(96)
   }

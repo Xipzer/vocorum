@@ -9,7 +9,7 @@ import { motion } from './text.ts'
 import { listen } from './perf.ts'
 import { placeTip } from './place.ts'
 
-const SCOPE = '.icon-button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message-head .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
+const SCOPE = '.icon-button, .user-audio button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message-head .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
 // Beside the control, as Discord does: server icons and sidebar rows, whose tooltip
 // above would cover the rows over them.
 const BESIDE = '.rail-item, .channel-list .channel'

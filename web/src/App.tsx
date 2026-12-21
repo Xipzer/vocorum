@@ -75,7 +75,7 @@ import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns
 
 initColumns()
 import { CountBadge } from './CountBadge.tsx'
-import { Icon, type IconName } from './icons.tsx'
+import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { afterLanding, goTo, layerOpen, linkEntry, passingEntry, useLayer, writeEntry } from './layers.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
@@ -1493,10 +1493,11 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
   const home = current === DM_GUILD
   return (
     <>
-      <button className={`rail-item${home ? ' active' : ''}${!home && unread.length ? ' unread' : ''}`} onClick={() => onGuild(DM_GUILD)} title="Direct messages" aria-label="Direct messages" aria-current={home}>
+      <button className={`rail-item${home ? ' active' : ''}${!home && unread.length ? ' unread' : ''}`} onClick={() => onGuild(DM_GUILD)} title="Direct Messages" aria-label="Direct messages" aria-current={home}>
         <i className="rail-pip"><i /></i>
+        {/* Our own mark, as Discord's Home is its logo. */}
         <span className="rail-guild rail-home">
-          <Icon name="chat" size={22} />
+          <VocorumGlyph size={26} />
         </span>
       </button>
       {unread.slice(0, 5).map((c) => {

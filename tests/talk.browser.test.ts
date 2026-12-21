@@ -403,6 +403,23 @@ async function leaveTalk(page: import('playwright-core').Page) {
   await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
 }
 
+// Muted at rest, as Discord's bar (you-bar-parity), but a talk to an agent opens with the mic live, for
+// talking is its point (Xipz, 20 Dec); leaving it, the bar is muted again and nothing of the talk is kept.
+test.skipIf(!ready)('a talk opens with the mic live though the bar rests muted, and the bar is muted again after', async () => {
+  const { context, page } = await open('desktop')
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
+  await page.locator('.message').last().waitFor()
+  const bar = page.locator('.user-audio-pair').first().locator('button').first()
+  await expect.poll(() => bar.getAttribute('aria-label')).toBe('Unmute')
+  await page.getByRole('button', { name: `Talk to ${demo.thread.name}` }).click()
+  await page.locator('.call-bubble-face').waitFor()
+  await expect.poll(() => bar.getAttribute('aria-label')).toBe('Mute')
+  await leaveTalk(page)
+  await expect.poll(() => bar.getAttribute('aria-label')).toBe('Unmute')
+  expect(await page.evaluate(() => localStorage.getItem('voice:mute'))).toBeNull()
+  await context.close()
+}, 60_000)
+
 test.skipIf(!ready)('no Talk bot, no Talk', async () => {
   await hub.store.revokeBot('talk')
   await hub.reload()

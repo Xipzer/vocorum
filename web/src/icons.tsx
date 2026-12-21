@@ -154,6 +154,15 @@ const SOLID: Partial<Record<IconName, string>> = {
 /** A solid silhouette's path, for a glyph drawn outside React (swipe-reply.ts's arrow). */
 export const solidPath = (name: IconName) => SOLID[name] ?? PATHS[name]
 
+/** Vocorum's own mark, the V of the app icon (scripts/app-icons.mjs MARK): Home on the rail, our commands. */
+export function VocorumGlyph({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+      <path d="M12 14 24 34 36 14" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 export function Icon({ name, size = 20, className, solid }: { name: IconName; size?: number; className?: string; solid?: boolean }) {
   const silhouette = solid ? SOLID[name] : undefined
   const filled = !!silhouette || FILLED.has(name)

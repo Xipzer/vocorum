@@ -56,6 +56,8 @@ const go = (p: Page, hash: string) => p.evaluate((hash) => { location.hash = has
 async function device(options: BrowserContextOptions, storage: Record<string, string>) {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', bypassCSP: true, ...options })
   await context.addInitScript(workletThroughFetch)
+  // A device he has unmuted on: the mic now starts muted until he does (you-bar-parity), and this is about the call, not that.
+  await context.addInitScript((() => { if (localStorage.getItem('voice:mute') === null) localStorage.setItem('voice:mute', '0') }))
   await context.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) localStorage.setItem(k, v) }, storage)
   if (options.recordVideo) await context.addInitScript(showTouches)
   const page = await context.newPage()

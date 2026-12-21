@@ -144,6 +144,8 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
       const ctx = await b.newContext({ permissions: ['microphone'], serviceWorkers: 'block' }), cookie = device.cookie!, i = cookie.indexOf('=')
       await ctx.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i+1), secure: true, httpOnly: true, url: origin }])
       await ctx.addInitScript(observeOutput)
+      // A device he has unmuted on: the mic now starts muted until he does (you-bar-parity), and this is about the call, not that.
+      await ctx.addInitScript((() => { if (localStorage.getItem('voice:mute') === null) localStorage.setItem('voice:mute', '0') }))
       if (controlled) await ctx.addInitScript(injectCaptureFaults)
       const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', e => errors.push(e.message))
       await visit(p, `${origin}/#/c/${room.id}`); return p

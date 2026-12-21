@@ -32,11 +32,14 @@ export type VoiceUi = {
 
 // Read where there is a page (the store, which ends a call on an account change, is also loaded in Node).
 const saved = (key: string, fallback: string) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(`voice:${key}`)) ?? fallback
+// Muted until he unmutes, as Discord's bar shows before any call, and so into a voice channel (Xipz,
+// 20 Dec). A talk with an agent opens live instead (join), and leaving it comes back to this.
+const savedMute = () => saved('mute', '1') === '1'
 let ui: VoiceUi = {
   channelId: null,
   status: 'idle',
   error: null,
-  mute: saved('mute', '0') === '1',
+  mute: savedMute(),
   deaf: saved('deaf', '0') === '1',
   speaking: {},
   noise: saved('noise', 'standard') as NoiseMode,
@@ -231,8 +234,9 @@ export function leave() {
     for (const p of s.peers.values()) if (p.decoder?.state !== 'closed') p.decoder?.close()
     stopOutput(s)
   }
-  // A hold the call ends first: muted again, as he left it.
-  const mute = held || ui.mute
+  // A hold the call ends first: muted again, as he left it. A talk opened live: the bar goes back
+  // to this device's own choice.
+  const mute = ui.talk ? savedMute() : held || ui.mute
   held = false
   set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, talk: false, mute })
   background(null)
@@ -316,7 +320,8 @@ async function retryInput(s: Session, id?: string) {
 export async function join(channelId: string, meId: string, talk?: { title: string }) {
   if (ui.channelId === channelId && ui.status !== 'idle') return
   leave()
-  set({ channelId, status: 'connecting', error: null, talk: Boolean(talk), talkEnded: null })
+  // Talking to an agent is the point of a talk: it opens with the mic live (Xipz, 20 Dec).
+  set({ channelId, status: 'connecting', error: null, talk: Boolean(talk), talkEnded: null, ...(talk && { mute: false }) })
   if (talk) background(talk.title)
   // Must start inside the click: iPhone only plays audio started by a tap.
   const ctx = new AudioContext({ sampleRate: 48000 })
@@ -356,7 +361,7 @@ export async function join(channelId: string, meId: string, talk?: { title: stri
     stopOutput(attempt)
     background(null)
     const why = 'Could not reach the hub for voice. Join again to retry.'
-    set({ channelId: null, status: 'idle', talk: false, ...(talk ? { talkEnded: why } : { error: why }) })
+    set({ channelId: null, status: 'idle', talk: false, ...(talk ? { talkEnded: why, mute: savedMute() } : { error: why }) })
     return
   }
   ws.binaryType = 'arraybuffer'

@@ -151,7 +151,7 @@ test.skipIf(!behaviour)('desktop voice buttons keep mute and deafen across a rel
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)
     const bar = p.locator('.user-audio')
-    await bar.getByRole('button', { name: 'Mute', exact: true }).click()
+    // Muted until he unmutes (you-bar-parity); his unmute is then kept across the reload.
     await bar.getByRole('button', { name: 'Unmute', exact: true }).click()
     await bar.getByRole('button', { name: 'Deafen', exact: true }).click()
     await p.reload()

@@ -128,11 +128,13 @@ export function UserAudioControls() {
     const off = input ? voice.mute || voice.listenOnly : voice.deaf
     const label = input ? off ? 'Unmute' : 'Mute' : off ? 'Undeafen' : 'Deafen'
     const menu = input ? 'Microphone options' : 'Audio output options'
+    // The tooltips say what Discord's say; the names a screen reader hears stay the fuller ones.
+    const tip = input ? 'Input Options' : 'Output Options'
     return <span className={`user-audio-pair${off ? ' off' : ''}`}>
       <button type="button" aria-label={label} title={label} aria-pressed={off} disabled={input && voice.listenOnly} onClick={() => input ? setMute(!voice.mute) : setDeaf(!voice.deaf)}>
         <Icon name={input ? off ? 'mic-off' : 'mic' : off ? 'headphones-off' : 'headphones'} />
       </button>
-      <button type="button" aria-label={menu} title={menu} aria-haspopup="menu" onClick={e => void settingsSheet(below(e.currentTarget), voice).then(setSheet)}>
+      <button type="button" aria-label={menu} title={tip} aria-haspopup="menu" onClick={e => void settingsSheet(below(e.currentTarget), voice).then(setSheet)}>
         <Icon name="down" size={16} />
       </button>
     </span>
@@ -140,7 +142,7 @@ export function UserAudioControls() {
   return <>
     <div className="user-audio">
       {control(true)}{control(false)}
-      <button type="button" aria-label="Open settings" title="User settings" onClick={() => sessionActions.settings?.()}><Icon name="gear" size={22} /></button>
+      <button type="button" className="you-settings" aria-label="Open settings" title="User Settings" onClick={() => sessionActions.settings?.()}><Icon name="gear" size={22} /></button>
     </div>
     {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
   </>
