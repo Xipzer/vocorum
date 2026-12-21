@@ -41,6 +41,20 @@ test.skipIf(!linux)('a service that does not start is an error, and setup carrie
   expect(await bots()).toBe(1)
 })
 
+test.skipIf(!linux)('a service he changed himself is left as it is when setup runs again', async () => {
+  const dir = path.join(t.paths.root, '.config', 'systemd', 'user')
+  const units = () => fs.readdirSync(dir).filter((name) => name.endsWith('.service'))
+  const [name, ...others] = units()
+  expect(others).toEqual([])
+  const unit = path.join(dir, name!)
+  const his = `${fs.readFileSync(unit, 'utf8')}# MemoryMax set by hand\n`
+  fs.writeFileSync(unit, his)
+  await setup()
+  expect(units()).toEqual([name])
+  expect(fs.readFileSync(unit, 'utf8')).toBe(his)
+  expect(await bots()).toBe(1)
+})
+
 test.skipIf(!linux)('with no service manager it runs in the background, once', async () => {
   fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   expect((await setup()).unit).toContain('in the background')
