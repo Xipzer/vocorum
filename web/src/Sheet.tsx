@@ -69,7 +69,7 @@ const scrolled = (from: Element, top: Element) => {
 
 type Picker = { trigger: HTMLButtonElement; body: (finish: (run: () => void) => void, cancel: () => void) => ReactNode }
 
-type SheetProps = { spec: SheetSpec & { signal?: AbortSignal }; onClose: () => void; picker?: Picker }
+type SheetProps = { spec: SheetSpec & { signal?: AbortSignal }; onClose: () => void; picker?: Picker; opening?: object }
 
 /** Inside something that holds fixed layers to its own box: a phone's sheet (a page held in a
  *  drawer, ChannelPage), which a finger moves and which scrolls, or the computer's channel column,
@@ -87,24 +87,25 @@ export function DrawerClose({ onClick }: { onClick: () => void }) {
 
 /** One sheet at a time, but one opened while the last still slides away (a quick second tap)
  *  is a new sheet over it: the leaving one ends only itself, and the new one stays open. */
-export function Sheet({ spec, onClose, picker }: SheetProps) {
+export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   const nested = useContext(HoldsLayers)
   const [key, setKey] = useState(0)
   const [gone, setGone] = useState<Array<{ key: number; spec: SheetSpec; picker?: Picker }>>([])
   const current = useRef(key)
-  const latest = useRef({ spec, picker })
-  latest.current = { spec, picker }
+  const latest = useRef({ spec, picker, opening })
+  latest.current = { spec, picker, opening }
   const closed = useRef(onClose)
   closed.current = onClose
-  // The open sheet's props from when it started to leave: a new spec after that is a new sheet.
-  const leaving = useRef<{ spec: SheetSpec; picker?: Picker } | null>(null)
+  // A live row redraws its actions while its sheet is leaving. Only a new
+  // opening can take the old one's place. Static sheets use the spec itself.
+  const leaving = useRef<typeof latest.current | null>(null)
   useLayoutEffect(() => {
     const was = leaving.current
-    if (!was || was.spec === spec) return
+    if (!was || was.opening === opening) return
     leaving.current = null
     setGone((g) => [...g, { key: current.current, ...was }])
     setKey(++current.current)
-  }, [spec])
+  }, [opening])
   const closeOf = (k: number) => () => {
     if (k !== current.current) return setGone((g) => g.filter((s) => s.key !== k))
     leaving.current = null

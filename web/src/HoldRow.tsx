@@ -187,6 +187,6 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
     <button type="button" className="hold-row-a11y visually-hidden" aria-label={`Actions for ${label}`} aria-haspopup="menu" aria-expanded={Boolean(sheet)}
       onClick={e => { e.stopPropagation(); if (row.current) open(below(row.current)) }}><Icon name="more" size={20} /></button>
   </div>
-  {sheet && <HoldsLayers.Provider value><Sheet spec={sheet} onClose={() => setOpened(null)} /></HoldsLayers.Provider>}
+  {sheet && opened && <HoldsLayers.Provider value><Sheet spec={sheet} opening={opened} onClose={() => setOpened(null)} /></HoldsLayers.Provider>}
   </>
 }
