@@ -492,7 +492,8 @@
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root {
-    --header: 52px;
+    /* Chat and full-width pages share the row below the status bar. Notices use it too. */
+    --header: 56px;
     --row: 38px;
     --row-font: 16px;
     --row-line: 22px;

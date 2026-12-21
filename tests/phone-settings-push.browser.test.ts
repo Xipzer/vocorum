@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, startFold, type Fold, engine } from './fold-kit.ts'
+import { ready, safeArea, startFold, type Fold, engine } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -30,6 +30,20 @@ const hold = (p: Page) => p.evaluate(() => { for (const a of document.querySelec
 const run = (p: Page, part: number) => p.evaluate((part) => { for (const a of document.querySelector('.settings-layer')!.getAnimations({ subtree: true })) a.currentTime = Number(a.effect!.getComputedTiming().duration) * part }, part)
 const left = (p: Page, selector: string) => p.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().left))
 const list = '.settings-push.list', page = '.settings-push.page'
+
+test.skipIf(!ready || engine !== 'chromium')('Settings stays inset below the status bar and keeps its own drawer head', async () => {
+  const p = await open('reduce')
+  try {
+    const head = p.locator('.settings-layer.menu-drawer .settings-push.list .settings-phone-head')
+    const position = () => head.evaluate(el => {
+      const { top, height } = el.getBoundingClientRect()
+      return [top, height]
+    })
+    expect(await position()).toEqual([16, 84])
+    await safeArea(p, { top: 62, bottom: 34 })
+    await expect.poll(position).toEqual([72, 84])
+  } finally { await p.context().close() }
+}, 35_000)
 
 test.skipIf(!ready)('a section is pushed in from the right over the list, and Back takes it off again, on the app\'s navigation move', async () => {
   const p = await open('no-preference')

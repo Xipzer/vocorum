@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, safeArea, startFold, type Fold } from './fold-kit.ts'
 import { hubGap } from './hub-gap.ts'
 import { waitFor } from './helpers.ts'
 
@@ -51,6 +51,34 @@ async function open(mode: Mode, storage: Record<string, string> = {}, virtualClo
 const pills = (p: Page) => p.evaluate(() => (window as any).__pills as { at: number; text: string; alarm: boolean }[])
 // Its words: the line of the shared error (ErrorNote) when it is one, without its Retry button.
 const pillText = (p: Page) => p.evaluate(() => { const el = document.querySelector('.offline-notice:not(.share-again)'); return (el?.querySelector('.error-note-text') ?? el)?.textContent ?? '' })
+
+// Full-width phone pages place the same notice under the same header, including the status bar.
+for (const notifications of [false, true]) test.skipIf(!behaviour || Boolean(stage))(`phone notice clears the ${notifications ? 'Notifications' : 'chat'} header`, async () => {
+  const { p, away, back } = await open({ name: 'iPhone app', size: 'phone', options: APP })
+  try {
+    const header = notifications ? '.inbox-panel > .panel-head' : '.chat > .chat-header'
+    if (notifications) {
+      await p.evaluate(() => { location.hash = '#/inbox' })
+      await p.locator(header).getByText('Notifications', { exact: true }).waitFor()
+    }
+    const head = p.locator(header)
+    await head.waitFor()
+    await away({ update: true })
+    const notice = p.locator('.offline-notice.restarting')
+    await notice.waitFor({ timeout: 10_000 })
+    const position = () => notice.evaluate((el, selector) => {
+      const bar = document.querySelector(selector)!.getBoundingClientRect()
+      return [bar.bottom, el.getBoundingClientRect().top - bar.bottom]
+    }, header)
+    expect(await position()).toEqual([56, 8])
+    if (engine === 'chromium') {
+      await safeArea(p, { top: 62, bottom: 34 })
+      await expect.poll(position).toEqual([118, 8])
+    }
+    await back()
+    await notice.waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 35_000)
 
 for (const mode of MODES) {
   test.skipIf(!behaviour || Boolean(stage))(`a restart the hub announced and that is back in 2.5 s shows nothing (${mode.name})`, async () => {

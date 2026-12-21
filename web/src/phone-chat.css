@@ -130,9 +130,6 @@
    40pt box and the search as a 32pt one: ours are those boxes, each centred where its 44pt
    target was, and the target stays 44 around it. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .chat {
-    --header: 56px;
-  }
   .chat > .chat-header {
     padding-right: 10px;
   }
