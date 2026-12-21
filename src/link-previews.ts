@@ -24,6 +24,8 @@ import { readJson } from './http.ts'
 export const LINK_PREVIEWS_FEATURE = 'link-previews'
 export const PREVIEW_UPLOAD = 'preview:'
 const TOTAL_MS = 5_000
+// A message that changed while its preview was made is looked at again once it is left alone this long.
+const QUIET_MS = 2_000
 const HTML_BYTES = 512 * 1024
 const IMAGE_BYTES = 5 * 1024 * 1024
 const REDIRECTS = 3
@@ -209,7 +211,9 @@ export class LinkPreviews {
   private on = true
   private cache = new Map<string, Cached>()
   private unobserve: (() => void) | null = null
-  private busy = new Set<string>()
+  // Messages a preview is being made for, and whether each has changed since.
+  private busy = new Map<string, boolean>()
+  private stopped = false
   // A stand-in for tests. VOCORUM_PREVIEW_FETCH=off (every test run, tests/offline-setup.ts): the hub
   // never reaches the internet for a preview.
   fetcher: typeof safeFetch = (...args) => (process.env['VOCORUM_PREVIEW_FETCH'] === 'off' ? Promise.reject(new Error('previews offline')) : safeFetch(...args))
@@ -238,6 +242,7 @@ export class LinkPreviews {
   }
 
   stop() {
+    this.stopped = true
     this.unobserve?.()
   }
 
@@ -275,57 +280,77 @@ export class LinkPreviews {
     return found
   }
 
-  // The image, kept by the hub for the message's channel: devices load the hub's copy only.
-  private async image(src: string, channelId: string, signal: AbortSignal): Promise<PreviewEmbed['thumbnail'] | undefined> {
+  private async image(src: string, signal: AbortSignal): Promise<{ type: string; body: Buffer } | null> {
     try {
       const got = await this.fetcher(src, 'image/*', IMAGE_BYTES, signal)
-      if (!got.type.startsWith('image/') || got.body.length === 0 || got.body.length >= IMAGE_BYTES) return undefined
-      const type = got.type.split(';')[0]!.trim()
-      const ext = type.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'img'
-      const saved = await this.hub.attachments.save({ id: generateSnowflake(), filename: `preview.${ext}`, contentType: type, data: got.body, uploadedBy: `${PREVIEW_UPLOAD}${channelId}` })
-      return { url: saved.url, proxy_url: saved.url, ...(saved.width && { width: saved.width }), ...(saved.height && { height: saved.height }) }
+      if (!got.type.startsWith('image/') || got.body.length === 0 || got.body.length >= IMAGE_BYTES) return null
+      return { type: got.type.split(';')[0]!.trim(), body: got.body }
     } catch {
-      return undefined
+      return null
     }
+  }
+
+  // The image, kept by the hub for the message's channel: devices load the hub's copy only.
+  private async keep(image: { type: string; body: Buffer }, channelId: string): Promise<PreviewEmbed['thumbnail'] | undefined> {
+    const ext = image.type.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'img'
+    const saved = await this.hub.attachments.save({ id: generateSnowflake(), filename: `preview.${ext}`, contentType: image.type, data: image.body, uploadedBy: `${PREVIEW_UPLOAD}${channelId}` }).catch(() => null)
+    return saved ? { url: saved.url, proxy_url: saved.url, ...(saved.width && { width: saved.width }), ...(saved.height && { height: saved.height }) } : undefined
   }
 
   /** Adds a preview to a message that has a link and no embeds; the hub's readers get MESSAGE_UPDATE. */
   async preview(messageId: string) {
-    if (this.busy.has(messageId)) return
-    this.busy.add(messageId)
+    if (this.busy.has(messageId)) return void this.busy.set(messageId, true)
     try {
-      // Mirrored from Discord: Discord makes its embeds (its origin is written just after the create).
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      const [origin] = (await this.db.execute({ sql: "SELECT 1 AS yes FROM message_origins WHERE message_id = ? AND origin = 'discord'", args: [messageId] })).rows
-      if (origin) return
-      const prisma = this.hub.twin.prisma
-      const message = await prisma.message.findUnique({ where: { id: messageId } })
-      if (!message || message.flags & MessageFlags.SuppressEmbeds || JSON.parse(message.embeds || '[]').length) return
-      const links = [...new Set((message.content.replace(/<(https?:\/\/[^>\s]+)>/g, ' ').match(URLS) ?? []))].slice(0, 3)
-      if (!links.length) return
-      const signal = AbortSignal.timeout(TOTAL_MS)
-      let embed: PreviewEmbed | null = null
-      for (const link of links) {
-        const page = await this.page(link, signal)
-        if (!page.embed) continue
-        const thumbnail = page.image ? await this.image(page.image, message.channelId, signal) : undefined
-        if (page.embed.type === 'image' && !thumbnail) continue
-        embed = { ...page.embed, ...(thumbnail && { thumbnail }) }
-        break
+      for (;;) {
+        this.busy.set(messageId, false)
+        await this.make(messageId)
+        if (!this.busy.get(messageId)) return
+        // An agent still writing it: one look when it is done, not one for each edit.
+        while (this.busy.get(messageId)) {
+          this.busy.set(messageId, false)
+          await new Promise<void>((resolve) => setTimeout(resolve, QUIET_MS).unref())
+        }
+        if (this.stopped) return
       }
-      if (!embed || !message.content.includes(embed.url)) return
-      // A slow fetch cannot replace another preview or revive one the author hid.
-      const { content, flags, embeds, editedTimestamp } = message
-      const written = await prisma.message.updateMany({ where: { id: messageId, content, flags, embeds, editedTimestamp }, data: { embeds: JSON.stringify([embed]) } })
-      if (!written.count) return
-      const channel = await prisma.channel.findUnique({ where: { id: message.channelId }, select: { guildId: true } })
-      const guildId = channel?.guildId ?? undefined
-      const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: message.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: message.authorId } }, include: { user: true } }) : null])
-      const saved = await prisma.message.findUnique({ where: { id: messageId } })
-      if (!saved || saved.flags & MessageFlags.SuppressEmbeds) return
-      if (author) this.hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: saved.channelId })
     } finally {
       this.busy.delete(messageId)
     }
+  }
+
+  private async make(messageId: string) {
+    // Mirrored from Discord: Discord makes its embeds.
+    const [origin] = (await this.db.execute({ sql: "SELECT 1 AS yes FROM message_origins WHERE message_id = ? AND origin = 'discord'", args: [messageId] })).rows
+    if (origin) return
+    const prisma = this.hub.twin.prisma
+    const message = await prisma.message.findUnique({ where: { id: messageId } })
+    if (!message || message.flags & MessageFlags.SuppressEmbeds || JSON.parse(message.embeds || '[]').length) return
+    const links = [...new Set((message.content.replace(/<(https?:\/\/[^>\s]+)>/g, ' ').match(URLS) ?? []))].slice(0, 3)
+    if (!links.length) return
+    const signal = AbortSignal.timeout(TOTAL_MS)
+    let found: { embed: PreviewEmbed; image: { type: string; body: Buffer } | null } | null = null
+    for (const link of links) {
+      const page = await this.page(link, signal)
+      if (!page.embed) continue
+      const image = page.image ? await this.image(page.image, signal) : null
+      if (page.embed.type === 'image' && !image) continue
+      found = { embed: page.embed, image }
+      break
+    }
+    if (!found || !message.content.includes(found.embed.url)) return
+    // A slow fetch cannot replace another preview or revive one the author hid.
+    const { content, flags, embeds, editedTimestamp } = message
+    const unchanged = { id: messageId, content, flags, embeds, editedTimestamp }
+    if (found.image && !await prisma.message.count({ where: unchanged })) return
+    const thumbnail = found.image ? await this.keep(found.image, message.channelId) : undefined
+    if (found.embed.type === 'image' && !thumbnail) return
+    const embed: PreviewEmbed = { ...found.embed, ...(thumbnail && { thumbnail }) }
+    const written = await prisma.message.updateMany({ where: unchanged, data: { embeds: JSON.stringify([embed]) } })
+    if (!written.count) return
+    const channel = await prisma.channel.findUnique({ where: { id: message.channelId }, select: { guildId: true } })
+    const guildId = channel?.guildId ?? undefined
+    const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: message.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: message.authorId } }, include: { user: true } }) : null])
+    const saved = await prisma.message.findUnique({ where: { id: messageId } })
+    if (!saved || saved.flags & MessageFlags.SuppressEmbeds) return
+    if (author) this.hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: saved.channelId })
   }
 }

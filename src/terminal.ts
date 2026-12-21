@@ -53,7 +53,8 @@ type Session = {
   // On the monotonic clock, for the limits: openedAt is the stamp that is shown.
   openedTick: number
   lastInput: number
-  ready: boolean
+  // Whether the machine's shell started: told by the machine, or by the session's end.
+  started: PromiseWithResolvers<boolean>
   ended: boolean
   // Bytes the shell sent before the app's stream was open, so its prompt is not lost.
   early: Buffer[]
@@ -189,7 +190,7 @@ export class Terminal {
     }
     const s = this.sessionOf(link, Number(message.d?.['session']))
     if (!s) return
-    if (message.t === 'TERMINAL_READY') s.ready = true
+    if (message.t === 'TERMINAL_READY') s.started.resolve(true)
     else if (message.t === 'TERMINAL_COMMAND' && typeof message.d?.['line'] === 'string') void this.audit(s, 'command', maskSecrets(String(message.d['line']).slice(0, 8192)))
     else if (message.t === 'TERMINAL_END') void this.end(s, typeof message.d?.['error'] === 'string' ? `The shell ended: ${message.d['error']}` : 'The shell ended', false)
   }
@@ -207,6 +208,7 @@ export class Terminal {
   private async end(s: Session, reason: string, tellBot = true) {
     if (s.ended) return
     s.ended = true
+    s.started.resolve(false)
     this.sessions.delete(s.id)
     if (tellBot) this.toBot(s, 'TERMINAL_END', {})
     if (s.client && s.client.readyState === s.client.OPEN) {
@@ -306,20 +308,14 @@ export class Terminal {
     if (!link) throw new TerminalRefused('offline', 'The machine is offline')
     const now = Date.now()
     const tick = performance.now()
-    const s: Session = { id: crypto.randomBytes(12).toString('base64url'), num: link.next, machine, link, deviceId: v.device.id, deviceName: v.device.name, userId: v.userId, token: crypto.randomBytes(24).toString('base64url'), client: null, openedAt: now, openedTick: tick, lastInput: tick, ready: false, ended: false, early: [] }
+    const s: Session = { id: crypto.randomBytes(12).toString('base64url'), num: link.next, machine, link, deviceId: v.device.id, deviceName: v.device.name, userId: v.userId, token: crypto.randomBytes(24).toString('base64url'), client: null, openedAt: now, openedTick: tick, lastInput: tick, started: Promise.withResolvers(), ended: false, early: [] }
     link.next += 2
     this.sessions.set(s.id, s)
     this.toBot(s, 'TERMINAL_OPEN', { cols, rows })
-    const ready = await new Promise<boolean>((resolve) => {
-      const started = performance.now()
-      const check = () => {
-        if (s.ready) return resolve(true)
-        if (s.ended || performance.now() - started > READY_MS) return resolve(false)
-        setTimeout(check, 50)
-      }
-      check()
-    })
-    if (!ready) {
+    const timer = setTimeout(() => s.started.resolve(false), READY_MS)
+    const started = await s.started.promise
+    clearTimeout(timer)
+    if (!started) {
       await this.end(s, 'The machine did not start a shell')
       throw new TerminalRefused('offline', 'The machine did not start a shell')
     }

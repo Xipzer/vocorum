@@ -103,6 +103,40 @@ describe('on a hub', () => {
     expect(asked.filter((u) => u === 'https://news.example/story')).toHaveLength(1)
   })
 
+  test('a message that is still being written gets the card of its final text, and its page is not asked for with each edit', async () => {
+    const minted = await t.hub.store.addBot('laptop')
+    await t.hub.reload()
+    const bot = async (path: string, method: string, content: string) => (await fetch(`${t.hub.localUrl}/api/v10/channels/${channel}/${path}`, {
+      method, headers: { authorization: `Bot ${minted.clientId}:${minted.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ content }),
+    })).json() as Promise<{ id: string }>
+    // The site takes a moment to give its picture: the agent writes on meanwhile.
+    const before = t.hub.linkPreviews.fetcher
+    t.hub.linkPreviews.fetcher = async (...args) => { await new Promise((r) => setTimeout(r, 150)); return before(...args) }
+    const pictures = () => asked.filter((u) => u.endsWith('.png')).length
+    const kept = async () => Number((await t.hub.store.db.execute("SELECT count(*) AS n FROM attachments WHERE uploaded_by LIKE 'preview:%'")).rows[0]!['n'])
+    const [asks, files] = [pictures(), await kept()]
+    const { id } = await bot('messages', 'POST', 'reading https://news.example/story')
+    let text = ''
+    for (let i = 1; i <= 12; i++) {
+      await new Promise((r) => setTimeout(r, 60))
+      await bot(`messages/${id}`, 'PATCH', (text = `reading https://news.example/story${' and on'.repeat(i)}`))
+    }
+    const [embed] = await waitFor(async () => ((await stored(id)).length ? stored(id) : null))
+    expect(embed).toMatchObject({ title: 'A story', thumbnail: { url: expect.stringContaining('/attachments/') } })
+    expect((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id } })).content).toBe(text)
+    expect(pictures() - asks).toBeLessThanOrEqual(2)
+    expect(await kept() - files).toBe(1)
+    t.hub.linkPreviews.fetcher = before
+  })
+
+  test('a message from Discord keeps what Discord gave it: nothing is fetched', async () => {
+    const before = asked.length
+    await t.hub.mirror.message(null, { id: '900000000000000201', channel_id: channel, guild_id: t.config.guildId, content: 'from Discord https://discord-only.example/', author: { id: '900000000000000202', username: 'someone' }, timestamp: new Date().toISOString(), type: 0, attachments: [], embeds: [], mentions: [] } as Parameters<typeof t.hub.mirror.message>[1])
+    expect((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: '900000000000000201' } })).content).toContain('from Discord')
+    await new Promise((r) => setTimeout(r, 300))
+    expect(asked.length).toBe(before)
+  })
+
   test('a link that gives nothing leaves the message as it was; off, nothing is fetched', async () => {
     const quiet = await send('nothing here https://down.example/')
     await new Promise((r) => setTimeout(r, 300))
