@@ -234,12 +234,22 @@ export async function signedContext(context: BrowserContext, cookie: string, ori
   await context.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
 }
 
-export async function startFold({ args = [], classicScrollbars = false }: { args?: string[]; classicScrollbars?: boolean } = {}) {
+type FoldOptions = { args?: string[]; classicScrollbars?: boolean }
+export function startFold(options: FoldOptions = {}) {
+  return launchFold(startDemoBot, options)
+}
+
+// First use starts before the first machine has connected.
+export function startEmptyFold() {
+  return launchFold(async () => null, {})
+}
+
+async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | null>(start: (hub: Hub) => Promise<T>, { args = [], classicScrollbars = false }: FoldOptions) {
   const t = await startTestHub()
   await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
   await hub.start()
-  const demo = await startDemoBot(hub)
+  const demo = await start(hub)
   // Headless Chromium normally hides even the hit targets of native scrollbars.
   const browser = (engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun }) : await chromium.launch({
     executablePath, args,
@@ -302,7 +312,7 @@ export async function startFold({ args = [], classicScrollbars = false }: { args
     go,
     async stop() {
       await browser.close()
-      await demo.stop()
+      await demo?.stop()
       await hub.stop()
       fs.rmSync(t.paths.root, { recursive: true, force: true })
     },

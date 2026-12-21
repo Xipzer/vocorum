@@ -9,6 +9,7 @@ import { Avatar } from './Avatar.tsx'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { ProjectDialogs } from './NewProject.tsx'
 import { Icon } from './icons.tsx'
+import { navigationViewer } from './navigation-viewer.ts'
 import { bits, can, channelIcon, isPrivate, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { THREAD_TYPES, useStore } from './store.ts'
@@ -19,12 +20,12 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
   const locked = !thread && isPrivate(channel)
   const manage = !thread && can(P.MANAGE_CHANNELS, channel)
   // #general, where the first machine's agent answers: for lasting work, a project on that machine.
-  const projectsOn = useStore((d) => {
+  const machine = useStore((d) => {
     const general = d.state?.general_agent
     if (thread || d.state?.hub_owner !== true || general?.channel_id !== channel.id) return null
-    return d.machines.find((m) => m.name === general.machine)?.features?.includes('projects') ? general.machine : null
+    return general.machine
   })
-  const [project, setProject] = useState(false)
+  const viewer = useStore(d => machine ? navigationViewer(d.state) : '')
   return (
     <div className={`channel-start${thread ? ' thread-start' : locked ? ' private' : ''}`}>
       <span className="start-icon">
@@ -49,15 +50,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
         </div>
       )}
       {locked && <WhoCanSee channel={channel} />}
-      {projectsOn && !firstRun && (
-        <div className="start-project">
-          <p>One-off tasks fit here; for lasting work, start a new project.</p>
-          <button className="button small" onClick={() => setProject(true)}>
-            <Icon name="plus" size={16} /> <span>New project</span>
-          </button>
-        </div>
-      )}
-      {projectsOn && project && <ProjectDialogs machine={projectsOn} onClose={() => setProject(false)} />}
+      {machine && !firstRun && <GeneralProjects key={`${viewer}:${channel.id}:${machine}`} machine={machine} />}
       {firstRun && !thread && (
         <div className="start-steps">
           <AskInGeneral channelId={channel.id} />
@@ -65,6 +58,26 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
         </div>
       )}
     </div>
+  )
+}
+
+// Losing the connection removes the entry point, but the owner can still
+// cancel or retry an open form. Never transfer it to a different machine.
+function GeneralProjects({ machine }: { machine: string }) {
+  const available = useStore(d => d.machines.find(m => m.name === machine)?.features?.includes('projects'))
+  const [project, setProject] = useState(false)
+  return (
+    <>
+      {available && (
+        <div className="start-project">
+          <p>One-off tasks fit here; for lasting work, start a new project.</p>
+          <button className="button small" onClick={() => setProject(true)}>
+            <Icon name="plus" size={16} /> <span>New project</span>
+          </button>
+        </div>
+      )}
+      {project && <ProjectDialogs machine={machine} onClose={() => setProject(false)} />}
+    </>
   )
 }
 

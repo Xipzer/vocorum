@@ -5,12 +5,12 @@
 // them and brings servers over with its own buttons; instructions for an AI agent are the second way,
 // copied from the line under the steps, never a command for him to type.
 
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { HubDiscordCopy } from './DiscordCopy.tsx'
 import { native } from './native.ts'
 import { goTo } from './layers.ts'
-import { useStore } from './store.ts'
+import { store, useStore } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
 
@@ -33,6 +33,12 @@ export function AskInGeneral({ channelId }: { channelId?: string }) {
 export function FirstSteps() {
   const { copied, copy } = useCopyMark()
   const state = useStore(d => d.state)
+  // The live machine list doesn't carry the assignment of Home #general.
+  // Read it once when the first machine appears on an open welcome screen.
+  const joined = useStore(d => d.state?.hub_owner === true && !d.state.machines.length && d.machines.some(m => m.online))
+  useEffect(() => {
+    if (joined) void store.loadState().catch(() => {})
+  }, [joined])
   const health = state?.hub_owner === true && state.features?.includes('setup-health') === true
   const steps: { icon: IconName; title: string; note: ReactNode; run: () => void; copies?: string }[] = [
     ...(native ? [] : [{ icon: 'monitor' as const, title: 'Get the Vocorum app', note: 'For this computer and your phone', run: () => sessionActions.settings?.('devices') }]),

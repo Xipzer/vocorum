@@ -12,6 +12,7 @@ import { Icon } from './icons.tsx'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
 import { ProjectDialogs } from './NewProject.tsx'
+import { store } from './store.ts'
 import { ago, Group, Page } from './SettingsKit.tsx'
 
 const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
@@ -66,9 +67,17 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   const check = useCallback((fresh: boolean, returning = false) => {
     setChecking(true)
     setFailed(null)
+    const viewer = store.viewerGuard()
     api.setupHealth(fresh).then((next) => {
+      if (!viewer()) return
       latest.current = next
       setHealth(next)
+      // A machine can finish assigning #general after it first comes online.
+      // Check now should pick that up even if its capabilities haven't changed.
+      const state = store.data.state
+      if (fresh && state?.hub_owner && !state.general_agent && next.rows.some(r => r.run?.id === 'project-new' || r.run?.id === 'project-folders')) {
+        void store.loadState().catch(() => {})
+      }
       if (!returning || !away.current) return
       const { before, tries } = away.current
       if (next.servers_checked_at !== before) return void (away.current = null)
