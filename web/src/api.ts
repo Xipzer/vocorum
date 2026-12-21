@@ -355,16 +355,27 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
     if (owner !== writer() || !currentInput()) throw new ApiError(0, 'This window belongs to a previous account. Reload to continue.')
     headers.set('x-vocorum-input', writer()!)
   }
-  const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(() => {
-    throw new ApiError(0, "Can't reach the hub. Check the connection and try again.")
-  })
+  const lost = () => { throw new ApiError(0, "Can't reach the hub. Check the connection and try again.") }
+  const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(lost)
   if (response.ok) for (const heard of answered) heard()
-  const text = await response.text()
+  // The connection can also drop, or the request be ended, part of the way through the answer.
+  const text = await response.text().catch(lost)
   // A matching body alone cannot turn an accepted or partial response into a receipt.
   if (response.ok && expectedStatus !== undefined && response.status !== expectedStatus) {
     throw new ApiError(response.status, `Unexpected HTTP ${response.status}`)
   }
   return answer<T>(response.status, response.ok, text)
+}
+
+/** Asks the hub something that must come to an end: a request it never answers (the connection died without
+ *  a word, a phone's web view was put to sleep with it open) stays open for good, and holds up all that waits
+ *  on it. After `ms`, or once `stop` is aborted, it counts as not reached (ApiError 0). */
+export function within<T>(ms: number, ask: (signal: AbortSignal) => Promise<T>, stop = new AbortController(), words = "Can't reach the hub. Check the connection and try again."): Promise<T> {
+  return new Promise((resolve, reject) => {
+    stop.signal.addEventListener('abort', () => reject(new ApiError(0, words)), { once: true })
+    const late = window.setTimeout(() => stop.abort(), ms)
+    ask(stop.signal).then(resolve, reject).finally(() => window.clearTimeout(late))
+  })
 }
 
 // The hub's answer, from its status and text: the parsed body, or the error it names.
@@ -441,11 +452,11 @@ export const api = {
       { signal, ...(threadCard && { cache: 'no-store' }) }, 200),
   newest: (channelId: string, limit: number) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}`),
-  messagesAfter: (channelId: string, after: string, limit = 100) =>
-    call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}&after=${after}`),
+  messagesAfter: (channelId: string, after: string, limit = 100, signal?: AbortSignal) =>
+    call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}&after=${after}`, { signal }),
   dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
-  send: (channelId: string, body: { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number; secret_ok?: boolean }) =>
-    call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body }),
+  send: (channelId: string, body: { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number; secret_ok?: boolean }, signal?: AbortSignal) =>
+    call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body, signal }),
   edit: (channelId: string, messageId: string, content: string, edited_timestamp: string | null, secretOk = false) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content, edited_timestamp, ...(secretOk && { secret_ok: true }) } }),
   suppressEmbeds: (channelId: string, message: Message) => call(`/client/channels/${channelId}/messages/${message.id}`, { method: 'PATCH', json: { suppress_embeds: true, edited_timestamp: message.edited_timestamp ?? null } }),
   remove: (channelId: string, messageId: string) => call(`/client/channels/${channelId}/messages/${messageId}`, { method: 'DELETE' }),

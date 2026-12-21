@@ -15,7 +15,7 @@
 // short) or one for an agent's page waits in the message box, one a chat.
 import { useEffect, useSyncExternalStore } from 'react'
 import { inputHub, writer } from './input-owner.ts'
-import { ApiError, api, type Message } from './api.ts'
+import { ApiError, api, within, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, type Delivery } from './busy-contract.ts'
 import { noteAttachment } from './recording.ts'
 import { RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
@@ -222,10 +222,6 @@ let failures = 0
 // note on its way for good. Past this wait it counts as not reached: the note is kept, says it
 // waits, and goes again under the same nonce, which cannot make a second message.
 const POST_WAIT = 90_000
-const bounded = <T,>(work: Promise<T>, ms: number) => new Promise<T>((resolve, reject) => {
-  const late = window.setTimeout(() => reject(new ApiError(0, 'The hub did not answer. Recording kept.')), ms)
-  work.then(v => { window.clearTimeout(late); resolve(v) }, e => { window.clearTimeout(late); reject(e) })
-})
 // An upload is waited for as long as it moves, however slow the uplink: a long note on a phone's
 // uplink can take longer to send than to record. It ends only when nothing has gone for STALL_WAIT,
 // or the hub has not answered ANSWER_WAIT after the last byte (it converts the note first). Where
@@ -391,8 +387,8 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         if (how.via) return how.via('', [d.attachment!], nonce)
         const receipt = new Promise<void>(resolve => awaitingReply.set(key, resolve))
         try {
-          const reply = api.send(channelId, { content: '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d.delivery) })
-          return await Promise.race([receipt, bounded(reply, POST_WAIT)])
+          const reply = within(POST_WAIT, (signal) => api.send(channelId, { content: '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d.delivery) }, signal), undefined, 'The hub did not answer. Recording kept.')
+          return await Promise.race([receipt, reply])
         } finally { awaitingReply.delete(key) }
       }
       // A target's old upload may have expired. On an explicit attempt use

@@ -21,7 +21,7 @@
 // A message with files goes the same way once its files are up: they are the hub's already, so
 // the message names them by id, shows them in its row while it waits, and a resend with the same
 // nonce never posts them twice.
-import { ApiError, api, type Attachment, type Message } from './api.ts'
+import { ApiError, api, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, type Delivery } from './busy-contract.ts'
 import { writeDraft, readDraft, type DraftFile } from './draft.ts'
 import { FileGuardRefused, fileRevision, loadFiles, saveFiles } from './voiceDraft.ts'
@@ -615,7 +615,10 @@ export function arrived(nonce: string, m: Message) {
   if (!flight && !caller && claimed().includes(m.id)) return
   const original = flight ?? caller ?? selected(nonce)
   if (!original || original.owner !== sender() || original.author !== m.author.id || original.channelId !== m.channel_id) return
-  if (flight) inFlight = undefined
+  if (flight) {
+    inFlight = undefined
+    received?.()
+  }
   settle(original, m)
   claim(m.id)
   if (!update(nonce, row => sameIntent(row, original) ? null : undefined)) return
@@ -625,6 +628,18 @@ export function arrived(nonce: string, m: Message) {
 
 let running: Promise<void> | null = null
 let inFlight: Outgoing | undefined
+// How long the hub has to answer one send, with a floor of 2 kB/s for a slow uplink. Past that it goes again
+// under its nonce: the hub answers with the message it has, or takes it now. Without an end, one request
+// that died without a word held every later message back, in every chat and window, until a reload.
+const ANSWER_WAIT = 20_000
+// A hub without nonces cannot tell a second copy, so it is given longer.
+const ANSWER_WAIT_OLD = 90_000
+const answerWait = () => (keepsNonces() ? ANSWER_WAIT : ANSWER_WAIT_OLD)
+// The send now with the hub. `asking` ends its request; `received` only stops waiting for its answer: the
+// message is in the chat, and what waits behind it goes now.
+let asking: AbortController | undefined
+let asked = 0
+let received: (() => void) | undefined
 let again = false
 let timer: number | undefined
 let failures = 0
@@ -637,7 +652,7 @@ const retryLater = () => {
 }
 
 async function afterReconnect(o: Outgoing) {
-  const state = await api.state().catch(() => undefined)
+  const state = await within(ANSWER_WAIT, (signal) => api.state(undefined, signal)).catch(() => undefined)
   if (!state || inputOwner(state) !== o.owner || sender() !== o.owner || state.me.id !== o.author) return 'wait'
   const thread = state.threads.find((c) => c.id === o.channelId)
   const channel = thread ?? state.channels.find((c) => c.id === o.channelId)
@@ -751,7 +766,7 @@ async function sendAll() {
   }
 }
 
-const post = (o: Outgoing) => api.send(o.channelId, {
+const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { received = () => seen(undefined) }), within(answerWait() + o.content.length / 2, (signal) => api.send(o.channelId, {
   content: o.content,
   ...once(o.nonce),
   ...(o.attachments?.length && { attachmentIds: o.attachments.map((a) => a.id) }),
@@ -760,7 +775,7 @@ const post = (o: Outgoing) => api.send(o.channelId, {
   ...(o.reply && { message_reference: { message_id: o.reply.id }, allowed_mentions: { replied_user: o.reply.ping } }),
   ...deliveryFields(o.delivery),
   ...(o.secretOk && { secret_ok: true }),
-})
+}, signal), (asked = Date.now(), asking = new AbortController()))])
 
 async function postWithRecovery(o: Outgoing, generation: number) {
   try { return await post(o) } catch (e) {
@@ -801,7 +816,7 @@ const claim = (id: string) => {
 // His own message after what the chat held when he wrote it, with this nonce, or (where the hub
 // keeps none) with these words and not one that an earlier send from here turned out to be.
 async function already(o: Outgoing): Promise<Message | undefined> {
-  const { messages } = o.after ? await api.messagesAfter(o.channelId, o.after) : await api.messages(o.channelId)
+  const { messages } = await within(ANSWER_WAIT, (signal) => o.after ? api.messagesAfter(o.channelId, o.after, undefined, signal) : api.messages(o.channelId, undefined, signal))
   const mine = messages.filter((m) => m.channel_id === o.channelId && m.author.id === o.author && (!o.after || snowflakeGt(m.id, o.after)))
   const byNonce = mine.find((m) => m.nonce === o.nonce)
   if (byNonce) return byNonce
@@ -944,6 +959,9 @@ export function onBack(listener: () => void) {
 const back = () => {
   for (const o of read()) if (!o.failed && o.author === store.data.state?.me.id) interrupted.add(o.nonce)
   void drain()
+  // A send left unanswered went out on the connection that has just been lost: it goes again now. One
+  // that has only just gone (the page's first connection comes right after it) is on its way.
+  if (keepsNonces() && Date.now() - asked > 3_000) asking?.abort()
   for (const l of backs) l()
 }
 
