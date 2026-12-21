@@ -31,7 +31,43 @@ function artwork(id: string | null) {
   return known(v) ? v : FIRST
 }
 /** This browser's choice (a browser keeps it; an app keeps its own). */
-export const savedAppIcon = () => artwork(localStorage.getItem(KEY))
+export const savedAppIcon = () => artwork(read(KEY))
+
+function read(key: string) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
+// Home belongs to this web view, even when a shell owns the device icon.
+// An absent choice follows the theme. Never initialise it from the device.
+const HOME = 'homeIcon'
+export const THEME_ICON = 'theme'
+const homeIcons = [{ id: THEME_ICON, name: 'Theme' }, ...APP_ICONS]
+function savedHome() {
+  const id = twin(read(HOME))
+  return known(id) ? id : THEME_ICON
+}
+let home = savedHome()
+const homeListeners = new Set<() => void>()
+function subscribeHome(notify: () => void) {
+  homeListeners.add(notify)
+  return () => { homeListeners.delete(notify) }
+}
+function syncHome() {
+  const id = savedHome()
+  if (home === id) return
+  home = id
+  for (const notify of homeListeners) notify()
+}
+function pickHome(id: string) {
+  try {
+    if (id === THEME_ICON) localStorage.removeItem(HOME)
+    else if (known(id)) localStorage.setItem(HOME, id)
+  } catch { return }
+  syncHome()
+}
+export function useHomeIcon() {
+  return { current: useSyncExternalStore(subscribeHome, () => home), offered: homeIcons, pick: pickHome }
+}
 
 function tab(id: string) {
   const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
@@ -39,8 +75,8 @@ function tab(id: string) {
   if (link) link.href = id === FIRST ? '/favicon.svg' : tabUrl(id)
 }
 
-// Home and Settings share the device read, the optimistic choice and any rollback.
-let state = { current: FIRST, offered: APP_ICONS, scope: null as Native['scope'] | null }
+// Keep the device read, optimistic choice and rollback across Settings remounts.
+let state = { current: FIRST, offered: installed ? [] : APP_ICONS, scope: null as Native['scope'] | null }
 const listeners = new Set<() => void>()
 function show(current: string, scope = state.scope, offered = state.offered) {
   state = { current, scope, offered }
@@ -69,8 +105,10 @@ function subscribe(notify: () => void) {
 function pick(id: string) {
   if (!state.offered.some(i => i.id === id)) return
   if (!installed) {
-    if (id === FIRST) localStorage.removeItem(KEY)
-    else localStorage.setItem(KEY, id)
+    try {
+      if (id === FIRST) localStorage.removeItem(KEY)
+      else localStorage.setItem(KEY, id)
+    } catch { return }
     tab(id)
     show(id)
     return
@@ -95,9 +133,13 @@ export function useAppIcon() {
   return { ...useSyncExternalStore(subscribe, () => state), pick }
 }
 
-// Start the shell read alongside startup so Home can paint the right tile on first mount.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', e => {
+    if (e.key === HOME || e.key === null) syncHome()
+  })
+}
 if (installed) void load()
-else if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+else if (typeof window !== 'undefined') {
   const sync = () => {
     const current = savedAppIcon()
     if (current === state.current) return

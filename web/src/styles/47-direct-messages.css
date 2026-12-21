@@ -1,6 +1,15 @@
 /* Direct messages. The rail's Home button and a line under it; unread DMs as avatars. */
-.rail-home {
-  color: var(--text);
+.rail-home,
+.settings-theme-tile.icon.home-mark {
+  color: rgb(var(--tint-rgb));
+}
+.settings-theme-tile.icon.home-mark {
+  background: var(--rail-button, var(--bg-3));
+}
+.rail-home > svg,
+.home-mark > svg:not(.settings-theme-check) {
+  width: 100%;
+  height: 100%;
 }
 .rail-item.active .rail-home {
   color: var(--accent-ink);

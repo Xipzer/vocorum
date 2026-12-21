@@ -12,7 +12,7 @@ import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
 import { api, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
 import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme, type ThemeInfo } from './themes.ts'
-import { iconUrl, useAppIcon } from './app-icon.ts'
+import { iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
 import { setShowTouches, showingTouches } from './telemetry.ts'
 import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
 import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
@@ -23,7 +23,7 @@ import { ShortcutRows } from './Switcher.tsx'
 import { canPickOutput, outputs, setDeaf, setMute, setNoise, setOutput, useVoice } from './voice.ts'
 import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
-import { Icon, type IconName } from './icons.tsx'
+import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { chrome, WindowFrame } from './TitleBar.tsx'
 import { goTo, useBackEntry, useLayer, useModal } from './layers.ts'
@@ -1019,15 +1019,24 @@ function ThemeTiles({ themes: THEMES, value, onChange }: { themes: ThemeInfo[]; 
 
 // The app's icon, as Discord's App Icon row: the logo in each colourway, a ring on the one in use.
 function AppIcons() {
-  const { offered, current, pick, scope } = useAppIcon()
-  const note = scope === 'home' ? 'The icon on your Home Screen. Saved on this device.' : scope === 'running' ? 'The icon in the Dock or taskbar while Vocorum is open. Saved on this device.' : native ? 'This version of the app cannot change its own icon yet.' : 'The icon in this browser’s tab. Saved on this device.'
+  const home = useHomeIcon()
+  const device = useAppIcon()
+  const [inApp, setInApp] = useState(true)
+  const { offered, current, pick } = inApp ? home : device
+  const note = inApp ? 'The Direct Messages button. Theme follows your current colours.' :
+    device.scope === 'home' ? 'The icon on your Home Screen. Saved on this device.' : device.scope === 'running' ? 'The icon in the Dock or taskbar while Vocorum is open. Saved on this device.' : native ? 'The device icon is unavailable in this app.' : 'The icon in this browser’s tab. Saved on this device.'
   return (
     <Group title="App icon" note={note}>
+      <div className="settings-icon-target" role="group" aria-label="Icon location">
+        <button type="button" aria-pressed={inApp} onClick={() => setInApp(true)}>In app</button>
+        <button type="button" aria-pressed={!inApp} onClick={() => setInApp(false)}>On device</button>
+      </div>
       <div className="settings-themes" role="radiogroup" aria-label="App icon">
         {offered.map((i) => (
           <label key={i.id} className={`settings-theme${current === i.id ? ' on' : ''}`}>
-            <input type="radio" name="app-icon" value={i.id} checked={current === i.id} disabled={Boolean(native) && scope === null} onChange={() => pick(i.id)} />
-            <span className="settings-theme-tile icon" aria-hidden="true" style={{ backgroundImage: `url("${iconUrl(i.id)}")` }}>
+            <input type="radio" name="app-icon" value={i.id} checked={current === i.id} onChange={() => pick(i.id)} />
+            <span className={`settings-theme-tile icon${i.id === THEME_ICON ? ' home-mark' : ''}`} aria-hidden="true" style={i.id === THEME_ICON ? undefined : { backgroundImage: `url("${iconUrl(i.id)}")` }}>
+              {i.id === THEME_ICON && <VocorumGlyph size={56} />}
               {current === i.id && (
                 <svg className="settings-theme-check" viewBox="0 0 24 24">
                   <path d="M6 12.5l4 4L18 8" />

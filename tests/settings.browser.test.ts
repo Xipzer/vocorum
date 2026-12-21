@@ -571,6 +571,8 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
   await openSettings(page)
   await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
   const row = (p: Page) => dialog(p).getByRole('radiogroup', { name: 'App icon' })
+  const onDevice = (p: Page) => dialog(p).getByRole('button', { name: 'On device', exact: true }).click()
+  await onDevice(page)
   const icons = row(page)
   await icons.scrollIntoViewIfNeeded()
   // The list and order are web/src/app-icons.json's; the first is the default.
@@ -646,6 +648,7 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
     await q.getByRole('button', { name: 'Channels' }).first().click().catch(() => {})
     await openSettings(q)
     await dialog(q).getByRole('button', { name: /Appearance/ }).first().click()
+    await onDevice(q)
     expect(await row(q).getByRole('radio').count()).toBe(list.length)
     for (const [where, p] of [['desktop', page], ['phone', q]] as const) {
       const themes = dialog(p).getByRole('radiogroup', { name: 'Theme', exact: true })
@@ -666,6 +669,7 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
   // The default again: the page's own file, nothing stored.
   await openSettings(page)
   await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
+  await onDevice(page)
   await dialog(page).getByRole('radiogroup', { name: 'App icon' }).getByText(list[0]!.name, { exact: true }).click()
   expect(await tab()).toBe('/favicon.svg')
   expect(await page.evaluate(() => localStorage.getItem('appIcon'))).toBeNull()
@@ -680,6 +684,7 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
   await expect.poll(tab).toBe(`/icons/small/${twin}.svg`)
   await openSettings(page)
   await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
+  await onDevice(page)
   expect(await dialog(page).getByRole('radiogroup', { name: 'App icon' }).getByRole('radio', { name: list.find((i) => i.id === twin)!.name }).isChecked()).toBe(true)
   await dialog(page).getByRole('radiogroup', { name: 'App icon' }).getByText(list[0]!.name, { exact: true }).click()
   await page.keyboard.press('Escape')

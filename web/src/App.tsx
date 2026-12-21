@@ -78,8 +78,8 @@ import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns
 
 initColumns()
 import { CountBadge } from './CountBadge.tsx'
-import { Icon, type IconName } from './icons.tsx'
-import { iconUrl, useAppIcon } from './app-icon.ts'
+import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
+import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
 import { afterLanding, goTo, layerOpen, linkEntry, passingEntry, useLayer, writeEntry } from './layers.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
@@ -1519,7 +1519,7 @@ function GuildRail({ guilds, current, route, railPick, onGuild, onOpen, onPress 
 // Discord's Home button and, under it, a direct message with unread messages as its
 // person's avatar with the count; a line parts them from the global entries.
 function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: string) => void }) {
-  const icon = useAppIcon()
+  const { current: icon } = useHomeIcon()
   const state = useStore((d) => d.state)!
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
@@ -1531,8 +1531,8 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
     <>
       <button className={`rail-item${home ? ' active' : ''}${!home && unread.length ? ' unread' : ''}`} onClick={() => onGuild(DM_GUILD)} title="Direct Messages" aria-label="Direct messages" aria-current={home}>
         <i className="rail-pip"><i /></i>
-        <span className="rail-guild rail-home has-icon">
-          <img src={iconUrl(icon.current)} alt="" draggable={false} />
+        <span className={`rail-guild rail-home${icon === THEME_ICON ? '' : ' has-icon'}`}>
+          {icon === THEME_ICON ? <VocorumGlyph size={40} /> : <img src={iconUrl(icon)} alt="" draggable={false} />}
         </span>
       </button>
       {unread.slice(0, 5).map((c) => {

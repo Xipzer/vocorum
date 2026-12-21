@@ -12,7 +12,7 @@ import { forgetWallpaper } from './chat-wallpaper.ts'
 import { forgetMessages } from './message-cache.ts'
 
 // voice:input is where a microphone choice goes; today only the speaker has a picker.
-const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'accentColour', 'messageDisplay', 'groupSpace', 'chatFont', 'timeFormat', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf'])
+const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'homeIcon', 'accentColour', 'messageDisplay', 'groupSpace', 'chatFont', 'timeFormat', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf'])
 const KEPT_SESSION = new Set(['fresh:tried'])
 
 export async function signOut() {

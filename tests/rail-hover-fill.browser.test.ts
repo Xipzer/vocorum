@@ -13,7 +13,7 @@ const paint = (l: Locator) => l.evaluate((el) => { const s = getComputedStyle(el
 
 for (const theme of ['vocorum', 'dark'])
   test.skipIf(!behaviour)(`${theme}: hover fills initials and preserves Home artwork, including when selected`, async () => {
-    const p = await f.page({ width: 1600, height: 1000 }, { theme, appIcon: 'pink-satin' })
+    const p = await f.page({ width: 1600, height: 1000 }, { theme, homeIcon: 'pink-satin' })
     try {
       await rewriteState(p, s => ({ ...s, guilds: [...s.guilds, { id: '3001', name: 'Grey Stone', icon: null }] }))
       await f.go(p, `#/c/${f.demo.kimaki.id}`)

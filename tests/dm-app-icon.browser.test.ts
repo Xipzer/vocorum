@@ -22,21 +22,30 @@ const picker = async (p: Page) => {
   return group
 }
 
-// The shell owns the choice. Deliberately seed an unrelated browser choice.
-for (const device of ['windows', 'tablet', 'phone', 'unsupported'] as const)
-  test.skipIf(!behaviour)(`${device}: Direct Messages shows the device icon before Settings, then follows the picker`, async () => {
-    const touch = device === 'tablet' || device === 'phone'
-    const p = await f.page(device === 'tablet' ? { width: 1024, height: 900 } : device === 'phone' ? 'phone' : 'desktop',
+const location = (p: Page, name: 'In app' | 'On device') => p.getByRole('group', { name: 'Icon location' }).getByRole('button', { name }).click()
+const ids = icons.map(i => i.id)
+const legacy = ['vocorum', 'pink', 'blurple', 'cyan', 'paper', 'onyx']
+const checked = (p: Page) => p.locator('input[name="app-icon"]:checked').inputValue()
+const choices = (p: Page) => p.locator('input[name="app-icon"]').evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))
+const saved = (p: Page) => p.evaluate(() => [localStorage.getItem('homeIcon'), localStorage.getItem('appIcon')])
+
+for (const device of ['windows', 'tablet', 'phone', 'old iOS', 'unsupported'] as const)
+  test.skipIf(!behaviour)(`${device}: Home stays independent through device confirmation, remount and rollback`, async () => {
+    const old = device === 'old iOS'
+    const phone = device === 'phone' || old
+    const touch = device === 'tablet' || phone
+    const p = await f.page(device === 'tablet' ? { width: 1024, height: 900 } : phone ? 'phone' : 'desktop',
       { appIcon: 'paper', theme: touch ? 'dark' : 'vocorum' }, touch ? { touch, ios: [...IOS_APP_FEATURES, 'app-icon'] } : { windows: true })
     try {
       if (!touch) await p.route('**/app/info', r => r.fulfill({ json: { platform: 'windows', version: '0.2.80', paired: true, signedOut: false, origin: f.origin, features: device === 'unsupported' ? [] : ['app-icon'] } }))
-      let current = 'pink-satin', reads = 0
+      const supported = old ? legacy : touch ? ids : ['pink-satin', 'cyan', 'mercury', 'onyx', 'future']
+      let current = device === 'tablet' ? 'blurple-satin' : 'onyx', reads = 0
       const writes: string[] = []
       const replies: ((ok: boolean) => void)[] = []
       await p.exposeFunction('iconCommand', async (cmd: string, id: string) => {
         if (cmd === 'app_icons') {
           reads++
-          return { current, choices: ['pink-satin', 'cyan', 'mercury'], scope: touch ? 'home' : 'running' }
+          return { current, choices: supported, scope: touch ? 'home' : 'running' }
         }
         writes.push(id)
         if (!await new Promise<boolean>(resolve => replies.push(resolve))) throw new Error('Declined')
@@ -49,41 +58,59 @@ for (const device of ['windows', 'tablet', 'phone', 'unsupported'] as const)
           ? window.iconCommand(cmd, args?.id) : base(cmd, args)
       })()`)
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
-      if (device === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      if (phone) await p.getByRole('button', { name: 'Channels' }).first().tap()
       await home(p).waitFor()
       const unsupported = device === 'unsupported'
-      await expect.poll(() => artwork(p)).toBe(`/icons/${unsupported ? icons[0]!.id : current}.svg`)
+      await home(p).locator('.rail-home svg').waitFor()
+      expect(await home(p).locator('.rail-home svg').evaluate(el => el.getBoundingClientRect().width)).toBe(touch ? 48 : 40)
       if (process.env['DM_ICON_SHOTS']) await home(p).screenshot({ path: `${process.env['DM_ICON_SHOTS']}/${device}.png` })
       const group = await picker(p)
+      expect(await choices(p)).toEqual(['theme', ...ids])
+      expect(await checked(p)).toBe('theme')
+      expect(await group.locator('.home-mark').evaluate(el => [el.clientWidth, el.clientHeight])).toEqual([56, 56])
+      if (process.env['DM_ICON_SHOTS']) await group.locator('..').screenshot({ path: `${process.env['DM_ICON_SHOTS']}/${device}-picker.png` })
+      await group.getByText('Mercury', { exact: true }).click()
+      await expect.poll(() => artwork(p)).toBe('/icons/mercury.svg')
+      expect(await saved(p)).toEqual(['mercury', 'paper'])
+      await location(p, 'On device')
+      expect(writes).toEqual([])
       if (unsupported) {
-        expect(await group.locator('input:enabled').count()).toBe(0)
+        expect(await choices(p)).toEqual([])
         expect(reads).toBe(0)
         return
       }
-      expect(await group.locator('input:checked').inputValue()).toBe(current)
-      expect(await group.locator('input').count()).toBe(3)
+      expect(await checked(p)).toBe(current)
+      expect(await choices(p)).toEqual(ids.filter(id => supported.includes(id)))
       await group.getByText('Cyan', { exact: true }).click()
-      await expect.poll(() => artwork(p)).toBe('/icons/cyan.svg')
-      await group.getByText('Mercury', { exact: true }).click()
+      const last = old ? 'pink' : 'pink-satin'
+      await group.getByText(old ? 'Pink' : 'Pink Satin', { exact: true }).click()
       await expect.poll(() => artwork(p)).toBe('/icons/mercury.svg')
       expect(writes).toEqual(['cyan'])
+      await location(p, 'In app')
+      expect(await checked(p)).toBe('mercury')
+      await group.getByText('Onyx Satin', { exact: true }).click()
+      await expect.poll(() => artwork(p)).toBe('/icons/onyx-satin.svg')
       if (!touch) {
         await p.keyboard.press('Escape')
         await group.waitFor({ state: 'detached' })
         await picker(p)
+        expect(await checked(p)).toBe('onyx-satin')
       }
-      expect(await group.locator('input:checked').inputValue()).toBe('mercury')
+      await location(p, 'On device')
+      expect(await checked(p)).toBe(last)
       replies.shift()!(true)
       await expect.poll(() => writes.length).toBe(2)
-      expect(await artwork(p)).toBe('/icons/mercury.svg')
+      expect(await artwork(p)).toBe('/icons/onyx-satin.svg')
       replies.shift()!(false)
-      await expect.poll(() => artwork(p)).toBe('/icons/cyan.svg')
-      expect(await group.locator('input:checked').inputValue()).toBe('cyan')
-      expect(writes).toEqual(['cyan', 'mercury'])
+      await expect.poll(() => checked(p)).toBe('cyan')
+      expect(writes).toEqual(['cyan', last])
       expect(reads).toBe(1)
-      expect(await p.evaluate(() => localStorage.getItem('appIcon'))).toBe('paper')
+      expect(await saved(p)).toEqual(['onyx-satin', 'paper'])
       await p.reload()
-      await expect.poll(() => artwork(p)).toBe('/icons/cyan.svg')
+      await expect.poll(() => artwork(p)).toBe('/icons/onyx-satin.svg')
+      await expect.poll(() => reads).toBe(2)
+      expect(current).toBe('cyan')
+      expect(writes).toEqual(['cyan', last])
     } finally { await p.context().close() }
   }, 60_000)
 
@@ -100,9 +127,16 @@ test.skipIf(!behaviour)('browser: a full icon on Home, the small cut in the tab,
     const group = await picker(p)
     await group.getByText('Paper Satin', { exact: true }).click()
     await expect.poll(() => artwork(p)).toBe('/icons/paper-satin.svg')
-    expect(await p.locator('link[rel="icon"]').getAttribute('href')).toBe('/icons/small/paper-satin.svg')
+    const tab = () => p.locator('link[rel="icon"]').getAttribute('href')
+    expect(await tab()).toBe('/favicon.svg')
+    await location(p, 'On device')
+    expect(await checked(p)).toBe('blurple-satin')
+    await group.getByText('Onyx', { exact: true }).click()
+    expect(await tab()).toBe('/icons/small/onyx.svg')
+    expect(await saved(p)).toEqual(['paper-satin', 'onyx'])
     await p.reload()
     await expect.poll(() => artwork(p)).toBe('/icons/paper-satin.svg')
+    expect(await tab()).toBe('/icons/small/onyx.svg')
     await p.mouse.move(600, 300)
     const pip = () => home(p).locator('.rail-pip').evaluate(el => {
       const box = el.getBoundingClientRect()
@@ -116,5 +150,56 @@ test.skipIf(!behaviour)('browser: a full icon on Home, the small cut in the tab,
     await p.locator('.rail-item.active .rail-home').waitFor()
     expect(await pip()).toBeGreaterThan(unread)
     expect(await artwork(p)).toBe('/icons/paper-satin.svg')
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${size} browser: legacy tab choice, independent storage and reset`, async () => {
+  const p = await f.page(size, { appIcon: 'onyx-liquid', homeIcon: 'unknown' })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await home(p).locator('svg').waitFor()
+    const group = await picker(p)
+    const tab = () => p.locator('link[rel="icon"]').getAttribute('href')
+    expect(await tab()).toBe('/icons/small/onyx-satin.svg')
+    expect(await checked(p)).toBe('theme')
+    await group.getByText('Cyan', { exact: true }).click()
+    expect(await saved(p)).toEqual(['cyan', 'onyx-liquid'])
+    await group.getByText('Theme', { exact: true }).click()
+    expect(await saved(p)).toEqual([null, 'onyx-liquid'])
+    const other = await p.context().newPage()
+    await other.goto(`${f.origin}/favicon.svg`)
+    await other.evaluate(() => localStorage.setItem('homeIcon', 'pink'))
+    await expect.poll(() => artwork(p)).toBe('/icons/pink.svg')
+    expect(await tab()).toBe('/icons/small/onyx-satin.svg')
+    await other.evaluate(() => localStorage.removeItem('appIcon'))
+    await expect.poll(tab).toBe('/favicon.svg')
+    expect(await checked(p)).toBe('pink')
+    await other.evaluate(() => localStorage.removeItem('homeIcon'))
+    await expect.poll(() => checked(p)).toBe('theme')
+    expect(await home(p).locator('img').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a blocked icon save preserves both confirmed choices', async () => {
+  const p = await f.page('desktop', { homeIcon: 'mercury', appIcon: 'onyx' })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const group = await picker(p)
+    await p.evaluate(() => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'homeIcon' || key === 'appIcon') throw new DOMException('Full', 'QuotaExceededError')
+        set.call(this, key, value)
+      }
+    })
+    await group.getByText('Paper', { exact: true }).click()
+    expect(await checked(p)).toBe('mercury')
+    await location(p, 'On device')
+    await group.getByText('Cyan', { exact: true }).click()
+    expect(await checked(p)).toBe('onyx')
+    expect(await saved(p)).toEqual(['mercury', 'onyx'])
+    expect(await artwork(p)).toBe('/icons/mercury.svg')
+    expect(await p.locator('link[rel="icon"]').getAttribute('href')).toBe('/icons/small/onyx.svg')
   } finally { await p.context().close() }
 }, 60_000)
