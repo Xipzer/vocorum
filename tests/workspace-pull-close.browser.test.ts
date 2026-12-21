@@ -52,7 +52,7 @@ async function fixture(app: boolean, desktop = false, first = false) {
       expect.soft(writes.filter(x => /actions|messages|answers/.test(x))).toEqual([])
       expect.soft(await p.evaluate(() => (window as any).opened)).toEqual([])
     } finally {
-      await p.context().route('**/*', r => r.abort())
+      await p.context().route('**/*', r => r.abort().catch(() => {}))
       await p.unrouteAll({ behavior: 'wait' })
       await p.context().close()
     }
@@ -108,8 +108,14 @@ async function ask(q: Q) {
   }, asked)
   const dialog = q.p.getByRole('dialog', { name: 'Open this link?' })
   await dialog.waitFor({ timeout: 3000 })
+  // He sees it before he acts: its Back entry is written within the frame it first shows (measured
+  // below), and a Back in that same frame is one he pressed before it showed, for the Workspace.
+  await frames(q.p)
   return dialog
 }
+// BACK_REPEAT=<n> runs each Back test n times, for the counts of a race.
+const REPEAT = Number(process.env['BACK_REPEAT'] ?? 1)
+const each = (name: string) => (REPEAT > 1 ? Array.from({ length: REPEAT }, (_, i) => `${name} #${i + 1}`) : [name])
 
 for (const app of [false, true]) {
   const mode = app ? 'app' : 'browser'
@@ -135,7 +141,7 @@ for (const app of [false, true]) {
   }, 20_000)
   // Back takes the top layer first: the request is answered no, the Workspace stays. The next
   // Back closes the Workspace, and the keyboard goes to the chat.
-  test.skipIf(!behaviour)(`pull close ${mode}: Back answers a link request no, then closes`, async () => {
+  for (const name of each(`pull close ${mode}: Back answers a link request no, then closes`)) test.skipIf(!behaviour)(name, async () => {
     const q = await fixture(app)
     try {
       const dialog = await ask(q)
@@ -168,7 +174,7 @@ for (const app of [false, true]) {
 }
 
 // The desktop Workspace leaves by Back the same way: the keyboard goes to the chat it covered.
-test.skipIf(!behaviour)('pull close desktop: Back closes the Workspace, focus to the chat', async () => {
+for (const name of each('pull close desktop: Back closes the Workspace, focus to the chat')) test.skipIf(!behaviour)(name, async () => {
   const q = await fixture(false, true)
   try {
     const dialog = await ask(q)
@@ -236,5 +242,32 @@ test.skipIf(!behaviour)('back desktop: a kept-open Workspace stays for a bare ad
     await q.p.goBack()
     await q.p.goBack()
     await expect.poll(() => q.pop.count(), { timeout: 3000 }).toBe(0)
+  } finally { await q.close() }
+}, 20_000)
+
+// A layer's Back entry follows its first paint by at most a frame (useBackEntry writes it once the
+// steps of layers.ts have landed): no Back a person can press after seeing the request reaches the
+// Workspace's entry instead.
+for (const size of ['desktop', 'phone'] as const) for (const name of each(`back ${size}: the link request has its Back entry within the frame it first shows`)) test.skipIf(!behaviour)(name, async () => {
+  const q = await fixture(false, size === 'desktop')
+  try {
+    await q.p.evaluate(() => {
+      const w = window as any
+      w.shown = 0
+      const base = (history.state?.layers ?? []).length
+      const tick = () => {
+        const d = document.querySelector('[role=dialog]')
+        const entry = (history.state?.layers ?? []).length > base
+        if (d && d.getClientRects().length && !entry) w.shown++
+        if (!entry || !d) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+    const frame = (await (await q.pop.locator('.wsp-frame').elementHandle())!.contentFrame())!
+    await frame.locator('h1').click()
+    await frame.evaluate(url => parent.postMessage({ jsonrpc: '2.0', id: 7, method: 'ui/open-link', params: { url } }, '*'), asked)
+    await q.p.getByRole('dialog', { name: 'Open this link?' }).waitFor({ timeout: 3000 })
+    await expect.poll(() => q.p.evaluate(() => (history.state?.layers ?? []).length)).toBeGreaterThan(0)
+    expect(await q.p.evaluate(() => (window as any).shown)).toBeLessThanOrEqual(1)
   } finally { await q.close() }
 }, 20_000)

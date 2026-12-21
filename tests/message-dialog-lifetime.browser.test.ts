@@ -35,7 +35,7 @@ async function setup(phone: boolean, channel = false) {
   }
   const close = async () => {
     try { expect.soft(await p.locator('.reply-ping').count()).toBe(0) } finally {
-      await p.context().route('**/*', r => r.abort())
+      await p.context().route('**/*', r => r.abort().catch(() => {}))
       await p.unrouteAll({ behavior: 'wait' })
       await p.context().close()
     }

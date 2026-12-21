@@ -5,7 +5,7 @@
 .board-heading h2 { font: 600 16px/22px var(--font); color: var(--text-strong); margin: 2px 0; overflow-wrap: anywhere; }
 .board-heading .look-versions { flex: none; }
 .board-byline, .board-changes, .board-notice { padding: 4px 8px; font-size: 12px; line-height: 16px; }
-.board-changes, .board-notice { color: var(--text-muted); }.board-notice button { color: var(--accent); }
+.board-changes, .board-notice { color: var(--text-muted); }.board-notice button { color: var(--link); }
 .board-section { margin: 14px 0 0; }
 .board-line { display: flex; align-items: flex-start; gap: 6px; position: relative; padding: 4px 8px; border-radius: 4px; }
 .board-line[data-changed] { background: var(--fill-selected); }

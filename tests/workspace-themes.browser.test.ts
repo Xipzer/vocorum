@@ -73,7 +73,7 @@ async function page(theme: string, size: 'desktop' | 'phone', accent?: string) {
   await p.route('**/client/**', r => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ json: {} })))
   await p.addInitScript(`window.contrast = ${contrast.toString()}`)
   await p.addInitScript(() => { if (top === window) window.open = () => null })
-  const close = async () => { await p.context().route('**/*', r => r.abort()); await p.unrouteAll({ behavior: 'wait' }); await p.context().close() }
+  const close = async () => { await p.context().route('**/*', r => r.abort().catch(() => {})); await p.unrouteAll({ behavior: 'wait' }); await p.context().close() }
   return { p, close }
 }
 const settle = (p: Page) => p.evaluate(async () => {

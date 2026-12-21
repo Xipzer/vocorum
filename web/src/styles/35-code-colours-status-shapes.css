@@ -16,7 +16,7 @@
 .diff-line { display: block; margin: 0 calc(-1 * var(--code-pad, 0px)); padding: 0 var(--code-pad, 0px); }
 .diff-add { color: var(--code-add); background: var(--code-add-bg); }
 .diff-del { color: var(--code-del); background: var(--code-del-bg); }
-.diff-hunk { color: var(--code-com); }
+.diff-hunk { color: var(--hunk-text); }
 
 /* Machine tokens in prose. */
 .sem-id {

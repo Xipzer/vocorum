@@ -149,11 +149,15 @@
      of a text file's preview. */
   --warn-text: var(--warn);
   /* Other status words, as --warn-text: the status colour where it reads as text (4.5:1) on the theme's
-     grounds, under the pointer too (a Board's files and asks). Info is the theme's link colour, never the
-     accent: an accent he picks is for fills and marks, not for words. */
+     grounds, under the pointer too (a Board's files and asks). Info is never the accent: an accent he
+     picks is for fills and marks, not for words. Discord's themes give info their link blue; Vocorum's
+     link is pink, working's colour, so its info is a blue of its own (8.5:1 on black, apart from both
+     working's pink and, with a pink accent, its cyan). */
   --ok-text: var(--ok);
   --busy-text: var(--busy);
-  --info-text: var(--link);
+  --info-text: #8c9fff;
+  /* A diff's hunk line (@@ -1 +1 @@) is words, not a comment: the comment grey is below 4.5:1 on code. */
+  --hunk-text: var(--text-muted);
   /* The picture viewer's words and buttons, on its own black backdrop in every theme, Light included. */
   --on-media: #ffffff;
   --on-media-muted: rgb(255 255 255 / 0.64);
