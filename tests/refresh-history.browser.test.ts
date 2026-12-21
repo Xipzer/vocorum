@@ -2,6 +2,39 @@ import { expect, test, vi } from 'vitest'
 import { store } from '../web/src/store.ts'
 import { api, type Message } from '../web/src/api.ts'
 
+test('refused Shift Delete history: an older target needs coverage on both sides, without changing the read position', async () => {
+  const s = new (store.constructor as new () => typeof store)()
+  const read = vi.spyOn(api, 'messages')
+  const close = s.show('3')
+  try {
+    const list = Array.from({ length: 160 }, (_, i) => ({
+      channel_id: '3', id: String(1000 + i), timestamp: new Date(1700000000000 + i).toISOString(),
+    } as Message))
+    const target = list[70]!
+    const page = { list, hasMore: true, loading: false, readAt: 'original', sent: '1159', gaps: [{ after: '1010', before: '1011' }] }
+    s.data.messages = { '3': page }
+    s.data.seen = { '3': '1085' }
+    const check = async (messages: Message[], hasMore: boolean) => {
+      read.mockResolvedValueOnce({ messages, hasMore })
+      await s.recheckHistoryRow('3', target.id, () => true)
+      expect(read).toHaveBeenLastCalledWith('3', list[72]!.id)
+    }
+    await check(list.slice(20, 70), true) // no later row inside the bounded page
+    await check(list.slice(71, 121), true) // no earlier row, despite a full page
+    await check(list.slice(22, 72), true) // target still present
+    expect(s.data.messages['3']).toBe(page)
+    await check([...list.slice(21, 70), list[71]!], true)
+    const after = s.data.messages['3']!
+    expect(after).toEqual({ ...page, list: list.filter(m => m !== target) })
+    expect(after.list[69]).toBe(list[69])
+    expect(after.list[70]).toBe(list[71])
+    expect(s.data.seen).toEqual({ '3': '1085' })
+  } finally {
+    read.mockRestore()
+    close()
+  }
+})
+
 test('one live append does not reindex history; late arrivals and repeated ids stay ordered and unique', () => {
   const close = store.show('2')
   let reads = 0

@@ -7,7 +7,7 @@ import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
-import { KEEP_CHATS, keepPage, keptPage, messagesRead, openMessages } from './message-cache.ts'
+import { KEEP_CHATS, keepPage, keptPage, messagesRead, openMessages, removeKeptMessages } from './message-cache.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_UPDATED } from './board-document.ts'
 import { patchLive } from './board-live.ts'
@@ -2184,6 +2184,47 @@ class Store {
     for (const id of ids) if (this.isBookmarked(id)) this.editBookmarks(`saved:${id}`, unsave(id))
     // A loaded thread can also show its parent's starter.
     for (const t of this.data.state?.threads ?? []) if (t.parent_id === channelId && this.data.messages[t.id]?.list.some((m) => gone.has(m.id))) this.patchMessages(t.id, remove)
+  }
+
+  // A single-message 404 can also mean a different reader. Only a new,
+  // authorised history page spanning this row can establish its absence.
+  async recheckHistoryRow(channelId: string, id: string, current: () => boolean) {
+    const list = this.data.messages[channelId]?.list
+    if (!list || !current()) return
+    const index = list.findIndex(m => m.channel_id === channelId && m.id === id)
+    if (index < 0) return
+    const target = list[index]!
+    // The before cursor is exclusive. Leave the next real row inside the
+    // page so even an old target can be bracketed without paging to the tail.
+    let next = 0, before: string | undefined
+    for (let i = index + 1; i < list.length; i++) {
+      const row = list[i]!
+      if (row.channel_id !== channelId || row.local || row.pending) continue
+      if (++next === 2) { before = row.id; break }
+    }
+    const page = await api.messages(channelId, before).catch(() => null)
+    if (!current() || !page || !Array.isArray(page.messages) || typeof page.hasMore !== 'boolean') return
+    if (page.messages.some(m => !m || m.id === id || !/^\d{1,20}$/.test(m.id) || !Number.isFinite(Date.parse(m.timestamp)))) return
+    // History is ordered by timestamp, then id. A thread's borrowed starter
+    // is not evidence about the range of messages in the thread itself.
+    const channel = this.channel(channelId)
+    const starter = channel && THREAD_TYPES.has(channel.type) && !page.hasMore && channel.parent_id && page.messages[0]?.channel_id === channel.parent_id
+    const rows = starter ? page.messages.slice(1) : page.messages
+    if (rows.some(m => m.channel_id !== channelId)) return
+    const time = Date.parse(target.timestamp)
+    if (!Number.isFinite(time)) return
+    const order = (m: Message) => {
+      const at = Date.parse(m.timestamp)
+      return at === time ? (m.id < id ? -1 : 1) : at - time
+    }
+    if (page.hasMore && !(rows.length && order(rows[0]!) < 0)) return
+    if (before && !(rows.length && order(rows.at(-1)!) > 0)) return
+    const latest = this.data.messages[channelId]?.list.find(m => m.id === id)
+    if (latest !== target) return
+    // Reconcile only the old copy, never acknowledge a delete, change read
+    // positions, or replace neighbours with an earlier version from this read.
+    this.patchMessages(channelId, messages => messages.filter(m => m !== target))
+    removeKeptMessages(channelId, [id])
   }
 
   // A refused change can reveal an edit we missed. Update only the copies

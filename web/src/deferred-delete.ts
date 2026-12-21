@@ -138,13 +138,30 @@ function failed(e: Entry, failure: string, detail?: string) {
   changed()
 }
 
+function missing(e: Entry) {
+  failed(e, 'Couldn’t delete the message.')
+  if (entries.get(e.id) !== e) return
+  return store.recheckHistoryRow(e.channel, e.id, () =>
+    (!entries.has(e.id) || entries.get(e.id) === e) && valid(e))
+}
+
+// Distinguish a missing message from a missing channel. The channel check
+// must still succeed before an expiry read can trigger a history refresh.
+function readTarget(e: Entry) {
+  return api.message(e.channel, e.id).catch(error => {
+    if (error instanceof ApiError && error.status === 404) return error
+    throw error
+  })
+}
+
 // A conflict can be an edit or a change in access. Never retry the write.
 async function stale(e: Entry, target?: Message) {
   failed(e, 'Couldn’t delete the message.')
   if (entries.get(e.id) !== e || !valid(e)) return
-  target ??= await api.message(e.channel, e.id).catch(() => undefined)
-  if (!sameTarget(e, target) || !valid(e) || (entries.has(e.id) && entries.get(e.id) !== e) || unchanged(e, target)) return
-  store.replaceMessage(target, row => unchanged(e, row))
+  const latest = target ?? await readTarget(e).catch(() => undefined)
+  if (latest instanceof ApiError) return missing(e)
+  if (!sameTarget(e, latest) || !valid(e) || (entries.has(e.id) && entries.get(e.id) !== e) || unchanged(e, latest)) return
+  store.replaceMessage(latest, row => unchanged(e, row))
   failed(e, 'The message changed. It wasn’t deleted.')
 }
 
@@ -152,12 +169,10 @@ async function expire(e: Entry) {
   if (entries.get(e.id) !== e || e.state !== 'waiting') return
   if (!valid(e)) return clear(e)
   try {
-    const [channel, target] = await Promise.all([
-      api.channel(e.channel),
-      api.message(e.channel, e.id),
-    ])
+    const [channel, target] = await Promise.all([api.channel(e.channel), readTarget(e)])
     if (entries.get(e.id) !== e || !valid(e)) return clear(e)
     if (!allowed(e, channel)) throw new Error('You no longer have permission to delete this message.')
+    if (target instanceof ApiError) return missing(e)
     if (!sameTarget(e, target)) return failed(e, 'Couldn’t verify the message. It wasn’t deleted.')
     if (!unchanged(e, target)) return stale(e, target)
     e.state = 'sent'
@@ -167,6 +182,7 @@ async function expire(e: Entry) {
     if (e.viewer()) store.removeMessages(target.channel_id, [e.id])
     clear(e)
   } catch (error) {
+    if (e.state === 'sent' && error instanceof ApiError && error.status === 404) return missing(e)
     if (e.state === 'sent' && error instanceof ApiError && error.status === 409) return stale(e)
     const detail = error instanceof Error ? error.message : undefined
     failed(e, detail === 'You can only delete your own messages' ? detail : 'Couldn’t delete the message.', detail)

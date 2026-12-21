@@ -3,6 +3,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 const requests = new Map<string, number[]>()
@@ -84,6 +85,168 @@ async function fixture() {
   }
   return { p, thread, first, second, neighbour, row, start, away, back, undo, calls, present, deadline, close,
     open: () => f.go(p, `#/c/${thread.id}`) }
+}
+
+test.skipIf(!behaviour)('refused Shift Delete history: a target older than the latest page keeps the reader in place', async () => {
+  const x = await fixture()
+  const { p, first, thread } = x
+  const db = f.hub.twin.prisma
+  try {
+    const start = Date.now() + 100
+    const rows = Array.from({ length: 70 }, (_, i) => ({
+      id: ((BigInt(start + i) - 1420070400000n) << 22n).toString(),
+      channelId: thread.id, authorId: f.hub.options.config.ownerUserId,
+      timestamp: new Date(start + i), content: `Long history ${i}`,
+    }))
+    await db.message.createMany({ data: rows })
+    await db.channel.update({ where: { id: thread.id }, data: { lastMessageId: rows.at(-1)!.id, messageCount: { increment: rows.length } } })
+    await x.open()
+    await p.locator('.chat-history').getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
+    await x.row().waitFor()
+    await x.row().evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await x.start()
+    const anchor = p.locator(`#m-${rows[28]!.id}`)
+    await anchor.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    const y = () => anchor.evaluate(el => el.getBoundingClientRect().top)
+    const before = await y()
+    await db.message.delete({ where: { id: first.id } })
+    const path = `/client/channels/${thread.id}/messages`
+    let during = 0
+    let seen: string | undefined
+    const read = async () => (await f.hub.store.readState(f.owner))[thread.id]
+    await p.route(`**${path}?*`, async r => {
+      const response = await r.fetch()
+      await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+      during = await y()
+      seen = await read()
+      await r.fulfill({ response })
+    })
+    const response = await p.waitForResponse(r => {
+      const url = new URL(r.url())
+      return url.pathname === path && url.searchParams.get('before') === rows[0]!.id
+    }, { timeout: 9000 })
+    expect((await response.json()).messages.map((m: { id: string }) => m.id)).toEqual([x.neighbour.id, x.second.id])
+    await x.row().waitFor({ state: 'detached' })
+    await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    const after = await y()
+    expect(Math.max(Math.abs(during - before), Math.abs(after - before)), JSON.stringify({ before, during, after })).toBeLessThanOrEqual(1)
+    expect(await read()).toBe(seen)
+    expect(x.calls()).toHaveLength(0)
+    expect(await x.present(x.second)).toBe(true)
+  } finally { await x.close() }
+}, 30_000)
+
+for (const scenario of ['silent removal', 'dismissed away', 'write 404', 'still there', 'target 403', 'history 403', 'failed read', 'short page', 'live edit', 'owner change'] as const) {
+  test.skipIf(!behaviour)(`refused Shift Delete history: ${scenario}`, async () => {
+    const x = await fixture()
+    const { p, thread, first, second, neighbour } = x
+    const path = `/client/channels/${thread.id}/messages`
+    const held = Promise.withResolvers<void>()
+    let switching = false
+    let active = false
+    const reads: number[] = []
+    const writes: string[] = []
+    const history: number[] = []
+    const silent = scenario === 'silent removal' || scenario === 'dismissed away'
+    try {
+      if (scenario === 'owner change') await rewriteState(p, s => switching ? { ...s, me: { ...s.me, id: '909' } } : s)
+      await p.route(`**${path}/${first.id}`, r => {
+        if (r.request().method() !== 'GET' || silent || scenario === 'write 404') return r.fallback()
+        return r.fulfill({ status: scenario === 'target 403' ? 403 : 404, json: { error: 'Unavailable' } })
+      })
+      p.on('response', r => {
+        if (new URL(r.url()).pathname === `${path}/${first.id}` && r.request().method() === 'GET') reads.push(r.status())
+      })
+      p.on('request', r => {
+        if (r.url().includes(`${path}/`) && r.method() !== 'GET') writes.push(r.method())
+      })
+      const remove = async () => {
+        const db = f.hub.twin.prisma
+        await db.$transaction([
+          db.message.delete({ where: { id: first.id } }),
+          db.channel.update({ where: { id: thread.id }, data: { messageCount: { decrement: 1 } } }),
+        ])
+      }
+      if (scenario === 'write 404') await p.route(`**${path}/${first.id}/delete-if-unchanged`, async r => {
+        await remove()
+        await r.continue()
+      })
+      await p.route(`**${path}?*`, async r => {
+        if (!active) return r.fallback()
+        if (scenario === 'failed read' || scenario === 'history 403') {
+          const status = scenario === 'history 403' ? 403 : 503
+          history.push(status)
+          return r.fulfill({ status, json: {} })
+        }
+        const response = await r.fetch()
+        const page = await response.json()
+        if (['short page', 'live edit', 'owner change'].includes(scenario)) {
+          page.messages = page.messages.filter((m: { id: string }) => m.id !== first.id && (scenario !== 'short page' || m.id === second.id))
+          page.hasMore = scenario === 'short page'
+        }
+        history.push(response.status())
+        if (history.length === 1) await held.promise
+        await r.fulfill({ response, json: page })
+      })
+      await x.open()
+      await x.start()
+      await x.away()
+      if (silent) await remove()
+      active = true
+      const alert = p.locator('.delete-notices [role=alert]')
+      await alert.getByText('Couldn’t delete the message.').waitFor({ timeout: 9000 })
+      expect(reads).toEqual([scenario === 'target 403' ? 403 : scenario === 'write 404' ? 200 : 404])
+      const denied = scenario === 'target 403'
+      if (!denied) await expect.poll(() => history.length, { timeout: 2500 }).toBe(1)
+      active = false
+      if (scenario === 'dismissed away') {
+        await alert.getByRole('button', { name: 'Dismiss' }).click()
+      } else {
+        await x.back()
+        await x.row(neighbour).waitFor()
+        // Neither the 404 nor the pending history request proves removal.
+        await x.row().getByText('First message').waitFor()
+      }
+      if (scenario === 'owner change') {
+        switching = true
+        f.hub.events.send('ACCESS_CHANGED', { guild_id: thread.guildId })
+        await expect.poll(() => p.evaluate(() => localStorage.getItem('input:active')?.endsWith(':909'))).toBe(true)
+        await x.back()
+        await x.row().getByText('First message').waitFor()
+      }
+      if (scenario === 'live edit') {
+        await first.edit('Newer target')
+        await x.row().getByText('Newer target').waitFor()
+      }
+      if (scenario === 'silent removal') {
+        await second.edit('Newer neighbour')
+        await x.row(second).getByText('Newer neighbour').waitFor()
+      }
+      const done = history[0] === 200 ? p.waitForResponse(r => r.url().includes(`${path}?`)) : null
+      held.resolve()
+      if (done) await (await done).finished()
+      await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+      const absent = silent || scenario === 'write 404'
+      if (scenario === 'dismissed away') {
+        await x.back()
+        await x.row(neighbour).waitFor()
+      }
+      if (scenario === 'owner change' || scenario === 'dismissed away') expect(await alert.count()).toBe(0)
+      else await alert.getByRole('button', { name: 'Dismiss' }).click()
+      expect(await x.row().count()).toBe(absent ? 0 : 1)
+      if (!absent) await x.row().getByText(scenario === 'live edit' ? 'Newer target' : 'First message').waitFor()
+      await x.row(neighbour).getByText('Neighbour').waitFor()
+      await x.row(second).getByText(scenario === 'silent removal' ? 'Newer neighbour' : 'Second message').waitFor()
+      expect(new URL(p.url()).hash).toBe(`#/c/${thread.id}`)
+      expect(await x.present()).toBe(!absent)
+      expect(history).toEqual(denied ? [] : [scenario === 'history 403' ? 403 : scenario === 'failed read' ? 503 : 200])
+      expect(writes).toEqual(scenario === 'write 404' ? ['POST'] : [])
+      expect(x.calls()).toHaveLength(scenario === 'write 404' ? 1 : 0)
+    } finally {
+      held.resolve()
+      await x.close()
+    }
+  }, 35_000)
 }
 
 for (const missing of ['feature', 'original revision', 'guarded endpoint', 'valid acknowledgement']) {
