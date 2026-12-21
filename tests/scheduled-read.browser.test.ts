@@ -484,7 +484,9 @@ for (const variant of ['accepted', 'partial', 'manual refusal', 'automatic refus
     if (status === 503) expect(await error.innerText()).toBe('Previous refusal')
   }, 15000)
 }
-const changedNote = 'This reminder changed on another device.'
+// The hub's own sentence on a 409 is not shown; the note is the app's, true for every cause.
+const hubSays = 'This reminder changed on another device.'
+const changedNote = 'This reminder changed before your action. Here is the latest.'
 for (const variant of ['done after later', 'later after later', 'later after refire', 'later after dismiss', 'older hub']) {
   check(`Reminder occurrence: ${variant}`, async () => {
     const item = { ...due, user_id: me.id, flags: 0, delivery: null, zone: null, message: null }
@@ -495,7 +497,7 @@ for (const variant of ['done after later', 'later after later', 'later after ref
     const f = await fixture(false, [item], item.id, variant !== 'done after later', at => {
       if (variant === 'later after dismiss') return { status: 404, json: { error: 'Unknown schedule' } }
       if (variant === 'older hub') return { status: 200, json: { ...item, status: 'pending', next_at: at } }
-      return { status: 409, json: { error: changedNote, schedule: current } }
+      return { status: 409, json: { error: hubSays, schedule: current } }
     })
     await f.p.locator('.inbox-button').first().click()
     const inbox = f.p.locator('.inbox-panel')

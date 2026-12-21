@@ -3378,7 +3378,7 @@ class Store {
           else this.dropReminder(id)
         }
         const shown = this.data.reminders?.filter(r => r.id === id) ?? []
-        if (shown.length === 1) this.noteReminder(shown[0]!, 'This reminder changed on another device.', true)
+        if (shown.length === 1) this.noteReminder(shown[0]!, reminderChanged, true)
       } else if (current()) {
         this.noteReminder(this.data.changingReminders![id] as Reminder, error instanceof Error ? error.message : String(error), false)
       }
@@ -3630,6 +3630,8 @@ const owner = (s: Schedule) => (s as Schedule & { user_id?: unknown }).user_id
 
 // A 409 names the occurrence as the hub has it now: the same reminder (live,
 // or null when it has gone), or undefined when the answer is not one.
+// Every 409: another device, or the hub firing it first. Says what happened, not who.
+const reminderChanged = 'This reminder changed before your action. Here is the latest.'
 function changedReminder(row: Reminder, body: unknown): Schedule | null | undefined {
   const source = row.source
   const now = body && typeof body === 'object' && 'schedule' in body ? (body as { schedule: unknown }).schedule : undefined
