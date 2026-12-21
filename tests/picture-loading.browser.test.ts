@@ -1,5 +1,6 @@
-// Pictures in a chat while the window changes size: made narrower, it keeps the copies it has; made wider, a
-// picture stays on screen until its sharper copy is there.
+// Pictures in a chat, scrolled as he scrolls: one is there when it comes into view (it starts a screen ahead),
+// and the ones far from the view hold no picture (their memory: media-memory.browser.test.ts). A window made
+// narrower keeps the copies it has; made wider, a picture stays on screen until its sharper copy is there.
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
@@ -18,6 +19,32 @@ beforeAll(async () => {
   }
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
+
+for (const phone of [true, false]) {
+  test.skipIf(!ready)(`${phone ? 'phone as the app' : 'desktop'}: a picture is loaded before it comes into view, and only near it`, async () => {
+    const p = await f.page(phone ? 'phone' : 'desktop', {}, { ios: phone, scale: phone ? 3 : 2 })
+    try {
+      await f.go(p, `#/c/${thread}`)
+      await p.locator('.media-open img').first().waitFor({ state: 'attached' })
+      // Each picture's distance from the chat's view, in views (0: in view), and whether it is there.
+      const pictures = () => p.locator('.media-open img').evaluateAll((all) => {
+        let box: Element = all[0]!
+        while (!(box.scrollHeight > box.clientHeight + 200 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement!
+        const view = box.getBoundingClientRect()
+        return (all as HTMLImageElement[]).map((img) => {
+          const r = img.getBoundingClientRect()
+          return { away: Math.max(0, view.top - r.bottom, r.top - view.bottom) / view.height, asked: img.hasAttribute('src'), there: img.hasAttribute('src') && img.complete && img.naturalWidth > 0 }
+        })
+      })
+      const ahead = async () => (await pictures()).filter((x) => x.away > 0 && x.away < 0.8)
+      expect((await ahead()).length).toBeGreaterThan(0)
+      await expect.poll(async () => (await ahead()).every((x) => x.there), { timeout: 4000 }).toBe(true)
+      const far = (await pictures()).filter((x) => x.away > 1.2)
+      expect(far.length).toBeGreaterThan(0)
+      expect(far.filter((x) => x.asked)).toEqual([])
+    } finally { await p.context().close() }
+  }, 60_000)
+}
 
 test.skipIf(!ready)('a window made narrower asks for no picture again, and one made wider never blanks a picture', async () => {
   const p = await f.page('desktop')

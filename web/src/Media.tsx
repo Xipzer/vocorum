@@ -548,17 +548,20 @@ function fadeIn(img: HTMLImageElement | null) {
 }
 
 // Keep the element (its place, focus and accessible name), not the decoder or decoded bitmap.
+// `near`: a screen before it comes into view, so a picture is there when he scrolls to it. A player
+// holds a decoder, so it waits until it is in view.
 const visibility = new WeakMap<Element, (visible: boolean) => void>()
-let observer: IntersectionObserver | undefined
-function watch(el: Element, change: (visible: boolean) => void) {
-  observer ??= new IntersectionObserver(entries => {
+const observers: { near?: IntersectionObserver; shown?: IntersectionObserver } = {}
+function watch(el: Element, change: (visible: boolean) => void, near = false) {
+  // The margin is the scroller's (scrollMargin): the page itself does not scroll. A browser without it waits for the view.
+  const observer = (observers[near ? 'near' : 'shown'] ??= new IntersectionObserver(entries => {
     for (const e of entries) visibility.get(e.target)?.(e.isIntersecting)
-  })
+  }, near ? { scrollMargin: '100% 0px' } as IntersectionObserverInit : undefined))
   visibility.set(el, change)
   observer.observe(el)
   return () => {
     visibility.delete(el)
-    observer?.unobserve(el)
+    observer.unobserve(el)
   }
 }
 
@@ -712,11 +715,11 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic }
         resize.disconnect()
         img.removeAttribute('src')
       }
-    })
+    }, true)
     return () => { resize.disconnect(); unwatch() }
   }, [url, width, intrinsic])
   // Unknown single-image sizes need an intrinsic size before they have a box to observe.
-  return <img ref={ref} src={intrinsic ? previewUrl(url, width, 550) : undefined} alt={alt} style={style} decoding="async" loading="lazy" onLoad={onLoad} onError={onError} />
+  return <img ref={ref} src={intrinsic ? previewUrl(url, width, 550) : undefined} alt={alt} style={style} decoding="async" loading={intrinsic ? 'lazy' : undefined} onLoad={onLoad} onError={onError} />
 }
 
 function MediaCell({ item, onReveal, onOpen, fit, onWorkspace }: { item: Viewable; onReveal?: () => void; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
