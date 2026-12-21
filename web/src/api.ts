@@ -375,8 +375,8 @@ function post<T>(path: string, headers: Record<string, string>, body: Blob | Arr
 export const signedIn = { local: false }
 
 const states = new StateReader()
-const readState = (resume?: boolean) => resume === undefined ? call<HubStateIn>('/client/state')
-  : states.read(resume, since => call('/client/state', { headers: { 'x-vocorum-state': since } }))
+const readState = (resume?: boolean, signal?: AbortSignal) => resume === undefined ? call<HubStateIn>('/client/state', { signal })
+  : states.read(resume, since => call('/client/state', { signal, headers: { 'x-vocorum-state': since } }))
 
 export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string } }
 // What the app is installed from (app-releases.ts downloads): a public file (url), or one the hub
@@ -403,7 +403,7 @@ export const api = {
   logout: () => call('/client/auth/logout', { method: 'POST', json: {} }),
   // In the app, whether this device gets alerts is the app's own to say (it shows them from its own
   // connection, so the hub holds no push subscription for it and says "off" whatever he chose).
-  state: (resume?: boolean) => (native ? Promise.all([readState(resume), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : readState(resume)),
+  state: (resume?: boolean, signal?: AbortSignal) => (native ? Promise.all([readState(resume, signal), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : readState(resume, signal)),
   messages: (channelId: string, before?: string, signal?: AbortSignal) =>
     call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[] }>(`/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}`, { signal }),
   messagesAfter: (channelId: string, after: string) =>

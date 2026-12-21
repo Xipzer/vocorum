@@ -557,14 +557,38 @@ class Store {
     for (const changes of this.stateLoads.values()) changes.push([type, data])
   }
 
-  async loadState(resume = false) {
+  // The fleet can be unchanged when the first machine finally binds Home.
+  // Invalidate immediately, then read the owner's own authorised snapshot.
+  private generalRead?: AbortController
+  private generalChanged() {
+    const state = this.data.state
+    if (!this.data.online || state?.hub_owner !== true) return
+    this.generalRead?.abort()
+    this.generalRead = new AbortController()
+    const { signal } = this.generalRead
+    if (state.general_agent) this.set({ state: { ...state, general_agent: null } })
+    // A scheduled access check will start after this signal. A read already
+    // in flight cannot cover it, even if it finishes after this point.
+    if (this.data.pendingAccess && this.accessTimer !== undefined) return
+    const covered = this.stateReadAfterNow()
+    const refresh = (delay = 2000) => {
+      if (signal.aborted || covered()) return
+      void this.loadState(true, signal).catch(() => {
+        if (!signal.aborted && !covered()) window.setTimeout(() => refresh(Math.min(delay * 2, 30_000)), delay)
+      })
+    }
+    queueMicrotask(refresh)
+  }
+
+  async loadState(resume = false, signal?: AbortSignal) {
     const connection = this.connection
     const pending = this.data.pendingAccess
+    const general = this.generalRead
     let state: Awaited<ReturnType<typeof api.state>>
     const asked = this.reads.ask()
     this.stateLoads.set(asked, [])
     try {
-      state = await api.state(resume)
+      state = await api.state(resume, signal)
     } catch (error) {
       this.stateLoads.delete(asked)
       this.reads.fail(asked)
@@ -576,7 +600,7 @@ class Store {
     if (!changes) return
     // A later revocation replaces the set even for the same guild. Discard
     // this snapshot before it can bind another viewer or replay stale rows.
-    if (this.data.pendingAccess && pending !== this.data.pendingAccess) {
+    if (signal?.aborted || (this.data.pendingAccess && pending !== this.data.pendingAccess)) {
       this.stateLoads.delete(asked)
       this.reads.fail(asked)
       return
@@ -654,6 +678,8 @@ class Store {
     for (const id in mentions) if (lasts[id] && !snowflakeGt(lasts[id], seen[id])) delete mentions[id]
     const previous = this.data.state
     const handoff = previous && (switched || previous.device.id !== state.device.id || previous.hub_owner !== state.hub_owner)
+    if (handoff) this.generalRead?.abort()
+    else if (general !== this.generalRead) state.general_agent = null
     this.batch(() => {
       if (handoff) {
         this.accountEpoch++
@@ -1122,6 +1148,7 @@ class Store {
   setOnline(online: boolean) {
     this.connection++
     if (online) return this.set({ online, presencePending: true })
+    this.generalRead?.abort()
     this.replicasHeard++ // A pending services read predates this disconnect.
     this.loadingOverview = null
     forgetRunClocks()
@@ -2194,11 +2221,15 @@ class Store {
         ...(refresh && { pendingAccess: new Set(this.data.pendingAccess).add(d.guild_id ?? '*') }),
       })
       if (refresh) {
+        this.generalRead?.abort()
         const pending = this.data.pendingAccess
         window.clearTimeout(this.accessTimer)
-        this.accessTimer = window.setTimeout(() => void this.loadState().catch(() => {
-          if (pending === this.data.pendingAccess) this.retryState()
-        }), 150)
+        this.accessTimer = window.setTimeout(() => {
+          this.accessTimer = undefined
+          void this.loadState().catch(() => {
+            if (pending === this.data.pendingAccess) this.retryState()
+          })
+        }, 150)
         this.servicesHeard++
         this.replicasHeard++
         this.set({ viewerVersion: (this.data.viewerVersion ?? 0) + 1, links: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, replicas: undefined })
@@ -2385,7 +2416,12 @@ class Store {
       case 'THREAD_DELETE':
       case 'CHANNEL_DELETE': {
         const state = this.data.state
-        if (state) this.set({ state: { ...state, channels: state.channels.filter((c) => c.id !== d.id), threads: state.threads.filter((c) => c.id !== d.id) } })
+        if (state) this.set({ state: {
+          ...state,
+          channels: state.channels.filter(c => c.id !== d.id),
+          threads: state.threads.filter(c => c.id !== d.id),
+          ...(state.general_agent?.channel_id === d.id && { general_agent: null }),
+        } })
         if (this.data.sessions[d.id]) this.updateSession(d.id)
         this.newest.set(d.id, null)
         this.writers.set(d.id, null)
@@ -2440,7 +2476,8 @@ class Store {
           const own = new Set(state.channels.filter((c) => c.guild_id === g.id).map((c) => c.id))
           const gone = new Set([...own, ...state.threads.filter((c) => c.guild_id === g.id || (c.parent_id && own.has(c.parent_id))).map((c) => c.id)])
           this.set({
-            state: { ...state, guilds: state.guilds?.filter((x) => x.id !== g.id), channels: state.channels.filter((c) => !gone.has(c.id)), threads: state.threads.filter((c) => !gone.has(c.id)) },
+            state: { ...state, guilds: state.guilds?.filter((x) => x.id !== g.id), channels: state.channels.filter((c) => !gone.has(c.id)), threads: state.threads.filter((c) => !gone.has(c.id)),
+              ...(state.general_agent && gone.has(state.general_agent.channel_id) && { general_agent: null }) },
             goneGuild: { id: g.id, channels: [...gone] },
           })
         }
@@ -2594,6 +2631,9 @@ class Store {
       case 'REQUEST_CREATE':
       case 'REQUEST_UPDATE':
         this.upsertRequest(d as HubRequest)
+        break
+      case 'GENERAL_AGENT_CHANGED':
+        this.generalChanged()
         break
       case 'MACHINES_UPDATE':
         if (this.ownsFleet()) this.set({ machines: d as MachineSummary[] })

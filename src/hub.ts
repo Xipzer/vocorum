@@ -607,7 +607,6 @@ export class Hub {
     this.pendingHomeId = fresh.guildId
     this.options.config.adminGuildId = fresh.adminGuildId ?? null
     this.options.config.adminBotReady = fresh.adminBotReady ?? false
-    this.options.config.generalAgent = fresh.generalAgent ?? null
     if (fresh.ownerDiscordIds !== undefined) this.options.config.ownerDiscordIds = fresh.ownerDiscordIds
     this.options.config.semiTrusted = fresh.semiTrusted ?? null
     this.options.config.sharedServices = fresh.sharedServices ?? null
@@ -630,6 +629,15 @@ export class Hub {
     this.access.invalidate()
     const devices = await this.store.listDevices()
     for (const device of devices) if (device.revokedAt) this.disconnectDevice(device.id)
+
+    // The first machine can already be online when Home is assigned. Publish
+    // only a completed reload; a failed one must leave the change for its retry.
+    const before = this.options.config.generalAgent
+    const after = fresh.generalAgent ?? null
+    this.options.config.generalAgent = after
+    if (before?.channelId !== after?.channelId || before?.machine !== after?.machine) {
+      this.events.send('GENERAL_AGENT_CHANGED', {}, { hubOwner: true })
+    }
   }
 
   // After a guild is renamed or gets an icon from the app.

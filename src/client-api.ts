@@ -45,6 +45,8 @@ import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
 import { PROJECTS_FEATURE } from './machine-projects.ts'
 import { messagePreview } from './preview-text.ts'
+import { ADMIN_MACHINE } from './admin.ts'
+import { TALK_MACHINE } from './talk-post.ts'
 
 const PROJECTS_ROW_MS = 8_000
 
@@ -786,6 +788,7 @@ export class ClientApi {
     const guildCommands = Object.fromEntries(await Promise.all(guilds.map(async (g) => [g.id, await this.hub.twin.getRegisteredCommands({ guildId: g.id })] as const)))
     const primary = guilds.find((g) => g.id === config.guildId) ?? guilds[0]
     const visible = new Set(view.listed.keys())
+    const general = config.generalAgent
     // A starter card needs only the writer of the last visible reply. Look up
     // the indexed ids together, without loading each thread or its contents.
     const threads = channels.filter(c => THREAD_TYPES.has(c.type))
@@ -842,8 +845,13 @@ export class ClientApi {
       members: Object.fromEntries(guilds.map((g) => [g.id, members.filter((m) => m.guildId === g.id && (m.userId !== config.botUserId || agentGuilds.has(g.id))).map((m) => ({ user_id: m.userId, roles: JSON.parse(m.roles) as string[], nick: m.nick, joined_at: m.joinedAt.toISOString() }))])),
       commands: primary ? (guildCommands[primary.id] ?? []) : [],
       guildCommands,
-      // Who answers in Home #general (kimaki-general.ts), for the app's copy and First steps.
-      general_agent: config.generalAgent ? { channel_id: config.generalAgent.channelId, machine: config.generalAgent.machine } : null,
+      // Keep a configured machine's assignment through disconnects. Availability
+      // comes separately from the live fleet; a channel name is never a route.
+      general_agent: general && this.hub.access.isHubOwner(v.userId)
+        && channels.some(c => c.id === general.channelId && c.guildId === config.guildId && c.type === ChannelType.GuildText)
+        && activeMachines.has(general.machine) && ![ADMIN_MACHINE, TALK_MACHINE].includes(general.machine.toLowerCase())
+        && machines.some(m => m.name === general.machine) && await this.hub.machineInGuild(general.machine, config.guildId)
+        ? { channel_id: general.channelId, machine: general.machine } : null,
       read: Object.fromEntries(Object.entries(read).filter(([id]) => visible.has(id))),
       mentions: await this.hub.search.mentionCounts(v.userId, read, visible),
       links: Object.fromEntries(Object.entries(await this.hub.sessions.links.counts()).filter(([id]) => visible.has(id))),

@@ -50,6 +50,100 @@ const snapshot = (user = '1', at?: string) => ({
   read: { '6': '7', ...(at && { '5': at }) }, mentions: {}, guilds: [],
 } as unknown as Omit<HubStateIn, 'channels'> & { channels: ChannelIn[] })
 
+const home = (channel_id: string) => ({ ...snapshot(), general_agent: { machine: 'desk', channel_id } })
+
+test('Home refreshes once after discovery and ignores event contents, older state and deleted routes', async () => {
+  const s = fresh()
+  await hold(snapshot(), s).land()
+  s.setOnline(true)
+  const older = hold(home('5'), s)
+  const read = vi.mocked(api.state).mockClear()
+  const current = Promise.withResolvers<HubStateIn>()
+  read.mockReturnValueOnce(current.promise)
+  s.apply('MACHINES_UPDATE', [{ name: 'desk', online: true, features: ['projects'] }])
+  expect(read).not.toHaveBeenCalled()
+  s.apply('GENERAL_AGENT_CHANGED', {})
+  s.apply('GENERAL_AGENT_CHANGED', { channel_id: '5', machine: 'wrong' })
+  await expect.poll(() => read.mock.calls.length, { timeout: 2000 }).toBe(1)
+  await older.land()
+  expect(s.data.state?.general_agent).toBeFalsy()
+  current.resolve(home('6'))
+  await current.promise
+  expect(s.data.state?.general_agent).toEqual(home('6').general_agent)
+  expect(read).toHaveBeenCalledTimes(1)
+  s.apply('CHANNEL_DELETE', { id: '6' })
+  expect(s.data.state?.general_agent).toBeFalsy()
+})
+
+test.each(['owner', 'device', 'access', 'disconnect', 'newer binding'])('an interrupted Home read cannot restore a stale assignment: %s', async reason => {
+  const s = fresh()
+  await hold(home('5'), s).land()
+  s.setOnline(true)
+  const obsolete = Promise.withResolvers<HubStateIn>()
+  const read = vi.mocked(api.state).mockClear().mockReturnValueOnce(obsolete.promise)
+  s.apply('GENERAL_AGENT_CHANGED', {})
+  await expect.poll(() => read.mock.calls.length, { timeout: 2000 }).toBe(1)
+  const signal = read.mock.calls[0]?.[1]
+  expect(signal?.aborted).toBe(false)
+  expect(s.data.state?.general_agent).toBeFalsy()
+  if (reason === 'owner') await hold({ ...snapshot(), hub_owner: false }, s).land()
+  if (reason === 'device') await hold({ ...snapshot(), device: { ...snapshot().device, id: '9' } }, s).land()
+  if (reason === 'disconnect') s.setOnline(false)
+  if (reason === 'access') {
+    read.mockResolvedValueOnce(snapshot())
+    s.apply('ACCESS_CHANGED', { guild_id: 'home' })
+  }
+  if (reason === 'newer binding') {
+    read.mockResolvedValueOnce(home('6'))
+    s.apply('GENERAL_AGENT_CHANGED', {})
+  }
+  expect(signal?.aborted).toBe(true)
+  obsolete.resolve(home('5'))
+  await obsolete.promise
+  expect(s.data.state?.general_agent?.channel_id).not.toBe('5')
+  if (reason === 'device') {
+    expect(s.data.state?.device.id).toBe('9')
+    return
+  }
+  if (reason === 'owner' || reason === 'disconnect') {
+    s.apply('GENERAL_AGENT_CHANGED', {})
+    await Promise.resolve()
+    expect(read).toHaveBeenCalledTimes(reason === 'owner' ? 2 : 1)
+    if (reason === 'owner') expect(s.data.state?.hub_owner).toBe(false)
+    else {
+      s.setOnline(true)
+      read.mockResolvedValueOnce(home('6'))
+      await s.resync()
+      expect(s.data.state?.general_agent?.channel_id).toBe('6')
+    }
+  } else {
+    await expect.poll(() => read.mock.calls.length).toBe(2)
+    expect(s.data.state?.general_agent?.channel_id).toBe(reason === 'access' ? undefined : '6')
+  }
+})
+
+test('Home shares a scheduled permission check and refreshes again if that check already started', async () => {
+  const s = fresh()
+  await hold(snapshot(), s).land()
+  s.setOnline(true)
+  const read = vi.mocked(api.state).mockClear().mockResolvedValueOnce(home('5'))
+  s.apply('ACCESS_CHANGED', { guild_id: 'home' })
+  s.apply('GENERAL_AGENT_CHANGED', {})
+  await expect.poll(() => s.data.pendingAccess).toBeUndefined()
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(s.data.state?.general_agent?.channel_id).toBe('5')
+  const older = Promise.withResolvers<HubStateIn>()
+  read.mockReturnValueOnce(older.promise).mockResolvedValueOnce(home('6'))
+  s.apply('ACCESS_CHANGED', { guild_id: 'home' })
+  await expect.poll(() => read.mock.calls.length).toBe(2)
+  s.apply('GENERAL_AGENT_CHANGED', {})
+  await expect.poll(() => s.data.state?.general_agent?.channel_id).toBe('6')
+  older.resolve(home('5'))
+  await older.promise
+  expect(s.data.state?.general_agent?.channel_id).toBe('6')
+  expect(read).toHaveBeenCalledTimes(3)
+})
+
 test.each(['same guild', 'role', 'account', 'device'])('a superseded permission snapshot cannot settle a newer revocation: %s', async kind => {
   const s = fresh()
   // Control the reads directly instead of firing the debounced refresh.
