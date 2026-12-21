@@ -1,7 +1,7 @@
 // Paging is armed by input, not by scroll events: the browser also fires those
 // when we open a channel, append messages, restore an anchor or resize a pane.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { store, type ChannelMessages } from './store.ts'
+import { snowflakeGt, store, type ChannelMessages } from './store.ts'
 import { onBack } from './hub-away.ts'
 import { isEnd, type Following } from './follow.ts'
 
@@ -49,10 +49,22 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const dragging = useRef(false)
 
   // Opening a chat fills its pane at the window's real height: older pages load, without the
-  // reader asking, until the list overflows the pane by a margin or history ends.
+  // reader asking, until the list overflows the pane by a margin or history ends. So does a
+  // cut that lets its older rows go while it is shown (Jump to present, reaching the newest
+  // after reading far back): fifty messages can fold into a few rows.
   const [filling, setFilling] = useState(true)
   const fillPosition = useRef<{ node: HTMLElement; top: number } | null>(null)
   const filled = useRef(0)
+  const refill = () => {
+    armed.current = 0
+    wanted.current = false
+    filled.current = 0
+    fillPosition.current = null
+    setFilling(true)
+  }
+  const span = useRef<{ first?: string; last?: string }>({})
+  const fillRead = useRef(0)
+  const [fillTurn, setFillTurn] = useState(0)
   // The gap (by the message it follows) whose page could not be loaded: it waits for a retry.
   const [failed, setFailed] = useState<string>()
   // The store ends a failed load (its render can run the effects below) before the failure
@@ -64,10 +76,22 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
 
   useLayoutEffect(() => {
     const el = scroller.current
-    anchor.current = null; armed.current = 0; dragging.current = false; wanted.current = false; setState('ready')
-    filled.current = 0; fillPosition.current = null; pending.current = undefined; setFilling(true); setFailed(undefined)
+    anchor.current = null; dragging.current = false; pending.current = undefined; setFailed(undefined)
+    span.current = {}; fillRead.current = 0; setState('ready'); refill()
     return () => { clearTimeout(fade.current); if (el) { delete el.dataset.scrolling; delete el.dataset.prepending } }
   }, [channel, scroller])
+
+  // The same newest message with older rows gone is a cut, not a new window: a jump's window
+  // changes the newest too, and places the reader itself.
+  useLayoutEffect(() => {
+    const was = span.current, list = entry?.list
+    span.current = { first: list?.[0]?.id, last: list?.at(-1)?.id }
+    if (!was.last || was.last !== span.current.last || !snowflakeGt(span.current.first, was.first)) return
+    // An older page that failed belonged to rows that are gone now: it does not stop this one.
+    setState((now) => now === 'error' ? 'ready' : now)
+    if (!filling) refill()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry?.list])
 
   const reveal = () => {
     const el = scroller.current
@@ -90,14 +114,22 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // that move before the skeleton correction records a new scrollTop.
     if (button || (!fill && !isEnd(el))) follow.release()
     const mine = ++asked.current
+    // The store ends a failed load, and the hold lets go, before the failure reaches the catch
+    // below: a fill page is not asked again meanwhile, so a failure shows its line to try again.
+    if (fill) fillRead.current = mine
     anchor.current = capture(el, first); el.dataset.prepending = 'true'; setState('loading')
     try { await store.loadMessages(channel, { older: true }) }
     catch {
       // The store ends its load before this runs, and the effect below has let go of the
       // anchor by then: the failure belongs to this request as long as no other was made.
       if (asked.current === mine) { anchor.current = null; delete el.dataset.prepending; setState('error') }
+    } finally {
+      // In the same render as a failure, so the fill stops at it.
+      if (fillRead.current === mine) { fillRead.current = 0; setFillTurn((n) => n + 1) }
     }
   }
+  // Read before the commit changes the rows: a native move can be ahead of its scroll event.
+  if (anchor.current && scroller.current) anchor.current.scroll = scroller.current.scrollTop
   // Offset changes above the reader even at the end, both when the taller
   // skeleton appears and when the page lands. Under a finger keep() yields
   // instead of following new content. A prepend must not look like a move
@@ -120,10 +152,9 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       held.y = y
     }
     if (delta) {
-      // Removing a placeholder can clamp scrollTop before layout effects run.
-      // Use the last position in the taller content, including any user scroll.
-      const clamped = delta < 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1
-      const top = clamped ? Math.max(el.scrollTop, a.scroll ?? 0) : el.scrollTop
+      // Removing the placeholder can clamp scrollTop inside this commit, in WebKit even when
+      // the page that replaces it ends up taller. Correct from the offset before the commit.
+      const top = Math.max(el.scrollTop, a.scroll ?? 0)
       follow.scroll(el, top + delta)
     }
     if (entry.loading) { a.scroll = el.scrollTop; return }
@@ -150,7 +181,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const topUp = useRef(() => {})
   topUp.current = () => {
     const el = scroller.current
-    if (!filling || !el?.clientHeight || !entry || anchor.current || (entry.loading && !entry.kept)) return
+    if (!filling || !el?.clientHeight || !entry || anchor.current || fillRead.current || (entry.loading && !entry.kept)) return
     // What the messages take, without the skeleton that stands in for the page on its way.
     const tall = el.scrollHeight - (el.querySelector<HTMLElement>('.history-skeleton:not(.history-gap > *)')?.offsetHeight ?? 0)
     // A saved page can already fill the view while its refresh is in flight.
@@ -165,7 +196,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     filled.current++
     void older(true)
   }
-  useLayoutEffect(() => topUp.current(), [entry, state, filling])
+  useLayoutEffect(() => topUp.current(), [entry, state, filling, fillTurn])
   // The pane can get its height after the chat opens (a panel beside it, the window restored).
   useLayoutEffect(() => {
     const el = scroller.current

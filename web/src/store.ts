@@ -1644,7 +1644,9 @@ class Store {
       if (retired(true)) return
       const now = this.data.messages[channelId]
       const list = now?.list ?? current?.list ?? []
-      this.setMessages(channelId, { ...now, list, hasMore: firstPage ? false : current?.hasMore ?? false, loading: false, initialPending: undefined, initialFailed: firstPage || (!older && !list.length) })
+      // A cut while the read was out (Jump to present) moved the paging boundary: the rows
+      // that survive say whether there is more, not the list as it was when the read began.
+      this.setMessages(channelId, { ...now, list, hasMore: firstPage ? false : now?.hasMore ?? current?.hasMore ?? false, loading: false, initialPending: undefined, initialFailed: firstPage || (!older && !list.length) })
       // What waits to go is on this device, and stands in the chat though the hub's messages could not
       // be read: a start with no kept page (none for this chat, or read too late to be drawn) and the
       // hub out of reach said "Could not load messages" and showed nothing he had written.
