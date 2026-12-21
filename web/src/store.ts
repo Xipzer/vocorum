@@ -37,7 +37,9 @@ export type Gap = { after: string; before: string }
 // are in the list behind a gap that stands for what may be missing.
 // `sent`: this person's latest send from this window, by the id of its row: the local one, or
 // the hub's when it had none until then (a file, a voice note). `filling`: the gap being loaded.
-export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; initialPending?: boolean; initialFailed?: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true; kept?: true; readAt?: string }
+// `through`: the channel's newest message when the newest page was asked for. Everything up to it is
+// in the list or no longer exists (deleted, or a Board's carrier): reaching the end reads that far.
+export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; initialPending?: boolean; initialFailed?: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true; kept?: true; readAt?: string; through?: string }
 /** A chat on the page, as the read position asks it (Chat.tsx). */
 export type Reader = { open: () => boolean; atEnd: () => boolean }
 
@@ -1577,6 +1579,7 @@ class Store {
       const scope = !older ? this.channel(channelId) : undefined
       const saved = readable(scope) ? keptPage(channelId) : undefined
       const { state: account, viewerVersion } = this.data
+      const through = older ? undefined : this.lasts[channelId]
       const page = await api.messages(channelId, before, (catchUp ?? initial)?.signal)
       // Native transports may complete a cancelled request. It no longer
       // owns the page, its private replies, or the replacement's loading bit.
@@ -1627,7 +1630,7 @@ class Store {
           reconcileKeptPage(`${account.bot.id}:${account.me.id}`, channelId, untouched, page.messages, valid)
         }
       }
-      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, readAt }, save)
+      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, readAt, through }, save)
       else {
         // What is loaded stays; the page replaces its own span (so deletions there show).
         // After a sleep only what was loaded when the socket closed is known to be whole:
@@ -1641,7 +1644,7 @@ class Store {
         // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
         const known = (now?.gaps ?? []).filter((g) => !(now?.overdue && g.after === now.staleFrom))
         const gaps = [...known.map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !known.some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
-        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt }, save)
+        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt, through }, save)
       }
       this.catchUpOver(channelId)
       this.showWaiting(channelId)
@@ -1956,7 +1959,7 @@ class Store {
       if (this.senders.map(sender => sender.arrived(nonce, m)).includes(false)) local = undefined
     }
     const merged = append && !local ? [...page.list, m] : mergeById(local ? page.list.filter((row) => row !== local) : page.list, [m])
-    this.setMessages(m.channel_id, { ...page, list: merged, ...(page.staleFrom && page.overdue && { gaps: hole(page.staleFrom, merged, page.gaps) }) })
+    this.setMessages(m.channel_id, { ...page, list: merged, ...(page.staleFrom ? page.overdue && { gaps: hole(page.staleFrom, merged, page.gaps) } : append && { through: m.id }) })
   }
 
   dismissPrivateReply(channelId: string, id: string) {
@@ -2168,9 +2171,15 @@ class Store {
     }
   }
 
-  // The view reached this message by itself (it was on the screen): a chat he marked unread stays so.
+  // The view reached the end of the list by itself, with this message its newest: a chat he marked
+  // unread stays so. He has read what is known to be whole, no further: while the newest page is
+  // still to come (staleFrom), messages may be missing after what was loaded.
   reached(channelId: string, messageId: string) {
-    if (!(channelId in this.data.held)) this.markSeen(channelId, messageId)
+    const page = this.data.messages[channelId]
+    if (channelId in this.data.held || page?.initialPending || page?.initialFailed) return
+    const { staleFrom, through } = page ?? {}
+    this.markSeen(channelId, staleFrom ? (snowflakeGt(messageId, staleFrom) ? staleFrom : messageId)
+      : snowflakeGt(through, messageId) ? through : messageId)
   }
 
   // He chose to have it read: that also ends a Mark Unread, in the open chat too.

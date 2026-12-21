@@ -362,3 +362,24 @@ test.each(['thread', 'channel', 'several', 'closed', 'parent', 'permissions', 'e
     expect(s.data.privateReplies['8']).toBeUndefined()
     if (kind !== 'closed') close()
   })
+
+test('the end of the newest page reads up to what the hub had when it was asked for, not what came since', async () => {
+  const { s, close, current, read, refresh } = setup()
+  s.data.online = true
+  const seen = vi.spyOn(s, 'markSeen').mockImplementation(() => {})
+  const newest = page()
+  read.mockReturnValueOnce(newest.promise)
+  s['newest'].set('8', '14')
+  s.reached('8', '12')
+  expect(seen).toHaveBeenLastCalledWith('8', '12')
+  const asked = refresh()
+  // The state names a newer message whose own event has not come yet.
+  s['newest'].set('8', '15')
+  // 14 was deleted, or carries a Board: it is not in the page and never will be.
+  newest.resolve({ messages: [row('11'), row('12'), row('13')], hasMore: true })
+  await asked
+  expect(current().staleFrom).toBeUndefined()
+  s.reached('8', '13')
+  expect(seen).toHaveBeenLastCalledWith('8', '14')
+  close()
+})

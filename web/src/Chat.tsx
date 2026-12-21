@@ -2521,18 +2521,13 @@ export function Chat({
     }
     wasPlaceholder.current = placeholder
   }, [placeholder])
-  // Back from a sleep, until the newest page is in: messages may be missing above the newest
-  // one shown (the person's own send), so reaching it reads nothing yet.
-  const stale = useCallback(() => {
-    const page = store.data.messages[channel.id]
-    return Boolean(page?.staleFrom || page?.initialPending || page?.initialFailed || waitingJump.current)
-  }, [channel.id])
+  // Where he is, no more: how far that reads the chat is the store's (reached), which knows what is loaded.
   const onScreen = useCallback(() => Boolean(scroller.current?.clientHeight && !scroller.current.closest('[aria-hidden="true"]')), [])
   const atEnd = useCallback(() => {
     const el = scroller.current
-    return Boolean(el && onScreen() && !place.current && !hasDestination && follow.state === 'end' && !stale() &&
+    return Boolean(el && onScreen() && !place.current && !hasDestination && !waitingJump.current && follow.state === 'end' &&
       document.visibilityState === 'visible' && document.hasFocus() && isEnd(el))
-  }, [stale, onScreen, hasDestination])
+  }, [onScreen, hasDestination])
   const readVisibleEnd = useCallback(() => {
     const last = renderedTail.current
     if (last?.channel_id === channel.id && atEnd()) store.reached(channel.id, last.id)
@@ -2619,7 +2614,8 @@ export function Chat({
     follow.keep(el)
     measure(el)
     readVisibleEnd()
-  }, [list, entry?.list, entry?.sent, startedCount, readVisibleEnd])
+    // staleFrom, through: the newest page came and changed no message, and he has read what it vouches for.
+  }, [list, entry?.list, entry?.sent, entry?.staleFrom, entry?.through, startedCount, readVisibleEnd])
   // Closed histories are trimmed, so the saved row can be just beyond the
   // cache after a burst. Page back only while this view still owns its place.
   useLayoutEffect(() => {
