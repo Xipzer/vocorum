@@ -12,6 +12,14 @@
     box-shadow: var(--shadow-float);
     overflow: hidden;
   }
+  /* Desktop toolbar panels share one raised surface across the header and body. */
+  html[data-desktop] .side-panel.popout {
+    background: var(--float-bg, var(--bg-3));
+    border-radius: var(--r-card);
+  }
+  html[data-desktop] .popout > .panel-head {
+    background: transparent;
+  }
   .side-panel.popout::before,
   .popout .panel-close {
     display: none;

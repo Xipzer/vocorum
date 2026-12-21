@@ -31,6 +31,19 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`Escape returns
       await opener.press('Enter')
       const inside = panel.locator(control).first()
       await inside.waitFor()
+      if (button === '.inbox-button') {
+        const bar = (await p.locator('.titlebar').boundingBox())!
+        expect((await panel.boundingBox())!.y).toBeGreaterThan(bar.y + bar.height)
+      }
+      if (button.startsWith('.chat-header') || button === '.inbox-button') {
+        const edge = await panel.evaluate(el => {
+          const style = getComputedStyle(el)
+          const head = getComputedStyle(el.querySelector('.panel-head')!)
+          const chat = getComputedStyle(document.querySelector('.chat-header')!)
+          return { raised: style.backgroundColor !== chat.backgroundColor, continuous: head.backgroundColor === 'rgba(0, 0, 0, 0)' || head.backgroundColor === style.backgroundColor }
+        })
+        expect(edge, button).toEqual({ raised: true, continuous: true })
+      }
       await inside.focus()
       expect(await inside.evaluate(el => el === document.activeElement)).toBe(true)
       await p.keyboard.press('Escape')

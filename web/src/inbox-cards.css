@@ -75,8 +75,6 @@ html:not([data-desktop]) {
 /* Desktop Inbox: the 562px popout has a 102px header and 16px content inset.
    The five destinations share the same line, including Vocorum's For you. */
 html[data-desktop] .side-panel.inbox-panel.popout {
-  background: var(--bg-3);
-  border-radius: var(--r-group);
   --inbox-row: color-mix(in srgb, var(--bg-3), var(--text-strong) 2%);
   & .panel-head { height: 60px; border-bottom: none; padding: 8px 16px 0; background: transparent; }
   & .panel-title { font: 600 20px/24px var(--font); }

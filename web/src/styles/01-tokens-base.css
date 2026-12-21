@@ -271,7 +271,7 @@
   /* A menu row: 34 (8 around an 18 line); a phone's action-sheet row: 56. */
   --menu-item-h: 34px;
   --sheet-row-h: 56px;
-  /* Popouts (Threads, Pinned, Inbox, a profile card): 12 corners. */
+  /* Floating cards: 12 corners. Desktop toolbar panels use the tighter card radius. */
   --popout-r: var(--r-float);
   /* Discord's More Active Threads popout (measured on its desktop app, 11 Dec): as wide as its
      rows up to 400; a 14/18 title 6 under the padding; 34 rows 2 apart; a 16 picture before the name. */

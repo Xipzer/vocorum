@@ -203,8 +203,10 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
         const foot = (trigger.closest('.user-panel') ?? trigger).getBoundingClientRect()
         return setAt({ left: fit(foot.left), top: 'auto', bottom: Math.round(innerHeight - foot.top + 8), '--pop-room': `${Math.round(foot.top - 16)}px` } as CSSProperties)
       }
-      const head = (trigger?.closest('.chat-header, .titlebar') ?? document.querySelector('.app > .chat > .chat-header'))?.getBoundingClientRect()
-      const top = Math.round(head?.bottom ?? 48)
+      const head = trigger?.closest<HTMLElement>('.chat-header, .titlebar') ?? document.querySelector<HTMLElement>('.app > .chat > .chat-header')
+      // The title bar leaves a small gap. At the channel header the two borders share one line.
+      const edge = head?.getBoundingClientRect()
+      const top = !head || !edge ? 48 : Math.round(head.matches('.titlebar') ? edge.bottom + 3 : edge.top + head.clientTop + head.clientHeight)
       setAt({ left: fit((r ? r.right : innerWidth - 8) - width), top, bottom: 'auto', '--pop-room': `${innerHeight - top - 16}px` } as CSSProperties)
     }
     place()
