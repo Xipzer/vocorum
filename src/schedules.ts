@@ -364,13 +364,13 @@ export class Schedules {
     }
     // A reminder: only about something the person can still see.
     if (!(await this.hub.access.listed(s.user_id, s.channel_id))) throw new Error('The channel is no longer visible')
-    const target = s.message_id ? await this.hub.twin.prisma.message.findUnique({ where: { id: s.message_id } }) : null
-    const excerpt = (target?.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
-    const body = s.content || excerpt || 'Reminder'
     const where = await this.hub.notifications.chain(s.channel_id)
+    // The excerpt the list shows, under the same checks: a note the person wrote wins.
+    const [row] = !s.content && s.message_id ? await this.withMessages(s.user_id, [s]) : []
+    const body = s.content || row?.message?.content || 'Reminder'
     await this.hub.notifications.pushAll(
       { kind: 'reminder', title: 'Reminder', body, tag: `reminder-${s.id}`, url: `/?channel=${s.channel_id}${s.message_id ? `&message=${s.message_id}` : ''}`, channel_id: s.channel_id, guild_id: where?.guildId ?? null, message_id: s.message_id },
-      { userId: s.user_id },
+      { userId: s.user_id, reminderExcerpt: !!row?.message },
     )
     this.hub.events.send('REMINDER_DUE', { reminder: { ...reminderOf(s), due: true } }, { userId: s.user_id })
     return 'reminded'
@@ -416,17 +416,20 @@ export class Schedules {
   // The message a reminder is about, as a short excerpt, when the person can still see it.
   private async withMessages(userId: string, rows: Schedule[]) {
     const ids = [...new Set(rows.flatMap((r) => (r.message_id ? [r.message_id] : [])))]
-    const messages = ids.length ? await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids } } }) : []
-    const authors = new Map((await this.hub.twin.prisma.user.findMany({ where: { id: { in: [...new Set(messages.map((m) => m.authorId))] } } })).map((u) => [u.id, u]))
+    if (!ids.length) return rows.map((r) => ({ ...r, message: null }))
+    const messages = await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids } }, select: { id: true, channelId: true, authorId: true, content: true } })
+    const authors = new Map((await this.hub.twin.prisma.user.findMany({ where: { id: { in: [...new Set(messages.map((m) => m.authorId))] } },
+      select: { id: true, username: true, globalName: true } })).map((u) => [u.id, u]))
     const byId = new Map(messages.map((m) => [m.id, m]))
-    const out = []
-    for (const r of rows) {
+    // Only the message in the reminder's own channel, and only while the person may read its
+    // history now: checked after both reads, for reminders saved before this version too.
+    const view = await this.hub.access.view(userId)
+    return rows.map((r) => {
       const m = r.message_id ? byId.get(r.message_id) : undefined
-      const visible = m && (await this.hub.access.can(userId, m.channelId, 0n))
-      const author = m ? authors.get(m.authorId) : undefined
-      out.push({ ...r, message: visible && m ? { content: m.content.replace(/\s+/g, ' ').trim().slice(0, 160), author: author ? { id: author.id, username: author.username, global_name: author.globalName ?? null } : null } : null })
-    }
-    return out
+      if (!m || m.channelId !== r.channel_id || !((view.listed.get(m.channelId) ?? 0n) & P.READ_MESSAGE_HISTORY)) return { ...r, message: null }
+      const author = authors.get(m.authorId)
+      return { ...r, message: { content: m.content.replace(/\s+/g, ' ').trim().slice(0, 160), author: author ? { id: author.id, username: author.username, global_name: author.globalName ?? null } : null } }
+    })
   }
 
   // A new schedule and a fired reminder returning to pending both take a slot.

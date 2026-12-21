@@ -5,6 +5,7 @@
 // you"). A device reading the destination is quiet; Do Not Disturb covers all devices.
 
 import { getMessageVisibleText } from 'discord-digital-twin/src'
+import { P } from './access.ts'
 import type { Hub } from './hub.ts'
 import { isPushEndpoint, loadVapidKeys, sendPush, type VapidKeys } from './push.ts'
 import type { SessionSummary } from './sessions.ts'
@@ -240,10 +241,18 @@ export class Notifications {
     }
   }
 
-  async pushAll(payload: PushPayload, only: { userId?: string; deviceId?: string; unlessReading?: string }) {
+  async pushAll(payload: PushPayload, only: { userId?: string; deviceId?: string; unlessReading?: string; reminderExcerpt?: boolean }) {
     // Do Not Disturb: no notifications at all, like Discord on desktop.
     if (only.userId && this.hub.presence.doNotDisturb(only.userId)) return { sent: 0, failed: 0 }
     const subscriptions = await this.hub.store.pushSubscriptions()
+    // Access can change during the lookup. Check both routes together, before either sees the body.
+    if (only.userId && payload.kind === 'reminder') {
+      const granted = (await this.hub.access.view(only.userId)).listed.get(payload.channel_id)
+      if (granted === undefined) throw new Error('The channel is no longer visible')
+      if (only.reminderExcerpt && !(granted & P.READ_MESSAGE_HISTORY)) payload = { ...payload, body: 'Reminder' }
+    } else if (only.userId && only.unlessReading && !await this.hub.access.listed(only.userId, payload.channel_id)) {
+      return { sent: 0, failed: 0 }
+    }
     // Decide once for both adapters, after the lookup. One foreground tab quiets its
     // own device, not another reader. Test alerts and reminders remain explicit.
     const quiet = only.userId && only.unlessReading ? this.hub.events.reading(only.userId, only.unlessReading) : new Set<string>()
