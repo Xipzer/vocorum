@@ -186,8 +186,8 @@ check('a custom reaction is announced by its name, and keyboard focus shows who 
   const p = await view()
   const pill = p.locator(`#m-${id} .reaction:not(.add)`)
   expect(await pill.getAttribute('aria-label')).toBe(':party:, 1 reaction, including yours')
-  // A key press first: focus moved after one counts as keyboard focus.
-  await p.keyboard.press('Shift')
+  // Tab first: the focus shows only while the person moves with the keyboard (last-input.ts).
+  await p.keyboard.press('Tab')
   await pill.focus()
   // Its own line under the emoji, which shows as its name while the picture is unknown.
   await expect.poll(() => p.locator('.reaction-tip').innerText().catch(() => '')).toMatch(/(^|\n)owner reacted with :party:$/)
