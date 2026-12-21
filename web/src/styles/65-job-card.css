@@ -180,6 +180,7 @@
 .job-outcome summary::-webkit-details-marker { display: none; }
 .job-outcome summary > svg { flex: none; rotate: -90deg; }
 .job-outcome[open] summary > svg { rotate: none; }
+.job-outcome .job-state { flex: none; }
 .job-outcome summary .job-error { color: inherit; }
 .job-outcome .bb-bar-head { min-width: 0; font: inherit; }
 .job-outcome:not([open]) .bb-bar-head .num,
