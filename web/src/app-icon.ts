@@ -5,10 +5,10 @@
 // Home Screen icon on iPhone and iPad, the Dock or taskbar icon while open on a computer) and keeps
 // the choice itself; it offers only the ids its build carries (app_icons().choices).
 
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import list from './app-icons.json'
 import retired from './app-icons-retired.json'
-import { appCan, invoke, native as installed } from './native.ts'
+import { appCan, appReady, invoke, native as installed } from './native.ts'
 
 export type AppIcon = { id: string; name: string }
 export const APP_ICONS: AppIcon[] = list
@@ -26,11 +26,12 @@ const twin = (id: string | null) => (id && (retired as Record<string, string>)[i
 // across a remount, and always roll back to the last choice the app confirmed.
 let pending: Promise<string> | null = null
 
-/** This browser's choice (a browser keeps it; an app keeps its own). */
-export const savedAppIcon = (): string => {
-  const v = twin(localStorage.getItem(KEY))
+function artwork(id: string | null) {
+  const v = twin(id)
   return known(v) ? v : FIRST
 }
+/** This browser's choice (a browser keeps it; an app keeps its own). */
+export const savedAppIcon = () => artwork(localStorage.getItem(KEY))
 
 function tab(id: string) {
   const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
@@ -38,46 +39,71 @@ function tab(id: string) {
   if (link) link.href = id === FIRST ? '/favicon.svg' : tabUrl(id)
 }
 
-/** The row's state: the icons this device can show, the one in use, and where it applies. */
-export function useAppIcon() {
-  const [native, setNative] = useState<Native | null>(null)
-  const [current, setCurrent] = useState(() => installed ? FIRST : savedAppIcon())
-  useEffect(() => {
+// Home and Settings share the device read, the optimistic choice and any rollback.
+let state = { current: FIRST, offered: APP_ICONS, scope: null as Native['scope'] | null }
+const listeners = new Set<() => void>()
+function show(current: string, scope = state.scope, offered = state.offered) {
+  state = { current, scope, offered }
+  for (const notify of listeners) notify()
+}
+
+let loading = false
+async function load() {
+  if (loading || state.scope) return
+  loading = true
+  try {
+    await appReady
     if (!appCan('app-icon')) return
-    let live = true
-    const load = async () => {
-      if (pending) await pending
-      if (!live) return
-      const n = await invoke<Native>('app_icons')
-      if (!live) return
-      setNative(n)
-      const id = twin(n.current)
-      setCurrent(known(id) ? id : FIRST)
-    }
-    void load().catch(() => {})
-    return () => void (live = false)
-  }, [])
-  const offered = native ? APP_ICONS.filter((i) => native.choices.includes(i.id)) : APP_ICONS
-  const pick = (id: string) => {
-    // Shown as picked at once: on iPhone and iPad the app answers only after iOS's own notice is
-    // dismissed, and nothing asks it again while that is open.
-    setCurrent(id)
-    if (native) {
-      const write = (pending ?? Promise.resolve(current)).then((previous) =>
-        invoke<{ current: string }>('set_app_icon', { id }).then((n) => n.current, () => previous))
-      pending = write
-      void write.then((confirmed) => {
-        if (pending !== write) return
-        pending = null
-        setCurrent(confirmed)
-      })
-      return
-    }
+    const n = await invoke<Native>('app_icons')
+    show(artwork(n.current), n.scope, APP_ICONS.filter(i => n.choices.includes(i.id)))
+  } catch {
+    // Keep the default and retry on the next mount, e.g. when Settings opens.
+  } finally { loading = false }
+}
+function subscribe(notify: () => void) {
+  listeners.add(notify)
+  if (installed) void load()
+  return () => { listeners.delete(notify) }
+}
+
+function pick(id: string) {
+  if (!state.offered.some(i => i.id === id)) return
+  if (!installed) {
     if (id === FIRST) localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, id)
     tab(id)
+    show(id)
+    return
   }
-  return { offered, current, pick, scope: native?.scope ?? null }
+  if (!state.scope) return
+  const write = (pending ?? Promise.resolve(state.current)).then(async previous => {
+    try {
+      const result = await invoke<{ current: string }>('set_app_icon', { id })
+      return artwork(result.current)
+    } catch { return previous }
+  })
+  pending = write
+  show(id)
+  void write.then(confirmed => {
+    if (pending !== write) return
+    pending = null
+    show(confirmed)
+  })
 }
 
-if (typeof document !== 'undefined' && typeof localStorage !== 'undefined' && !installed && savedAppIcon() !== FIRST) tab(savedAppIcon())
+export function useAppIcon() {
+  return { ...useSyncExternalStore(subscribe, () => state), pick }
+}
+
+// Start the shell read alongside startup so Home can paint the right tile on first mount.
+if (installed) void load()
+else if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  const sync = () => {
+    const current = savedAppIcon()
+    if (current === state.current) return
+    tab(current)
+    show(current)
+  }
+  sync()
+  window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) sync() })
+}
