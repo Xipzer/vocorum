@@ -702,13 +702,12 @@ function MachineColours() {
   const bots = useStore((d) => d.state?.machine_bots)
   const machines = Object.entries(bots ?? {})
   if (!owner || !machines.length) return null
-  const save = async (machine: string, id: string, color: number | null) => {
-    const viewer = store.viewerGuard()
+  const save = async (machine: string, id: string, color: number | null, active: () => boolean) => {
     const changed = new Error('Machine changed. Check the current colour and try again.')
     const current = () => {
       const state = store.data.state
       const bot = state?.machine_bots?.[machine]
-      if (!viewer() || !state?.hub_owner || !bot || bot.discord_user_id !== id) throw changed
+      if (!active() || !state?.hub_owner || !bot || bot.discord_user_id !== id) throw changed
       return bot
     }
     const before = current()
@@ -726,7 +725,7 @@ function MachineColours() {
         const current = bot.color != null ? hex(bot.color) : null
         return (
           <Item stack key={`${machine}:${bot.discord_user_id}`} label={bot.name} note={machine}>
-            <ColourChoice target={`machine:${machine}`} label={`${bot.name} colour`} value={current} onSave={color => save(machine, bot.discord_user_id, color)} />
+            <ColourChoice target={`machine:${machine}`} machine={{ name: machine, id: bot.discord_user_id }} label={`${bot.name} colour`} value={current} onSave={(color, active) => save(machine, bot.discord_user_id, color, active)} />
           </Item>
         )
       })}

@@ -25,7 +25,7 @@ beforeAll(async () => {
 afterEach(async () => { for (const c of browser?.contexts() ?? []) await c.close() })
 afterAll(async () => { await browser?.close() })
 
-async function scene(slide = false, phone?: 'browser' | 'app') {
+async function scene(slide = false, phone?: 'browser' | 'app', colours = false) {
   const p = await browser.newPage({ viewport: slide ? { width: 390, height: 844 } : { width: 1440, height: 900 },
     ...(phone && { hasTouch: true, userAgent: IOS_USER_AGENT.phone }),
     reducedMotion: slide ? 'no-preference' : 'reduce', serviceWorkers: 'block' })
@@ -69,6 +69,7 @@ async function scene(slide = false, phone?: 'browser' | 'app') {
     const server = phone && change ? { ...guild, name: change } : guild
     if (key === '/client/state') return r.fulfill({ json: {
       me, device, guild: server, guilds: [server], bot: { id: '510004' }, users: [me], hub_owner: change !== 'member',
+      ...(colours && { machine_bots: colourBots }),
       machines: listed.map(m => m.name), channels: [], threads: [], read: {}, features: offered, favourites: [], commands: [], roles: [], members: [],
     } })
     if (key === '/client/machines/maple/log') {
@@ -151,6 +152,78 @@ async function pauseBack({ p }: Awaited<ReturnType<typeof scene>>) {
     for (const animation of slide) animation.pause()
     window.addEventListener('finish-slide', () => slide.forEach(a => a.play()), { once: true })
   })
+}
+
+const colourBots = {
+  maple: { discord_user_id: '510008', name: 'Maple', color: 0xe74c3c },
+  cedar: { discord_user_id: '510010', name: 'Cedar', color: 0xe74c3c },
+}
+
+for (const loss of ['registration', 'disappearance'] as const) {
+  for (const status of [200, 403]) check(`machine colour during Back: ${loss}, late ${status}`, async () => {
+    const s = await scene(true, 'browser', true)
+    const { p } = s
+    const writes = { maple: [] as number[], cedar: [] as number[] }
+    const title = p.locator('.side-title')
+    const picker = (name: string) => p.getByRole('group', { name: `${name} colour`, exact: true })
+    const open = async () => {
+      await p.locator('.sidebar.open .user-panel-me').click()
+      await p.locator('.profile-dock button').click()
+      await p.locator('.settings-phone-row', { hasText: /^Devices$/ }).click()
+      await picker('Maple').waitFor()
+    }
+    try {
+      s.fresh.resolve()
+      await p.route('**/client/devices', r => r.fulfill({ json: { devices: [] } }))
+      await p.route('**/client/machines/*/color', r => {
+        const machine = new URL(r.request().url()).pathname.split('/')[3] as keyof typeof writes
+        const { color } = r.request().postDataJSON()
+        const first = writes[machine].push(color) === 1
+        const code = first && machine === 'maple' ? status : 200
+        return r.fulfill({ status: code, headers: first ? { 'x-held': '1' } : {},
+          json: code === 200 ? { machine, ...colourBots[machine], color } : { error: 'Old choice refused' } })
+      })
+      await p.locator('.chat-header .menu').click()
+      await open()
+      for (const name of ['Maple', 'Cedar']) {
+        await picker(name).getByRole('button', { name: '#9b59b6' }).click()
+        await picker(name).getByRole('button', { name: '#1abc9c' }).click()
+        expect(await picker(name).getByLabel(`${name} colour: hex`).inputValue()).toBe('1abc9c')
+      }
+      await p.locator('body[data-held="2"]').waitFor({ state: 'attached' })
+      await p.locator('.settings-push.page .settings-phone-head').getByRole('button', { name: 'Back' }).click()
+      await p.locator('.settings-push.page').waitFor({ state: 'detached' })
+      await p.evaluate(() => history.back())
+      await p.locator('.settings-layer').waitFor({ state: 'detached' })
+      await p.evaluate(() => {
+        history.replaceState(history.state, '', '#/channels')
+        location.hash = '#/overview'
+      })
+      await p.locator('.app > .chat.overview .chat-header .menu').waitFor()
+      await pauseBack(s)
+      const next = loss === 'registration' ? s.machines.map(m => m.name === 'maple' ? { ...m, registration_id: 'new' } : m) : s.machines
+      await s.state('First snapshot', s.all, loss === 'disappearance' ? next.slice(1) : next)
+      expect(await title.textContent()).toContain(guild.name)
+      await s.state('Second snapshot', s.all, next)
+      expect(await p.locator('html[data-stack]').count()).toBe(1)
+      expect(await title.textContent()).toContain(guild.name)
+      expect(writes).toEqual({ maple: [0x9b59b6], cedar: [0x9b59b6] })
+      await p.evaluate(() => window.dispatchEvent(new Event('finish-slide')))
+      await expect.poll(() => title.textContent()).toContain('Second snapshot')
+      await s.release()
+      await expect.poll(() => writes.cedar).toEqual([0x9b59b6, 0x1abc9c])
+      await open()
+      await expect.poll(() => picker('Cedar').getByLabel('Cedar colour: hex').inputValue()).toBe('1abc9c')
+      expect(await picker('Maple').getByLabel('Maple colour: hex').inputValue()).toBe('e74c3c')
+      expect(await picker('Maple').getByRole('alert').count()).toBe(0)
+      expect(writes.maple).toEqual([0x9b59b6])
+      expect(s.errors).toEqual([])
+    } finally {
+      await p.evaluate(() => window.dispatchEvent(new Event('release')))
+      await p.unrouteAll({ behavior: 'wait' })
+      await p.context().close()
+    }
+  }, 30_000)
 }
 
 // Both states land before Back releases the ordinary store subscribers. Keep

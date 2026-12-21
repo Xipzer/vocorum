@@ -109,10 +109,25 @@ export function Group({ title, note, action, children }: { title?: string; note?
 // hex in a field), then Discord's twenty colours in two rows. A click chooses at once. The colours
 // are the person's choice, not the theme's.
 export const ROLE_COLOURS = ['#1abc9c', '#2ecc71', '#3498db', '#9b59b6', '#e91e63', '#f1c40f', '#e67e22', '#e74c3c', '#95a5a6', '#607d8b', '#11806a', '#1f8b4c', '#206694', '#71368a', '#ad1457', '#c27c0e', '#a84300', '#992d22', '#979c9f', '#546e7a']
+
+// Follow the choice, not the mounted picker. A name and even its bot can
+// return during one phone slide, before a render subscriber sees the loss.
+type MachineColour = { name: string; id: string }
+function watchMachineColour({ name, id }: MachineColour, retire: () => void) {
+  const check = (removed?: ReadonlySet<string>) => {
+    const state = store.data.state
+    if (removed?.has(name) || !state?.hub_owner || state.machine_bots?.[name]?.discord_user_id !== id) retire()
+  }
+  const snapshot = store.onMachineSnapshot(check)
+  const event = store.onEvent(t => { if (t === 'MACHINE_BOTS_UPDATE') check() })
+  check()
+  return () => { snapshot(); event() }
+}
+
 // A picker can be closed and reopened while a save is in flight. Keep writes
 // in order for that target, and show its live value again as soon as they settle.
 const colourWrites = new Map<string, { done: Promise<boolean>; grantGuild?: string; cancelled?: boolean }>()
-export function ColourChoice({ target, label, value: saved, onSave, disabled, grantGuild }: { target: string; label: string; value: string | null; onSave: (color: number | null) => Promise<void>; disabled?: boolean; grantGuild?: string }) {
+export function ColourChoice({ target, label, value: saved, onSave, disabled, grantGuild, machine }: { target: string; label: string; value: string | null; onSave: (color: number | null, current: () => boolean) => Promise<void>; disabled?: boolean; grantGuild?: string; machine?: MachineColour }) {
   const feedback = useFeedback({ latestOnly: true })
   const [pending, setPending] = useState<{ colour: string | null } | null>(null)
   const value = pending ? pending.colour : saved
@@ -122,6 +137,14 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
     const pick = { colour }
     setPending(pick)
     const viewer = store.viewerGuard()
+    let retired = false
+    const current = () => !retired && viewer()
+    const clear = () => setPending(value => value === pick ? null : value)
+    const stop = machine && watchMachineColour(machine, () => {
+      if (retired) return
+      retired = true
+      clear()
+    })
     const key = JSON.stringify([store.settingsViewer(), target])
     const previous = colourWrites.get(key)
     const done = feedback.run(async () => {
@@ -131,12 +154,18 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
         const latest = colourWrites.get(key)
         if (latest?.done !== done || latest.cancelled) return
       }
-      if (viewer()) await onSave(colour === null ? null : parseInt(colour.slice(1), 16))
+      if (!current()) return
+      try {
+        await onSave(colour === null ? null : parseInt(colour.slice(1), 16), current)
+      } catch (error) {
+        if (current()) throw error
+      }
     })
     colourWrites.set(key, { done, grantGuild })
     void done.then(() => {
       if (colourWrites.get(key)?.done === done) colourWrites.delete(key)
-      setPending(current => current === pick ? null : current)
+      stop?.()
+      clear()
     })
   }
   const custom = value !== null && !ROLE_COLOURS.includes(value)
