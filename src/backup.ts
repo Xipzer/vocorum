@@ -19,12 +19,13 @@ import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 
 // Never part of a backup, among what the hub keeps in its own folder: older backups, an update's
 // working files and what it leaves for the next start (update-stage.ts, switch-fence.ts), logs,
-// pid files (switch-fence.ts's writer-<pid>.pid among them), and the databases a rolled back
-// update set aside. Nor the owner's interaction telemetry (telemetry.ts): a trail of how he uses
-// the app is kept in one place for 30 days and does not travel with copies of the hub. Nor his key for
-// Apple's push service (apple-push.ts): a hub that is put back is given it again. These are names in that folder itself: further down, a file with such a name is one a
-// person stored, and is kept.
-const OWN = /^(backups|updates|telemetry|apple-push|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json(\.tmp)?|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid(\.tmp)?)$/
+// pid files (switch-fence.ts's writer-<pid>.pid among them), files still being written
+// (whole-file.ts), and the databases a rolled back update set aside. Nor the owner's interaction
+// telemetry (telemetry.ts): a trail of how he uses the app is kept in one place for 30 days and
+// does not travel with copies of the hub. Nor his key for Apple's push service (apple-push.ts): a
+// hub that is put back is given it again. These are names in that folder itself: further down, a
+// file with such a name is one a person stored, and is kept.
+const OWN = /^(backups|updates|telemetry|apple-push|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']

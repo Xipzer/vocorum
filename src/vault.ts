@@ -18,6 +18,7 @@ import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
 import { SECRET_PATTERNS } from './discord/local.ts'
+import { writeWhole } from './whole-file.ts'
 
 // Where a message's text looks like it holds a key or password: the same high-confidence kinds the
 // rotate list uses. Positions only; the sender has the text.
@@ -78,7 +79,7 @@ export class Vault {
   private vaultKey() {
     if (this.key) return this.key
     const file = this.hub.options.paths.vaultKey
-    if (!fs.existsSync(file)) fs.writeFileSync(file, crypto.randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
+    if (!fs.existsSync(file)) writeWhole(file, crypto.randomBytes(32).toString('hex'))
     const key = Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex')
     if (key.length !== 32) throw new Error(`${file} is not a vault key`)
     return (this.key = key)

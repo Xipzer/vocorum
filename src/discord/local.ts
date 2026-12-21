@@ -10,6 +10,7 @@ import { createClient, type Client } from '@libsql/client'
 import { openSqlite } from '../sqlite.ts'
 import { outsideWriter } from '../switch-fence.ts'
 import { readSecret, type HubConfig, type HubPaths } from '../config.ts'
+import { writeWhole } from '../whole-file.ts'
 
 export type TokenSource = { tokenFile?: string; kimaki?: boolean | string; stateDir?: string }
 
@@ -146,10 +147,8 @@ export function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-// Atomic write, 0600.
 export function writeJson(file: string, value: unknown) {
-  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(value, null, 1)}\n`, { mode: 0o600 })
-  fs.renameSync(`${file}.tmp`, file)
+  writeWhole(file, `${JSON.stringify(value, null, 1)}\n`)
 }
 
 import { SECRET_PATTERNS } from '../secret-patterns.ts'

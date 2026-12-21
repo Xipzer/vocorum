@@ -25,6 +25,7 @@ import { stillRuns, thisProcess } from './folder-owner.ts'
 import { backstage, CommandError, git, history, run, type Release } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import { writeWhole } from './whole-file.ts'
 
 // pid and beat_at: the updater process and its last heartbeat, so a run whose updater died reads as ended.
 export type Run = { from: string; to: string; started_at: number; finished_at: number | null; status: 'running' | 'done' | 'failed'; step: string; error: string | null; pid?: number; beat_at?: number }
@@ -44,8 +45,7 @@ const load = (paths: HubPaths): Saved => {
 }
 const save = (paths: HubPaths, change: Saved) => {
   const next = { ...load(paths), ...change }
-  fs.writeFileSync(`${stateFile(paths)}.tmp`, `${JSON.stringify(next, null, 1)}\n`, { mode: 0o600 })
-  fs.renameSync(`${stateFile(paths)}.tmp`, stateFile(paths))
+  writeWhole(stateFile(paths), `${JSON.stringify(next, null, 1)}\n`)
 }
 
 // What a hub updates from. The default is the git checkout it runs in (gitCheckout, below);

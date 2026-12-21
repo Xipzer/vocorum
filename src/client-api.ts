@@ -50,6 +50,7 @@ import type { KeptRows } from 'discord-digital-twin/src/kept-rows'
 import { messagePreview } from './preview-text.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
+import { writeWhole } from './whole-file.ts'
 
 const PROJECTS_ROW_MS = 8_000
 
@@ -309,8 +310,7 @@ export class ClientApi {
       const dir = path.join(this.hub.options.paths.root, 'perf')
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
       const file = path.join(dir, `${v.device.id.replace(/[^\w-]/g, '')}.json`)
-      fs.writeFileSync(`${file}.tmp`, JSON.stringify({ device: v.device.name, at: new Date().toISOString(), agent: String(req.headers['user-agent'] ?? '').slice(0, 200), log }))
-      fs.renameSync(`${file}.tmp`, file)
+      writeWhole(file, JSON.stringify({ device: v.device.name, at: new Date().toISOString(), agent: String(req.headers['user-agent'] ?? '').slice(0, 200), log }), { made: true })
       return send(204, undefined)
     }
     if (method === 'PUT' && pathname === '/client/read') {

@@ -18,7 +18,6 @@
 // which speaks the thread's replies and posts what he says). It closes, the bot with it, when he
 // leaves.
 
-import fs from 'node:fs'
 import type http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -26,6 +25,7 @@ import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { HttpError } from './auth.ts'
 import { P } from './access.ts'
 import type { Hub } from './hub.ts'
+import { writeWhole } from './whole-file.ts'
 
 const VOICE_CHANNEL = 2
 const THREADS = new Set([10, 11, 12])
@@ -97,9 +97,7 @@ export class VoiceRooms {
     const voice = this.hub.twin.voice
     if (voice) {
       // A bot on this machine trusts exactly this certificate (it changes on every start).
-      const file = this.hub.options.paths.voiceCert
-      fs.writeFileSync(`${file}.tmp`, voice.certificate, { mode: 0o600 })
-      fs.renameSync(`${file}.tmp`, file)
+      writeWhole(this.hub.options.paths.voiceCert, voice.certificate)
       voice.record = false
       voice.onAudio = (frame) => this.relay(frame.userId, frame.guildId, frame.channelId, frame.opus, { fromBot: true })
       // Into a talk room comes the Talk bot only, and only while its person is in it; the Talk bot

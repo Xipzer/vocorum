@@ -14,6 +14,7 @@ import { generateSnowflake } from 'discord-digital-twin/src'
 import { parseTags } from 'discord-digital-twin/src/forum-tags'
 import type { ChosenStatus, Overwrite } from './store.ts'
 import type { Viewer } from './client-api.ts'
+import { writeWhole } from './whole-file.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const STATUSES = new Set(['online', 'idle', 'dnd', 'invisible'])
@@ -28,12 +29,11 @@ export function imageType(data: Buffer): string | null {
   return null
 }
 
-// A picture into the media folder: written beside its name and renamed, never in place. The file
-// is then never half written, and a backup that holds the earlier picture as a hard link keeps it.
+// A picture into the media folder. Never in place: a backup that holds the earlier picture as a
+// hard link keeps it.
 export function writeImage(file: string, data: Buffer) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  fs.writeFileSync(`${file}.tmp`, data, { mode: 0o600 })
-  fs.renameSync(`${file}.tmp`, file)
+  writeWhole(file, data)
 }
 
 const text = (value: unknown, field: string, max: number) => {

@@ -5,6 +5,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { writeWhole } from './whole-file.ts'
 
 const b64u = (buf: Buffer | Uint8Array) => Buffer.from(buf).toString('base64url')
 
@@ -27,7 +28,7 @@ export function loadVapidKeys(file: string): VapidKeys {
   const ecdh = crypto.createECDH('prime256v1')
   ecdh.generateKeys()
   const keys = { publicKey: b64u(ecdh.getPublicKey()), privateKey: b64u(ecdh.getPrivateKey()) }
-  fs.writeFileSync(file, `${JSON.stringify(keys)}\n`, { mode: 0o600 })
+  writeWhole(file, `${JSON.stringify(keys)}\n`)
   return keys
 }
 

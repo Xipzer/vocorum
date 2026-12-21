@@ -19,6 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { HubPaths } from './config.ts'
 import { folderOwner, stillRuns, thisProcess } from './folder-owner.ts'
+import { writeWhole } from './whole-file.ts'
 
 type Root = Pick<HubPaths, 'root'>
 export type Seen = { switch: string; by: number; started: string | null; at: number }
@@ -29,25 +30,7 @@ const writerFile = (paths: Root, pid: number) => path.join(paths.root, `writer-$
 const restorerFile = (paths: Root) => path.join(paths.root, 'restoring.pid')
 const WRITER = /^writer-(\d+)\.pid$/
 
-// Whole or not at all, and on the disk with its name before this returns.
-export function writeDurably(file: string, word: unknown) {
-  const fd = fs.openSync(`${file}.tmp`, 'w', 0o600)
-  try {
-    fs.writeSync(fd, JSON.stringify(word))
-    fs.fsyncSync(fd)
-  } finally {
-    fs.closeSync(fd)
-  }
-  fs.renameSync(`${file}.tmp`, file)
-  // The name too: a folder cannot be opened to be synced on Windows, where a rename is written through.
-  if (process.platform === 'win32') return
-  const dir = fs.openSync(path.dirname(file), 'r')
-  try {
-    fs.fsyncSync(dir)
-  } finally {
-    fs.closeSync(dir)
-  }
-}
+export const writeDurably = (file: string, word: unknown) => writeWhole(file, JSON.stringify(word))
 
 // null: there is none. 'unreadable': there is one that cannot be read.
 export function readWord<T>(file: string): T | null | 'unreadable' {

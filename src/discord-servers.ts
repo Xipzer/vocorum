@@ -16,6 +16,7 @@ import type { Hub } from './hub.ts'
 import { HttpError } from './auth.ts'
 import { hubUserOfDiscord } from './config.ts'
 import { readJson } from './http.ts'
+import { writeWhole } from './whole-file.ts'
 
 export type ServerRef = { id: string; name: string }
 export type BotServers = { bot: { id: string; name: string }; at: string; servers: ServerRef[] }
@@ -251,9 +252,7 @@ export class DiscordServers {
 }
 
 function write(file: string, value: unknown) {
-  const temp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 })
-  fs.renameSync(temp, file)
+  writeWhole(file, JSON.stringify(value))
 }
 
 // What the Discord import left in the hub's folder (discord/import.ts, discord/local.ts): its

@@ -26,7 +26,8 @@ beforeAll(async () => {
   fs.writeFileSync(path.join(repo, 'web/dist/index.html'), '')
   t = await startTestHub({ tailscaleLogin: null })
   await t.hub.stop()
-  fs.rmSync(path.join(t.paths.root, 'config.json'), { force: true })
+  // A computer without a hub: a folder that keeps the messages but not the config is refused.
+  fs.rmSync(t.paths.root, { recursive: true, force: true })
   const result = await setup(t.paths, { open: true, service: false, yes: false, dryRun: true, json: true, repo })
   planned = result.listener
   if (!planned) return

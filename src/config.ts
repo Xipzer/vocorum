@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { writeWhole } from './whole-file.ts'
 
 export const DEFAULT_PORT = 47100
 
@@ -145,9 +146,9 @@ export function ensureDir(dir: string) {
 }
 
 function ensureSecretFile(file: string): string {
-  if (!fs.existsSync(file)) fs.writeFileSync(file, crypto.randomBytes(32).toString('hex'), { mode: 0o600 })
+  if (!fs.existsSync(file) || !fs.statSync(file).size) writeWhole(file, crypto.randomBytes(32).toString('hex'))
   fs.chmodSync(file, 0o600)
-  return fs.readFileSync(file, 'utf8').trim()
+  return readSecret(file)
 }
 
 // The owner's Discord accounts, in config order (the first is the canonical one), each standing
@@ -161,13 +162,20 @@ export function hubUserOfDiscord(config: Pick<HubConfig, 'ownerUserId' | 'ownerD
   return discordAliases(config).find((a) => a.discordId === discordId)?.hubId ?? discordId
 }
 
+// Whose hub it is and what its bot is called are only in config.json: a new one would be another hub.
+const FROM_BACKUP = 'Copy config.json back from one of the hub\'s backups, then start it again.'
+
 export function loadConfig(paths: HubPaths): HubConfig | null {
   if (!fs.existsSync(paths.config)) return null
-  return JSON.parse(fs.readFileSync(paths.config, 'utf8')) as HubConfig
+  try {
+    return JSON.parse(fs.readFileSync(paths.config, 'utf8')) as HubConfig
+  } catch (error) {
+    throw new Error(`${paths.config} cannot be read (${(error as Error).message}). ${FROM_BACKUP}`)
+  }
 }
 
 export function saveConfig(paths: HubPaths, config: HubConfig) {
-  fs.writeFileSync(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
+  writeWhole(paths.config, `${JSON.stringify(config, null, 2)}\n`)
 }
 
 // Creates the hub dir, ids and secrets once; later calls only apply `updates`.
@@ -177,6 +185,7 @@ export function initHub(paths: HubPaths, updates: Partial<HubConfig> = {}): HubC
   ensureSecretFile(paths.signingKey)
   ensureSecretFile(paths.adminToken)
   const existing = loadConfig(paths)
+  if (!existing && fs.existsSync(paths.hubDb)) throw new Error(`${paths.config} is missing, but the hub's messages are there. ${FROM_BACKUP}`)
   const config: HubConfig = {
     guildId: snowflake(),
     guildName: 'Home',
@@ -196,7 +205,9 @@ export function initHub(paths: HubPaths, updates: Partial<HubConfig> = {}): HubC
 }
 
 export function readSecret(file: string): string {
-  return fs.readFileSync(file, 'utf8').trim()
+  const secret = fs.readFileSync(file, 'utf8').trim()
+  if (!secret) throw new Error(`${file} is empty. vocorum setup makes a new one.`)
+  return secret
 }
 
 // Kimaki env for one machine. KIMAKI_GATEWAY_PROXY_URL is the hub base URL:

@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Hub } from './hub.ts'
+import { writeWhole } from './whole-file.ts'
 
 export type Choice = { name: string; value: string | number } & Record<string, unknown>
 type Slot = { at: string; models: Choice[] | null; pages: Record<string, Choice[]>; levels: Record<string, Choice[]> }
@@ -113,9 +114,7 @@ export class ModelCatalogues {
   }
 
   private write(value: Saved) {
-    const temp = `${this.file}.${process.pid}.tmp`
-    fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 })
-    fs.renameSync(temp, this.file)
+    writeWhole(this.file, JSON.stringify(value), { made: true })
   }
 }
 
