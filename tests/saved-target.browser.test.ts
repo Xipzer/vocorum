@@ -1,10 +1,48 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-in-view.ts'
+import { pairedEvents } from './paired-events.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() })
 afterAll(async () => { if (f) await f.stop() })
+
+test.skipIf(!ready)('an open Later menu retires when another window moves the same reminder', async () => {
+  const p = await f.page('desktop')
+  const original = { id: '877', kind: 'reminder', channel_id: f.demo.website.id, content: 'Check draft', status: 'done', created_at: Date.now() }
+  const moved = { ...original, status: 'pending', next_at: Date.now() + 1200000 }
+  const writes: string[] = []
+  try {
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await p.route('**/client/schedules', r => r.fulfill({ json: { schedules: [original] } }))
+    await p.route('**/client/schedules/877', r => {
+      writes.push(r.request().method())
+      return r.fulfill({ json: moved })
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.inbox-button').first().click()
+    const panel = p.locator('.inbox-panel')
+    await panel.getByRole('tab', { name: 'Reminders' }).click()
+    const row = panel.locator('.reminder-row', { hasText: original.content })
+    const later = row.getByRole('button', { name: 'Later', exact: true })
+    const choice = p.getByRole('menuitem', { name: /In 20 minutes/ })
+    await later.click()
+    await choice.focus()
+    f.hub.events.send('SCHEDULE_UPDATE', moved)
+    await row.getByRole('button', { name: 'Cancel reminder' }).waitFor()
+    await choice.waitFor({ state: 'detached' })
+    await p.keyboard.press('Enter')
+    expect(writes).toEqual([])
+    // It fires again. A newly opened menu on the same row is still actionable.
+    f.hub.events.send('SCHEDULE_UPDATE', { ...original, content: 'Check revised draft' })
+    await panel.locator('.reminder-row', { hasText: 'Check revised draft' }).getByRole('button', { name: 'Later', exact: true }).click()
+    const response = p.waitForResponse('**/client/schedules/877')
+    await choice.click()
+    await (await response).finished()
+    await row.getByRole('button', { name: 'Cancel reminder' }).waitFor()
+    expect(writes).toEqual(['PATCH'])
+  } finally { await p.context().close() }
+})
 
 test.skipIf(!ready)('a delayed Later reply cannot recreate a reminder already dismissed elsewhere', async () => {
   const p = await f.page('desktop')
