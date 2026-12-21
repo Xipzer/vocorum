@@ -215,6 +215,15 @@
   --frame-line: rgb(0 0 0 / 0.08);
   --list-panel-line: var(--frame-line);
 }
+/* On a wide gradient the list is translucent. Keep its existing heading and
+   field colours even when the flat Dark theme raises the iPad list. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  :root[data-theme-gradient][data-theme='dark'] {
+    --list-panel: var(--bg-1);
+    --list-search-bg: var(--search-bg);
+    --list-search-line: var(--search-line);
+  }
+}
 /* Resolve the mixes on the root first, then inherit them into the application
    and its portals. A menu stays opaque even over a bright gradient. */
 :root[data-theme-gradient] body {

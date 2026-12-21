@@ -9,13 +9,13 @@
   background: var(--bg-1);
 }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  /* Rail and list are one colour; the frame line is the only rule between them. */
+  /* On a computer the list shares the frame colour. A tablet can use the raised list. */
   .sidebar,
   .sidebar .rail {
     background: var(--bg-1);
   }
   .side-main {
-    background: var(--bg-1);
+    background: var(--list-panel);
     border-right: 0;
   }
   .side-title {

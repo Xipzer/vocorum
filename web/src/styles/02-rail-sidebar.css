@@ -580,8 +580,8 @@ button img,
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px;
-  background: var(--list-bg, var(--bg-1));
-  box-shadow: 0 -4px 0 var(--list-bg, var(--bg-1));
+  background: var(--list-panel);
+  box-shadow: 0 -4px 0 var(--list-panel);
 }
 /* Sidebar and chat disclosures use the same quiet label and compact feedback. */
 .row-fold, .collapse-here {

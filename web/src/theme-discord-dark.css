@@ -183,6 +183,15 @@
   --step-agent: #ff7ab8;
 }
 
+/* Discord's iPad keeps the iPhone list beside the chat, including the field and its two tools.
+   Other search fields in the wide layout still use their own surfaces. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) and (min-height: 600px) {
+  :root[data-theme='dark'] {
+    --list-panel: #1a1a1e;
+    --list-search-bg: #29292e;
+    --list-search-line: #2d2d32;
+  }
+}
 /* A phone, as Discord's iPhone app (measured from its screens: vocorum-parity og-colours.md). Its
    phone is lighter than its desktop in a few places: the list's panel, full-screen pages, sheets
    with their grouped cards (lighter than the sheet, not darker), the box and its words, and the
@@ -196,8 +205,8 @@
     --menu-bg: #2c2d32;
     --panel-bg: #242429;
     --panel-line: #29292d;
-    --search-bg: #29292e;
-    --search-line: #2d2d32;
+    --search-bg: var(--list-search-bg);
+    --search-line: var(--list-search-line);
     --search-text: #fbfbfb;
     --composer-bg: #242429;
     --composer-line: #29292e;
@@ -205,7 +214,6 @@
     --time-text: #96979e;
     --members-head: #abacb2;
     --channel-link: #8190e3;
-    --list-panel: #1a1a1e;
     --list-panel-line: #222225;
     --list-selected: rgb(151 151 159 / 0.2);
     --list-text: #96979e;

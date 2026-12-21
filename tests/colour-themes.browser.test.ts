@@ -102,6 +102,17 @@ for (const [mode, app] of MODES) for (const phone of [true, false]) {
   }, 60_000)
 }
 
+test.skipIf(!ready)('a tablet gradient keeps the wide search tools over its translucent list', async () => {
+  const p = await f.page({ width: 834, height: 1194 }, { theme: 'dark', themeGradient: 'aurora' }, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    expect(await p.locator('html').getAttribute('data-theme-gradient')).toBe('aurora')
+    const colours = (selector: string) => p.locator(selector).evaluate(el =>
+      ['--search-bg', '--search-line'].map(token => getComputedStyle(el).getPropertyValue(token).trim()))
+    expect(await colours('.side-head .search')).toEqual(await colours('html'))
+  } finally { await p.context().close() }
+})
+
 // One surface for the whole window, as Discord's: the title bar, the rail, the corner the list's
 // round edge leaves and the rail's foot under the user panel all read as the frame or the list,
 // never as a plain theme's grey or the bare gradient.

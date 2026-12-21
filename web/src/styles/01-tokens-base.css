@@ -80,9 +80,10 @@
   --text-quiet: #7c7c88;
   /* Role tokens a theme's phone block may set (theme-*.css): what the phone's list, full-screen
      pages, popover menus and messages draw with. By default each is what those parts drew before. */
-  /* A phone's channel list is a raised panel beside the rail, as Discord's iPhone app: a step lighter
-     than the ground, with a hairline on its top and left and a round top-left corner. */
-  --list-panel: var(--bg-2);
+  /* The list and sticky headings share a surface. Its tools normally use the theme's search field. */
+  --list-panel: var(--bg-1);
+  --list-search-bg: var(--search-bg);
+  --list-search-line: var(--search-line);
   --list-panel-line: var(--line-card);
   /* The list panel's top-left corner: 12 on Discord's desktop app (measured 12 Dec), 24 on a phone. */
   --list-panel-r: 12px;
@@ -497,7 +498,8 @@
     --hit: 44px;
     --control: 44px;
     --control-pad: 16px;
-    /* Discord's iPhone list panel (1943/001): 24pt top-left corner. */
+    /* Discord's iPhone list panel (1943/001): raised with a 24pt top-left corner. */
+    --list-panel: var(--bg-2);
     --list-panel-r: 24px;
     /* Phone rules: how Discord's iPhone app places and shapes things, measured on a 440pt phone
        (parity ledger, size-phone-discord.md; his capture of 12 Dec). Ours follow these in our own

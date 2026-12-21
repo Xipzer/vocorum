@@ -2,7 +2,6 @@
    the same server at the same moment, 440pt wide at 3x; the numbers are in the parity ledger's
    size-phone-discord.md and the tokens in 01-tokens-base.css). Our own colours and icons. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .unfolded-head { --list-bg: var(--list-panel); }
   /* The You bar. Discord's is a card tucked well inside the screen (24pt each side, over the rail
      and the list alike), 56pt tall with 16pt corners; his picture is 60pt, so it stands 2pt over
      the card above and below, and sits on the card's left end, which is rounded to it. Then his
@@ -91,6 +90,8 @@ html:not([data-desktop]) {
   /* Keep the padding in the title's own row: 8 + the 36pt pill + 5 = 49pt.
      Its bottom lines up with the chat header even with a status bar above both. */
   .sidebar .side-head {
+    --search-bg: var(--list-search-bg);
+    --search-line: var(--list-search-line);
     container: list-head / inline-size;
     padding: 0 var(--page-inset) 8px;
     gap: 0;

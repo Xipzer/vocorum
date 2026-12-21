@@ -186,6 +186,32 @@ for (const [name, size] of [['a phone', PHONE], ['an iPad', { width: 1376, heigh
   }, 90_000)
 }
 
+test.skipIf(!behaviour)('Dark keeps the phone list and its tools when the chat fits beside it on iPad', async () => {
+  const palette = async (size: { width: number; height: number }) => {
+    const p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (size === PHONE) await p.getByRole('button', { name: 'Channels' }).first().tap()
+      const list = await style(p, '.side-main', 'background-color')
+      const tools = () => p.locator('.side-head .search, .side-head .field-box').evaluateAll(els => els.map(el => {
+        const s = getComputedStyle(el)
+        return [s.backgroundColor, s.borderTopColor]
+      }))
+      const server = await tools()
+      await p.getByRole('button', { name: 'Direct messages', exact: true }).first().tap()
+      await p.getByRole('button', { name: 'Add Friends' }).waitFor()
+      const messages = await tools()
+      await p.getByRole('button', { name: 'Find a conversation' }).tap()
+      const search = await style(p, '.dm-search-row .search', 'background-color')
+      return { list, server, messages, search }
+    } finally { await p.context().close() }
+  }
+  const phone = await palette(PHONE)
+  expect(phone.server).toHaveLength(3)
+  expect(phone.messages).toHaveLength(2)
+  expect(await palette({ width: 1032, height: 1376 })).toEqual(phone)
+})
+
 test.skipIf(!behaviour)('at the minimum iPad column width Search and Add Friends still fit', async () => {
   const p = await f.page({ width: 1032, height: 1376 }, { 'column:side': JSON.stringify({ width: 200, collapsed: false }) }, { touch: true })
   try {
