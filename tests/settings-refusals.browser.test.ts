@@ -15,13 +15,15 @@ afterAll(async () => { await f?.stop() })
 // refusals. All writes are intercepted; the first one is held.
 // `everyone`: the server's Permissions page (@everyone), which stays open when another server opens.
 type Control = 'permission' | 'everyone' | 'separately' | 'colour' | 'category' | 'override'
-type Event = 'reopen' | 'server' | 'viewer'
+// `again`: closed and reopened, then a second choice, while the first is still out.
+type Event = 'reopen' | 'server' | 'viewer' | 'again'
 type Reply = 'refused' | 'accepted' | 'failed'
 const cases: Array<[Control, Event, Reply]> = []
 for (const control of ['permission', 'everyone', 'separately', 'colour', 'category', 'override'] as const) {
   for (const event of ['reopen', 'server', 'viewer'] as const) cases.push([control, event, 'refused'])
   cases.push([control, 'viewer', 'accepted'], [control, 'reopen', 'failed'])
 }
+cases.push(['override', 'again', 'accepted'])
 
 const settle = (p: Page) => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 
@@ -35,7 +37,7 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
   const shelf = { id: snowflake(), name: 'Shelf', type: 4, guild_id: guild, position: 9, parent_id: null, permissions: '8', permission_overwrites: [] as unknown[] }
   let firstId = '', viewer: 'first' | 'second' = 'first'
   const writes: Array<{ path: string; body: Record<string, unknown> }> = []
-  const held = Promise.withResolvers<void>()
+  const held = Promise.withResolvers<void>(), heldNext = Promise.withResolvers<void>()
   const roleSide = control === 'permission' || control === 'everyone' || control === 'separately' || control === 'colour'
   const everyone = { id: guild, name: '@everyone', color: 0, hoist: false, mentionable: false, managed: false, permissions: '0', position: 0 }
   await p.route('**/*', async r => {
@@ -62,7 +64,7 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     if (path === '/client/read' || path === '/client/telemetry') return r.fulfill({ json: {} })
     const body = req.postDataJSON() ?? {}
     writes.push({ path, body })
-    await held.promise
+    await (writes.length === 1 ? held : heldNext).promise
     if (reply === 'refused') return r.fulfill({ status: 403, json: { error: 'Edit refused' } })
     if (reply === 'failed') return r.fulfill({ status: 503, json: { error: 'Hub busy' } })
     // Accepted: the hub replies, then echoes the change to every open client.
@@ -133,6 +135,20 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     if (control === 'category') await layer.getByLabel('Category', { exact: true }).selectOption(shelf.id)
     if (control === 'override') await layer.getByRole('radio', { name: 'Allow Create invite', exact: true }).click()
     await expect.poll(() => writes.length).toBe(1)
+    if (event === 'again') {
+      await closeAll()
+      await open()
+      // An override is sent whole: the second choice waits until the first is in it.
+      const next = layer.getByRole('radio', { name: 'Allow Manage channels', exact: true })
+      expect(await next.isDisabled()).toBe(true)
+      held.resolve()
+      await next.click()
+      await expect.poll(() => writes.length).toBe(2)
+      heldNext.resolve()
+      await expect.poll(() => next.isChecked()).toBe(true)
+      expect(writes.map(w => w.body['allow'])).toEqual(['1', '17'])
+      return
+    }
     if (event === 'reopen') { await closeAll(); await open() }
     if (event === 'server') await select(other)
     if (event === 'viewer') { viewer = 'second'; await refresh(); await open() }
@@ -167,6 +183,7 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     expect(writes.map(w => w.path)).toEqual([target])
   } finally {
     held.resolve()
+    heldNext.resolve()
     await p.unrouteAll({ behavior: 'wait' })
     await p.context().close()
   }
@@ -223,15 +240,16 @@ for (const kind of ['two permissions', 'one level'] as const) test.skipIf(!behav
     await change(0)
     await expect.poll(() => writes).toBe(1)
     await open()
-    await change(1)
-    if (both) await expect.poll(() => writes).toBe(2)
+    // An override is sent whole, so its next change waits for the answer to this one.
+    if (!both) await change(1)
     await answer(0)
     const first = await alerts()
+    if (both) await change(1)
     await expect.poll(() => writes).toBe(2)
     await answer(1)
     if (both) {
       expect(first).toEqual(['An earlier change was not saved. Edit refused 1'])
-      expect(await alerts()).toEqual(['An earlier change was not saved. Edit refused 1\nEdit refused 2'])
+      expect(await alerts()).toEqual(['Edit refused 2'])
     } else expect([...first, ...await alerts()]).toEqual([])
     await open()
     expect(await alerts()).toEqual([])

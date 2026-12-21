@@ -35,9 +35,10 @@ const confirmsRole = (role: Role, change: RoleChange) =>
 // is open under his pointer must not close for that.
 const sameRole = (a: Role, b: Role) => a.id === b.id && a.name === b.name && a.position === b.position && a.permissions === b.permissions
 
-// A role's permissions and a member's roles are each sent whole, built from what is on screen. A
-// second change before the first answers would be built without it and drop it on the hub, so each
-// waits for the one before: its controls are off while one is out, on every page that shows them.
+// A role's permissions, a member's roles and a channel's override are each sent whole, built from
+// what is on screen. A second change before the first answers would be built without it and drop it
+// on the hub, so each waits for the one before: its controls are off while one is out, on every
+// page that shows them.
 const writing = new Set<string>()
 const writingWatchers = new Set<() => void>()
 let writingVersion = 0
@@ -1055,9 +1056,10 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   const overwrites = channel.permission_overwrites ?? []
   const scope = overrideScope(state, channel)
   const resolving = useStore(d => d.pendingAccess?.has(guildId) || d.pendingAccess?.has('*'))
-  const [busy, setBusy] = useState(false)
+  const writes = `overwrites:${guildId}:${channel.id}`
+  const busy = useSyncExternalStore(watchWriting, () => writing.has(writes))
   const editable = scope.editable && !busy && !resolving
-  const feedback = useFeedback({ target: `overwrites:${guildId}:${channel.id}` })
+  const feedback = useFeedback({ target: writes })
   const [selected, setSelected] = useState<string | null>(`0:${guildId}`)
   const [review, setReview] = useState<{ revision: string; current: () => boolean } | null>(null)
   const selection = useRef(0)
@@ -1097,8 +1099,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   const run = (work: () => Promise<void>) => {
     if (!editable || !visible()) return
     setReview(null)
-    setBusy(true)
-    void feedback.run(work).finally(() => setBusy(false))
+    void feedback.run(() => oneAtATime(writes, work))
   }
   const write = async (t: Subject, body: Omit<Overwrite, 'id'> | null) => {
     const live = store.data.state
@@ -1106,10 +1107,10 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
     const here = store.channel(channel.id)
     if (!live || !here || !visible() || !overrideScope(live, here).reachable(t)) return false
     const result = await api.setOverwrite(channel.id, t.id, body)
-    // The response contains the entire list. A newer channel or membership
-    // snapshot supersedes it, including our own event echoed before the reply.
+    // The response contains the entire list, also for a page opened since. A newer channel or
+    // membership snapshot supersedes it, including our own event echoed before the reply.
     const now = store.data.state
-    if (!visible() || !now || access !== store.data.viewerVersion || result.channel_id !== channel.id || store.channel(channel.id) !== here ||
+    if (!viewer() || !now || access !== store.data.viewerVersion || result.channel_id !== channel.id || store.channel(channel.id) !== here ||
         now.members?.[guildId] !== live.members?.[guildId] || now.roles?.[guildId] !== live.roles?.[guildId]) return false
     store.apply('CHANNEL_PERMISSIONS_UPDATE', result)
     return true
