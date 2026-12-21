@@ -429,7 +429,7 @@ export const api = {
   messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false) =>
     call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[]; thread_card?: ThreadCardSummary }>(
       `/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}`,
-      { signal, ...(threadCard && { cache: 'no-store' }) }),
+      { signal, ...(threadCard && { cache: 'no-store' }) }, 200),
   messagesAfter: (channelId: string, after: string) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=100&after=${after}`),
   dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),

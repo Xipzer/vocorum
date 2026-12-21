@@ -96,6 +96,34 @@ export function keepPage(channelId: string, list: Message[]) {
   savePage(channelId, shown.slice(-KEEP_MESSAGES))
 }
 
+// A complete history read can finish after the chat closed, or with no
+// rows to save. Only reconcile rows already kept when the read started.
+// Never infer that a starter borrowed from another channel has gone.
+export function reconcileKeptPage(who: string, channelId: string, before: Message[], rows: Message[], current: () => boolean) {
+  if (owner !== who || !before.length) return
+  const original = new Map(before.filter(m => m.channel_id === channelId && keepable(m) &&
+    /^\d{1,20}$/.test(m.id) && m.author?.id && Number.isFinite(Date.parse(m.timestamp))).map(m => [m.id, m]))
+  const present = new Map(rows.map(m => [m.id, m]))
+  changeKept(channelId, current, list => {
+    const next: Message[] = []
+    for (const row of list) {
+      const prior = original.get(row.id)
+      // A sibling writer may even have changed only a receipt or reaction.
+      if (!prior || (row !== prior && JSON.stringify(row) !== JSON.stringify(prior))) {
+        next.push(row)
+        continue
+      }
+      const updated = present.get(row.id)
+      if (!updated) continue
+      const newer = updated.edited_timestamp && Date.parse(updated.edited_timestamp) >
+        (row.edited_timestamp ? Date.parse(row.edited_timestamp) : 0)
+      next.push(newer && keepable(updated) && updated.channel_id === channelId &&
+        updated.author.id === row.author.id && updated.timestamp === row.timestamp ? updated : row)
+    }
+    return next.length === list.length && next.every((m, i) => m === list[i]) ? undefined : next
+  })
+}
+
 // An edit in another chat updates only an existing saved row. It must
 // neither promote that chat in the eviction order nor save its whole
 // in-memory history: another window can have removed a row or posted since.

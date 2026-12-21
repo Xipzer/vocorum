@@ -7,7 +7,7 @@ import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
-import { KEEP_CHATS, editKeptMessage, keepPage, keptPage, messagesRead, openMessages, removeKeptMessages } from './message-cache.ts'
+import { KEEP_CHATS, editKeptMessage, keepPage, keptPage, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { bits, P } from './perms.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_UPDATED } from './board-document.ts'
@@ -1456,6 +1456,9 @@ class Store {
       const before = older ? current?.list[0]?.id : undefined
       const priorPrivate = this.data.privateReplies[channelId]
       const readAt = historyVersion(this.data.state, channelId)
+      const scope = !older ? this.channel(channelId) : undefined
+      const saved = readable(scope) ? keptPage(channelId) : undefined
+      const { state: account, viewerVersion } = this.data
       const page = await api.messages(channelId, before, (catchUp ?? initial)?.signal)
       // Native transports may complete a cancelled request. It no longer
       // owns the page, its private replies, or the replacement's loading bit.
@@ -1491,7 +1494,26 @@ class Store {
         if (history.changed.get(`${m.channel_id}:${m.id}`)) return !returned.has(m.id)
         return snowflakeGt(m.id, end) && !cached.has(m.id)
       })
-      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, readAt })
+      // A hidden or empty chat has no whole page to save. Only the raw
+      // newest response can establish absence, before any display filters.
+      let save = true
+      if (saved?.length && scope && account?.me.id && account.bot?.id) {
+        const valid = () => epoch === this.accountEpoch && viewerVersion === this.data.viewerVersion &&
+          history.valid() && readable(this.channel(channelId)) &&
+          this.data.state?.me.id === account.me.id && this.data.state.bot.id === account.bot.id &&
+          historyVersion(this.data.state, channelId) === readAt
+        const usable = now?.loading && valid() && typeof page.hasMore === 'boolean' && page.messages.every((m, i) =>
+          !unfinished(m) && !m.private_reply && /^\d{1,20}$/.test(m.id) && !!m.author?.id && Number.isFinite(Date.parse(m.timestamp)) &&
+          (m.channel_id === channelId || (!i && !page.hasMore && THREAD_TYPES.has(scope.type) && m.channel_id === scope.parent_id)))
+        // A save queued since this request began owns its new rows. Compare
+        // individual revisions instead of replacing that pending page.
+        save = !!usable && keptPage(channelId) === saved
+        if (usable && !page.hasMore && (!save || !this.shown.has(channelId) || !rows.some(m => !m.board_carrier))) {
+          const untouched = saved.filter(m => !history.changed.has(`${m.channel_id}:${m.id}`))
+          reconcileKeptPage(`${account.bot.id}:${account.me.id}`, channelId, untouched, page.messages, valid)
+        }
+      }
+      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, readAt }, save)
       else {
         // What is loaded stays; the page replaces its own span (so deletions there show).
         // After a sleep only what was loaded when the socket closed is known to be whole:
@@ -1505,7 +1527,7 @@ class Store {
         // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
         const known = (now?.gaps ?? []).filter((g) => !(now?.overdue && g.after === now.staleFrom))
         const gaps = [...known.map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !known.some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
-        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt })
+        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt }, save)
       }
       this.catchUpOver(channelId)
       this.showWaiting(channelId)
