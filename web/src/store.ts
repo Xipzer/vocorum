@@ -889,8 +889,8 @@ class Store {
         const version = historyVersion(state, id)
         if (!this.channel(id) || !page) continue
         // The change can also have overtaken a saved page's catch-up, which would stay behind. One
-        // still on its way is followed by another.
-        const behind = !!page.staleFrom && !this.catchUps.get(id)?.retry
+        // still on its way is followed by another. A chat refused while access was away may open now.
+        const behind = !!(page.staleFrom || page.initialFailed) && !this.catchUps.get(id)?.retry
         if (!behind && (page.loading || !version || version === historyVersion(previous, id) || page.readAt === version)) continue
         void this.loadMessages(id, { refresh: true, inPlace: true }).catch(() => {})
       }

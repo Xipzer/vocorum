@@ -106,6 +106,28 @@ test.each(['before the check lands', 'after the check lands'] as const)('a saved
   close()
 })
 
+test.each(['before', 'after'] as const)('a chat refused while access was away opens when it is given back, heard of %s the refusal', async when => {
+  const { s, reads, page } = setup()
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} })
+  for (const name of ['inbox', 'overview', 'schedules', 'routines', 'bookmarks', 'services', 'requests'] as const) vi.spyOn(api, name).mockRejectedValue(new Error('not here'))
+  vi.spyOn(api, 'state').mockImplementation(async () => ({ bot: { id: '1' }, me: { id: '2' }, device: { id: '4' }, hub_owner: true, guilds: [], channels: [], read: {}, mentions: {},
+    threads: [{ id: '8', guild_id: '3', parent_id: '5', type: 11, permissions: '68608', last_message_id: '10' }] }) as never)
+  s.data.state = null as never
+  await s.loadState()
+  const close = s.show('8')
+  const read = s.loadMessages('8').catch(() => {})
+  await vi.waitFor(() => expect(reads).toHaveLength(1))
+  if (when === 'before') s.apply('ACCESS_CHANGED', { guild_id: '3' })
+  reads[0]!.reject(new Error('403'))
+  await read
+  if (when === 'after') s.apply('ACCESS_CHANGED', { guild_id: '3' })
+  await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 2000 })
+  reads[1]!.resolve(answer('Given back'))
+  await vi.waitFor(() => expect(page()).toMatchObject({ loading: false, list: [{ content: 'Given back' }] }))
+  expect(page().initialFailed).toBeUndefined()
+  close()
+})
+
 test('a hub that refuses the second read ends in the retry line', async () => {
   const { s, reads, change, page } = setup()
   const read = s.loadMessages('8')
