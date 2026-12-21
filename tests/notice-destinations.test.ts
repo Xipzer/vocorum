@@ -13,7 +13,8 @@ function fixture() {
   const hub = {
     options: { config: { ownerUserId: 'one' } }, guilds: [],
     access: { listed: vi.fn(async () => true) },
-    store: { notificationSettings: async () => ({}), pushSubscriptions: async () => subscriptions },
+    store: { notificationSettings: async () => ({}), pushSubscriptions: async () => subscriptions,
+      currentSubscription: (s: typeof subscriptions[number]) => subscriptions.includes(s) },
   } as unknown as Hub
   const events = new ClientEvents(hub)
   const presence = new Presence(hub)

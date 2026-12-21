@@ -6,10 +6,10 @@
 
 import { getMessageVisibleText } from 'discord-digital-twin/src'
 import type { Hub } from './hub.ts'
-import { isPushEndpoint, loadVapidKeys, sendPush, type PushTarget, type VapidKeys } from './push.ts'
+import { isPushEndpoint, loadVapidKeys, sendPush, type VapidKeys } from './push.ts'
 import type { SessionSummary } from './sessions.ts'
 import { hideSpoilers } from './spoiler-text.ts'
-import type { NotificationLevel, NotificationSetting } from './store.ts'
+import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
 const DEFAULT_SUBJECT = 'mailto:hub@vocorum.invalid'
@@ -250,16 +250,19 @@ export class Notifications {
     const apps = this.hub.events.notifyApps(payload, only, quiet)
     const targets = subscriptions.filter((t) =>
       !quiet.has(t.deviceId) && !apps.has(t.deviceId) &&
-      (!only.deviceId || t.deviceId === only.deviceId) && (!only.userId || (t.userId ?? this.owner) === only.userId))
+      (!only.deviceId || t.deviceId === only.deviceId) && (!only.userId || (t.userId ?? this.owner) === only.userId) &&
+      // The read above can be old by now: a revoked, re-paired or re-subscribed browser does not
+      // inherit it. Checked with no await before the handoff.
+      this.hub.store.currentSubscription(t))
     const results = await Promise.all(targets.map((t) => this.pushOne(t, payload)))
     return { sent: results.filter((r) => r === 'sent').length + apps.size, failed: results.filter((r) => r !== 'sent').length }
   }
 
-  private async pushOne(target: PushTarget & { deviceId: string }, payload: PushPayload) {
+  private async pushOne(target: PushSubscription, payload: PushPayload) {
     if (!this.allowEndpoint(target.endpoint)) return 'failed' as const
     const result = await sendPush(target, payload, { keys: this.keys, subject: this.options.subject ?? DEFAULT_SUBJECT, topic: payload.tag, ttl: payload.kind === 'message' ? 3600 : 24 * 3600 })
     // The browser dropped the subscription (uninstalled, permission revoked).
-    if (result === 'gone') await this.hub.store.deletePushSubscription(target.deviceId)
+    if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
     return result
   }
 }

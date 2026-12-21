@@ -54,6 +54,11 @@ export class SqliteDb {
     return this.run(input)
   }
 
+  // For a final eligibility check followed by a synchronous handoff.
+  rowsNow(sql: string, args: InValue[] = []): Row[] {
+    return this.prepare(sql).all(...args.map(bind)) as Row[]
+  }
+
   // All statements in one transaction ('write' takes the write lock at once).
   async batch(statements: InStatement[], mode: 'write' | 'read' | 'deferred' = 'deferred', check?: (read: (input: InStatement) => ResultSet) => boolean): Promise<ResultSet[]> {
     this.db.exec(mode === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN')

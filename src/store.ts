@@ -348,6 +348,11 @@ export type GuildRow = { id: string; name: string; icon: string | null; position
 // userId null: the owner (devices paired before there were several people).
 export type DeviceKind = 'web' | 'app'
 export type SessionKind = 'cookie' | 'bearer'
+// A browser's Web Push subscription as read: which pairing it belongs to and when it was made.
+export type PushSubscription = {
+  deviceId: string; userId: string | null; pairedAt: number; subscribedAt: number
+  endpoint: string; p256dh: string; auth: string
+}
 // local: the row open access signs this computer's browsers in as (no pairing, no passkey).
 export type DeviceRow = { id: string; name: string; userId: string | null; kind: DeviceKind; createdAt: number; lastSeenAt: number | null; revokedAt: number | null; local: boolean }
 export type CredentialRow = { id: string; deviceId: string; publicKey: Uint8Array; counter: number; transports: string[] }
@@ -1018,11 +1023,16 @@ export class HubStore {
     return result.rowsAffected > 0
   }
 
+  // Tells a removed and re-added subscription apart, even with the same keys in the same
+  // millisecond. Only reads made by this running Hub can still be waiting to send.
+  private lastSubscriptionAt = 0
+
   async setPushSubscription(deviceId: string, target: { endpoint: string; p256dh: string; auth: string }) {
+    this.lastSubscriptionAt = Math.max(Date.now(), this.lastSubscriptionAt + 1)
     await this.db.execute({
       sql: `INSERT INTO push_subscriptions (device_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(device_id) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at`,
-      args: [deviceId, target.endpoint, target.p256dh, target.auth, Date.now()],
+      args: [deviceId, target.endpoint, target.p256dh, target.auth, this.lastSubscriptionAt],
     })
   }
 
@@ -1032,9 +1042,39 @@ export class HubStore {
 
   // Subscriptions of devices that are not revoked.
   // userId null: the owner's device.
-  async pushSubscriptions(): Promise<Array<{ deviceId: string; userId: string | null; endpoint: string; p256dh: string; auth: string }>> {
-    const rows = await this.rows('SELECT p.device_id, d.user_id, p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN devices d ON d.id = p.device_id WHERE d.revoked_at IS NULL')
-    return rows.map((row) => ({ deviceId: String(row['device_id']), userId: row['user_id'] == null ? null : String(row['user_id']), endpoint: String(row['endpoint']), p256dh: String(row['p256dh']), auth: String(row['auth']) }))
+  async pushSubscriptions(): Promise<PushSubscription[]> {
+    const rows = await this.rows(`SELECT p.device_id, d.user_id, d.created_at AS paired, p.created_at AS subscribed, p.endpoint, p.p256dh, p.auth
+      FROM push_subscriptions p JOIN devices d ON d.id = p.device_id WHERE d.revoked_at IS NULL`)
+    return rows.map((row) => {
+      const subscribedAt = Number(row['subscribed'])
+      this.lastSubscriptionAt = Math.max(this.lastSubscriptionAt, subscribedAt)
+      return { deviceId: String(row['device_id']), userId: row['user_id'] == null ? null : String(row['user_id']),
+        pairedAt: Number(row['paired']), subscribedAt, endpoint: String(row['endpoint']), p256dh: String(row['p256dh']), auth: String(row['auth']) }
+    })
+  }
+
+  // The same pairing, owner and subscription as when it was read, and no other live pairing
+  // holds its endpoint (then it is not clear whose browser it is).
+  private subscriptionMatch(t: PushSubscription) {
+    return {
+      sql: `SELECT p.device_id FROM push_subscriptions p JOIN devices d ON d.id = p.device_id
+            WHERE p.device_id = ? AND d.user_id IS ? AND d.revoked_at IS NULL AND d.created_at = ?
+              AND p.created_at = ? AND p.endpoint = ? AND p.p256dh = ? AND p.auth = ?
+              AND NOT EXISTS (SELECT 1 FROM push_subscriptions other JOIN devices paired ON paired.id = other.device_id
+                WHERE other.endpoint = p.endpoint AND other.device_id != p.device_id AND paired.revoked_at IS NULL)`,
+      args: [t.deviceId, t.userId, t.pairedAt, t.subscribedAt, t.endpoint, t.p256dh, t.auth],
+    }
+  }
+
+  currentSubscription(t: PushSubscription) {
+    const { sql, args } = this.subscriptionMatch(t)
+    return this.db.rowsNow(sql, args).length === 1
+  }
+
+  // A late "gone" answers for the subscription that was sent to, never a replacement.
+  async dropGoneSubscription(t: PushSubscription) {
+    const { sql, args } = this.subscriptionMatch(t)
+    await this.db.execute({ sql: `DELETE FROM push_subscriptions WHERE device_id IN (${sql})`, args })
   }
 
   // --- devices and pairing
