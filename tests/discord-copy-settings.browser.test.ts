@@ -92,7 +92,8 @@ test.skipIf(!behaviour)('a server manager without hub ownership can see the welc
     await p.route('**/client/discord-copy', r => { reads++; return r.fulfill({ json: { hub: false, channels: {} } }) })
     await p.goto(f.origin)
     const steps = p.locator('.welcome-steps')
-    await steps.getByRole('button', { name: /Add a device/ }).click({ trial: true })
+    // Invite people is a step in the browser and in the app (Add a device is the app's alone).
+    await steps.getByRole('button', { name: /Invite people/ }).click({ trial: true })
     expect(reads).toBe(0)
     expect(await steps.getByRole('switch').count()).toBe(0)
   } finally { await p.context().close() }
