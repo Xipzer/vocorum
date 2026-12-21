@@ -304,7 +304,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
   const editable = allowed && !ctx.checking
   // Keep the same role and unfinished name in view while read-only. Losing
   // permission cancels the confirmation, never the user's typing.
-  const feedback = useFeedback()
+  const feedback = useFeedback({ target: `role:${ctx.guild.id}:${role.id}` })
   const [deleting, setDeleting] = useState<Role | null>(null)
   if (deleting && (!editable || !sameRole(deleting, role))) setDeleting(null)
   else if (deleting && deleting !== role) setDeleting(role)
@@ -944,7 +944,7 @@ export function MembersPage({ state }: { state: HubState }) {
 
 export function ServerPermissionsPage({ state }: { state: HubState }) {
   const ctx = useGuild(state)
-  const feedback = useFeedback()
+  const feedback = useFeedback({ target: `role:${ctx.guild.id}:${ctx.guild.id}` })
   const everyone = ctx.everyone
   const extra = ctx.roles.filter((r) => r.id !== ctx.guild.id && bits(r.permissions) !== 0n)
   return (
@@ -1057,7 +1057,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   const resolving = useStore(d => d.pendingAccess?.has(guildId) || d.pendingAccess?.has('*'))
   const [busy, setBusy] = useState(false)
   const editable = scope.editable && !busy && !resolving
-  const feedback = useFeedback({ latestOnly: true })
+  const feedback = useFeedback({ latestOnly: true, target: `overwrites:${guildId}:${channel.id}` })
   const [selected, setSelected] = useState<string | null>(`0:${guildId}`)
   const [review, setReview] = useState<{ revision: string; current: () => boolean } | null>(null)
   const selection = useRef(0)

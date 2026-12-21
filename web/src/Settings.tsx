@@ -1442,7 +1442,7 @@ function ServerPage({ state }: { state: HubState }) {
   const guild = currentGuild(state)
   const checking = useStore(d => d.pendingAccess?.has('*') || d.pendingAccess?.has(guild.id))
   const allowed = !checking && can(P.MANAGE_GUILD, null, guild.id)
-  const icon = useFeedback({ latestOnly: true })
+  const icon = useFeedback({ latestOnly: true, target: `icon:${guild.id}` })
   const imageRequest = useRef(0)
   const viewer = store.viewerGuard()
   const changed = () => new Error('Server settings changed. Check the current value and try again.')
@@ -1923,7 +1923,7 @@ const choiceKey = (target: string) => JSON.stringify([store.settingsViewer(), ta
 // Both controls replace a whole field. Keep the latest choice visible across
 // reopen, but let the previous write settle before sending its replacement.
 type ChannelChoice = { parent_id: string | null } | { applied_tags: string[] }
-type ChannelWrite = { pick: ChannelChoice | null; done: Promise<void>; uncertain?: boolean }
+type ChannelWrite = { pick: ChannelChoice | null; done: Promise<void>; uncertain?: boolean; handedOff?: boolean }
 const channelChoices = new Map<string, ChannelWrite>()
 const channelOrders = new Map<string, ChannelWrite>()
 // Whether a control showing that choice heard it.
@@ -1934,9 +1934,13 @@ const tellChoice = (key: string, error?: string) => {
   return heard
 }
 const ACCESS_CHANGED = 'Channel access changed. Check this edit again.'
+// A hub refusal that reaches no open control, or arrives after another
+// account took over, waits for its own person on the same target.
+const parkedChoices = new Map<string, string>()
 store.onViewerChange(() => {
   channelOrders.clear()
-  for (const key of channelChoices.keys()) {
+  for (const [key, entry] of channelChoices) {
+    entry.handedOff = true
     channelChoices.delete(key)
     tellChoice(key)
   }
@@ -2002,7 +2006,9 @@ function useChannelChoice(channel: Channel, guild: string, target: string) {
       setShown({ key, pick: channelChoices.get(key)?.pick, error: reason })
       return true
     }
-    show(key)
+    const parked = parkedChoices.get(key)
+    parkedChoices.delete(key)
+    show(key, parked && `An earlier change was not saved. ${parked}`)
     choiceListeners.add(show)
     return () => { choiceListeners.delete(show) }
   }, [key])
@@ -2161,18 +2167,25 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
       if (!equal(value(live), wanted)) store.apply(tags ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', { ...live, ...pick })
     }
     let error: string | undefined
+    // Only the hub's own refusal says the change was not made.
+    let refused = false
     const entry: ChannelWrite = {
       pick,
-      done: Promise.resolve().then(send).catch(e => { error = message(e) }).finally(() => {
+      done: Promise.resolve().then(send).catch(e => {
+        error = message(e)
+        refused = e instanceof ApiError && e.status >= 400 && e.status < 500
+      }).finally(() => {
         snapshot()
         event()
         for (const scope of scopes) if (channelOrders.get(scope) === entry) channelOrders.delete(scope)
         if (untold && viewer() && current()) store.notice(ACCESS_CHANGED)
+        if (origin === 'choice' && refused && error && entry.handedOff) parkedChoices.set(key, error)
         if (!current()) return
         channelChoices.delete(key)
         if (!retired) {
-          tellChoice(key, error)
+          const heard = tellChoice(key, error)
           if (origin === 'sidebar' && error) store.notice(error)
+          else if (origin === 'choice' && refused && error && !heard) parkedChoices.set(key, error)
         }
       }),
     }
@@ -2235,7 +2248,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   const categories = state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild).sort(byChannelOrder)
   const ws = workspace(state, channel)
   const editable = !checking && mayEdit(channel)
-  const tagsFeedback = useFeedback()
+  const tagsFeedback = useFeedback({ target: `tags:${target}` })
   const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   const forumPost = parent && FORUM_TYPES.has(parent.type) && parent.available_tags?.length ? parent : undefined
   const facts = thread

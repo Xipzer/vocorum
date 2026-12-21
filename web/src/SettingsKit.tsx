@@ -2,7 +2,7 @@
 // radios and confirms, in one look.
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type { HubState } from './api.ts'
+import { ApiError, type HubState } from './api.ts'
 import { Icon } from './icons.tsx'
 import { accentInk } from './accent.ts'
 import { focusNow, openerNow } from './layers.ts'
@@ -128,7 +128,7 @@ function watchMachineColour({ name, id }: MachineColour, retire: () => void) {
 // in order for that target, and show its live value again as soon as they settle.
 const colourWrites = new Map<string, { done: Promise<boolean>; grantGuild?: string; cancelled?: boolean }>()
 export function ColourChoice({ target, label, value: saved, onSave, disabled, grantGuild, machine }: { target: string; label: string; value: string | null; onSave: (color: number | null, current: () => boolean) => Promise<void>; disabled?: boolean; grantGuild?: string; machine?: MachineColour }) {
-  const feedback = useFeedback({ latestOnly: true })
+  const feedback = useFeedback({ latestOnly: true, target: `colour:${target}` })
   const [pending, setPending] = useState<{ colour: string | null } | null>(null)
   const value = pending ? pending.colour : saved
   const [typed, setTyped] = useState<string | null>(null)
@@ -158,7 +158,8 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
       try {
         await onSave(colour === null ? null : parseInt(colour.slice(1), 16), current)
       } catch (error) {
-        if (current()) throw error
+        // The hub's refusal still belongs to whoever chose, after a switch.
+        if (current() || (!retired && error instanceof ApiError)) throw error
       }
     })
     colourWrites.set(key, { done, grantGuild })
@@ -232,19 +233,52 @@ export function Feedback({ text }: { text: { ok: boolean; text: string } | null 
   )
 }
 
-export function useFeedback({ latestOnly = false } = {}) {
+// A choice saved at once (a switch, a colour, a select) can be refused after
+// its page has closed, or while another account or server is open. Keep a
+// refusal for the person who made it, on the same target, until they open it.
+// Only the hub's own refusal says the change was not made; a later local check
+// or a server error leaves the outcome open, so neither is parked as unsaved.
+const parkedRefusals = new Map<string, string>()
+const parkedWatchers = new Set<() => void>()
+export function useFeedback({ latestOnly = false, target }: { latestOnly?: boolean; target?: string } = {}) {
   const [text, setText] = useState<{ ok: boolean; text: string } | null>(null)
   // For a single choice an older response must not label its replacement.
   const latest = useRef(0)
+  // A page open on the target, now or later, shows the refusal once.
+  const key = target ? JSON.stringify([store.settingsViewer(), target]) : ''
+  useEffect(() => {
+    if (!key) return
+    const take = () => {
+      const parked = parkedRefusals.get(key)
+      if (!parked) return
+      parkedRefusals.delete(key)
+      latest.current++
+      setText({ ok: false, text: `An earlier change was not saved. ${parked}` })
+    }
+    take()
+    parkedWatchers.add(take)
+    return () => void parkedWatchers.delete(take)
+  }, [key])
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     const request = ++latest.current
+    const viewer = store.settingsViewer()
     setText(null)
     try {
       await fn()
       if (done && (!latestOnly || request === latest.current)) setText({ ok: true, text: done })
       return true
     } catch (e) {
-      if (!latestOnly || request === latest.current) setText({ ok: false, text: message(e) })
+      if (target && (!mounted.current || viewer !== store.settingsViewer())) {
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+          parkedRefusals.set(JSON.stringify([viewer, target]), message(e))
+          for (const take of [...parkedWatchers]) take()
+        }
+      } else if (!latestOnly || request === latest.current) setText({ ok: false, text: message(e) })
       return false
     }
   }
