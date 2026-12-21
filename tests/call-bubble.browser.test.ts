@@ -341,6 +341,12 @@ test.skipIf(!chrome)('phone: a room that does not float keeps the pill on other 
   const { page: p } = await device({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, {})
   try {
     await joined(p)
+    // Off reads the same on the mic and the headphones: red on the red tint.
+    const off = p.locator('.voice-controls .voice-button.off')
+    for (const name of ['Mute', 'Deafen']) await p.locator('.voice-controls').getByRole('button', { name, exact: true }).tap()
+    await expect.poll(() => off.count()).toBe(2)
+    await expect.poll(async () => new Set(await off.evaluateAll((all) => all.map((b) => { const s = getComputedStyle(b); return s.color + s.backgroundColor }))).size).toBe(1)
+    for (const name of ['Undeafen', 'Unmute']) if (await p.locator('.voice-controls').getByRole('button', { name, exact: true }).count()) await p.locator('.voice-controls').getByRole('button', { name, exact: true }).tap()
     await go(p, `#/c/${demo.thread.id}`)
     await p.locator('.call-pill').waitFor()
     expect(await p.locator('.call-bubble').count()).toBe(0)
