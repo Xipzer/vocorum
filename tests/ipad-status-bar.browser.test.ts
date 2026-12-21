@@ -41,14 +41,17 @@ for (const [size, bar] of [[{ width: 1366, height: 1024 }, 32], [{ width: 834, h
     expect(list.bottom, 'the list\'s title and the header end on one line').toBe(header.bottom)
     // The messages start under the header, not behind it.
     expect((await p.locator('.chat-history').evaluate(rect)).top).toBeGreaterThanOrEqual(header.bottom)
-    // The member list, which hangs under the header, starts at its bottom edge.
+    // The chat's page and its member list keep clear of the bar, and so does the menu over it.
     await p.locator('.chat-header .chat-title').tap()
     await p.getByRole('button', { name: 'More options' }).tap()
-    await p.locator('.sheet-layer .sheet').getByRole('menuitem', { name: 'Members' }).tap()
-    const members = p.locator('.app > .members-panel')
+    await p.locator('.sheet-layer .sheet .sheet-title').waitFor()
+    await expect.poll(async () => (await p.locator('.sheet-layer .sheet .panel-back').evaluate(rect)).top, { message: "the menu's Back is under no bar" }).toBeGreaterThanOrEqual(bar)
+    await p.locator('.sheet-layer .sheet .panel-back').tap()
+    await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
+    const members = p.locator('.channel-panel')
     await members.waitFor()
     const first = await members.locator('.member, .members-group, .member-row').first().evaluate(rect)
-    expect(first.top, 'the members start under the header').toBeGreaterThanOrEqual(header.bottom)
+    expect(first.top, 'the members start under the header').toBeGreaterThanOrEqual(bar)
     // A form sheet (search: Panels.tsx panelForm) keeps clear of the bar too.
     await p.keyboard.press('Escape')
     await p.getByRole('button', { name: 'Search messages' }).tap()

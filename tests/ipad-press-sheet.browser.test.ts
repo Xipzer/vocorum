@@ -63,13 +63,15 @@ for (const size of [{ width: 1376, height: 1032 }, { width: 1032, height: 1376 }
     await hold(p, cdp, '.messages .message .markdown')
     expect(await card(p)).toMatchObject({ card: true, width: wide, centre: size.width / 2, dim: true })
     expect(await sheet.locator('.sheet-lead .sheet-quick').count()).toBeGreaterThan(0)
-    // A menu dropped from a control stays a menu at the control (the header's options).
+    // A menu opened from a control in a chat's own page fills the screen as that page does (his ruling,
+    // 20 Dec), over the page: Back is to the page. ipad-forms.browser has its rows.
     await p.keyboard.press('Escape')
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
     await p.locator('.chat-header .chat-title').tap()
     await p.getByRole('button', { name: 'More options' }).tap()
     await sheet.waitFor()
-    expect((await card(p)).card).toBe(false)
+    await expect.poll(async () => { const r = (await sheet.boundingBox())!; return [r.x, r.y, r.width, r.height].map(Math.round) }).toEqual([0, 0, size.width, size.height])
+    expect(await p.locator('.channel-panel').count(), 'the page is still behind it').toBe(1)
     await p.context().close()
   }, 60_000)
 }

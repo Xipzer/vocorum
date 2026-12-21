@@ -71,8 +71,11 @@ for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }])
     await p.getByRole('button', { name: 'More options' }).tap()
     const sheet = p.locator('.sheet-layer .sheet')
     await sheet.waitFor()
-    // What left the header is here.
-    for (const name of ['Threads', 'Notifications', 'Pinned messages', 'Members']) expect(await sheet.getByRole('menuitem', { name }).count()).toBe(1)
+    // What left the header is on the page (Members and Pins its tabs, Notifications and Search at its top), and
+    // what the page has no place for is here.
+    for (const name of ['Members', 'Pins']) expect(await p.locator('.channel-panel').getByRole('tab', { name }).count()).toBe(1)
+    for (const name of ['Notifications', 'Search']) expect(await p.locator('.channel-panel .panel-head').getByRole('button', { name }).count()).toBe(1)
+    expect(await sheet.getByRole('menuitem', { name: 'Threads' }).count()).toBe(1)
     await p.context().close()
   }, 60_000)
 }

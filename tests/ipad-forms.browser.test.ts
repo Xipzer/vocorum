@@ -111,8 +111,8 @@ for (const ipad of IPADS) for (const s of SURFACES) test.skipIf(!ready)(`an iPad
 }, 60_000)
 
 // What the whole page opens is a whole page too (Xipz, 20 Dec: "the menus inside there, for example,
-// settings etc. These are all full screen views"): its Search and its bell's Notification Settings. Each
-// goes back to the page by its Back, and Back (the browser's, a swipe) closes the innermost first, then
+// settings etc. These are all full screen views"): its Search, its bell's Notification Settings and its
+// More. Each goes back to the page by its Back, and Back (the browser's, a swipe) closes the innermost first, then
 // the page (layers.ts). A jump to a message from the page's Search closes both, so the message shows.
 const inner = (p: Page, name: string) => p.locator('.channel-panel').filter({ visible: true }).first().getByRole('button', { name, exact: true }).filter({ visible: true }).first().tap()
 const visible = (p: Page, sel: string) => p.locator(sel).filter({ visible: true }).count()
@@ -122,9 +122,9 @@ const box = (p: Page, sel: string) => p.evaluate((sel) => {
   return r ? { whole: Math.round(r.width) >= innerWidth - 1 && Math.round(r.height) >= innerHeight - 1 - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--window-top')) || 0) } : null
 }, sel)
 for (const ipad of [IPADS[1]!, IPADS[2]!]) {
-  const open = async () => {
+  const open = async (chat = f.demo.website.id) => {
     const p = await f.page({ width: ipad.width, height: ipad.height }, { theme: 'dark' }, { touch: true, ios: true })
-    await f.go(p, `#/c/${f.demo.website.id}`)
+    await f.go(p, `#/c/${chat}`)
     await p.locator('.chat-header').filter({ visible: true }).first().waitFor()
     await p.waitForTimeout(400)
     await tap(p, '.chat-header .chat-title')
@@ -168,6 +168,36 @@ for (const ipad of [IPADS[1]!, IPADS[2]!]) {
       expect(await visible(p, '.channel-panel.whole-page')).toBe(1)
     } finally { await p.context().close() }
   }, 60_000)
+  // More closed the page and dropped a narrow menu under the chat's title, far from the button pressed.
+  test.skipIf(!ready)(`an iPad ${ipad.side}: the page's More is a whole page, without what the page shows, and so is a menu it opens`, async () => {
+    for (const [chat, threads] of [[f.demo.website.id, 0], [f.demo.thread.id, 1]] as const) {
+      const p = await open(chat)
+      try {
+        const sheet = p.locator('.sheet-layer.whole-page .sheet').filter({ visible: true }).first()
+        const row = (name: string) => sheet.getByRole('menuitem', { name })
+        await inner(p, 'More options')
+        await sheet.waitFor()
+        expect(await box(p, '.sheet-layer.whole-page .sheet')).toEqual({ whole: true })
+        // The page's own tabs and buttons are not said again. A thread's page has no Threads, so there it is a row.
+        expect(await row('Copy Link').count()).toBe(1)
+        for (const name of ['Notifications', 'Pinned messages', 'Members', 'Search']) expect(await sheet.getByRole('menuitem', { name, exact: true }).count(), name).toBe(0)
+        expect(await sheet.getByRole('menuitem', { name: 'Threads', exact: true }).count()).toBe(threads)
+        if (threads) {
+          await row('Mute Thread').tap()
+          await row('For 15 minutes').waitFor()
+          expect(await box(p, '.sheet-layer.whole-page .sheet')).toEqual({ whole: true })
+        }
+        await sheet.locator('.sheet-head > .panel-back').tap()
+        await expect.poll(() => visible(p, '.sheet-layer')).toBe(0)
+        expect(await visible(p, '.channel-panel.whole-page')).toBe(1)
+        // A row about the chat itself leaves the page, so what it does is seen.
+        await inner(p, 'More options')
+        await row('Select messages').tap()
+        await p.locator('.selection-dock').filter({ visible: true }).first().waitFor()
+        await expect.poll(() => visible(p, '.channel-panel')).toBe(0)
+      } finally { await p.context().close() }
+    }
+  }, 90_000)
   test.skipIf(!ready)(`an iPad ${ipad.side}: a jump to a message from the page's Search closes Search and the page`, async () => {
     const p = await open()
     try {

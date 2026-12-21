@@ -203,8 +203,8 @@
 .sheet-layer.phone :is(.grab, .sheet-head) {
   touch-action: none;
 }
-/* An iPad's whole page (spec.page: a page opened from a whole page, the channel page's Notification
-   Settings), as Discord's iPad app: the whole window under the status bar, its Back and its title in a
+/* An iPad's whole page (Sheet.tsx PageMenus: a menu opened in a chat's own page, its Notification
+   Settings or its More), as Discord's iPad app: the whole window under the status bar, its Back and its title in a
    head the chat header's height, no dim around it (Panels.tsx panelForm `whole`). */
 .sheet-layer.phone.tablet.whole-page::before { background: none; }
 .sheet-layer.phone.tablet.whole-page .sheet {

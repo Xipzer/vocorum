@@ -2361,27 +2361,34 @@ export function Chat({
   const menuViewer = useStore(d => d.viewerVersion)
   useLayoutEffect(() => setSheet(null), [menuViewer])
   // Title tap: everything the header holds, as one sheet (the only way in on phones).
-  // The More menu (desktop "…", phone title tap): everything that isn't on the toolbar.
-  const threadSheet = (at: SheetAt) => {
-    const [alerts = [], membership = []] = isThread && !dm ? threadActions(state, channel, at, setSheet, setToast) : []
-    setSheet({
+  // The More menu (desktop "…", phone title tap): everything that isn't on the toolbar. Opened over the
+  // chat's own page (ChannelPage, an iPad) it leaves out what that page shows, and a row about the chat
+  // itself first leaves the page (`leave`), so what it does is seen.
+  const optionsSpec = (at: SheetAt, page?: { open: (spec: SheetSpec) => void; leave: () => void }): SheetSpec => {
+    const open = page?.open ?? setSheet
+    const inChat = (run: () => void) => () => { page?.leave(); run() }
+    const [alerts = [], membership = []] = isThread && !dm ? threadActions(state, channel, at, open, setToast) : []
+    return {
       at,
       plain: true,
       title,
       subtitle: [parent ? `#${parent.name}` : null, topic].filter(Boolean).join(' · ') || undefined,
       groups: [
         [
-          ...(list.length ? [{ label: W.jumpToTop, icon: 'arrowUp' as const, run: () => void toTop() }] : []),
-          ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: () => selection.start() }] : []),
+          ...(list.length ? [{ label: W.jumpToTop, icon: 'arrowUp' as const, run: inChat(() => void toTop()) }] : []),
+          ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: inChat(() => selection.start()) }] : []),
         ],
         // Everywhere the header holds only the title and Search: a phone and a touch tablet.
         (!isDesktop()
           ? [
-              { label: 'Threads', icon: 'threads', run: onThreads },
+              // A thread's page has no Threads.
+              ...(!page || isThread ? [{ label: 'Threads', icon: 'threads', run: onThreads }] : []),
+              ...(page ? [] : [
               { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setToast, setSheet)), more: () => bellSheet(state, channel, at, setToast, setSheet) },
               { label: W.pinnedMessages, icon: 'pin', run: onPins },
               { label: 'Members', icon: 'members', run: onMembers },
               { label: 'Search', icon: 'search', run: onSearch },
+              ]),
             ]
           : []) as SheetAction[],
         schedulesOn ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'clock' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
@@ -2390,20 +2397,21 @@ export function Chat({
           ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }] : []),
         ],
         [
-          ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : setRenaming(title)) }] : []),
+          ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => setRenaming(title))()) }] : []),
           { ...pinItem(channel, favourite), run: () => void store.toggleFavourite(channel.id).catch(store.say) },
-          store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) },
+          store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: inChat(() => void store.setOutput(channel, false)) } : { label: 'Show as output feed', icon: 'feed', run: inChat(() => void store.setOutput(channel, true)) },
         ],
         alerts,
-        manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: () => void whenHubAnswers(() => api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch((e: Error) => setToast(e.message)) }] : [],
+        manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void whenHubAnswers(() => api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch((e: Error) => setToast(e.message))) }] : [],
         [
           { label: isThread ? W.editThread : W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
         ],
-        membership,
+        membership.map((a) => ({ ...a, run: inChat(a.run) })),
       ].filter((g): g is SheetAction[] => g.length > 0) as SheetAction[][],
-    })
+    }
   }
+  const threadSheet = (at: SheetAt) => setSheet(optionsSpec(at))
   // Mentions waiting in other channels, on the back button like Discord's.
   // With the channel list folded (or behind the back button on a phone) the bell is out of sight
   // too, so the count is what the bell counts outside this chat: mentions, sessions waiting on
@@ -2463,15 +2471,17 @@ export function Chat({
   const category = state.channels.find((c) => c.id === project.parent_id)
   const botName = useStore((d) => machineOf(d.state, channel))
 
-  // The channel page's More opens this chat's options, from its title.
-  const options = useRef<() => void>(() => {})
-  options.current = () => {
+  // The channel page's More opens this chat's options: over the page (an iPad), or, the page gone
+  // first (a phone's drawer), over the chat.
+  const options = useRef<NonNullable<typeof sessionActions.options>>(() => {})
+  options.current = (page) => {
+    if (page) return page.open(optionsSpec(page.at, page))
     const title = header.current?.querySelector('.chat-title')
     if (title) threadSheet(below(title, 'start'))
   }
   useEffect(() => {
     if (split) return
-    sessionActions.options = () => options.current()
+    sessionActions.options = (page) => options.current(page)
     return () => { sessionActions.options = undefined }
   }, [split])
 
