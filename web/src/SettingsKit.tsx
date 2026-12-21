@@ -111,8 +111,8 @@ export function Group({ title, note, action, children }: { title?: string; note?
 export const ROLE_COLOURS = ['#1abc9c', '#2ecc71', '#3498db', '#9b59b6', '#e91e63', '#f1c40f', '#e67e22', '#e74c3c', '#95a5a6', '#607d8b', '#11806a', '#1f8b4c', '#206694', '#71368a', '#ad1457', '#c27c0e', '#a84300', '#992d22', '#979c9f', '#546e7a']
 // A picker can be closed and reopened while a save is in flight. Keep writes
 // in order for that target, and show its live value again as soon as they settle.
-const colourWrites = new Map<string, Promise<boolean>>()
-export function ColourChoice({ target, label, value: saved, onSave, disabled }: { target: string; label: string; value: string | null; onSave: (color: number | null) => Promise<void>; disabled?: boolean }) {
+const colourWrites = new Map<string, { done: Promise<boolean>; grantGuild?: string; cancelled?: boolean }>()
+export function ColourChoice({ target, label, value: saved, onSave, disabled, grantGuild }: { target: string; label: string; value: string | null; onSave: (color: number | null) => Promise<void>; disabled?: boolean; grantGuild?: string }) {
   const feedback = useFeedback({ latestOnly: true })
   const [pending, setPending] = useState<{ colour: string | null } | null>(null)
   const value = pending ? pending.colour : saved
@@ -126,15 +126,16 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled }: 
     const previous = colourWrites.get(key)
     const done = feedback.run(async () => {
       if (previous) {
-        await previous
-        // A system colour picker may have emitted several more changes.
-        if (colourWrites.get(key) !== done) return
+        await previous.done
+        // A later choice can supersede this one, or its grant can lapse.
+        const latest = colourWrites.get(key)
+        if (latest?.done !== done || latest.cancelled) return
       }
       if (viewer()) await onSave(colour === null ? null : parseInt(colour.slice(1), 16))
     })
-    colourWrites.set(key, done)
+    colourWrites.set(key, { done, grantGuild })
     void done.then(() => {
-      if (colourWrites.get(key) === done) colourWrites.delete(key)
+      if (colourWrites.get(key)?.done === done) colourWrites.delete(key)
       setPending(current => current === pick ? null : current)
     })
   }
@@ -295,9 +296,14 @@ store.onEvent(() => {
   if (checking === lastAccessCheck) return
   lastAccessCheck = checking
   if (!checking) return
+  const affected = (guild?: string) => guild && (checking.has(guild) || checking.has('*'))
+  // Keep the promise chain so a fresh choice still waits for the in-flight
+  // request. Only a choice waiting to dispatch checks the cancellation.
+  for (const choice of colourWrites.values()) {
+    if (affected(choice.grantGuild)) choice.cancelled = true
+  }
   for (const writes of activeFields.values()) {
-    const guild = writes.queued?.grantGuild
-    if (!guild || !(checking.has(guild) || checking.has('*'))) continue
+    if (!affected(writes.queued?.grantGuild)) continue
     writes.queued = null
     for (const update of writes.listeners) update(null, 'Access changed. Check this edit again.')
   }
