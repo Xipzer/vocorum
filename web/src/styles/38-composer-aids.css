@@ -78,6 +78,7 @@
   place-items: center;
   background: rgb(0 0 0 / 0.6);
   pointer-events: none;
+  animation: fade var(--card-in) var(--pop-ease);
 }
 .drop-card {
   display: grid;

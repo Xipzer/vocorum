@@ -177,6 +177,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file 
     expect(await drag(p, '.app > .chat .messages', 'dragover')).toBe(true)
     await notice.waitFor()
     expect(await notice.innerText()).toContain('Upload to #general')
+    // It fades in, and is not there at once over the whole window.
+    expect(await notice.evaluate((el) => { const s = getComputedStyle(el); return [s.animationName, s.animationDuration] })).toEqual(['fade', '0.12s'])
     expect(await drag(p, '.app > .chat .messages', 'drop', 'on-the-chat.png')).toBe(true)
     await notice.waitFor({ state: 'detached' })
     await expect.poll(tiles).toEqual(['on-the-chat.png'])
