@@ -28,7 +28,7 @@ let opened: Promise<IDBDatabase> | undefined
 // This owner's pages, read once when the app signs in, so a chat can be drawn from them at once.
 const pages = new Map<string, Message[]>()
 let ready: Promise<void> = Promise.resolve()
-const due = new Map<string, Message[]>()
+const due = new Map<string, { before?: Message[]; messages: Message[] }>()
 let timer = 0
 
 const available = () => typeof indexedDB !== 'undefined'
@@ -58,6 +58,7 @@ export function openMessages(who: string) {
   if (!available() || owner === who) return ready
   // Snapshot pending writes under their original owner before switching.
   if (timer) window.clearTimeout(timer)
+  timer = 0
   if (due.size) void write()
   const target = ++generation
   owner = who
@@ -85,12 +86,74 @@ export function messagesRead(ms = 150) {
   return Promise.race([ready, new Promise<void>((resolve) => setTimeout(resolve, ms))])
 }
 
+const keepable = (m: Message) => !m.local && !m.pending && !m.private_reply && !m.board_carrier && !m.local_voice
+
 /** What a chat shows now, to be kept (a moment later, so a burst of messages is one write). */
 export function keepPage(channelId: string, list: Message[]) {
   if (!owner || !available()) return
-  const shown = list.filter((m) => !m.local && !m.pending && !m.private_reply && !m.board_carrier && !m.local_voice)
+  const shown = list.filter(keepable)
   if (!shown.length) return
   savePage(channelId, shown.slice(-KEEP_MESSAGES))
+}
+
+// An edit in another chat updates only an existing saved row. It must
+// neither promote that chat in the eviction order nor save its whole
+// in-memory history: another window can have removed a row or posted since.
+export function editKeptMessage(who: string, channelId: string, before: Message, after: Message, current: () => boolean) {
+  if (!owner || owner !== who || !keepable(before) || !keepable(after) || before.id !== after.id ||
+      before.channel_id !== after.channel_id || before.timestamp !== after.timestamp ||
+      !before.author?.id || before.author.id !== after.author?.id) return
+  changeKept(channelId, current, list => {
+    const index = list.findIndex(m => m.channel_id === before.channel_id && m.id === before.id)
+    const row = list[index]
+    if (!row || !keepable(row) || !sameRevision(row, before)) return
+    const next = list.slice()
+    next[index] = after
+    return next
+  })
+}
+
+function sameRevision(a: Message, b: Message) {
+  return a.channel_id === b.channel_id && a.id === b.id && a.author.id === b.author.id && a.timestamp === b.timestamp &&
+    a.edited_timestamp === b.edited_timestamp && a.delete_revision === b.delete_revision && a.content === b.content &&
+    JSON.stringify(a.attachments) === JSON.stringify(b.attachments)
+}
+
+// Apply the same change to the copy held here and the copy actually on disk.
+// A pending visible page is written first, under its original owner.
+function changeKept(channelId: string, current: () => boolean, update: (rows: Message[]) => Message[] | undefined) {
+  const who = owner, target = generation
+  const page = pages.get(channelId)
+  if (!who || !page || !current()) return
+  const next = update(page)
+  if (!next) return
+  if (due.has(channelId)) void write(channelId)
+  pages.set(channelId, next)
+  const valid = () => generation === target && owner === who && current()
+  const edit = async () => {
+    const db = await database()
+    if (!valid()) return
+    const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
+    const read = store.get(`${who}:${channelId}`)
+    read.onsuccess = () => {
+      const entry = read.result as Entry | undefined
+      if (!valid()) return
+      if (!entry || entry.owner !== who || entry.channelId !== channelId) {
+        if (pages.get(channelId) === next) pages.delete(channelId)
+        return
+      }
+      const messages = update(entry.messages)
+      if (pages.get(channelId) === next) pages.set(channelId, messages ?? entry.messages)
+      if (!messages) return
+      if (messages.length) store.put({ ...entry, messages, bytes: JSON.stringify(messages).length })
+      else store.delete(entry.key)
+      enforceBounds(who, store)
+    }
+    await done(tx)
+  }
+  void edit().catch(() => {}).finally(() => {
+    if (!valid() && pages.get(channelId) === next) pages.delete(channelId)
+  })
 }
 
 // The in-place refresh retains rows older than the hub's newest page.
@@ -99,52 +162,71 @@ export function removeKeptMessages(channelId: string, ids: readonly string[]) {
   if (!owner || !ids.length) return
   const target = generation
   const remove = () => {
-    const page = pages.get(channelId)
-    if (!page?.length || generation !== target) return
+    if (generation !== target) return
     const gone = new Set(ids)
-    const kept = page.filter(m => !gone.has(m.id))
-    if (kept.length !== page.length) savePage(channelId, kept)
+    // A starter can be kept twice, in the parent and in its thread.
+    for (const [id, rows] of pages) {
+      if (!rows.some(m => m.channel_id === channelId && gone.has(m.id))) continue
+      changeKept(id, () => true, page => {
+        const kept = page.filter(m => m.channel_id !== channelId || !gone.has(m.id))
+        return kept.length === page.length ? undefined : kept
+      })
+    }
   }
-  if (pages.has(channelId)) remove()
-  else void ready.then(remove)
+  remove()
+  void ready.then(remove)
 }
 
 function savePage(channelId: string, page: Message[]) {
+  const before = due.has(channelId) ? due.get(channelId)!.before : pages.get(channelId)
   pages.set(channelId, page)
-  due.set(channelId, page)
+  due.set(channelId, { before, messages: page })
   if (!timer) timer = window.setTimeout(() => void write(), SAVE_AFTER_MS)
 }
 
-async function write() {
-  timer = 0
+async function write(only?: string) {
+  if (!only) timer = 0
   const who = owner
   if (!who || !due.size) return
   const now = Date.now()
-  const entries = [...due].map(([channelId, messages]): Entry => {
-    const bytes = JSON.stringify(messages).length
-    return { key: `${who}:${channelId}`, owner: who, channelId, savedAt: now, bytes, messages }
-  })
-  due.clear()
+  const entries = [...due].filter(([id]) => !only || id === only)
+  for (const [id] of entries) due.delete(id)
   try {
     const db = await database()
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
-    for (const e of entries) {
-      if (e.messages.length) store.put(e)
-      else store.delete(e.key)
-    }
-    const range = IDBKeyRange.bound([who], [who, []])
-    const sizes: Array<Omit<Entry, 'messages'>> = []
-    const cursor = store.index('bounds').openKeyCursor(range)
-    cursor.onsuccess = () => {
-      const row = cursor.result
-      if (!row) { prune(sizes, store); return }
-      const [owner, channelId, savedAt, bytes] = row.key as [string, string, number, number]
-      sizes.push({ key: String(row.primaryKey), owner, channelId, savedAt, bytes })
-      row.continue()
+    let left = entries.length
+    for (const [channelId, { before, messages }] of entries) {
+      const key = `${who}:${channelId}`
+      const read = store.get(key)
+      read.onsuccess = () => {
+        // Another tab may have edited, deleted or appended during the delay.
+        const saved = (read.result as Entry | undefined)?.messages
+        if ((!saved && !before?.length) || (saved && saved.length === before?.length && saved.every((m, i) => sameRevision(m, before[i]!)))) {
+          const bytes = JSON.stringify(messages).length
+          store.put({ key, owner: who, channelId, savedAt: now, bytes, messages })
+        } else if (owner === who && pages.get(channelId) === messages) {
+          if (saved) pages.set(channelId, saved)
+          else pages.delete(channelId)
+        }
+        if (!--left) enforceBounds(who, store)
+      }
     }
     await done(tx)
   } catch {
     // The device would not keep it (full, private browsing): the chat loads from the hub as before.
+  }
+}
+
+function enforceBounds(who: string, store: IDBObjectStore) {
+  const range = IDBKeyRange.bound([who], [who, []])
+  const sizes: Array<Omit<Entry, 'messages'>> = []
+  const cursor = store.index('bounds').openKeyCursor(range)
+  cursor.onsuccess = () => {
+    const row = cursor.result
+    if (!row) { prune(sizes, store); return }
+    const [owner, channelId, savedAt, bytes] = row.key as [string, string, number, number]
+    sizes.push({ key: String(row.primaryKey), owner, channelId, savedAt, bytes })
+    row.continue()
   }
 }
 
@@ -162,6 +244,7 @@ function prune<T extends Omit<Entry, 'messages'>>(all: T[], store: IDBObjectStor
 
 /** Signed out, or no longer allowed in: everything this device kept of the chats goes. */
 export async function forgetMessages() {
+  generation++
   owner = null
   try { localStorage.removeItem(OWNER) } catch {}
   pages.clear()

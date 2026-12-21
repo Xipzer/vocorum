@@ -37,7 +37,6 @@ import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
 import { usePinNews, usePins } from './pin-news.ts'
-import { removeKeptMessages } from './message-cache.ts'
 import { LockedBanner } from './LockedBanner.tsx'
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
@@ -348,11 +347,6 @@ const SKELETON = [
 type ReadingRow = { id: string; y: number }
 const places = new Map<string, ReadingRow[]>()
 store.onViewerChange(() => places.clear())
-// A closed chat may next open from the saved page rather than live history.
-store.onEvent((type, data) => {
-  if (type === 'MESSAGE_DELETE') removeKeptMessages(data.channel_id, [data.id])
-  if (type === 'MESSAGE_DELETE_BULK') removeKeptMessages(data.channel_id, data.ids)
-})
 
 function HistorySkeleton({ label = 'Loading earlier messages' }: { label?: string }) {
   return (

@@ -7,7 +7,8 @@ import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
-import { KEEP_CHATS, keepPage, keptPage, messagesRead, openMessages, removeKeptMessages } from './message-cache.ts'
+import { KEEP_CHATS, editKeptMessage, keepPage, keptPage, messagesRead, openMessages, removeKeptMessages } from './message-cache.ts'
+import { bits, P } from './perms.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_UPDATED } from './board-document.ts'
 import { patchLive } from './board-live.ts'
@@ -67,6 +68,14 @@ export function matchesLegacySend(m: Message, content: string, files: Message['a
 export const KEEP_AT_BOTTOM = 200
 
 const unfinished = (m: Message) => m.local || m.pending || m.local_voice
+const laterEdit = (a: Message, b: Message) => !!a.edited_timestamp &&
+  Date.parse(a.edited_timestamp) > (b.edited_timestamp ? Date.parse(b.edited_timestamp) : 0)
+
+function readable(channel: Channel | undefined) {
+  if (!channel?.permissions || !/^\d+$/.test(channel.permissions)) return false
+  const have = bits(channel.permissions), want = P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY
+  return !!(have & P.ADMINISTRATOR) || (have & want) === want
+}
 
 // A history read needs the original boundary until it settles. Keep one
 // continuous stretch: an unfinished send cannot be fetched again by paging.
@@ -744,6 +753,7 @@ class Store {
         this.initialPages.clear()
         this.refreshAfter.clear()
         this.currentReads.clear()
+        this.readingHistory.clear()
         for (const id of this.catchUps.keys()) this.catchUpOver(id)
         this.hidden.clear()
         this.recentCreates.clear()
@@ -1254,14 +1264,53 @@ class Store {
   private catchUps = new Map<string, { hold?: number; retry?: number; delay: number }>()
   private receipts = new Receipts()
 
+  // Remember changes only for the lifetime of the history request they
+  // can overtake. A page may include a starter from its parent channel.
+  private readingHistory = new Set<{ channel: string; parent?: string | null; changed: Map<string, Message | null> }>()
+  private beginHistory(channel: string) {
+    const { pendingAccess, accessVersion } = this.data
+    const scope = this.channel(channel)
+    const read = { channel, parent: scope && THREAD_TYPES.has(scope.type) ? scope.parent_id : undefined, changed: new Map<string, Message | null>() }
+    this.readingHistory.add(read)
+    return {
+      changed: read.changed,
+      valid: () => {
+        const now = this.channel(channel)
+        return !pendingAccess && !this.data.pendingAccess && accessVersion === this.data.accessVersion &&
+          (!scope || (scope.type === now?.type && scope.guild_id === now.guild_id &&
+            scope.parent_id === now.parent_id && scope.permissions === now.permissions))
+      },
+      finish: () => this.readingHistory.delete(read),
+    }
+  }
+  private historyChanged(channel: string, id: string, row: Message | null) {
+    for (const read of this.readingHistory) {
+      if (read.channel !== channel && read.parent !== channel) continue
+      const key = `${channel}:${id}`
+      const existing = read.changed.get(key)
+      if (existing !== null && (!existing || !row || !laterEdit(existing, row))) read.changed.set(key, row)
+    }
+  }
+
   // Only a page that still owns its read may confirm a send. Match the hub's
   // rows before mixing in the cache, live arrivals or the rest of the window.
-  private acceptHistory(channelId: string, messages: Message[], current?: ChannelMessages) {
+  private acceptHistory(channelId: string, messages: Message[], current: ChannelMessages | undefined, changed: Map<string, Message | null>) {
     const viewer = this.data.state?.me.id
     const previous = new Map<string, Message>()
-    for (const m of current?.list ?? []) if (m.inbox) previous.set(m.id, m)
-    for (const m of current?.waiting ?? []) if (m.inbox) previous.set(m.id, m)
-    const rows = messages.map(m => this.receipts.row(viewer, m, previous.get(m.id)))
+    for (const m of current?.list ?? []) if (m.inbox || m.edited_timestamp || changed.size) previous.set(m.id, m)
+    for (const m of current?.waiting ?? []) previous.set(m.id, m)
+    const rows: Message[] = []
+    for (const message of messages) {
+      const live = changed.get(`${message.channel_id}:${message.id}`)
+      if (live === null) continue
+      const prior = previous.get(message.id)
+      const row = this.receipts.row(viewer, message, prior)
+      const newest = prior && laterEdit(prior, row) ? prior : live && !laterEdit(row, live) ? live : undefined
+      if (newest && newest.channel_id === row.channel_id && newest.author.id === row.author.id &&
+          !unfinished(newest) && !newest.private_reply && !newest.board_carrier && !row.board_carrier && !row.private_reply) {
+        rows.push(this.receipts.row(viewer, newest, row))
+      } else rows.push(row)
+    }
     const latest = current?.list ?? []
     const received = new Map<string, Message>()
     for (const m of rows) {
@@ -1402,37 +1451,47 @@ class Store {
     const reading = catchUp && settled?.connection === this.connection && settled.snapshot === this.snapshots
       ? { connection: settled.connection, snapshot: settled.snapshot, gap: this.gaps, done: new Promise<void>((resolve) => { finish = resolve }) } : null
     if (reading) this.currentReads.set(channelId, reading)
+    const history = this.beginHistory(channelId)
     try {
       const before = older ? current?.list[0]?.id : undefined
       const priorPrivate = this.data.privateReplies[channelId]
-      const access = this.data.accessVersion
       const readAt = historyVersion(this.data.state, channelId)
       const page = await api.messages(channelId, before, (catchUp ?? initial)?.signal)
       // Native transports may complete a cancelled request. It no longer
       // owns the page, its private replies, or the replacement's loading bit.
       if (epoch !== this.accountEpoch || initial?.signal.aborted) return
       catchUp?.signal.throwIfAborted()
-      if (access === this.data.accessVersion && page.privateReplies && this.data.privateReplies[channelId] === priorPrivate) this.set({ privateReplies: { ...this.data.privateReplies, [channelId]: page.privateReplies.map((m) => ({ ...m, private_reply: true })) } })
       const now = this.data.messages[channelId]
-      // A page cut off by Jump to present cannot acknowledge anything.
-      if (older && now?.list[0]?.id !== before) return this.setMessages(channelId, { ...now, list: now?.list ?? [], hasMore: now?.hasMore ?? true, loading: false })
-      const { rows, latest } = this.acceptHistory(channelId, page.messages, now)
-      page.messages = rows
-      if (older) {
-        this.setMessages(channelId, { ...now, list: [...page.messages, ...latest], hasMore: page.hasMore, loading: false })
+      if (!history.valid()) {
+        if (now) this.setMessages(channelId, { ...now, loading: false, initialPending: undefined, initialFailed: firstPage || undefined }, false)
         return
       }
+      if (page.privateReplies && this.data.privateReplies[channelId] === priorPrivate) this.set({ privateReplies: { ...this.data.privateReplies, [channelId]: page.privateReplies.map((m) => ({ ...m, private_reply: true })) } })
+      // A page cut off by Jump to present cannot acknowledge anything.
+      if (older && now?.list[0]?.id !== before) return this.setMessages(channelId, { ...now, list: now?.list ?? [], hasMore: now?.hasMore ?? true, loading: false })
+      // Use the actual response boundaries even if every row was deleted
+      // in flight. Older history outside a bounded response is still valid.
       const first = page.messages[0]?.id, end = page.messages.at(-1)?.id
+      const { rows, latest } = this.acceptHistory(channelId, page.messages, now, history.changed)
+      if (older) {
+        const list = end && !snowflakeGt(latest[0]?.id, end) ? mergeById(latest, rows) : [...rows, ...latest]
+        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore, loading: false })
+        return
+      }
       // An older last id can mean the previous tail was deleted while we
       // slept. Only local sends and rows that arrived during this read can
       // stand beyond its end. A row already cached is not a live arrival.
       const cached = new Set<string>()
       if (!firstPage) for (const m of current?.list ?? []) if (!m.local && snowflakeGt(m.id, end)) cached.add(m.id)
+      const returned = new Set(rows.map(m => m.id))
       const newer = [...latest, ...(now?.waiting ?? [])].filter(m => {
         if (m.local) return true
+        // A delayed create can sort inside the page. An edit can also
+        // overtake a read which did not include that row at all.
+        if (history.changed.get(`${m.channel_id}:${m.id}`)) return !returned.has(m.id)
         return snowflakeGt(m.id, end) && !cached.has(m.id)
       })
-      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(page.messages, newer)), hasMore: page.hasMore, loading: false, readAt })
+      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, readAt })
       else {
         // What is loaded stays; the page replaces its own span (so deletions there show).
         // After a sleep only what was loaded when the socket closed is known to be whole:
@@ -1440,7 +1499,7 @@ class Store {
         // nothing about the ones before it.
         const whole = latest.filter((m) => !snowflakeGt(m.id, end) && !(now?.staleFrom && snowflakeGt(m.id, now.staleFrom)))
         const kept = page.hasMore ? whole.filter((m) => snowflakeGt(first, m.id)) : []
-        const list = reuseHistory(latest, mergeById(kept, [...page.messages, ...newer]))
+        const list = reuseHistory(latest, mergeById(kept, [...rows, ...newer]))
         // A gap only when the newest page starts after everything whole: it does not overlap.
         const tail = kept.length && kept.length === whole.length ? kept.at(-1)?.id : undefined
         // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
@@ -1462,6 +1521,7 @@ class Store {
       if (!older && now?.staleFrom) this.catchUpFailed(channelId)
       throw error
     } finally {
+      history.finish()
       window.clearTimeout(givenUp)
       if (initial && this.initialPages.get(channelId) === initial) this.initialPages.delete(channelId)
       if (reading && this.currentReads.get(channelId) === reading) this.currentReads.delete(channelId)
@@ -1507,19 +1567,21 @@ class Store {
     if (!current || current.loading || !gap) return
     if (current.staleFrom === after) older = false
     this.setMessages(channelId, { ...current, loading: true, filling: after })
+    const history = this.beginHistory(channelId)
     try {
       const page = older ? await api.messages(channelId, gap.before) : await api.messagesAfter(channelId, after)
       if (epoch !== this.accountEpoch) return
       const now = this.data.messages[channelId]!
+      if (!history.valid())
+        return this.setMessages(channelId, { ...now, loading: false, filling: undefined }, false)
       // The gap went with the stretch above it meanwhile (toPresent): its page has nowhere to go.
       if (!now.gaps?.some((g) => g.after === after && g.before === gap.before)) return this.setMessages(channelId, { ...now, loading: false, filling: undefined })
-      const { rows, latest } = this.acceptHistory(channelId, page.messages, now)
-      page.messages = rows
       const start = page.messages[0]?.id, end = page.messages.at(-1)?.id
+      const { rows, latest } = this.acceptHistory(channelId, page.messages, now, history.changed)
       const gaps = (now.gaps ?? []).flatMap((g) => g.after !== after ? [g]
         : older ? (page.hasMore && start && snowflakeGt(start, g.after) && snowflakeGt(g.before, start) ? [{ after: g.after, before: start }] : [])
         : page.hasMore && end && snowflakeGt(g.before, end) ? [{ after: end, before: g.before }] : [])
-      const list = mergeById(latest, page.messages)
+      const list = mergeById(latest, rows)
       // Filling the gap of an overdue catch-up: what is known to be whole now reaches the end of
       // this page, and a page that reaches the newest message is the catch-up itself.
       const stale = now.staleFrom !== after ? {} : page.hasMore ? { staleFrom: end ?? after } : { staleFrom: undefined, overdue: undefined }
@@ -1531,6 +1593,7 @@ class Store {
       if (now) this.setMessages(channelId, { ...now, loading: false, filling: undefined })
       throw error
     } finally {
+      history.finish()
       if (epoch === this.accountEpoch) this.refreshQueued(channelId)
     }
   }
@@ -1542,31 +1605,38 @@ class Store {
     const viewer = this.viewerGuard(), access = this.data.accessVersion
     const valid = () => viewer() && current() && this.data.accessVersion === access && !this.data.pendingAccess
     if (!valid()) return
-    const newer = await api.messagesAfter(channelId, id)
-    if (!valid() || deleted.has(`${channelId}:${id}`)) return
-    const successor = newer.messages.find(m => m.channel_id === channelId)
-    const older = await api.messages(channelId, successor?.id)
-    if (!valid()) return
+    const history = this.beginHistory(channelId)
+    let newer, older
+    try {
+      newer = await api.messagesAfter(channelId, id)
+      if (!valid() || deleted.has(`${channelId}:${id}`)) return
+      const successor = newer.messages.find(m => m.channel_id === channelId)
+      older = await api.messages(channelId, successor?.id)
+      if (!valid() || !history.valid()) return
+    } finally {
+      history.finish()
+    }
     const page = this.data.messages[channelId]
     if (!page || page.list.some(m => m.id === id)) return
     const gap = page.gaps?.find(g => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
     const before = gap?.before ?? page.list[0]?.id
     if (!before || !snowflakeGt(before, id)) return
     const rows = [...older.messages, ...newer.messages].filter(m => m.channel_id === channelId &&
-      !deleted.has(`${channelId}:${m.id}`) && snowflakeGt(before, m.id) && (!gap || snowflakeGt(m.id, gap.after)))
+      !deleted.has(`${channelId}:${m.id}`) && history.changed.get(`${channelId}:${m.id}`) !== null &&
+      snowflakeGt(before, m.id) && (!gap || snowflakeGt(m.id, gap.after)))
     if (!rows.some(m => m.id === id)) return
     // Keep both sides of the existing view and mark only the remaining holes.
     const gaps = (page.gaps ?? []).filter(g => g !== gap)
     if (gap && older.hasMore && !older.messages.some(m => m.id === gap.after)) gaps.push({ after: gap.after, before: rows[0]!.id })
     if (newer.hasMore && !newer.messages.some(m => m.id === before)) gaps.push({ after: rows.at(-1)!.id, before })
     gaps.sort((a, b) => snowflakeGt(a.after, b.after) ? 1 : -1)
-    const accepted = this.acceptHistory(channelId, rows, page)
+    const accepted = this.acceptHistory(channelId, rows, page, history.changed)
     const list = mergeById(accepted.latest, accepted.rows)
     if (gaps.length) landing()
     this.setMessages(channelId, { ...page, list, hasMore: gap ? page.hasMore : older.hasMore, gaps: openGaps(list, gaps) })
   }
 
-  private setMessages(channelId: string, value: ChannelMessages) {
+  private setMessages(channelId: string, value: ChannelMessages, save = true) {
     // A page (including a failed read) may finish after the final pane closed.
     // Reopening removes the channel from hidden before it needs the older rows.
     if (!this.shown.has(channelId)) {
@@ -1575,7 +1645,7 @@ class Store {
     }
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
     // What an open chat shows, once whole, is kept on the device for the next time it opens.
-    if (!value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId)) keepPage(channelId, value.list)
+    if (save && !this.data.pendingAccess && !value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId)) keepPage(channelId, value.list)
   }
 
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
@@ -1708,7 +1778,10 @@ class Store {
     // reconciliation below for a delayed event, an edit or a local send's receipt.
     const append = snowflakeGt(m.id, page.list.at(-1)?.id)
     const known = append ? undefined : page.list.find((row) => row.id === m.id)
-    m = this.receipts.row(this.data.state?.me.id, m, known ?? page.waiting?.find(row => row.id === m.id))
+    const prior = known ?? page.waiting?.find(row => row.id === m.id)
+    if (prior && laterEdit(prior, m)) return
+    m = this.receipts.row(this.data.state?.me.id, m, prior)
+    if (!unfinished(m) && !m.private_reply && !m.board_carrier) this.historyChanged(m.channel_id, m.id, m)
     // An HTTP confirmation has already removed its own local row. It must not claim
     // another pending send with the same words, even on an older hub.
     let local: Message | undefined
@@ -2198,6 +2271,8 @@ class Store {
 
   removeMessages(channelId: string, ids: readonly string[]) {
     const gone = new Set(ids)
+    for (const id of gone) this.historyChanged(channelId, id, null)
+    removeKeptMessages(channelId, ids)
     if (gone.has(this.lasts[channelId] ?? '')) this.writers.set(channelId, null)
     const remove = (list: Message[]) => list.filter((m) => !(m.channel_id === channelId && gone.has(m.id)))
     this.patchMessages(channelId, remove)
@@ -2308,6 +2383,7 @@ class Store {
     // Reconcile only the old copy, never acknowledge a delete, change read
     // positions, or replace neighbours with an earlier version from this read.
     this.batch(() => {
+      this.historyChanged(channelId, id, null)
       this.patchMessages(channelId, messages => messages.filter(m => m !== target))
       removeKeptMessages(channelId, [id])
       // A new state, thread update or live arrival takes precedence. An older
@@ -2361,12 +2437,44 @@ class Store {
   // A refused change can reveal an edit we missed. Update only the copies
   // still showing the original, without replacing newer edits or adding rows.
   replaceMessage(message: Message, accept: (row: Message) => boolean = () => true) {
-    const replace = (list: Message[]) => list.map(m => m.id === message.id && m.channel_id === message.channel_id && accept(m)
-      ? { ...this.receipts.row(this.data.state?.me.id, message, m), reactions_summary: m.reactions_summary, ...keepClicked(m, message) }
-      : m)
-    this.patchMessages(message.channel_id, replace)
+    const matches = (m: Message) => m.id === message.id && m.channel_id === message.channel_id
+    const replace = (m: Message) => {
+      if (!matches(m) || !accept(m) || laterEdit(m, message)) return m
+      const next = { ...this.receipts.row(this.data.state?.me.id, message, m), reactions_summary: m.reactions_summary, ...keepClicked(m, message) }
+      if (!unfinished(next) && !next.private_reply && !next.board_carrier) this.historyChanged(m.channel_id, m.id, next)
+      return next
+    }
+    const apply = (id: string) => {
+      // A retained page can outlive the store's hidden window.
+      const page = this.data.messages[id]
+      if (page && (id === message.channel_id || page.list.some(matches))) this.patchMessages(id, list => list.map(replace))
+      if (!this.shown.has(id) || page?.loading || page?.staleFrom) {
+        const saved = keptPage(id)?.find(matches)
+        if (saved && accept(saved) && !laterEdit(saved, message)) this.editSavedRow(id, saved, message)
+      }
+    }
+    apply(message.channel_id)
     // A thread starter is shown inside its thread too.
-    for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === message.channel_id && this.data.messages[thread.id]?.list.some(m => m.id === message.id)) this.patchMessages(thread.id, replace)
+    for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === message.channel_id) apply(thread.id)
+  }
+
+  private editSavedRow(channelId: string, before: Message, after: Message) {
+    const { state, accessVersion, pendingAccess } = this.data
+    const channel = this.channel(channelId)
+    if (!state?.bot?.id || !state.me?.id || pendingAccess || !channel || !readable(channel)) return
+    const viewer = this.viewerGuard()
+    const current = () => {
+      const now = this.channel(channelId)
+      return viewer() && !this.data.pendingAccess && this.data.accessVersion === accessVersion &&
+        now?.type === channel.type && now.guild_id === channel.guild_id && now.parent_id === channel.parent_id &&
+        now.permissions === channel.permissions && (before.channel_id === channelId ||
+          (before.channel_id === now.parent_id && readable(this.channel(before.channel_id))))
+    }
+    if (!current()) return
+    const inbox = after.author.id === state.me.id ? latestReceipt(before.inbox, after.inbox) : undefined
+    editKeptMessage(`${state.bot.id}:${state.me.id}`, channelId, before, {
+      ...after, inbox, reactions_summary: before.reactions_summary, ...keepClicked(before, after),
+    }, current)
   }
 
   private patchMessages(channelId: string, fn: (list: Message[]) => Message[]) {
@@ -2621,6 +2729,8 @@ class Store {
       }
       case 'MESSAGE_UPDATE':
         {
+          // An edit for an unloaded row can overtake a page containing it.
+          if (!unfinished(d) && !d.private_reply && !d.board_carrier) this.historyChanged(d.channel_id, d.id, d)
           // The bot has made the thread a fork asked for, once: it opens if he waited for it in
           // the thread he sent from (queue.ts), else the app says so, with Open.
           const forkThread = forkThreadOf(d as Message)
