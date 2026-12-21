@@ -4,6 +4,7 @@
 // (about 2 KB each, never freed), so a busy hub grew without bound.
 
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { LogSync } from 'discord-digital-twin/src/log-sync'
 
 export type InValue = null | string | number | bigint | boolean | Uint8Array | ArrayBuffer | Date
@@ -63,6 +64,19 @@ export class SqliteDb {
   }
 
   async execute(input: InStatement): Promise<ResultSet> {
+    return this.run(input)
+  }
+
+  // A read that goes through a large part of the database: on the second thread (aside.ts), so that
+  // everyone else is served meanwhile. It sees every write made before the call.
+  async executeAside(input: Exclude<InStatement, string>): Promise<ResultSet> {
+    if (this.log) {
+      try {
+        return { rows: await readAside(this.file, input.sql, (input.args ?? []).map(bind)), rowsAffected: 0, lastInsertRowid: undefined }
+      } catch (error) {
+        if (!(error instanceof NoThread)) throw error
+      }
+    }
     return this.run(input)
   }
 

@@ -390,8 +390,8 @@ export class HubStore {
     await this.db.execute('PRAGMA journal_mode = WAL')
     this.db.flushTogether()
     await this.db.execute('PRAGMA busy_timeout = 5000')
-    // Bounded page cache (8 MB), as for the twin database.
-    await this.db.execute('PRAGMA cache_size = -8000')
+    // Bounded page cache: 4 MB, half of the twin database's, as searches are read on the second thread (aside.ts).
+    await this.db.execute('PRAGMA cache_size = -4000')
     for (const statement of SCHEMA) await this.db.execute(statement)
     // Older hubs kept message_origins with text ids: copy it over once.
     if ((await this.rows('PRAGMA table_info(message_origins)')).some((c) => c['name'] === 'message_id' && String(c['type']).toUpperCase() === 'TEXT')) {

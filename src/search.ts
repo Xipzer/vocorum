@@ -428,8 +428,8 @@ export class SearchIndex {
     const from = fts ? 'message_fts f JOIN message_index i ON i.id = f.rowid' : 'message_index i'
     const match = fts ? 'f.message_fts MATCH ? AND ' : ''
     const matchArgs = fts ? [fts] : []
-    const total = Number((await this.db.execute({ sql: `SELECT count(*) n FROM (SELECT 1 FROM ${from} WHERE ${match}${clause} LIMIT ${TOTAL_CAP})`, args: [...matchArgs, ...args] })).rows[0]!['n'])
-    const rows = await this.db.execute({
+    const total = Number((await this.db.executeAside({ sql: `SELECT count(*) n FROM (SELECT 1 FROM ${from} WHERE ${match}${clause} LIMIT ${TOTAL_CAP})`, args: [...matchArgs, ...args] })).rows[0]!['n'])
+    const rows = await this.db.executeAside({
       sql: fts
         ? `SELECT CAST(i.id AS TEXT) AS message_id FROM ${from} WHERE ${match}${clause} ORDER BY ${textOrder} LIMIT ? OFFSET ?`
         : `SELECT CAST(i.id AS TEXT) AS message_id FROM ${from} WHERE ${clause} ORDER BY i.ts ${direction}, i.id ${direction} LIMIT ? OFFSET ?`,

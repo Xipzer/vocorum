@@ -11,6 +11,7 @@ import path from 'node:path'
 import type http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { ChannelType } from 'discord-api-types/v10'
+import { closeAside } from 'discord-digital-twin/src/aside'
 import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-twin/src'
 import { AgentQueues } from './agent-queues.ts'
 import { Inbox } from './inbox.ts'
@@ -593,6 +594,7 @@ export class Hub {
     this.voice.stop()
     this.events.stop()
     await this.twin.stop()
+    for (const file of [this.options.paths.twinDb, this.options.paths.hubDb]) await closeAside(file)
     // Closes twin.db: Windows cannot move or delete a file that is still open.
     await this.twin.prisma.$disconnect()
     this.store.close()

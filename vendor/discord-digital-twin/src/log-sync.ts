@@ -13,10 +13,16 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import { openAside, readAside } from './aside.js'
 
 const datasync = (fd: number) => new Promise<void>((resolve, reject) => fs.fdatasync(fd, (error) => (error ? reject(error) : resolve())))
 // A commit nobody waits for is on the disk this soon all the same.
 const UNASKED_MS = 50
+// SQLite moves what its log holds into the file after 1000 pages, inside a commit, and waits for the
+// disk while it does. Here the second thread does it (aside.ts), after this many commits. A log that
+// still grows past the pages below is cleaned by SQLite itself, as ever.
+const CLEAN_AFTER = 100
+const CLEAN_ITSELF_PAGES = 8000
 
 const logs = new Set<LogSync>()
 
@@ -33,9 +39,12 @@ export class LogSync {
   private kept = 0
   private round: Promise<void> | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
+  private cleaned = 0
+  private cleaning = false
 
   private constructor(
     private readonly db: DatabaseSync,
+    private readonly file: string,
     private readonly fd: number,
   ) {}
 
@@ -65,7 +74,9 @@ export class LogSync {
       return null
     }
     db.exec('PRAGMA synchronous = NORMAL')
-    const log = new LogSync(db, fd)
+    db.exec(`PRAGMA wal_autocheckpoint = ${CLEAN_ITSELF_PAGES}`)
+    openAside(file)
+    const log = new LogSync(db, file, fd)
     logs.add(log)
     return log
   }
@@ -91,9 +102,20 @@ export class LogSync {
     try {
       await datasync(this.fd)
       this.kept = upTo
+      this.clean()
     } finally {
       this.round = null
     }
+  }
+
+  private clean() {
+    if (this.cleaning || this.kept - this.cleaned < CLEAN_AFTER) return
+    this.cleaning = true
+    this.cleaned = this.kept
+    readAside(this.file, 'PRAGMA wal_checkpoint(PASSIVE)')
+      // Without the thread SQLite cleans up inside a commit again, at the pages it does so by itself.
+      .catch(() => { if (this.db.isOpen) this.db.exec('PRAGMA wal_autocheckpoint = 1000') })
+      .finally(() => { this.cleaning = false })
   }
 
   // Before the database closes. A flush still running keeps the file until it is done.
