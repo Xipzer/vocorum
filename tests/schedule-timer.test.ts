@@ -55,3 +55,34 @@ test('while a due message cannot be taken up the hub tries again at a pace, and 
   await waitFor(async () => (await status(id)) === 'done', { timeout: 15_000 })
   expect(await posted('Paced')).toBe(1)
 }, 40_000)
+
+test('one that cannot be recorded does not hold up the others that are due, and is itself sent once', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const at = Date.now() + 700
+  const stuck = await make('Stuck', at)
+  const next = await make('Next one', at)
+  const db = t.hub.store.db, batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementation(((statements: Array<{ args?: unknown[] }>, ...rest: []) =>
+    statements.some((s) => s.args?.includes(stuck.id)) ? Promise.reject(new Error('database is locked')) : batch(statements as never, ...rest)) as typeof db.batch)
+  await waitFor(async () => (await status(next.id)) === 'done', { timeout: 4000 })
+  expect(await posted('Next one')).toBe(1)
+  expect(await status(stuck.id)).toBe('pending')
+  vi.restoreAllMocks()
+  await waitFor(async () => (await status(stuck.id)) === 'done', { timeout: 15_000 })
+  // Its sending ran more than once: its receipt keeps it to one message.
+  expect(await posted('Stuck')).toBe(1)
+}, 40_000)
+
+test('a reminder that cannot be recorded rings once, not at every try', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const rung = vi.spyOn(t.hub.notifications, 'pushAll')
+  const reminder = await owner.json('/client/schedules', { method: 'POST', json: { kind: 'reminder', channel_id: channel, content: 'Ring once', at: Date.now() + 500 } }) as { id: string }
+  const db = t.hub.store.db, batch = db.batch.bind(db)
+  let refused = 0
+  const locked = vi.spyOn(db, 'batch').mockImplementation(((statements: Array<{ args?: unknown[] }>, ...rest: []) =>
+    statements.some((s) => s.args?.includes(reminder.id)) ? (refused++, Promise.reject(new Error('database is locked'))) : batch(statements as never, ...rest)) as typeof db.batch)
+  await waitFor(() => refused === 2, { timeout: 15_000 })
+  locked.mockRestore()
+  await waitFor(async () => (await status(reminder.id)) === 'done', { timeout: 15_000 })
+  expect(rung.mock.calls.filter(([message]) => message.body === 'Ring once')).toHaveLength(1)
+}, 40_000)

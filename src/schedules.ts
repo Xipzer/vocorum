@@ -237,6 +237,8 @@ export class Schedules {
   private stopped = false
   private running: Promise<void> = Promise.resolve()
   private readonly changes = new Map<string, Promise<void>>()
+  // What came of one that ran and could not be recorded: only the recording is tried again.
+  private readonly unrecorded = new Map<string, { result: string; failed: boolean }>()
 
   readonly epoch = crypto.randomUUID()
 
@@ -329,13 +331,15 @@ export class Schedules {
     })
   }
 
-  // Runs everything due now (also used by tests).
+  // Runs everything due now (also used by tests). One that cannot be run or recorded does not keep
+  // the others waiting; it is still due, and told of at the end.
   async runDue(now = Date.now()) {
     const pending = await this.rows("status = 'pending' AND next_at <= ? ORDER BY next_at", [now])
-    if (!pending.length) return
+    if (!pending.length) return this.unrecorded.clear()
     // Take eligibility once for the sweep, outside the per-schedule lock.
     // Cancellation can still win while this snapshot is being collected.
     const eligible = new Set((await this.hub.store.listDevices()).filter(d => !d.revokedAt).map(d => this.hub.userOf(d)))
+    const failures: unknown[] = []
     for (const due of pending) {
       const at = due.next_at
       if (at === null) continue
@@ -352,22 +356,27 @@ export class Schedules {
           this.changed(s.user_id, s.id)
           return
         }
-        let result: string
-        let failed = false
-        try {
-          result = await this.fire(s)
-        } catch (error) {
-          // The message can be in the chat although what followed it failed: then it was sent.
-          const sent = s.kind === 'message' ? await this.hub.twin.sentBefore(occurrence(s)) : null
-          failed = !sent
-          result = sent ? `posted ${sent}` : error instanceof Error ? error.message : String(error)
+        const run = `${s.id} ${at}`
+        let ran = this.unrecorded.get(run)
+        if (!ran) {
+          try {
+            ran = { result: await this.fire(s), failed: false }
+          } catch (error) {
+            // The message can be in the chat although what followed it failed: then it was sent.
+            const sent = s.kind === 'message' ? await this.hub.twin.sentBefore(occurrence(s)) : null
+            ran = { result: sent ? `posted ${sent}` : error instanceof Error ? error.message : String(error), failed: !sent }
+          }
+          this.unrecorded.set(run, ran)
         }
+        const { result, failed } = ran
         const next = s.cron ? nextCron(s.cron, Math.max(now, at), s.zone) : null
         const status = next !== null ? 'pending' : failed ? 'failed' : 'done'
         await this.db.batch([{ sql: "UPDATE schedules SET status = ?, due_at = ?, next_at = ?, last_run_at = ?, last_result = ? WHERE id = ? AND status = 'pending' AND next_at = ?", args: [status, status === 'failed' ? at : null, next, now, result.slice(0, 500), s.id, at] }, bump(s.user_id)], 'write')
+        this.unrecorded.delete(run)
         this.changed(s.user_id, s.id)
-      })
+      }).catch((error) => failures.push(error))
     }
+    if (failures.length) throw new AggregateError(failures, `${failures.length} of ${pending.length} due could not be run or recorded: ${failures[0] instanceof Error ? failures[0].message : failures[0]}`)
   }
 
   // A one-off whose message is already in the chat (the hub stopped before it wrote that down) is
