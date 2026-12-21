@@ -511,8 +511,29 @@ export class Mirror {
       return before && (before.content !== r.content || (before.editedTimestamp?.getTime() ?? null) !== (r.editedTimestamp?.getTime() ?? null) || before.pinned !== r.pinned || (before.extra ?? null) !== r.extra || componentFiles(JSON.parse(r.components)).some((f) => !before.attachments.includes(`"${f.id}"`)))
     })
     if (fresh.length) {
-      await prisma.message.createMany({ data: fresh })
-      for (const id of new Set(fresh.map(r => r.channelId))) this.hub.events.importedHistory(id)
+      const additions = new Map<string, { count: number; newest: string }>()
+      for (const row of fresh) {
+        const part = additions.get(row.channelId) ?? { count: 0, newest: row.id }
+        part.count++
+        if (compareSnowflakes(row.id, part.newest) > 0) part.newest = row.id
+        additions.set(row.channelId, part)
+      }
+      // Take the write lock before reading the pointers. A bot or the voice
+      // pass above may have advanced one since the original channel lookup.
+      await prisma.$transaction(async tx => {
+        await tx.message.createMany({ data: fresh })
+        const current = await tx.channel.findMany({ where: { id: { in: [...additions.keys()] } }, select: { id: true, lastMessageId: true } })
+        if (current.length !== additions.size) throw new HttpError(404, 'Unknown channel')
+        for (const { id, lastMessageId } of current) {
+          const { count, newest } = additions.get(id)!
+          const later = !lastMessageId || compareSnowflakes(newest, lastMessageId) > 0
+          await tx.channel.update({ where: { id }, data: {
+            messageCount: { increment: count }, totalMessageSent: { increment: count },
+            ...(later && { lastMessageId: newest }),
+          } })
+        }
+      })
+      for (const id of additions.keys()) this.hub.events.importedHistory(id)
     }
     // Files already copied to the hub keep their hub links.
     for (const r of changed) {
@@ -521,13 +542,6 @@ export class Mirror {
       const { channelId: _channel, ...data } = r
       const saved = await prisma.message.update({ where: { id: r.id }, data: { ...data, attachments, components: JSON.stringify(pointAtCopies(JSON.parse(r.components), JSON.parse(attachments))) } })
       this.hub.events.importedHistory(saved.channelId)
-    }
-    for (const [channelId, channel] of channels) {
-      const added = fresh.filter((r) => r.channelId === channelId)
-      if (!added.length) continue
-      const newest = added.reduce((a, b) => (compareSnowflakes(a.id, b.id) > 0 ? a : b)).id
-      const later = !channel.lastMessageId || compareSnowflakes(newest, channel.lastMessageId) > 0
-      await prisma.channel.update({ where: { id: channelId }, data: { messageCount: { increment: added.length }, totalMessageSent: { increment: added.length }, ...(later && { lastMessageId: newest }) } })
     }
     if (fresh.length) await this.hub.store.db.batch(fresh.map((r) => ({ sql: "INSERT OR IGNORE INTO message_origins (message_id, origin) VALUES (?, 'discord')", args: [r.id] })), 'write')
     await this.hub.search.writeMany([...fresh, ...changed].map((r) => ({ ...r, components: r.components, embeds: r.embeds, attachments: r.attachments })))
