@@ -393,6 +393,54 @@ test.skipIf(!behaviour)('a PDF an agent published as a Workspace document draws 
   await p.context().close()
 }, 90_000)
 
+// A scanned page: one picture in JPEG 2000 (JPXDecode, as scanners and archives write them), a 16 px
+// square of red drawn over most of the page. pdf.js decodes it with OpenJPEG, which is WebAssembly.
+const RED_JP2 = 'AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAAAtanAyaAAAABZpaGRyAAAAEAAAABAAAwcHAAAAAAAPY29scgEAAAAAABAAAACtanAyY/9P/1EALwAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAwcBAQcBAQcBAf9SAAwAAAABAAQEBAAB/1wAEEBASEhQSEhQSEhQSEhQ/2QAJQABQ3JlYXRlZCBieSBPcGVuSlBFRyB2ZXJzaW9uIDIuNS40/5AACgAAAAAAKQAB/5PPtAgDM8+0CAifz7QIBy+AgICAgICAgICAgID/2Q=='
+function scanned() {
+  const jp2 = Buffer.from(RED_JP2, 'base64'), draw = 'q 468 0 0 600 72 96 cm /Im1 Do Q'
+  const parts: (string | Buffer)[] = ['%PDF-1.5\n'], at: number[] = []
+  let length = parts[0]!.length
+  const add = (...chunk: (string | Buffer)[]) => { at.push(length); for (const c of chunk) { parts.push(c); length += c.length } }
+  add('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n')
+  add('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n')
+  add('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>\nendobj\n')
+  add(`4 0 obj\n<< /Length ${draw.length} >>\nstream\n${draw}\nendstream\nendobj\n`)
+  add(`5 0 obj\n<< /Type /XObject /Subtype /Image /Width 16 /Height 16 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode /Length ${jp2.length} >>\nstream\n`, jp2, '\nendstream\nendobj\n')
+  const xref = length
+  parts.push(`xref\n0 6\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`)
+  return Buffer.concat(parts.map((c) => (typeof c === 'string' ? Buffer.from(c, 'latin1') : c)))
+}
+
+test.skipIf(!behaviour)('a scanned PDF: a JPEG 2000 picture on its page is drawn, not left blank', async () => {
+  await publishDoc('scan', scanned())
+  const p = await f.page()
+  try {
+    await f.go(p, `#/c/${work.id}?w=scan`)
+    const page = pop(p).locator('.pdf-page img')
+    await page.waitFor()
+    // Compare the red pixels with the image rectangle in the PDF. WebKit could
+    // decode the scan but draw it smaller and lower on the page. Allow edge rounding.
+    const mismatch = () => page.evaluate((img: HTMLImageElement) => {
+      if (!img.complete || !img.naturalWidth) return 1
+      const c = document.createElement('canvas')
+      c.width = 100; c.height = Math.round((100 * img.naturalHeight) / img.naturalWidth)
+      const g = c.getContext('2d')!
+      g.drawImage(img, 0, 0, c.width, c.height)
+      const d = g.getImageData(0, 0, c.width, c.height).data
+      let wrong = 0
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+        const i = 4 * (y * c.width + x)
+        const red = d[i]! > 150 && d[i + 1]! < 90
+        const dx = Math.min(x + 0.5, c.width - x - 0.5) / c.width
+        const dy = Math.min(y + 0.5, c.height - y - 0.5) / c.height
+        if (red !== (dx >= 72 / 612 && dy >= 96 / 792)) wrong++
+      }
+      return wrong / (c.width * c.height)
+    })
+    await expect.poll(mismatch, { timeout: 15_000 }).toBeLessThan(0.03)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('phone: the name opens the PDF in the Workspace sheet; a tap on a page opens the viewer', async () => {
   const p = await f.page('phone', {}, { ios: true })
   await openByName(p)

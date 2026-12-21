@@ -477,7 +477,9 @@ mod tests {
     #[allow(non_snake_case)]
     let CSP = csp();
     let directive = |name: &str| CSP.split(';').map(str::trim).find(|d| d.starts_with(&format!("{name} "))).unwrap().to_string();
-    assert_eq!(directive("script-src"), "script-src 'self'");
+    // Scripts only from the app itself. 'wasm-unsafe-eval' lets that code compile WebAssembly (pdf.js
+    // decodes a PDF's JPEG 2000 pictures with OpenJPEG); it allows no eval of script text.
+    assert_eq!(directive("script-src"), "script-src 'self' 'wasm-unsafe-eval'");
     assert_eq!(directive("connect-src"), "connect-src 'self' ipc: http://ipc.localhost");
     // Frames: only the app's own second scheme, which carries Workspace items (workspace.rs), and
     // this device's own loopback, where the app's proxy carries a Workspace site (sites.rs).
@@ -485,7 +487,7 @@ mod tests {
     for name in ["worker-src", "object-src", "frame-ancestors", "base-uri", "form-action"] {
       assert!(directive(name).ends_with("'none'"), "{name}");
     }
-    assert!(!CSP.contains("unsafe-eval") && !CSP.contains("http://*") && !CSP.contains("https://*"));
+    assert!(!CSP.replace("'wasm-unsafe-eval'", "").contains("unsafe-eval") && !CSP.contains("http://*") && !CSP.contains("https://*"));
   }
 
   #[test]

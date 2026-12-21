@@ -53,7 +53,10 @@ export async function openPdf(url: string): Promise<PdfDoc> {
     try {
       canvas.width = Math.max(1, Math.round(view.width))
       canvas.height = Math.max(1, Math.round(view.height))
-      const ctx = canvas.getContext('2d')!
+      // Every page is read back as a PNG. Prefer a readback canvas: on WebKit the
+      // accelerated path applied the page scale twice to a decoded scan, moving
+      // the picture away from the text even though drawImage had the right bounds.
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
       ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
       ctx.fillRect(0, 0, canvas.width, canvas.height)
       const rendering = page.render({ canvasContext: ctx, viewport: view })

@@ -7,7 +7,7 @@
 // shell version range that includes this app, and the server API the hub reports; and every file
 // matches the hash the manifest gives. Files are checked again when the app starts, and a file the
 // manifest does not name is never served. The page keeps its own origin, so its policy
-// (`script-src 'self'`) is unchanged.
+// (`script-src 'self' 'wasm-unsafe-eval'`) is unchanged.
 //
 // A new bundle waits until the page chooses to move (when that costs the person nothing, as a
 // browser tab moves to a new build), or until the app next starts: a start has nothing on screen
