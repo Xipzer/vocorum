@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createClient } from '@libsql/client'
+import { DatabaseSync } from 'node:sqlite'
 import { THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 import { plainText } from './sessions.ts'
@@ -60,6 +60,12 @@ export class Links {
   private threads = new Set<string>()
   private refresh: NodeJS.Timeout | null = null
   private ready: Promise<void> | null = null
+  // Sessions named in a message that no Kimaki here knows, for the next look; and those a look did
+  // not find: they run on other machines, and the refresh below finds one that comes later.
+  private unknown = new Set<string>()
+  private elsewhere = new Set<string>()
+  private soon: NodeJS.Timeout | null = null
+  private looking: Promise<void> = Promise.resolve()
 
   private notify: NodeJS.Timeout | null = null
   private lastCounts = ''
@@ -97,26 +103,45 @@ export class Links {
   stop() {
     if (this.refresh) clearInterval(this.refresh)
     if (this.notify) clearTimeout(this.notify)
+    if (this.soon) clearTimeout(this.soon)
   }
 
   // Links Kimaki keeps itself (its session_links table), as pairs of session IDs.
   private kimakiLinks: Array<{ from: string; to: string; toThread?: string; at: string }> = []
 
-  private async loadSessions() {
+  // One look at a time, so that an earlier one never replaces what a later one found.
+  private loadSessions() {
+    return (this.looking = this.looking.catch(() => {}).then(() => this.look()))
+  }
+
+  // A session Kimaki only just started is not in its database yet. One look for all that are
+  // named meanwhile: a message that is still being written names the same one in each edit.
+  private lookSoon(sessions: string[]) {
+    const fresh = sessions.filter((id) => !this.sessionThread.has(id) && !this.elsewhere.has(id))
+    for (const id of fresh) this.unknown.add(id)
+    if (!fresh.length || this.soon) return
+    this.soon = setTimeout(() => {
+      this.soon = null
+      void this.loadSessions().catch(() => {})
+    }, 3000)
+    this.soon.unref()
+  }
+
+  private async look() {
+    const sought = [...this.unknown]
+    this.unknown.clear()
     const map = new Map<string, string>()
     const pairs: Array<{ from: string; to: string; toThread?: string; at: string }> = []
     for (const file of kimakiDatabases(this.hub.options.paths.root)) {
-      const db = createClient({ url: `file:${file}` })
+      let db: DatabaseSync | undefined
       try {
-        const rs = await db.execute('SELECT thread_id, session_id FROM thread_sessions')
-        for (const row of rs.rows) map.set(String(row['session_id']), String(row['thread_id']))
-        // Kimaki records parent links from its own footer too, so only send, mention and manual links count here.
+        db = new DatabaseSync(file, { readOnly: true })
+        for (const row of db.prepare('SELECT thread_id, session_id FROM thread_sessions').all()) map.set(String(row['session_id']), String(row['thread_id']))
         // Kimaki records parent links from its own footer too, so only send, mention and manual links count here.
         // Cross-machine rows name the far side by thread (linked_thread_id, or "thread:<id>" before its session is known).
-        const links =
-          (await db.execute("SELECT session_id, linked_session_id, linked_thread_id, last_contact_at, created_at FROM session_links WHERE source != 'parent'").catch(() => null)) ??
-          (await db.execute("SELECT session_id, linked_session_id, NULL AS linked_thread_id, last_contact_at, created_at FROM session_links WHERE source != 'parent'").catch(() => null))
-        for (const row of links?.rows ?? []) {
+        const columns = db.prepare("SELECT name FROM pragma_table_info('session_links')").all().map((c) => c['name'])
+        const links = columns.length ? db.prepare(`SELECT session_id, linked_session_id, ${columns.includes('linked_thread_id') ? 'linked_thread_id' : 'NULL AS linked_thread_id'}, last_contact_at, created_at FROM session_links WHERE source != 'parent'`).all() : []
+        for (const row of links) {
           const linked = String(row['linked_session_id'])
           const thread = row['linked_thread_id'] ? String(row['linked_thread_id']) : linked.startsWith('thread:') ? linked.slice(7) : undefined
           pairs.push({ from: String(row['session_id']), to: linked, toThread: thread, at: when(row['last_contact_at'] ?? row['created_at']) })
@@ -124,12 +149,13 @@ export class Links {
       } catch {
         // Not a Kimaki database, or an older schema: skip it.
       } finally {
-        db.close()
+        db?.close()
       }
     }
     const changed = map.size !== this.sessionThread.size || [...map].some(([k, v]) => this.sessionThread.get(k) !== v) || JSON.stringify(pairs) !== JSON.stringify(this.kimakiLinks)
     this.sessionThread = map
     this.kimakiLinks = pairs
+    for (const id of sought) if (!map.has(id)) this.elsewhere.add(id)
     if (changed) await this.reindex()
   }
 
@@ -217,8 +243,7 @@ export class Links {
     if (!text.length && !embeds.length && !known) return
     const m: Candidate = { channelId: data.channel_id, text, embeds, at: data.timestamp ?? known?.at ?? new Date().toISOString() }
     this.candidates.set(data.id, m)
-    // A reference to a session Kimaki only just started: look it up again soon.
-    if ([...text, ...embeds].some((r) => r.session && !this.sessionThread.has(r.session))) setTimeout(() => void this.loadSessions().catch(() => {}), 3000).unref()
+    this.lookSoon([...text, ...embeds].flatMap((r) => r.session ?? []))
     this.index(data.id, m)
     this.changed()
   }
