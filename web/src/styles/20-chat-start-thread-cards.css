@@ -60,7 +60,15 @@
   display: block;
   white-space: normal;
 }
+/* Only the notice may break inside a long name. The card beneath keeps its own layout. */
+.message.thread-created .clip > span {
+  overflow-wrap: anywhere;
+}
+.message.thread-created .all-threads:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
 .message.thread-created .message-time {
+  display: inline-block;
   margin-left: 6px;
 }
 /* The spine into the card is drawn on a computer (23-metrics-desktop.css). */

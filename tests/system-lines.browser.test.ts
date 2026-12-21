@@ -1,0 +1,104 @@
+// The "started a thread" line opens the channel's list; the card below opens that one thread.
+// Its time, and the times on other system lines, carry the same date tooltip as a message.
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+let started = '', sibling = '', other = ''
+const notices: string[] = []
+const yesterday = new Date()
+yesterday.setDate(yesterday.getDate() - 1)
+yesterday.setHours(16, 8, 0, 0)
+
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  const parent = f.demo.kimaki
+  other = (await f.demo.website.threads.create({ name: 'Another channel' })).id
+  sibling = (await parent.threads.create({ name: 'Deployment notes' })).id
+  const thread = await parent.threads.create({ name: 'Release_checklist_for_the_documentation_website_and_the_mobile_companion' })
+  await thread.send('Ready for review.')
+  started = thread.id
+  await f.hub.twin.prisma.message.create({ data: {
+    id: started, channelId: parent.id, authorId: f.owner, content: thread.name, type: 18,
+    timestamp: yesterday, messageReference: JSON.stringify({ channel_id: started, guild_id: parent.guildId }),
+  } })
+  for (const type of [6, 7, 4]) {
+    const id = (await parent.send('Notice')).id
+    notices.push(id)
+    await f.hub.twin.prisma.message.update({ where: { id }, data: { type, content: type === 4 ? 'Release notes' : '' } })
+  }
+}, 60_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const shots = process.env['SYSTEM_LINE_PAIRS']
+for (const theme of shots ? ['vocorum', 'dark'] : ['dark']) {
+  for (const size of ['desktop', 'phone', 'tablet', 'landscape'] as const) {
+    test.skipIf(!behaviour)(`${size}: a thread notice lists this channel's threads and keeps the draft (${theme})`, async () => {
+      const touch = size !== 'desktop'
+      const viewport = {
+        desktop: { width: 1600, height: 1000 }, phone: 'phone',
+        tablet: { width: 834, height: 1194 }, landscape: { width: 1194, height: 834 },
+      } as const
+      const p = await f.page(viewport[size], { theme }, { touch, ios: touch })
+      try {
+        await f.go(p, `#/c/${f.demo.kimaki.id}`)
+        const row = p.locator(`#m-${started}.thread-created`)
+        await row.locator('.thread-card').waitFor()
+        await row.scrollIntoViewIfNeeded()
+        if (shots) await p.screenshot({ path: path.join(shots, `${size}-${theme}.png`) })
+        const all = row.getByRole('button', { name: 'See all threads', exact: true })
+        expect(await all.count()).toBe(1)
+        expect(await row.locator('.message-time').innerText()).toMatch(/^Yesterday at /)
+        expect(await row.locator('.clip').first().evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+        // Wrapping a long thread name must not break the badge in the preview below it.
+        for (const selector of ['.thread-card-author .bot-tag', '.message-time']) {
+          const lines = await row.locator(selector).evaluate(el => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size
+          })
+          expect.soft(lines, `${selector} text lines`).toBe(1)
+        }
+        const box = p.locator('.app > .chat .composer textarea').first()
+        await box.fill('Keep this draft')
+        await box.blur()
+        if (touch) await all.tap()
+        else await all.press('Enter')
+        const panel = p.locator('.threads-panel')
+        await panel.locator(`[data-thread="${sibling}"]`).waitFor()
+        expect(await panel.locator(`[data-thread="${started}"]`).count()).toBe(1)
+        expect(await panel.locator(`[data-thread="${other}"]`).count()).toBe(0)
+        await p.keyboard.press('Escape')
+        await panel.waitFor({ state: 'detached' })
+        expect(await box.inputValue()).toBe('Keep this draft')
+        expect(await p.evaluate(() => location.hash)).toBe(`#/c/${f.demo.kimaki.id}`)
+        if (!touch) {
+          await row.locator('.thread-card').click()
+          await p.locator('.split-panel').getByText('Ready for review.', { exact: true }).waitFor()
+        }
+      } finally { await p.context().close() }
+    }, 60_000)
+  }
+}
+
+test.skipIf(!behaviour)('system times give the full date on hover and retire their tooltip on leave', async () => {
+  const p = await f.page('desktop', { timeFormat: 'auto' })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    for (const id of [...notices, started]) {
+      const time = p.locator(`#m-${id}.system .message-time`)
+      await time.waitFor()
+      const iso = await time.getAttribute('datetime')
+      expect(iso).toBeTruthy()
+      const full = await p.evaluate(s => new Date(s).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' }), iso!)
+      expect(await time.getAttribute('aria-label')).toBe(full)
+      await time.hover()
+      const tip = p.locator('.tip:not(.out)')
+      await expect.poll(() => tip.allTextContents()).toEqual([full])
+      await p.mouse.move(800, 50)
+      await expect.poll(() => tip.count()).toBe(0)
+    }
+  } finally { await p.context().close() }
+}, 60_000)

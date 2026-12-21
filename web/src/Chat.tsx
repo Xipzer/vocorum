@@ -1349,7 +1349,7 @@ const MessageItem = memo(function MessageItem({
           )}.{' '}
           <button className="link-button" onClick={onPins}>See all pinned messages</button>
         </span>
-        <span className="message-time">{clock(message.timestamp)}</span>
+        <SystemTime timestamp={message.timestamp} />
       </div>
     )
   }
@@ -1361,7 +1361,7 @@ const MessageItem = memo(function MessageItem({
       <div id={`m-${message.id}`} className={`message system ${system.tone ?? ''}${lit ? ' highlight' : ''}`}>
         <Icon name={system.icon} size={16} />
         <span className={message.type === 7 ? 'system-rename' : 'clip'}>{system.text}</span>
-        {message.type === 7 ? <SystemTime timestamp={message.timestamp} /> : <span className="message-time">{clock(message.timestamp)}</span>}
+        <SystemTime timestamp={message.timestamp} />
       </div>
     )
   if (message.type === 4) {
@@ -1712,7 +1712,7 @@ function MissingReply({ channelId, target, onJump }: { channelId: string; target
 
 function SystemTime({ timestamp }: { timestamp: string }) {
   const full = fullStamp(timestamp)
-  return <time className="message-time" dateTime={timestamp} title={full} aria-label={full}>{clock(timestamp)}</time>
+  return <time className="message-time" dateTime={timestamp} title={full} aria-label={full}>{headTime(timestamp)}</time>
 }
 
 // "X started a thread": the thread as a card you can open, like Discord's.
@@ -1726,9 +1726,10 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
       <Icon name="threadCrumb" size={14} />
       <div className="clip">
         <span>
-          {who} started a thread: <strong>{threadName}</strong>
+          {who} started a thread: <strong>{threadName}</strong>.{' '}
+          <button className="all-threads" onClick={() => sessionActions.threads?.(message.channel_id)}>See all <strong>threads</strong></button>.
         </span>
-        <span className="message-time">{clock(message.timestamp)}</span>
+        <SystemTime timestamp={message.timestamp} />
         {id && <ThreadCard id={id} name={threadName} thread={thread} ctx={ctx} />}
       </div>
     </div>
