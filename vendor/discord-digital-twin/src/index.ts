@@ -387,6 +387,7 @@ export class DigitalDiscord {
       directAudience: this.options.directAudience,
       clientUser: (token) => this.gatewayClientUsers.get(this.options.gatewayClientKey ? this.options.gatewayClientKey(token) : token) ?? null,
       gatewayIdentifyTimeoutMs: this.options.gatewayIdentifyTimeoutMs,
+      channelPositions: (guildId, moves, authorize) => this.setChannelPositions(guildId, moves, authorize),
     })
   }
 

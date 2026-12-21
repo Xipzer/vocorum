@@ -47,6 +47,7 @@ import type {
   RESTPostAPIInteractionCallbackJSONBody,
 } from 'discord-api-types/v10'
 import { DiscordGateway } from './gateway.js'
+import type { DigitalDiscord } from './index.js'
 import type { GatewayAuthorize, GatewayOfflineClients, GatewayState, UpgradeFallback } from './gateway.js'
 import type { DiscordVoiceServer } from './voice.js'
 import type { ApplicationCommand as ApplicationCommandRow, PrismaClient } from './generated/client.js'
@@ -584,8 +585,12 @@ export function createServer({
   directAudience,
   clientUser,
   gatewayIdentifyTimeoutMs,
+  channelPositions,
 }: {
   prisma: PrismaClient
+  // A guild's bulk channel move: in the guild's turn and one transaction, shared with the hub's
+  // own reorders (DigitalDiscord.setChannelPositions).
+  channelPositions: DigitalDiscord['setChannelPositions']
   // Where a message is written and announced (send-once.ts).
   once: SendOnce
   botUserId: string
@@ -1772,22 +1777,16 @@ export function createServer({
       path: '/guilds/:guild_id/channels',
       async handler({ params, request }): Promise<Response> {
         const body = (await request.json()) as RESTPatchAPIGuildChannelPositionsJSONBody
-        const updated: APIChannel[] = []
-        for (const entry of body) {
-          const channel = await prisma.channel.findUnique({ where: { id: entry.id } })
-          if (!channel || channel.guildId !== params.guild_id) {
-            throw new Response(
-              JSON.stringify({ code: 10003, message: 'Unknown Channel', errors: {} }),
-              { status: 404, headers: { 'Content-Type': 'application/json' } },
-            )
-          }
-          const position = entry.position ?? channel.position
-          const parentId = entry.parent_id === undefined ? channel.parentId : entry.parent_id
-          if (position === channel.position && parentId === channel.parentId) continue
-          const saved = await prisma.channel.update({ where: { id: entry.id }, data: { position, parentId } })
-          updated.push(channelToAPI(saved))
-        }
-        for (const channel of updated) gateway.broadcast(GatewayDispatchEvents.ChannelUpdate, channel)
+        const moves = body.map(entry => ({ channelId: entry.id, position: entry.position ?? undefined, parentId: entry.parent_id }))
+        // Every entry is checked against the rows read inside the transaction: nothing is written
+        // unless all of them are channels of this guild.
+        await channelPositions(params.guild_id, moves, async () => rows => {
+          if (moves.every(({ channelId }) => rows.has(channelId))) return
+          throw new Response(
+            JSON.stringify({ code: 10003, message: 'Unknown Channel', errors: {} }),
+            { status: 404, headers: { 'Content-Type': 'application/json' } },
+          )
+        })
         return new Response(null, { status: 204 })
       },
     })

@@ -345,3 +345,64 @@ test('a held reorder does not hold up another guild or a single channel edit', a
   expect(stored()).toEqual(positions('ACBD'))
   expect((await take()).map((b) => b.code)).toEqual(['D7', 'C1', 'B2', 'D3'])
 })
+
+// A bot's bulk move (Twin REST, Modify Guild Channel Positions) shares the guild's turn and its
+// transaction with a person's. Before, it read and wrote entry by entry: with the person's move
+// landing between its reads of B and D, both answered success and two channels shared position 2.
+test('a bot\'s bulk move waits for the guild\'s turn and lands whole', async () => {
+  await reset()
+  const bot = await t.hub.store.addBot('reorder-bot')
+  await t.hub.reload()
+  await reset()
+  const botPatch = (body: unknown) => fetch(`${t.hub.localUrl}/api/v10/guilds/${t.config.guildId}/channels`, {
+    method: 'PATCH', headers: { authorization: `Bot ${bot.clientId}:${bot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  })
+  const { hold } = turns()
+  const held = await hold(() => send(owner, order('CABD')))
+  // The person's transaction has begun once its checks run inside it.
+  const inside = Promise.withResolvers<void>()
+  const isCurrent = t.hub.access.isCurrent.bind(t.hub.access)
+  vi.spyOn(t.hub.access, 'isCurrent').mockImplementation((view) => {
+    const caller = new Error().stack!.split('\n').slice(1).find((line) => !/node_modules|settings-reorder\.test/.test(line)) ?? ''
+    if (caller.includes('src/settings.ts')) inside.resolve()
+    return isCurrent(view)
+  })
+  // The bot's route either waits for the guild (the person is let go once it does), or reads its
+  // rows itself: then the person is let go after B, and D is read once the person's move is inside.
+  const enter = Object.getPrototypeOf(t.hub.twin).setChannelPositions.bind(t.hub.twin) as typeof t.hub.twin.setChannelPositions
+  vi.spyOn(t.hub.twin, 'setChannelPositions').mockImplementation((...args) => {
+    const work = enter(...args)
+    held.release()
+    return work
+  })
+  const channels = t.hub.twin.prisma.channel
+  const find = channels.findUnique.bind(channels)
+  vi.spyOn(channels, 'findUnique').mockImplementation((async (args: { where: { id: string } }) => {
+    const fromBot = new Error().stack!.includes('discord-digital-twin/src/server.ts')
+    const row = await find(args as never)
+    if (fromBot && args.where.id === id('B')) held.release()
+    if (fromBot && args.where.id === id('D')) await inside.promise
+    return row
+  }) as never)
+  const botStatus = (await botPatch(order('ABDC'))).status
+  const person = await held.work
+  expect([person.status, botStatus]).toEqual([200, 204])
+  // The person's move first, whole, then the bot's, compared with what the person left.
+  expect(stored()).toEqual(positions('ABDC'))
+  expect((await take()).map((b) => b.code)).toEqual(['C0', 'A1', 'B2', 'A0', 'B1', 'D2', 'C3'])
+  expect(await listed(owner)).toEqual(positions('ABDC'))
+})
+
+test('a bot\'s bulk move naming a channel of another guild writes nothing', async () => {
+  await reset()
+  const bot = await t.hub.store.addBot('reorder-bot-2')
+  await t.hub.reload()
+  await reset()
+  const response = await fetch(`${t.hub.localUrl}/api/v10/guilds/${t.config.guildId}/channels`, {
+    method: 'PATCH', headers: { authorization: `Bot ${bot.clientId}:${bot.secret}`, 'content-type': 'application/json' },
+    body: JSON.stringify([{ id: id('A'), position: 3 }, { id: '1', position: 0 }]),
+  })
+  expect(response.status).toBe(404)
+  expect(stored()).toEqual(ORIGINAL)
+  expect(await take()).toEqual([])
+})
