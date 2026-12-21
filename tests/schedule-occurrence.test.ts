@@ -21,7 +21,7 @@ afterAll(async () => {
 
 type Row = { id: string; status: string; next_at: number | null; last_run_at: number | null }
 const expectOf = (r: Row) => ({ status: r.status, next_at: r.next_at, last_run_at: r.last_run_at })
-const changed = 'This reminder changed on another device.'
+const changed = 'This reminder changed before your action. Here is the latest.'
 
 // A due reminder as device A last read it.
 async function fired(note: string) {

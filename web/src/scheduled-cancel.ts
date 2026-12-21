@@ -118,6 +118,9 @@ async function cancel(row: Schedule, target: Target) {
       if (result) {
         receipt = result.schedules.find(s => s.id === row.id && s.kind === 'message')
         store.upsertScheduled(receipt ?? { ...row, status: 'dismissed' })
+        // Still there: the hub keeps it, so say so on the row that is shown now.
+        const kept = receipt && targets.get(receipt)
+        if (kept) kept.error = 'Could not cancel this message.'
         return
       }
     }

@@ -3675,13 +3675,13 @@ function changedReminder(row: Reminder, body: unknown): Schedule | null | undefi
   const s = now as Schedule
   if (s.id !== row.id || s.kind !== 'reminder' || s.cron !== null || owner(s) !== owner(source) || s.channel_id !== row.channel_id ||
       s.message_id !== row.message_id || s.created_at !== source.created_at) return undefined
-  if (s.status !== 'pending' && s.status !== 'done') return null
+  if (s.status !== 'pending' && s.status !== 'done' && s.status !== 'failed') return null
   return Number.isSafeInteger(s.next_at ?? s.last_run_at ?? s.created_at) ? s : undefined
 }
 
 function matchesSnooze(row: Reminder, at: number, reply: Schedule) {
   const source = row.source
-  if (!source || source.kind !== 'reminder' || source.status !== 'done' || source.id !== row.id ||
+  if (!source || source.kind !== 'reminder' || (source.status !== 'done' && source.status !== 'failed') || source.id !== row.id ||
       !Number.isSafeInteger(at) || !reply || typeof reply !== 'object') return false
   const { message, ...stored } = reply
   if (message != null) {

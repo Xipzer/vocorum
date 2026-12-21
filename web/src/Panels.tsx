@@ -20,7 +20,7 @@ import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { profileSheet, userMenu, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
+import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { Replicas } from './Replicas.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
@@ -2020,6 +2020,8 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
 
 // Messages waiting to be posted: in one channel, or everywhere. Each says when (in local
 // time, or its repeat), where, and what; a failed one says why. The cross cancels it.
+// A repeat goes on after a time it could not post: that one is said until the next is sent.
+const missed = (s: Schedule) => s.status === 'pending' && s.cron !== null && s.last_run_at !== null && !!s.last_result && !/^posted\b/.test(s.last_result)
 const USUAL_ROUTINE = new Set(['active', 'planned', 'pending'])
 
 export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: { channelId?: string; opening?: object; onClose: () => void; onOpen: (id: string) => void; onJump: Jump }) {
@@ -2078,11 +2080,12 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
           const action = cancellation(s)
           return <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-row-action="" data-edge={s.status === 'failed' ? 'failed' : undefined}>
             <NotificationRow key={action.key} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled Message" desk={
-              <button className="icon-button reminder-cancel" disabled={action.busy} onClick={action.cancel} aria-label="Cancel scheduled message" title="Cancel">
+              <button className="icon-button reminder-cancel" disabled={action.busy} onClick={action.cancel} aria-label={s.status === 'failed' ? 'Dismiss' : 'Cancel scheduled message'} title={s.status === 'failed' ? 'Dismiss' : 'Cancel'}>
                 <Icon name="close" size={16} />
               </button>
             } held={[
-              { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this message?', label: 'Cancel Message' }, disabled: action.busy, run: action.cancel },
+              s.status === 'failed' ? { id: 'cancel', label: 'Dismiss', icon: 'close', quick: true, disabled: action.busy, run: action.cancel }
+                : { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this message?', label: 'Cancel Message' }, disabled: action.busy, run: action.cancel },
             ]}>
               <button className="reminder-main" disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
                 <span className="reminder-when num">
@@ -2092,6 +2095,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
                 </span>
                 <span className="reminder-text">{plain(s.content)}</span>
                 {s.status === 'failed' && s.last_result && <span className="reminder-error">{s.last_result}</span>}
+                {missed(s) && <span className="reminder-error">Not sent {remindTime(s.last_run_at!)}: {s.last_result}</span>}
                 {action.error && <span className="reminder-error" role="alert">{action.error}</span>}
               </button>
             </NotificationRow>
