@@ -126,6 +126,12 @@ for (const phone of [false, true]) {
       await expect.poll(() => hub.machineProjects.available(machine)).toBe(false)
       hub.events.send('MACHINES_UPDATE', await hub.sessions.machines(), { hubOwner: true })
       await project.waitFor({ state: 'detached' })
+      // Re-read the assignment during the outage, not just the live summary.
+      const snapshot = p.waitForResponse('**/client/state')
+      hub.events.send('ACCESS_CHANGED', { guild_id: config.guildId })
+      const state = await (await snapshot).json()
+      expect(state.general_agent).toEqual({ machine, channel_id: general.id })
+      expect(state.machines).toContain(machine)
       expect(await field.inputValue()).toBe(name)
       await press(submit)
       await dialog.getByRole('alert').filter({ hasText: /desk is offline/ }).waitFor()
