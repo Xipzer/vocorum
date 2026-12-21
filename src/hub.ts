@@ -18,6 +18,7 @@ import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth } from './auth.ts'
 import { ClientApi } from './client-api.ts'
+import { ThreadCounts } from './thread-counts.ts'
 import { ClientEvents, type Audience } from './events.ts'
 import { RESUME, Sessions } from './sessions.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
@@ -143,6 +144,7 @@ export class Hub {
   readonly inbox: Inbox
   readonly files: MessageFiles
   readonly events: ClientEvents
+  readonly counts: ThreadCounts
   readonly privateListener: PrivateListener | null
   readonly search: SearchIndex
   readonly sessions: Sessions
@@ -311,6 +313,7 @@ export class Hub {
       },
     })
     this.events = new ClientEvents(this)
+    this.counts = new ThreadCounts(this)
     this.sessions = new Sessions(this, (event, data) => {
       // Session state belongs to its thread; machine health and services to the hub's owner.
       const state = data as { id: string; removed?: boolean }

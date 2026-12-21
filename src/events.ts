@@ -88,6 +88,7 @@ const CHANNEL_WRITES = new Set(['CHANNEL_CREATE', 'CHANNEL_UPDATE', 'THREAD_CREA
 const MEMBERSHIP = new Set(['THREAD_MEMBERS_UPDATE', 'THREAD_MEMBER_UPDATE'])
 // Gone after the event: who could see it is answered from before it.
 const REMOVALS = new Set(['CHANNEL_DELETE', 'THREAD_DELETE'])
+const COUNTED = new Set(['MESSAGE_CREATE', 'MESSAGE_DELETE', 'MESSAGE_DELETE_BULK'])
 // Role and membership changes: devices refetch /client/state to pick up what they can now see.
 const ACCESS = new Set(['GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE'])
 
@@ -152,6 +153,28 @@ export class ClientEvents {
   // A quiet import changes a reader's history without publishing an event.
   importedHistory(channelId: string) {
     this.historyChanged(channelId)
+    this.countChanged(channelId)
+  }
+  // A committed change to which of a thread's messages count, seen outside the Twin's dispatches.
+  countChanged(channelId: string) {
+    this.hub.counts.raise(channelId)
+    this.counted()
+  }
+  // A thread's count follows the message frames already queued for it (thread-counts.ts).
+  // One publish waits at the queue's tail, after the frames of the changes it covers. An event
+  // queued behind it moves it back to the new tail instead of cancelling it.
+  private countsQueued = false
+  private counted() {
+    if (this.countsQueued) return
+    this.countsQueued = true
+    this.countsAtTail()
+  }
+  private countsAtTail() {
+    const tail: Promise<void> = this.queue = this.queue.then(() => {
+      if (this.queue !== tail) return this.countsAtTail()
+      this.countsQueued = false
+      return this.hub.counts.publish()
+    }).catch((error) => console.error('[thread counts]', error))
   }
   private wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
   private sockets = new Map<WebSocket, DeviceConnection & { sequence: number }>()
@@ -268,8 +291,13 @@ export class ClientEvents {
       pending = undefined
       const id = (data as Data | null)?.channel_id
       if (event.startsWith('MESSAGE_') && id) this.historyChanged(id)
+      // The Twin broadcasts after its write commits: the one place a count's revision is raised.
+      if (COUNTED.has(event) && id) this.hub.counts.raise(id)
+      if (REMOVALS.has(event) && (data as Data | null)?.id) this.hub.counts.forget((data as Data).id!)
+      if (event === 'GUILD_DELETE' && (data as Data | null)?.id) this.hub.counts.forgetGuild((data as Data).id!)
       // In order, one at a time: a delete must be judged before the next change.
       this.queue = this.queue.then(() => this.dispatch(event, data as Data)).catch((error) => console.error('[events]', error))
+      if (COUNTED.has(event) && id) this.counted()
     })
     this.ping = setInterval(() => {
       this.largeTick = (this.largeTick + 1) % 2

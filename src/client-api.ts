@@ -797,6 +797,8 @@ export class ClientApi {
   private async readState(v: Viewer, view: Awaited<ReturnType<Hub['access']['view']>>) {
     const { config } = this.hub.options
     const guilds = this.hub.guilds.filter((g) => view.guilds.has(g.id))
+    // Before the first count is read (thread-counts.ts).
+    const stamp = this.hub.counts.stamps()
     // Test fixtures are left out of every list (fixtures.ts): they open by id alone.
     const channels = (await this.prisma.channel.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } }, orderBy: [{ position: 'asc' }, { id: 'asc' }] })).filter((c) => view.listed.has(c.id))
     const overwrites = await this.hub.store.overwrites()
@@ -858,7 +860,7 @@ export class ClientApi {
       guild: primary ? { id: primary.id, name: primary.name } : null,
       channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
       // original_title, title_history, role_line, lifecycle: thread-names.ts.
-      threads: await this.hub.boards.withoutCarriers(threads.map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), last_message: tipped.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) }))),
+      threads: await this.hub.boards.withoutCarriers(threads.map((c) => ({ ...withPerms(c), ...stamp(c.id), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), last_message: tipped.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) }))),
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // pending: never had a device (imported from Discord, or invited and not joined yet).
       // discord: pending and brought from Discord by a machine's mirror; their presence is not known here.
@@ -1195,6 +1197,7 @@ export class ClientApi {
     })
     // A bounded page may omit both the beginning and the newest reply.
     // Read the thread totals in the same snapshot only for a reconciliation.
+    const stamp = this.hub.counts.stamps()
     const [rows, thread] = query.get('thread_card') === '1' && THREAD_TYPES.has(channel.type)
       ? await this.prisma.$transaction([history, this.prisma.channel.findUniqueOrThrow({
           where: { id: channelId }, select: { id: true, messageCount: true, lastMessageId: true },
@@ -1209,7 +1212,7 @@ export class ClientApi {
     const messages = await this.toClient(v, rows, () => channel.guildId ?? undefined)
     if (grant !== this.hub.access.generation) await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
     return { messages, hasMore,
-      ...(thread && { thread_card: (await this.hub.boards.withoutCarriers([{ id: thread.id, message_count: thread.messageCount, last_message_id: thread.lastMessageId }]))[0] }),
+      ...(thread && { thread_card: (await this.hub.boards.withoutCarriers([{ id: thread.id, message_count: thread.messageCount, last_message_id: thread.lastMessageId, ...stamp(thread.id) }]))[0] }),
       ...(!before && !after && { privateReplies: this.hub.twin.privateReplies?.list(v.userId, channelId) ?? [] }) }
   }
 

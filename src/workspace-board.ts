@@ -605,8 +605,20 @@ export class WorkspaceBoards {
 
   private async clear(thread: string) {
     const old = await this.db.execute({ sql: 'SELECT attachment FROM panel_versions WHERE thread=?', args: [thread] })
+    const carrier = (await this.db.execute({ sql: 'SELECT message FROM panels WHERE thread=?', args: [thread] })).rows[0]
     await this.db.batch(['panels', 'panel_versions', 'panel_seen', 'panel_blocks', 'panel_open', 'panel_choices', 'panel_actions'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [thread] })))
+    if (carrier) await this.carrierChanged(thread, String(carrier.message))
     for (const r of old.rows) await this.discard(String(r.attachment))
+  }
+
+  // Every path that makes or unmakes a carrier calls this after the panels row changes. While the
+  // message is a stored row of a live thread, the count devices read changes with it
+  // (withoutCarriers), so the thread gets a new revision and a THREAD_COUNT. A carrier that went
+  // with its row or its thread was counted by that removal.
+  private async carrierChanged(thread: string, message: string) {
+    const prisma = this.hub.twin.prisma
+    const [channel, row] = await Promise.all([prisma.channel.findUnique({ where: { id: thread }, select: { id: true } }), prisma.message.findFirst({ where: { id: message, channelId: thread }, select: { id: true } })])
+    if (channel && row) this.hub.events.countChanged(thread)
   }
 
   async removeCarrier(machine: string | undefined, m: Pick<ChannelMessageWrite, 'authorId' | 'channelId' | 'messageId'>, remove: () => Promise<Response>) {
@@ -705,6 +717,7 @@ export class WorkspaceBoards {
       if (m.attachments.filter(isBoard).length > 1) reject(400, 'Use one board attachment')
       if (!board.length) {
         const msg = await write()
+        // The carrier stays as a chat message, so it joins its thread's count again.
         if (head && !m.attachments.some(isBoard)) { await this.clear(id); this.changed(id, Number(head.v)) }
         return msg
       }
@@ -745,6 +758,7 @@ export class WorkspaceBoards {
       ])
       // Also a message edited into a carrier: hidden either way, so the thread keeps its last chat message.
       await this.unlisted(id, msg.id)
+      if (!head) await this.carrierChanged(id, m.messageId)
       this.changed(id, doc.v, doc.open)
       for (const r of stale) await this.discard(String(r.attachment))
       return msg
