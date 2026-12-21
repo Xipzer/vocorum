@@ -58,7 +58,7 @@ import { BOARD_AUTO_OPEN, WORKSPACE_OPEN, boardForLocation, setBoardLocation } f
 import { clearAsked, markAsked } from './board-asks.ts'
 import { copyUserId, profileSheet, selfSheet } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
-import { CreateChannelDialog } from './CreateChannel.tsx'
+import { CreateChannelDialog, type Creating } from './CreateChannel.tsx'
 import { ProjectDialogs } from './NewProject.tsx'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
@@ -1006,7 +1006,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
         // A finger has no Ctrl or Shift: Select starts picking, then taps add and remove.
         window.matchMedia('(pointer: coarse)').matches ? [{ label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }] : [],
         [{ label: W.markAsRead, icon: 'eye', run: () => store.markSeen(thread.id) }],
-        favouriteActions(thread.id, pin),
+        favouriteActions(thread, pin),
         models,
         [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }],
         alerts ?? [],
@@ -1238,10 +1238,29 @@ function GuildBadge({ channel }: { channel: Channel }) {
   return <span className={`rail-guild sheet-guild${guild.icon ? ' has-icon' : ''}`} data-long={(!guild.icon && [...initials(guild.name)].length > 2) || undefined}>{guild.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : initials(guild.name)}</span>
 }
 
+// Discord's Move to: a submenu of the server's other categories; the channel goes in the one picked.
+function moveToActions(channel: Channel, at: SheetAt, show: (spec: SheetSpec) => void): SheetAction[] {
+  const state = store.data.state
+  if (!state) return []
+  const guild = channel.guild_id ?? state.guild.id
+  const targets = () => state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild && c.id !== channel.parent_id).sort(byChannelOrder)
+  if (!targets().length) return []
+  const viewer = store.viewerGuard()
+  const move = (category: Channel) => void api.patchChannel(channel.id, { parent_id: category.id }).then((moved) => {
+    const live = store.channel(channel.id)
+    if (viewer() && live) store.apply('CHANNEL_UPDATE', { ...live, parent_id: moved.parent_id, position: moved.position })
+  }, (e: Error) => store.notice(e.message))
+  const list = (): SheetSpec => ({ at, plain: true, title: W.moveTo, groups: [targets().map((c) => ({ label: c.name ?? '', icon: 'menu' as const, run: () => move(c) }))] })
+  return [{ label: W.moveTo, icon: 'forward', run: () => show(list()), more: list }]
+}
+
 // A channel row's glyph sizes, so each draws as tall as the # beside it.
 const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 16, 'threads-lock': 16, megaphone: 18, 'megaphone-lock': 18 }
 
-function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, drag, onOpen, onSheet }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; pin?: Pin; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
+function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, drag, onOpen, onSheet, onCreate }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; pin?: Pin; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void; onCreate: (spec: Creating) => void }) {
+  const guildId = channel.guild_id ?? store.data.state?.guild.id
+  const manage = can(P.MANAGE_CHANNELS, channel)
+  const parentCategory = channel.parent_id ? store.channel(channel.parent_id) ?? undefined : undefined
   const press = usePress((at) =>
     onSheet({
       at,
@@ -1249,21 +1268,29 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
       subtitle: topicText(channel.topic) || undefined,
       badge: <GuildBadge channel={channel} />,
       groups: [
+        // Discord's channel menu, in its order; Vocorum's own items before Delete Channel.
         [{ label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen([channel.id, ...threads.map((t) => t.id)]) }],
-        favouriteActions(channel.id, pin),
-        store.data.state ? alertActions(store.data.state, channel, at, onSheet, (text) => store.notice(text)) : [],
-        [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
-        // Its threads, as Discord's sheet ends (not for a voice channel, which has none).
-        channel.type === 2 ? [] : [{ label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } }],
         // On touch the row's invite icon never shows (hover only): this is the way in, as Discord's menu has it.
         [
           ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => sessionActions.settings?.('members') }] : []),
-          { label: W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
-        ],
-        [
+          ...favouriteActions(channel, pin),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
-          ...idItems({ label: W.copyChannelId, icon: 'hash' as const, run: () => void copyText(channel.id) }),
         ],
+        store.data.state ? alertActions(store.data.state, channel, at, onSheet, (text) => store.notice(text)) : [],
+        manage ? moveToActions(channel, at, onSheet) : [],
+        [
+          { label: W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
+          ...(manage && guildId ? [
+            { label: W.duplicateChannel, icon: 'copy' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory, copy: channel }) },
+            { label: W.createTextChannel, icon: 'plus' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory }) },
+          ] : []),
+        ],
+        [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
+        // Its threads, as Discord's sheet ends (not for a voice channel, which has none).
+        channel.type === 2 ? [] : [{ label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } }],
+        // Asks first, on the channel's own Delete page: it cannot be undone.
+        manage ? [{ label: W.deleteChannel, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(channel.id, 'delete') }] : [],
+        idItems({ label: W.copyChannelId, icon: 'hash' as const, run: () => void copyText(channel.id) }),
       ],
     }),
   )
@@ -1992,7 +2019,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const held = useStore((d) => d.held)
   const [sheet, setSheet] = useState<(SheetSpec & { signal?: AbortSignal }) | null>(null)
   // Discord's Create Channel dialog, from the server menu.
-  const [creating, setCreating] = useState<{ guildId: string; category: boolean; parent?: Channel } | null>(null)
+  const [creating, setCreating] = useState<Creating | null>(null)
   // New project on a machine, from its category's "+" (Rails from #general to projects).
   const [project, setProject] = useState<string | null>(null)
   const [mask, changeMask] = useThreadFilter(state.me.id,guild)
@@ -2411,7 +2438,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             if (hidden && !needsRow(channel) && visible.length === 0) return []
             if (!kept(channel) && visible.length === 0) return []
             const unfolded = !hidden && foldable.length > 0 && showOlder[channel.id]
-            const heading = active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} />)
+            const heading = active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} onCreate={setCreating} />)
             const fold = (e: React.MouseEvent) => {
               const button = e.currentTarget, list = listRef.current
               const block = button.closest<HTMLElement>('[data-unfolded]')
@@ -2534,7 +2561,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           inside it would cover the list only and a click in the chat would not close the menu. */}
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
       {project && <ProjectDialogs machine={project} onClose={() => setProject(null)} />}
-      {creating && <CreateChannelDialog guildId={creating.guildId} category={creating.category} parent={creating.parent} onClose={() => setCreating(null)} />}
+      {creating && <CreateChannelDialog guildId={creating.guildId} category={creating.category} parent={creating.parent} copy={creating.copy} onClose={() => setCreating(null)} />}
     </nav>
   )
 }
@@ -2557,7 +2584,7 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
       groups: [
         user && !channel.machine ? [{ label: 'Profile', icon: 'user', run: () => onSheet(profileSheet({ user }, at, channel.id)) }] : [],
         [
-          ...favouriteActions(channel.id, pin),
+          ...favouriteActions(channel, pin),
           { label: W.markAsRead, icon: 'eye', run: () => store.markSeen(channel.id) },
           ...(mute ? [mute] : []),
         ],

@@ -9,6 +9,11 @@ import { Item, Radios } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
 import { store } from './store.ts'
 import { goTo } from './layers.ts'
+import type { Channel } from './api.ts'
+
+/** What a create dialog is opened for. `copy`: Discord's Duplicate Channel, a new channel with the
+ *  name, type, topic and permissions of this one (never its threads, messages or project folder). */
+export type Creating = { guildId: string; category: boolean; parent?: Channel; copy?: Channel }
 
 // Discord's words for each type.
 const TYPES = [
@@ -19,9 +24,9 @@ const TYPES = [
 ] as const
 type TypeId = (typeof TYPES)[number]['id']
 
-export function CreateChannelDialog({ guildId, category = false, parent, onClose }: { guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string }; onClose: () => void }) {
-  const [name, setName] = useState('')
-  const [type, setType] = useState<TypeId>('0')
+export function CreateChannelDialog({ guildId, category = false, parent, copy, onClose }: { guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string | null }; copy?: Channel; onClose: () => void }) {
+  const [name, setName] = useState(copy?.name ?? '')
+  const [type, setType] = useState<TypeId>(TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? '0')
   const [secret, setSecret] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -36,8 +41,8 @@ export function CreateChannelDialog({ guildId, category = false, parent, onClose
     setError(null)
     const me = store.data.state?.me.id ?? ''
     // Private: @everyone can't view it, you can; roles and members are added in its Permissions.
-    const permission_overwrites = secret ? [{ id: guildId, type: 0 as const, allow: '0', deny: String(P.VIEW_CHANNEL) }, { id: me, type: 1 as const, allow: String(P.VIEW_CHANNEL), deny: '0' }] : undefined
-    api.createChannel(guildId, { name: name.trim(), type: category ? 4 : (Number(type) as 0 | 2 | 5 | 15), ...(parent && !category && { parent_id: parent.id }), permission_overwrites }).then(
+    const permission_overwrites = copy ? copy.permission_overwrites : secret ? [{ id: guildId, type: 0 as const, allow: '0', deny: String(P.VIEW_CHANNEL) }, { id: me, type: 1 as const, allow: String(P.VIEW_CHANNEL), deny: '0' }] : undefined
+    api.createChannel(guildId, { name: name.trim(), type: category ? 4 : (Number(type) as 0 | 2 | 5 | 15), ...(parent && !category && { parent_id: parent.id }), ...(copy && { topic: copy.topic ?? null }), permission_overwrites }).then(
       (channel) => {
         store.apply('CHANNEL_CREATE', channel)
         if (!open.current) return
@@ -68,7 +73,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, onClose
         </>
       )}
     >
-      {!category && (
+      {!category && !copy && (
         <div className="field">
           <span className="field-label">Channel Type</span>
           <Radios name="create-channel-type" label="Channel Type" value={type} options={[...TYPES]} onChange={setType} />
@@ -78,9 +83,9 @@ export function CreateChannelDialog({ guildId, category = false, parent, onClose
         <span className="field-label">{what} Name</span>
         <input value={name} maxLength={100} autoFocus placeholder={category ? 'New Category' : 'new-channel'} onChange={(e) => setName(e.target.value)} />
       </label>
-      <Item label={`Private ${what}`} note={`Only selected members and roles will be able to view this ${what.toLowerCase()}.`}>
+      {!copy && <Item label={`Private ${what}`} note={`Only selected members and roles will be able to view this ${what.toLowerCase()}.`}>
         <Switch label={`Private ${what}`} checked={secret} onChange={setSecret} />
-      </Item>
+      </Item>}
       {error && <div className="error">{error}</div>}
     </Dialog>
   )

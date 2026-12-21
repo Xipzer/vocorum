@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, type DragEvent, type HTMLAttributes }
 import type { Channel } from './api.ts'
 import { Icon } from './icons.tsx'
 import type { SheetAction } from './Sheet.tsx'
-import { store, useStore } from './store.ts'
+import { isDm, store, THREAD_TYPES, useStore } from './store.ts'
 import { useDesktop } from './viewport.ts'
 import { W } from './menu-words.ts'
 
@@ -12,9 +12,16 @@ export function PinMark() {
   return <span className="channel-pin" role="img" aria-label="Pinned" title="Pinned"><Icon name="pin" size={13} /></span>
 }
 
-export function favouriteActions(id: string, pin?: Pin): SheetAction[] {
-  const viewer = store.viewerGuard(), access = store.data.accessVersion
-  return [{ label: pin ? W.removeFromFavorites : W.addToFavorites, icon: 'star', run: () => {
+// What keeping a row at the top of its list is called: for a channel, Discord's Pin Channel to Top
+// (the same thing); threads and conversations keep Favorites.
+export function pinItem(place: Pick<Channel, 'type'>, on: boolean): Pick<SheetAction, 'label' | 'icon'> {
+  if (!THREAD_TYPES.has(place.type) && !isDm(place)) return { label: on ? W.unpinChannel : W.pinChannelToTop, icon: 'pin' }
+  return { label: on ? W.removeFromFavorites : W.addToFavorites, icon: 'star' }
+}
+
+export function favouriteActions(place: Channel, pin?: Pin): SheetAction[] {
+  const viewer = store.viewerGuard(), access = store.data.accessVersion, id = place.id
+  return [{ ...pinItem(place, Boolean(pin)), run: () => {
     if (viewer() && access === store.data.accessVersion && store.data.favourites.includes(id) === Boolean(pin)) void store.toggleFavourite(id).catch(store.say)
   } }, ...(pin?.moves ?? [])]
 }

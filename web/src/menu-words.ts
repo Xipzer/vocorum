@@ -10,6 +10,9 @@ export const W = {
   markAllAsRead: 'Mark All as Read',
   addToFavorites: 'Add to Favorites',
   removeFromFavorites: 'Remove from Favorites',
+  // A channel kept at the top of its list (ours has no Favorites server yet, so a channel never says Favorites).
+  pinChannelToTop: 'Pin Channel to Top',
+  unpinChannel: 'Unpin Channel',
   // Every invite here is to the whole server (Settings, Members): there is no invite to one channel,
   // so no menu says Discord's "Invite to Channel".
   inviteToServer: 'Invite to Server',
@@ -23,6 +26,10 @@ export const W = {
   createThread: 'Create Thread',
   createChannel: 'Create Channel',
   createCategory: 'Create Category',
+  createTextChannel: 'Create Text Channel',
+  duplicateChannel: 'Duplicate Channel',
+  deleteChannel: 'Delete Channel',
+  moveTo: 'Move to',
   closeThread: 'Close Thread',
   openThread: 'Open Thread',
   leaveThread: 'Leave Thread',

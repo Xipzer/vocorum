@@ -70,7 +70,7 @@ check('a favourite moves the original channel on both devices and survives a rel
   const desk = await view(LOGIN, await t.hub.store.createPairing('desk'))
   const laptop = await view(LOGIN, await t.hub.store.createPairing('laptop'))
   await group(desk, 'Projects').locator('.channel', { hasText: 'beta' }).click({ button: 'right' })
-  await desk.getByRole('menuitem', { name: 'Add to Favorites' }).click()
+  await desk.getByRole('menuitem', { name: 'Pin Channel to Top' }).click()
   for (const page of [desk, laptop]) {
     await expect.poll(() => order(page)).toEqual(['beta', 'alpha', 'gamma'])
     expect(await group(page, 'Favorites').count()).toBe(0)
@@ -82,7 +82,7 @@ check('a favourite moves the original channel on both devices and survives a rel
   await laptop.reload()
   await expect.poll(() => order(laptop)).toEqual(['beta', 'alpha', 'gamma'])
   await group(laptop, 'Projects').locator('.channel', { hasText: 'beta' }).click({ button: 'right' })
-  await laptop.getByRole('menuitem', { name: 'Remove from Favorites' }).click()
+  await laptop.getByRole('menuitem', { name: 'Unpin Channel' }).click()
   await expect.poll(() => order(desk)).toEqual(['alpha', 'beta', 'gamma'])
   expect((await owner.json('/client/state')).favourites).toEqual([])
 }, 60_000)

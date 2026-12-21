@@ -83,6 +83,7 @@ import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, type UnsentActions } from './unsent.ts'
 import { useFailed, whenHubAnswers } from './hub-away.ts'
+import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
@@ -2320,7 +2321,7 @@ export function Chat({
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : setRenaming(title)) }] : []),
-          { label: favourite ? W.removeFromFavorites : W.addToFavorites, icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) },
+          { ...pinItem(channel, favourite), run: () => void store.toggleFavourite(channel.id).catch(store.say) },
           store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) },
         ],
         alerts,

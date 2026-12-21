@@ -423,3 +423,55 @@ test.skipIf(!ready)("a category's + opens Create Channel in that category, as on
   await p.keyboard.press('Escape')
   await p.context().close()
 })
+
+test.skipIf(!ready)("MENU-011: a channel row's menu has Discord's items in Discord's order; Move to, Duplicate, Create Text Channel and Delete Channel act", async () => {
+  const guild = t.config.guildId
+  const shelf = await owner.json<{ id: string }>(`/client/guilds/${guild}/channels`, { method: 'POST', json: { name: 'Shelf', type: 4 } })
+  const source = await owner.json<{ id: string }>(`/client/guilds/${guild}/channels`, { method: 'POST', json: { name: 'menu-source', type: 0, parent_id: demo.website.parentId, topic: 'the menu source' } })
+  const p = await open(`#/c/${demo.kimaki.id}`)
+  await p.evaluate(() => localStorage.setItem('developer-mode', '1'))
+  const row = p.locator(`.sidebar [data-nav="${source.id}"]`)
+  const menu = async () => {
+    await row.click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
+    return (await p.locator('.sheet-item').allInnerTexts()).map((x) => x.split('\n')[0]!.trim())
+  }
+  // Discord's order (DR/11-channel-context-menu.png); Vocorum's own two sit before Delete Channel.
+  expect(await menu()).toEqual(['Mark As Read', 'Invite to Server', 'Pin Channel to Top', 'Copy Link', 'Mute Channel', 'Notification Settings', 'Move to', 'Edit Channel', 'Duplicate Channel', 'Create Text Channel', 'Show as output feed', 'Threads', 'Delete Channel', 'Copy Channel ID'])
+  expect(await p.getByRole('menuitem', { name: 'Delete Channel' }).evaluate((el) => el.className)).toMatch(/\bred\b/)
+
+  // Move to: the server's other categories; the channel goes in the one picked.
+  await p.getByRole('menuitem', { name: 'Move to' }).click()
+  // Every other category of the server (an earlier test may have made more), never the one it is in.
+  const targets = (await p.locator('.sheet-fly .sheet-item').allInnerTexts()).map((x) => x.trim())
+  expect(targets).toContain('Shelf')
+  expect(targets).not.toContain('workstation')
+  await p.locator('.sheet-fly').getByRole('menuitem', { name: 'Shelf' }).click()
+  const state = () => p.evaluate(() => fetch('/client/state').then((r) => r.json())) as Promise<{ channels: Array<{ id: string; name: string; type: number; parent_id: string | null; topic: string | null; permission_overwrites?: unknown[] }> }>
+  await expect.poll(async () => (await state()).channels.find((c) => c.id === source.id)?.parent_id).toBe(shelf.id)
+
+  // Duplicate Channel: the create dialog with its name; the copy keeps the type, topic and category.
+  await menu()
+  await p.getByRole('menuitem', { name: 'Duplicate Channel' }).click()
+  const dialog = p.getByRole('dialog', { name: 'Create Channel' })
+  expect(await dialog.getByRole('textbox', { name: 'Channel Name' }).inputValue()).toBe('menu-source')
+  await dialog.getByRole('textbox', { name: 'Channel Name' }).fill('menu-copy')
+  await dialog.getByRole('button', { name: 'Create Channel' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  await expect.poll(async () => (await state()).channels.find((c) => c.name === 'menu-copy')).toMatchObject({ type: 0, parent_id: shelf.id, topic: 'the menu source' })
+
+  // Create Text Channel: the same create dialog, in the row's category.
+  await p.goto(`${owner.origin}/#/c/${demo.kimaki.id}`)
+  await menu()
+  await p.getByRole('menuitem', { name: 'Create Text Channel' }).click()
+  await dialog.waitFor()
+  expect(await dialog.innerText()).toContain('in Shelf')
+  await p.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+
+  // Delete Channel asks first, on the channel's own Delete page.
+  await menu()
+  await p.getByRole('menuitem', { name: 'Delete Channel' }).click()
+  await p.getByText('Type the channel name to confirm').waitFor()
+  await p.context().close()
+})
