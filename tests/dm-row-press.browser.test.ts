@@ -4,8 +4,9 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { pairedDevice, rewriteState } from './helpers.ts'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { pairedDevice, rewriteState, shownTexts } from './helpers.ts'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
 let owner: Awaited<ReturnType<typeof pairedDevice>>
@@ -33,14 +34,17 @@ test.skipIf(!behaviour)('phone: a long press on a DM row shows its menu; Close D
     await p.getByRole('button', { name: 'Channels' }).first().tap()
     await dms(p)
     const row = p.locator('.dm-list .dm-row', { hasText: 'robin' })
-    const r = (await row.boundingBox())!
-    const cdp = await p.context().newCDPSession(p)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] })
-    await p.waitForTimeout(700)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     const sheet = p.locator('.sheet-layer .sheet')
+    if (engine === 'webkit') await holdRow(row)
+    else {
+      const r = (await row.boundingBox())!
+      const cdp = await p.context().newCDPSession(p)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] })
+      await p.waitForTimeout(700)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
     await sheet.waitFor()
-    expect(await sheet.locator('.sheet-item').allInnerTexts()).toEqual(['Profile', 'Add to Favorites', 'Mark As Read', 'Mute Conversation', 'Close DM'])
+    expect(await shownTexts(sheet.locator('.sheet-item'))).toEqual(['Profile', 'Add to Favorites', 'Mark As Read', 'Mute Conversation', 'Close DM'])
     // The release that ended the press opened nothing.
     expect(await p.evaluate(() => location.hash)).not.toContain(dm)
     await sheet.locator('.sheet-item', { hasText: 'Close DM' }).tap()

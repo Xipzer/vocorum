@@ -65,6 +65,10 @@
   color: var(--text-strong);
 }
 /* A phone's row, as Discord's: the name and how long ago, then who said what last, muted. */
+.dm-list {
+  /* With the row's 8px padding, the avatar lines up with Search. The unread pip stays at the edge. */
+  --list-inset: 8px;
+}
 .dm-text {
   flex: 1;
   min-width: 0;
