@@ -50,3 +50,45 @@ test('two people and a bot react; the list names them in ID order, pages, and is
   await owner.json(`/client/channels/${channel}/permissions/${memberId}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.READ_MESSAGE_HISTORY) } })
   expect((await member.fetch(path)).status).toBe(403)
 })
+
+// Discord's removal of other people's reactions: one person's (DELETE .../reactions/{emoji}/{user}),
+// an emoji's (here ?everyone=1 on .../reactions/{emoji}, which alone removes one's own), or all
+// (DELETE .../reactions). Each needs Manage Messages, except removing one's own.
+test('removing other people’s reactions needs Manage Messages: one person’s, an emoji’s, or all', async () => {
+  const channel = (await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'tidying' } })).id
+  const message = (await owner.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content: 'tidy these' } })).id
+  const base = `/client/channels/${channel}/messages/${message}/reactions`
+  const thumbs = `${base}/${encodeURIComponent('👍')}`
+  const eyes = `${base}/${encodeURIComponent('👀')}`
+  const who = async (path: string) => ((await owner.json(path)) as Array<{ id: string }>).map((u) => u.id).sort()
+  await owner.json(thumbs, { method: 'PUT' })
+  await member.json(thumbs, { method: 'PUT' })
+  await fetch(`${t.hub.localUrl}/api/v10/channels/${channel}/messages/${message}/reactions/${encodeURIComponent('👍')}/@me`, { method: 'PUT', headers: { authorization: `Bot ${botToken}` } })
+  await owner.json(eyes, { method: 'PUT' })
+  expect(await who(thumbs)).toHaveLength(3)
+
+  // Without Manage Messages: only one's own.
+  expect((await member.fetch(`${thumbs}/${t.config.ownerUserId}`, { method: 'DELETE' })).status).toBe(403)
+  expect((await member.fetch(`${thumbs}?everyone=1`, { method: 'DELETE' })).status).toBe(403)
+  expect((await member.fetch(base, { method: 'DELETE' })).status).toBe(403)
+  expect(await who(thumbs)).toHaveLength(3)
+  expect((await member.fetch(`${thumbs}/${memberId}`, { method: 'DELETE' })).status).toBe(204)
+  expect(await who(thumbs)).not.toContain(memberId)
+
+  // One person's: the bot's.
+  expect((await owner.fetch(`${thumbs}/${t.config.botUserId}`, { method: 'DELETE' })).status).toBe(204)
+  expect(await who(thumbs)).toEqual([t.config.ownerUserId])
+
+  // With Manage Messages, a member removes an emoji's reactions, then all.
+  await owner.json(`/client/channels/${channel}/permissions/${memberId}`, { method: 'PUT', json: { type: 1, allow: String(P.MANAGE_MESSAGES), deny: '0' } })
+  await member.json(thumbs, { method: 'PUT' })
+  expect((await member.fetch(`${thumbs}?everyone=1`, { method: 'DELETE' })).status).toBe(204)
+  expect(await who(thumbs)).toEqual([])
+  expect(await who(eyes)).toEqual([t.config.ownerUserId])
+  await owner.json(thumbs, { method: 'PUT' })
+  expect((await member.fetch(base, { method: 'DELETE' })).status).toBe(204)
+  expect(await who(thumbs)).toEqual([])
+  expect(await who(eyes)).toEqual([])
+  const listed = ((await owner.json(`/client/channels/${channel}/messages`)) as { messages: Array<{ id: string; reactions_summary?: unknown[] }> }).messages
+  expect(listed.find((m) => m.id === message)?.reactions_summary ?? []).toEqual([])
+})

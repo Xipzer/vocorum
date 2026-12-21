@@ -484,9 +484,29 @@ export class ClientApi {
       const users = new Map((await this.prisma.user.findMany({ where: { id: { in: ids } } })).map((u) => [u.id, u]))
       return send(200, ids.flatMap((id) => (users.has(id) ? [userToAPI(users.get(id)!)] : [])))
     }
+    // ?everyone=1: every reaction with the emoji (Discord's DELETE .../reactions/{emoji}, which here
+    // without it removes one's own, as apps before it send).
+    if ((params = match('/client/channels/:id/messages/:mid/reactions/:emoji', pathname)) && method === 'DELETE' && new URL(req.url ?? '/', 'http://x').searchParams.get('everyone') === '1') {
+      await this.messageIn(v, params['id']!, params['mid']!, P.MANAGE_MESSAGES)
+      await this.removeReactions(params['id']!, params['mid']!, { emoji: params['emoji']! })
+      return send(204, undefined)
+    }
     if ((params = match('/client/channels/:id/messages/:mid/reactions/:emoji', pathname)) && (method === 'PUT' || method === 'DELETE')) {
       await this.messageIn(v, params['id']!, params['mid']!, method === 'PUT' ? P.ADD_REACTIONS : 0n)
       await this.hub.twin.simulateUserReaction({ channelId: params['id']!, messageId: params['mid']!, userId: v.userId, emoji: params['emoji']!, remove: method === 'DELETE' })
+      return send(204, undefined)
+    }
+    // One person's reaction (Discord's DELETE .../reactions/{emoji}/{user}): another's needs Manage Messages.
+    if ((params = match('/client/channels/:id/messages/:mid/reactions/:emoji/:user', pathname)) && method === 'DELETE') {
+      const user = /^\d{1,20}$/.test(params['user']!) ? params['user']! : params['user'] === '@me' ? v.userId : (() => { throw new HttpError(400, 'user must be a user id') })()
+      await this.messageIn(v, params['id']!, params['mid']!, user === v.userId ? 0n : P.MANAGE_MESSAGES)
+      await this.removeReactions(params['id']!, params['mid']!, { emoji: params['emoji']!, userId: user })
+      return send(204, undefined)
+    }
+    // All reactions of a message (Discord's DELETE .../reactions).
+    if ((params = match('/client/channels/:id/messages/:mid/reactions', pathname)) && method === 'DELETE') {
+      await this.messageIn(v, params['id']!, params['mid']!, P.MANAGE_MESSAGES)
+      await this.removeReactions(params['id']!, params['mid']!, {})
       return send(204, undefined)
     }
     if ((params = match('/client/channels/:id', pathname)) && method === 'PATCH') return send(200, await this.patchThread(v, params['id']!, await readJson(req)))
@@ -1167,6 +1187,12 @@ export class ClientApi {
 
   private channel(v: Viewer, channelId: string, perm = 0n) {
     return this.hub.access.viewable(v.userId, channelId, perm)
+  }
+
+  // Reactions removed as each person taking theirs back, so every client, bot and copy hears it.
+  private async removeReactions(channelId: string, messageId: string, which: { emoji?: string; userId?: string }) {
+    const rows = await this.prisma.reaction.findMany({ where: { messageId, ...(which.emoji !== undefined && { emoji: which.emoji }), ...(which.userId !== undefined && { userId: which.userId }) } })
+    for (const row of rows) await this.hub.twin.simulateUserReaction({ channelId, messageId, userId: row.userId, emoji: row.emoji, remove: true })
   }
 
   private async messageIn(v: Viewer, channelId: string, messageId: string, perm = 0n) {
