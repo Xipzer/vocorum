@@ -130,14 +130,14 @@ test('a revision is never paired with a count older than its own change', async 
   const th = await parent.threads.create({ name: 'Between' })
   await th.send('One')
   await flush()
-  const prisma = t.hub.twin.prisma
   // A state read that reads the counts while a second reply commits, before its revision is raised.
-  const read = prisma.channel.findMany.bind(prisma.channel)
+  const rows = t.hub.twin.channels
+  const read = rows.all.bind(rows)
   let during: any
-  const spy = vi.spyOn(prisma.channel, 'findMany').mockImplementationOnce((async (args: any) => {
+  const spy = vi.spyOn(rows, 'all').mockImplementationOnce(async () => {
     await th.send('Two')
-    return read(args)
-  }) as any)
+    return read()
+  })
   try { during = await stateRow(th.id) } finally { spy.mockRestore() }
   await flush()
   const after = await stateRow(th.id)

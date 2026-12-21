@@ -17,7 +17,16 @@ type Result = { columns: string[]; columnTypes: string[]; rows: unknown[][]; row
 // One connection per database within a process, shared by every client of it:
 // in-memory databases are shared like libsql's cache=shared, and two
 // connections never fight over locks.
-type Entry = { db: DatabaseSync; users: number; statements: Map<string, StatementSync>; log: LogSync | null }
+type Changed = (id: string | null) => void
+type Entry = {
+  db: DatabaseSync
+  users: number
+  statements: Map<string, StatementSync>
+  log: LogSync | null
+  // Who is told of changed rows, by table, and the database's own count of other connections' writes.
+  watchers: Map<string, Set<Changed>>
+  others: { read: StatementSync; seen: number } | null
+}
 const open = new Map<string, Entry>()
 const CACHE = 300
 
@@ -34,11 +43,48 @@ export function flushTogether(url: string) {
   if (entry) entry.log ??= LogSync.start(entry.db, file)
 }
 
+// Calls `changed` with the id of each row of `table` a write adds, changes or removes, while the
+// write runs, and with null when another program wrote to the file. By triggers of this connection
+// alone: nothing is added to the file. False when the database is not open here.
+export function watchRows(url: string, table: string, changed: Changed): boolean {
+  const entry = open.get(named(url).key)
+  if (!entry) return false
+  if (!entry.others) {
+    entry.db.function('row_changed', { varargs: true }, (name, ...ids) => {
+      for (const tell of entry.watchers.get(String(name)) ?? []) for (const id of ids) tell(String(id))
+      return null
+    })
+    const read = entry.db.prepare('PRAGMA data_version')
+    entry.others = { read, seen: Number(read.get()!['data_version']) }
+  }
+  if (!entry.watchers.has(table)) {
+    entry.watchers.set(table, new Set())
+    for (const [when, ids] of [['INSERT', 'new.id'], ['UPDATE', 'old.id, new.id'], ['DELETE', 'old.id']] as const) {
+      entry.db.exec(`CREATE TEMP TRIGGER "${table}_${when}_told" AFTER ${when} ON main."${table}" BEGIN SELECT row_changed('${table}', ${ids}); END`)
+    }
+  }
+  entry.watchers.get(table)!.add(changed)
+  return true
+}
+
+// Whether rows kept from this database may stand for it now: not while a transaction is open, whose
+// changes may still be undone. Another program's write is noticed here, and drops them all.
+export function mayKeep(url: string): boolean {
+  const entry = open.get(named(url).key)
+  if (!entry?.others || entry.db.isTransaction) return false
+  const now = Number(entry.others.read.get()!['data_version'])
+  if (now !== entry.others.seen) {
+    entry.others.seen = now
+    for (const watchers of entry.watchers.values()) for (const tell of watchers) tell(null)
+  }
+  return true
+}
+
 function connection(url: string) {
   const { file, key } = named(url)
   let entry = open.get(key)
   if (!entry) {
-    entry = { db: new DatabaseSync(file), users: 0, statements: new Map(), log: null }
+    entry = { db: new DatabaseSync(file), users: 0, statements: new Map(), log: null, watchers: new Map(), others: null }
     open.set(key, entry)
   }
   entry.users++

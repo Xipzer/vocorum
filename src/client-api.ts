@@ -45,6 +45,7 @@ import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } fr
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
 import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projects.ts'
+import type { KeptRows } from 'discord-digital-twin/src/kept-rows'
 import { messagePreview } from './preview-text.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
@@ -165,6 +166,14 @@ export class ClientApi {
 
   private get prisma() {
     return this.hub.twin.prisma
+  }
+
+  // The last message of each thread, as its card shows it, until that message changes.
+  private lastMessages?: KeptRows<{ id: string; channelId: string; authorId: string; preview: ReturnType<typeof messagePreview> }>
+  private get tips() {
+    return (this.lastMessages ??= this.hub.twin.keep('Message', async (ids) =>
+      (await this.prisma.message.findMany({ where: { id: { in: ids ?? [] } }, select: { id: true, channelId: true, authorId: true, content: true, attachments: true } }))
+        .map((row) => ({ id: row.id, channelId: row.channelId, authorId: row.authorId, preview: messagePreview(row) }))))
   }
 
   async handle(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
@@ -800,7 +809,10 @@ export class ClientApi {
     // Before the first count is read (thread-counts.ts).
     const stamp = this.hub.counts.stamps()
     // Test fixtures are left out of every list (fixtures.ts): they open by id alone.
-    const channels = (await this.prisma.channel.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } }, orderBy: [{ position: 'asc' }, { id: 'asc' }] })).filter((c) => view.listed.has(c.id))
+    const everyChannel = await this.hub.twin.channels.all()
+    const shown = new Set(guilds.map((g) => g.id))
+    const channels = everyChannel.filter((c) => c.guildId && shown.has(c.guildId) && view.listed.has(c.id))
+      .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1))
     const overwrites = await this.hub.store.overwrites()
     const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } } })
     const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...members.map((m) => m.userId), v.userId, config.botUserId])] } } })
@@ -824,13 +836,14 @@ export class ClientApi {
     if (tips.size) {
       const ids = [...tips.keys()]
       const [replies, carriers] = await Promise.all([
-        this.prisma.message.findMany({ where: { id: { in: ids } }, select: { id: true, channelId: true, authorId: true, content: true, attachments: true } }),
+        this.tips.get(ids),
         this.hub.boards.carriers(ids),
       ])
-      for (const row of replies) if (tips.get(row.id) === row.channelId && !carriers.has(row.id)) {
+      for (const row of replies.values()) if (tips.get(row.id) === row.channelId && !carriers.has(row.id)) {
         writers.set(row.channelId, row.authorId)
-        tipped.set(row.channelId, messagePreview(row))
+        tipped.set(row.channelId, row.preview)
       }
+      this.tips.keepOnly(new Set(everyChannel.flatMap((c) => c.lastMessageId ?? [])))
     }
     const read = await this.hub.store.readState(v.userId)
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })

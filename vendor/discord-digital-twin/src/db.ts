@@ -8,10 +8,11 @@ import { PrismaClient } from './generated/client.js'
 
 export { PrismaClient }
 
-export function createPrismaClient(dbUrl?: string): PrismaClient {
-  // One shared in-memory database by default; pass a file: URL (e.g.
-  // "file:./test.db") for persistent/debuggable storage.
-  const url = dbUrl ?? 'file::memory:?cache=shared'
+// One shared in-memory database by default; pass a file: URL (e.g.
+// "file:./test.db") for persistent/debuggable storage.
+export const MEMORY_URL = 'file::memory:?cache=shared'
+
+export function createPrismaClient(url = MEMORY_URL): PrismaClient {
   const adapter = new PrismaNodeSqlite({ url })
   return new PrismaClient({ adapter })
 }

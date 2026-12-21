@@ -32,7 +32,9 @@ import type {
   GatewayPresenceClientStatus,
   PresenceUpdateReceiveStatus,
 } from 'discord-api-types/v10'
-import { createPrismaClient, type PrismaClient } from './db.js'
+import { createPrismaClient, MEMORY_URL, type PrismaClient } from './db.js'
+import type { Channel } from './generated/client.js'
+import { KeptRows } from './kept-rows.js'
 import { flushTogether } from './node-sqlite.js'
 import { generateSnowflake } from './snowflake.js'
 import { setRolePositions, type RoleCheck } from './role-order.js'
@@ -282,6 +284,8 @@ function compareSnowflakeDesc(a: string, b: string): number {
 
 export class DigitalDiscord {
   prisma: PrismaClient
+  // Every channel and thread, kept until a write changes it.
+  readonly channels: KeptRows<Channel>
   private once: SendOnce
   botToken: string
   botUserId: string
@@ -303,6 +307,7 @@ export class DigitalDiscord {
   constructor(options: DigitalDiscordOptions = {}) {
     this.options = options
     this.prisma = createPrismaClient(options.dbUrl)
+    this.channels = this.keep('Channel', (ids) => this.prisma.channel.findMany({ where: ids ? { id: { in: ids } } : {} }))
     this.once = new SendOnce(this.prisma, options.obligations ?? null)
     this.botUserId = options.botUser?.id ?? generateSnowflake()
     // Shaped like a real bot token: the first segment is base64(application id),
@@ -316,6 +321,12 @@ export class DigitalDiscord {
       this.guildId = options.guild?.id ?? generateSnowflake()
       this.guildIds = [this.guildId]
     }
+  }
+
+  // Rows made from one table, kept until a write changes them (kept-rows.ts).
+  // load: those of these ids as they are in the database, or all of them.
+  keep<T extends { id: string }>(table: 'Channel' | 'Message', load: (ids: string[] | null) => Promise<T[]>): KeptRows<T> {
+    return new KeptRows(this.options.dbUrl ?? MEMORY_URL, table, load)
   }
 
   get port(): number {

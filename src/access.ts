@@ -130,6 +130,7 @@ export class Access {
     const members = await prisma.guildMember.findMany({ where: { userId, guildId: { in: guildIds } } })
     const guildRows = await prisma.guild.findMany({ where: { id: { in: members.map((m) => m.guildId) } }, include: { roles: true } })
     const overwrites = await this.overwrites()
+    const everyChannel = await this.hub.twin.channels.all()
     const view: View = { version, guilds: new Map(), channels: new Map(), listed: new Map() }
     const fixtures = new Set<string>()
     let privateThreads: Set<string> | undefined
@@ -147,7 +148,7 @@ export class Access {
       }
       const admin = owner || (perms & P.ADMINISTRATOR) !== 0n
       view.guilds.set(guild.id, { perms: admin ? ALL : perms, roles, topRole: owner ? Number.MAX_SAFE_INTEGER : topRole, owner })
-      const channels = await prisma.channel.findMany({ where: { guildId: guild.id }, select: { id: true, type: true, parentId: true, ownerId: true } })
+      const channels = everyChannel.filter((c) => c.guildId === guild.id)
       const byId = new Map(channels.map((c) => [c.id, c]))
       for (const channel of channels) {
         if (THREAD_TYPES.has(channel.type)) continue
