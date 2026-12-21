@@ -3165,7 +3165,14 @@ export function Chat({
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   const name = renaming.trim()
                   setRenaming(null)
-                  if (name && name !== title) void api.patchThread(channel.id, { name }).catch((err: Error) => setToast(err.message))
+                  if (name && name !== title) {
+                    const id = channel.id
+                    void api.patchThread(id, { name }).catch((err: Error) => {
+                      setToast(err.message)
+                      // Not saved: give back what he typed, unless he has moved on.
+                      if (opened.current === id) setRenaming(r => r ?? name)
+                    })
+                  }
                 }
               }}
             />
