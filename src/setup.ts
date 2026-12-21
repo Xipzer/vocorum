@@ -129,6 +129,18 @@ export async function restartHub(paths: HubPaths, repo: string, within = 30, las
   return { unit, seconds: Math.round(performance.now() - started) / 1000 }
 }
 
+// Why a hub that did not start says it stopped: the last line it logged since `from` (a byte count).
+function lastWords(paths: HubPaths, from: number) {
+  try {
+    const said = fs.readFileSync(path.join(paths.root, 'hub.log')).subarray(from).toString('utf8').trim().split('\n').at(-1)?.trim() ?? ''
+    if (/EADDRINUSE/.test(said)) return `another program on this computer is using its port (${/:(\d+)$/.exec(said)?.[1] ?? 'unknown'})`
+    return said.slice(0, 200)
+  } catch {
+    return ''
+  }
+}
+const logSize = (paths: HubPaths) => fs.statSync(path.join(paths.root, 'hub.log'), { throwIfNoEntry: false })?.size ?? 0
+
 export function rebootLine(paths: HubPaths, repo: string) {
   if (WINDOWS) return 'vocorum setup (installs a Task Scheduler task that starts it at logon)'
   return `crontab -e, then add: @reboot VOCORUM_DIR=${paths.root} ${process.execPath} ${path.join(repo, 'bin/vocorum.js')} restart`
@@ -430,13 +442,15 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
     if (!running || restart) {
       if (running && !ours && restart) log({ step: 'start', status: 'skipped', detail: 'a hub I did not start is running; restart it to apply this' })
       else {
+        const from = logSize(paths)
         await startBackground(paths, options.repo)
         latency = null
-        for (let i = 0; i < 30 && latency === null; i++) {
+        // One that has ended does not come back by itself: no wait for it.
+        for (let i = 0; i < 30 && latency === null && (i === 0 || backgroundPid(paths)); i++) {
           await new Promise((r) => setTimeout(r, 500))
           latency = await hubLatency(config, paths)
         }
-        log({ step: 'start', status: typeof latency === 'number' ? 'done' : 'failed', detail: typeof latency === 'number' ? `in the background, answering in ${latency} ms (log: ${path.join(paths.root, 'hub.log')})` : 'the hub did not answer within 15 s', ...(typeof latency !== 'number' && { fix: `tail -50 ${path.join(paths.root, 'hub.log')}` }) })
+        log({ step: 'start', status: typeof latency === 'number' ? 'done' : 'failed', detail: typeof latency === 'number' ? `in the background, answering in ${latency} ms (log: ${path.join(paths.root, 'hub.log')})` : ['the hub did not start', lastWords(paths, from)].filter(Boolean).join(': '), ...(typeof latency !== 'number' && { fix: `tail -50 ${path.join(paths.root, 'hub.log')}` }) })
       }
     } else log({ step: 'start', status: 'already', detail: typeof latency === 'number' ? `answering in ${latency} ms` : `starting (pid ${starting?.pid})` })
   }

@@ -62,18 +62,37 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Fail 'git did not install. Install Git for Windows from https://git-scm.com/download/win, then run this again.' }
 }
 
-if (Test-Path "$HomeDir\.git") { Write-Host "`nVocorum is already in ${HomeDir}: setting it up again (your messages stay)." }
+$again = $false
+if (Test-Path "$HomeDir\.git") {
+  if (-not (Test-Path "$HomeDir\bin\vocorum.js")) { Fail "$HomeDir holds only part of Vocorum (a download that was cut off). Move that folder away, then run this again. Your messages are not in it." }
+  $again = $true
+}
 elseif (Test-Path $HomeDir) { Fail "$HomeDir exists and is not a Vocorum clone. Move it, or set `$env:VOCORUM_HOME to another folder." }
 else {
   Write-Host "`nGetting Vocorum into $HomeDir."
-  git clone --quiet $Repo $HomeDir
-  if ($LASTEXITCODE -ne 0) { Fail "Could not clone $Repo." }
+  # Beside it first: a download that is cut off never looks like a finished one.
+  if (Test-Path "$HomeDir.part") { Remove-Item -Recurse -Force "$HomeDir.part" }
+  git clone --quiet $Repo "$HomeDir.part"
+  if ($LASTEXITCODE -ne 0) { Fail "Could not download Vocorum from $Repo. Check the internet connection, then run this again." }
+  Move-Item "$HomeDir.part" $HomeDir
 }
 
 Set-Location $HomeDir
 # The first run installs the packages (about 290 MB) and builds the app: a minute or two.
 # Windows PowerShell 5 turns any line a program writes to stderr into an error: not here.
 $ErrorActionPreference = 'Continue'
+if ($again) {
+  Write-Host "`nVocorum is already in ${HomeDir}: getting the newest version and setting it up again (your messages stay)."
+  # A hub that is set up updates as its own Update button does: a backup first, and back if it fails.
+  $data = if ($env:VOCORUM_DIR) { $env:VOCORUM_DIR } else { Join-Path $env:USERPROFILE '.vocorum' }
+  if (Test-Path "$data\config.json") {
+    & $Node bin\vocorum.js update --yes 2>&1 | ForEach-Object { "$_" } | Out-Host
+    if ($LASTEXITCODE -ne 0) { Write-Host 'The new version did not go in. Going on with the one you have.' }
+  } else {
+    git pull --quiet --ff-only
+    if ($LASTEXITCODE -ne 0) { Write-Host "Could not get the newest version. Going on with the one in $HomeDir." }
+  }
+}
 & $Node bin\vocorum.js setup --open 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host
 $ErrorActionPreference = 'Stop'
 $url = ($out | Select-String '^Open (http\S+) in a browser' | Select-Object -Last 1).Matches.Groups[1].Value

@@ -65,15 +65,26 @@ if ! command -v git >/dev/null 2>&1; then
 fi
 
 if [ -d "$HOME_DIR/.git" ]; then
-  say "Vocorum is already in $HOME_DIR: setting it up again (your messages stay)."
+  [ -f "$HOME_DIR/bin/vocorum.js" ] || fail "$HOME_DIR holds only part of Vocorum (a download that was cut off). Move that folder away, then run this again. Your messages are not in it."
+  again=yes
 elif [ -e "$HOME_DIR" ]; then
   fail "$HOME_DIR exists and is not a Vocorum clone. Move it, or set VOCORUM_HOME to another folder."
 else
   say "Getting Vocorum into $HOME_DIR."
-  git clone --quiet "$REPO" "$HOME_DIR"
+  # Beside it first: a download that is cut off never looks like a finished one.
+  rm -rf "$HOME_DIR.part"
+  git clone --quiet "$REPO" "$HOME_DIR.part" || fail "Could not download Vocorum from $REPO. Check the internet connection, then run this again."
+  mv "$HOME_DIR.part" "$HOME_DIR"
 fi
 
 cd "$HOME_DIR"
+if [ "${again:-}" = yes ]; then
+  say "Vocorum is already in $HOME_DIR: getting the newest version and setting it up again (your messages stay)."
+  # A hub that is set up updates as its own Update button does: a backup first, and back if it fails.
+  if [ -f "${VOCORUM_DIR:-$HOME/.vocorum}/config.json" ]; then "$NODE" bin/vocorum.js update --yes || say "The new version did not go in. Going on with the one you have."
+  else git pull --quiet --ff-only || say "Could not get the newest version. Going on with the one in $HOME_DIR."
+  fi
+fi
 log=$(mktemp)
 # The first run installs the packages (about 290 MB) and builds the app: a minute or two.
 "$NODE" bin/vocorum.js setup --open 2>&1 | tee "$log"

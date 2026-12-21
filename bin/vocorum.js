@@ -34,7 +34,9 @@ and docs/install.md.`)
   const result = PATH ? spawnSync('pnpm', ['install', '--frozen-lockfile'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', env: { ...process.env, PATH, CI: '1' } }) : null
   if (result?.status !== 0 || !fs.existsSync(loaderFile)) {
     const said = result ? `${result.stdout ?? ''}${result.stderr ?? ''}`.trim().split('\n').slice(-8).join('\n') : ''
-    console.error(`${said ? `${said}\n\n` : ''}The packages could not be installed. Get pnpm (npm install -g pnpm), then run in ${root}:\n  pnpm install`)
+    console.error(PATH
+      ? `${said ? `${said}\n\n` : ''}The packages could not be installed (why is above). Check the internet connection, then run this again: it goes on where it stopped.`
+      : `The packages could not be installed: pnpm is missing and could not be downloaded. Check the internet connection and run this again, or get it yourself: npm install -g pnpm`)
     process.exit(1)
   }
 }

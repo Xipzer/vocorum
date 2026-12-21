@@ -371,6 +371,13 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       const { printChecks } = await import('./doctor.ts')
       console.log('')
       printChecks(result.checks)
+      // Nothing to open or pair with while the hub is down: say so last, where it is read.
+      const failed = result.steps.find((s) => s.step === 'start' && s.status === 'failed')
+      if (failed) {
+        process.exitCode = 1
+        console.log(`\nVocorum is set up, but it is not running: ${failed.detail}.\nRun setup again. If it still does not start, see: ${failed.fix}`)
+        return
+      }
       if (result.open) console.log(`\nOpen ${result.open} in a browser on this computer. No code or passkey is needed.${result.pairing ? '' : '\nTo add your phone or another computer later: vocorum setup'}`)
       if (links && result.pairing) await printPairing(links, result.pairing.code, result.pairing.ttlMinutes)
       if (result.listener?.localApp) console.log('\nFor the Vocorum app on this computer: vocorum pair <a name for it> --app --here')
