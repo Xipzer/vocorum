@@ -6,20 +6,52 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Avatar } from './Avatar.tsx'
-import type { HubState, Message } from './api.ts'
+import type { Channel, HubState, Message } from './api.ts'
 import { SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { emojify } from './emoji.tsx'
 import { Icon } from './icons.tsx'
 import { bellSheet, effective } from './notify.ts'
+import { can, P } from './perms.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
-import { authorName, dmName, isDm, machineOf, mentionsUser, onIncoming, rolesHere, store, THREAD_TYPES } from './store.ts'
+import { authorName, byId, dmName, isDm, machineOf, mentionsUser, onIncoming, rolesHere, store, THREAD_TYPES, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { handling } from './perf.ts'
 import { focusHome } from './live-rows.ts'
 
 const SHOWN_MS = 5000
 
-type Shown = { message: Message; key: number }
+type Shown = { message: Message; key: number; viewer: () => boolean; cached: boolean }
+
+function destination(state: HubState, id: string) {
+  const channel = byId(state.channels, id) ?? byId(state.threads, id)
+  const pending = store.data.pendingAccess
+  if (!channel || pending?.has('*') || pending?.has(channel.guild_id ?? state.guild?.id)) return
+  if (THREAD_TYPES.has(channel.type)) {
+    const parent = channel.parent_id && byId(state.channels, channel.parent_id)
+    if (!parent || !can(P.VIEW_CHANNEL, parent)) return
+  }
+  if (can(P.VIEW_CHANNEL, channel)) return channel
+}
+
+function sameSource(original: Message, message?: Message): message is Message {
+  return !!message && message.channel_id === original.channel_id && message.id === original.id &&
+    message.author?.id === original.author.id && !message.board_carrier && typeof message.content === 'string'
+}
+
+// An unread chat need not have a page. Once it does, never fall back to the
+// creation text if the message (or that page) disappears.
+function source(shown: Shown) {
+  const { state, messages } = store.data
+  if (!state || !shown.viewer()) return
+  const { channel_id, id } = shown.message
+  const channel = destination(state, channel_id)
+  if (!channel) return
+  const page = messages[channel_id]
+  const message = page ? page.list.find(m => m.id === id) ?? page.waiting?.find(m => m.id === id)
+    : shown.cached ? undefined : shown.message
+  if (!sameSource(shown.message, message)) return
+  return { state, channel, message }
+}
 
 // An inbox preview can mount after its notice. Retire only that message's
 // banner, including when a live event arrives after the preview was fetched.
@@ -37,13 +69,11 @@ export function usePreviewedMessage(id: string) {
 // open in view; sent silent; or its place muted (a channel, thread, server or direct message,
 // by the mute the sidebar shows). Otherwise a direct message always does, as the hub's push,
 // and elsewhere the place's level decides: all, or mentions and it mentions you (the store's rule).
-function wanted(state: HubState, message: Message, current: string | null) {
+function wanted(state: HubState, channel: Channel, message: Message, current: string | null) {
   if (state.user_status?.status === 'dnd') return false
   if (message.author.id === state.me.id) return false
   if (message.channel_id === current || document.visibilityState !== 'visible') return false
   if ((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS) return false
-  const channel = state.channels.find((c) => c.id === message.channel_id) ?? state.threads.find((c) => c.id === message.channel_id)
-  if (!channel) return false
   const { level, mutedUntil } = effective(state, channel)
   if (mutedUntil) return false
   if (isDm(channel)) return true
@@ -54,32 +84,72 @@ function wanted(state: HubState, message: Message, current: string | null) {
 
 export function Notice({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (channelId: string, messageId: string) => void }) {
   const [shown, setShown] = useState<Shown | null>(null)
+  // A second event or a retained click can arrive before React commits the first.
+  const active = useRef<Shown | null>(null)
+  const serial = useRef(0)
+  const show = (next: Shown | null) => {
+    active.current = next
+    setShown(next)
+  }
+  const selected = useRef(current)
+  selected.current = current
   useLayoutEffect(() => {
-    const dismiss = (id: string) => setShown(current => current?.message.id === id ? null : current)
+    const dismiss = (id: string) => { if (active.current?.message.id === id) show(null) }
     dismissPreview.add(dismiss)
-    return () => { dismissPreview.delete(dismiss) }
+    const incoming = onIncoming(message => {
+      const state = store.data.state
+      const channel = state && destination(state, message.channel_id)
+      if (!state || !channel || previewed.has(message.id) || !wanted(state, channel, message, selected.current)) return
+      show({ message, key: ++serial.current, viewer: store.viewerGuard(), cached: !!store.data.messages[channel.id] })
+    })
+    const check = () => { if (active.current && !source(active.current)) show(null) }
+    const snapshot = store.onSnapshot(check)
+    // Events are applied even while a phone slide holds ordinary subscribers.
+    const event = store.onEvent((type, data) => {
+      const item = active.current
+      if (!item) return
+      const { id, channel_id } = item.message
+      if (type === 'RESYNC') return show(null)
+      if (data?.channel_id === channel_id) {
+        if ((type === 'MESSAGE_DELETE' && data.id === id) || (type === 'MESSAGE_DELETE_BULK' && data.ids.includes(id))) return show(null)
+        if (type === 'MESSAGE_UPDATE' && data.id === id) {
+          if (!sameSource(item.message, data)) return show(null)
+          show({ ...item, message: data })
+        }
+      }
+      if (store.data.pendingAccess || type.startsWith('CHANNEL_') || type.startsWith('THREAD_')) check()
+    })
+    return () => { dismissPreview.delete(dismiss); incoming(); snapshot(); event() }
   }, [])
-  const latest = useRef({ state, current })
-  latest.current = { state, current }
-  useEffect(
-    () =>
-      onIncoming((message) => {
-        const { state, current } = latest.current
-        if (!previewed.has(message.id) && wanted(state, message, current)) setShown({ message, key: Date.now() })
-      }),
-    [],
-  )
+  const page = useStore(d => shown && d.messages[shown.message.channel_id])
+  const live = shown && source(shown)
+  const valid = !!live && live.state.me.id === state.me.id
+  useLayoutEffect(() => {
+    if (!shown || shown !== active.current) return
+    if (!valid) show(null)
+    else if (page && !shown.cached) show({ ...shown, cached: true })
+  }, [shown, page, valid])
+  const close = () => { if (active.current?.key === shown?.key) show(null) }
+  const take = () => {
+    const item = active.current
+    if (!item || item.key !== shown?.key) return
+    close()
+    return source(item)
+  }
   // A long press on the banner: that place's notification settings, as Discord's (NAV0217).
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   return (
     <>
-      {shown && <Card key={shown.key} state={state} message={shown.message} onOpen={onOpen} onClose={() => setShown(null)} onSheet={setSheet} />}
+      {shown && valid && <Card key={shown.key} {...live} take={take} onOpen={onOpen} onClose={close} onSheet={setSheet} />}
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
     </>
   )
 }
 
-function Card({ state, message, onOpen, onClose, onSheet }: { state: HubState; message: Message; onOpen: (channelId: string, messageId: string) => void; onClose: () => void; onSheet: (spec: SheetSpec) => void }) {
+function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
+  state: HubState; channel: Channel; message: Message; take: () => ReturnType<typeof source>
+  onOpen: (channelId: string, messageId: string) => void; onClose: () => void; onSheet: (spec: SheetSpec) => void
+}) {
   const [paused, setPaused] = useState(false)
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -97,10 +167,8 @@ function Card({ state, message, onOpen, onClose, onSheet }: { state: HubState; m
     }
   }, [paused])
 
-  const channel = state.channels.find((c) => c.id === message.channel_id) ?? state.threads.find((c) => c.id === message.channel_id)!
   const thread = THREAD_TYPES.has(channel.type)
-  const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
-  const guildName = state.guilds?.find((g) => g.id === channel.guild_id)?.name ?? state.guild.name
+  const guildName = state.guilds?.find((g) => g.id === channel.guild_id)?.name ?? state.guild?.name
   const machine = message.author.bot ? machineOf(state, channel) : null
   const name = authorName(state.machine_bots, message.author, machine)
   const color = state.users.find((u) => u.id === message.author.id)?.color
@@ -119,14 +187,13 @@ function Card({ state, message, onOpen, onClose, onSheet }: { state: HubState; m
   )
 
   const open = () => {
-    onClose()
-    onOpen(message.channel_id, message.id)
+    if (take()) onOpen(message.channel_id, message.id)
   }
   // Held: the place's notification settings, through the one long press (its haptic, and the
   // release that ends it opens nothing); the banner goes as the sheet comes.
   const press = usePress((at) => {
-    onClose()
-    onSheet(bellSheet(state, channel, at, (said) => store.notice(said), onSheet))
+    const live = take()
+    if (live) onSheet(bellSheet(live.state, live.channel, at, (said) => store.notice(said), onSheet))
   })
   const dragged = useRef(false)
   return (
