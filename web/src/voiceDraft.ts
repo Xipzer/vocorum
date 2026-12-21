@@ -315,6 +315,14 @@ export function onFileDraftChange(notify: (key: string, present: boolean) => voi
   })
 }
 
+/** Files taken out of a draft in one window, or sent, go from the others that show them. */
+export const tellFilesGone = (key: string, gone: readonly string[]) => fileChanges?.postMessage({ key, gone })
+export function onFilesGone(notify: (key: string, gone: string[]) => void) {
+  fileChanges?.addEventListener('message', ({ data }) => {
+    if (chatDraft(data?.key) && Array.isArray(data.gone)) notify(data.key, data.gone)
+  })
+}
+
 // The sidebar needs only chat draft keys. Never fetch previews, file bytes,
 // pending sends or command attachments to draw the list.
 export async function fileDraftKeys(): Promise<string[]> {
@@ -375,9 +383,9 @@ type FileGuard = { expected: string | null; revision?: string; current: () => bo
 export class FileGuardRefused extends Error {
   constructor() { super('The saved files changed.') }
 }
-export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuard) {
+export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuard, mine?: (key: string) => boolean) {
   const session = generation, db = await database()
-  const present = files.length > 0
+  let present = files.length > 0
   let original: StoredFile[] | undefined
   // `again`: the bytes were read after a refusal (idb-blobs.ts); the manifest must be the one first read.
   const write = (again: boolean) => new Promise<boolean>((resolve, reject) => {
@@ -401,8 +409,9 @@ export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuar
         return
       }
       const old = new Set<string>()
-      for (const f of (before.result?.files ?? []) as StoredFile[]) if (f.ref) old.add(f.ref)
-      const manifest = files.map(({ blob, ...meta }) => {
+      const others = mine ? ((before.result?.files ?? []) as StoredFile[]).filter((f) => !mine(f.key)) : []
+      for (const f of (before.result?.files ?? []) as StoredFile[]) if (f.ref && !others.includes(f)) old.add(f.ref)
+      const manifest: StoredFile[] = files.map(({ blob, ...meta }) => {
         if (!blob) return meta
         const ref = refs.get(blob) ?? crypto.randomUUID()
         refs.set(blob, ref)
@@ -410,6 +419,8 @@ export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuar
         return { ...meta, ref }
       })
       for (const ref of old) bytes.delete([key, ref])
+      manifest.unshift(...others)
+      present = manifest.length > 0
       if (manifest.length) store.put({ key, files: manifest, ...(guard?.revision && { revision: guard.revision }) }); else store.delete(key)
     }
     tx.oncomplete = () => resolve(Boolean(before.result?.files?.length) !== present)

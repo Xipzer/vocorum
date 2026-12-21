@@ -139,7 +139,8 @@ for (const pick of [false, true]) for (const mode of pick ? ['unchanged', 'volat
       const cleared = mode === 'unchanged' || mode === 'migrated'
       const expected = cleared ? [null, null] : mode === 'peer after clear' ? [B, null] : before
       expect(result.after).toEqual(expected)
-      expect(visible).toBe(cleared ? '' : A)
+      // The box follows what the other window saved, unless its own words could not be saved.
+      expect(visible).toBe(cleared ? '' : mode === 'peer' ? B : A)
       expect(reopened).toBe(expected[0] ?? expected[1] ?? '')
       expect(final).toEqual(mode === 'session only' ? [A, null] : expected)
       expect(result.puts).toBe(0)

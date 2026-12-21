@@ -51,7 +51,15 @@ if (typeof window !== 'undefined') window.addEventListener('storage', e => {
     textPresent.clear()
     for (const group of watchers.values()) group.forEach(notify => notify())
   } else if (e.key.startsWith('draft:')) notePresence(e.key, textPresent, Boolean(e.newValue?.trim()))
+  for (const [key, notify] of boxes) if (e.key === null || e.key === key) notify()
 })
+// The boxes shown here, told when another window changes the words kept for their chat.
+const boxes = new Set<readonly [string, () => void]>()
+export function onOtherDraft(key: string, notify: () => void) {
+  const box = [key, notify] as const
+  boxes.add(box)
+  return () => void boxes.delete(box)
+}
 
 export function useHasDraft(channelId: string) {
   const key = draftOf(channelId)
@@ -126,7 +134,8 @@ export type KeptFile = { key: string; name: string; description: string; spoiler
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
  *  still there, and the upload of one, with a way to stop it. */
 export type DraftLibrary = { thumb: (id: string) => string; still: (ids: string[]) => Promise<string[]>; upload: (id: string, filename: string, progress: (part: number) => void) => { done: Promise<Attachment>; cancel: () => void } }
-export type FileKeep = { load: (draft: string) => Promise<KeptFile[] | undefined>; save: (draft: string, files: KeptFile[]) => Promise<void> }
+/** `mine`: whether this page has had that file in the draft. One it never had is another window's, and stays. */
+export type FileKeep = { load: (draft: string) => Promise<KeptFile[] | undefined>; save: (draft: string, files: KeptFile[], mine: (key: string) => boolean) => Promise<void> }
 /** Back from the hub: its bytes, `null` when the hub no longer has it, `undefined` when it can't be reached. */
 export type Fetched = Blob | null | undefined
 
@@ -158,8 +167,12 @@ export function createDraftFiles(deps: {
   library?: () => Promise<DraftLibrary | null>
   /** An upload that never reached the hub (no connection, a restart): it waits and goes again. */
   unreached?: (e: unknown) => boolean
+  /** Files taken out of a draft here, or sent: another window may show them too. */
+  gone?: (draft: string, keys: readonly string[]) => void
 }) {
   const drafts = new Map<string, DraftFile[]>()
+  // Every file this page has had, sent and removed ones too.
+  const had = new Set<string>()
   // The latest upload per file, settled or not, for a send to wait on.
   const jobs = new Map<string, Promise<Attachment | null>>()
   // How to stop a file's upload on its way: one removed, renamed or edited is not sent to its end.
@@ -205,7 +218,7 @@ export function createDraftFiles(deps: {
       const saved = new Set<string>()
       if (!unreadable.has(draft)) {
         try {
-          await deps.keep.save(draft, files)
+          await deps.keep.save(draft, files, (key) => had.has(key))
           for (const file of files) saved.add(file.key)
         } catch { /* a failed write leaves the draft in memory only */ }
       }
@@ -221,6 +234,7 @@ export function createDraftFiles(deps: {
   const set = (draft: string, files: DraftFile[], save = true) => {
     if (files.length) drafts.set(draft, files)
     else drafts.delete(draft)
+    for (const u of files) had.add(u.key)
     if (save) localFileChanges.add(draft)
     // A restore or progress update must not overwrite a newer list change.
     if (save || !filesPresent.has(draft)) notePresence(draft, filesPresent, files.length > 0)
@@ -358,6 +372,7 @@ export function createDraftFiles(deps: {
         // A failed read is not permission to replace an older draft.
         const saved = await deps.keep.load(draft).catch(() => { unreadable.add(draft); return undefined })
         if (!saved?.length) return
+        for (const k of saved) had.add(k.key)
         let back = (await Promise.all(saved.map((k) => revive(draft, k)))).filter((u): u is DraftFile => u !== null)
         // Photos deleted from the library, or no longer shared with the app, since they were ticked.
         const ids = back.flatMap((u) => (u.library ? [u.library.id] : []))
@@ -480,12 +495,14 @@ export function createDraftFiles(deps: {
     settled(key: string) {
       return jobs.get(key) ?? Promise.resolve(null)
     },
-    /** Removed from the box, or sent. */
-    remove(draft: string, keys: readonly string[]) {
+    /** Removed from the box, or sent. `elsewhere`: in another window, which has already kept the draft without them. */
+    remove(draft: string, keys: readonly string[], elsewhere = false) {
       const files = list(draft)
+      if (elsewhere && !files.some((u) => keys.includes(u.key))) return
       for (const k of keys) settle(k)
       forget(files.filter((u) => keys.includes(u.key)))
-      set(draft, files.filter((u) => !keys.includes(u.key)))
+      set(draft, files.filter((u) => !keys.includes(u.key)), !elsewhere)
+      if (!elsewhere) deps.gone?.(draft, keys)
     },
     /** Every write so far has reached the keep. */
     flushed: () => Promise.all(writes.values()).then(() => {}),

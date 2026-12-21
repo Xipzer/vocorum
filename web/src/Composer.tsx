@@ -17,11 +17,11 @@ import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
-import { heldKey, loadFiles, recordVoice, saveFiles, targetDraft, voiceFile, voiceKey as voiceKeyOf, voiceOwner, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
+import { heldKey, loadFiles, onFilesGone, recordVoice, saveFiles, targetDraft, tellFilesGone, voiceFile, voiceKey as voiceKeyOf, voiceOwner, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
 import { confirmedSend, type SendTarget } from './target-send.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
-import { clearScheduledDraft, createDraftFiles, fileKind, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
+import { clearScheduledDraft, createDraftFiles, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
 import { popSheetMotion, sheetMotion } from './motion.ts'
@@ -629,7 +629,8 @@ const draftFiles = createDraftFiles({
       return undefined
     }
   },
-  keep: { load: loadFiles, save: saveFiles },
+  keep: { load: loadFiles, save: (draft, files, mine) => saveFiles(draft, files, undefined, mine) },
+  gone: tellFilesGone,
   // A file on its way up would be lost by a restart for an update or a move to a new build.
   hold: () => hold('upload'),
   onLost: (_draft, name) => store.fail(`${name} could not be restored to your draft.`),
@@ -640,6 +641,8 @@ const draftFiles = createDraftFiles({
     return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: library.upload }
   },
 })
+
+onFilesGone((draft, keys) => draftFiles.remove(draft, keys, true))
 
 // The hub can be reached again: files that waited for it go up now.
 if (typeof window !== 'undefined') outbox.onBack(() => draftFiles.resume())
@@ -1204,6 +1207,13 @@ export function Composer({
     setEditing(null)
     setCommand(null)
   }, [draftKey, entry.key])
+  // The same chat's box in another window is this box: what is typed or sent there shows here, so nothing is
+  // typed over it unseen. Its words are kept already, and this shows them without writing.
+  useEffect(() => onOtherDraft(draftKey, () => {
+    if (composition.current) return
+    const kept = restoredDraft(draftKey)
+    setEntry(previous => previous.key !== draftKey || previous.text === kept.text ? previous : kept)
+  }), [draftKey])
   useEffect(() => {
     if (entry.key !== draftKey || !entry.revision) return
     writeDraft(draftKey, command ? '' : entry.text)
