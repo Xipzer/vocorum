@@ -144,6 +144,39 @@ test('Home shares a scheduled permission check and refreshes again if that check
   expect(read).toHaveBeenCalledTimes(3)
 })
 
+test.each(['old', 'newer', 'hidden', 'other viewer', 'access changed'] as const)('a state read in flight during thread repair: %s', async kind => {
+  const s = fresh()
+  const row = (id: string) => ({
+    id, channel_id: '8', content: `Row ${id}`, author: { id }, timestamp: new Date(Number(id)).toISOString(),
+  } as Message)
+  const state = (id: string, count: number, viewer = '1') => {
+    const value = snapshot(viewer)
+    const thread: ChannelIn = {
+      id: '8', type: 11, message_count: count, last_message_id: id, last_author_id: id,
+      last_message: { id, author_id: id, content: row(id).content, attachments: 0 },
+    }
+    value.threads = [thread]
+    return value
+  }
+  await hold(state('12', 2), s).land()
+  s.data.messages['8'] = { list: [row('11'), row('12')], loading: false, hasMore: false }
+  const delayed = hold(kind === 'hidden' ? snapshot() : kind === 'newer' ? state('13', 3)
+    : state('12', 2, kind === 'other viewer' ? '7' : '1'), s)
+  const read = vi.spyOn(api, 'messages').mockResolvedValueOnce({
+    messages: [row('11')], hasMore: false, thread_card: { id: '8', message_count: 1, last_message_id: '11' },
+  })
+  await s.recheckHistoryRow('8', '12', () => true)
+  expect(s.lasts['8']).toBe('11')
+  if (kind === 'access changed') s.data.accessVersion = 1
+  await delayed.land()
+  const id = kind === 'hidden' ? undefined : kind === 'newer' ? '13' : kind === 'old' ? '11' : '12'
+  expect(s.lasts['8']).toBe(id)
+  expect(s.lastWriter('8')).toBe(id)
+  expect(s.preview('8')?.id).toBe(id)
+  expect(s.channel('8')?.message_count).toBe(id && Number(id) - 10)
+  expect(read).toHaveBeenCalledTimes(1)
+})
+
 test.each(['same guild', 'role', 'account', 'device'])('a superseded permission snapshot cannot settle a newer revocation: %s', async kind => {
   const s = fresh()
   // Control the reads directly instead of firing the debounced refresh.

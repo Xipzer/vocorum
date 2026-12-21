@@ -23,7 +23,7 @@ import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
 import { deliveryOf, forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
-import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept,
 // or while the chat was closed and it opened from the page the device kept. Never left for the
@@ -162,6 +162,9 @@ export const DM_GUILD = '@me'
 export const isDm = (c: { type: number } | undefined) => c?.type === 1 || c?.type === 3
 // Chats whose newest message the hub says, and that keep it live: a DM's row, a thread's card.
 const hasPreview = (c: { type: number } | undefined) => isDm(c) || (c !== undefined && THREAD_TYPES.has(c.type))
+const replyPreview = (m: Message): DmPreview => ({
+  id: m.id, author_id: m.author.id, content: previewText(m.content ?? ''), attachments: m.attachments?.length ?? 0,
+})
 // The other person in a direct message (yourself for a note to self).
 export function dmUser(c: Channel, me: string) {
   return c.recipients?.find((u) => u.id !== me) ?? c.recipients?.[0]
@@ -275,6 +278,14 @@ class Changes<T> {
 }
 
 type Seen = Record<string, string>
+
+type ThreadRepair = {
+  thread: Channel
+  last: string | undefined
+  access: number | undefined
+  card: ThreadCardSummary
+  preview: DmPreview | null
+}
 
 type Receipt = { at: string; base?: string; key?: string; member?: string }
 class Store {
@@ -780,6 +791,7 @@ class Store {
       // to the snapshot's tail, not to another (possibly newer) arrival.
       for (const [type, data] of handoff ? [] : changes) {
         if (type === 'DM_PREVIEW') this.replayPreview(data)
+        else if (type === 'THREAD_REPAIR') this.repairThread(data)
         else if (type !== 'MESSAGE_CREATE') this.applyEvent(type, data, true)
         else if (this.channel(data.channelId) && snowflakeGt(data.id, lasts[data.channelId])) {
           if (data.mention && snowflakeGt(data.id, this.data.seen[data.channelId])) this.shiftMentions(data.channelId, 1)
@@ -2186,6 +2198,23 @@ class Store {
     for (const t of this.data.state?.threads ?? []) if (t.parent_id === channelId && this.data.messages[t.id]?.list.some((m) => gone.has(m.id))) this.patchMessages(t.id, remove)
   }
 
+  // An older state in flight can still name the missing reply. Repair only
+  // the same visible card, never a later count, grant, writer or new reply.
+  private repairThread({ thread, last, access, card, preview }: ThreadRepair) {
+    const { state, pendingAccess, accessVersion } = this.data
+    const current = state && byId(state.threads, thread.id)
+    if (!current || pendingAccess || access !== accessVersion || thread.permissions !== current.permissions ||
+        current.parent_id !== thread.parent_id || current.type !== thread.type || current.message_count !== thread.message_count ||
+        this.lasts[thread.id] !== last) return false
+    if (card.last_message_id !== last) {
+      this.previews.set(thread.id, preview)
+      this.writers.set(thread.id, preview?.author_id)
+      this.newest.set(thread.id, card.last_message_id)
+    }
+    this.upsertChannel({ id: thread.id, type: thread.type, message_count: card.message_count })
+    return true
+  }
+
   // A single-message 404 can also mean a different reader. Only a new,
   // authorised history page spanning this row can establish its absence.
   async recheckHistoryRow(channelId: string, id: string, current: () => boolean) {
@@ -2202,7 +2231,10 @@ class Store {
       if (row.channel_id !== channelId || row.local || row.pending) continue
       if (++next === 2) { before = row.id; break }
     }
-    const page = await api.messages(channelId, before).catch(() => null)
+    const thread = this.data.state && byId(this.data.state.threads, channelId)
+    const last = this.lasts[channelId]
+    const access = this.data.accessVersion
+    const page = await (thread ? api.messages(channelId, before, undefined, true) : api.messages(channelId, before)).catch(() => null)
     if (!current() || !page || !Array.isArray(page.messages) || typeof page.hasMore !== 'boolean') return
     if (page.messages.some(m => !m || m.id === id || !/^\d{1,20}$/.test(m.id) || !Number.isFinite(Date.parse(m.timestamp)))) return
     // History is ordered by timestamp, then id. A thread's borrowed starter
@@ -2219,12 +2251,36 @@ class Store {
     }
     if (page.hasMore && !(rows.length && order(rows[0]!) < 0)) return
     if (before && !(rows.length && order(rows.at(-1)!) > 0)) return
-    const latest = this.data.messages[channelId]?.list.find(m => m.id === id)
-    if (latest !== target) return
+    const live = this.data.messages[channelId]?.list
+    if (!live || live.find(m => m.id === id) !== target) return
     // Reconcile only the old copy, never acknowledge a delete, change read
     // positions, or replace neighbours with an earlier version from this read.
-    this.patchMessages(channelId, messages => messages.filter(m => m !== target))
-    removeKeptMessages(channelId, [id])
+    this.batch(() => {
+      this.patchMessages(channelId, messages => messages.filter(m => m !== target))
+      removeKeptMessages(channelId, [id])
+      // A new state, thread update or live arrival takes precedence. An older
+      // hub can prove the row absent without providing a thread summary.
+      const card = page.thread_card
+      if (!thread || card?.id !== channelId ||
+          !Number.isSafeInteger(card.message_count) || card.message_count < rows.length || card.last_message_id === id) return
+      const newest = card.last_message_id
+      if (newest !== null && (typeof newest !== 'string' || !/^\d{1,20}$/.test(newest))) return
+      // A bounded page can correct the count, but never identifies a new
+      // writer outside its range. Leave an unchanged tip (and any edit) alone.
+      let preview: DmPreview | null = null
+      if (newest !== last) {
+        if (before || last !== id) return
+        const reply = rows.at(-1)
+        if (newest === null ? reply || card.message_count !== 0 : reply?.id !== newest) return
+        const cached = live.find(m => m.id === newest && m.channel_id === channelId)
+        const original = list.find(m => m.id === newest && m.channel_id === channelId)
+        const tip = cached !== original ? cached : reply
+        if (tip?.author?.id && !tip.board_carrier && !reply?.board_carrier && !tip.private_reply && !unfinished(tip))
+          preview = replyPreview(tip)
+      }
+      const change = { thread, last, access, card, preview }
+      if (this.repairThread(change) && this.stateLoads.size) this.duringStateLoad('THREAD_REPAIR', change)
+    })
   }
 
   // A refused change can reveal an edit we missed. Update only the copies
@@ -2470,7 +2526,7 @@ class Store {
         this.receiveMessage(message)
         if (news) this.bumpLastMessage(message.channel_id, message.id, message.author.id)
         if (news && hasPreview(this.channel(message.channel_id)) && snowflakeGt(message.id, this.previews.all[message.channel_id]?.id))
-          this.livePreview(message.channel_id, { id: message.id, author_id: message.author.id, content: previewText(message.content ?? ''), attachments: message.attachments?.length ?? 0 })
+          this.livePreview(message.channel_id, replyPreview(message))
         if (news && this.readers.get(message.channel_id)?.()) this.markSeen(message.channel_id, message.id)
         const typing = this.data.typing[message.channel_id]
         if (typing?.[message.author.id]) {

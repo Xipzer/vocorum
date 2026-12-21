@@ -88,6 +88,7 @@ export type Message = {
 // from the channel (store.lasts, useLast, useLasts), since it moves with every message anywhere.
 // A direct message's newest message, for the Messages list's line under the name (dms.ts lastMessage).
 export type DmPreview = { id: string; author_id: string; content: string; attachments: number }
+export type ThreadCardSummary = { id: string; message_count: number; last_message_id: string | null }
 export type ChannelIn = Channel & { last_message_id?: string | null; last_author_id?: string; last_message?: DmPreview | null }
 export type Channel = {
   id: string
@@ -425,8 +426,10 @@ export const api = {
   // In the app, whether this device gets alerts is the app's own to say (it shows them from its own
   // connection, so the hub holds no push subscription for it and says "off" whatever he chose).
   state: (resume?: boolean, signal?: AbortSignal) => (native ? Promise.all([readState(resume, signal), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : readState(resume, signal)),
-  messages: (channelId: string, before?: string, signal?: AbortSignal) =>
-    call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[] }>(`/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}`, { signal }),
+  messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false) =>
+    call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[]; thread_card?: ThreadCardSummary }>(
+      `/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}`,
+      { signal, ...(threadCard && { cache: 'no-store' }) }),
   messagesAfter: (channelId: string, after: string) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=100&after=${after}`),
   dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),

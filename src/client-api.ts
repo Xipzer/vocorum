@@ -1177,7 +1177,7 @@ export class ClientApi {
     // is no message of this channel (deleted since) stands at the time its id was made.
     const anchor = before ?? after
     const at = anchor ? ((await this.prisma.message.findFirst({ where: { id: anchor, channelId }, select: { timestamp: true } }))?.timestamp ?? snowflakeDate(anchor)) : null
-    const rows = await this.prisma.message.findMany({
+    const history = this.prisma.message.findMany({
       where: {
         channelId,
         ...(before && at && { timestamp: { lte: at }, NOT: { timestamp: at, id: { gte: before } } }),
@@ -1186,6 +1186,13 @@ export class ClientApi {
       orderBy: [{ timestamp: order }, { id: order }],
       take: limit,
     })
+    // A bounded page may omit both the beginning and the newest reply.
+    // Read the thread totals in the same snapshot only for a reconciliation.
+    const [rows, thread] = query.get('thread_card') === '1' && THREAD_TYPES.has(channel.type)
+      ? await this.prisma.$transaction([history, this.prisma.channel.findUniqueOrThrow({
+          where: { id: channelId }, select: { id: true, messageCount: true, lastMessageId: true },
+        })])
+      : [await history, undefined] as const
     if (!after) rows.reverse()
     const hasMore = rows.length === limit
     if (!after && !hasMore && channel.starterMessageId && !rows.some((row) => row.id === channel.starterMessageId)) {
@@ -1194,7 +1201,9 @@ export class ClientApi {
     }
     const messages = await this.toClient(v, rows, () => channel.guildId ?? undefined)
     if (grant !== this.hub.access.generation) await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
-    return { messages, hasMore, ...(!before && !after && { privateReplies: this.hub.twin.privateReplies?.list(v.userId, channelId) ?? [] }) }
+    return { messages, hasMore,
+      ...(thread && { thread_card: { id: thread.id, message_count: thread.messageCount, last_message_id: thread.lastMessageId } }),
+      ...(!before && !after && { privateReplies: this.hub.twin.privateReplies?.list(v.userId, channelId) ?? [] }) }
   }
 
   // A channel the viewer can view (404 otherwise, so hidden channels do not
