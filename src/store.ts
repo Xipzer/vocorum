@@ -2,6 +2,7 @@
 // codes and attachments. Discord-shaped state lives in the twin's twin.db.
 
 import crypto from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import { openSqlite, type InStatement, type InValue, type Row, type SqliteDb } from './sqlite.ts'
 import { loadConfig, snowflake, type HubPaths } from './config.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust, type TrustConfig } from './machine-trust.ts'
@@ -993,10 +994,18 @@ export class HubStore {
     await this.db.execute({ sql: 'DELETE FROM user_guild_settings WHERE user_id = ? AND guild_id = ?', args: [userId, guildId] })
   }
 
-  // Every receipt kept here: sends made before receipts were written with the message itself.
-  async receipts() {
-    const rows = await this.rows('SELECT channel_id, author_id, nonce, message_id, created_at FROM message_nonces', [])
-    return rows.map((r) => ({ channelId: String(r['channel_id']), authorId: String(r['author_id']), nonce: String(r['nonce']), messageId: String(r['message_id']), createdAt: Number(r['created_at']) }))
+  // The receipts only this database has: sends taken by a version of the hub from before they were
+  // written with the message, in the twin's. An ordinary start finds none. SQLite compares the two:
+  // reading out the whole list, which grows with every message, kept the port closed for seconds.
+  receiptsNotIn(twinDb: string) {
+    const db = new DatabaseSync(this.db.file, { readOnly: true })
+    try {
+      db.prepare('ATTACH ? AS twin').run(twinDb)
+      return db.prepare(`SELECT channel_id AS channelId, author_id AS authorId, nonce, message_id AS messageId, created_at AS createdAt FROM message_nonces
+        WHERE NOT EXISTS (SELECT 1 FROM twin."MessageReceipt" r WHERE r."channelId" = channel_id AND r."authorId" = author_id AND r."nonce" = message_nonces.nonce)`).all() as Array<{ channelId: string; authorId: string; nonce: string; messageId: string; createdAt: number }>
+    } finally {
+      db.close()
+    }
   }
 
   async saveNonce(channelId: string, authorId: string, nonce: string, messageId: string) {

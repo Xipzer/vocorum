@@ -26,7 +26,7 @@ export class SqliteDb {
   private statements = new Map<string, StatementSync>()
   private log: LogSync | null = null
 
-  constructor(private readonly file: string) {
+  constructor(readonly file: string) {
     this.db = new DatabaseSync(file)
   }
 

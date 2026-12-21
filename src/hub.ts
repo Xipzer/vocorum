@@ -485,7 +485,7 @@ export class Hub {
     await timed('twin', () => this.twin.prepare())
     // Receipts of sends were kept in the hub's own database before they were written with the
     // message: those made then, or by an older version this hub went back to for a while, count.
-    await this.twin.adoptReceipts(await this.store.receipts())
+    await timed('receipts', () => this.twin.adoptReceipts(this.store.receiptsNotIn(this.options.paths.twinDb)))
     await this.queues.start()
     // The file index is made here; messages from before it are read in the background.
     await timed('file index', () => this.files.init())
