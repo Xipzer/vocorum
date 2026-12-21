@@ -124,12 +124,6 @@ export class Vault {
     return out
   }
 
-  // Every value of the hub's vault, longest first: what the hub masks wherever text passes through it.
-  async values(): Promise<Array<{ name: string; value: string }>> {
-    const rows = (await this.db.execute('SELECT * FROM vault_secrets')).rows as unknown as Array<Record<string, unknown>>
-    return rows.map((r) => ({ name: String(r['name']), value: this.open(String(r['owner']), String(r['name']), r) })).sort((a, b) => b.value.length - a.value.length)
-  }
-
   private async machinesOf(v: Viewer, raw: unknown): Promise<string[]> {
     if (raw === undefined) return []
     if (!Array.isArray(raw) || raw.some((m) => typeof m !== 'string')) throw new HttpError(400, 'machines must be a list of machine names')
