@@ -40,6 +40,8 @@ import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
 import { can, canInvite, P } from './perms.ts'
 import { shownFileName } from './spoiler-file.ts'
+import { useUnreadLines } from './unread-lines.ts'
+import { CountBadge } from './CountBadge.tsx'
 import { clock, dateTime, displayName, plain, sessionLine, summary } from './text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
@@ -1287,29 +1289,17 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
     const u = users?.find((x) => x.id === id)
     return u ? (u.global_name ?? u.username) : null
   }
-  const [lines, setLines] = useState<{ messages: Message[]; more: number; first?: string } | null>(null)
-  useEffect(() => {
-    if (mentions) return
-    let live = true
-    const fetched = seen ? api.messagesAfter(channel.id, seen) : api.messages(channel.id)
-    fetched.then(
-      (page) => {
-        if (!live) return
-        const fresh = page.messages.filter((m) => !seen || snowflakeGt(m.id, seen)).sort((a, b) => (snowflakeGt(a.id, b.id) ? -1 : 1))
-        setLines({ messages: fresh.slice(0, UNREAD_LINES), first: fresh.at(-1)?.id, more: Math.max(0, fresh.length - UNREAD_LINES) + (page.hasMore ? 1 : 0) })
-      },
-      () => live && setLines({ messages: [], more: 0 }),
-    )
-    return () => void (live = false)
-  }, [channel.id, seen, last, mentions])
+  const lines = useUnreadLines(channel.id, seen, UNREAD_LINES, Boolean(mentions))
   const guild = store.guilds().find((g) => g.id === store.guildOf(channel.id))
   const server = isDm(channel) ? 'Direct messages' : guild?.name
   const first = mentions?.at(-1)?.message.id ?? lines?.first ?? last ?? channel.id
-  const more = mentions ? mentions.length - UNREAD_LINES : lines?.more ?? 0
-  const messages = mentions ? mentions.slice(0, UNREAD_LINES).map(m => m.message) : lines?.messages ?? []
+  const messages = mentions ? mentions.slice(0, UNREAD_LINES).map(m => m.message) : lines?.lines ?? []
+  const total = mentions ? mentions.length : lines?.count ?? 0
+  const more = total - messages.length
+  const capped = !mentions && lines?.capped === true
   const parent = state?.channels.find(c => c.id === channel.parent_id)
   const path = [server, parent && (parent.type === 4 ? parent.name : `#${parent.name}`)].filter(Boolean).join(' › ')
-  const count = mentions ? mentions.filter(m => unread?.(m)).length : messages.length + more
+  const count = mentions ? mentions.filter(m => unread?.(m)).length : total + Number(capped)
   const found = { id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }
   const readTo = mentions?.[0]?.message.id ?? last
   const actions = (
@@ -1332,7 +1322,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           {desktop && <Icon name="chevron" size={12} />}
           <span className="cm-where">
             <span className="inbox-title">{isDm(channel) ? `@${dmName(channel, state?.me.id ?? '')}` : channel.type === 0 ? `#${channel.name}` : channel.name || where(found)}
-              {count > 0 && <span className="count-badge num">{count}</span>}
+              <CountBadge count={count} />
             </span>
             {path && <span className="cm-server">{path}</span>}
           </span>
@@ -1364,7 +1354,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
       ))}
       {!collapsed && more > 0 && (
         <button className="link-button unread-more" onClick={() => onJump(channel.id, first)}>
-          {`${more} more in thread`}
+          {`${more}${capped ? '+' : ''} more in thread`}
         </button>
       )}
     </section>

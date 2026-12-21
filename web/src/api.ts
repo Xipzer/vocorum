@@ -435,8 +435,10 @@ export const api = {
     call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[]; thread_card?: ThreadCardSummary }>(
       `/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}`,
       { signal, ...(threadCard && { cache: 'no-store' }) }, 200),
-  messagesAfter: (channelId: string, after: string) =>
-    call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=100&after=${after}`),
+  newest: (channelId: string, limit: number) =>
+    call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}`),
+  messagesAfter: (channelId: string, after: string, limit = 100) =>
+    call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}&after=${after}`),
   dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
   send: (channelId: string, body: { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number; secret_ok?: boolean }) =>
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body }),
