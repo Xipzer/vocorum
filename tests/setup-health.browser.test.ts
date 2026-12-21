@@ -4,7 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
-import { shownTexts } from './helpers.ts'
+import { rewriteState, shownTexts } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -36,6 +36,8 @@ async function answer(p: Page, fail = { now: false }) {
 }
 
 async function open(p: Page, size: 'desktop' | 'phone') {
+  // A completed setup needs the live demo machine assigned to a visible channel.
+  await rewriteState(p, s => ({ ...s, general_agent: { channel_id: f.demo.website.id, machine: 'workstation' } }))
   await f.go(p, `#/c/${f.demo.website.id}`)
   if (size === 'desktop') {
     await p.getByRole('button', { name: 'Settings', exact: true }).click()

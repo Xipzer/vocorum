@@ -12,7 +12,7 @@ import { Icon } from './icons.tsx'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
 import { ProjectDialogs } from './NewProject.tsx'
-import { store } from './store.ts'
+import { store, useStore } from './store.ts'
 import { ago, Group, Page } from './SettingsKit.tsx'
 
 const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
@@ -26,6 +26,39 @@ const ORDER = { problem: 0, todo: 1, done: 2 }
 // After he comes back from Discord's sign-in, read again this long after each read that found nothing new
 // (at 3 and 10 seconds) before saying nothing came back.
 const AGAIN_MS = [3_000, 7_000]
+const SUPPORTED_ACTIONS = new Set(['project-new', 'project-folders', 'discord-servers-check', 'discord-account-confirm', 'discord-server-import'])
+
+// The doctor's bots check counts registrations, including helpers. Only the
+// live machine list can say who is online, and only state assigns Home.
+function useMachineCheck(): SetupHealthRow {
+  const machines = useStore(d => d.machines)
+  const known = useStore(d => !!d.state?.machines.length)
+  const home = useStore(d => d.state?.general_agent)
+  const visible = useStore(d => !!home && d.state?.channels.some(c => c.id === home.channel_id))
+  const current = useStore(d => d.online && !d.presencePending && !d.pendingAccess && d.sessionsRead)
+  const row = (line: string, state: SetupHealthRow['state'] = 'todo'): SetupHealthRow =>
+    ({ id: 'bots', group: 'machines', title: 'Machines', line, state })
+  if (!current) return row('Waiting for the hub to confirm machine status.')
+
+  const assigned = machines.find(m => m.name === home?.machine)
+  if (!home && !known && !machines.length) {
+    return row('No machine is connected yet. This app can only check the connection. On the hub computer, install Kimaki if needed and finish setup. Then choose Check now.')
+  }
+  if (assigned?.online === false) return row(`${assigned.name} is offline. Start Kimaki on that computer, then choose Check now.`)
+  if ((home && assigned?.online == null) || machines.every(m => m.online === null)) {
+    return row('Waiting for machine status. If Kimaki is starting, let it finish, then choose Check now.')
+  }
+  const online = machines.filter(m => m.online).map(m => m.name)
+  const offline = machines.filter(m => m.online === false).map(m => m.name)
+  if (!online.length) return row(`Offline: ${offline.join(', ')}. Start Kimaki on the machine, then choose Check now.`)
+  if (!home) return row(`Online: ${online.join(', ')}. No machine is assigned to Home yet. If setup is running, let it finish, then choose Check now.`)
+  if (!visible) return row(`${home.machine} is online. The Home channel is unavailable. Check again when setup finishes.`)
+  const others = online.filter(name => name !== home.machine)
+  const lines = [`${home.machine} is online and assigned to Home #general.`]
+  if (others.length) lines.push(`Also online: ${others.join(', ')}.`)
+  if (offline.length) lines.push(`Offline: ${offline.join(', ')}.`)
+  return row(lines.join(' '), 'done')
+}
 
 // Coming back from Discord's sign-in: the hub sends the browser to /settings/setup?discord_servers=ok
 // or =failed. Read once at start, the address put back to the app's own, and Settings opened here.
@@ -72,12 +105,9 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
       if (!viewer()) return
       latest.current = next
       setHealth(next)
-      // A machine can finish assigning #general after it first comes online.
-      // Check now should pick that up even if its capabilities haven't changed.
-      const state = store.data.state
-      if (fresh && state?.hub_owner && !state.general_agent && next.rows.some(r => r.run?.id === 'project-new' || r.run?.id === 'project-folders')) {
-        void store.loadState().catch(() => {})
-      }
+      // Check now also refreshes Home and the live list. A late assignment
+      // doesn't require a machine that offers project creation.
+      if (fresh && store.data.state?.hub_owner) void store.loadState().catch(() => {})
       if (!returning || !away.current) return
       const { before, tries } = away.current
       if (next.servers_checked_at !== before) return void (away.current = null)
@@ -95,7 +125,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   const [projects, setProjects] = useState<{ machine: string; existing: boolean } | null>(null)
   const run = (row: SetupHealthRow) => {
     const action = row.run
-    if (!action) return
+    if (!action || !SUPPORTED_ACTIONS.has(action.id)) return
     if (action.id === 'discord-servers-check') return servers()
     if (action.id === 'project-new' || action.id === 'project-folders') return setProjects({ machine: action.machine, existing: action.id === 'project-folders' })
     setRunning(row.id)
@@ -113,12 +143,15 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
     return () => document.removeEventListener('visibilitychange', again)
   }, [check, servers, back])
   const [showHidden, setShowHidden] = useState(false)
+  const machine = useMachineCheck()
+  const checks = health?.rows.map(r => r.id === 'bots' ? machine : r) ?? []
+  if (health && !checks.some(r => r.id === 'bots')) checks.push(machine)
   const ignore = (row: SetupHealthRow, ignored: boolean) => {
     setFailed(null)
     api.ignoreHealthRow(row.id, ignored).then(() => check(false), () => setFailed({ text: ignored ? `Couldn't hide ${row.title}.` : `Couldn't show ${row.title} again.`, retry: () => ignore(row, ignored) }))
   }
-  const hidden = health?.rows.filter((r) => r.ignored).length ?? 0
-  const open = health?.rows.filter((r) => r.state !== 'done' && !r.ignored).length ?? 0
+  const hidden = checks.filter((r) => r.ignored).length
+  const open = checks.filter((r) => r.state !== 'done' && !r.ignored).length
   const summary = !health ? (checking ? 'Checking…' : '') : open ? `${open} ${open === 1 ? 'thing needs' : 'things need'} you.` : 'All set.'
   return (
     <Page title="Setup and health">
@@ -141,7 +174,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
       {health &&
         GROUPS.map((g) => {
           // Rows that need him first; the Discord comparison stays above the servers it found.
-          const rows = health.rows.filter((r) => r.group === g.id && (showHidden || !r.ignored)).sort((a, b) => Number(b.id === 'discord-servers') - Number(a.id === 'discord-servers') || ORDER[a.state] - ORDER[b.state])
+          const rows = checks.filter((r) => r.group === g.id && (showHidden || !r.ignored)).sort((a, b) => Number(b.id === 'discord-servers') - Number(a.id === 'discord-servers') || ORDER[a.state] - ORDER[b.state])
           if (!rows.length) return null
           return (
             <Group key={g.id} title={g.title}>
@@ -168,7 +201,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
                         {r.alt.label}
                       </button>
                     )}
-                    {r.run && !r.ignored && (
+                    {r.run && SUPPORTED_ACTIONS.has(r.run.id) && !r.ignored && (
                       <button className="button small" disabled={running === r.id} onClick={() => run(r)}>
                         {r.run.label}
                       </button>

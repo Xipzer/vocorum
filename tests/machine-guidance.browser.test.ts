@@ -1,0 +1,126 @@
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { healthRows } from '../src/setup-health.ts'
+import { behaviour, startEmptyFold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
+
+let f: Awaited<ReturnType<typeof startEmptyFold>>
+let home: string
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startEmptyFold()
+  home = (await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
+}, 90_000)
+afterAll(async () => { await f?.stop() })
+
+for (const phone of [false, true]) {
+  const device = phone ? 'phone' : 'desktop'
+  const page = () => f.page(device, {}, phone ? { ios: true } : { windows: true })
+  test.skipIf(!behaviour)(`${device}: machine guidance uses live status, never enrols or changes consent`, async () => {
+    const p = await page()
+    try {
+      const draft = 'Keep my question here'
+      const touched: string[] = []
+      const box = p.locator('.composer textarea')
+      const step = p.locator('.welcome-step:has(.welcome-text b)').first()
+      const bots = p.locator('[data-check="bots"]')
+      const machine = (name: string, online: boolean | null) => ({ name, online, waiting: 0, running: 0, failed: 0 })
+      let machines: ReturnType<typeof machine>[] = []
+      const announce = (...list: typeof machines) => {
+        machines = list
+        f.hub.events.send('MACHINES_UPDATE', list, { hubOwner: true })
+      }
+      await p.route('**/client/overview', r => r.fulfill({ json: { machines, sessions: [] } }))
+      let registered = false
+      let assigned = false
+      await rewriteState(p, state => ({ ...state, machines: machines.map(m => m.name),
+        general_agent: assigned ? { channel_id: home, machine: 'desk' } : null,
+      }))
+      await p.route('**/client/setup/health*', r => r.fulfill({ json: {
+        checked_at: Date.now(),
+        rows: [
+          ...healthRows([{ id: 'bots', status: registered ? 'ok' : 'warn', detail: registered ? 'active: helper' : 'no bots yet' }]),
+          { id: 'future', group: 'machines', title: 'Host', state: 'todo', line: 'Unavailable', run: { id: 'machine-connect', label: 'Connect now' } },
+        ],
+      } }))
+      await p.route('**/client/setup/machines/**', r => { touched.push('host'); return r.abort() })
+      p.on('request', r => {
+        if (r.method() !== 'GET' && /\/client\/(setup\/|devices\/pair|discord-copy|machines\/|channels\/.*\/messages$)/.test(r.url())) touched.push('write')
+      })
+      await f.go(p, `#/c/${home}`)
+      await box.fill(draft)
+      expect.soft(await step.locator('b').innerText()).toBe('Machine setup')
+      expect.soft(await p.locator('.welcome-step', { hasText: 'Add a device' }).innerText()).toContain('Sign in')
+      if (phone) await step.tap()
+      else await step.click()
+      await bots.waitFor()
+      expect.soft(await bots.innerText()).toContain('Kimaki')
+      expect.soft(await bots.innerText()).toContain('install Kimaki if needed')
+      expect.soft(await bots.innerText()).toContain('hub computer')
+      expect.soft(await bots.innerText()).toContain('Check now')
+      registered = true
+      const check = p.getByRole('button', { name: 'Check now' })
+      await check.click()
+      await expect.poll(() => check.isEnabled()).toBe(true)
+      expect.soft(await bots.innerText()).not.toMatch(/Connected:|helper/)
+      expect.soft(await bots.getByRole('button').count()).toBe(0)
+      expect(await p.locator('[data-check="future"] button').count()).toBe(0)
+      announce(machine('desk', null))
+      await expect.poll(() => bots.innerText()).toContain('If Kimaki is starting')
+      announce(machine('desk', false), machine('other', true))
+      await expect.poll(() => bots.innerText()).toContain('No machine is assigned to Home yet')
+      await step.waitFor({ state: 'detached' })
+      // A machine can finish setup without supporting project creation.
+      assigned = true
+      await check.click()
+      await expect.poll(() => bots.innerText()).toContain('desk is offline')
+      expect(await bots.innerText()).not.toContain('Set up Kimaki')
+      expect(await p.locator('.start-project button').count()).toBe(0)
+      announce(machine('desk', true), machine('other', true))
+      await expect.poll(() => bots.innerText()).toContain('desk is online')
+      expect(await bots.innerText()).toContain('#general')
+      expect(await bots.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      if (phone) {
+        await p.goBack()
+        await bots.waitFor({ state: 'detached' })
+        await p.goBack()
+      } else await p.keyboard.press('Escape')
+      await p.locator('.settings-layer').waitFor({ state: 'detached' })
+      expect(await box.inputValue()).toBe(draft)
+      expect(touched).toEqual([])
+    } finally { await p.context().close() }
+  }, 40_000)
+
+  test.skipIf(!behaviour)(`${device}: a missing machine check cannot report a completed setup`, async () => {
+    const p = await page()
+    try {
+      await p.route('**/client/setup/health*', r => r.fulfill({ json: { checked_at: Date.now(), rows: [] } }))
+      await f.go(p, `#/c/${home}`)
+      await p.locator('.welcome-step', { hasText: 'Machine setup' }).click()
+      await p.locator('.settings-note').first().filter({ hasText: 'Checked' }).waitFor()
+      expect(await p.locator('.settings-content').last().innerText()).not.toContain('All set.')
+      await p.locator('[data-check="bots"]').getByText(/Kimaki/).waitFor()
+    } finally { await p.context().close() }
+  }, 30_000)
+
+  test.skipIf(!behaviour)(`${device}: a hub without setup checks offers only a copy for the owner`, async () => {
+    const p = await page()
+    try {
+      let owner = true
+      const calls: string[] = []
+      await p.route('**/client/setup/**', r => { calls.push(r.request().method()); return r.abort() })
+      await rewriteState(p, s => ({ ...s, hub_owner: owner, channels: [], threads: [],
+        general_agent: { channel_id: home, machine: 'desk' }, features: s.features.filter(x => x !== 'setup-health') }))
+      await p.goto(f.origin)
+      const welcome = p.locator('.welcome')
+      await welcome.locator('.welcome-step').first().waitFor()
+      expect.soft(await welcome.innerText()).toContain('Copy setup instructions')
+      expect.soft(await welcome.innerText()).toContain('hub computer')
+      expect.soft(await welcome.getByRole('button', { name: '#general' }).count()).toBe(0)
+      owner = false
+      await p.reload()
+      await welcome.locator('.welcome-step').first().waitFor()
+      expect(await welcome.innerText()).not.toMatch(/Connect a machine|Machine setup|Copy setup instructions/)
+      expect(calls).toEqual([])
+    } finally { await p.context().close() }
+  }, 30_000)
+}

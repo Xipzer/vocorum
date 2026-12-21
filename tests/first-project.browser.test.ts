@@ -26,7 +26,7 @@ for (const phone of [false, true]) {
       const p = await f.page(phone ? 'phone' : 'desktop', {}, phone ? { ios: true } : { windows: true })
       const press = (button: Locator) => phone ? button.tap() : button.click()
       const box = p.locator('.composer textarea')
-      const connect = p.locator('.welcome-step', { hasText: 'Connect a machine' })
+      const connect = p.locator('.welcome-step', { hasText: 'Machine setup' })
       const project = p.locator('.start-project button')
       const dialog = p.getByRole('dialog', { name: 'New project' })
       const field = dialog.getByLabel('Project name')
@@ -53,7 +53,7 @@ for (const phone of [false, true]) {
       await f.go(p, home)
       await box.fill(draft)
       await press(connect)
-      await summary.getByText('No machine is connected yet.').waitFor()
+      await summary.getByText(/No machine is connected yet/).waitFor()
       const back = async () => {
         if (phone) await p.goBack()
         else await p.keyboard.press('Escape')

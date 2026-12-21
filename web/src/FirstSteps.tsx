@@ -14,17 +14,20 @@ import { store, useStore } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
 
-const MACHINE = 'Connect the Kimaki agent on this computer to my Vocorum hub so its sessions post there. In the Vocorum folder, run vocorum kimaki setup with a short name for this computer, then check it with vocorum doctor and tell me what it says.'
+const MACHINE = 'On the computer running my Vocorum hub, check whether Kimaki is installed and already set up. If it is missing, offline or still starting, explain what to do next. Ask me before installing anything, registering a machine or changing a service. Only for a new machine, after I confirm its name, use vocorum kimaki setup in the Vocorum folder. Check the connection and the Home #general assignment before reporting success.'
 const DISCORD = 'Move my Discord history into my Vocorum hub. In the Vocorum folder, follow docs/migrate-from-discord.md step by step. Ask me before each step that reads or changes my Discord, and check each step with vocorum doctor. Leave the copy of conversations to Discord off unless I turn it on.'
 
 // Where to ask: Home #general, where the first machine's agent answers. In #general itself, "here",
 // and what goes there. #general opens from the words once the hub says which channel it is.
 export function AskInGeneral({ channelId }: { channelId?: string }) {
-  const general = useStore((d) => d.state?.general_agent?.channel_id ?? null)
+  const general = useStore(d => {
+    const id = d.state?.general_agent?.channel_id
+    return id && d.state?.channels.some(c => c.id === id) ? id : null
+  })
   if (channelId && channelId === general) return <p>Once a machine is connected, ask anything here. One-off tasks fit here; for lasting work, start a new project.</p>
   return (
     <p>
-      Once a machine is connected, ask anything in{' '}
+      Once Home is set up, ask your agent in{' '}
       {general ? <button className="link-button" onClick={() => goTo(`#/c/${general}`)}>#general</button> : '#general'}.
     </p>
   )
@@ -39,16 +42,17 @@ export function FirstSteps() {
   useEffect(() => {
     if (joined) void store.loadState().catch(() => {})
   }, [joined])
-  const health = state?.hub_owner === true && state.features?.includes('setup-health') === true
+  const owner = state?.hub_owner === true
+  const health = owner && state.features?.includes('setup-health') === true
   const steps: { icon: IconName; title: string; note: ReactNode; run: () => void; copies?: string }[] = [
     ...(native ? [] : [{ icon: 'monitor' as const, title: 'Get the Vocorum app', note: 'For this computer and your phone', run: () => sessionActions.settings?.('devices') }]),
-    health
-      ? { icon: 'server', title: 'Connect a machine', note: 'See which of your computers are connected', run: () => sessionActions.settings?.('health') }
-      : { icon: 'server', title: 'Connect a machine', note: 'Copy instructions for your AI agent', copies: MACHINE, run: () => copy(MACHINE) },
+    ...(owner ? [health
+      ? { icon: 'server' as const, title: 'Machine setup', note: 'Check status and see what you need', run: () => sessionActions.settings?.('health') }
+      : { icon: 'server' as const, title: 'Copy setup instructions', note: 'For an agent on the hub computer. Requires Kimaki.', copies: MACHINE, run: () => copy(MACHINE) }] : []),
     health
       ? { icon: 'download', title: 'Move from Discord', note: 'Bring your servers over', run: () => sessionActions.settings?.('health') }
       : { icon: 'download', title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) },
-    ...(native ? [{ icon: 'phone' as const, title: 'Add a device', note: 'Your phone, tablet or another computer', run: () => sessionActions.settings?.('devices') }] : []),
+    ...(native ? [{ icon: 'phone' as const, title: 'Add a device', note: 'Sign in to this hub on another device', run: () => sessionActions.settings?.('devices') }] : []),
     { icon: 'invite', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('members') },
   ]
   return (
@@ -68,7 +72,7 @@ export function FirstSteps() {
       {health && (
         <p className="welcome-agent">
           Using an AI agent? Copy its instructions:{' '}
-          <button className="link-button" onClick={() => copy(MACHINE)}>{copied === MACHINE ? 'Copied' : 'connect a machine'}</button>
+          <button className="link-button" onClick={() => copy(MACHINE)}>{copied === MACHINE ? 'Copied' : 'machine setup'}</button>
           {' · '}
           <button className="link-button" onClick={() => copy(DISCORD)}>{copied === DISCORD ? 'Copied' : 'move from Discord'}</button>
         </p>

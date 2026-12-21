@@ -2344,11 +2344,11 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     await visit(p, `${origin}/#/`)
     const welcome = p.locator('.welcome')
     await welcome.getByRole('heading', { name: /Welcome to/ }).waitFor()
-    expect(await welcome.locator('> p').innerText()).toBe('Once a machine is connected, ask anything in #general.')
-    // The hub says which channel #general is: the words open it.
-    await welcome.locator('> p').getByRole('button', { name: '#general' }).waitFor()
+    expect(await welcome.locator('> p').innerText()).toBe('Once Home is set up, ask your agent in #general.')
+    // The mapped channel isn't visible in this snapshot. Don't link to an unavailable chat.
+    expect(await welcome.locator('> p').getByRole('button', { name: '#general' }).count()).toBe(0)
     // In a browser the app comes first; machines and Discord open Setup and health, the agent's way is the line under them.
-    await expect.poll(async () => (await welcome.locator('.welcome-step b').allTextContents()).slice(0, 4)).toEqual(['Get the Vocorum app', 'Connect a machine', 'Move from Discord', 'Invite people'])
+    await expect.poll(async () => (await welcome.locator('.welcome-step b').allTextContents()).slice(0, 4)).toEqual(['Get the Vocorum app', 'Machine setup', 'Move from Discord', 'Invite people'])
     await welcome.locator('.welcome-agent').getByRole('button', { name: 'move from Discord' }).waitFor()
     if (process.env['APP_FIRST_SHOTS']) await welcome.screenshot({ path: `${process.env['APP_FIRST_SHOTS']}/first-steps.png` })
     await welcome.locator('.welcome-step', { hasText: 'Move from Discord' }).click()
@@ -2403,7 +2403,7 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   const p = await page.context().newPage()
   await rewriteState(p, state => ({ ...state, machines: [], general_agent: { channel_id: general, machine: 'desk' } }))
   await visit(p, `${origin}/#/c/${general}`)
-  for (const step of ['Get the Vocorum app', 'Connect a machine', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
+  for (const step of ['Get the Vocorum app', 'Machine setup', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
   // #general is where the first machine's agent answers: said here, as "here".
   expect(await p.locator('.channel-start .start-steps > p').innerText()).toBe('Once a machine is connected, ask anything here. One-off tasks fit here; for lasting work, start a new project.')
   // A hub open on this computer only: Add a device says no other device can reach it yet, and offers
