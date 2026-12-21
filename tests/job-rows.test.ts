@@ -3,6 +3,8 @@ import { expect, test, vi } from 'vitest'
 const harness = vi.hoisted(() => ({
   data: { online: true, viewerVersion: 0, accessVersion: 0, state: { features: ['jobs', 'job-cancel'], hub_owner: true }, pendingAccess: undefined as Set<string> | undefined },
   event: (_type: string, _data: unknown) => {},
+  snapshot: () => {},
+  held: undefined as Set<() => void> | undefined,
   reset: () => {},
   call: vi.fn(),
   leave: () => {},
@@ -11,6 +13,8 @@ const harness = vi.hoisted(() => ({
 }))
 vi.mock('../web/src/store.ts', () => ({ store: {
   onEvent: (fn: typeof harness.event) => { harness.event = fn },
+  onSnapshot: (fn: () => void) => { harness.snapshot = fn },
+  whenTold: (fn: () => void) => harness.held ? harness.held.add(fn) : fn(),
   onViewerChange: (fn: () => void) => { harness.reset = fn },
   subscribe: () => () => {}, data: harness.data, channel: (id: string) => ({ id }),
 } }))
@@ -276,6 +280,42 @@ test('leaving and reconnecting during cancellation never repeats the action and 
 })
 
 const work = { thread_id: 'here', id: 'copy', message_id: 'card', run_id: 'one', state: 'running', cancellable: true }
+test('a held snapshot retires even the first pending job list and resumes shared readers once', async () => {
+  vi.stubGlobal('window', globalThis)
+  const features = harness.data.state.features
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor } = await import(modulePath)
+    const first = Promise.withResolvers<unknown>()
+    const fresh = { ...work, label: 'Restored', updated_at: 1 }
+    harness.call.mockReset().mockReturnValueOnce(first.promise).mockResolvedValue({ jobs: [fresh] })
+    useReadJobs('here')
+    const leave = harness.leave
+    useReadJobs('here')
+    harness.held = new Set()
+    harness.data.state.features = []
+    harness.snapshot()
+    harness.data.state.features = features
+    harness.snapshot()
+    leave()
+    expect(harness.call).toHaveBeenCalledTimes(1)
+    const held = harness.held
+    harness.held = undefined
+    for (const notify of held) notify()
+    await Promise.resolve()
+    expect(harness.call).toHaveBeenCalledTimes(2)
+    first.resolve({ jobs: [{ ...work, label: 'Old', updated_at: 9 }] })
+    await Promise.resolve()
+    expect(useJobFor('here', 'card')).toEqual(fresh)
+  } finally {
+    harness.data.state.features = features
+    harness.held = undefined
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+  }
+})
+
 for (const event of ['ACCESS_CHANGED', 'CHANNEL_PERMISSIONS_UPDATE', 'THREAD_DELETE']) {
   test(`stale job action: ${event} invalidates old card and list controls even when the same job returns`, async () => {
     vi.stubGlobal('window', globalThis)

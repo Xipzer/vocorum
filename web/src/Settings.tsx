@@ -1465,7 +1465,7 @@ function ServerPage({ state }: { state: HubState }) {
           </div>
         </div>
         <Feedback text={icon.text} />
-        <TextSetting target={guild.id} saveMode="recover" label="Server name" value={guild.name} max={100} disabled={!allowed} onSave={rename} />
+        <TextSetting target={guild.id} grantGuild={guild.id} saveMode="recover" label="Server name" value={guild.name} max={100} disabled={!allowed} onSave={rename} />
       </Group>
       <HubDiscordCopy state={state} />
     </Page>
@@ -1910,13 +1910,16 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   const apply = (c: Channel) => {
     if (viewer() && c.id === channel.id && !pending() && store.channel(channel.id) === channel) store.apply(thread ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', c)
   }
-  const saveField = async (field: 'name' | 'topic' | 'parent_id', value: string | null) => {
+  // The thread starter may edit its role without permission to rename it.
+  const mayEdit = (row: Channel, role = false) =>
+    can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, row) || (role && thread && row.owner_id === state.me.id)
+  const saveField = async (field: 'name' | 'topic' | 'parent_id' | 'role_line', value: string | null) => {
     const request = field === 'parent_id' ? ++categoryChange.current : null
     const matches = (row: Channel) => row.id === channel.id && row.type === channel.type && (row.guild_id ?? state.guild.id) === guild
     const current = () => {
       const live = store.channel(channel.id)
       if (!viewer() || !live || !matches(live) || pending() || access !== store.data.accessVersion ||
-          !can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, live)) throw new Error('Channel access changed. Check this edit again.')
+          !mayEdit(live, field === 'role_line')) throw new Error('Channel access changed. Check this edit again.')
       if (field === 'parent_id' && value) {
         const destination = store.channel(value)
         if (!destination || destination.type !== 4 || (destination.guild_id ?? state.guild.id) !== guild) throw new Error('Choose a current category in this server.')
@@ -1924,18 +1927,22 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
       return live
     }
     const before = current()[field]
-    const result = await api.patchChannel(channel.id, field === 'name' ? { name: value! } : field === 'topic' ? { topic: value } : { parent_id: value })
+    const result = field === 'role_line'
+      ? await api.patchThread(channel.id, { role_line: value })
+      : await api.patchChannel(channel.id, field === 'name' ? { name: value! } : field === 'topic' ? { topic: value } : { parent_id: value })
     if (request !== null && request !== categoryChange.current) return
     const live = current()
-    // The hub normalises channel names. A topic or category, in contrast,
-    // must be the exact submitted value, including clearing the selection.
-    if (!matches(result) || (field === 'name' ? !result.name : (result[field] ?? null) !== value) ||
+    // Thread roles come back as one line with spaces collapsed (ThreadNames.setRole).
+    const confirmed = field === 'name' ? !!result.name
+      : field === 'role_line' ? result.role_line === (value?.replace(/\s+/g, ' ') ?? null)
+      : (result[field] ?? null) === value
+    if (!matches(result) || !confirmed ||
         (live[field] !== before && live[field] !== result[field])) throw new Error('This channel changed. Check this edit again.')
     if (live[field] !== result[field]) store.apply(thread ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', { ...live, [field]: result[field] })
   }
   const categories = state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild).sort(byChannelOrder)
   const ws = workspace(state, channel)
-  const editable = !checking && can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, channel)
+  const editable = !checking && mayEdit(channel)
   const tagsFeedback = useFeedback()
   const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   const forumPost = parent && FORUM_TYPES.has(parent.type) && parent.available_tags?.length ? parent : undefined
@@ -1964,11 +1971,11 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   return (
     <Page title="Overview">
       <Group note={editable ? undefined : `You need ${thread ? 'Manage threads' : 'Manage channels'} to change these.`}>
-        <TextSetting target={target} saveMode="recover" label={thread ? 'Thread name' : category ? 'Category name' : 'Channel name'} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => saveField('name', v)} />
+        <TextSetting target={target} grantGuild={guild} saveMode="recover" label={thread ? 'Thread name' : category ? 'Category name' : 'Channel name'} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => saveField('name', v)} />
         {/* The first title under the name, unless the list of earlier names below already says it. */}
         {thread && was && earlier.length <= 1 && <div className="settings-was">was: {was}</div>}
         {thread && named && (
-          <TextSetting target={channel.id} label="Role" note="One line saying what this thread is for. It shows under the name in the channel list." value={channel.role_line ?? ''} max={200} allowEmpty disabled={!editable && channel.owner_id !== state.me.id} placeholder="What this thread is for" onSave={(v) => api.patchThread(channel.id, { role_line: v.trim() || null }).then(apply)} />
+          <TextSetting target={target} grantGuild={guild} saveMode="recover" label="Role" note="One line saying what this thread is for. It shows under the name in the channel list." value={channel.role_line ?? ''} max={200} allowEmpty disabled={checking || !mayEdit(channel, true)} placeholder="What this thread is for" onSave={(v) => saveField('role_line', v || null)} />
         )}
         {thread && earlier.length > 1 && (
           <Item label="Earlier names" stack>
@@ -1983,7 +1990,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
           </Item>
         )}
         {!thread && !category && (
-          <TextSetting target={target} saveMode="recover" label="Topic" note="Shown in the channel header. For a project channel, its folder goes here." value={channel.topic ?? ''} max={1024} multiline allowEmpty disabled={!editable} placeholder="What this channel is for" onSave={(v) => saveField('topic', v || null)} />
+          <TextSetting target={target} grantGuild={guild} saveMode="recover" label="Topic" note="Shown in the channel header. For a project channel, its folder goes here." value={channel.topic ?? ''} max={1024} multiline allowEmpty disabled={!editable} placeholder="What this channel is for" onSave={(v) => saveField('topic', v || null)} />
         )}
         {!thread && !category && (
           <Item label="Category">

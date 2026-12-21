@@ -277,54 +277,117 @@ export function Slider({ label, value, stops, unit = 'px', onChange }: { label: 
 
 // A text value with its own Save: Enter saves, Esc-free (Esc closes settings).
 const interruptedFields = new Map<string, string>()
-export function TextSetting({ label, note, value, max, placeholder, allowEmpty, multiline, disabled, onSave, target, saveMode }: { label: string; note?: ReactNode; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown>; target?: string; saveMode?: 'recover' | 'explicit' }) {
+type TextProps = { label: string; note?: ReactNode; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown>; target?: string; grantGuild?: string; saveMode?: 'recover' | 'explicit' }
+type TextWrites = {
+  pending: string | null
+  queued: { value: string; save: TextProps['onSave']; grantGuild?: string } | null
+  listeners: Set<(accepted: string | null, error: string | null) => void>
+}
+// Only recoverable fields outlive the editor. A returning account can recover
+// its draft, but a request from its previous session cannot drive this one.
+const activeFields = new Map<string, TextWrites>()
+// A phone slide can defer rendering past an entire access check. Read the
+// new pending set synchronously after the store applies each event. Closed
+// editors keep their interrupted draft, but cannot replay it on regrant.
+let lastAccessCheck = store.data.pendingAccess
+store.onEvent(() => {
+  const checking = store.data.pendingAccess
+  if (checking === lastAccessCheck) return
+  lastAccessCheck = checking
+  if (!checking) return
+  for (const writes of activeFields.values()) {
+    const guild = writes.queued?.grantGuild
+    if (!guild || !(checking.has(guild) || checking.has('*'))) continue
+    writes.queued = null
+    for (const update of writes.listeners) update(null, 'Access changed. Check this edit again.')
+  }
+})
+store.onViewerChange(() => {
+  // A hub ownership change can leave the same channel editor mounted.
+  // Release it for an explicit save under the new grant.
+  for (const writes of activeFields.values()) {
+    writes.pending = writes.queued = null
+    for (const update of writes.listeners) update(null, 'Access changed. Check this edit again.')
+  }
+  activeFields.clear()
+})
+export function TextSetting(props: TextProps) {
   const viewer = store.settingsViewer()
-  const field = JSON.stringify([viewer, target, label])
-  const [edit, setDraft] = useState<string | null>(() => interruptedFields.get(field) ?? null)
+  const field = JSON.stringify([viewer, props.target, props.label])
+  return <TextEditor key={field} {...props} viewer={viewer} field={field} />
+}
+
+function TextEditor({ label, note, value, max, placeholder, allowEmpty, multiline, disabled, onSave, saveMode, grantGuild, viewer, field }: TextProps & { viewer: string; field: string }) {
+  const recover = saveMode === 'recover'
+  const current = store.viewerGuard()
+  const [writes] = useState<TextWrites>(() => {
+    const active = recover && activeFields.get(field)
+    return active || { pending: null, queued: null, listeners: new Set() }
+  })
+  const [edit, setDraft] = useState<string | null>(() => interruptedFields.get(field) ?? writes.queued?.value ?? writes.pending)
   const draft = edit ?? value
-  const retry = useRef(saveMode === 'recover' && interruptedFields.has(field))
-  const [pending, setPending] = useState<string | null>(null)
-  const saving = useRef<string | null>(null)
-  const queued = useRef<string | null>(null)
-  // Revocation cancels the follow-up write, not the text awaiting a retry.
-  if (disabled) queued.current = null
+  const retry = useRef(recover && interruptedFields.has(field))
+  const [pending, setPending] = useState(writes.pending)
   const feedback = useFeedback()
+  useLayoutEffect(() => {
+    if (disabled) writes.queued = null
+  }, [disabled, writes])
+  useLayoutEffect(() => {
+    const update = (accepted: string | null, error: string | null) => {
+      setPending(writes.pending)
+      feedback.set(error === null ? null : { ok: false, text: error })
+      if (recover && error !== null) retry.current = true
+      if (accepted !== null) setDraft(current => current?.trim() === accepted ? null : current)
+    }
+    writes.listeners.add(update)
+    return () => { writes.listeners.delete(update) }
+  }, [writes, recover])
   const id = useRef(`settings-${Math.random().toString(36).slice(2)}`).current
   const changed = draft.trim() !== (pending ?? value.trim())
   const valid = allowEmpty || draft.trim().length > 0
   const save = async (automatic = false) => {
     if (automatic && (saveMode === 'explicit' || retry.current)) return
-    if (viewer !== store.settingsViewer()) {
-      queued.current = null
+    if (!current() || viewer !== store.settingsViewer()) {
+      writes.queued = null
       if (edit !== null && draft !== value) interruptedFields.set(field, draft)
       return
     }
-    if (disabled || !valid) return
+    if (disabled || !valid || edit === null) return
     const next = draft.trim()
     // Blur, Enter and unmount can all request the same save. Serialise distinct
     // edits so an older response cannot overwrite the next one, even on close.
-    if (saving.current !== null) {
-      queued.current = next === saving.current ? null : next
+    if (writes.pending !== null) {
+      writes.queued = next === writes.pending ? null : { value: next, save: onSave, grantGuild }
       return
     }
     if (next === value.trim()) {
       setDraft(null)
       return
     }
-    saving.current = next
-    while (saving.current !== null) {
-      const submitted: string = saving.current
-      setPending(submitted)
-      const ok = await feedback.run(() => onSave(submitted))
-      if (saveMode === 'recover') {
-        if (ok && interruptedFields.get(field)?.trim() === submitted) interruptedFields.delete(field)
-        if (!ok && queued.current === null) retry.current = true
+    if (recover) activeFields.set(field, writes)
+    let request: TextWrites['queued'] = { value: next, save: onSave }
+    writes.pending = next
+    for (const update of writes.listeners) update(null, null)
+    while (request) {
+      const submitted = request.value
+      let error: string | null = null
+      try {
+        await request.save(submitted)
+      } catch (e) {
+        error = message(e)
       }
-      if (ok) setDraft((current) => current?.trim() === submitted ? null : current)
-      saving.current = viewer === store.settingsViewer() ? queued.current : null
-      queued.current = null
+      if (!current() || viewer !== store.settingsViewer()) {
+        // A new owner may already have started another save in this editor.
+        if (recover) return
+        writes.queued = null
+      }
+      if (recover && error === null && interruptedFields.get(field)?.trim() === submitted) interruptedFields.delete(field)
+      request = writes.queued
+      writes.queued = null
+      writes.pending = request?.value ?? null
+      for (const update of writes.listeners) update(error === null ? submitted : null, request ? null : error)
     }
-    setPending(null)
+    if (activeFields.get(field) === writes) activeFields.delete(field)
   }
   // A typed change is kept when the field is left (Tab, a click elsewhere, Esc closing
   // settings), not only by Save or Enter: nothing typed is thrown away without a word.
@@ -335,7 +398,7 @@ export function TextSetting({ label, note, value, max, placeholder, allowEmpty, 
   // last typed value then too.
   const latest = useRef(() => {})
   latest.current = () => {
-    if (saveMode === 'recover' && edit !== null && draft !== value) interruptedFields.set(field, draft)
+    if (recover && edit !== null && (draft !== value || writes.pending !== null)) interruptedFields.set(field, draft)
     void save(true)
   }
   useEffect(() => {
@@ -351,7 +414,7 @@ export function TextSetting({ label, note, value, max, placeholder, allowEmpty, 
       {note && <div className="settings-item-note">{note}</div>}
       <div className="settings-field-row">
         {multiline ? (
-          <textarea {...props} rows={3} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save()} />
+          <textarea {...props} rows={3} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
         ) : (
           <input {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save(e.key === 'Escape')} />
         )}

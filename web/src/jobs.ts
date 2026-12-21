@@ -60,7 +60,8 @@ function useChanges(key: string) {
   }, [key])
 }
 function tell(key: string) {
-  listeners.get(key)?.forEach((notify) => notify())
+  // Retire the data now, but let the chat redraw with the rest of the store.
+  listeners.get(key)?.forEach((notify) => store.whenTold(notify))
 }
 function replace(thread: string, jobs: Job[]) {
   for (const old of lists.get(thread) ?? NONE) {
@@ -178,7 +179,21 @@ function clearJobs() {
   lists.clear()
   cards.clear()
 }
-if (typeof window !== 'undefined') store.onViewerChange(clearJobs)
+if (typeof window !== 'undefined') {
+  store.onViewerChange(clearJobs)
+  store.onSnapshot(() => {
+    for (const thread of new Set([...lists.keys(), ...pending.keys(), ...shown.keys()])) {
+      if (available(thread)) continue
+      const view = shown.get(thread)
+      forget(thread)
+      // A slide can hide the entire loss from the mounted reader's effect.
+      // Resume it once at release. Recent chats wait for their next mount.
+      if (view) store.whenTold(() => {
+        if (shown.get(thread) === view && available(thread) && !pending.has(thread)) read(thread)
+      })
+    }
+  })
+}
 if (typeof window !== 'undefined')
   store.onEvent((type, data) => {
     if (type === 'ACCESS_CHANGED' || type === 'CHANNEL_PERMISSIONS_UPDATE') return clearJobs()

@@ -325,7 +325,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
         <Feedback text={feedback.text} />
         {!everyone && (
           <Group title="Display">
-            <TextSetting target={`role:${ctx.guild.id}:${role.id}`} saveMode="recover" label="Role name" value={role.name} max={100} disabled={!editable} onSave={(v) => ctx.editRole(role, { name: v })} />
+            <TextSetting target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} saveMode="recover" label="Role name" value={role.name} max={100} disabled={!editable} onSave={(v) => ctx.editRole(role, { name: v })} />
             <Item stack label="Role colour" note="Members use the colour of the highest role they have on the roles list.">
               <ColourChoice target={`role:${ctx.guild.id}:${role.id}`} label="Role colour" value={current} disabled={!editable} onSave={color => ctx.editRole(role, { color: color ?? 0 })} />
             </Item>

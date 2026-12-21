@@ -397,6 +397,14 @@ class Store {
   private privacyWrites = new Map<string, symbol>()
   onViewerChange(reset: () => void) { this.viewerCaches.add(reset) }
 
+  // Caches must see each accepted snapshot after replay, even if a phone
+  // slide holds render subscriptions across a loss and restoration of access.
+  private snapshotListeners = new Set<() => void>()
+  onSnapshot(listener: () => void) {
+    this.snapshotListeners.add(listener)
+    return () => this.snapshotListeners.delete(listener)
+  }
+
   // Every hub event after the store applied it; 'RESYNC' after a reconnect.
   onEvent = (listener: (t: string, d: any) => void) => {
     this.eventListeners.add(listener)
@@ -756,6 +764,7 @@ class Store {
       // now. Against the state with what landed during the check put back (a thread made while it
       // was on its way is in no answer to it), and only in the servers it checked.
       if (previous && !handoff && pending && this.data.state) this.withdraw(previous, this.data.state, pending)
+      for (const listener of this.snapshotListeners) listener()
     })
     if (pending && !this.data.pendingAccess) {
       retryForbiddenPictures()

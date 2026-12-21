@@ -658,3 +658,100 @@ check('action feedback: a refusal from the Hub is still shown as a refusal', asy
   await s.more('Spare'); await s.item('Make active on maple').click()
   await s.row('Spare').getByRole('status').filter({ hasText: 'maple does not have this account' }).waitFor()
 })
+
+check('phone Back: a complete access check during the slide retires only the queued server name', async () => {
+  const s = await scene(true)
+  const { p } = s
+  const me = { id: '510002', username: 'Reader' }
+  const server: string[] = [], profile: string[] = []
+  const title = p.locator('.side-title')
+  const row = (text: string) => p.locator('.settings-phone-row', { hasText: new RegExp(`^${text}$`) })
+  const field = (label: string) => p.getByRole('textbox', { name: label, exact: true })
+  const pageBack = async () => {
+    await p.locator('.settings-push.page .settings-phone-head').getByRole('button', { name: 'Back' }).click()
+    await p.locator('.settings-push.page').waitFor({ state: 'detached' })
+  }
+  const queue = async (section: string, label: string, target: string[]) => {
+    await row(section).click()
+    const input = field(label)
+    await input.fill(`First ${label}`)
+    await input.press('Enter')
+    await expect.poll(() => target).toEqual([`First ${label}`])
+    await input.fill(`Next ${label}`)
+    await input.press('Enter')
+    await pageBack()
+  }
+  await p.route(`**/client/guilds/${guild.id}`, r => {
+    const name = r.request().postDataJSON().name
+    server.push(name)
+    return r.fulfill({ headers: server.length === 1 ? { 'x-held': '1' } : {}, json: { ...guild, name } })
+  })
+  await p.route('**/client/me', r => {
+    if (r.request().method() !== 'PATCH') return r.fallback()
+    const global_name = r.request().postDataJSON().global_name
+    profile.push(global_name)
+    return r.fulfill({ headers: profile.length === 1 ? { 'x-held': '1' } : {}, json: { user: { ...me, global_name } } })
+  })
+  await p.locator('.chat-header .menu').click()
+  await p.locator('.sidebar.open .user-panel-me').click()
+  await p.locator('.profile-dock button').click()
+  await queue('Overview', 'Server name', server)
+  await queue('My Account', 'Display name', profile)
+  await p.evaluate(() => history.back())
+  await p.locator('.settings-layer').waitFor({ state: 'detached' })
+  await p.locator('body[data-held="2"]').waitFor({ state: 'attached' })
+  await p.evaluate(() => {
+    history.replaceState(history.state, '', '#/channels')
+    location.hash = '#/overview'
+  })
+  await p.locator('.app > .chat.overview .chat-header .menu').waitFor()
+  await p.waitForFunction(() => !document.documentElement.hasAttribute('data-stack') && !document.querySelector('.sidebar.open'))
+  let restored = false
+  await p.route('**/client/state', r => {
+    const server = { ...guild, name: restored ? 'Restored' : 'Revoked', permissions: restored ? '32' : '0' }
+    return r.fulfill({ json: {
+      me, device: { id: 'local', name: 'Fixture' }, guild: server, guilds: [server], bot: { id: '510004' }, users: [me], hub_owner: true,
+      machines: fleet.map(m => m.name), channels: [], threads: [], read: {}, features, favourites: [], commands: [], roles: [], members: [],
+    } })
+  })
+  // loadState requests Overview after clearing pendingAccess. Both the
+  // start of the refresh and that request must fall inside the same slide.
+  await p.evaluate(() => {
+    const fetch = window.fetch, data = document.body.dataset
+    window.fetch = (...args) => {
+      if (args[0] === '/client/state' || args[0] === '/client/overview') {
+        const key = args[0].split('/').pop()!
+        data[key] = String(document.documentElement.hasAttribute('data-stack'))
+      }
+      return fetch(...args)
+    }
+    document.querySelector<HTMLButtonElement>('.chat-header .menu')!.click()
+    if (!document.documentElement.hasAttribute('data-stack')) throw new Error('Back did not start a slide')
+    const slide = document.querySelector('.app > .chat')!.getAnimations()
+    if (!slide.length) throw new Error('Missing navigation animation')
+    for (const a of slide) a.pause()
+    window.addEventListener('finish-slide', () => slide.forEach(a => a.play()), { once: true })
+  })
+  const bound = p.waitForResponse('**/client/overview')
+  s.send('ACCESS_CHANGED', { guild_id: guild.id })
+  await (await bound).finished()
+  expect(await p.evaluate(() => [document.body.dataset.state, document.body.dataset.overview])).toEqual(['true', 'true'])
+  expect(await title.innerText()).toContain('Example')
+  await p.evaluate(() => window.dispatchEvent(new Event('finish-slide')))
+  await expect.poll(() => title.innerText()).toContain('Revoked')
+  restored = true
+  await s.state()
+  await expect.poll(() => title.innerText()).toContain('Restored')
+  await s.release()
+  await expect.poll(() => profile).toEqual(['First Display name', 'Next Display name'])
+  expect(server).toEqual(['First Server name'])
+  await title.click()
+  await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
+  await row('Overview').click()
+  expect(await field('Server name').inputValue()).toBe('Next Server name')
+  expect(server).toEqual(['First Server name'])
+  await p.locator('.settings-layer').getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => title.innerText()).toContain('Next Server name')
+  expect(server).toEqual(['First Server name', 'Next Server name'])
+  expect(profile).toEqual(['First Display name', 'Next Display name'])
+}, 30_000)

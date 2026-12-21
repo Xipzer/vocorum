@@ -391,7 +391,14 @@ export class ClientEvents {
   // sends, per thread and stream, so a slow reader cannot rewind a newer state.
   private streams = new Map<string, { issued: number; pending: number; written: WeakMap<WebSocket, number> }>()
   private async deliver(event: string, data: unknown, audience: Audience) {
-    const id = event === 'SESSION_STATE' ? (data as Data).id : event === 'THREAD_LIVE' ? audience.live : undefined
+    let id = event === 'SESSION_STATE' ? (data as Data).id : event === 'THREAD_LIVE' ? audience.live : undefined
+    if (event === 'THREAD_JOB') {
+      // A deletion has no run id. Order both shapes by the card that a new run may reuse.
+      const frame = data as { thread_id: string; id?: string; deleted?: boolean; job?: { id: string } }
+      const job = frame.deleted ? frame.id : frame.job?.id
+      if (!job || !audience.channelId || frame.thread_id !== audience.channelId) return
+      id = `${frame.thread_id}:${job}`
+    }
     if (!id) return this.deliverToReaders(event, data, audience)
     const key = `${event}:${id}`
     const stream = this.streams.get(key) ?? { issued: 0, pending: 0, written: new WeakMap<WebSocket, number>() }
@@ -411,7 +418,9 @@ export class ClientEvents {
 
   private async deliverToReaders(event: string, data: unknown, audience: Audience, current?: (socket: WebSocket) => boolean) {
     const message = event === 'SAVED_MESSAGE_CREATE' || event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
-    const grants = message ? new Map<string, number>() : undefined
+    // A job belongs to the grant at issue, even for a reader reached after a slow first window.
+    const jobGrant = event === 'THREAD_JOB' ? this.hub.access.generation : undefined
+    const grants = message || jobGrant !== undefined ? new Map<string, number>() : undefined
     const decisions = new Map<string, unknown | null>()
     const to = event === 'MESSAGE_UPDATE' && tracing() ? new Map<string, number>() : undefined
     let sent = 0
@@ -421,7 +430,7 @@ export class ClientEvents {
       if (audience.takes && !connection.takes.has(audience.takes)) continue
       if (audience.lacks && connection.takes.has(audience.lacks)) continue
       if (!decisions.has(userId)) {
-        grants?.set(userId, this.hub.access.generation)
+        grants?.set(userId, jobGrant ?? this.hub.access.generation)
         decisions.set(userId, (await this.allowed(userId, audience)) ? (audience.shape ? await audience.shape(userId) : data) : null)
       }
       if (audience.channelId && connection.channelId !== audience.channelId && (await this.hub.access.fixture(userId, audience.channelId))) continue
