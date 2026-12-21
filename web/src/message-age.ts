@@ -1,0 +1,62 @@
+import { useCallback, useSyncExternalStore } from 'react'
+
+// One timer for all mounted message ages. Only the rows crossing a minute,
+// hour or day boundary need a new label. Catch up after backgrounding.
+const minute = 60_000, hour = 60 * minute, day = 24 * hour
+const rows = new Map<() => void, { at: number; due: number }>()
+let timer: number | undefined
+let next = Infinity
+
+function boundary(at: number, now: number) {
+  const age = Math.max(0, now - at)
+  const step = age < hour ? minute : age < day ? hour : day
+  return at + (Math.floor(age / step) + 1) * step
+}
+
+function schedule(due: number) {
+  if (due >= next || document.hidden) return
+  next = due
+  window.clearTimeout(timer)
+  timer = window.setTimeout(refresh, Math.min(day, due - Date.now()))
+}
+
+function refresh(resume?: Event) {
+  window.clearTimeout(timer)
+  next = Infinity
+  if (document.hidden) return
+  const now = Date.now()
+  let soonest = Infinity
+  for (const [check, row] of rows) {
+    if (resume || row.due <= now) {
+      row.due = boundary(row.at, now)
+      check()
+    }
+    soonest = Math.min(soonest, row.due)
+  }
+  schedule(soonest)
+}
+
+function watch(at: number, check: () => void) {
+  if (!Number.isFinite(at)) return () => {}
+  const due = boundary(at, Date.now())
+  rows.set(check, { at, due })
+  if (rows.size === 1) {
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('pageshow', refresh)
+  }
+  schedule(due)
+  return () => {
+    rows.delete(check)
+    if (rows.size) return
+    window.clearTimeout(timer)
+    next = Infinity
+    document.removeEventListener('visibilitychange', refresh)
+    window.removeEventListener('pageshow', refresh)
+  }
+}
+
+export function useMessageAge(time: number | string | undefined, format: (at: number) => string) {
+  const at = typeof time === 'string' ? Date.parse(time) : time ?? NaN
+  const subscribe = useCallback((check: () => void) => watch(at, check), [at])
+  return useSyncExternalStore(subscribe, () => Number.isFinite(at) ? format(at) : '')
+}

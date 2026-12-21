@@ -88,6 +88,7 @@ import { useCallChannel } from './voice.ts'
 import { plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
 import { listAgo } from './Notifications.tsx'
+import { useMessageAge } from './message-age.ts'
 import { useLinkedList } from './linked-list.ts'
 import { drawn, handling, listen, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
@@ -1590,6 +1591,10 @@ function briefAgo(at: number | string) {
   return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 60 * 24 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / (60 * 24))}d ago`
 }
 
+function ThreadAge({ at }: { at: number }) {
+  return <span className="threads-popout-age num">{useMessageAge(at, briefAgo)}</span>
+}
+
 // A thread's row in the popout carries the picture of who started it, as Discord's; the thread
 // glyph when the hub doesn't know them.
 function ThreadStarter({ thread }: { thread: Channel }) {
@@ -1645,7 +1650,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
                 <ThreadStarter thread={t} />
                 <span className="threads-popout-name">{plain(t.name ?? '')}</span>
                 <span className="threads-popout-dot" aria-hidden="true">•</span>
-                <span className="threads-popout-age num">{briefAgo(snowflakeTime(lasts[t.id] ?? t.id))}</span>
+                <ThreadAge at={snowflakeTime(lasts[t.id] ?? t.id)} />
               </button>
             ))}
             {onSeeAll && (
@@ -2606,9 +2611,9 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
 // How long ago a DM's newest message came, as Discord's list says it (8h, 10d, 2mo).
 function DmAgo({ channelId }: { channelId: string }) {
   const last = useDmPreview(channelId)?.id
-  if (!last) return null
-  const at = snowflakeTime(last)
-  return <time className="dm-ago num" dateTime={new Date(at).toISOString()}>{listAgo(at)}</time>
+  const at = last ? snowflakeTime(last) : undefined
+  const age = useMessageAge(at, listAgo)
+  return at === undefined ? null : <time className="dm-ago num" dateTime={new Date(at).toISOString()}>{age}</time>
 }
 
 // Who said what last: "You: …", or their name; a message of only files says how many.

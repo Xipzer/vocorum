@@ -11,6 +11,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { DM_GUILD, dmName, isDm, shownAuthor, store, THREAD_TYPES, useStore } from './store.ts'
 import { plain, summary } from './text.ts'
 import { takeReturn } from './focus-return.ts'
+import { useMessageAge } from './message-age.ts'
 export { focusWhenBack } from './focus-return.ts'
 
 /** How long ago, as Discord's list says it: 5m, 2h, 3d, then the date. */
@@ -49,6 +50,7 @@ export type NotificationProps = {
 
 export function NotificationItem({ id, avatar, who, did, where, at, children, onOpen, actions }: NotificationProps) {
   const face = useRef<HTMLDivElement>(null)
+  const age = useMessageAge(at, shortAgo)
   useLayoutEffect(() => {
     if (takeReturn(id)) face.current?.focus({ preventScroll: true })
   }, [id])
@@ -58,13 +60,13 @@ export function NotificationItem({ id, avatar, who, did, where, at, children, on
   return (
     <div className="notif" data-mention={id}>
       <HoldRow label={sentence} title={sentence} headless actions={actions}>
-        <div ref={face} className="notif-open" role="button" tabIndex={0} aria-label={`${sentence}${at ? `, ${shortAgo(at)}` : ''}`}
+        <div ref={face} className="notif-open" role="button" tabIndex={0} aria-label={`${sentence}${age ? `, ${age}` : ''}`}
           onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button, [role=button]:not(.notif-open)')) onOpen() }}
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen() } }}>
           <span className="notif-avatar" aria-hidden="true">{avatar}</span>
           <span className="notif-head">
             <span className="notif-line">{who} <b>{did}</b>{where ? <> {where}</> : null}:</span>
-            {at !== undefined && <time className="notif-ago num" dateTime={typeof at === 'number' ? new Date(at).toISOString() : at}>{shortAgo(at)}</time>}
+            {age && <time className="notif-ago num" dateTime={typeof at === 'number' ? new Date(at).toISOString() : at}>{age}</time>}
           </span>
           <span className="notif-quote">{children}</span>
         </div>
