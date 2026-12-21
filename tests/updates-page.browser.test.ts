@@ -29,6 +29,8 @@ beforeAll(async () => {
   t.config = initHub(t.paths, { localAccess: 'open' })
   hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
   await hub.start()
+  // Mocked update responses must not be replaced by the test hub’s scheduled check.
+  hub.updates.stop()
   browser = await chromium.launch({ executablePath })
   origin = `http://localhost:${hub.port}`
 }, 120_000)
