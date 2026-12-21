@@ -45,7 +45,7 @@ export type PlanAccount = {
   /** What a refusal covers: the limit's name, and the one model when it is not the whole account. */
   limited_by?: { limit?: string; model?: string }
   limits: PlanLimit[]
-  spend?: { today: number; month: number }
+  spend?: { today: number; month: number; counter?: string }
   /** Credit a provider reports for the login (not for API keys: no provider gives a key's balance). */
   balance?: { amount: number; unit?: string }
   /** Paid use beyond the plan: on or off, and this month's use against its cap. */
@@ -82,7 +82,7 @@ function account(v: unknown): Reported {
     const window = optional(l['window'], (x) => num(x, 'limit.window'))
     return { id: typeof l['id'] === 'string' && ID.test(l['id']) ? l['id'] : String(i), label: text(l['label'], 'limit.label'), used, ...(limit !== undefined && { limit }), ...(unit && { unit }), ...(window !== undefined && { window }), ...(l['resets_at'] !== undefined && { resets_at: l['resets_at'] === null ? null : num(l['resets_at'], 'limit.resets_at') }) }
   })
-  const spend = optional(v['spend'], (s) => (isObj(s) ? { today: num(s['today'], 'spend.today'), month: num(s['month'], 'spend.month') } : bad('spend must be an object')))
+  const spend = optional(v['spend'], (s) => (isObj(s) ? { today: num(s['today'], 'spend.today'), month: num(s['month'], 'spend.month'), ...(typeof s['counter'] === 'string' && s['counter'].length <= 64 && { counter: s['counter'] }) } : bad('spend must be an object')))
   // How long it lasted: said as `ms`, or as its end (`until`).
   const lastLimited = v['last_limited'] === null ? null : optional(v['last_limited'], (s) => {
     if (!isObj(s)) return bad('last_limited must be an object')
@@ -144,12 +144,15 @@ function account(v: unknown): Reported {
 const lineOf = (a: Reported) => (a.account ? `${a.provider}\0${a.kind}\0${a.account.toLowerCase()}` : a.id)
 
 // A key's spend is each machine's own count of its own runs, by UTC day and month: over the machines
-// it is their sum, and a figure from an earlier day or month is not today's or this month's.
+// it is their sum, and a figure from an earlier day or month is not today's or this month's. A machine
+// set up again under another name goes on with its own count (`counter`): only its newest report stands.
 function spendNow(counts: Array<{ spend: NonNullable<Reported['spend']>; at: number }>, now: number) {
   const day = (t: number) => new Date(t).toISOString().slice(0, 10)
   const today = day(now)
+  const own = new Map<unknown, (typeof counts)[number]>()
+  for (const c of [...counts].sort((a, b) => a.at - b.at)) own.set(c.spend.counter ?? c, c)
   const sum = { today: 0, month: 0 }
-  for (const { spend, at } of counts) {
+  for (const { spend, at } of own.values()) {
     if (day(at) === today) sum.today += spend.today
     if (day(at).slice(0, 7) === today.slice(0, 7)) sum.month += spend.month
   }

@@ -117,3 +117,19 @@ test("a key's spend is every machine's runs on it, and only of this day and this
   await report([], two)
   expect(await spend()).toBeUndefined()
 })
+
+test('a machine set up again under another name is counted once, and a removed one not at all', async () => {
+  const key = (today: number, month: number, counter?: string) => ({ id: 'openai:key:88bb', provider: 'OpenAI', kind: 'key', name: 'Moved key', status: 'ok', limits: [], spend: { today, month, ...(counter && { counter }) }, threads: [], read_at: Date.now() })
+  const spend = async () => (await plans()).find((a) => a['id'] === 'openai:key:88bb')?.['spend']
+  // The same count under its old name and, later, its new one.
+  await report([key(2, 20, 'count-1')], one)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  await report([key(3, 21, 'count-1')], two)
+  expect(await spend()).toEqual({ today: 3, month: 21 })
+  // Two machines with a count each are added up.
+  await report([key(2, 20, 'count-2')], one)
+  expect(await spend()).toEqual({ today: 5, month: 41 })
+  expect(await t.hub.store.revokeBot('laptop')).toBe(true)
+  await t.hub.reload()
+  expect(await spend()).toEqual({ today: 2, month: 20 })
+})

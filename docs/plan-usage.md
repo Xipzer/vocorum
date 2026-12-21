@@ -31,7 +31,9 @@ Everything the machine runs on now: a report replaces the machine's last one. Pe
   name, and the one model when the refusal is not the whole account's).
 - `limits`: each `{label, used}` with `used` a percent (0 to 100), or a count with `limit` and
   `unit` ("requests", "tokens"); `window` (ms) and `resets_at` when known; `id` optional.
-- `spend: {today, month}` (this machine's own runs on the key, by UTC day and month),
+- `spend: {today, month, counter?}` (this machine's own runs on the key, by UTC day and month;
+  `counter` names the count itself and stays when the machine is set up under another name, so it is
+  added once),
   `balance: {amount, unit?}` (credit a provider reports for a login; no provider gives an API key's
   balance), `extra: {enabled, used?, limit?}` (paid use beyond the plan),
   `last_limited: {at, ms? | until?, limit?, model?}`, `threads` (thread ids, or `{id, working?}`),
