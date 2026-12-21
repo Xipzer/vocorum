@@ -16,6 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
 import { throwawayHub } from './hub.ts'
+import { matchesHomeIcons } from './ios-icons.ts'
 import { frameProbe, judgeProbe, publishProbe } from './workspace-probe.ts'
 import { SIM_INSTALL } from './sim-install.ts'
 
@@ -472,8 +473,8 @@ try {
   }
   check('Log Out revokes this device on the hub', active.length === 0, active.length ? `still active: ${active.join(', ')}` : 'revoked')
   check(
-    'lists the Home Screen icon choices, and an unknown one is refused',
-    (report.info?.features ?? []).includes('app-icon') && report.icons?.scope === 'home' && report.icons?.current === 'vocorum' && (report.icons?.choices ?? []).length >= 2 && report.icons.choices[0] === 'vocorum' && /UNKNOWN_ICON/.test(report.iconBad?.error ?? ''),
+    'a fresh install offers the exact Home Screen catalogue, selects its default and refuses an unknown icon',
+    matchesHomeIcons(report, 'fresh'),
     JSON.stringify([report.icons, report.iconBad]).slice(0, 300),
   )
   const leftover = ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data); ls "$data/tmp/photo-uploads" 2>/dev/null | wc -l`).trim()
