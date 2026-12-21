@@ -98,6 +98,32 @@ describe('deriveState', () => {
     expect(draft.ask?.openOnly).toBe(true)
   })
 
+  test('only the agent asks, in its own words: never what somebody sent it, a quote, a small line or code', () => {
+    const state = (content: string, extra: Partial<LiteMessage> = {}) => deriveState([owner('go'), bot(content, extra)], OWNER, { now: NOW }).state
+    const you = `<@${OWNER}>`
+    // Prompts of other agents and of routines, as Kimaki shows them: every line small, a code block as it was.
+    for (const shown of [
+      `-# » **CLI:** for your check before anything is wired.\n-# - **Question:** is the session check enough for the switch?`,
+      `-# » Merged 2 queued messages\n-# **CLI** 21:55: 2 queued messages, merged into one. Answer each of them:\n-# --- 1 of 2: CLI (agent from thread "Docs") at 21:55 UTC ---\n-# **Question:** may that be the shared record?\n-# --- 2 of 2 ---\n-# Tell ${you} in your answer.`,
+      `-# » routine #48: read the pages. If one is genuinely live, say so and mention ${you}.`,
+      `-# » **CLI:** the log says\n\`\`\`\n**Question:** which branch?\n${you} please check\n\`\`\`\n-# Fix it.`,
+      '-# Permission to go on? **Question:** no',
+    ]) expect(state(shown), shown).not.toBe('waiting')
+    // The agent's own words about a question are not one, nor is a quote, an example or a card about permissions.
+    expect(state('The mark comes on when a message holds the words "**Question:**".')).not.toBe('waiting')
+    expect(state(`You wrote:\n> **Question:** which branch?\n> ${you}\nMain, as before.`)).not.toBe('waiting')
+    expect(state(`He was asked:\n>>> ${you} first line\n**Question:** which branch?`)).not.toBe('waiting')
+    expect(state(`An agent names him with \`${you}\` and asks with \`**Question:**\`.`)).not.toBe('waiting')
+    expect(state('', { components: [{ type: 17, accent_color: 0xf59e0b, components: [{ type: 10, content: '**Permissions** of the channel are unchanged.' }] }] })).not.toBe('waiting')
+    // What does ask: open buttons, a question put as one, his name in the agent's own words, also beside all of the above.
+    expect(state('-# Choose below', { components: buttons('Yes', 'No') })).toBe('waiting')
+    expect(state('Two ways to go.\n**Question:** which branch?')).toBe('waiting')
+    expect(state(`> which branch?\n${you} your call.\n\`\`\`\ngit switch\n\`\`\``)).toBe('waiting')
+    expect(state(`\`\`\`\nmain\n\`\`\`\nDone, <@!${OWNER}>, please look.`)).toBe('waiting')
+    // Relayed work after an open question leaves it open.
+    expect(deriveState([owner('go', 60), bot(`${you} may I delete it?`, {}, 50), bot('-# » **CLI:** the build is green', {}, 5), bot(`Noted.\n${FOOTER}`, {}, 4)], OWNER, { now: NOW })).toMatchObject({ state: 'waiting', ask: { text: 'may I delete it?' } })
+  })
+
   test('a permission request waits, and sudo is open-only', () => {
     const permission = [{ type: 17, accent_color: 0x8b5cf6, components: [{ type: 10, content: '**Permission required**\n`sudo systemctl restart x`' }, ...buttons('Accept', 'Reject')] }]
     const result = deriveState([owner('go'), bot('', { components: permission })], OWNER, { now: NOW })

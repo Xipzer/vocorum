@@ -45,6 +45,7 @@ import { voiceJustSent } from './voice-outbox.ts'
 import { TalkButton } from './Talk.tsx'
 import { editDraft, editIds, reactionDrafts, sameEdit, type EditProposal } from './outbox.ts'
 import { currentInput } from './input-owner.ts'
+import { speaksTo } from '../../src/own-words.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
@@ -1065,7 +1066,7 @@ const MessageItem = memo(function MessageItem({
   // Keep the heading beside a playable note. When only words are available,
   // leave them in full, even for a long transcript.
   const foldTranscript = player && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
-  const needs = !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || (message.content.includes(`<@${me}>`) && !FOOTER.test(message.content)))
+  const needs = !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || speaksTo(message.content, me))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
   const mentioned = !privateReply && !message.local && mentionsUser(message, me, myRoles) && !FOOTER.test(message.content)

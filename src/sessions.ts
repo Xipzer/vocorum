@@ -14,6 +14,7 @@ import { ThreadActivity } from './thread-activity.ts'
 import { threadModel, type ThreadModel } from './thread-model.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
+import { ownWords, speaksTo } from './own-words.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
@@ -194,6 +195,15 @@ function choicesOf(m: LiteMessage): Choice[] | undefined {
   return all.map((c) => ({ customId: String(c.custom_id), label: String(c.label ?? ''), style: Number(c.style ?? 2) }))
 }
 
+// Whether a bot's message asks something of the owner that is still open: buttons or a menu to
+// answer (a permission request is one), a question put as one, or the agent naming him, in its own words.
+function asks(m: LiteMessage, ownerId: string) {
+  if (hasOpenComponents(m.components)) return true
+  const card = containerText(m.components)
+  // A mention only inside an accented card (an alert) with nothing to answer is a notice.
+  return speaksTo(m.content, ownerId) || (speaksTo(card, ownerId) && !isNoticeCard(m.components)) || [m.content, card].some((said) => /^\*\*Question:\*\*/m.test(ownWords(said)))
+}
+
 // The rules, newest information first. `messages` is oldest first.
 export function deriveState(messages: LiteMessage[], ownerId: string, { typingUntil = 0, now = Date.now() }: { typingUntil?: number; now?: number } = {}): Pick<SessionSummary, 'retrying' | 'state' | 'since' | 'ask' | 'lastStep' | 'error'> {
   // A message he sent to fork is answered in another thread, and a queued one waits its turn: neither
@@ -205,14 +215,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   const at = (m: LiteMessage | undefined) => m?.timestamp ?? messages.at(-1)?.timestamp ?? new Date(now).toISOString()
 
   // Waiting: any bot message in the current turn that still asks for the owner.
-  const asking = [...turn].reverse().find((m) => {
-    const body = text(m)
-    // The turn-end ping in a footer is a notification, not a question; so is a
-    // mention only inside an accented card (an alert) with nothing to answer.
-    const tag = `<@${ownerId}>`
-    const mention = body.includes(tag) && !FOOTER.test(m.content) && !(!(m.content ?? '').includes(tag) && isNoticeCard(m.components))
-    return hasOpenComponents(m.components) || /^\**Permission/i.test(plainText(containerText(m.components))) || mention || /\*\*Question:\*\*/.test(body)
-  })
+  const asking = turn.findLast((m) => asks(m, ownerId))
   const fresh = (iso: string, ttl: number) => now - new Date(iso).getTime() < ttl
   if (asking && fresh(asking.timestamp, ASK_TTL)) {
     const whole = text(asking).replace(new RegExp(`<@!?${ownerId}>`, 'g'), '')

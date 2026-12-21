@@ -2,6 +2,7 @@
 // outputs and their versions, one output at full size, and whether something there waits on him.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { speaksTo } from '../../src/own-words.ts'
 import type { Attachment, Component, Message } from './api.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
@@ -23,7 +24,6 @@ type Version = { attachment: Attachment; message?: Message; at: number; v?: numb
 export type Output = { key: string; name: string; /** What a list or a title calls it: a spoilered file's name stays hidden (spoiler-file.ts). */ label: string; kind: Kind; versions: Version[] }
 
 const MAX_PAGES = 12
-const FOOTER = /^(-#|>) \*?[^\n]*⋅[^\n]*\d+%[^\n]*?\*?(\s*<@!?\d+>)?\s*$/m
 
 export function kindOf(a: Attachment): Kind {
   const name = a.filename.toLowerCase()
@@ -366,7 +366,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
 }
 
 export function workspaceWaiting(list: Message[] | undefined, me: string | undefined) {
-  return (list ?? []).some((m) => m.author.bot && (hasOpen(m.components) || (me && m.content.includes(`<@${me}>`) && !FOOTER.test(m.content))))
+  return (list ?? []).some((m) => m.author.bot && (hasOpen(m.components) || (me && speaksTo(m.content, me))))
 }
 
 /** The Workspace's dot, wherever the way to it is drawn (its button, the phone's title, the channel
