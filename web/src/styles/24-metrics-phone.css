@@ -37,6 +37,14 @@
   .channel .hash {
     font: 400 20px/22px var(--font-glyph);
   }
+  .chat-sub {
+    font: var(--chat-sub-font);
+  }
+}
+
+/* Discord's iPad rail keeps the phone's tile and pitch even beside a wide chat.
+   The count sits inside the tile's lower right corner on both. */
+html:not([data-desktop]) {
   .rail {
     gap: 12px;
   }
@@ -44,8 +52,8 @@
     width: 48px;
     height: 48px;
   }
-  .chat-sub {
-    font: var(--chat-sub-font);
+  .rail-badge {
+    bottom: 0;
   }
 }
 
