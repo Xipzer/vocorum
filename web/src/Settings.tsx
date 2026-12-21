@@ -627,6 +627,27 @@ async function saveProfile(id: string, field: ProfileField, expected: string | n
   }
 }
 
+// Both editors write the same device. A rename returns the entire list, but
+// only the requested row can confirm it or update another open page.
+const renamed = new Set<(id: string, name: string) => void>()
+async function saveDeviceName(id: string, name: string, current: boolean) {
+  const viewer = store.viewerGuard()
+  const valid = () => viewer() && !!store.data.state && (store.data.state.device.id === id) === current
+  const changed = new Error('Could not confirm the device name. Check it and try again.')
+  if (!valid()) throw changed
+  const { devices } = await api.renameDevice(id, name)
+  const matches = devices?.filter(d => d.id === id)
+  if (!valid() || matches?.length !== 1 || matches[0]?.current !== current || matches[0].name !== name) throw changed
+  if (current) {
+    // A refresh started before the reply cannot confirm this write, and a
+    // newer accepted snapshot may have superseded our refresh.
+    const refreshed = store.stateReadAfterNow()
+    await store.loadState()
+    if (!valid() || !refreshed() || store.data.state?.device.name !== name) throw changed
+  }
+  for (const update of renamed) update(id, name)
+}
+
 function AccountPage({ state }: { state: HubState }) {
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
@@ -659,7 +680,7 @@ function AccountPage({ state }: { state: HubState }) {
         </span>
       </div>
       <Group title="Profile">
-        <TextSetting label="Display name" saveMode="recover" note="What people and bots see. Leave it empty to show your username." value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
+        <TextSetting label="Display name" saveMode="recover" latestOnly note="What people and bots see. Leave it empty to show your username." value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
         <Item label="Avatar" note="PNG, JPEG, GIF or WebP, up to 4 MB.">
           <div className="settings-actions">
             {me?.avatar && (
@@ -689,7 +710,7 @@ function AccountPage({ state }: { state: HubState }) {
         <Feedback text={colour.text} />
       </Group>
       <Group title="This device">
-        <TextSetting label="Device name" note="How this device appears in Devices and to others on the hub." value={state.device.name} max={64} onSave={(v) => api.renameDevice(state.device.id, v).then(() => store.loadState())} />
+        <TextSetting label="Device name" target={state.device.id} saveMode="recover" latestOnly note="How this device appears in Devices and to others on the hub." value={state.device.name} max={64} onSave={(v) => saveDeviceName(state.device.id, v, true)} />
       </Group>
     </Page>
   )
@@ -744,6 +765,8 @@ function DevicesPage() {
   const mounted = useRef(false)
   const revision = useRef(0)
   const current = () => mounted.current && viewer() && store.data.viewerVersion === access
+  // A rename started on another page may finish while this list is loading.
+  const names = useRef(new Map<string, string>())
   const dismiss = () => {
     setRenaming(null)
     setRevoking(null)
@@ -760,15 +783,20 @@ function DevicesPage() {
     setDevices(null)
     void feedback.run(async () => {
       const result = await api.devices()
-      if (current() && request === revision.current) setDevices(result.devices)
+      if (current() && request === revision.current) setDevices(result.devices.map(d => ({ ...d, name: names.current.get(d.id) ?? d.name })))
     })
     // The page is keyed by access revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => {
     mounted.current = true
+    const update = (id: string, name: string) => {
+      names.current.set(id, name)
+      setDevices(list => list?.map(d => d.id === id ? { ...d, name } : d) ?? null)
+    }
+    renamed.add(update)
     reload()
-    return () => { mounted.current = false }
+    return () => { mounted.current = false; renamed.delete(update) }
   }, [reload])
   const [busy, setBusy] = useState(false)
   const revoke = (targets: DeviceInfo[], done: string) => {
@@ -805,18 +833,13 @@ function DevicesPage() {
                   <TextSetting
                     target={d.id}
                     saveMode="explicit"
+                    latestOnly
                     label="Device name"
                     value={d.name}
                     max={64}
-                    onSave={async (v) => {
-                      if (!current() || busy) return
-                      const request = ++revision.current
-                      const result = await api.renameDevice(d.id, v)
-                      if (!current() || request !== revision.current) return
-                      setDevices(result.devices)
-                      dismiss()
-                      if (d.current) void store.loadState()
-                    }}
+                    disabled={busy}
+                    onSave={(v) => saveDeviceName(d.id, v, d.current)}
+                    onSaved={dismiss}
                   />
                   <button className="button medium" onClick={() => setRenaming(null)}>
                     Cancel
