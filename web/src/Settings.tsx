@@ -2324,7 +2324,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
       </Group>
       {FORUM_TYPES.has(channel.type) && (
         <Group title="Tags" note={can(P.MANAGE_CHANNELS, channel) ? `Up to ${MAX_FORUM_TAGS} tags people add to their posts, to sort and filter them. Moderators only: just people with Manage threads can apply that tag.` : 'You need Manage channels to change the tags.'}>
-          <ForumTagsEditor forum={channel} disabled={!can(P.MANAGE_CHANNELS, channel)} onError={(run) => void tagsFeedback.run(run)} />
+          <ForumTagsEditor forum={channel} disabled={!can(P.MANAGE_CHANNELS, channel)} run={(save) => tagsFeedback.run(save)} />
           <Feedback text={tagsFeedback.text} />
         </Group>
       )}
