@@ -883,7 +883,11 @@ class Store {
       if (previous && !handoff && !resume) for (const id of this.shown.keys()) {
         const page = this.data.messages[id]
         const version = historyVersion(state, id)
-        if (!version || version === historyVersion(previous, id) || !this.channel(id) || !page || page.loading || page.readAt === version) continue
+        if (!this.channel(id) || !page) continue
+        // The change can also have overtaken a saved page's catch-up, which would stay behind. One
+        // still on its way is followed by another.
+        const behind = !!page.staleFrom && !this.catchUps.get(id)?.retry
+        if (!behind && (page.loading || !version || version === historyVersion(previous, id) || page.readAt === version)) continue
         void this.loadMessages(id, { refresh: true, inPlace: true }).catch(() => {})
       }
     }
@@ -1330,9 +1334,12 @@ class Store {
       changed: read.changed,
       valid: () => {
         const now = this.channel(channel)
-        return !pendingAccess && !this.data.pendingAccess && accessVersion === this.data.accessVersion &&
+        // Every access change raises the version, so a read begun before one never counts. A read
+        // begun while a check is under way was allowed by the hub after that change: the check's
+        // own answer may bring new permissions, and the read stands while they allow history.
+        return accessVersion === this.data.accessVersion && (!this.data.pendingAccess || pendingAccess === this.data.pendingAccess) &&
           (!scope || (scope.type === now?.type && scope.guild_id === now.guild_id &&
-            scope.parent_id === now.parent_id && scope.permissions === now.permissions))
+            scope.parent_id === now.parent_id && (scope.permissions === now.permissions || (!!pendingAccess && readable(now)))))
       },
       finish: () => this.readingHistory.delete(read),
     }
@@ -1554,7 +1561,11 @@ class Store {
         this.refreshAfter.add(channelId)
         return true
       }
-      if (now) this.setMessages(channelId, { ...now, loading: false, initialPending: undefined, initialFailed: firstPage || undefined }, false)
+      // An access change overtook the first page of a chat with nothing to show: ask again, now under
+      // the new access. A saved page stays up, and is caught up when the check lands (loadState).
+      const again = !failed && firstPage && !catchUp?.signal.aborted && !!this.channel(channelId)
+      if (again) this.refreshAfter.add(channelId)
+      if (now) this.setMessages(channelId, { ...now, loading: false, initialPending: again || undefined, initialFailed: (!again && firstPage) || undefined }, false)
       return true
     }
     try {
@@ -1600,7 +1611,7 @@ class Store {
       let save = true
       if (saved?.length && scope && account?.me.id && account.bot?.id) {
         const valid = () => epoch === this.accountEpoch && viewerVersion === this.data.viewerVersion &&
-          history.valid() && readable(this.channel(channelId)) &&
+          history.valid() && !this.data.pendingAccess && readable(this.channel(channelId)) &&
           this.data.state?.me.id === account.me.id && this.data.state.bot.id === account.bot.id &&
           historyVersion(this.data.state, channelId) === readAt
         const usable = now?.loading && valid() && typeof page.hasMore === 'boolean' && page.messages.every((m, i) =>
