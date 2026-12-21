@@ -14,7 +14,8 @@ import { HttpError } from './auth.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
-import { previewText } from './preview-text.ts'
+import { messagePreview } from './preview-text.ts'
+
 
 const NO_BOTS: ReadonlySet<string> = new Set()
 
@@ -79,10 +80,7 @@ export class DirectMessages {
   // carries it too (events.ts), so neither side re-reads the list for it.
   async lastMessage(channelId: string) {
     const row = await this.hub.twin.prisma.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true, authorId: true, content: true, attachments: true } })
-    if (!row) return null
-    let files = 0
-    try { files = (JSON.parse(row.attachments) as unknown[]).length } catch {}
-    return { id: row.id, author_id: row.authorId, content: previewText(row.content), attachments: files }
+    return row ? messagePreview(row) : null
   }
 
   // Opens (or returns) the DM with a person who shares a server, or with a machine the viewer can see.

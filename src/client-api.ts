@@ -44,6 +44,7 @@ import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } fr
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
 import { PROJECTS_FEATURE } from './machine-projects.ts'
+import { messagePreview } from './preview-text.ts'
 
 const PROJECTS_ROW_MS = 8_000
 
@@ -771,13 +772,17 @@ export class ClientApi {
     const threads = channels.filter(c => THREAD_TYPES.has(c.type))
     const tips = new Map(threads.flatMap(c => c.lastMessageId && ((view.listed.get(c.id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n ? [[c.lastMessageId, c.id] as const] : []))
     const writers = new Map<string, string>()
+    const tipped = new Map<string, ReturnType<typeof messagePreview>>()
     if (tips.size) {
       const ids = [...tips.keys()]
       const [replies, carriers] = await Promise.all([
-        this.prisma.message.findMany({ where: { id: { in: ids } }, select: { id: true, channelId: true, authorId: true } }),
+        this.prisma.message.findMany({ where: { id: { in: ids } }, select: { id: true, channelId: true, authorId: true, content: true, attachments: true } }),
         this.hub.boards.carriers(ids),
       ])
-      for (const row of replies) if (tips.get(row.id) === row.channelId && !carriers.has(row.id)) writers.set(row.channelId, row.authorId)
+      for (const row of replies) if (tips.get(row.id) === row.channelId && !carriers.has(row.id)) {
+        writers.set(row.channelId, row.authorId)
+        tipped.set(row.channelId, messagePreview(row))
+      }
     }
     const read = await this.hub.store.readState(v.userId)
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
@@ -807,7 +812,7 @@ export class ClientApi {
       guild: primary ? { id: primary.id, name: primary.name } : null,
       channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
       // original_title, title_history, role_line, lifecycle: thread-names.ts.
-      threads: threads.map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) })),
+      threads: threads.map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), last_message: tipped.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) })),
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // pending: never had a device (imported from Discord, or invited and not joined yet).
       // discord: pending and brought from Discord by a machine's mirror; their presence is not known here.

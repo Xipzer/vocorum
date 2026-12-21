@@ -25,3 +25,11 @@ export function previewText(content: string) {
   if (inSpoiler) return content.slice(0, Math.max(at, inSpoiler[0] + 3)) + '||'
   return content.slice(0, at)
 }
+
+// A list line's message (DmPreview): who sent it, its words cut to a line's worth, how many files.
+// The DM list and a thread's card under its starter (client-api.ts state, events.ts) both use it.
+export function messagePreview(row: { id: string; authorId: string; content: string; attachments: string }) {
+  let files = 0
+  try { files = (JSON.parse(row.attachments) as unknown[]).length } catch {}
+  return { id: row.id, author_id: row.authorId, content: previewText(row.content), attachments: files }
+}

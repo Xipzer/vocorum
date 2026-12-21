@@ -15,6 +15,7 @@ import type { Hub } from './hub.ts'
 import type { DeviceUi } from './store.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { PLATFORMS } from './telemetry.ts'
+import { messagePreview } from './preview-text.ts'
 
 const LOG_LARGE = process.env['VOCORUM_DEBUG'] === '1'
 // With VOCORUM_DEBUG=1, as the request lines are: one line when a device's socket opens or closes,
@@ -484,12 +485,12 @@ export class ClientEvents {
     const thread = await db.channel.findUnique({ where: { id: channelId }, select: { type: true, lastMessageId: true } })
     if (!thread || !THREAD_TYPES.has(thread.type) || thread.lastMessageId !== deleted) return
     // A thread can have one hidden Workspace carrier above its last real reply.
-    const rows = await db.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 2, select: { id: true, authorId: true } })
+    const rows = await db.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 2, select: { id: true, authorId: true, content: true, attachments: true } })
     const carriers = await this.hub.boards.carriers(rows.map(row => row.id))
     const last = rows.find(row => !carriers.has(row.id))
     const id = last?.id ?? null
     const saved = await db.channel.updateMany({ where: { id: channelId, lastMessageId: deleted }, data: { lastMessageId: id } })
-    if (saved.count) return { last_message_id: id, last_author_id: last?.authorId }
+    if (saved.count) return { last_message_id: id, last_author_id: last?.authorId, last_message: last ? messagePreview(last) : null }
   }
 
   private async dispatch(event: string, data: Data) {

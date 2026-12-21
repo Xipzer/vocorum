@@ -62,7 +62,8 @@ test('a thread from a message has the message id, and the message carries the th
   const latest = await thread.send('Checking now.')
   await latest.delete()
   const removed = await waitFor(() => events.find(e => e.t === 'MESSAGE_DELETE' && e.d.id === latest.id))
-  const expected = { last_message_id: previous.id, last_author_id: previous.author.id }
+  // The card under the starter shows the reply's words, as Discord does (parity MSG-020).
+  const expected = { last_message_id: previous.id, last_author_id: previous.author.id, last_message: { id: previous.id, author_id: previous.author.id, content: 'Please check the second example.', attachments: 0 } }
   expect(removed.d).toMatchObject(expected)
   expect((await phone.json('/client/state')).threads.find((c: { id: string }) => c.id === thread.id)).toMatchObject(expected)
   ws.close()
