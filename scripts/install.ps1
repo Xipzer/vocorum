@@ -95,10 +95,10 @@ if ($again) {
     if ($LASTEXITCODE -ne 0) { Write-Host "Could not get the newest version. Going on with the one in $HomeDir." }
   }
 }
-& $Node bin\vocorum.js setup --open 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host
+& $Node bin\vocorum.js setup --open --again 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host
 $ErrorActionPreference = 'Stop'
 $url = ($out | Select-String '^Open (http\S+) in a browser' | Select-Object -Last 1).Matches.Groups[1].Value
-if (-not $url) { Fail "Setup did not finish. What it said is above; run it again with: cd $HomeDir; & '$Node' bin\vocorum.js setup --open" }
+if (-not $url) { Fail "Setup did not finish. What it said is above; run it again with: cd $HomeDir; & '$Node' bin\vocorum.js setup --open --again" }
 
 if (-not $NoBrowser) { Start-Process $url }
 Write-Host "`nVocorum is running at $url`nIts welcome page has the next steps. To add your phone or another computer: vocorum setup"

@@ -77,6 +77,7 @@ Sets up the hub on this machine in one go, and is safe to run again.
                 port to other machines (ssh -L or -R, socat): whoever reaches the forward
                 counts as this computer. Add your other devices later with: vocorum setup.
                 Ask for pairing here too with: vocorum config set localAccess off
+  --again       with --open, as the install script runs it: a hub whose devices sign in stays that way
   --dry-run     show what it would do, change nothing
   --yes         go ahead without asking (agents: only after the person said yes)
   --address IP  listen on this private address instead of the one found
@@ -257,7 +258,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'open', 'check', 'replace', 'delete-data', 'app', 'here', 'no-service', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'threads', 'kimaki-keep'])
+const BOOLEAN = new Set(['help', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'no-service', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'threads', 'kimaki-keep'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -358,6 +359,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       names: str(flags['name'])?.split(','),
       allow: str(flags['allow'])?.split(','),
       open: flags['open'] === true,
+      again: flags['again'] === true,
       service: flags['no-service'] !== true,
       yes: flags['yes'] === true,
       dryRun: flags['dry-run'] === true,
@@ -379,6 +381,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         return
       }
       if (result.open) console.log(`\nOpen ${result.open} in a browser on this computer. No code or passkey is needed.${result.pairing ? '' : '\nTo add your phone or another computer later: vocorum setup'}`)
+      else if (flags['again'] === true && result.devices) console.log(`\nOpen ${result.devices} in a browser on a paired device. This computer signs in too, as before.`)
       if (links && result.pairing) await printPairing(links, result.pairing.code, result.pairing.ttlMinutes)
       if (result.listener?.localApp) console.log('\nFor the Vocorum app on this computer: vocorum pair <a name for it> --app --here')
     })

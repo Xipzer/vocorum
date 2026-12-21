@@ -103,11 +103,11 @@ if [ "${again:-}" = yes ]; then
 fi
 log=$(mktemp)
 # The first run installs the packages (about 290 MB) and builds the app: a minute or two.
-"$NODE" bin/vocorum.js setup --open 2>&1 | tee "$log"
+"$NODE" bin/vocorum.js setup --open --again 2>&1 | tee "$log"
 # Setup's last lines name the address only when it finished.
 url=$(sed -n 's/^Open \(http[^ ]*\) in a browser.*/\1/p' "$log" | tail -1)
 rm -f "$log"
-[ -n "$url" ] || fail "Setup did not finish. What it said is above; run it again with: cd $HOME_DIR && $NODE bin/vocorum.js setup --open"
+[ -n "$url" ] || fail "Setup did not finish. What it said is above; run it again with: cd $HOME_DIR && $NODE bin/vocorum.js setup --open --again"
 
 if [ "$BROWSER" = yes ]; then
   if command -v open >/dev/null 2>&1 && [ "$(uname -s)" = Darwin ]; then open "$url"

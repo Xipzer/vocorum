@@ -12,7 +12,7 @@ import path from 'node:path'
 import { ask } from './ask.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
+import { deviceListener, HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner } from './folder-owner.ts'
 import { installTask, launchdFile, launchdLabel, NODE_MIN, nodeSupported, restartTask, taskState, tool, WINDOWS } from './platform.ts'
@@ -217,7 +217,9 @@ export async function detectNetwork(): Promise<Network> {
 
 // open: this computer uses the hub at http://localhost with no code or passkey, and no other
 // device can connect unless an address is given as well.
-export type SetupOptions = { port?: number; address?: string; names?: string[]; allow?: string[]; open?: boolean; service: boolean; yes: boolean; dryRun: boolean; json: boolean; repo: string }
+// again: asked by the install script, which opens a new hub and is also how one is updated: a hub whose
+// devices sign in (set up for other devices, or localAccess turned off since) stays as its owner has it.
+export type SetupOptions = { port?: number; address?: string; names?: string[]; allow?: string[]; open?: boolean; again?: boolean; service: boolean; yes: boolean; dryRun: boolean; json: boolean; repo: string }
 type Step = { step: string; status: 'done' | 'already' | 'planned' | 'skipped' | 'failed'; detail: string; fix?: string }
 
 // Node flags that keep an idle hub small; they only work on the command line, not in NODE_OPTIONS.
@@ -257,7 +259,9 @@ function launchdPlist(paths: HubPaths, repo: string) {
 `
 }
 
-export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ steps: Step[]; checks: Check[]; network: Network; listener: PrivateListenerConfig | null; pairing: { code: string; ttlMinutes: number } | null; open: string | null }> {
+export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ steps: Step[]; checks: Check[]; network: Network; listener: PrivateListenerConfig | null; pairing: { code: string; ttlMinutes: number } | null; open: string | null; devices: string | null }> {
+  const set = loadConfig(paths)
+  const options: SetupOptions = asked.again && set && set.localAccess !== 'open' && deviceListener(set) ? { ...asked, open: false } : asked
   const steps: Step[] = []
   const log = (s: Step) => {
     steps.push(s)
@@ -351,7 +355,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
     console.log('Vocorum setup will:')
     for (const line of plan) console.log(`  - ${line}`)
   }
-  if (options.dryRun) return { steps: plan.map((detail) => ({ step: 'plan', status: 'planned', detail })), checks: [], network, listener, pairing: null, open: null }
+  if (options.dryRun) return { steps: plan.map((detail) => ({ step: 'plan', status: 'planned', detail })), checks: [], network, listener, pairing: null, open: null, devices: null }
   // Opening a listener to other devices needs the person's yes, not just an agent's.
   if (forDevices && !options.yes && !(existing?.privateListener?.address === forDevices.address)) {
     if (!process.stdin.isTTY) throw new Error('This opens the hub to your own devices on your private network. Ask the person, then run again with --yes.')
@@ -512,5 +516,5 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   } finally {
     store.close()
   }
-  return { steps, checks, network, listener, pairing, open: open ? `http://localhost:${config.port}` : null }
+  return { steps, checks, network, listener, pairing, open: open ? `http://localhost:${config.port}` : null, devices: publicUrl }
 }

@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { hubPaths, initHub } from '../src/config.ts'
+import { hubPaths, initHub, loadConfig } from '../src/config.ts'
 import { hubLatency } from '../src/doctor.ts'
 import { setup } from '../src/setup.ts'
 import { waitFor } from './helpers.ts'
@@ -172,6 +172,18 @@ test('another program on the hub’s port is not taken for the hub, nor given it
   } finally {
     other.close()
   }
+})
+
+test('installing again keeps a hub whose devices sign in that way', async () => {
+  const paths = hubPaths(path.join(root, 'state'))
+  const again = { ...built('process.exit(1)'), again: true }
+  initHub(paths, { port: 47999, privateListener: { address: '127.0.0.2', port: 47998, httpPort: 47997, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.2/32'] } })
+  const kept = await setup(paths, again)
+  expect(loadConfig(paths)!.localAccess ?? null).toBe(null)
+  expect(kept).toMatchObject({ open: null, devices: 'https://hub.home.arpa:47998' })
+  // One open on this computer stays open, and --open alone still opens it: the person says so.
+  expect((await setup(paths, { ...again, again: false })).open).toBe('http://localhost:47999')
+  expect((await setup(paths, again)).open).toBe('http://localhost:47999')
 })
 
 test('setup says at once why the hub did not start', async () => {
