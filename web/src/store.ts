@@ -287,6 +287,8 @@ type ThreadRepair = {
   preview: DmPreview | null
 }
 
+type ThreadEdit = { thread: Channel; access: number | undefined; before: DmPreview; after: DmPreview }
+
 type Receipt = { at: string; base?: string; key?: string; member?: string }
 class Store {
   data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null, opened: {} }
@@ -791,6 +793,7 @@ class Store {
       // to the snapshot's tail, not to another (possibly newer) arrival.
       for (const [type, data] of handoff ? [] : changes) {
         if (type === 'DM_PREVIEW') this.replayPreview(data)
+        else if (type === 'THREAD_EDIT') this.replayThreadEdit(data)
         else if (type === 'THREAD_REPAIR') this.repairThread(data)
         else if (type !== 'MESSAGE_CREATE') this.applyEvent(type, data, true)
         else if (this.channel(data.channelId) && snowflakeGt(data.id, lasts[data.channelId])) {
@@ -2198,14 +2201,30 @@ class Store {
     for (const t of this.data.state?.threads ?? []) if (t.parent_id === channelId && this.data.messages[t.id]?.list.some((m) => gone.has(m.id))) this.patchMessages(t.id, remove)
   }
 
-  // An older state in flight can still name the missing reply. Repair only
-  // the same visible card, never a later count, grant, writer or new reply.
-  private repairThread({ thread, last, access, card, preview }: ThreadRepair) {
+  private visibleThread(thread: Channel, access: number | undefined) {
     const { state, pendingAccess, accessVersion } = this.data
     const current = state && byId(state.threads, thread.id)
     if (!current || pendingAccess || access !== accessVersion || thread.permissions !== current.permissions ||
-        current.parent_id !== thread.parent_id || current.type !== thread.type || current.message_count !== thread.message_count ||
-        this.lasts[thread.id] !== last) return false
+        current.guild_id !== thread.guild_id || current.parent_id !== thread.parent_id || current.type !== thread.type) return
+    return current
+  }
+
+  // While a missing tail is still shown, its predecessor can be edited.
+  // A state request already in flight may name that predecessor. Replay only
+  // the observed change to its old words, never restore a withheld preview.
+  private replayThreadEdit({ thread, access, before, after }: ThreadEdit) {
+    const shown = this.preview(thread.id)
+    if (!this.visibleThread(thread, access) || this.lasts[thread.id] !== before.id ||
+        this.lastWriter(thread.id) !== before.author_id || shown?.id !== before.id ||
+        shown.author_id !== before.author_id || shown.content !== before.content || shown.attachments !== before.attachments) return
+    this.previews.set(thread.id, after)
+  }
+
+  // An older state in flight can still name the missing reply. Repair only
+  // the same visible card, never a later count, grant, writer or new reply.
+  private repairThread({ thread, last, access, card, preview }: ThreadRepair) {
+    const current = this.visibleThread(thread, access)
+    if (!current || current.message_count !== thread.message_count || this.lasts[thread.id] !== last) return false
     if (card.last_message_id !== last) {
       this.previews.set(thread.id, preview)
       this.writers.set(thread.id, preview?.author_id)
@@ -2214,6 +2233,11 @@ class Store {
     this.upsertChannel({ id: thread.id, type: thread.type, message_count: card.message_count })
     return true
   }
+
+  // Reads started on the same thread object can finish in either order.
+  // A page proving the absence of a row the installed page still contained
+  // is newer. Any intervening thread update replaces the installed object.
+  private threadRepairs = new WeakMap<Channel, { installed: Channel; last: string | undefined; present: Set<string> }>()
 
   // A single-message 404 can also mean a different reader. Only a new,
   // authorised history page spanning this row can establish its absence.
@@ -2265,11 +2289,15 @@ class Store {
           !Number.isSafeInteger(card.message_count) || card.message_count < rows.length || card.last_message_id === id) return
       const newest = card.last_message_id
       if (newest !== null && (typeof newest !== 'string' || !/^\d{1,20}$/.test(newest))) return
+      const prior = this.threadRepairs.get(thread)
+      if (prior && (channel !== prior.installed || !prior.present.has(id))) return
+      const base = prior ? prior.installed : thread
+      const tipId = prior ? prior.last : last
       // A bounded page can correct the count, but never identifies a new
       // writer outside its range. Leave an unchanged tip (and any edit) alone.
       let preview: DmPreview | null = null
-      if (newest !== last) {
-        if (before || last !== id) return
+      if (newest !== tipId) {
+        if (before || tipId !== id) return
         const reply = rows.at(-1)
         if (newest === null ? reply || card.message_count !== 0 : reply?.id !== newest) return
         const cached = live.find(m => m.id === newest && m.channel_id === channelId)
@@ -2278,8 +2306,13 @@ class Store {
         if (tip?.author?.id && !tip.board_carrier && !reply?.board_carrier && !tip.private_reply && !unfinished(tip))
           preview = replyPreview(tip)
       }
-      const change = { thread, last, access, card, preview }
-      if (this.repairThread(change) && this.stateLoads.size) this.duringStateLoad('THREAD_REPAIR', change)
+      const change = { thread: base, last: tipId, access, card, preview }
+      if (!this.repairThread(change)) return
+      const installed = this.channel(channelId)!
+      const present = new Set(rows.map(m => m.id))
+      if (newest) present.add(newest)
+      this.threadRepairs.set(thread, { installed, last: newest ?? undefined, present })
+      if (this.stateLoads.size) this.duringStateLoad('THREAD_REPAIR', change)
     })
   }
 
@@ -2544,6 +2577,13 @@ class Store {
             const here = /^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null
             if (forkToOpen(d.channel_id, d.id, here)) goTo(`#/c/${forkThread}`)
             else this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
+          }
+          if (this.stateLoads.size && !this.data.pendingAccess && this.previews.all[d.channel_id]?.id !== d.id) {
+            const thread = this.data.state && byId(this.data.state.threads, d.channel_id)
+            const old = thread && this.data.messages[d.channel_id]?.list.find(m => m.channel_id === d.channel_id && m.id === d.id)
+            if (thread && old && old.author?.id && old.author.id === d.author?.id &&
+                !old.board_carrier && !d.board_carrier && !old.private_reply && !d.private_reply && !unfinished(old) && !unfinished(d))
+              this.duringStateLoad('THREAD_EDIT', { thread, access: this.data.accessVersion, before: replyPreview(old), after: replyPreview(d) })
           }
           this.replaceMessage(d as Message)
           if (this.previews.all[d.channel_id]?.id === d.id) this.livePreview(d.channel_id, { ...this.previews.all[d.channel_id]!, content: previewText(d.content ?? ''), attachments: d.attachments?.length ?? 0 })

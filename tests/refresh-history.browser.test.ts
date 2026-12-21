@@ -2,6 +2,62 @@ import { expect, test, vi } from 'vitest'
 import { store } from '../web/src/store.ts'
 import { api, type HubState, type Message } from '../web/src/api.ts'
 
+test.each(['earlier first', 'later first', 'live count', 'live identical', 'arrival', 'regrant', 'new edit'] as const)(
+  'overlapping thread repairs: %s', async order => {
+    const s = new (store.constructor as new () => typeof store)()
+    const row = (id: string) => ({
+      id, channel_id: '8', author: { id: `9${id}` }, content: `Row ${id}`, timestamp: new Date(Number(id)).toISOString(),
+    } as Message)
+    const first = row('11'), middle = row('12'), last = row('13')
+    const channel = { id: '8', type: 11, parent_id: '5', permissions: '68608' }
+    s.data.state = { me: { id: '7' }, channels: [], threads: [] } as unknown as HubState
+    const card = (m: Message, count: number) => s['upsertChannel']({
+      ...channel, message_count: count, last_message_id: m.id, last_author_id: m.author.id,
+      last_message: { id: m.id, content: m.content, author_id: m.author.id, attachments: 0 },
+    })
+    card(last, 3)
+    s.data.messages['8'] = { list: [first, middle, last], loading: false, hasMore: false }
+    s.data.seen = { '8': '11' }
+    const a = Promise.withResolvers<Awaited<ReturnType<typeof api.messages>>>()
+    const b = Promise.withResolvers<Awaited<ReturnType<typeof api.messages>>>()
+    const read = vi.spyOn(api, 'messages').mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
+    try {
+      const active = () => s.data.accessVersion === undefined
+      const middleRead = s.recheckHistoryRow('8', middle.id, active)
+      const lastRead = s.recheckHistoryRow('8', last.id, active)
+      const earlier = () => {
+        a.resolve({ messages: [first, last], hasMore: false, thread_card: { id: '8', message_count: 2, last_message_id: '13' } })
+        return middleRead
+      }
+      const later = () => {
+        b.resolve({ messages: [first], hasMore: false, thread_card: { id: '8', message_count: 1, last_message_id: '11' } })
+        return lastRead
+      }
+      if (order === 'later first') {
+        await later()
+        await earlier()
+      } else {
+        await earlier()
+        if (order === 'live count') card(last, 7)
+        if (order === 'live identical') card(last, 2)
+        if (order === 'arrival') card(row('14'), 3)
+        if (order === 'regrant') s.data.accessVersion = 2
+        if (order === 'new edit') s.replaceMessage({ ...first, content: 'Edited' })
+        await later()
+      }
+      const repaired = ['earlier first', 'later first', 'new edit'].includes(order)
+      const tip = repaired ? first : order === 'arrival' ? row('14') : last
+      expect(s.channel('8')?.message_count).toBe(repaired ? 1 : order === 'live count' ? 7 : order === 'arrival' ? 3 : 2)
+      expect(s.lasts['8']).toBe(tip.id)
+      expect(s.lastWriter('8')).toBe(tip.author.id)
+      expect(s.preview('8')?.content).toBe(order === 'new edit' ? 'Edited' : tip.content)
+      expect(s.data.messages['8']!.list.map(m => m.id)).toEqual(order === 'regrant' ? ['11', '13'] : ['11'])
+      expect(s.data.seen).toEqual({ '8': '11' })
+      expect(read).toHaveBeenCalledTimes(2)
+    } finally { read.mockRestore() }
+  },
+)
+
 test.each(['edited neighbour', 'edited target', 'new reply', 'updated count', 'lost access', 'hidden carrier',
   'empty', 'wrong thread', 'legacy', 'uncovered', 'bounded'] as const)('thread summary with delayed history: %s', async scenario => {
   const s = new (store.constructor as new () => typeof store)()

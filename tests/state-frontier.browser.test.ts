@@ -144,6 +144,54 @@ test('Home shares a scheduled permission check and refreshes again if that check
   expect(read).toHaveBeenCalledTimes(3)
 })
 
+test.each(['prior text', 'two edits', 'newer text', 'newer attachments', 'different writer', 'hidden preview',
+  'new grant', 'other viewer', 'other tip', 'other parent', 'permissions changed'] as const)(
+  'an edited replacement during a delayed thread snapshot: %s', async kind => {
+    const s = fresh()
+    const row = (id: string) => ({
+      id, channel_id: '8', content: `Row ${id}`, author: { id }, timestamp: new Date(Number(id)).toISOString(),
+    } as Message)
+    const state = (id: string, count: number, user = '1') => {
+      const value = snapshot(user)
+      const thread: ChannelIn = {
+        id: '8', type: 11, parent_id: '5', permissions: '68608', message_count: count, last_message_id: id, last_author_id: id,
+        last_message: { id, author_id: id, content: row(id).content, attachments: 0 },
+      }
+      return { ...value, threads: [thread] }
+    }
+    await hold(state('13', 3), s).land()
+    const first = row('11'), middle = row('12')
+    s.data.messages['8'] = { list: [first, middle, row('13')], loading: false, hasMore: false }
+    const page = Promise.withResolvers<Awaited<ReturnType<typeof api.messages>>>()
+    const history = vi.spyOn(api, 'messages').mockReturnValueOnce(page.promise)
+    const checked = s.recheckHistoryRow('8', '13', () => true)
+    const id = kind === 'other tip' ? '14' : '12'
+    const incoming = state(id, 2, kind === 'other viewer' ? '7' : '1')
+    const thread = incoming.threads[0]!
+    if (kind === 'newer text') thread.last_message!.content = 'Newer'
+    if (kind === 'newer attachments') thread.last_message!.attachments = 1
+    if (kind === 'other parent') thread.parent_id = '6'
+    if (kind === 'permissions changed') thread.permissions = '1024'
+    if (kind === 'different writer') thread.last_author_id = thread.last_message!.author_id = '9'
+    if (kind === 'hidden preview') { delete thread.last_message; delete thread.last_author_id }
+    const delayed = hold(incoming, s)
+    s.apply('MESSAGE_UPDATE', { ...middle, content: 'Edited' })
+    if (kind === 'two edits') s.apply('MESSAGE_UPDATE', { ...middle, content: 'Edited again' })
+    page.resolve({ messages: [first, middle], hasMore: false, thread_card: { id: '8', message_count: 2, last_message_id: '12' } })
+    await checked
+    const edit = kind === 'two edits' ? 'Edited again' : 'Edited'
+    expect(s.preview('8')?.content).toBe(edit)
+    if (kind === 'new grant') s.data.accessVersion = 2
+    await delayed.land()
+    expect(s.lasts['8']).toBe(id)
+    expect(s.channel('8')?.message_count).toBe(2)
+    expect(s.lastWriter('8')).toBe(thread.last_author_id)
+    expect(s.preview('8')?.attachments).toBe(thread.last_message?.attachments)
+    expect(s.preview('8')?.content).toBe(kind === 'prior text' || kind === 'two edits' ? edit : thread.last_message?.content)
+    expect(history).toHaveBeenCalledTimes(1)
+  },
+)
+
 test.each(['old', 'newer', 'hidden', 'other viewer', 'access changed'] as const)('a state read in flight during thread repair: %s', async kind => {
   const s = fresh()
   const row = (id: string) => ({
