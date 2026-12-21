@@ -837,9 +837,6 @@ select.settings-input {
   width: 72px;
   height: 56px;
   border-radius: var(--r-control);
-  background:
-    radial-gradient(circle at 75% 70%, var(--tile-accent) 0 5px, transparent 5.5px),
-    linear-gradient(90deg, var(--tile-frame) 0 32%, var(--tile-chat) 32%);
   box-shadow: inset 0 0 0 1px rgb(var(--tint-rgb) / 0.14);
   transition: box-shadow var(--fast);
 }
@@ -904,37 +901,44 @@ select.settings-input {
   border-radius: var(--r-float);
   background: center / cover no-repeat;
 }
-/* A colour theme's swatch, as Discord's grid: 48 square, 8 apart, its name in its tooltip. */
+/* Discord's swatch rows (Default Themes, Color Themes): a plain square of the theme, 48 square,
+   8 apart, its name in its tooltip. */
 .settings-themes.swatches {
-  gap: 8px;
+  gap: var(--swatch-gap);
 }
 .settings-theme-tile.swatch {
-  width: 48px;
-  height: 48px;
+  width: var(--swatch-size);
+  height: var(--swatch-size);
 }
-/* A phone: the themes share one row, each its part of the width (five of 72 wrapped, Onyx alone
-   on a second row); the tile keeps its shape. */
+/* Our own theme's square carries the V: beside Onyx it is one dark square of two. Its ground is
+   that theme's in every theme, so the V is always the light one. */
+.settings-theme-tile.swatch > svg:not(.settings-theme-check) {
+  position: absolute;
+  inset: 8px;
+  color: #f4f4f6;
+}
+/* A phone: the squares keep their size and the columns spread to both edges, so every row of
+   either list ends at the content's edge and the two lists share their columns. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .settings-themes.looks {
+  .settings-themes.swatches {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
-    gap: 16px 8px;
+    grid-template-columns: repeat(auto-fill, var(--swatch-size));
+    justify-content: space-between;
   }
-  .settings-themes.looks .settings-theme {
-    min-width: 0;
-  }
-  .settings-themes.looks .settings-theme-tile {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 72 / 56;
-  }
-  .settings-themes.looks .settings-theme-label {
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+}
+/* A part of a section with no row of its own in the nav (Discord's Default Themes, Color Themes). */
+.settings-subhead {
+  margin: 24px 0 4px;
+  font: var(--settings-label-font);
+  color: var(--text-strong);
+}
+.settings-subhead-value {
+  margin-left: 8px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.settings-subhead + .settings-note {
+  margin-bottom: 4px;
 }
 .settings-theme-label {
   font: 500 14px/18px var(--font);

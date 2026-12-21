@@ -11,7 +11,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
 import { api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
-import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme, type ThemeInfo } from './themes.ts'
+import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme } from './themes.ts'
 import { APP_ICONS, iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
 import { setShowTouches, showingTouches } from './telemetry.ts'
 import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
@@ -1002,24 +1002,34 @@ function NotificationsPage({ state }: { state: HubState }) {
   )
 }
 
-// Each tile previews its theme: the frame colour on the left, the chat on the right, the accent as a dot.
-function ThemeTiles({ themes: THEMES, value, onChange }: { themes: ThemeInfo[]; value: Theme; onChange: (theme: Theme) => void }) {
+// Discord's swatch rows (Default Themes, Color Themes): plain squares, each named in its tooltip and
+// to a screen reader, the one in use ringed and ticked. A finger has no tooltip and four of the
+// themes are dark squares, so the row's heading names the one in use, and ours carries the V.
+type Swatch = { id: string; label: string; fill: string; ours?: boolean }
+function Swatches({ title, note, label, name, items, value, onChange }: { title: string; note?: string; label: string; name: string; items: Swatch[]; value: string; onChange: (id: string) => void }) {
   return (
-    <div className="settings-themes looks" role="radiogroup" aria-label="Theme">
-      {THEMES.map((t) => (
-        <label key={t.id} className={`settings-theme${value === t.id ? ' on' : ''}`}>
-          <input type="radio" name="theme" value={t.id} checked={value === t.id} onChange={() => onChange(t.id)} />
-          <span className="settings-theme-tile" aria-hidden="true" style={{ '--tile-frame': t.frame, '--tile-chat': t.chat, '--tile-accent': t.accent } as CSSProperties}>
-            {value === t.id && (
-              <svg className="settings-theme-check" viewBox="0 0 24 24">
-                <path d="M6 12.5l4 4L18 8" />
-              </svg>
-            )}
-          </span>
-          <span className="settings-theme-label">{t.label}</span>
-        </label>
-      ))}
-    </div>
+    <>
+      <h4 className="settings-subhead">
+        {title}
+        <span className="settings-subhead-value">{items.find((s) => s.id === value)?.label}</span>
+      </h4>
+      {note && <p className="settings-note">{note}</p>}
+      <div className="settings-themes swatches" role="radiogroup" aria-label={label}>
+        {items.map((s) => (
+          <label key={s.id} className={`settings-theme${value === s.id ? ' on' : ''}`} title={s.label}>
+            <input type="radio" name={name} value={s.id} checked={value === s.id} aria-label={s.label} onChange={() => onChange(s.id)} />
+            <span className="settings-theme-tile swatch" aria-hidden="true" style={{ background: s.fill }}>
+              {s.ours && <VocorumGlyph size={32} />}
+              {value === s.id && (
+                <svg className="settings-theme-check" viewBox="0 0 24 24">
+                  <path d="M6 12.5l4 4L18 8" />
+                </svg>
+              )}
+            </span>
+          </label>
+        ))}
+      </div>
+    </>
   )
 }
 
@@ -1156,26 +1166,12 @@ function AppearancePage() {
             <Switch label="Same as device theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on); setGradient(savedGradient()) }} />
           </Item>
         )}
-        <ThemeTiles themes={offered} value={theme} onChange={pickTheme} />
+        <Swatches title="Default themes" label="Theme" name="theme" items={offered.map((t) => ({ id: t.id, label: t.label, fill: t.chat, ours: t.id === 'vocorum' }))} value={theme} onChange={pickTheme} />
+        {colourThemes.length > 0 && (
+          <Swatches title="Colour themes" note="Discord’s, each over the theme it was made for." label="Colour theme" name="theme-gradient" value={gradient ?? ''} onChange={(id) => pickGradient(id || null)}
+            items={[{ id: '', label: 'None', fill: 'var(--bg-2)' }, ...colourThemes.map((g) => ({ id: g.id, label: g.label, fill: g.base === 'light' ? `linear-gradient(rgb(255 255 255 / 0.49) 0 0), ${g.swatch}` : g.swatch }))]} />
+        )}
       </Group>
-      {colourThemes.length > 0 && (
-        <Group title="Colour themes" note="Discord’s colour themes, each over the theme it was made for. Saved on this device.">
-          <div className="settings-themes swatches" role="radiogroup" aria-label="Colour theme">
-            {[{ id: null, label: 'None', swatch: 'var(--bg-2)' }, ...colourThemes].map((g) => (
-              <label key={g.id ?? 'none'} className={`settings-theme${gradient === g.id ? ' on' : ''}`} title={g.label}>
-                <input type="radio" name="theme-gradient" value={g.id ?? ''} checked={gradient === g.id} aria-label={g.label} onChange={() => pickGradient(g.id)} />
-                <span className="settings-theme-tile swatch" aria-hidden="true" style={{ background: 'base' in g && g.base === 'light' ? `linear-gradient(rgb(255 255 255 / 0.49) 0 0), ${g.swatch}` : g.swatch }}>
-                  {gradient === g.id && (
-                    <svg className="settings-theme-check" viewBox="0 0 24 24">
-                      <path d="M6 12.5l4 4L18 8" />
-                    </svg>
-                  )}
-                </span>
-              </label>
-            ))}
-          </div>
-        </Group>
-      )}
       <Group title="Accent colour" note={accent === null ? 'Used for the selection, focus and highlights. It follows the theme until you pick one; a pick holds in every theme. Saved on this device.' : 'Used for the selection, focus and highlights, in every theme. Saved on this device.'} action={accent !== null ? <button className="button small" onClick={() => (pick(null), setCustomOpen(false))}>Use the theme’s colour</button> : undefined}>
         <div className="accent-swatches" role="radiogroup" aria-label="Accent colour">
           {ACCENT_SWATCHES.map(({ id, name, hex }) => (

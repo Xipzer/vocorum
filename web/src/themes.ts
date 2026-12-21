@@ -9,7 +9,7 @@
 import { useSyncExternalStore } from 'react'
 
 export type Theme = string
-export type ThemeInfo = { id: Theme; label: string; frame: string; chat: string; accent: string; light: boolean }
+export type ThemeInfo = { id: Theme; label: string; chat: string; light: boolean }
 export type GradientInfo = { id: string; label: string; swatch: string; base: Theme | null }
 
 // Discord's row order, ours first. A label is the theme's own word.
@@ -20,9 +20,9 @@ const ORDER: Array<{ id: Theme; label: string; light?: boolean }> = [
   { id: 'dark', label: 'Dark' },
   { id: 'onyx', label: 'Onyx' },
 ]
-// Ours is the base sheet, not a data-theme rule: its tile and its browser-bar colour are named here.
+// Ours is the base sheet, not a data-theme rule: its swatch and its browser-bar colour are named here.
 const BUILT_IN: Record<string, Omit<ThemeInfo, 'id' | 'label' | 'light'>> = {
-  vocorum: { frame: '#060608', chat: '#0d0d10', accent: 'var(--vocorum-accent)' },
+  vocorum: { chat: '#0d0d10' },
 }
 const BAR: Record<string, string> = { vocorum: '#060608' }
 /** Names a theme had before: what was stored or typed under them is the theme they became. */
@@ -70,7 +70,7 @@ export function themes(): ThemeInfo[] {
   return ORDER.filter((t) => t.id === 'vocorum' || sheets.has(t.id)).map((t) => {
     const style = sheets.get(t.id)
     const own = BUILT_IN[t.id]
-    return { id: t.id, label: t.label, light: Boolean(t.light), frame: own?.frame ?? style!.getPropertyValue('--bg-1').trim(), chat: own?.chat ?? style!.getPropertyValue('--bg-2').trim(), accent: own?.accent ?? style!.getPropertyValue('--accent').trim() }
+    return { id: t.id, label: t.label, light: Boolean(t.light), chat: own?.chat ?? style!.getPropertyValue('--bg-2').trim() }
   })
 }
 /** Discord's colour themes in the app: each a gradient over a base theme. */

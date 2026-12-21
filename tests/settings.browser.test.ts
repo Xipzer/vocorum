@@ -204,7 +204,7 @@ test.skipIf(!ready)('settings: the Dark theme gives the chat Discord’s colour,
   await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
   const themes = dialog(page).getByRole('radiogroup', { name: 'Theme' })
   await expect.poll(() => themes.getByRole('radio', { name: 'Vocorum' }).isChecked()).toBe(true)
-  await themes.getByText('Dark', { exact: true }).click()
+  await themes.getByTitle('Dark', { exact: true }).click()
   await expect.poll(() => themes.getByRole('radio', { name: 'Dark' }).isChecked()).toBe(true)
   // The accent is its own choice in every theme; with none made, Dark's is Discord's.
   expect(await dialog(page).getByRole('radiogroup', { name: 'Accent colour' }).getByRole('radio', { name: 'Blurple' }).getAttribute('aria-checked')).toBe('true')
@@ -225,7 +225,7 @@ test.skipIf(!ready)('settings: the Dark theme gives the chat Discord’s colour,
 
   await openSettings(page)
   await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
-  await dialog(page).getByRole('radiogroup', { name: 'Theme' }).getByText('Vocorum', { exact: true }).click()
+  await dialog(page).getByRole('radiogroup', { name: 'Theme' }).getByTitle('Vocorum', { exact: true }).click()
   await dialog(page).getByRole('radiogroup', { name: 'Accent colour' }).waitFor()
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
@@ -480,12 +480,12 @@ test.skipIf(!ready)('settings: the accent is a row of round swatches (six preset
   expect(await tokens()).toEqual(['blurple', '#5865f2', '88 101 242', '#ffffff', 'blurple'])
   // It is a choice of its own: it stays under the other theme, and ours can be picked there.
   const themes = dialog(page).getByRole('radiogroup', { name: 'Theme' })
-  await themes.getByText('Dark', { exact: true }).click()
+  await themes.getByTitle('Dark', { exact: true }).click()
   expect(await ring()).toBe('Blurple')
   await group.getByRole('radio', { name: 'Pink' }).click()
   expect(await tokens()).toEqual(['pink', '#ff2e88', '255 46 136', '#0a0a0d', 'pink'])
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--busy-rgb').trim())).toBe('0 210 255')
-  await themes.getByText('Vocorum', { exact: true }).click()
+  await themes.getByTitle('Vocorum', { exact: true }).click()
   expect(await ring()).toBe('Pink')
   // Green (the go buttons' own), white ink.
   await group.getByRole('radio', { name: 'Green' }).click()
@@ -499,12 +499,12 @@ test.skipIf(!ready)('settings: the accent is a row of round swatches (six preset
   if (process.env['HUB_SCREENSHOTS']) {
     // Shot through the picker itself, so its tiles and ticks are the theme on screen.
     for (const theme of ['Vocorum', 'Dark']) {
-      await themes.getByText(theme, { exact: true }).click()
+      await themes.getByTitle(theme, { exact: true }).click()
       await dialog(page).getByRole('heading', { name: 'Accent colour' }).scrollIntoViewIfNeeded()
       await page.waitForTimeout(150)
       await page.screenshot({ path: path.join(shots, `accent-custom-${theme.toLowerCase()}.png`) })
     }
-    await themes.getByText('Vocorum', { exact: true }).click()
+    await themes.getByTitle('Vocorum', { exact: true }).click()
   }
   // Kept, and applied before any app script runs.
   const bare = await context.newPage()
@@ -517,7 +517,7 @@ test.skipIf(!ready)('settings: the accent is a row of round swatches (six preset
   expect(await hex.count()).toBe(0)
   if (process.env['HUB_SCREENSHOTS']) {
     for (const theme of ['Vocorum', 'Dark']) {
-      await themes.getByText(theme, { exact: true }).click()
+      await themes.getByTitle(theme, { exact: true }).click()
       await page.waitForTimeout(150)
       await page.screenshot({ path: path.join(shots, `accent-presets-${theme.toLowerCase()}.png`) })
     }
@@ -525,7 +525,7 @@ test.skipIf(!ready)('settings: the accent is a row of round swatches (six preset
     await group.getByRole('radio', { name: 'Green' }).hover()
     await page.locator('.tip', { hasText: 'Green' }).waitFor()
     await page.screenshot({ path: path.join(shots, 'accent-tooltip-dark.png') })
-    await themes.getByText('Vocorum', { exact: true }).click()
+    await themes.getByTitle('Vocorum', { exact: true }).click()
   }
   // Each swatch is named: its accessible name and, on hover, the app's tooltip.
   await group.getByRole('radio', { name: 'White' }).hover()
@@ -653,12 +653,12 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
     for (const [where, p] of [['desktop', page], ['phone', q]] as const) {
       const themes = dialog(p).getByRole('radiogroup', { name: 'Theme', exact: true })
       for (const theme of ['Vocorum', 'Dark']) {
-        await themes.getByText(theme, { exact: true }).click()
+        await themes.getByTitle(theme, { exact: true }).click()
         await row(p).scrollIntoViewIfNeeded()
         await p.waitForTimeout(200)
         await p.screenshot({ path: path.join(shots, `app-icon-${where}-${theme.toLowerCase()}.png`) })
       }
-      await themes.getByText('Vocorum', { exact: true }).click()
+      await themes.getByTitle('Vocorum', { exact: true }).click()
     }
   }
   await page.keyboard.press('Escape')

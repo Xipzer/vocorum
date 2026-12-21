@@ -375,6 +375,9 @@
   --settings-heading-font: var(--fw-medium) var(--fs-heading) / 30px var(--font);
   --settings-label-font: var(--fw-medium) var(--fs-body) / 20px var(--font);
   --settings-note-font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
+  /* A theme's swatch in Appearance (Discord's Default Themes and Color Themes): 48 square, 8 apart. */
+  --swatch-size: 48px;
+  --swatch-gap: 8px;
   /* Header tool buttons are 32 boxes (a 20 glyph); on a phone the back button is a 40 box. Where a
      box is under 44 on a phone, its touch target stays 44 around it. */
   --header-icon: 32px;

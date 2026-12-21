@@ -162,7 +162,7 @@ test.skipIf(!ready)('chat background: Vocorum shows its gradient until he choose
 
 test.skipIf(!ready)('chat background: another theme starts flat with the same two switches; a choice holds in every theme', async () => {
   await openAppearance()
-  await dialog().getByRole('radiogroup', { name: 'Theme' }).getByText('Dark', { exact: true }).click()
+  await dialog().getByRole('radiogroup', { name: 'Theme' }).getByTitle('Dark', { exact: true }).click()
   await dialog().getByRole('heading', { name: 'Chat background' }).waitFor()
   // Not chosen yet, so the switches follow the theme just picked.
   await expect.poll(async () => [await checked(dots()), await checked(gradient())]).toEqual([false, false])
@@ -184,7 +184,7 @@ test.skipIf(!ready)('chat background: another theme starts flat with the same tw
 
   // Back on Vocorum the choice is the same one; cleared, Vocorum's own gradient returns.
   await openAppearance()
-  await dialog().getByRole('radiogroup', { name: 'Theme' }).getByText('Vocorum', { exact: true }).click()
+  await dialog().getByRole('radiogroup', { name: 'Theme' }).getByTitle('Vocorum', { exact: true }).click()
   await closeSettings()
   await expect.poll(layers).toEqual(['gradient', 'dots'])
   await page.evaluate(() => { localStorage.removeItem('chatGradient'); localStorage.removeItem('chatDots') })
