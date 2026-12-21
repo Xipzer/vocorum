@@ -123,6 +123,8 @@ it; publishing the same id again brings back the same link. The site port answer
 whose Tailscale login the hub knows and who can read the thread; it has no session of its own and
 needs none. Requests reach the site through the machine's bot (`sites.relay`), never anything
 else on that machine; WebSockets pass through.
+Another website open in the same browser may open the site (a link, a frame) and nothing more: its
+other requests and its WebSockets are refused (`Sec-Fetch-Site`, else `Origin`).
 
 The site is served on the hub's address, not its names, so the browser takes it for another site:
 the hub's own cookies are never sent to it and it cannot set them (they are also stripped from

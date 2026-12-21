@@ -158,6 +158,32 @@ test('a site gets a port of its own, is served through the relay, and the hub co
   allowed = true
 })
 
+test('only the site itself, or a page that opens it, reaches a site from his browser', async () => {
+  const thread = await session('other pages')
+  const { url } = (await (await put(thread.id, 'app', { port: sitePort })).json()) as { url: string }
+  const own = new URL(url).origin, elsewhere = 'https://elsewhere.example'
+  const answers = async (headers: Record<string, string>) => (await get(url, headers)).status
+  // A website open in another tab: its reads, its forms and its sockets are turned away.
+  expect(await answers({ origin: elsewhere, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors' })).toBe(403)
+  expect(await answers({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors' })).toBe(403)
+  expect(await answers({ origin: elsewhere })).toBe(403)
+  expect(await answers({ origin: 'null' })).toBe(403)
+  const socket = async (origin?: string) => {
+    const ws = new WebSocket(`${own.replace('https', 'wss')}/hmr`, { ca: ca(), ...(origin && { origin }) })
+    const opened = await once(ws, 'open').then(() => true, () => false)
+    ws.on('error', () => {}).terminate()
+    return opened
+  }
+  expect([await socket(elsewhere), await socket(own), await socket()]).toEqual([false, true, true])
+  // A link to it and the Workspace's frame open it; its own requests, and another site's here, pass.
+  expect(await answers({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' })).toBe(200)
+  expect(await answers({ origin: own, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' })).toBe(200)
+  expect(await answers({ origin: 'https://127.0.0.1:1', 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors' })).toBe(200)
+  expect(await answers({ origin: own })).toBe(200)
+  await fetch(`${hub.localUrl}/hub/workspace/${thread.id}/items/app`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+  await hub.workspace.sites.removed(thread.id)
+})
+
 test('a page of many files does not write to the database for each of them', async () => {
   const thread = await session('many files')
   const { url } = (await (await put(thread.id, 'app', { port: sitePort })).json()) as { url: string }

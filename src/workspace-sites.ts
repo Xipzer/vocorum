@@ -192,7 +192,19 @@ export class WorkspaceSites {
     return Boolean(user && (await this.hub.access.visibleChannels(user)).has(thread))
   }
 
+  // The gate knows the person's device, not which page of its browser asks, and any website open
+  // there can send to this address. One of those may open the site (a link, the Workspace's frame);
+  // everything else comes from the site itself, or from another site on this address.
+  private fromElsewhere(req: http.IncomingMessage) {
+    const from = req.headers['sec-fetch-site']
+    // A socket, or a browser too old to say: its Origin, which a page cannot choose.
+    const origin = req.headers.origin
+    const elsewhere = from !== undefined ? from === 'cross-site' : origin !== undefined && (!URL.canParse(origin) || new URL(origin).hostname !== new URL(this.url({ port: 0, path: '/' })!).hostname)
+    return elsewhere && !(req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate')
+  }
+
   private async current(port: number, req: http.IncomingMessage) {
+    if (this.fromElsewhere(req)) throw new HttpError(403, 'Only the site itself may do this')
     const [row] = await this.rows('WHERE port = ? AND open = 1', [port])
     if (!row) throw new HttpError(404, 'No site here')
     if (!(await this.admit(req, row.thread))) throw new HttpError(403, 'This device may not open this site')
