@@ -285,6 +285,7 @@ type ThreadRepair = {
   access: number | undefined
   card: ThreadCardSummary
   preview: DmPreview | null
+  intermediate?: Set<number>
 }
 
 type ThreadEdit = { thread: Channel; access: number | undefined; before: DmPreview; after: DmPreview }
@@ -540,9 +541,9 @@ class Store {
   // hub that does not is asked again; an answer counts only when no later deletion of the chat came
   // while it was asked (that one asks again), and a message heard meanwhile wins.
   private previewReads: Record<string, number> = {}
-  // A line heard live (a new message, or an edit of the one shown). A state read on its way answers
-  // with the line as the hub had it when asked; what was heard since is put back on top (loadState).
-  private livePreview(channelId: string, preview: DmPreview) {
+  // A direct message heard during a state read. Thread arrivals replay
+  // with their message ID, and thread edits compare the previous preview.
+  private liveDmPreview(channelId: string, preview: DmPreview) {
     this.previews.set(channelId, preview)
     if (this.stateLoads.size) this.duringStateLoad('DM_PREVIEW', { channelId, preview })
   }
@@ -799,6 +800,10 @@ class Store {
         else if (this.channel(data.channelId) && snowflakeGt(data.id, lasts[data.channelId])) {
           if (data.mention && snowflakeGt(data.id, this.data.seen[data.channelId])) this.shiftMentions(data.channelId, 1)
           this.bumpLastMessage(data.channelId, data.id, data.authorId)
+          // A snapshot that already names this reply owns its metadata,
+          // including a withheld preview. Only an actual advance can add it.
+          if (data.preview && this.lasts[data.channelId] === data.id && this.visibleThread(data.thread, data.access))
+            this.previews.set(data.channelId, data.preview)
         }
       }
       // Only an access check takes chats away: a plain read (a reconnect) answers what it can see
@@ -2209,9 +2214,30 @@ class Store {
     return current
   }
 
-  // While a missing tail is still shown, its predecessor can be edited.
-  // A state request already in flight may name that predecessor. Replay only
-  // the observed change to its old words, never restore a withheld preview.
+  // A delayed snapshot can already contain a later edit, whether the reply
+  // was on the card when the edit arrived or became its tip after a repair.
+  private editPreview(message: Message) {
+    const { channel_id: id } = message
+    const shown = this.preview(id)
+    const displayed = shown?.id === message.id
+    if (!displayed && !this.stateLoads.size) return
+    const thread = this.data.state && byId(this.data.state.threads, id)
+    if (thread && this.stateLoads.size && !this.data.pendingAccess &&
+        message.author?.id && !message.board_carrier && !message.private_reply && !unfinished(message)) {
+      let before = displayed ? shown : undefined
+      if (!before) {
+        const old = this.data.messages[id]?.list.find(m => m.channel_id === id && m.id === message.id)
+        if (old?.author?.id && !old.board_carrier && !old.private_reply && !unfinished(old)) before = replyPreview(old)
+      }
+      if (before?.author_id === message.author.id)
+        this.duringStateLoad('THREAD_EDIT', { thread, access: this.data.accessVersion, before, after: replyPreview(message) })
+    }
+    if (!displayed) return
+    const edited = { ...shown, content: previewText(message.content ?? ''), attachments: message.attachments?.length ?? 0 }
+    if (isDm(this.channel(id))) this.liveDmPreview(id, edited)
+    else if (thread) this.previews.set(id, edited)
+  }
+
   private replayThreadEdit({ thread, access, before, after }: ThreadEdit) {
     const shown = this.preview(thread.id)
     if (!this.visibleThread(thread, access) || this.lasts[thread.id] !== before.id ||
@@ -2222,9 +2248,11 @@ class Store {
 
   // An older state in flight can still name the missing reply. Repair only
   // the same visible card, never a later count, grant, writer or new reply.
-  private repairThread({ thread, last, access, card, preview }: ThreadRepair) {
+  private repairThread({ thread, last, access, card, preview, intermediate }: ThreadRepair) {
     const current = this.visibleThread(thread, access)
-    if (!current || current.message_count !== thread.message_count || this.lasts[thread.id] !== last) return false
+    if (!current || this.lasts[thread.id] !== last) return false
+    if (current.message_count !== thread.message_count &&
+        (current.message_count === undefined || !intermediate?.has(current.message_count))) return false
     if (card.last_message_id !== last) {
       this.previews.set(thread.id, preview)
       this.writers.set(thread.id, preview?.author_id)
@@ -2237,7 +2265,7 @@ class Store {
   // Reads started on the same thread object can finish in either order.
   // A page proving the absence of a row the installed page still contained
   // is newer. Any intervening thread update replaces the installed object.
-  private threadRepairs = new WeakMap<Channel, { installed: Channel; last: string | undefined; present: Set<string> }>()
+  private threadRepairs = new WeakMap<Channel, { installed: Channel; change: ThreadRepair; removed: string; present: Set<string> }>()
 
   // A single-message 404 can also mean a different reader. Only a new,
   // authorised history page spanning this row can establish its absence.
@@ -2290,9 +2318,23 @@ class Store {
       const newest = card.last_message_id
       if (newest !== null && (typeof newest !== 'string' || !/^\d{1,20}$/.test(newest))) return
       const prior = this.threadRepairs.get(thread)
-      if (prior && (channel !== prior.installed || !prior.present.has(id))) return
+      if (prior && channel !== prior.installed) return
+      if (prior && !prior.present.has(id)) {
+        // Reverse arrival: this page still names the reply whose absence
+        // installed the current card. Its exact count at the same old tip
+        // can start that queued repair too. Keep its original replay position
+        // so subsequent edits still apply. Disjoint pages prove no order.
+        const { change, removed } = prior
+        if (this.stateLoads.size && access === change.access && this.visibleThread(thread, access) &&
+            this.lasts[channelId] === (change.card.last_message_id ?? undefined) && newest === change.last &&
+            (newest === removed || rows.some(row => row.id === removed))) {
+          change.intermediate ??= new Set()
+          change.intermediate.add(card.message_count)
+        }
+        return
+      }
       const base = prior ? prior.installed : thread
-      const tipId = prior ? prior.last : last
+      const tipId = prior ? prior.change.card.last_message_id ?? undefined : last
       // A bounded page can correct the count, but never identifies a new
       // writer outside its range. Leave an unchanged tip (and any edit) alone.
       let preview: DmPreview | null = null
@@ -2311,7 +2353,7 @@ class Store {
       const installed = this.channel(channelId)!
       const present = new Set(rows.map(m => m.id))
       if (newest) present.add(newest)
-      this.threadRepairs.set(thread, { installed, last: newest ?? undefined, present })
+      this.threadRepairs.set(thread, { installed, change, removed: id, present })
       if (this.stateLoads.size) this.duringStateLoad('THREAD_REPAIR', change)
     })
   }
@@ -2553,13 +2595,22 @@ class Store {
         if (news && Date.now() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
         const me = this.data.state?.me.id
         const mention = Boolean(me && mentionsUser(message, me, rolesHere(this.data.state, message.channel_id)))
-        if (this.stateLoads.size && news) this.duringStateLoad(t, { channelId: message.channel_id, id: message.id, authorId: message.author.id, mention })
+        const channel = news && this.channel(message.channel_id)
+        const preview = channel && hasPreview(channel) && snowflakeGt(message.id, this.preview(channel.id)?.id)
+          ? replyPreview(message) : undefined
+        if (this.stateLoads.size && news) {
+          const arrival = { channelId: message.channel_id, id: message.id, authorId: message.author.id, mention }
+          this.duringStateLoad(t, channel && preview && !isDm(channel) && !this.data.pendingAccess
+            ? { ...arrival, thread: channel, access: this.data.accessVersion, preview } : arrival)
+        }
         if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
         this.receiveMessage(message)
         if (news) this.bumpLastMessage(message.channel_id, message.id, message.author.id)
-        if (news && hasPreview(this.channel(message.channel_id)) && snowflakeGt(message.id, this.previews.all[message.channel_id]?.id))
-          this.livePreview(message.channel_id, replyPreview(message))
+        if (channel && preview) {
+          if (isDm(channel)) this.liveDmPreview(channel.id, preview)
+          else this.previews.set(channel.id, preview)
+        }
         if (news && this.readers.get(message.channel_id)?.()) this.markSeen(message.channel_id, message.id)
         const typing = this.data.typing[message.channel_id]
         if (typing?.[message.author.id]) {
@@ -2578,15 +2629,8 @@ class Store {
             if (forkToOpen(d.channel_id, d.id, here)) goTo(`#/c/${forkThread}`)
             else this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
           }
-          if (this.stateLoads.size && !this.data.pendingAccess && this.previews.all[d.channel_id]?.id !== d.id) {
-            const thread = this.data.state && byId(this.data.state.threads, d.channel_id)
-            const old = thread && this.data.messages[d.channel_id]?.list.find(m => m.channel_id === d.channel_id && m.id === d.id)
-            if (thread && old && old.author?.id && old.author.id === d.author?.id &&
-                !old.board_carrier && !d.board_carrier && !old.private_reply && !d.private_reply && !unfinished(old) && !unfinished(d))
-              this.duringStateLoad('THREAD_EDIT', { thread, access: this.data.accessVersion, before: replyPreview(old), after: replyPreview(d) })
-          }
+          this.editPreview(d)
           this.replaceMessage(d as Message)
-          if (this.previews.all[d.channel_id]?.id === d.id) this.livePreview(d.channel_id, { ...this.previews.all[d.channel_id]!, content: previewText(d.content ?? ''), attachments: d.attachments?.length ?? 0 })
           if (this.isBookmarked(d.id)) this.editBookmarks(`text:${d.id}`, (list) => list.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
         }
         break

@@ -144,9 +144,9 @@ test('Home shares a scheduled permission check and refreshes again if that check
   expect(read).toHaveBeenCalledTimes(3)
 })
 
-test.each(['prior text', 'two edits', 'newer text', 'newer attachments', 'different writer', 'hidden preview',
+for (const timing of ['before', 'after'] as const) test.each(['prior text', 'two edits', 'newer text', 'newer attachments', 'different writer', 'hidden preview',
   'new grant', 'other viewer', 'other tip', 'other parent', 'permissions changed'] as const)(
-  'an edited replacement during a delayed thread snapshot: %s', async kind => {
+  `an edited replacement during a delayed thread snapshot (${timing} repair): %s`, async kind => {
     const s = fresh()
     const row = (id: string) => ({
       id, channel_id: '8', content: `Row ${id}`, author: { id }, timestamp: new Date(Number(id)).toISOString(),
@@ -175,10 +175,14 @@ test.each(['prior text', 'two edits', 'newer text', 'newer attachments', 'differ
     if (kind === 'different writer') thread.last_author_id = thread.last_message!.author_id = '9'
     if (kind === 'hidden preview') { delete thread.last_message; delete thread.last_author_id }
     const delayed = hold(incoming, s)
-    s.apply('MESSAGE_UPDATE', { ...middle, content: 'Edited' })
-    if (kind === 'two edits') s.apply('MESSAGE_UPDATE', { ...middle, content: 'Edited again' })
+    const update = () => {
+      s.apply('MESSAGE_UPDATE', { ...middle, content: 'Edited' })
+      if (kind === 'two edits') s.apply('MESSAGE_UPDATE', { ...middle, content: 'Edited again' })
+    }
+    if (timing === 'before') update()
     page.resolve({ messages: [first, middle], hasMore: false, thread_card: { id: '8', message_count: 2, last_message_id: '12' } })
     await checked
+    if (timing === 'after') update()
     const edit = kind === 'two edits' ? 'Edited again' : 'Edited'
     expect(s.preview('8')?.content).toBe(edit)
     if (kind === 'new grant') s.data.accessVersion = 2
@@ -191,6 +195,136 @@ test.each(['prior text', 'two edits', 'newer text', 'newer attachments', 'differ
     expect(history).toHaveBeenCalledTimes(1)
   },
 )
+
+test.each(['same', 'newer', 'withheld'] as const)('unloaded thread with an edit during state: %s', async kind => {
+  const s = fresh()
+  const tip = { id: '12', author_id: '7', content: 'Original', attachments: 0 }
+  const card = (content: string | undefined) => ({
+    ...snapshot(), threads: [{ id: '8', type: 11, parent_id: '5', message_count: 2, last_message_id: '12',
+      last_author_id: '7', last_message: content ? { ...tip, content } : undefined }],
+  })
+  await hold(card(tip.content), s).land()
+  const incoming = kind === 'same' ? tip.content : kind === 'newer' ? 'Second edit' : undefined
+  const pending = hold(card(incoming), s)
+  s.apply('MESSAGE_UPDATE', { channel_id: '8', id: '12', author: { id: '7' }, content: 'First edit' })
+  expect(s.preview('8')?.content).toBe('First edit')
+  await pending.land()
+  expect(s.preview('8')?.content).toBe(kind === 'same' ? 'First edit' : incoming)
+  expect(s.lastWriter('8')).toBe('7')
+})
+
+test.each(['matching', 'no summary', 'wrong count', 'other tip', 'new grant', 'different parent',
+  'identical update', 'uncovered', 'edit after repair', 'edit before repair'] as const)(
+  'held intermediate state after newest history arrived first: %s', async kind => {
+    const s = fresh()
+    const row = (id: string) => ({
+      id, channel_id: '8', content: `Row ${id}`, author: { id }, timestamp: new Date(Number(id)).toISOString(),
+    } as Message)
+    const card = (id: string, count: number, parent = '5') => ({
+      ...snapshot(), read: { '8': '11' }, threads: [{ id: '8', type: 11, parent_id: parent, message_count: count,
+        last_message_id: id, last_author_id: id, last_message: { id, author_id: id, content: row(id).content, attachments: 0 } }],
+    })
+    await hold(card('13', 3), s).land()
+    const first = row('11'), middle = row('12'), last = row('13')
+    s.data.messages['8'] = { list: [first, middle, last], loading: false, hasMore: false }
+    const older = Promise.withResolvers<Awaited<ReturnType<typeof api.messages>>>()
+    const latest = Promise.withResolvers<Awaited<ReturnType<typeof api.messages>>>()
+    const reads = vi.spyOn(api, 'messages').mockReturnValueOnce(older.promise).mockReturnValueOnce(latest.promise)
+    const active = s.viewerGuard()
+    const a = s.recheckHistoryRow('8', '12', active)
+    const b = s.recheckHistoryRow('8', '13', active)
+    const id = kind === 'other tip' ? '14' : '13'
+    const count = kind === 'wrong count' ? 7 : 2
+    const pending = hold(card(id, count, kind === 'different parent' ? '6' : '5'), s)
+    const edit = () => s.apply('MESSAGE_UPDATE', { ...first, content: 'Edited' })
+    if (kind === 'edit before repair') edit()
+    latest.resolve({ messages: [first], hasMore: false, thread_card: { id: '8', message_count: 1, last_message_id: '11' } })
+    await b
+    if (kind === 'edit after repair') edit()
+    if (kind === 'identical update') s['upsertChannel'](card('11', 1).threads[0]!)
+    older.resolve({ messages: kind === 'uncovered' ? [last] : [first, last], hasMore: kind === 'uncovered',
+      thread_card: kind === 'no summary' ? undefined : { id: '8', message_count: 2, last_message_id: '13' } })
+    await a
+    expect(s.channel('8')?.message_count).toBe(1)
+    if (kind === 'new grant') s.data.accessVersion = 2
+    await pending.land()
+    const supported = kind === 'matching' || kind.startsWith('edit ')
+    const tip = supported ? '11' : id
+    expect(s.channel('8')?.message_count).toBe(supported ? 1 : count)
+    expect(s.lasts['8']).toBe(tip)
+    expect(s.lastWriter('8')).toBe(tip)
+    expect(s.preview('8')?.content).toBe(kind.startsWith('edit ') ? 'Edited' : row(tip).content)
+    expect(s.data.seen['8']).toBe('11')
+    expect(s.data.messages['8']!.list.map(m => m.id)).toEqual(kind === 'uncovered' ? ['11', '12'] : ['11'])
+    expect(reads).toHaveBeenCalledTimes(2)
+  },
+)
+
+test.each(['overlap', 'disjoint'] as const)('held intermediate count from bounded pages: %s', async coverage => {
+  const s = fresh()
+  const row = (id: string) => ({
+    id, channel_id: '8', content: `Row ${id}`, author: { id }, timestamp: new Date(Number(id)).toISOString(),
+  } as Message)
+  const state = (count: number) => ({
+    ...snapshot(), threads: [{ id: '8', type: 11, parent_id: '5', message_count: count, last_message_id: '18',
+      last_author_id: '18', last_message: { id: '18', author_id: '18', content: 'Row 18', attachments: 0 } }],
+  })
+  await hold(state(8), s).land()
+  s.data.messages['8'] = { list: Array.from({ length: 8 }, (_, i) => row(String(i + 11))), loading: false, hasMore: false }
+  const older = Promise.withResolvers<Awaited<ReturnType<typeof api.messages>>>()
+  const latest = Promise.withResolvers<Awaited<ReturnType<typeof api.messages>>>()
+  const reads = vi.spyOn(api, 'messages').mockReturnValueOnce(older.promise).mockReturnValueOnce(latest.promise)
+  const overlap = coverage === 'overlap'
+  const a = s.recheckHistoryRow('8', overlap ? '14' : '12', s.viewerGuard())
+  const b = s.recheckHistoryRow('8', '15', s.viewerGuard())
+  const pending = hold(state(7), s)
+  latest.resolve({ messages: [row('13'), row('16')], hasMore: true, thread_card: { id: '8', message_count: 6, last_message_id: '18' } })
+  await b
+  older.resolve({ messages: overlap ? [row('13'), row('15')] : [row('11'), row('13')], hasMore: true,
+    thread_card: { id: '8', message_count: 7, last_message_id: '18' } })
+  await a
+  expect(reads.mock.calls.map(call => call[1])).toEqual([overlap ? '16' : '14', '17'])
+  expect(s.channel('8')?.message_count).toBe(6)
+  await pending.land()
+  expect(s.channel('8')?.message_count).toBe(overlap ? 6 : 7)
+  expect(s.lasts['8']).toBe('18')
+  expect(s.lastWriter('8')).toBe('18')
+  expect(s.preview('8')?.content).toBe('Row 18')
+  expect(s.data.messages['8']!.list).toHaveLength(6)
+})
+
+test.each(['older', 'same', 'newer', 'withheld', 'later tip', 'missing thread'] as const)(
+  'live thread edit after a new reply during state: %s', async kind => {
+    const s = fresh()
+    const card = (id: string, content?: string) => ({
+      ...snapshot(), threads: [{ id: '8', type: 11, parent_id: '5', last_message_id: id, last_author_id: '7',
+        last_message: content ? { id, author_id: '7', content, attachments: 0 } : undefined }],
+    })
+    await hold(card('12', 'Original'), s).land()
+    const incoming = kind === 'older' ? card('12', 'Original') : kind === 'later tip' ? card('14', 'Next')
+      : kind === 'missing thread' ? snapshot() : card('13', kind === 'withheld' ? undefined : kind === 'same' ? 'First' : 'Third')
+    const pending = hold(incoming, s)
+    const reply = { channel_id: '8', id: '13', author: { id: '7' }, content: 'First', timestamp: new Date(13).toISOString() }
+    s.apply('MESSAGE_CREATE', reply)
+    s.apply('MESSAGE_UPDATE', { ...reply, content: 'Second' })
+    expect(s.preview('8')?.content).toBe('Second')
+    await pending.land()
+    const expected = kind === 'older' || kind === 'same' ? 'Second' : kind === 'later tip' ? 'Next' : kind === 'newer' ? 'Third' : undefined
+    expect(s.preview('8')?.content).toBe(expected)
+    expect(s.lasts['8']).toBe(kind === 'missing thread' ? undefined : kind === 'later tip' ? '14' : '13')
+  },
+)
+
+test('a direct message edit still updates a delayed DM preview', async () => {
+  const s = fresh()
+  const dm = () => ({ ...snapshot(), channels: [{ id: '6', type: 1, last_message_id: '12',
+    last_message: { id: '12', author_id: '7', content: 'Prior', attachments: 0 } }] })
+  await hold(dm(), s).land()
+  const pending = hold(dm(), s)
+  s.apply('MESSAGE_UPDATE', { channel_id: '6', id: '12', author: { id: '7' }, content: 'Edited' })
+  await pending.land()
+  expect(s.preview('6')?.content).toBe('Edited')
+})
 
 test.each(['old', 'newer', 'hidden', 'other viewer', 'access changed'] as const)('a state read in flight during thread repair: %s', async kind => {
   const s = fresh()
