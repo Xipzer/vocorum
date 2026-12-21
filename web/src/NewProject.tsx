@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type MachineProjects, type ProjectFolder } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
+import { store, useStore } from './store.ts'
 import { projectSlug } from '../../src/project-slug.ts'
 
 // The hub's refusals in his words.
@@ -42,31 +43,76 @@ function useProjects(machine: string) {
   return { list, failed }
 }
 
+// The list identifies folders, not create attempts. Never infer success from a
+// name or repeat an uncertain write. Offer the exact folder for inspection.
+function folder(root: string, slug: string) {
+  const separator = root.includes('\\') && !root.includes('/') ? '\\' : '/'
+  return `${root.endsWith(separator) ? root : root + separator}${slug}`
+}
+
+type Unconfirmed = { directory: string | null; channel?: string; reason: string }
+
 export function NewProjectDialog({ machine, onClose, onExisting }: { machine: string; onClose: () => void; onExisting: () => void }) {
   const { list } = useProjects(machine)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState<Unconfirmed | null>(null)
+  const [viewer] = useState(() => store.viewerGuard())
+  const visible = useStore(d => pending?.channel && viewer() && !d.pendingAccess && d.state?.hub_owner &&
+    d.state.channels.some(c => c.type === 0 && c.id === pending.channel) ? pending.channel : null)
   const open = useRef(true)
   useEffect(() => () => void (open.current = false), [])
   const slug = projectSlug(name)
-  const ready = slug.length > 0 && !busy
+  const directory = list?.root ? folder(list.root.path, slug || '…') : null
+  const ready = slug.length > 0 && !busy && viewer() && (!pending || !!pending.directory)
+  const check = async (attempt: Unconfirmed) => {
+    setPending(attempt)
+    if (!attempt.directory) {
+      setBusy(false)
+      return
+    }
+    setBusy(true)
+    const next = await api.machineProjects(machine).catch(() => null)
+    if (!open.current || !viewer()) return
+    const matches = Array.isArray(next?.projects) ? next.projects.filter(p => p?.directory === attempt.directory) : []
+    const channel = matches.length === 1 ? matches[0]!.channel_id : undefined
+    setPending({ ...attempt, channel })
+    setBusy(false)
+  }
   const create = (close: () => void) => {
-    if (!ready) return
+    if (!ready || store.data.pendingAccess || !store.data.state?.hub_owner) return
+    if (pending) {
+      if (!visible) return void check(pending)
+      close()
+      goTo(`#/c/${visible}`)
+      return
+    }
     setBusy(true)
     setError(null)
     api.createProject(machine, name.trim()).then(
-      ({ channel_id }) => {
-        if (!open.current) return
+      result => {
+        if (!open.current || !viewer()) return
+        if (!/^\d{1,20}$/.test(result?.channel_id)) return check({ directory, reason: 'The hub did not confirm the project.' })
         close()
-        goTo(`#/c/${channel_id}`)
+        goTo(`#/c/${result.channel_id}`)
       },
       (e) => {
+        if (!open.current || !viewer()) return
+        // A 503 means the machine was unavailable before dispatch. A timeout
+        // or a dropped response can follow a completed create.
+        const status = e instanceof ApiError ? e.status : 0
+        if (!status || status === 408 || (status >= 500 && status !== 503)) {
+          return check({ directory, reason: status === 504 ? `${machine} did not answer.` : 'The hub did not confirm the project.' })
+        }
         setError(why(e, machine, slug))
         setBusy(false)
       },
     )
   }
+  const action = pending
+    ? busy ? 'Checking…' : visible ? 'Open project' : 'Check again'
+    : busy ? 'Creating…' : 'Create project'
   return (
     <Dialog
       title="New project"
@@ -79,20 +125,22 @@ export function NewProjectDialog({ machine, onClose, onExisting }: { machine: st
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium success" disabled={!ready}>
-            {busy ? 'Creating…' : 'Create project'}
-          </button>
+          {(!pending || pending.directory) && (
+            <button type="submit" className="button medium success" disabled={!ready}>{action}</button>
+          )}
         </>
       )}
     >
       <label className="field">
         <span className="field-label">Project name</span>
-        <input value={name} maxLength={64} autoFocus placeholder="my-project" onChange={(e) => setName(e.target.value)} />
+        <input value={name} maxLength={64} autoFocus placeholder="my-project" readOnly={busy || !!pending} onChange={(e) => setName(e.target.value)} />
       </label>
       <p className="new-project-where">
-        {list?.root ? (
+        {pending ? (
+          pending.directory && <code className="new-project-folder">{pending.directory}</code>
+        ) : directory ? (
           <>
-            Its folder: <code className="new-project-folder">{`${list.root.path}/${slug || '…'}`}</code>. It gets its own channel, where its agent works.
+            Its folder: <code className="new-project-folder">{directory}</code>. It gets its own channel, where its agent works.
           </>
         ) : (
           'It gets its own folder and its own channel, where its agent works.'
@@ -103,9 +151,20 @@ export function NewProjectDialog({ machine, onClose, onExisting }: { machine: st
           {error}
         </div>
       )}
-      <button type="button" className="link-button" onClick={onExisting}>
-        Add a folder that's already there
-      </button>
+      {pending && (busy || visible ? (
+        <p className="new-project-where" role="status">{busy ? 'Checking the project list…' : 'This folder has a project channel.'}</p>
+      ) : (
+        <div className="error" role="alert">
+          {pending.reason} {pending.directory
+            ? 'It may already exist. Check again before creating another project.'
+            : 'There was no folder preview to check. Look for the channel before creating another project.'}
+        </div>
+      ))}
+      {!pending && (
+        <button type="button" className="link-button" disabled={busy} onClick={onExisting}>
+          Add a folder that's already there
+        </button>
+      )}
     </Dialog>
   )
 }

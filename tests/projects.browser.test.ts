@@ -78,7 +78,9 @@ test.skipIf(!behaviour)('an offline machine, or one that does not answer, is sai
     await expect.poll(() => dialog.getByRole('alert').textContent()).toBe('workstation is offline. Start it, then try again.')
     status = 504
     await dialog.getByRole('button', { name: 'Create project' }).click()
-    await expect.poll(() => dialog.getByRole('alert').textContent()).toBe('workstation did not answer. Try again.')
+    await expect.poll(() => dialog.getByRole('alert').textContent()).toContain('workstation did not answer')
+    expect(await dialog.locator('button[type=submit]').innerText()).toBe('Check again')
+    expect(await dialog.getByLabel('Project name').inputValue()).toBe('notes2')
   } finally {
     await p.context().close()
   }
