@@ -89,6 +89,7 @@ const unchanged = (userId: string, id: string, expect: Occurrence | null) => (re
   return true
 }
 const MAX_WAIT_MS = 60 * 60_000
+const RETRY_MS = 5_000
 
 // The receipt written with the message identifies this occurrence, not the
 // whole series. Cancellation and retry must look for exactly the same key.
@@ -230,6 +231,8 @@ const revisionOf = (result: ResultSet | undefined) => Number(result?.rows[0]?.['
 
 export class Schedules {
   private timer: NodeJS.Timeout | null = null
+  private look = 0
+  private stopped = false
   private running: Promise<void> = Promise.resolve()
   private readonly changes = new Map<string, Promise<void>>()
 
@@ -258,6 +261,7 @@ export class Schedules {
   }
 
   async start() {
+    this.stopped = false
     await this.db.execute(`CREATE TABLE IF NOT EXISTS schedules (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, channel_id TEXT NOT NULL,
       message_id TEXT, content TEXT NOT NULL DEFAULT '', cron TEXT, next_at INTEGER,
@@ -273,6 +277,7 @@ export class Schedules {
   stop() {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    this.stopped = true
   }
 
   private async rows(where: string, args: Array<string | number>) {
@@ -293,14 +298,28 @@ export class Schedules {
   }
 
 
-  // Wakes at the next due time (at most an hour away, so clock changes are caught).
-  private arm() {
+  // Wakes at the next due time (at most an hour away, so clock changes are caught). After a look
+  // or a run that failed it wakes again soon, so one failure neither ends the wakes nor repeats
+  // without a pause.
+  private arm(pause = 0) {
+    if (this.stopped) return
     if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    const look = ++this.look
     void this.db.execute("SELECT MIN(next_at) AS next FROM schedules WHERE status = 'pending'").then((r) => {
       const next = r.rows[0]?.['next'] == null ? null : Number(r.rows[0]!['next'])
-      const wait = next === null ? MAX_WAIT_MS : Math.max(0, Math.min(MAX_WAIT_MS, next - Date.now()))
+      return next === null ? MAX_WAIT_MS : Math.max(pause, Math.min(MAX_WAIT_MS, next - Date.now()))
+    }, (error) => {
+      console.error('[schedules]', error)
+      return RETRY_MS
+    }).then((wait) => {
+      // A later look has the newer answer.
+      if (this.stopped || look !== this.look) return
       this.timer = setTimeout(() => {
-        this.running = this.running.then(() => this.runDue()).catch((error) => console.error('[schedules]', error)).finally(() => this.arm())
+        this.running = this.running.then(() => this.runDue()).then(() => this.arm(), (error) => {
+          console.error('[schedules]', error)
+          this.arm(RETRY_MS)
+        })
       }, wait)
       this.timer.unref()
     })
