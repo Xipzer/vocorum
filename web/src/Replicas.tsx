@@ -1,28 +1,22 @@
 import { useEffect, useReducer } from 'react'
 import { store, useStore } from './store.ts'
+import { whileSeen } from './while-seen.ts'
 import { replicaAge, replicaLevel } from '../../src/replica-health.ts'
 
 // Age is computed on the hub clock. Share one refresh while either view is open.
 const watchers = new Set<() => void>()
-let timer: number
+let unwatch: () => void
 const refresh = () => {
-  if (document.visibilityState !== 'visible' || store.data.state?.hub_owner === false) return
+  if (store.data.state?.hub_owner === false) return
   for (const redraw of watchers) redraw()
   void store.loadServices().catch(() => {})
 }
 function watch(redraw: () => void) {
   watchers.add(redraw)
-  if (watchers.size === 1) {
-    refresh()
-    timer = window.setInterval(refresh, 30000)
-    document.addEventListener('visibilitychange', refresh)
-  }
+  if (watchers.size === 1) unwatch = whileSeen(refresh, 30_000)
   return () => {
     watchers.delete(redraw)
-    if (!watchers.size) {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
-    }
+    if (!watchers.size) unwatch()
   }
 }
 

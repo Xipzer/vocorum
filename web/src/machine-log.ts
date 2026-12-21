@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { call } from './api.ts'
 import { store, useStore } from './store.ts'
+import { whileSeen } from './while-seen.ts'
 
 export const MACHINE_LOG_FEATURE = 'machine-log'
 export type LogLine = { at: number; level: 'info' | 'warn' | 'error'; text: string }
@@ -65,10 +66,9 @@ function sync() {
       publish({ machine, lines: log?.lines ?? null, quiet })
     }
   }
-  const timer = window.setInterval(read, 10_000)
-  stop = () => { window.clearInterval(timer); request?.abort() }
   publish({ machine, lines: null, quiet: null })
-  void read()
+  const unwatch = whileSeen(read, 10_000)
+  stop = () => { unwatch(); request?.abort() }
 }
 
 // A phone slide can defer subscribers until the next viewer's identical fleet

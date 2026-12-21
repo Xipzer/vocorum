@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
 import type { PlanAccount } from './plans.ts'
 import { store } from './store.ts'
+import { whileSeen } from './while-seen.ts'
 
 // Overview and a Machines tab may be open together. Share one report and its
 // refreshes until the last reader leaves. Both routes are owner-only even on
@@ -31,10 +32,11 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
   function connect() {
     let features: string[] | undefined
     let grant = canAct?.()
-    let timer: number | undefined
+    let unwatch: (() => void) | undefined
     let request: AbortController | undefined
     const stop = (next = empty) => {
-      window.clearInterval(timer)
+      unwatch?.()
+      unwatch = undefined
       request?.abort()
       request = undefined
       publish(next)
@@ -62,10 +64,8 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
       features = next
       if (!features) return stop()
       if (typeof trigger === 'number') {
-        if (request) return
-        timer = window.setInterval(read, trigger)
-      }
-      void read()
+        unwatch ??= whileSeen(read, trigger)
+      } else void read()
     }
     const off = store.subscribe(sync)
     const snapshots = store.onMachineSnapshot(removed => {
