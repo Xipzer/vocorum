@@ -136,9 +136,8 @@ test('who a tailnet address is stays known its minute when the wall clock is set
   }
   const ip = '100.64.0.9'
   const req = () => ({ socket: { remoteAddress: ip } })
-  await listener.checkPeer(req())
   // As if tailscale had said who it is.
-  listener.whoisCache.get(ip)!.login = LOGIN
+  listener.whoisCache.set(ip, { login: LOGIN, at: performance.now() })
   const back = wallClockForward(61_000)
   try {
     expect(await listener.checkPeer(req())).toBe(LOGIN)

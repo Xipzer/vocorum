@@ -18,11 +18,16 @@ import { execFile } from 'node:child_process'
 import { tool } from './platform.ts'
 import type { Download } from './app-releases.ts'
 import { promisify } from 'node:util'
+import { HttpError } from './auth.ts'
 import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
 
 const WILDCARD = new Set(['0.0.0.0', '::', '', '*'])
 const RETRY_MS = 5000
+// How long what Tailscale said about an address is good for.
+const WHOIS_MS = 60_000
+// And how long it is kept while Tailscale does not answer: a device taken off the tailnet meanwhile comes in no longer.
+const WHOIS_KEPT_MS = 10 * 60_000
 
 // VOCORUM_DEBUG_PRIVATE=1: one line per connection, request and DNS question,
 // for finding out why a device does not get through.
@@ -352,7 +357,8 @@ export class PrivateListener {
   // need a paired device like any other on this listener.
   private loopback: net.Server[] = []
   private viaLoopback = new WeakSet<net.Socket>()
-  private whoisCache = new Map<string, { login: string | null; at: number }>()
+  private whoisCache = new Map<string, { login: string | null; at: number; said: number }>()
+  private whoisAsked = new Map<string, Promise<string | null>>()
 
   constructor(
     readonly config: PrivateListenerConfig,
@@ -692,15 +698,39 @@ export class PrivateListener {
     // Tailnet peers over IPv4 or IPv6 alike.
     if (allowed.size === 0 || !(inCidr(ip, '100.64.0.0/10') || inCidr(ip, 'fd7a:115c:a1e0::/48'))) return null
     const cached = this.whoisCache.get(ip)
-    const login =
-      cached && performance.now() - cached.at < 60_000
-        ? cached.login
-        : await promisify(execFile)(tool('tailscale'), ['whois', '--json', ip], { timeout: 5000, windowsHide: true })
-            .then(({ stdout }) => (JSON.parse(stdout) as { UserProfile?: { LoginName?: string } }).UserProfile?.LoginName ?? null)
-            .catch(() => null)
-    this.whoisCache.set(ip, { login, at: performance.now() })
+    const login = cached && performance.now() - cached.at < WHOIS_MS ? cached.login : await this.whois(ip)
     if (login && !allowed.has(login)) this.unknownLogins.set(req, login)
     return login && allowed.has(login) ? login : false
+  }
+
+  // The login Tailscale names for an address (null: none). Asked once for all who wait on it.
+  // Not answering (it restarts, the computer is busy) says nothing about the device: it stays who
+  // it was for a while, and one not seen before is told to try again, never that it may not come in.
+  private whois(ip: string): Promise<string | null> {
+    const asking = this.whoisAsked.get(ip)
+    if (asking) return asking
+    const answer = promisify(execFile)(tool('tailscale'), ['whois', '--json', ip], { timeout: 5000, windowsHide: true })
+      .then(
+        ({ stdout }) => (JSON.parse(stdout) as { UserProfile?: { LoginName?: string } }).UserProfile?.LoginName ?? null,
+        (error: { stderr?: string }) => {
+          if (/peer not found/i.test(error.stderr ?? '')) return null
+          throw error
+        },
+      )
+      .then((login) => {
+        const now = performance.now()
+        this.whoisCache.set(ip, { login, at: now, said: now })
+        return login
+      })
+      .catch(() => {
+        const before = this.whoisCache.get(ip)
+        if (!before || performance.now() - before.said > WHOIS_KEPT_MS) throw new HttpError(503, 'Tailscale did not say whose device this is. Try again.')
+        before.at = performance.now() - WHOIS_MS + 5000 // asked again in five seconds
+        return before.login
+      })
+      .finally(() => this.whoisAsked.delete(ip))
+    this.whoisAsked.set(ip, answer)
+    return answer
   }
 
   // The Tailscale login of a tailnet peer that checkPeer() turned away: a friend
