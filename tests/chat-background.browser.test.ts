@@ -203,7 +203,9 @@ test.skipIf(!ready)('chat background: a wallpaper from the device sits under the
   await openAppearance()
   await dialog().getByText('Choose picture').scrollIntoViewIfNeeded()
   expect(await dialog().getByRole('button', { name: 'Remove' }).count()).toBe(0)
-  // A picture larger than a screen needs: it is kept no larger than 2560 on its long edge.
+  // A wide picture whose short edge is below what this 2x screen needs (1440 x 2 = 2880): kept at
+  // its own size, not cut down to 2560 on the long edge as before, which left a 3x phone's chat with
+  // three quarters of the pixels a photo needs (chat-wallpaper-sharp.browser.test.ts).
   const big = await page.evaluate(async () => {
     const c = document.createElement('canvas'); c.width = 4000; c.height = 1000
     const g = c.getContext('2d')!; const fill = g.createLinearGradient(0, 0, 4000, 1000); fill.addColorStop(0, '#ff7a00'); fill.addColorStop(1, '#0040ff'); g.fillStyle = fill; g.fillRect(0, 0, 4000, 1000)
@@ -218,7 +220,7 @@ test.skipIf(!ready)('chat background: a wallpaper from the device sits under the
     const r = indexedDB.open('vocorum-wallpaper')
     r.onsuccess = () => { const g = r.result.transaction('picture').objectStore('picture').get('chat'); g.onsuccess = () => void createImageBitmap(g.result as Blob).then((b) => resolve([b.width, b.height])) }
   }))
-  expect(kept).toEqual([2560, 640])
+  expect(kept).toEqual([4000, 1000])
   // Less dim: more of the picture shows.
   await dialog().getByRole('slider', { name: 'Dim the picture' }).focus()
   await page.keyboard.press('ArrowLeft')

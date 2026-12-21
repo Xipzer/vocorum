@@ -12,7 +12,14 @@ const ON = 'chatWallpaper'
 const DIM = 'chatWallpaperDim'
 /** How much of the chat's own colour covers the picture, in percent. */
 export const WALLPAPER_DIMS = [55, 65, 75, 85, 95] as const
-const LONG_EDGE = 2560
+// The kept picture covers the screen in either orientation: its short edge reaches the device's
+// longest side in device pixels (an iPhone's 844 at 3x is 2532), so the chat's cover never
+// stretches it. A picture smaller than that is kept at its own size. No short edge above 4096, no
+// long edge above 8192 and no canvas larger than iOS Safari draws (4096 x 4096 pixels): a panorama
+// loses the ends of its long edge to fit, never so many that it is narrower than the screen's shape.
+const SHORT_EDGE = 4096
+const LONG_EDGE = 8192
+const MOST_PIXELS = 4096 * 4096
 
 let url: string | null = null
 const listeners = new Set<() => void>()
@@ -73,16 +80,35 @@ function show(blob: Blob | null) {
   tell()
 }
 
-/** The picture as the chat draws it: at most a screen's size, as a JPEG. */
+/**
+ * The part of a width x height picture to keep and the size to keep it at, for a screen whose
+ * sides are `long` and `short` device pixels.
+ */
+export function wallpaperFit(width: number, height: number, long: number, short: number) {
+  const across = Math.min(width, height), along = Math.max(width, height)
+  const shape = along / across
+  const edge = Math.floor(Math.min(long, SHORT_EDGE, across, Math.sqrt(MOST_PIXELS / Math.min(shape, long / short))))
+  const length = Math.min(Math.floor(edge * shape), Math.floor(MOST_PIXELS / edge), LONG_EDGE)
+  const cut = Math.round(length / edge * across)
+  const crop = width >= height ? { x: Math.round((width - cut) / 2), y: 0, w: cut, h: height } : { x: 0, y: Math.round((height - cut) / 2), w: width, h: cut }
+  return { crop, width: width >= height ? length : edge, height: width >= height ? edge : length }
+}
+
+/** The picture as the chat draws it: enough for this screen, as a JPEG. */
 async function fitted(file: Blob) {
   const image = await createImageBitmap(file)
-  const scale = Math.min(1, LONG_EDGE / Math.max(image.width, image.height))
+  const sides = [screen.width, screen.height].map((n) => Math.round(n * devicePixelRatio))
+  const fit = wallpaperFit(image.width, image.height, Math.max(...sides), Math.min(...sides))
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(image.width * scale)
-  canvas.height = Math.round(image.height * scale)
-  canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
+  canvas.width = fit.width
+  canvas.height = fit.height
+  canvas.getContext('2d')!.drawImage(image, fit.crop.x, fit.crop.y, fit.crop.w, fit.crop.h, 0, 0, canvas.width, canvas.height)
   image.close()
-  return new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The picture could not be read.'))), 'image/jpeg', 0.85))
+  try {
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The picture could not be read.'))), 'image/jpeg', 0.85))
+  } finally {
+    canvas.width = canvas.height = 0
+  }
 }
 
 export async function setWallpaper(file: Blob) {
