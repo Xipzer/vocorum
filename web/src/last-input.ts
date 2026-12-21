@@ -11,6 +11,8 @@
 //               keyboard's, and drew a ring round the whole chat on a phone. The focus itself is not
 //               touched: it goes where it always went, for VoiceOver and for the next key.
 
+import { listen } from './perf.ts'
+
 const root = typeof document === 'undefined' ? null : document.documentElement
 const mark = (name: string, on: boolean) => { if (root && root.hasAttribute(name) !== on) root.toggleAttribute(name, on) }
 /** Whether the pointer in use hovers. Ask as something happens, not as it is drawn. */
@@ -43,14 +45,14 @@ if (root) {
     mark('data-hover', e.pointerType === 'mouse')
     mark('data-keys', false)
   }, heard)
-  addEventListener('pointermove', (e) => {
+  listen(window, 'pointermove', (e) => {
     if (e.pointerType !== 'mouse') return
     mark('data-hover', true)
     at = { x: e.clientX, y: e.clientY }
     from ??= at
     if (Math.hypot(at.x - from.x, at.y - from.y) > 6) mark('data-keys', false)
   }, heard)
-  addEventListener('wheel', () => mark('data-keys', false), heard)
+  listen(window, 'wheel', () => mark('data-keys', false), heard)
   addEventListener('keydown', (e) => {
     if (works(e)) key = true
     if (!moves(e)) return
