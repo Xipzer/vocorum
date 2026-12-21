@@ -6,6 +6,7 @@
 import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -15,6 +16,7 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const LIST = {
+  registration_id: 'first',
   root: { path: '~/Projects', how: 'found' },
   projects: [{ channel_id: '140000000000000101', name: 'kimaki', directory: '~/code/kimaki' }],
   candidates: [
@@ -25,9 +27,10 @@ const LIST = {
 
 // The demo machine (workstation) says it can make projects, or not.
 async function machine(p: Page, projects = true) {
+  await rewriteState(p, s => ({ ...s, features: ['project-registration'] }))
   await p.route('**/client/overview', async (r: Route) => {
     const real = await (await r.fetch()).json() as { machines: Array<{ name: string }> }
-    await r.fulfill({ json: { ...real, machines: real.machines.map((m) => ({ ...m, online: true, ...(projects && { features: ['projects'] }) })) } })
+    await r.fulfill({ json: { ...real, machines: real.machines.map((m) => ({ ...m, registration_id: 'first', online: true, ...(projects && { features: ['projects'] }) })) } })
   })
 }
 
@@ -37,11 +40,11 @@ test.skipIf(!behaviour)('a machine\'s "+" makes a new project: its folder shown 
     await machine(p)
     const made: unknown[] = []
     let refuse = true
-    await p.route('**/client/machines/workstation/projects', (r) => {
+    await p.route('**/client/machines/workstation/projects*', (r) => {
       if (r.request().method() === 'GET') return r.fulfill({ json: LIST })
       made.push(r.request().postDataJSON())
       if (refuse) return r.fulfill({ status: 409, json: { message: 'exists' } })
-      return r.fulfill({ json: { channel_id: f.demo.website.id, directory: '~/Projects/my-app' } })
+      return r.fulfill({ json: { registration_id: 'first', channel_id: f.demo.website.id, directory: '~/Projects/my-app' } })
     })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'New project on workstation' }).click()
@@ -58,7 +61,7 @@ test.skipIf(!behaviour)('a machine\'s "+" makes a new project: its folder shown 
     await dialog.getByRole('button', { name: 'Create project' }).click()
     await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${f.demo.website.id}`)
     await expect.poll(() => dialog.count()).toBe(0)
-    expect(made).toEqual([{ name: 'My App!' }, { name: 'My App!' }])
+    expect(made).toEqual(Array(2).fill({ name: 'My App!', expected_registration: 'first' }))
   } finally {
     await p.context().close()
   }
@@ -69,7 +72,7 @@ test.skipIf(!behaviour)('an offline machine, or one that does not answer, is sai
   try {
     await machine(p)
     let status = 503
-    await p.route('**/client/machines/workstation/projects', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: LIST }) : r.fulfill({ status, json: { message: 'x' } })))
+    await p.route('**/client/machines/workstation/projects*', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: LIST }) : r.fulfill({ status, json: { message: 'x' } })))
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'New project on workstation' }).click()
     const dialog = p.getByRole('dialog', { name: 'New project' })
@@ -91,10 +94,10 @@ test.skipIf(!behaviour)('folders already on the machine: one click each, moving 
   try {
     await machine(p)
     const connected: unknown[] = []
-    await p.route('**/client/machines/workstation/projects', (r) => r.fulfill({ json: LIST }))
+    await p.route('**/client/machines/workstation/projects*', (r) => r.fulfill({ json: LIST }))
     await p.route('**/client/machines/workstation/projects/connect', (r) => {
       connected.push(r.request().postDataJSON())
-      return r.fulfill({ json: { channel_id: f.demo.website.id, directory: '~/Projects/notes' } })
+      return r.fulfill({ json: { registration_id: 'first', channel_id: f.demo.website.id, directory: '~/Projects/notes' } })
     })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'New project on workstation' }).click()
@@ -108,9 +111,9 @@ test.skipIf(!behaviour)('folders already on the machine: one click each, moving 
     if (process.env['PROJECT_SHOTS']) await dialog.screenshot({ path: `${process.env['PROJECT_SHOTS']}/existing-folders.png` })
     await row('notes').getByRole('button', { name: 'Connect' }).click()
     await expect.poll(() => row('notes').getByRole('button').allTextContents()).toEqual(['Open'])
-    expect(connected).toEqual([{ path: '~/Projects/notes', move: false }])
+    expect(connected).toEqual([{ path: '~/Projects/notes', move: false, expected_registration: 'first' }])
     await row('site').getByRole('button', { name: 'Move into ~/Projects' }).click()
-    await expect.poll(() => connected).toEqual([{ path: '~/Projects/notes', move: false }, { path: '~/code/site', move: true }])
+    await expect.poll(() => connected).toEqual([{ path: '~/Projects/notes', move: false, expected_registration: 'first' }, { path: '~/code/site', move: true, expected_registration: 'first' }])
     await row('notes').getByRole('button', { name: 'Open' }).click()
     await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${f.demo.website.id}`)
   } finally {
@@ -141,8 +144,8 @@ test.skipIf(!behaviour)('#general offers a new project on the machine that answe
     await p.close()
     const q = await p.context().newPage()
     await machine(q)
-    await q.route('**/client/machines/workstation/projects', (r) => r.fulfill({ json: LIST }))
-    await q.route('**/client/state', async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), general_agent: { channel_id: f.demo.website.id, machine: 'workstation' } } }))
+    await q.route('**/client/machines/workstation/projects*', (r) => r.fulfill({ json: LIST }))
+    await rewriteState(q, s => ({ ...s, features: ['project-registration'], general_agent: { channel_id: f.demo.website.id, machine: 'workstation' } }))
     await f.go(q, `#/c/${f.demo.website.id}`)
     if (process.env['PROJECT_SHOTS']) {
       await q.locator('.channel-start .start-project').waitFor()

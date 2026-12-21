@@ -4,6 +4,7 @@ import { ChannelType } from 'discord-api-types/v10'
 import { expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { behaviour, startFold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 test.skipIf(!behaviour)('an ambiguous or hidden project is never opened and closing stops a late lookup', async () => {
   const f = await startFold()
@@ -11,12 +12,13 @@ test.skipIf(!behaviour)('an ambiguous or hidden project is never opened and clos
   try {
     const p = await f.page('desktop', {}, { windows: true })
     const { demo, hub } = f
-    const machines = (await hub.sessions.machines()).map(m => ({ ...m, features: ['projects'] }))
+    await rewriteState(p, s => ({ ...s, features: ['project-registration'] }))
+    const machines = (await hub.sessions.machines()).map(m => ({ ...m, features: ['projects'], registration_id: 'first' }))
     await p.route('**/client/overview', r => r.fulfill({ json: { machines, sessions: [] } }))
     let reads = 0
     let writes = 0
     const project = (channel_id: string) => ({ channel_id, name: 'notes', directory: '/projects/notes' })
-    await p.route('**/client/machines/workstation/projects', async r => {
+    await p.route('**/client/machines/workstation/projects*', async r => {
       if (r.request().method() === 'POST') {
         writes++
         return r.fulfill({ status: 504, json: {} })
@@ -25,7 +27,7 @@ test.skipIf(!behaviour)('an ambiguous or hidden project is never opened and clos
       if (n === 4) await release.promise
       const projects = n === 1 ? [] : n === 2 ? [project(demo.kimaki.id), project(demo.website.id)]
         : n === 3 ? [project('140000000000000099')] : [project(demo.website.id)]
-      return r.fulfill({ json: { root: n > 4 ? null : { path: '/projects/', how: 'chosen' }, projects, candidates: [] } })
+      return r.fulfill({ json: { registration_id: 'first', root: n > 4 ? null : { path: '/projects/', how: 'chosen' }, projects, candidates: [] } })
     })
     const here = `#/c/${demo.kimaki.id}`
     await f.go(p, here)
@@ -41,7 +43,7 @@ test.skipIf(!behaviour)('an ambiguous or hidden project is never opened and clos
     await expect.poll(() => reads).toBe(4)
     await form.getByRole('button', { name: 'Cancel' }).click()
     await form.waitFor({ state: 'detached' })
-    const done = p.waitForResponse('**/client/machines/workstation/projects')
+    const done = p.waitForResponse('**/client/machines/workstation/projects*')
     release.resolve()
     await (await done).finished()
     expect(writes).toBe(1)

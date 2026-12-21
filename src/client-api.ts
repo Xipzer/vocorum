@@ -43,7 +43,7 @@ import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } from './discord-servers.ts'
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
-import { PROJECTS_FEATURE } from './machine-projects.ts'
+import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projects.ts'
 import { messagePreview } from './preview-text.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
@@ -142,7 +142,7 @@ export class ClientApi {
       projects: async () => {
         const machines = (await this.hub.sessions.machines()).filter((m) => m.features?.includes(PROJECTS_FEATURE))
         const late = () => new Promise<null>((resolve) => setTimeout(resolve, PROJECTS_ROW_MS, null).unref())
-        return Promise.all(machines.map(async ({ name }) => ({ machine: name, list: await Promise.race([this.hub.machineProjects.list(name), late()]) })))
+        return Promise.all(machines.map(async ({ name, registration_id }) => ({ machine: name, list: await Promise.race([this.hub.machineProjects.list(name, registration_id), late()]) })))
       },
     }, {
       ids: () => this.hub.options.config.ownerDiscordIds ?? [],
@@ -819,7 +819,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, 'suppress-embeds', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE] : [])],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, 'suppress-embeds', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -905,7 +905,7 @@ export class ClientApi {
     const server_time_ms = Date.now()
     if (this.hub.access.isHubOwner(v.userId)) return { machines, sessions, server_time_ms }
     const names = new Set(sessions.map((s) => s.machine?.toLowerCase()))
-    return { machines: machines.filter((m) => names.has(m.name.toLowerCase())), sessions, server_time_ms }
+    return { machines: machines.filter((m) => names.has(m.name.toLowerCase())).map(({ registration_id, ...m }) => m), sessions, server_time_ms }
   }
 
   async notificationState(v: Viewer) {

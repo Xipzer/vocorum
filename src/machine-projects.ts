@@ -24,10 +24,26 @@ import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
 import { loadConfig } from './config.ts'
 import { match, readJson } from './http.ts'
+import { botTokenKey, sha256 } from './store.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
 
 export const PROJECTS_FEATURE = 'projects'
+export const PROJECT_REGISTRATION_FEATURE = 'project-registration'
+// Stable across restarts, independent of the bot secret and the machine's
+// display name. A fresh registration gets a new random client id.
+export const projectRegistrationId = (clientId: string) => sha256(`project-registration\0${clientId}`)
+type Registration = { name: string; id: string; key: string; retired?: boolean }
+class RegistrationChanged extends HttpError {
+  readonly reason = 'registration-changed'
+  constructor() { super(409, 'This machine changed. Check its projects again.') }
+}
+
+function expectedRegistration(value: unknown) {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(value)) throw new HttpError(400, 'Invalid project registration')
+  return value
+}
 const ASK_MS = 20_000
 const run = promisify(execFile)
 const SCAN_DEPTH = 3
@@ -88,20 +104,46 @@ export class MachineProjects {
   waitMs = ASK_MS
   // Where the hub looks for folders to add for a Kimaki here (default: the projects folder and home).
   scan: string[] | null = null
-  private waiting = new Map<string, { machine: string; done: (answer: Answer) => void }>()
+  private waiting = new Map<string, { registration: Registration; done: (answer: Answer) => void; cancel: () => void }>()
+  private pending = new Set<Registration>()
 
   constructor(private readonly hub: Hub) {}
 
-  private ask(machine: string, d: Record<string, unknown>): Promise<Answer> {
-    const name = machine.toLowerCase()
-    if (!this.hub.queues.hasFeature(name, PROJECTS_FEATURE)) {
-      throw new HttpError(503, this.hub.queues.connected(name) ? `The Kimaki on ${machine} cannot add projects yet: update it` : `${machine} is not connected`)
+  // A name can be reused while a list is being read or a create is in
+  // flight. Bind the stored row, the loaded gateway and the actual answer.
+  private async registration(name: string) {
+    const rows = (await this.hub.store.listBots()).filter(b => !b.revokedAt && b.machine.toLowerCase() === name)
+    const row = rows.length === 1 && rows[0]
+    if (!row) return null
+    const key = `${row.clientId}:${row.secretHash}`
+    if (this.hub.botTokens.get(key)?.toLowerCase() !== name) return null
+    return { name, key, id: projectRegistrationId(row.clientId) }
+  }
+
+  private async stillCurrent(registration: Registration) {
+    const current = await this.registration(registration.name)
+    if (registration.retired || current?.key !== registration.key) throw new RegistrationChanged()
+  }
+
+  registrationsChanged() {
+    for (const r of this.pending) if (this.hub.botTokens.get(r.key)?.toLowerCase() !== r.name) r.retired = true
+    for (const request of this.waiting.values()) if (request.registration.retired) request.cancel()
+  }
+
+  private ask(registration: Registration, d: Record<string, unknown>): Promise<Answer> {
+    const { name: machine, key } = registration
+    if (!this.hub.queues.hasFeature(machine, PROJECTS_FEATURE, key)) {
+      throw new HttpError(503, this.hub.queues.connected(machine) ? `The Kimaki on ${machine} cannot add projects yet: update it` : `${machine} is not connected`)
     }
     const request = crypto.randomBytes(9).toString('base64url')
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => (this.waiting.delete(request), reject(new HttpError(504, `${machine} did not answer in time`))), this.waitMs)
-      this.waiting.set(request, { machine: name, done: (answer) => (clearTimeout(timer), this.waiting.delete(request), resolve(answer)) })
-      if (this.hub.queues.dispatch(name, 'PROJECTS', { request, ...d }, PROJECTS_FEATURE) === 0) {
+      this.waiting.set(request, {
+        registration,
+        done: (answer) => { clearTimeout(timer); this.waiting.delete(request); resolve(answer) },
+        cancel: () => { clearTimeout(timer); this.waiting.delete(request); reject(new RegistrationChanged()) },
+      })
+      if (this.hub.queues.dispatch(machine, 'PROJECTS', { request, ...d }, PROJECTS_FEATURE, key) === 0) {
         clearTimeout(timer)
         this.waiting.delete(request)
         reject(new HttpError(503, `${machine} is not connected`))
@@ -121,8 +163,11 @@ export class MachineProjects {
   }
 
   // Whether the app may offer projects on this machine.
-  available(machine: string) {
-    return this.hub.queues.hasFeature(machine.toLowerCase(), PROJECTS_FEATURE) || this.local(machine) !== null
+  available(machine: string, key = [...this.hub.botTokens].find(([, name]) => name.toLowerCase() === machine.toLowerCase())?.[0]) {
+    if (!key || this.hub.botTokens.get(key)?.toLowerCase() !== machine.toLowerCase()) return false
+    if (this.hub.queues.hasFeature(machine, PROJECTS_FEATURE, key)) return true
+    const here = this.local(machine)
+    return !!here && botTokenKey(here.env['KIMAKI_BOT_TOKEN'] ?? '') === key
   }
 
   private root() {
@@ -149,11 +194,13 @@ export class MachineProjects {
     return rows.map((r) => ({ channel_id: r.channel_id, name: names.get(r.channel_id) ?? path.basename(r.directory), directory: r.directory }))
   }
 
-  private async localAnswer(kimaki: NonNullable<ReturnType<MachineProjects['local']>>, d: Record<string, unknown>): Promise<Answer> {
+  private async localAnswer(kimaki: NonNullable<ReturnType<MachineProjects['local']>>, d: Record<string, unknown>, registration: Registration): Promise<Answer> {
     const root = this.root()
     const projects = await this.localProjects(kimaki.dataDir)
+    await this.stillCurrent(registration)
     const connected = new Set(projects.map((p) => path.resolve(p.directory)))
     const add = async (directory: string): Promise<Answer> => {
+      await this.stillCurrent(registration)
       const script = `${kimaki.command} project add "$1" --data-dir "$2" --guild "$3" --machine-name "$4"`
       const done = await run('/bin/sh', ['-c', script, 'sh', directory, kimaki.dataDir, this.hub.options.config.guildId, kimaki.machine], { env: { ...process.env, ...kimaki.env }, timeout: 60_000 }).catch((error: Error & { stderr?: string }) => error)
       if (done instanceof Error) return refuse(409, `Kimaki could not add it: ${(done.stderr || done.message).trim().split('\n').at(-1)!.slice(0, 200)}`)
@@ -196,17 +243,37 @@ export class MachineProjects {
     return add(directory)
   }
 
-  private async passOn(machine: string, d: Record<string, unknown>) {
-    const here = this.hub.queues.hasFeature(machine.toLowerCase(), PROJECTS_FEATURE) ? null : this.local(machine)
-    const answer = here ? await this.localAnswer(here, d) : await this.ask(machine, d)
-    if (answer.status === 200) return answer.body
+  private async passOn(machine: string, d: Record<string, unknown>, expected?: string) {
+    const registration = await this.registration(machine.toLowerCase())
+    if (expected !== undefined && registration?.id !== expected) throw new RegistrationChanged()
+    if (!registration) throw new HttpError(503, `${machine} is not connected`)
+    this.pending.add(registration)
+    let answer: Answer
+    try {
+      const here = this.hub.queues.hasFeature(machine, PROJECTS_FEATURE, registration.key) ? null : this.local(machine)
+      if (here && botTokenKey(here.env['KIMAKI_BOT_TOKEN'] ?? '') !== registration.key) throw new RegistrationChanged()
+      answer = here ? await this.localAnswer(here, d, registration) : await this.ask(registration, d)
+      await this.stillCurrent(registration)
+    } finally {
+      this.pending.delete(registration)
+    }
+    if (answer.status === 200) {
+      // The legacy bot contract stays unchanged. Only the hub supplies the
+      // identity, and only a client that requested a bound answer receives it.
+      if (!answer.body || typeof answer.body !== 'object' || Array.isArray(answer.body)) {
+        if (expected !== undefined) throw new HttpError(502, 'The machine returned an invalid project response')
+        return answer.body
+      }
+      const { registration_id, ...body } = answer.body as Record<string, unknown>
+      return expected === undefined ? body : { ...body, registration_id: registration.id }
+    }
     const error = (answer.body as { error?: unknown } | null)?.error
     throw new HttpError(answer.status === 400 || answer.status === 409 ? answer.status : 502, typeof error === 'string' && error ? error.slice(0, 300) : `${machine} refused it`)
   }
 
   // The machine's projects, for the app and the Setup and health rows; null when it cannot say.
-  async list(machine: string): Promise<ProjectsList | null> {
-    return ((await this.passOn(machine, { op: 'list' }).catch(() => null)) as ProjectsList | null) ?? null
+  async list(machine: string, expected?: string): Promise<ProjectsList | null> {
+    return ((await this.passOn(machine, { op: 'list' }, expected).catch(() => null)) as ProjectsList | null) ?? null
   }
 
   async handleClient(req: http.IncomingMessage, pathname: string, v: Viewer): Promise<unknown | undefined> {
@@ -215,19 +282,22 @@ export class MachineProjects {
     if (!list && !connect) return undefined
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner adds projects')
     const machine = decodeURIComponent((list ?? connect)!['machine']!)
-    if (list && req.method === 'GET') return this.passOn(machine, { op: 'list' })
+    const query = new URL(req.url ?? '/', 'http://x').searchParams.getAll('expected_registration')
+    if (query.length > 1 || (query.length && req.method !== 'GET')) throw new HttpError(400, 'Invalid project registration')
+    if (list && req.method === 'GET') return this.passOn(machine, { op: 'list' }, expectedRegistration(query[0]))
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed')
     const body = await readJson(req)
+    const expected = expectedRegistration(body['expected_registration'])
     if (list) {
       const name = typeof body['name'] === 'string' ? body['name'].trim() : ''
       const slug = projectSlug(name)
       if (!slug) throw new HttpError(400, 'Give the project a name with a letter or number in it')
-      return this.passOn(machine, { op: 'create', name, slug })
+      return this.passOn(machine, { op: 'create', name, slug }, expected)
     }
     const path = body['path']
     if (typeof path !== 'string' || !(path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path)) || path.length > 4096) throw new HttpError(400, 'path must be a full folder path')
     if (body['move'] !== undefined && typeof body['move'] !== 'boolean') throw new HttpError(400, 'move must be true or false')
-    return this.passOn(machine, { op: 'connect', path, move: body['move'] === true })
+    return this.passOn(machine, { op: 'connect', path, move: body['move'] === true }, expected)
   }
 
   // PUT /hub/projects/answers/:request {status, body}: the machine's answer.
@@ -235,8 +305,10 @@ export class MachineProjects {
     const params = match('/hub/projects/answers/:request', pathname)
     if (!params || req.method !== 'PUT') throw new HttpError(404, 'Not found')
     const waiting = this.waiting.get(params['request']!)
-    if (!waiting || waiting.machine !== machine.toLowerCase()) throw new HttpError(404, 'Nothing was asked under that id')
+    const key = botTokenKey((req.headers.authorization ?? '').replace(/^Bot\s+/i, ''))
+    if (!waiting || waiting.registration.name !== machine.toLowerCase() || waiting.registration.key !== key) throw new HttpError(404, 'Nothing was asked under that id')
     const body = await readJson(req)
+    if (this.waiting.get(params['request']!) !== waiting) throw new HttpError(404, 'Nothing was asked under that id')
     const status = body['status']
     if (status !== 200 && status !== 400 && status !== 409) throw new HttpError(400, 'status must be 200, 400 or 409')
     waiting.done({ status, body: body['body'] ?? null })

@@ -3,7 +3,7 @@
 // messages agent bots already send. Deterministic and event-driven: it runs
 // only when a message, edit, typing event or thread change arrives.
 
-import { PROJECTS_FEATURE } from './machine-projects.ts'
+import { PROJECTS_FEATURE, projectRegistrationId } from './machine-projects.ts'
 import { aliasKey, machineTrust } from './machine-trust.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
@@ -47,7 +47,7 @@ export type SessionSummary = {
   model?: ThreadModel
 }
 // features: what its Kimaki can do for the app ("projects": machine-projects.ts).
-export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[] }
+export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string }
 
 export type LiteMessage = {
   id: string
@@ -659,11 +659,13 @@ export class Sessions {
     const seen = new Set<string>()
     const summary = (name: string): MachineSummary => {
       const bot = bots.find((b) => b.machine.toLowerCase() === name.toLowerCase())
+      const key = bot && `${bot.clientId}:${bot.secretHash}`
       return {
         name,
-        online: bot ? connected.has(`${bot.clientId}:${bot.secretHash}`) : null,
+        online: key ? connected.has(key) : null,
+        ...(bot && { registration_id: projectRegistrationId(bot.clientId) }),
         ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
-        ...(this.hub.machineProjects.available(name) && { features: [PROJECTS_FEATURE] }),
+        ...(key && this.hub.machineProjects.available(name, key) && { features: [PROJECTS_FEATURE] }),
       }
     }
     const listed = categories.flatMap((category) => {

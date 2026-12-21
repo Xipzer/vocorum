@@ -4,8 +4,8 @@
 // offered). The machine does the work (git init, kimaki project add): the hub's
 // /client/machines/:machine/projects. Opened from a machine's category "+" and from #general.
 
-import { useEffect, useRef, useState } from 'react'
-import { api, ApiError, type MachineProjects, type ProjectFolder } from './api.ts'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { api, ApiError, type MachineProjects, type ProjectFolder, type ProjectMachine } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
 import { store, useStore } from './store.ts'
@@ -21,26 +21,88 @@ function why(error: unknown, machine: string, name: string) {
   return `Couldn't reach ${machine}. Try again.`
 }
 
-// The machine's projects folder and its folders, read once each time a dialog opens; while the
-// machine is still looking for folders (candidates null), read again shortly.
-function useProjects(machine: string) {
+const changedComputer = 'The original computer can no longer be verified. Check its project channels before creating another project.'
+
+function selectedMachine(machine: string): ProjectMachine | null {
+  const { state, machines } = store.data
+  const row = machines.find(m => m.name === machine)
+  if (!row) return null
+  const registration = row.registration_id
+  if (state?.features?.includes('project-registration')) {
+    return typeof registration === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(registration) ? { machine, registration } : null
+  }
+  return registration === undefined ? { machine, registration } : null
+}
+
+// Pin the selection across both dialogs. A listed computer can go offline
+// and reconnect. Once its registration changes the old form stays retired.
+function useProjectMachine(machine: string) {
+  const [target] = useState(() => selectedMachine(machine))
+  const [viewer] = useState(() => store.viewerGuard())
+  const [changed, setChanged] = useState(!target)
+  const open = useRef(true)
+  const retire = useCallback(() => {
+    open.current = false
+    setChanged(true)
+  }, [])
+  const refused = useCallback((error: unknown) => {
+    if (!(error instanceof ApiError && error.reason === 'registration-changed')) return false
+    if (open.current) retire()
+    return true
+  }, [retire])
+  useLayoutEffect(() => {
+    open.current = true
+    const bot = store.data.state?.machine_bots?.[machine]?.discord_user_id
+    let listed = store.data.state?.machines.includes(machine)
+    const stop = store.subscribe(() => {
+      if (!open.current) return
+      const { state, sessionsRead, machines } = store.data
+      const present = state?.machines.includes(machine)
+      const latest = sessionsRead || machines.length ? selectedMachine(machine) : target
+      if (!viewer() || !state?.hub_owner || (listed && !present) ||
+          !latest || latest.registration !== target?.registration ||
+          state.machine_bots?.[machine]?.discord_user_id !== bot) retire()
+      listed = present
+    })
+    return () => { open.current = false; stop() }
+  }, [machine, target, retire, viewer])
+  const current = useCallback(() => open.current && viewer(), [viewer])
+  const available = useStore(d => d.state?.hub_owner && !d.pendingAccess && d.sessionsRead)
+  return { target: changed ? null : target, current, available, refused }
+}
+
+type Selection = ReturnType<typeof useProjectMachine>
+
+function useProjects({ target, current, refused }: Selection, scan = false) {
   const [list, setList] = useState<MachineProjects | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    if (!target) return
     let live = true
     let timer = 0
-    const read = (tries: number) => api.machineProjects(machine).then((next) => {
-      if (!live) return
-      setList(next)
-      if (next.candidates === null && tries < 15) timer = window.setTimeout(() => read(tries + 1), 2000)
-    }, (e) => live && setFailed(why(e, machine, '')))
+    const read = async (tries: number) => {
+      if (!current()) return
+      try {
+        const next = await api.machineProjects(target)
+        if (!live || !current()) return
+        setList(next)
+        if (scan && next.candidates === null && tries < 15) timer = window.setTimeout(() => read(tries + 1), 2000)
+      } catch (e) {
+        if (live && current() && !refused(e)) setFailed(why(e, target.machine, ''))
+      }
+    }
     void read(0)
     return () => {
       live = false
       window.clearTimeout(timer)
     }
-  }, [machine])
-  return { list, failed }
+  }, [target, current, refused, scan, attempt])
+  const retry = () => {
+    setFailed(null)
+    setAttempt(n => n + 1)
+  }
+  return { list, failed, retry }
 }
 
 // The list identifies folders, not create attempts. Never infer success from a
@@ -50,59 +112,81 @@ function folder(root: string, slug: string) {
   return `${root.endsWith(separator) ? root : root + separator}${slug}`
 }
 
-type Unconfirmed = { directory: string | null; channel?: string; reason: string }
+type Unconfirmed = { directory: string | null; channel?: string; access?: number; reason: string }
 
-export function NewProjectDialog({ machine, onClose, onExisting }: { machine: string; onClose: () => void; onExisting: () => void }) {
-  const { list } = useProjects(machine)
+// A later grant cannot validate a result obtained under the previous one.
+function canOpen(d: typeof store.data, channel: string, access: number | undefined) {
+  return !d.pendingAccess && d.accessVersion === access && d.state?.hub_owner &&
+    d.state.channels.some(c => c.type === 0 && c.id === channel)
+}
+
+type ProjectProps = { machine: string; selection: Selection; onClose: () => void }
+
+function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectProps & { onExisting: () => void }) {
+  const { target, current, available, refused } = selection
+  const { list, failed, retry } = useProjects(selection)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<Unconfirmed | null>(null)
-  const [viewer] = useState(() => store.viewerGuard())
-  const visible = useStore(d => pending?.channel && viewer() && !d.pendingAccess && d.state?.hub_owner &&
-    d.state.channels.some(c => c.type === 0 && c.id === pending.channel) ? pending.channel : null)
-  const open = useRef(true)
-  useEffect(() => () => void (open.current = false), [])
+  const visible = useStore(d => target && available && pending?.channel && current() &&
+    canOpen(d, pending.channel, pending.access) ? pending.channel : null)
   const slug = projectSlug(name)
   const directory = list?.root ? folder(list.root.path, slug || '…') : null
-  const ready = slug.length > 0 && !busy && viewer() && (!pending || !!pending.directory)
+  const recoverable = !!target?.registration && !!pending?.directory
+  const ready = slug.length > 0 && !busy && available && !!list && (!pending || recoverable)
   const check = async (attempt: Unconfirmed) => {
-    setPending(attempt)
-    if (!attempt.directory) {
+    setPending({ ...attempt, channel: undefined })
+    if (!attempt.directory || !target?.registration) {
       setBusy(false)
       return
     }
     setBusy(true)
-    const next = await api.machineProjects(machine).catch(() => null)
-    if (!open.current || !viewer()) return
+    const access = store.data.accessVersion
+    const next = await api.machineProjects(target).catch(error => { refused(error); return null })
+    if (!current()) return
     const matches = Array.isArray(next?.projects) ? next.projects.filter(p => p?.directory === attempt.directory) : []
     const channel = matches.length === 1 ? matches[0]!.channel_id : undefined
-    setPending({ ...attempt, channel })
+    setPending({ ...attempt, access, channel: channel && canOpen(store.data, channel, access) ? channel : undefined })
     setBusy(false)
   }
   const create = (close: () => void) => {
-    if (!ready || store.data.pendingAccess || !store.data.state?.hub_owner) return
+    if (!target || !current() || !ready || !store.data.sessionsRead || store.data.pendingAccess || !store.data.state?.hub_owner) return
     if (pending) {
       if (!visible) return void check(pending)
+      if (!canOpen(store.data, visible, pending.access)) return
       close()
       goTo(`#/c/${visible}`)
       return
     }
     setBusy(true)
     setError(null)
-    api.createProject(machine, name.trim()).then(
+    const access = store.data.accessVersion
+    const accessChanged = () => {
+      if (access === store.data.accessVersion && !store.data.pendingAccess && store.data.state?.hub_owner) return false
+      setPending({ directory, reason: 'Access changed while creating the project.' })
+      setBusy(false)
+      return true
+    }
+    api.createProject(target, name.trim()).then(
       result => {
-        if (!open.current || !viewer()) return
+        if (!current() || accessChanged()) return
         if (!/^\d{1,20}$/.test(result?.channel_id)) return check({ directory, reason: 'The hub did not confirm the project.' })
+        if (!canOpen(store.data, result.channel_id, access)) {
+          setPending({ directory, reason: 'The project channel is not visible yet.' })
+          setBusy(false)
+          return
+        }
         close()
         goTo(`#/c/${result.channel_id}`)
       },
       (e) => {
-        if (!open.current || !viewer()) return
+        if (!current() || refused(e)) return
         // A 503 means the machine was unavailable before dispatch. A timeout
         // or a dropped response can follow a completed create.
         const status = e instanceof ApiError ? e.status : 0
         if (!status || status === 408 || (status >= 500 && status !== 503)) {
+          if (accessChanged()) return
           return check({ directory, reason: status === 504 ? `${machine} did not answer.` : 'The hub did not confirm the project.' })
         }
         setError(why(e, machine, slug))
@@ -125,7 +209,8 @@ export function NewProjectDialog({ machine, onClose, onExisting }: { machine: st
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          {(!pending || pending.directory) && (
+          {target && failed && <button type="button" className="button medium" disabled={!available} onClick={retry}>Check again</button>}
+          {target && !failed && (!pending || recoverable) && (
             <button type="submit" className="button medium success" disabled={!ready}>{action}</button>
           )}
         </>
@@ -133,7 +218,7 @@ export function NewProjectDialog({ machine, onClose, onExisting }: { machine: st
     >
       <label className="field">
         <span className="field-label">Project name</span>
-        <input value={name} maxLength={64} autoFocus placeholder="my-project" readOnly={busy || !!pending} onChange={(e) => setName(e.target.value)} />
+        <input value={name} maxLength={64} autoFocus placeholder="my-project" readOnly={!target || busy || !!pending} onChange={(e) => setName(e.target.value)} />
       </label>
       <p className="new-project-where">
         {pending ? (
@@ -146,22 +231,24 @@ export function NewProjectDialog({ machine, onClose, onExisting }: { machine: st
           'It gets its own folder and its own channel, where its agent works.'
         )}
       </p>
-      {error && (
-        <div className="error" role="alert">
-          {error}
-        </div>
+      {!target && <div className="error" role="alert">{changedComputer}</div>}
+      {target && (failed || error) && <div className="error" role="alert">{failed || error}</div>}
+      {target && !target.registration && !pending && (
+        <p className="new-project-where">This hub identifies computers by name only. Check the computer before creating a project.</p>
       )}
-      {pending && (busy || visible ? (
+      {target && pending && (busy || visible ? (
         <p className="new-project-where" role="status">{busy ? 'Checking the project list…' : 'This folder has a project channel.'}</p>
       ) : (
         <div className="error" role="alert">
-          {pending.reason} {pending.directory
+          {pending.reason} {!target.registration
+            ? 'This hub cannot verify the original computer. Check its channels before creating another project.'
+            : pending.directory
             ? 'It may already exist. Check again before creating another project.'
             : 'There was no folder preview to check. Look for the channel before creating another project.'}
         </div>
       ))}
-      {!pending && (
-        <button type="button" className="link-button" disabled={busy} onClick={onExisting}>
+      {target && !pending && (
+        <button type="button" className="link-button" disabled={busy || !available} onClick={onExisting}>
           Add a folder that's already there
         </button>
       )}
@@ -169,26 +256,40 @@ export function NewProjectDialog({ machine, onClose, onExisting }: { machine: st
   )
 }
 
-export function ExistingFoldersDialog({ machine, onClose }: { machine: string; onClose: () => void }) {
-  const { list, failed } = useProjects(machine)
-  const [done, setDone] = useState<Record<string, string>>({})
+function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
+  const { target, current, available, refused } = selection
+  const { list, failed } = useProjects(selection, true)
+  const [done, setDone] = useState<Record<string, { channel: string; access: number | undefined }>>({})
+  const access = useStore(d => d.accessVersion)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const connect = (folder: ProjectFolder, move: boolean) => {
+    if (!target || !current() || !available || store.data.pendingAccess || !store.data.state?.hub_owner) return
     setBusy(folder.path)
     setError(null)
-    api.connectFolder(machine, folder.path, move).then(
-      ({ channel_id }) => setDone((d) => ({ ...d, [folder.path]: channel_id })),
-      (e) => setError(why(e, machine, '')),
+    api.connectFolder(target, folder.path, move).then(
+      ({ channel_id }) => {
+        if (current()) setDone(d => ({ ...d, [folder.path]: { channel: channel_id, access } }))
+      },
+      (e) => { if (current() && !refused(e)) setError(why(e, machine, '')) },
     ).finally(() => setBusy(null))
   }
   const root = list?.root?.path
-  const folders = list?.candidates ?? []
+  const folders = target && available ? list?.candidates ?? [] : []
+  const connected = ({ channel, access: grant }: { channel: string; access: number | undefined }) => {
+    if (grant !== access || !canOpen(store.data, channel, grant)) return <span>Check the project channels.</span>
+    return <button type="button" className="button small" onClick={() => {
+      if (!current() || !canOpen(store.data, channel, grant)) return
+      onClose()
+      goTo(`#/c/${channel}`)
+    }}>Open</button>
+  }
   return (
     <Dialog title="Add existing folders" sub={`on ${machine}`} className="new-project" onClose={onClose} footer={(close) => <button type="button" className="button medium" onClick={close}>Done</button>}>
-      {failed && <div className="error" role="alert">{failed}</div>}
-      {!failed && (!list || list.candidates === null) && <p className="new-project-where" role="status">Looking for folders on {machine}…</p>}
-      {list?.candidates && !folders.length && <p className="new-project-where">No other project folders on {machine}.</p>}
+      {!target && <div className="error" role="alert">{changedComputer}</div>}
+      {target && failed && <div className="error" role="alert">{failed}</div>}
+      {target && !failed && (!list || list.candidates === null) && <p className="new-project-where" role="status">Looking for folders on {machine}…</p>}
+      {target && available && list?.candidates && !folders.length && <p className="new-project-where">No other project folders on {machine}.</p>}
       {folders.map((folder) => (
         <div key={folder.path} className="project-folder">
           <div className="project-folder-text">
@@ -196,11 +297,7 @@ export function ExistingFoldersDialog({ machine, onClose }: { machine: string; o
             <code>{folder.path}</code>
           </div>
           <div className="project-folder-actions">
-            {done[folder.path] ? (
-              <button type="button" className="button small" onClick={() => { onClose(); goTo(`#/c/${done[folder.path]}`) }}>
-                Open
-              </button>
-            ) : (
+            {done[folder.path] ? connected(done[folder.path]!) : (
               <>
                 <button type="button" className="button small success" disabled={busy !== null} onClick={() => connect(folder, false)}>
                   Connect
@@ -222,6 +319,8 @@ export function ExistingFoldersDialog({ machine, onClose }: { machine: string; o
 
 // One of the two at a time, for one machine: New project, or the folders already there.
 export function ProjectDialogs({ machine, existing: first = false, onClose }: { machine: string; existing?: boolean; onClose: () => void }) {
+  const selection = useProjectMachine(machine)
   const [existing, setExisting] = useState(first)
-  return existing ? <ExistingFoldersDialog machine={machine} onClose={onClose} /> : <NewProjectDialog machine={machine} onClose={onClose} onExisting={() => setExisting(true)} />
+  const props = { machine, selection, onClose }
+  return existing ? <ExistingFoldersDialog {...props} /> : <NewProjectDialog {...props} onExisting={() => setExisting(true)} />
 }

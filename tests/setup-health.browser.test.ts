@@ -37,7 +37,7 @@ async function answer(p: Page, fail = { now: false }) {
 
 async function open(p: Page, size: 'desktop' | 'phone') {
   // A completed setup needs the live demo machine assigned to a visible channel.
-  await rewriteState(p, s => ({ ...s, general_agent: { channel_id: f.demo.website.id, machine: 'workstation' } }))
+  await rewriteState(p, s => ({ ...s, features: [...(s.features ?? []), 'project-registration'], general_agent: { channel_id: f.demo.website.id, machine: 'workstation' } }))
   await f.go(p, `#/c/${f.demo.website.id}`)
   if (size === 'desktop') {
     await p.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -147,9 +147,9 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
     await p.route('**/client/setup/health?*', (r) => r.fallback())
     await p.route('**/client/setup/health', (r) => (reads++, r.fulfill({ json: { ...HEALTH, rows: [folders, create, ...HEALTH.rows] } })))
     const list = { root: { path: '/srv/work', how: 'found' }, projects: [], candidates: [{ path: '/srv/old/tool', name: 'tool', kind: 'git', under_root: false }] }
-    const fleet = ['desk', 'bench'].map(name => ({ name, online: true, features: ['projects'], running: 0, waiting: 0, failed: 0 }))
+    const fleet = ['desk', 'bench'].map(name => ({ name, registration_id: `registered-${name}`, online: true, features: ['projects'], running: 0, waiting: 0, failed: 0 }))
     await p.route('**/client/overview', r => r.fulfill({ json: { machines: fleet, sessions: [] } }))
-    await p.route('**/client/machines/*/projects', (r) => r.fulfill({ json: list }))
+    await p.route('**/client/machines/*/projects*', r => r.fulfill({ json: { ...list, registration_id: `registered-${new URL(r.request().url()).pathname.split('/')[3]}` } }))
     const content = await open(p, 'desktop')
     await content.locator('[data-check="projects desk"]').waitFor()
     if (process.env['PROJECT_SHOTS']) await content.locator('.settings-list').filter({ has: p.locator('[data-check="projects desk"]') }).screenshot({ path: `${process.env['PROJECT_SHOTS']}/health-projects.png` })

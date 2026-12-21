@@ -190,8 +190,9 @@ export class AgentQueues {
   // --- what the app is told
 
   /** The bot of this machine said this feature in its hello on its current connection. */
-  hasFeature(machine: string | null | undefined, feature: string) {
-    return Boolean(machine && this.hellos.get(machine.toLowerCase())?.features.has(feature))
+  hasFeature(machine: string | null | undefined, feature: string, key?: string) {
+    const hello = machine ? this.hellos.get(machine.toLowerCase()) : undefined
+    return Boolean(hello?.features.has(feature) && (key === undefined || hello.key === key))
   }
 
   /** The bot of this machine is connected (said hello on its current connection). */
@@ -200,12 +201,13 @@ export class AgentQueues {
   }
 
   /** Sends a gateway event to the bots that said `feature` (one machine's, or every machine's). How many got it. */
-  dispatch(machine: string | null, t: string, d: Record<string, unknown>, feature: string) {
+  dispatch(machine: string | null, t: string, d: Record<string, unknown>, feature: string, key?: string) {
     let sent = 0
     for (const [token, m] of this.hub.botTokens) {
+      if (key !== undefined && token !== key) continue
       const name = m.toLowerCase()
       if (machine && name !== machine.toLowerCase()) continue
-      if (!this.hasFeature(name, feature)) continue
+      if (!this.hasFeature(name, feature, key)) continue
       sent += this.hub.twin.sendToGatewayToken(token, t, d)
     }
     return sent

@@ -18,13 +18,13 @@ for (const phone of [false, true]) {
   test.skipIf(!behaviour)(`${device}: Home requires a visible text channel and its own online machine`, async () => {
     const p = await page()
     try {
-      const row = (name: string, online: boolean | null) => ({ name, online, features: ['projects'], waiting: 0, running: 0, failed: 0 })
+      const row = (name: string, online: boolean | null) => ({ name, registration_id: `registered-${name}`, online, features: ['projects'], waiting: 0, running: 0, failed: 0 })
       const other = row('other', true)
       let machines = [other, row('desk', false)]
       let channel = home
-      await rewriteState(p, s => ({ ...s, machines: ['desk', 'other'], general_agent: { channel_id: channel, machine: 'desk' } }))
+      await rewriteState(p, s => ({ ...s, features: [...(s.features ?? []), 'project-registration'], machines: ['desk', 'other'], general_agent: { channel_id: channel, machine: 'desk' } }))
       await p.route('**/client/overview', r => r.fulfill({ json: { machines, sessions: [] } }))
-      await p.route('**/client/machines/desk/projects', r => r.fulfill({ json: { root: null, projects: [], candidates: [] } }))
+      await p.route('**/client/machines/desk/projects*', r => r.fulfill({ json: { registration_id: 'registered-desk', root: null, projects: [], candidates: [] } }))
       const entry = p.locator('.start-project button')
       const field = p.getByLabel('Project name')
       const update = (online: boolean | null) => {

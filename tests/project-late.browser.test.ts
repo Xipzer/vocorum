@@ -53,7 +53,7 @@ for (const end of ['open', 'cancel', 'owner'] as const) {
       const p = await f.page(phone ? 'phone' : 'desktop', { theme: phone ? 'dark' : 'vocorum' }, phone ? { ios: true } : { windows: true })
       let replacement = ''
       if (end === 'owner') await rewriteState(p, s => replacement ? { ...s, me: { ...s.me, id: replacement } } : s)
-      const route = '**/client/machines/workstation/projects'
+      const route = '**/client/machines/workstation/projects*'
       const held = Promise.withResolvers<void>()
       await p.route(route, async r => {
         if (!created || r.request().method() !== 'GET') return r.fallback()
