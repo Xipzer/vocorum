@@ -13,6 +13,7 @@ import { listen } from './perf.ts'
 import { snowflakeGt, store, useStore } from './store.ts'
 import { useAsked } from './board-asks.ts'
 import { useUnseenAsk } from './workspace-items.ts'
+import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -96,20 +97,22 @@ export function useOutputs(channelId: string, boardMessage: string | null = null
 }
 
 export function useText(url: string | null) {
-  const [text, setText] = useState<string | null>(null)
+  // A renewed signature does not replace the document. Removing the text
+  // even for one frame collapses its scroller and loses the reading place.
+  const file = url?.split('?')[0]
+  const [read, setRead] = useState<{ file: string; text: string } | null>(null)
   useEffect(() => {
-    setText(null)
-    if (!url) return
+    if (!url || !file) return setRead(null)
     let live = true
     void fetch(url, { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((t) => live && setText(t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t))
-      .catch(() => live && setText(''))
+      .then((t) => live && setRead({ file, text: t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t }))
+      .catch(() => live && setRead({ file, text: '' }))
     return () => {
       live = false
     }
-  }, [url])
-  return text
+  }, [url, file])
+  return read && read.file === file ? read.text : null
 }
 
 function parseCsv(text: string, sep: string) {
@@ -212,17 +215,19 @@ export function forgetScrolls(kept: Map<string, number>) {
 export function Versions({ output, v, onV }: { output: Output; v: number; onV: (v: number) => void }) {
   const n = output.versions.length
   if (n < 2) return null
+  const file = (at: number) => output.versions[at]?.attachment.id
+  const from = file(v)!
   return (
     <span className="look-versions" role="group" aria-label="Versions" data-key-repeat="">
-      <button className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
+      <VersionStep from={from} to={file(v - 1)} className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
         <Icon name="chevron" size={16} className="flip" />
-      </button>
+      </VersionStep>
       <span className="num">
         v{output.versions[Math.min(v, n - 1)]!.v ?? v + 1}/{output.versions.at(-1)?.v ?? n}
       </span>
-      <button className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
+      <VersionStep from={from} to={file(v + 1)} className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
         <Icon name="chevron" size={16} />
-      </button>
+      </VersionStep>
     </span>
   )
 }
@@ -302,9 +307,9 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
           <Icon name="chat" size={20} />
         </button>
       )}
-      <a className="icon-button" href={url} download={attachment.filename} aria-label="Download" title="Download">
+      <WorkspaceLink file={attachment.id} className="icon-button" href={url} download={attachment.filename} aria-label="Download" title="Download">
         <Icon name="download" size={20} />
-      </a>
+      </WorkspaceLink>
     </>
   )
   const body = (
@@ -328,10 +333,10 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
         {/* Drawn by the app itself (PdfPages, pdf.js), in the browser and the apps alike. */}
         {output.kind === 'pdf' && <PdfPages key={attachment.id} file={attachment.id} url={url} name={output.name} download={attachment.filename} positions={positions} />}
         {output.kind === 'file' && (
-          <a className="look-file" href={url} download={attachment.filename}>
+          <WorkspaceLink file={attachment.id} className="look-file" href={url} download={attachment.filename}>
             <Icon name="file" size={28} />
             <span>{output.name}</span>
-          </a>
+          </WorkspaceLink>
         )}
         {text === null && textKinds.includes(output.kind) && <div className="ws-meta ws-pad">…</div>}
         {text !== null && output.kind === 'markdown' && source && (

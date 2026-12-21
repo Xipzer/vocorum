@@ -10,6 +10,7 @@ import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native, siteFrame } from './native.ts'
 import { isPhone } from './viewport.ts'
 import type { WorkspaceItem } from './workspace-items.ts'
+import { WorkspaceLink } from './WorkspaceAction.tsx'
 
 // It runs as itself on its own origin: same-origin there is its own, not the app's.
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin'
@@ -119,10 +120,12 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
   const scale = px && room ? Math.min(1, room.w / px) : 1
   const phone = isPhone()
 
+  // A site can keep its public address when the agent changes its origin.
+  const endpoint = JSON.stringify([item.id, item.machine, item.v, item.updated_at, site.port, site.path, site.url, site.status])
   const tools = (
-    <a className="icon-button" href={site.url} target="_blank" rel="noopener noreferrer" aria-label="Open in the browser" title="Open in the browser">
+    <WorkspaceLink file={endpoint} className="icon-button" href={site.url} target="_blank" rel="noopener noreferrer" aria-label="Open in the browser" title="Open in the browser">
       <Icon name="external" size={20} />
-    </a>
+    </WorkspaceLink>
   )
   const bar = (
     <div className="wss-bar">
@@ -170,9 +173,9 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
         <Icon name="external" size={28} />
         <p>This version of the app cannot show live sites.</p>
         <p className="ws-meta">Update the app to see it here, or open it in the browser.</p>
-        <a className="button medium success wsp-download" href={site.url} target="_blank" rel="noopener noreferrer">
+        <WorkspaceLink file={endpoint} className="button medium success wsp-download" href={site.url} target="_blank" rel="noopener noreferrer">
           Open in the browser
-        </a>
+        </WorkspaceLink>
       </div>
     ) : !via ? (
       // The app is opening its way to the site.

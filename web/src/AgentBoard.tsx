@@ -8,6 +8,7 @@ import { Icon } from './icons.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { store, useStore } from './store.ts'
 import { dateTime } from './text.ts'
+import { VersionStep } from './WorkspaceAction.tsx'
 
 type Board = NonNullable<BoardPage['board']>
 
@@ -72,7 +73,7 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
   // An earlier version he stepped back to is read only; the one kept on screen is not.
   const historical = chosen !== null && selected.v !== latest.v
   const behind = !historical && selected.v !== latest.v
-  const showLatest = () => { pick(null); setShown(newest.current); setNotice('') }
+  const showLatest = () => { pick(null); setShown(latest.v); setNotice('') }
   // A refused choice ("Showing the latest version") shows the newest version once it has arrived.
   const follow = useRef(false)
   useEffect(() => {
@@ -120,7 +121,7 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
     md: ctx, file: (name) => files?.[name], showDiff: (path) => { showDiff(root.current, path) }, choices, pending,
     openMessage: ctx.openMessage && ((id) => ctx.openMessage!(thread, id)),
     isThreadMessage: (id) => Boolean(board.messages?.includes(id)),
-    openNewest: historical ? showLatest : undefined,
+    openNewest: historical ? <VersionStep from={String(selected.v)} to={String(latest.v)} className="link-button" onClick={showLatest}>Open the newest</VersionStep> : undefined,
     // Sent as a button click to the agent. A newer version or someone else's choice: refresh.
     choose: historical ? undefined : async (block, option) => {
       let answer: { acknowledged: boolean }
@@ -139,17 +140,17 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
       // Not acknowledged in time: the choice did not count, and anyone may choose again.
       if (!answer.acknowledged) throw new Error("The agent didn't answer. Choose again.")
     },
-  }), [ctx, files, board.messages, choices, pending, historical, thread, selected.v])
+  }), [ctx, files, board.messages, choices, pending, historical, thread, selected.v, latest.v])
   return <section ref={root} className="agent-board" aria-label="Agent board">
     <div className="board-heading"><div><span className="ws-label">Board</span><h2>{selected.title}</h2></div>
       <div className="look-versions" role="group" aria-label="Board versions">
-        <button className="icon-button" aria-label="Older board version" disabled={i === 0} onClick={() => { pick(versions[i - 1]!.v); setNotice('') }}><Icon name="chevron" size={16} className="flip"/></button>
+        <VersionStep from={String(selected.v)} to={versions[i - 1]?.v.toString()} className="icon-button" aria-label="Older board version" disabled={i === 0} onClick={() => { pick(versions[i - 1]!.v); setNotice('') }}><Icon name="chevron" size={16} className="flip"/></VersionStep>
         <span className="num">v{selected.v}</span>
-        <button className="icon-button" aria-label="Newer board version" disabled={i === versions.length - 1} onClick={() => { if (i === versions.length - 2) showLatest(); else { pick(versions[i + 1]!.v); setNotice('') } }}><Icon name="chevron" size={16}/></button>
+        <VersionStep from={String(selected.v)} to={versions[i + 1]?.v.toString()} className="icon-button" aria-label="Newer board version" disabled={i === versions.length - 1} onClick={() => { if (i === versions.length - 2) showLatest(); else { pick(versions[i + 1]!.v); setNotice('') } }}><Icon name="chevron" size={16}/></VersionStep>
       </div>
     </div>
     <div className="ws-meta board-byline">{[board.machine, Number.isFinite(Date.parse(selected.updated_at)) ? dateTime(selected.updated_at) : null, historical ? 'Earlier version · Read only' : !writable ? 'Read only' : null].filter(Boolean).join(' · ')}
-      {behind && <> · <button className="link-button board-newer" onClick={showLatest}>v{latest.v} is ready · Show</button></>}</div>
+      {behind && <> · <VersionStep from={String(selected.v)} to={String(latest.v)} className="link-button board-newer" onClick={showLatest}>v{latest.v} is ready · Show</VersionStep></>}</div>
     {!historical && !behind && baseline !== latest.v && <div className="board-changes" role="status">{change ? `Since v${baseline}: ${change.added} ${change.added === 1 ? 'line' : 'lines'} added, ${change.removed} removed.` : `Your last viewed version (v${baseline}) is no longer in history.`}</div>}
     {sections.map((section, si) => <section key={si} className="board-section" aria-label={section.heading || 'Brief'}>
       {section.heading && <h3 className="ws-label">{section.heading}</h3>}

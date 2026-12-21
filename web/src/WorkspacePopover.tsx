@@ -211,10 +211,12 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const item = v < 0 ? undefined : target?.hub && target.output
     ? { ...target, output: { ...target.output, kind: kindOf(target.output.versions[v]!.attachment) } } : target
   const missing = Boolean(want && !target)
-  // An item not among the loaded messages: read older ones for it.
+  // An explicit page or site version cannot match a chat file. Keep
+  // searching for attachment addresses, Board and old extensionless links.
+  const searchHistory = missing && (!want?.v || want.id === 'board' || want.id.startsWith('a:') || want.id.includes('.'))
   useEffect(() => {
-    if (missing && more && !loading) loadEarlier()
-  }, [missing, more, loading, loadEarlier])
+    if (searchHistory && more && !loading) loadEarlier()
+  }, [searchHistory, more, loading, loadEarlier])
   // The address names what is shown, so a reload or a shared link comes back to it.
   useEffect(() => {
     if (!item) return
@@ -551,7 +553,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
           {head(null)}
           <div className="wsp-empty">
             <Icon name="file" size={28} />
-            <p>{v < 0 ? 'That version is no longer available.' : missing ? (more || loading ? 'Looking for that file in older messages…' : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
+            <p>{v < 0 ? 'That version is no longer available.' : missing ? (searchHistory && (more || loading) ? 'Looking for that file in older messages…' : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
             <p className="ws-meta">Pages, documents and live sites the agent publishes open here, and so do Markdown, PDF, pictures and tables posted in this thread: use “Open in Workspace” on a file.</p>
           </div>
         </>

@@ -20,6 +20,7 @@ import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { isPhone } from './viewport.ts'
 import { useText } from './Workspace.tsx'
+import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
 
 const PROTOCOL = '2026-01-26'
@@ -305,19 +306,24 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
   }, [source, display, identity, item.v])
 
   const n = item.versions.length
+  const target = (at: number) => {
+    const file = item.versions[at]
+    return file && JSON.stringify([item.machine, item.id, file.v, fileId(file) ?? file.at])
+  }
+  const from = target(v)!
   const tools = (
     <>
       {n > 1 && (
         <span className="look-versions" role="group" aria-label="Versions" data-key-repeat="">
-          <button className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
+          <VersionStep from={from} to={target(v - 1)} className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
             <Icon name="chevron" size={16} className="flip" />
-          </button>
+          </VersionStep>
           <span className="num">
             v{version.v}/{item.v}
           </span>
-          <button className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
+          <VersionStep from={from} to={target(v + 1)} className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
             <Icon name="chevron" size={16} />
-          </button>
+          </VersionStep>
         </span>
       )}
       <button className="icon-button" aria-pressed={source} onClick={() => setSource(!source)} aria-label={source ? 'Show the page' : "Show the page's source"} title={source ? 'Preview' : 'Source'}>
@@ -329,13 +335,13 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         </button>
       )}
       {link && (
-        <a className="icon-button" href={link} target="_blank" rel="noopener noreferrer" aria-label="Open in the browser" title="Open in the browser">
+        <WorkspaceLink file={from} className="icon-button" href={link} target="_blank" rel="noopener noreferrer" aria-label="Open in the browser" title="Open in the browser">
           <Icon name="external" size={20} />
-        </a>
+        </WorkspaceLink>
       )}
-      <a className="icon-button" href={version.url} download={version.filename} aria-label="Download" title="Download">
+      <WorkspaceLink file={from} className="icon-button" href={version.url} download={version.filename} aria-label="Download" title="Download">
         <Icon name="download" size={20} />
-      </a>
+      </WorkspaceLink>
     </>
   )
   // An earlier version of a page: its buttons cannot reach the agent, so it says so, with the way
@@ -349,9 +355,9 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           <span>
             An earlier version (v{version.v} of {item.v}). {NEWEST_ONLY}.
           </span>
-          <button className="button small" disabled={item.versions.at(-1)?.v !== item.v} onClick={() => onV(n - 1)}>
+          <VersionStep from={from} to={target(n - 1)} className="button small" disabled={item.versions.at(-1)?.v !== item.v} onClick={() => onV(n - 1)}>
             Open the newest
-          </button>
+          </VersionStep>
         </div>
       )}
       {source ? (
@@ -369,9 +375,9 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           <Icon name="download" size={28} />
           <p>This version of the app cannot show pages.</p>
           <p className="ws-meta">Update the app to see it here, or download the page and open it in a browser.</p>
-          <a className="button medium success wsp-download" href={version.url} download={version.filename}>
+          <WorkspaceLink file={from} className="button medium success wsp-download" href={version.url} download={version.filename}>
             Download {version.filename}
-          </a>
+          </WorkspaceLink>
         </div>
       ) : src ? (
         <iframe key={identity} ref={frame} className="wsp-frame" src={src} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} />
