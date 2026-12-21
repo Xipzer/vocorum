@@ -730,7 +730,8 @@ export class WorkspaceBoards {
         ...(doc.open ? [{ sql: 'INSERT OR IGNORE INTO panel_open VALUES(?,?)', args: [id, doc.v] }] : []),
         ...(doc.actions === 2 ? [{ sql: 'INSERT OR REPLACE INTO panel_actions VALUES(?,?,2)', args: [id, doc.v] }] : []),
       ])
-      if (!m.edit) await this.unlisted(id, msg.id)
+      // Also a message edited into a carrier: hidden either way, so the thread keeps its last chat message.
+      await this.unlisted(id, msg.id)
       this.changed(id, doc.v, doc.open)
       for (const r of stale) await this.discard(String(r.attachment))
       return msg
