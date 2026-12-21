@@ -410,7 +410,9 @@ type AgentTab = Exclude<SessionSummary['state'], 'idle'> | 'scheduled'
 export const waitKey = (s: SessionSummary) => `${s.id}\n${s.since}`
 export const AGENT_TABS: readonly AgentTab[] = ['busy', 'waiting', 'failed', 'done', 'scheduled']
 // `chosen: false`: the tab was picked for him (Waiting while something waits), so it is not his last tab.
-export type DashboardView = { kind: 'agents'; tab?: AgentTab; channelId?: string; chosen?: false } | { kind: 'machines'; tab?: MachineTab }
+// This filters the viewer's schedules, including those in a chat they lost.
+// App uses `channelId` for panels that follow or close with the current chat.
+export type DashboardView = { kind: 'agents'; tab?: AgentTab; scheduledChannelId?: string; chosen?: false } | { kind: 'machines'; tab?: MachineTab }
 export type DashboardKind = DashboardView['kind']
 
 // The alert on Machines and the two counts in Services always describe the same fleet,
@@ -478,7 +480,7 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
 
 type DashboardActions = { onClose: () => void; onOpen: Open; onJump: Jump; show: (view: DashboardView) => void }
 function AgentTabs({ view, onOpen, onJump, onClose, show }: DashboardActions & { view: Extract<DashboardView, { kind: 'agents' }> }) {
-  const { tab = 'busy', channelId } = view
+  const { tab = 'busy', scheduledChannelId: channelId } = view
   const waiting = useWaiting().length
   return <>
     <div className="panel-meta dashboard-tabs"><PanelTabs<AgentTab> instant label="Agents" value={tab} onChange={next => show({ kind: 'agents', tab: next })} tabs={[

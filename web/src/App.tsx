@@ -3154,7 +3154,7 @@ function Main() {
   // this tab only: a new window must never open covered by another window’s popover.
   const [panel, setPanel] = useState<PanelState>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
   const showDashboard = useCallback((view: DashboardView) => setPanel(p => p?.kind === view.kind ? null : view), [])
-  const scheduledOpen = panel?.kind === 'agents' && panel.tab === 'scheduled' && !panel.channelId
+  const scheduledOpen = panel?.kind === 'agents' && panel.tab === 'scheduled' && !panel.scheduledChannelId
   useEffect(() => {
     if (isPhone()) return
     if (scheduledOpen) sessionStorage.setItem(SCHEDULED_KEY, 'on')
@@ -3288,7 +3288,7 @@ function Main() {
     window.addEventListener('hashchange', followed)
     return () => window.removeEventListener('hashchange', followed)
   }, [current])
-  sessionActions.scheduled = channelId => setPanel({ kind: 'agents', tab: 'scheduled', channelId })
+  sessionActions.scheduled = scheduledChannelId => setPanel({ kind: 'agents', tab: 'scheduled', scheduledChannelId })
   const [jumpTo, setJumpTo] = useState<{ channelId: string; messageId: string; nonce: number } | null>(null)
   // A message link (#/c/<channel>/<message>) opens the channel and jumps to the message.
   useEffect(() => {

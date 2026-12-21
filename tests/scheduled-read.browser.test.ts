@@ -41,6 +41,7 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', hasTouch: phone,
     viewport: phone ? { width: 390, height: 844 } : { width: 1340, height: 900 } })
   let ws: WebSocketRoute, seq = 0, viewer = me, reads = 0
+  let channels = [home, other]
   // Initial state and HELLO each load the inbox before the user opens anything.
   const startup = 2
   const writes: string[] = []
@@ -75,7 +76,7 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string) {
     if (key === '/client/me') return r.fulfill({ json: { user: viewer, device } })
     if (key === '/client/state' && checking) await access.promise
     if (key === '/client/state') return r.fulfill({ json: { me: viewer, device, guild, guilds: [guild], bot: { id: '510004' },
-      users: [viewer], hub_owner: false, machines: [], channels: [home, other], threads: [], commands: [], features: [],
+      users: [viewer], hub_owner: false, machines: [], channels, threads: [], commands: [], features: [],
       read: {}, roles: {}, members: {}, favourites: [] } })
     if (key === '/client/schedules' && !url.search) {
       const id = ++reads
@@ -84,8 +85,12 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string) {
       if (result === 'denied') return r.fulfill({ status: 403, json: { error: 'Private refusal detail' } })
       return r.fulfill({ json: { schedules: result } })
     }
-    if (key === `/client/channels/${home.id}/messages`) return r.fulfill({ json: { messages: [] } })
-    if (key === `/client/threads/${home.id}/live`) return r.fulfill({ json: { runs: [] } })
+    if (key === `/client/channels/${home.id}`) {
+      const channel = channels.find(c => c.id === home.id)
+      return channel ? r.fulfill({ json: channel }) : r.fulfill({ status: 403, json: {} })
+    }
+    if (key === `/client/channels/${home.id}/pins` || [home, other].some(c => key === `/client/channels/${c.id}/messages`)) return r.fulfill({ json: { messages: [] } })
+    if ([home, other].some(c => key === `/client/threads/${c.id}/live`)) return r.fulfill({ json: { runs: [] } })
     if (key === '/client/discord-copy') return r.fulfill({ json: { hub: false, channels: {} } })
     if (!/^\/client\/(overview|inbox|bookmarks|routines|hub\/update|avatars\/51000[23])$/.test(key)) return reject()
     return r.fulfill({ json: { machines: [], sessions: [], bookmarks: [], mentions: [], items: [], links: [] } })
@@ -133,11 +138,70 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string) {
       return () => access.resolve()
     },
     event: (row: typeof known) => send('SCHEDULE_UPDATE', row),
-    changeViewer: () => { viewer = { ...me, id: '510003' }; send('GUILD_CREATE', guild) } }
+    access: (allowed: boolean) => { channels = allowed ? [home, other] : [other]; send('ACCESS_CHANGED', { guild_id: guild.id }) },
+    changeViewer: () => {
+      viewer = { ...me, id: '510003' }
+      channels = [{ ...home, name: 'replacement' }, other]
+      send('GUILD_CREATE', guild)
+    } }
 }
+
+check('Scheduled scope: changing the desktop chat cannot redirect a pending read', async () => {
+  const f = await fixture(false, [known, sibling])
+  await f.p.locator('.scheduled-link').click()
+  await f.status.waitFor()
+  await f.p.evaluate(id => { location.hash = `#/c/${id}` }, other.id)
+  await f.p.getByPlaceholder('Message #other').waitFor()
+  await f.verify(1)
+  await f.answer(1, 'denied')
+  expect(await f.list.locator('.schedule-scope').innerText()).toContain('#home')
+  expect(await f.list.getByText(sibling.content).count()).toBe(0)
+  await f.retry.click()
+  await f.answer(2, [found, sibling])
+  expect(await f.list.getByText(found.content).count()).toBe(1)
+  expect(await f.list.getByText(sibling.content).count()).toBe(0)
+  await f.verify(2)
+}, 15000)
+
+check('Scheduled scope: Pins still closes when its channel is lost', async () => {
+  const f = await fixture(false, [known])
+  await f.p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
+  const pins = f.p.locator('.pins-panel')
+  await pins.waitFor()
+  f.access(false)
+  await f.answer(1, [known])
+  await pins.waitFor({ state: 'detached' })
+  await f.verify(1)
+}, 15000)
 
 for (const phone of [false, true]) {
   const mode = phone ? 'phone' : 'desktop'
+  check(`Scheduled scope: ${mode} lost destination keeps its filter and retry`, async () => {
+    const f = await fixture(phone, [known, sibling])
+    await f.p.locator('.scheduled-link').click()
+    await f.status.waitFor()
+    await f.verify(1)
+    f.access(false)
+    await f.answer(2, 'denied')
+    await f.answer(1, [found])
+    expect(await f.retry.count()).toBe(1)
+    const scope = f.list.locator('.schedule-scope')
+    const go = f.list.locator('.reminder-row.scheduled .reminder-main')
+    expect(await scope.innerText()).toContain('a channel you can no longer see')
+    expect(await scope.innerText()).not.toContain('#home')
+    expect(await go.isDisabled()).toBe(true)
+    expect(await go.innerText()).toContain(known.content)
+    await f.retry.click()
+    await f.answer(3, [found, sibling])
+    expect(await go.innerText()).toContain(found.content)
+    expect(await go.isDisabled()).toBe(true)
+    f.access(true)
+    await f.answer(4, [found, sibling])
+    expect(await scope.innerText()).toContain('#home')
+    expect(await go.isEnabled()).toBe(true)
+    expect(await f.list.getByText(sibling.content).count()).toBe(0)
+    await f.verify(4)
+  }, 15000)
   for (const failure of ['denied', 'offline'] as const) check(`Scheduled read: ${mode} ${failure} never implies empty and retry only reads`, async () => {
     const f = await fixture(phone, failure)
     await f.open()
@@ -262,12 +326,16 @@ check('Scheduled read: owner change rejects a late result', async () => {
   await f.answer(2, [sibling])
   await f.answer(3, [sibling])
   await f.answer(1, [found])
+  expect(await f.list.count()).toBe(0)
   await f.open()
   await f.status.waitFor()
+  expect(await f.list.locator('.schedule-scope').count()).toBe(0)
   expect(await f.list.getByText(sibling.content).count()).toBe(1)
   expect(await f.p.getByText(found.content).count()).toBe(0)
   expect(await f.p.getByText(known.content).count()).toBe(0)
-  await f.answer(4, [sibling])
+  await f.answer(4, [sibling, { ...known, content: 'New viewer message' }])
+  expect(await f.list.locator('.reminder-where').allTextContents()).toContain('#replacement')
+  expect(await f.list.innerText()).not.toContain('#home')
   await f.verify(4)
 }, 15000)
 check('Scheduled read: successful cancellation while the read is held is final', async () => {
