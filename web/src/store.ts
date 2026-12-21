@@ -608,8 +608,24 @@ class Store {
   private snapshots = 0
   // Each resync (a reconnect or a missed frame): a catch-up begun before it cannot cover what it missed.
   private gaps = 0
-  // Earlier history requested from a saved page before resumed state arrived.
-  private resuming?: Map<string, (read?: Promise<void>) => void>
+  private resuming?: symbol
+  // The open chat owns the request across greetings. While waiting, its
+  // loading flag holds the reader's place but no history GET owns it yet.
+  private pendingEarlier = new Map<string, {
+    waiting: boolean
+    eligible: () => boolean
+    finish: (read?: Promise<void>) => void
+  }>()
+
+  private cancelEarlier(id: string) {
+    const request = this.pendingEarlier.get(id)
+    if (!request) return
+    this.pendingEarlier.delete(id)
+    request.finish()
+    const page = this.data.messages[id]
+    if (request.waiting && page?.loading) this.setMessages(id, { ...page, loading: false }, false)
+  }
+
   private settled: { connection: number; snapshot: number } | null = null
 
   private duringStateLoad(type: string, data: any) {
@@ -753,8 +769,7 @@ class Store {
         this.asking.clear()
         for (const controller of this.initialPages.values()) controller.abort()
         this.initialPages.clear()
-        for (const finish of this.resuming?.values() ?? []) finish()
-        this.resuming?.clear()
+        for (const id of this.pendingEarlier.keys()) this.cancelEarlier(id)
         this.refreshAfter.clear()
         this.currentReads.clear()
         this.readingHistory.clear()
@@ -1401,7 +1416,7 @@ class Store {
   // `inPlace`: a view showing this channel catches up (a reconnect or wake) and keeps what it
   // shows. Only the newest page is fetched, and if it does not reach the loaded messages the
   // space between them is a gap, which the open chat then loads by itself (fillGap).
-  async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}, earlier?: (read: Promise<void>) => void): Promise<void> {
+  async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}): Promise<void> {
     const epoch = this.accountEpoch
     // A chat not in memory that this device kept (message-cache.ts): its kept page shows at once,
     // as a list caught up in place, stale from its newest message, so live ones wait for the
@@ -1427,7 +1442,9 @@ class Store {
     if (current && !older && !refresh && !current.loading && !this.catchUps.get(channelId)?.retry && (current.staleFrom || (last && snowflakeGt(last, current.list.at(-1)?.id ?? '0')))) refresh = true
     // A first page asked before the event greeting need not finish before
     // its replacement. Paging and bounded catch-ups still run one at a time.
-    if (current?.loading) {
+    const pendingEarlier = this.pendingEarlier.get(channelId)
+    const earlier = refresh && !older && !this.resuming && pendingEarlier?.waiting ? pendingEarlier : undefined
+    if (current?.loading && !earlier) {
       if (!refresh) return
       // A catch-up begun on this connection after its latest state already covers what the
       // connection missed: wait for it rather than read the same page again after it.
@@ -1442,12 +1459,22 @@ class Store {
     // A greeting can retire the first read while the saved chat still
     // shows. Honour an earlier request now (so the reader holds its place),
     // but wait for the replacement to establish the actual cursor.
-    const resuming = this.resuming
-    if (older && current?.kept && resuming) {
-      const done = new Promise<void>(resolve => resuming.set(channelId, resolve))
+    if (older && current?.kept && this.resuming) {
+      const { viewerVersion, state } = this.data
+      const scope = this.channel(channelId)
+      const eligible = () => {
+        const now = this.channel(channelId)
+        return this.shown.has(channelId) && !this.data.pendingAccess && viewerVersion === this.data.viewerVersion &&
+          epoch === this.accountEpoch && state?.me.id === this.data.state?.me.id && state?.bot.id === this.data.state?.bot.id &&
+          !!scope && !!now && readable(now) && scope.type === now.type && scope.guild_id === now.guild_id &&
+          scope.parent_id === now.parent_id && scope.permissions === now.permissions
+      }
+      if (!eligible()) return
+      const done = new Promise<void>(finish => this.pendingEarlier.set(channelId, { waiting: true, eligible, finish }))
       this.setMessages(channelId, { ...current, loading: true }, false)
       return done
     }
+    if (earlier) earlier.waiting = false
     // Live rows can precede the very first history response. They are not a
     // cached page, even when a reconnect or a manual retry takes over.
     const firstPage = !older && (!current || current.initialPending || current.initialFailed)
@@ -1465,6 +1492,23 @@ class Store {
       ? { connection: settled.connection, snapshot: settled.snapshot, gap: this.gaps, done: new Promise<void>((resolve) => { finish = resolve }) } : null
     if (reading) this.currentReads.set(channelId, reading)
     const history = this.beginHistory(channelId)
+    const gap = this.gaps, connection = this.connection
+    // A second HELLO can land on either side of this response. Keep the
+    // loading flag for its direct or queued replacement, even on rejection.
+    const retired = (failed = false) => {
+      if (epoch !== this.accountEpoch || initial?.signal.aborted) return true
+      if (failed && !earlier) return false
+      const owns = earlier && this.pendingEarlier.get(channelId) === earlier
+      const eligible = owns && earlier.eligible()
+      if (eligible && (gap !== this.gaps || connection !== this.connection)) {
+        earlier.waiting = true
+        return true
+      }
+      if ((!owns || eligible) && history.valid()) return false
+      const now = this.data.messages[channelId]
+      if (now) this.setMessages(channelId, { ...now, loading: false, initialPending: undefined, initialFailed: firstPage || undefined }, false)
+      return true
+    }
     try {
       const before = older ? current?.list[0]?.id : undefined
       const priorPrivate = this.data.privateReplies[channelId]
@@ -1475,13 +1519,9 @@ class Store {
       const page = await api.messages(channelId, before, (catchUp ?? initial)?.signal)
       // Native transports may complete a cancelled request. It no longer
       // owns the page, its private replies, or the replacement's loading bit.
-      if (epoch !== this.accountEpoch || initial?.signal.aborted) return
+      if (retired()) return
       catchUp?.signal.throwIfAborted()
       const now = this.data.messages[channelId]
-      if (!history.valid()) {
-        if (now) this.setMessages(channelId, { ...now, loading: false, initialPending: undefined, initialFailed: firstPage || undefined }, false)
-        return
-      }
       if (page.privateReplies && this.data.privateReplies[channelId] === priorPrivate) this.set({ privateReplies: { ...this.data.privateReplies, [channelId]: page.privateReplies.map((m) => ({ ...m, private_reply: true })) } })
       // A page cut off by Jump to present cannot acknowledge anything.
       if (older && now?.list[0]?.id !== before) return this.setMessages(channelId, { ...now, list: now?.list ?? [], hasMore: now?.hasMore ?? true, loading: false })
@@ -1546,11 +1586,14 @@ class Store {
       this.showWaiting(channelId)
       // Only the reader waits for earlier history (and sees its errors).
       // Other chats can resume as soon as this newest page is current.
-      if (earlier && this.shown.has(channelId) && history.valid() && this.data.messages[channelId]?.hasMore) {
-        earlier(this.loadMessages(channelId, { older: true }))
+      const installed = this.data.messages[channelId]
+      if (earlier && this.pendingEarlier.get(channelId) === earlier && earlier.eligible() && history.valid() &&
+          first && installed?.hasMore && installed.list.length) {
+        this.pendingEarlier.delete(channelId)
+        earlier.finish(this.loadMessages(channelId, { older: true }))
       }
     } catch (error) {
-      if (epoch !== this.accountEpoch || initial?.signal.aborted) return
+      if (retired(true)) return
       const now = this.data.messages[channelId]
       const list = now?.list ?? current?.list ?? []
       this.setMessages(channelId, { ...now, list, hasMore: firstPage ? false : current?.hasMore ?? false, loading: false, initialPending: undefined, initialFailed: firstPage || (!older && !list.length) })
@@ -1561,6 +1604,7 @@ class Store {
       if (!older && now?.staleFrom) this.catchUpFailed(channelId)
       throw error
     } finally {
+      if (earlier && !earlier.waiting && this.pendingEarlier.get(channelId) === earlier) this.cancelEarlier(channelId)
       history.finish()
       window.clearTimeout(givenUp)
       if (initial && this.initialPages.get(channelId) === initial) this.initialPages.delete(channelId)
@@ -1985,6 +2029,7 @@ class Store {
       const left = (this.shown.get(channelId) ?? 1) - 1
       if (left > 0) return void this.shown.set(channelId, left)
       this.shown.delete(channelId)
+      this.cancelEarlier(channelId)
       // Gaps belong to the view that slept: opening the channel again starts from the newest.
       const current = this.data.messages[channelId]
       if (current) {
@@ -2629,6 +2674,8 @@ class Store {
         opened: drop(this.data.opened), privateReplies: drop(this.data.privateReplies), linked: drop(this.data.linked),
         ...(refresh && { pendingAccess: new Set(this.data.pendingAccess).add(d.guild_id ?? '*') }),
       })
+      // A permission check retires the action even if the grant comes back.
+      for (const id of this.pendingEarlier.keys()) this.cancelEarlier(id)
       if (refresh) {
         this.generalRead?.abort()
         const pending = this.data.pendingAccess
@@ -3379,7 +3426,7 @@ class Store {
     const previous = this.data.state
     // A state load that fails is tried again, and does not hold back the messages.
     window.clearTimeout(this.stateRetry)
-    const resuming = this.resuming = new Map(this.resuming)
+    const resuming = this.resuming = Symbol()
     await this.loadState(true).catch(() => this.retryState())
     for (const id of links) if (this.channel(id)) void this.loadLinks(id).catch(() => {})
     // A failed read batch may be the last action in the old chat. No new
@@ -3396,27 +3443,19 @@ class Store {
       else if (!(comparable && page.staleFrom && !page.loading && !page.waiting?.length && !page.overdue && !page.list.some((m) => m.local) &&
         !this.data.privateReplies[id]?.length && page.readAt && page.readAt === historyVersion(next, id))) rest.push(id)
     }
-    const claimed = this.resuming === resuming
     const refresh = async (id: string) => {
-      const earlier = claimed ? resuming.get(id) : undefined
-      try { await this.loadMessages(id, { refresh: true, inPlace: this.shown.has(id) }, earlier) }
+      try { await this.loadMessages(id, { refresh: true, inPlace: this.shown.has(id) }) }
       catch { /* The chat owns its retry. */ }
-      finally { earlier?.() } // No cursor or a retired read: settle any unused request.
     }
     // Release only the loads this resync inherited. A new greeting takes
     // their ownership too. Show no idle frame before the visible refresh.
     const started: Promise<void>[] = []
     this.batch(() => {
-      if (claimed) {
+      if (this.resuming === resuming) {
         this.resuming = undefined
-        for (const [id, finish] of resuming) {
-          const page = this.data.messages[id]
-          this.refreshAfter.delete(id)
-          if (page?.kept && page.loading) this.setMessages(id, { ...page, loading: false }, false)
-          if (!page?.kept || !this.shown.has(id)) {
-            finish()
-            resuming.delete(id)
-          }
+        for (const [id, request] of this.pendingEarlier) {
+          if (request.waiting) this.refreshAfter.delete(id)
+          if (!this.data.messages[id]?.kept || !request.eligible()) this.cancelEarlier(id)
         }
       }
       for (const id of first) started.push(refresh(id))

@@ -128,3 +128,89 @@ test('a failed earlier read reaches the waiting reader and cannot stall another 
   expect(current().hasMore).toBe(true)
   close()
 })
+
+test.each(['state first', 'response first', 'obsolete error', 'third greeting', 'exhausted', 'empty', 'failed', 'earlier failed',
+  'closed', 'viewer', 'withdrawn', 'regranted', 'dispatched'] as const)('another greeting during the saved page refresh: %s', async kind => {
+  const { s, state, close, current, read, earlier } = setup()
+  const second = Promise.withResolvers<void>(), third = Promise.withResolvers<void>()
+  vi.mocked(s.loadState).mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise)
+  const obsolete = page(), replacement = page(), final = page(), previous = page()
+  read.mockReturnValueOnce(obsolete.promise).mockReturnValueOnce(replacement.promise)
+  if (kind === 'third greeting') read.mockReturnValueOnce(final.promise)
+  read.mockReturnValueOnce(previous.promise)
+  const cursors = () => read.mock.calls.map(([, before]) => before)
+  const initial = s.resync()
+  let settled = false
+  const fill = earlier().finally(() => { settled = true })
+  const result = fill.catch((error: Error) => error.message)
+  state.resolve()
+  await vi.waitFor(() => expect(cursors()).toEqual([undefined]))
+  const idle: boolean[] = []
+  const off = s.subscribe(() => { if (current()?.kept) idle.push(!current().loading) })
+  s.setOnline(false)
+  s.setOnline(true)
+  const resume = s.resync()
+  if (kind !== 'response first') {
+    second.resolve()
+    await resume
+    expect(cursors()).toEqual([undefined])
+  }
+  if (kind === 'obsolete error') obsolete.reject(new Error('old connection'))
+  else obsolete.resolve({ messages: [row('4', 'retired')], hasMore: false, privateReplies: [row('3')] })
+  await initial
+  if (kind === 'response first') second.resolve()
+  await vi.waitFor(() => expect(cursors()).toEqual([undefined, undefined]))
+  expect(settled).toBe(false)
+  expect(current().loading).toBe(true)
+  expect(current().list.map(m => m.content)).toEqual(['11', '12'])
+  expect(s.data.privateReplies['8']).toBeUndefined()
+  let latest = replacement
+  if (kind === 'third greeting') {
+    const again = s.resync()
+    third.resolve()
+    await again
+    replacement.resolve({ messages: [row('5')], hasMore: true })
+    await vi.waitFor(() => expect(cursors()).toEqual([undefined, undefined, undefined]))
+    expect(current().list.map(m => m.content)).toEqual(['11', '12'])
+    expect(settled).toBe(false)
+    latest = final
+  }
+  off()
+  expect(idle).not.toContain(true)
+  let leave = close
+  if (kind === 'closed') { close(); leave = s.show('8') }
+  if (kind === 'viewer') s.data.viewerVersion = 1
+  if (kind === 'withdrawn' || kind === 'regranted') {
+    s.apply('ACCESS_CHANGED', { guild_id: '*' })
+    window.clearTimeout(s['accessTimer'])
+    if (kind === 'regranted') s.data.pendingAccess = undefined
+  }
+  const newest = cursors()
+  if (kind === 'failed') latest.reject(new Error('current page failed'))
+  else latest.resolve({ messages: kind === 'empty' ? [] : [row('8'), row('11', 'current'), row('12')], hasMore: kind !== 'exhausted' })
+  await resume
+  if (['closed', 'viewer', 'withdrawn', 'regranted', 'exhausted', 'empty', 'failed'].includes(kind)) {
+    await result
+    expect(cursors()).toEqual(newest)
+    expect(current().loading).toBe(false)
+    if (kind === 'withdrawn' || kind === 'regranted' || kind === 'viewer') expect(current().list.map(m => m.content)).toEqual(['11', '12'])
+  } else {
+    await vi.waitFor(() => expect(cursors()).toEqual([...newest, '8']))
+    expect(settled).toBe(false)
+    expect(current().list.map(m => m.content)).toEqual(['8', 'current', '12'])
+    if (kind === 'dispatched') {
+      read.mockResolvedValueOnce({ messages: [row('8'), row('11', 'current'), row('12')], hasMore: true })
+      const again = s.resync()
+      third.resolve()
+      await again
+    }
+    if (kind === 'earlier failed') previous.reject(new Error('older page failed'))
+    else previous.resolve({ messages: [row('7')], hasMore: false })
+    expect(await result).toBe(kind === 'earlier failed' ? 'older page failed' : undefined)
+    expect(cursors()).toEqual([...newest, '8', ...(kind === 'dispatched' ? [undefined] : [])])
+    expect(current().list.map(m => m.content)).toEqual(kind === 'dispatched' || kind === 'earlier failed'
+      ? ['8', 'current', '12'] : ['7', '8', 'current', '12'])
+  }
+  expect(settled).toBe(true)
+  leave()
+})
