@@ -55,7 +55,11 @@ function keepCopies(stored: string, incoming: string) {
 }
 
 // Discord only moves a message's edit time forward. A copy with an older edit time, or none, for a
-// message the hub has edited is a stale read (an import page fetched before the edit arrived).
+// message the hub has edited (on Discord, or in the hub) is stale for the edit: what an edit changes
+// (words, edit time, mentions, components) is not taken from it. The rest of it still is: a pin,
+// flags, files or a link preview carry no edit time, and arrive this way after an edit made in the
+// hub. A pin carries no time either, and a copy no fetch time: one fetched before an unpin can pin
+// again (import pages are fetched current).
 const staleEdit = (stored: Date | null | undefined, incoming: Date | null) => !!stored && (!incoming || incoming.getTime() < stored.getTime())
 // A copy only ever updates its own copy: never a message in another channel (a DM, another
 // server) and never one typed in the hub. The message a thread was started from has the thread's
@@ -321,28 +325,28 @@ export class Mirror {
       return { linked: message.echo_of }
     }
     // Unchanged since the last copy (a re-run import, a repeated PUT): nothing to do.
-    const before = await this.prisma.message.findUnique({ where: { id: message.id }, select: { channelId: true, content: true, timestamp: true, editedTimestamp: true, pinned: true, attachments: true, flags: true, extra: true } })
+    const before = await this.prisma.message.findUnique({ where: { id: message.id }, select: { channelId: true, content: true, timestamp: true, editedTimestamp: true, pinned: true, attachments: true, flags: true, extra: true, embeds: true, components: true, mentions: true, mentionEveryone: true } })
     const starter = Boolean(before && before.channelId !== message.channel_id && before.channelId === message.id)
     if (before) {
       const origin = (await this.hub.store.db.execute({ sql: 'SELECT origin FROM message_origins WHERE message_id = ?', args: [message.id] })).rows[0]?.['origin']
       if (!ownCopy(before, message, origin)) throw new HttpError(409, 'That message id belongs to another message')
     }
-    // A voice message keeps its transcript through an older copy below, and still takes its file.
-    if (before && !isVoice(message.flags) && !isVoice(before.flags) && staleEdit(before.editedTimestamp, message.edited_timestamp ? new Date(message.edited_timestamp) : null)) return { change: 'same' }
     const voice = await projectVoice(this.hub, message, before, files)
     const previousEdit = before?.editedTimestamp?.getTime() ?? null
     const incomingEdit = message.edited_timestamp ? new Date(message.edited_timestamp).getTime() : null
-    const older = voice && previousEdit !== null && (incomingEdit === null || incomingEdit < previousEdit)
+    const older = staleEdit(before?.editedTimestamp, incomingEdit === null ? null : new Date(incomingEdit))
     const edited = older ? previousEdit : incomingEdit
+    const shown = older ? { ...message, components: JSON.parse(before!.components) as unknown[] } : message
     const content = this.rewriteMentions(older ? before!.content : voice?.content ?? message.content ?? '')
     const flags = voice?.flags ?? message.flags ?? 0
     const extra = voice ? { ...(before?.extra ? JSON.parse(before.extra) : {}), ...passthrough(message), voice_note: voice.note } : passthrough(message)
     const pinned = message.pinned ?? (voice ? before?.pinned : false) ?? false
-    const same = before && before.content === content && previousEdit === edited && before.pinned === pinned && before.flags === flags
+    const embeds = this.rewriteDeep(message.embeds ?? [])
+    const same = before && before.content === content && previousEdit === edited && before.pinned === pinned && before.flags === flags && before.embeds === JSON.stringify(embeds)
     const stored: DiscordAttachment[] = before ? JSON.parse(before.attachments) : []
     // Files shown only through components (mirror-files.ts) are the message's files too. A copy
     // from before they were kept is not "the same" until it has them.
-    const incoming = withComponentFiles(message)
+    const incoming = withComponentFiles(shown)
     const kept = incoming.slice(message.attachments?.length ?? 0).every((a) => stored.some((s) => s.id === a.id))
     if (!voice && same && !files.size && kept) return { change: 'same' }
     const attachments: DiscordAttachment[] = voice?.file ? [voice.file] : []
@@ -372,8 +376,8 @@ export class Mirror {
     }
     if (voice && same && before.attachments === JSON.stringify(attachments) && before.extra === JSON.stringify(extra)) return { change: 'same' }
     const authorId = await this.user(guildId, message.author)
-    const mentions = []
-    for (const m of message.mentions ?? []) mentions.push({ ...m, id: this.userId(m.id) })
+    const mentions: unknown[] = older ? JSON.parse(before!.mentions) : []
+    if (!older) for (const m of message.mentions ?? []) mentions.push({ ...m, id: this.userId(m.id) })
     // Recorded first: everything that reacts to the message can tell where it came from.
     await this.hub.store.db.execute({ sql: "INSERT OR IGNORE INTO message_origins (message_id, origin) VALUES (?, 'discord')", args: [message.id] })
     const created = await this.hub.twin.mirrorMessage(
@@ -387,11 +391,11 @@ export class Mirror {
         type: message.type ?? 0,
         flags,
         // Mentions inside embeds and components (Kimaki's status lines) too.
-        embeds: this.rewriteDeep(message.embeds ?? []),
-        components: this.rewriteDeep(pointAtCopies(message.components ?? [], attachments)),
+        embeds,
+        components: this.rewriteDeep(pointAtCopies(shown.components ?? [], attachments)),
         attachments,
         mentions,
-        mentionEveryone: message.mention_everyone ?? false,
+        mentionEveryone: older ? before!.mentionEveryone : message.mention_everyone ?? false,
         pinned,
         messageReference: message.message_reference ?? null,
         passthrough: extra,
@@ -465,7 +469,7 @@ export class Mirror {
     const channelIds = [...new Set(messages.map((m) => m.channel_id))]
     const channels = new Map((await prisma.channel.findMany({ where: { id: { in: channelIds } } })).map((c) => [c.id, c]))
     for (const id of channelIds) if (!channels.has(id)) throw new HttpError(404, `Unknown channel ${id}: mirror it first`)
-    const existing = new Map((await prisma.message.findMany({ where: { id: { in: messages.map((m) => m.id) } }, select: { id: true, channelId: true, flags: true, content: true, editedTimestamp: true, pinned: true, extra: true, attachments: true } })).map((m) => [m.id, m]))
+    const existing = new Map((await prisma.message.findMany({ where: { id: { in: messages.map((m) => m.id) } }, select: { id: true, channelId: true, flags: true, content: true, editedTimestamp: true, pinned: true, extra: true, attachments: true, embeds: true, components: true, mentions: true, mentionEveryone: true } })).map((m) => [m.id, m]))
     const count = messages.length
     let voiceCreated = 0, voiceUpdated = 0
     // One message the hub will not overwrite (its id is a message typed in the hub, or one in
@@ -522,10 +526,18 @@ export class Mirror {
       extra: Object.keys(passthrough(m)).length ? JSON.stringify(passthrough(m)) : null,
     }))
     const fresh = rows.filter((r) => !existing.has(r.id))
+    const sources = new Map(messages.map((m) => [m.id, m]))
     const changed = rows.filter((r) => {
       const before = existing.get(r.id)
+      if (!before) return false
+      // A copy stale for the edit keeps what an edit changes; its files are its own, plus those the
+      // stored components show.
+      if (staleEdit(before.editedTimestamp, r.editedTimestamp)) Object.assign(r, {
+        content: before.content, editedTimestamp: before.editedTimestamp, components: before.components, mentions: before.mentions, mentionEveryone: before.mentionEveryone,
+        attachments: JSON.stringify(withComponentFiles({ attachments: sources.get(r.id)!.attachments, components: JSON.parse(before.components) })),
+      })
       // Also a copy from before the files its components show were kept (mirror-files.ts).
-      return before && !staleEdit(before.editedTimestamp, r.editedTimestamp) && (before.content !== r.content || (before.editedTimestamp?.getTime() ?? null) !== (r.editedTimestamp?.getTime() ?? null) || before.pinned !== r.pinned || (before.extra ?? null) !== r.extra || componentFiles(JSON.parse(r.components)).some((f) => !before.attachments.includes(`"${f.id}"`)))
+      return before.content !== r.content || (before.editedTimestamp?.getTime() ?? null) !== (r.editedTimestamp?.getTime() ?? null) || before.pinned !== r.pinned || before.flags !== r.flags || before.embeds !== r.embeds || (before.extra ?? null) !== r.extra || componentFiles(JSON.parse(r.components)).some((f) => !before.attachments.includes(`"${f.id}"`))
     })
     if (fresh.length) {
       const additions = new Map<string, { count: number; newest: string }>()
