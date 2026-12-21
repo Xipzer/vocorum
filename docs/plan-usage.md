@@ -52,7 +52,10 @@ masked, never whole.
 that reported it), the numbers of the machine that read them last, a key's `spend` added up over the
 machines (a figure sent on an earlier UTC day or month is left out of `today` or `month`), and
 `threads` as `{id, name, working}` for threads the hub has. A refusal one machine met stands for the
-account until that machine reports again or its `until` has passed (not every machine tracks refusals); `active` is
+account until that machine reports again, its `until` has passed (not every machine tracks refusals),
+or the limit was lifted early: a reading of that same limit, by any machine and newer than the refusal's
+`since`, is under 95% (right after a refusal a provider can still read 98 or 99%). A refusal of one `model` is lifted only by that model's own limit, and one that
+names no `limit` by all of the account's; `credit`, `login` and `unreachable` are never lifted so; `active` is
 true when any machine runs sessions on it, and `active_on` names those machines. Other people get 403. `USAGE_PLANS` is sent to the owner's
 devices when a machine reports. Reports are kept over a hub restart; a machine whose bot was removed
 no longer counts.

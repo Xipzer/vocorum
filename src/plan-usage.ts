@@ -160,6 +160,25 @@ function spendNow(counts: Array<{ spend: NonNullable<Reported['spend']>; at: num
   return { today: cents(sum.today), month: cents(sum.month) }
 }
 
+// Limits over every model of an account; any other one the provider names caps one model family.
+const EVERY_MODEL = /^(five_hour|seven_day|\d+_hour|overage)$/
+// Just after a refusal a provider can still read 98 or 99%, a little behind; a reset drops it well below.
+// The machines' rotation uses the same number.
+const ROOM_BELOW = 95
+type Reading = { room: boolean; at: number }
+
+// A limit the provider lifted early (its person used a reset) is over, whatever end the refusal was given:
+// a newer reading of that same limit shows room. A refusal of one model is lifted by that model's own
+// limit alone, and one of the account that names no limit by all of them. Never read since: it stands.
+function lifted(a: Reported, readings: ReadonlyMap<string, Reading>) {
+  if (a.status !== 'limited') return false
+  const at = a.since ?? a.last_limited?.at ?? a.read_at
+  const { limit, model } = a.limited_by ?? {}
+  if (model && (!limit || EVERY_MODEL.test(limit))) return false
+  const same = limit ? [readings.get(limit)] : [...readings.values()]
+  return same.length > 0 && same.every((r) => r !== undefined && r.room && r.at > at)
+}
+
 export class PlanUsage {
   // `at`: when the machine sent it, by the hub's clock.
   private reports = new Map<string, { accounts: Reported[]; at: number }>()
@@ -207,17 +226,20 @@ export class PlanUsage {
   async read(): Promise<{ accounts: PlanAccount[] }> {
     const active = await this.machines()
     const key = lineOf
-    const merged = new Map<string, { newest: Reported; refused: Reported | null; spent: Parameters<typeof spendNow>[0]; active: boolean; machines: Set<string>; activeOn: Set<string>; threads: Map<string, boolean | undefined> }>()
+    const merged = new Map<string, { newest: Reported; refusals: Reported[]; readings: Map<string, Reading>; spent: Parameters<typeof spendNow>[0]; active: boolean; machines: Set<string>; activeOn: Set<string>; threads: Map<string, boolean | undefined> }>()
     const now = Date.now()
     for (const [machine, { accounts, at }] of this.reports) {
       if (!active.has(machine)) continue
       for (const reported of accounts) {
-        const entry = merged.get(key(reported)) ?? { newest: reported, refused: null, spent: [], active: false, machines: new Set<string>(), activeOn: new Set<string>(), threads: new Map<string, boolean | undefined>() }
+        const entry = merged.get(key(reported)) ?? { newest: reported, refusals: [], readings: new Map<string, Reading>(), spent: [], active: false, machines: new Set<string>(), activeOn: new Set<string>(), threads: new Map<string, boolean | undefined>() }
         if (reported.read_at > entry.newest.read_at) entry.newest = reported
         // A refusal is the account's, whichever machine met it (not every machine tracks them):
-        // it stands until that machine says otherwise or its time has passed.
+        // it stands until that machine says otherwise, its time has passed, or it was lifted.
         const stands = reported.status !== 'ok' && !(typeof reported.until === 'number' && reported.until <= now)
-        if (stands && (!entry.refused || reported.read_at > entry.refused.read_at)) entry.refused = reported
+        if (stands) entry.refusals.push(reported)
+        for (const l of reported.limits) {
+          if (reported.read_at >= (entry.readings.get(l.id)?.at ?? 0)) entry.readings.set(l.id, { room: (l.used / (l.limit || 100)) * 100 < ROOM_BELOW, at: reported.read_at })
+        }
         if (reported.spend) entry.spent.push({ spend: reported.spend, at })
         entry.active ||= reported.active === true
         entry.machines.add(machine)
@@ -228,8 +250,9 @@ export class PlanUsage {
     }
     const ids = [...new Set([...merged.values()].flatMap((entry) => [...entry.threads.keys()]))]
     const names = new Map(ids.length ? (await this.hub.twin.prisma.channel.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((c) => [c.id, c.name ?? '']) : [])
-    const accounts = [...merged.values()].map(({ newest, refused, spent, active: used, machines, activeOn, threads }): PlanAccount => {
+    const accounts = [...merged.values()].map(({ newest, refusals, readings, spent, active: used, machines, activeOn, threads }): PlanAccount => {
       const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, spend: _spend, ...rest } = newest
+      const refused = refusals.filter((a) => !lifted(a, readings)).reduce<Reported | null>((last, a) => (!last || a.read_at > last.read_at ? a : last), null)
       // No refusal stands: usable, also when the newest report is a refusal whose time has passed.
       const state: Pick<Reported, 'status' | 'since' | 'until' | 'limited_by'> = refused ?? (newest.status === 'ok' ? newest : { status: 'ok' })
       return {

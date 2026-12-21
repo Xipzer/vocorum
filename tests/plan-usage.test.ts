@@ -118,6 +118,50 @@ test("a key's spend is every machine's runs on it, and only of this day and this
   expect(await spend()).toBeUndefined()
 })
 
+test('a refusal ends with a newer reading of that same limit that shows room, whichever machine read it', async () => {
+  const at = Date.now() - 6 * 3_600_000, friday = Date.now() + 80 * 3_600_000
+  const limits = (week: number, opus = 20) => [{ id: 'five_hour', label: '5-hour limit', used: 0 }, { id: 'seven_day', label: 'Weekly limit', used: week }, { id: 'seven_day_opus', label: 'Weekly limit, Opus', used: opus }]
+  const login = { id: 'claude:reset@example.com', provider: 'Claude', kind: 'plan', name: 'Ultra', account: 'reset@example.com', active: true }
+  const refused = (limited_by: object | undefined, json: object = {}) => ({ ...login, status: 'limited', since: at, until: friday, ...(limited_by && { limited_by }), limits: limits(0), read_at: at + 1000, ...json })
+  const ok = (json: object = {}) => ({ ...login, status: 'ok', limits: limits(0), read_at: at + 2000, ...json })
+  const state = async (desk: object, laptop?: object) => {
+    await report([desk], one)
+    await report(laptop ? [laptop] : [], two)
+    const line = (await plans()).find((a) => a['id'] === login.id)!
+    return [line['status'], line['until'], line['since'], line['limited_by']]
+  }
+  const stands = (by?: object) => ['limited', friday, at, by], free = ['ok', undefined, undefined, undefined]
+  const week = { limit: 'seven_day' }, opus = { limit: 'seven_day_opus', model: 'claude-opus-5-6' }
+  // As one machine reported it: refused until Friday, and its own newer reading says 0%.
+  expect(await state(refused(week))).toEqual(free)
+  expect(await state(refused(week, { read_at: at - 1000 }), ok())).toEqual(free)
+  // Still full, read before the refusal, or not read at all: it stands.
+  expect(await state(refused(week, { limits: limits(100) }))).toEqual(stands(week))
+  expect(await state(refused(week), ok({ limits: limits(100) }))).toEqual(stands(week))
+  expect(await state(refused(week, { read_at: at - 1000 }), ok({ read_at: at - 500 }))).toEqual(stands(week))
+  expect(await state(refused(week, { limits: [] }))).toEqual(stands(week))
+  // Just under full is a reading that runs behind, not a reset.
+  for (const used of [99, 95]) expect(await state(refused(week, { limits: limits(used) }))).toEqual(stands(week))
+  expect(await state(refused(week, { limits: limits(94) }))).toEqual(free)
+  const counted = (used: number) => ({ limits: [{ id: 'seven_day', label: 'Weekly limit', used, limit: 1000, unit: 'requests' }] })
+  expect(await state(refused(week, counted(960)))).toEqual(stands(week))
+  expect(await state(refused(week, counted(90)))).toEqual(free)
+  // Another limit's room says nothing about this one.
+  expect(await state(refused(week, { limits: [{ id: 'five_hour', label: '5-hour limit', used: 0 }] }))).toEqual(stands(week))
+  // One model: only by its own limit.
+  expect(await state(refused(opus, { limits: limits(0, 100) }))).toEqual(stands(opus))
+  expect(await state(refused(opus))).toEqual(free)
+  for (const by of [{ model: 'claude-opus-5-6' }, { limit: 'seven_day', model: 'claude-opus-5-6' }]) expect(await state(refused(by))).toEqual(stands(by))
+  // No limit named (ChatGPT): every one must have room.
+  expect(await state(refused(undefined))).toEqual(free)
+  expect(await state(refused(undefined, { limits: limits(100) }))).toEqual(stands())
+  // One refusal is over, another machine's is not.
+  expect(await state(refused(week), refused({ limit: 'five_hour' }, { limits: [{ id: 'five_hour', label: '5-hour limit', used: 100 }], read_at: at + 500 }))).toEqual(free)
+  expect(await state(refused(week), refused({ limit: 'overage' }, { read_at: at + 500 }))).toEqual(stands({ limit: 'overage' }))
+  // Out of credit and signed out keep their own rules.
+  for (const status of ['credit', 'login', 'unreachable']) expect((await state(refused(undefined, { status })))[0]).toBe(status)
+})
+
 test('a machine set up again under another name is counted once, and a removed one not at all', async () => {
   const key = (today: number, month: number, counter?: string) => ({ id: 'openai:key:88bb', provider: 'OpenAI', kind: 'key', name: 'Moved key', status: 'ok', limits: [], spend: { today, month, ...(counter && { counter }) }, threads: [], read_at: Date.now() })
   const spend = async () => (await plans()).find((a) => a['id'] === 'openai:key:88bb')?.['spend']
