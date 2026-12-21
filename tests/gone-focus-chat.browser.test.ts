@@ -3,7 +3,7 @@
 // reactions and bar; the chat for a message. With nothing around it left (a banner over the app, the
 // threads' selection bar) it goes back where the keyboard came from, a field only once the key is up.
 // Never the composer under a held key, never the page.
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { goneBy, where } from './gone-focus-kit.ts'
@@ -152,5 +152,63 @@ test.skipIf(!ready)('the threads list: Clear selection pressed by the keyboard g
     await thread.focus()
     expect(await goneBy(p, bar.getByRole('button', { name: 'Clear selection (Esc)' }), bar, 0)).not.toBe('page')
     expect(await thread.evaluate((el) => el === document.activeElement)).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
+// The same items gone by the MOUSE (his 20:04, 20 Dec: "the whole chat history sometimes gets the
+// accent ring"): a click is no keyboard's place to keep, so nothing takes the focus to keep it and
+// nothing shows a ring. The keyboard's cases above keep theirs.
+const ring = (p: Page) => p.evaluate(() => {
+  const a = document.activeElement as HTMLElement | null
+  if (!a || a === document.body) return 'none'
+  const s = getComputedStyle(a)
+  return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 ? `${a.className.split(' ').slice(0, 2).join(' ')} ${s.outlineWidth}` : 'none'
+})
+const clickedAway = async (p: Page, control: Locator, items: Locator, left: number) => {
+  await control.click()
+  await expect.poll(() => items.count()).toBe(left)
+  await p.waitForTimeout(150)
+  return ring(p)
+}
+
+test.skipIf(!ready)('by the mouse: a message\'s last reaction clicked off shows no ring', async () => {
+  const p = await desktop()
+  try {
+    const m = await f.demo.website.send('Click this reaction off')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    expect(await p.evaluate(async ([c, id]) => (await fetch(`/client/channels/${c}/messages/${id}/reactions/${encodeURIComponent('👍')}`, { method: 'PUT' })).status, [f.demo.website.id, m.id])).toBeLessThan(300)
+    await p.reload()
+    await p.locator(`#m-${m.id}`).waitFor()
+    const pills = p.locator(`#m-${m.id} .reaction:not(.add)`)
+    await expect.poll(() => pills.count()).toBe(1)
+    expect(await clickedAway(p, pills.first(), pills, 0)).toBe('none')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('by the mouse: Remove bookmark clicked on the bar shows no ring', async () => {
+  const p = await desktop()
+  try {
+    const m = await f.demo.website.send('Click this bookmark off')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    expect(await p.evaluate(async ([c, id]) => (await fetch(`/client/bookmarks/${c}/${id}`, { method: 'PUT' })).status, [f.demo.website.id, m.id])).toBeLessThan(300)
+    const row = p.locator(`#m-${m.id}`)
+    await row.hover()
+    const remove = row.getByRole('button', { name: 'Remove bookmark' })
+    expect(await clickedAway(p, remove, remove, 0)).toBe('none')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('by the mouse: a message deleted from its menu shows no ring on the chat', async () => {
+  const p = await desktop()
+  try {
+    const m = await f.hub.twin.simulateUserMessage({ channelId: f.demo.website.id, userId: f.owner, content: 'Click this line away' })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const row = p.locator(`#m-${m.id}`)
+    await row.waitFor()
+    await row.click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Delete Message' }).or(p.getByRole('menuitem', { name: 'Delete', exact: true })).first().click()
+    const sure = p.locator('.sheet, [role=dialog]').getByRole('menuitem', { name: 'Delete', exact: true }).or(p.locator('[role=dialog]').getByRole('button', { name: 'Delete', exact: true }))
+    await sure.first().waitFor()
+    expect(await clickedAway(p, sure.first(), row, 0)).toBe('none')
   } finally { await p.context().close() }
 }, 60_000)

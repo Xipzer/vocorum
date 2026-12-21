@@ -101,6 +101,8 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', '
       if (await choice.count()) await p.keyboard.press('Escape')
       await p.waitForTimeout(350)
       const second = row('Second save').locator('.reminder-main'), list = panel.locator('.panel-body[data-live-rows]').first()
+      // The keyboard's (or the app's) focus on the row: a menu clicked away gives back a click's focus.
+      await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
       await row('Updated save').locator('.reminder-main').focus()
       f.hub.events.send('SAVED_MESSAGE_DELETE', { message_id: '862' })
       await row('Updated save').waitFor({ state: 'detached' })

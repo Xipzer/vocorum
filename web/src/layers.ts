@@ -7,6 +7,7 @@ import { softKeyboardUp } from './keyboard.ts'
 import { dropKeyboard } from './viewport.ts'
 import { seize } from './gesture.ts'
 import { listen } from './perf.ts'
+import { handBack } from './live-rows.ts'
 
 type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
 const stack: Entry[] = []
@@ -359,7 +360,7 @@ export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null,
     opener = back?.pressed ? openerNow(back.pressed) : null
     if (!opener) return
   }
-  opener.focus({ preventScroll: true })
+  handBack(opener)
 }
 
 const CONTROLS = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'

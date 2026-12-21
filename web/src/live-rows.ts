@@ -16,21 +16,34 @@ export const placeOnly = () => document.activeElement === document.body || Boole
 // A list that can take the focus: on the page, and not hidden or on its way out.
 const standing = (list: HTMLElement) => list.isConnected && !list.closest('[inert],[hidden],[aria-hidden=true],[data-leaving]')
 
-// A finger has no focus to lose: a control the browser focused because a finger pressed it gives no
-// focus on when it goes (a phone shows no ring where it had none). A focus the keyboard, VoiceOver or the
-// app put there is the keyboard's, even with a finger down when its item goes.
-let pressed: EventTarget | null = null, fingerFocus = false
+// A finger or a mouse has no focus to lose: a control the browser focused because a pointer pressed it
+// gives no focus on when it goes, so no list takes it and no ring shows where there was none (a phone's
+// tap; on the desktop a click on a reaction or a bar's button, 20 Dec: the whole chat took the ring).
+// A focus the keyboard, VoiceOver or the app put there is the keyboard's, even with a pointer down when
+// its item goes, and so is a clicked control once a key is pressed on it.
+let pressed: EventTarget | null = null, by = '', pointerFocus = false, mouseFocus = false
 if (typeof window !== 'undefined') {
-  window.addEventListener('pointerdown', e => { pressed = e.pointerType === 'touch' ? e.target : null }, true)
-  window.addEventListener('keydown', () => { pressed = null }, true)
-  window.addEventListener('focusin', e => { fingerFocus = pressed instanceof Node && e.target instanceof Node && e.target.contains(pressed) }, true)
+  window.addEventListener('pointerdown', e => { pressed = e.target; by = e.pointerType }, true)
+  window.addEventListener('keydown', () => { pressed = null; pointerFocus = mouseFocus = false }, true)
+  window.addEventListener('focusin', e => {
+    pointerFocus = pressed instanceof Node && e.target instanceof Node && e.target.contains(pressed)
+    mouseFocus = pointerFocus && by === 'mouse'
+  }, true)
+}
+/** Focus handed back (a layer's to its opener as it goes). A click's focus in the layer stays a click's
+ *  (a menu's Delete clicked: the message it goes back to is no keyboard's place, and the chat shows no
+ *  ring when that message goes). A finger's menu gives back the app's focus, as a hold put it there. */
+export function handBack(to: HTMLElement) {
+  const was = mouseFocus
+  to.focus({ preventScroll: true })
+  if (document.activeElement === to && was) pointerFocus = mouseFocus = true
 }
 // What a touch screen opens a keyboard for: never given the focus there.
 const typing = (el: Element) => el.matches(FIELD) && matchMedia('(hover: none)').matches
 
 // Focus a row's action held, gone with it: the list takes it, unless something else already did.
 export function parkOnList(list: HTMLElement) {
-  if (fingerFocus || document.activeElement !== document.body || !standing(list)) return
+  if (pointerFocus || document.activeElement !== document.body || !standing(list)) return
   const temporary = !list.hasAttribute('tabindex')
   if (temporary) list.tabIndex = -1
   list.dataset.rowFocus = ''
@@ -65,8 +78,8 @@ export const focusHome = {
       const home = lists.find(standing)
       if (home) return parkOnList(home)
       const back = lists.map(l => cameFrom.get(l)).find(at => at && standing(at))
-      if (!back || fingerFocus || typing(back)) return
-      const give = () => { if (!fingerFocus && document.activeElement === document.body && standing(back)) back.focus({ preventScroll: true }) }
+      if (!back || pointerFocus || typing(back)) return
+      const give = () => { if (!pointerFocus && document.activeElement === document.body && standing(back)) back.focus({ preventScroll: true }) }
       // A field only once the key is up: its repeats would be typing there.
       if (back.matches(FIELD)) afterPress(give)
       else give()
