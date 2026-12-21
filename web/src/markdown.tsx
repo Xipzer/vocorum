@@ -5,7 +5,7 @@
 import { highlight } from './highlight.tsx'
 import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
-import { usePress } from './Sheet.tsx'
+import { nameMenu, usePress } from './Sheet.tsx'
 import { displayText } from '../../src/secret-patterns.ts'
 import { hourCycle, plain, timestampDate } from './text.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
@@ -19,6 +19,8 @@ export type MarkdownContext = {
   channelName: (id: string) => string | null
   // A click on a person's mention: their profile card beside it, as on Discord. False when the hub does not know them.
   openUser?: (id: string, at: Element | null) => boolean
+  /** A right click on a name on a computer: that person's menu. */
+  userMenu?: (id: string, at: { x: number; y: number }, el: Element) => void
   openRole?: (id: string, at: Element) => void
   openChannel?: (id: string) => void
   openMessage?: (channelId: string, messageId: string) => void
@@ -61,7 +63,7 @@ function UserMention({ id, ctx }: { id: string; ctx: MarkdownContext }) {
     e.stopPropagation()
   }
   return (
-    <span className="mention" role="button" tabIndex={0} onClick={open} onKeyDown={open}>
+    <span className="mention" role="button" tabIndex={0} onClick={open} onKeyDown={open} onContextMenu={nameMenu(ctx.userMenu && ((at, el) => ctx.userMenu!(id, at, el)))}>
       @{name}
     </span>
   )

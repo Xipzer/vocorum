@@ -11,13 +11,13 @@ import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cancellingSchedule, useScheduledCancellation } from './scheduled-cancel.ts'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
-import { below, measured, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, measured, nameMenu, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { drawerPull } from './gesture.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { focusHome, liveRows, placeOnly, rowControl } from './live-rows.ts'
 import { openSiteInWorkspace } from './board-route.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
-import { profileSheet, type ProfileOf } from './Profile.tsx'
+import { profileSheet, userMenu, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
@@ -3213,16 +3213,24 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     </Panel>
   )
   // A member's profile card, beside the list as Discord's; the row stays lit while it is open.
-  const profile = (e: React.MouseEvent, key: string, of: ProfileOf) => {
-    const el = e.currentTarget
+  const cardAt = (el: Element): SheetAt => {
     const box = () => {
       const row = el.getBoundingClientRect()
       const edge = el.closest('.side-panel')?.getBoundingClientRect().left ?? row.left
       return new DOMRect(edge, row.top, row.right - edge, row.height)
     }
-    setOpened(key)
-    setSheet(profileSheet(of, { rect: box(), side: 'left', measure: measured(() => el.isConnected ? box() : null) }, channelId))
+    return { rect: box(), side: 'left', measure: measured(() => el.isConnected ? box() : null) }
   }
+  const press = (key: string, of: ProfileOf) => ({
+    onClick: (e: React.MouseEvent) => {
+      setOpened(key)
+      setSheet(profileSheet(of, cardAt(e.currentTarget), channelId))
+    },
+    onContextMenu: nameMenu((at, el) => {
+      setOpened(key)
+      setSheet(userMenu(of, at, cardAt(el), channelId, (spec) => { setOpened(key); setSheet(spec) }))
+    }),
+  })
   const all = [...state.channels, ...state.threads]
   const where = (id: string | null) => {
     if (!id) return 'Overview'
@@ -3254,7 +3262,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     const st = shownStatus(state, u, presence)
     const notes = notesOf(u)
     return (
-      <button key={u.id} data-key={u.id} className={`member${memberGroup(st) === 'Offline' ? ' away' : ''}${opened === u.id ? ' open' : ''}`} onClick={(e) => profile(e, u.id, { user: u })}>
+      <button key={u.id} data-key={u.id} className={`member${memberGroup(st) === 'Offline' ? ' away' : ''}${opened === u.id ? ' open' : ''}`} {...press(u.id, { user: u })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={u.global_name ?? u.username} size="panel" version={u.avatar} />
           {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
@@ -3294,7 +3302,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     const working = isTyping(u.id) || (own !== undefined && isTyping(own.id))
     const notes = working ? ['working here'] : compact ? [] : [...(r.machine.activity ? [r.machine.activity] : []), ...(own ? notesOf(own) : [])]
     return (
-      <button key={r.key} data-key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} onClick={(e) => profile(e, r.key, { user: u, machine: r.machine!.machine })}>
+      <button key={r.key} data-key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} {...press(r.key, { user: u, machine: r.machine.machine })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={machineName(r.machine.machine)} size="panel" machine={r.machine.machine} />
           {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}

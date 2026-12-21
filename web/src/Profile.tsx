@@ -5,7 +5,7 @@ import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
 import { accentChoices, useChosenAccent } from './accent.ts'
 import { useLayoutEffect, useState } from 'react'
-import type { User } from './api.ts'
+import type { HubState, User } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { E } from './emoji.tsx'
 import { Icon, type IconName } from './icons.tsx'
@@ -19,6 +19,7 @@ import type { ChosenStatus } from './api.ts'
 import { rolesOf } from './scope.ts'
 import { PanelTabs } from './Panels.tsx'
 import { useDesktop } from './viewport.ts'
+import { messageBox, typeIntoBox } from './message-box.ts'
 import { chrome } from './TitleBar.tsx'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
@@ -42,6 +43,31 @@ export function profileSheet(of: ProfileOf, at: SheetAt, channelId: string | nul
   const current = () => viewer() && (!scoped || Boolean(member()))
   return { title, at, groups: [], card: finish => <ProfileCard of={of} channelId={channelId} current={current} finish={finish} /> }
 }
+
+/** Discord's menu of a person, from a right click on their name or picture; an agent's too. Touch has
+ *  the message's own sheet there, with Message and Mention in it. `card`: where Profile opens. */
+export function userMenu(of: ProfileOf, at: SheetAt, card: SheetAt, channelId: string | null, show: (spec: SheetSpec) => void): SheetSpec {
+  const { user, machine } = of
+  const state = store.data.state
+  const viewer = store.viewerGuard()
+  const act = (run: () => void) => () => { if (viewer()) run() }
+  const box = messageBox()
+  return {
+    at,
+    plain: true,
+    title: authorName(state?.machine_bots, user, machine),
+    groups: [
+      [
+        { label: 'Profile', icon: 'user', run: act(() => show(profileSheet(of, card, channelId))) },
+        ...(box && !box.disabled ? [{ label: 'Mention', icon: 'at' as const, run: act(() => { typeIntoBox(`<@${user.id}> `) }) }] : []),
+        ...(messageable(state, user) ? [{ label: 'Message', icon: 'chat' as const, run: act(() => void store.openDm({ recipient_id: user.id }).then((c) => { if (viewer()) goTo(`#/c/${c.id}`) }).catch(() => {})) }] : []),
+      ],
+      machine ? [{ label: 'Copy machine name', icon: 'copy', run: () => void copyText(machine) }] : idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyUserId(user.id) }),
+    ].filter((g) => g.length > 0) as SheetSpec['groups'],
+  }
+}
+
+const messageable = (state: HubState | null, user: User) => !user.bot && user.id !== state?.me.id && Boolean(state?.private_channels)
 
 /** What his own card carries on a phone, where tapping himself opens it as Discord's iPhone app
  *  does: his status, custom status, accent colour, settings and sign out, in its own sections. */
@@ -103,9 +129,9 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
     }).catch(() => {})
   }
   // On a computer a person's card ends in Discord's "Message @name" field instead of a button.
-  const messageable = !user.bot && !me && Boolean(state.private_channels)
+  const canMessage = messageable(state, user)
   const actions: Action[] = [
-    ...(messageable && !desktop ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
+    ...(canMessage && !desktop ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
     ...(me && sessionActions.settings ? [{ label: W.editProfile, icon: 'pencil' as const, go: true, run: () => sessionActions.settings?.('account') }] : []),
     ...(self ? [] : machine ? [{ label: 'Copy machine name', icon: 'copy' as const, run: () => void copyText(machine) }] : idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyUserId(user.id) })),
   ]
@@ -172,7 +198,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           </>
         )}
         {desktop && actions.length > 0 && buttons}
-        {desktop && messageable && <MessageField key={user.id} name={name} finish={finish} to={user.id} allowed={allowed} />}
+        {desktop && canMessage && <MessageField key={user.id} name={name} finish={finish} to={user.id} allowed={allowed} />}
         {self && !activity && <SelfSections self={self} finish={finish} />}
       </div>
       {self && (

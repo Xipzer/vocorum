@@ -60,7 +60,7 @@ import { RenameHost, renameThread } from './RenameThread.tsx'
 import { WorkspacePopover } from './WorkspacePopover.tsx'
 import { BOARD_AUTO_OPEN, WORKSPACE_OPEN, boardForLocation, setBoardLocation } from './board-route.ts'
 import { clearAsked, markAsked } from './board-asks.ts'
-import { copyUserId, profileSheet, selfSheet } from './Profile.tsx'
+import { copyUserId, profileSheet, selfSheet, userMenu } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { CreateChannelDialog, type Creating } from './CreateChannel.tsx'
 import { ProjectDialogs } from './NewProject.tsx'
@@ -1013,7 +1013,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       groups: [
         // A finger has no Ctrl or Shift: Select starts picking, then taps add and remove.
         window.matchMedia('(pointer: coarse)').matches ? [{ label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }] : [],
-        [{ label: W.markAsRead, icon: 'eye', run: () => store.markSeen(thread.id) }],
+        [readAction(thread.id)],
         favouriteActions(thread, pin),
         models,
         [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }],
@@ -1026,6 +1026,8 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
           ...(manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.say) }] : []),
         ],
         membership ?? [],
+        // Asks first, on the thread's own Delete page: it cannot be undone.
+        can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : [],
         state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void whenHubAnswers(() => api.command(thread.id, 'abort', []), 'The run did not stop.', STOP_WAIT_MS).catch(store.say) }] : [],
       ],
     })
@@ -1267,6 +1269,14 @@ function moveToActions(channel: Channel, at: SheetAt, show: (spec: SheetSpec) =>
   return [{ label: W.moveTo, icon: 'forward', run: () => show(list()), more: list }]
 }
 
+// A row's read item, as the Mentions page's: Mark As Read while it or a thread of it has something
+// new, else Mark Unread, from its newest message on, to come back to.
+function readAction(id: string, threads: Channel[] = []): SheetAction {
+  const ids = [id, ...threads.map((t) => t.id)], last = store.lasts[id]
+  if (!last || ids.some((x) => snowflakeGt(store.lasts[x], store.data.seen[x]))) return { label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen(ids) }
+  return { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(id, store.lasts[id] ?? last) }
+}
+
 // A channel row's glyph sizes, so each draws as tall as the # beside it.
 const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 16, 'threads-lock': 16, megaphone: 18, 'megaphone-lock': 18 }
 
@@ -1282,7 +1292,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
       badge: <GuildBadge channel={channel} />,
       groups: [
         // Discord's channel menu, in its order; Vocorum's own items before Delete Channel.
-        [{ label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen([channel.id, ...threads.map((t) => t.id)]) }],
+        [readAction(channel.id, threads)],
         // On touch the row's invite icon never shows (hover only): this is the way in, as Discord's menu has it.
         [
           ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => sessionActions.settings?.('members') }] : []),
@@ -2519,6 +2529,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                           { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
                         ],
                         alertActions(state, category, at, show, (text) => store.notice(text)),
+                        can(P.MANAGE_CHANNELS, category) ? [{ label: W.deleteCategory, icon: 'trash' as const, red: true, run: () => sessionActions.channelSettings?.(category.id, 'delete') }] : [],
                         idItems({ label: W.copyCategoryId, icon: 'copyId' as const, run: () => void copyText(category.id) }),
                       ],
                     }), category.id)
@@ -2597,7 +2608,7 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
         user && !channel.machine ? [{ label: 'Profile', icon: 'user', run: () => onSheet(profileSheet({ user }, at, channel.id)) }] : [],
         [
           ...favouriteActions(channel, pin),
-          { label: W.markAsRead, icon: 'eye', run: () => store.markSeen(channel.id) },
+          readAction(channel.id),
           ...(mute ? [mute] : []),
         ],
         [{ label: W.closeDm, icon: 'close', red: true, run: () => {
@@ -3583,6 +3594,13 @@ function Main() {
           const here = currentRef.current ? store.channel(currentRef.current) : undefined
           setLinkSheet(profileSheet({ user, machine: user.bot ? machineOf(s, here) : null }, beside(at, 'right'), here?.id ?? null))
           return true
+        },
+        userMenu: (raw, at, el) => {
+          const s = live()
+          const user = s?.users.find((u) => u.id === (s.user_aliases?.[raw] ?? raw))
+          if (!user) return
+          const here = currentRef.current ? store.channel(currentRef.current) : undefined
+          setLinkSheet(userMenu({ user, machine: user.bot ? machineOf(s, here) : null }, at, beside(el, 'right'), here?.id ?? null, setLinkSheet))
         },
         openChannel: (id) => setCurrent(id),
         openRole: (id, at) => {

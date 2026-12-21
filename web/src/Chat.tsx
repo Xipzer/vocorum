@@ -11,7 +11,7 @@ import { api, ApiError, type Channel, type Component, type HubState, type Intera
 import { Avatar, DmAvatar, DmPresence } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { wasTitle } from './thread-names.ts'
-import { profileSheet } from './Profile.tsx'
+import { profileSheet, userMenu } from './Profile.tsx'
 import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
@@ -69,7 +69,7 @@ import type { HubRequest } from './api.ts'
 
 const NO_REQUESTS: HubRequest[] = []
 import { bellSheet, effective, threadActions } from './notify.ts'
-import { HoldsLayers, below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { HoldsLayers, below, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
 import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, listen, mark, ownScroll, rendered, timed } from './perf.ts'
@@ -723,12 +723,13 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
     e.stopPropagation()
     onSheet(profileSheet(author, beside(e.currentTarget.firstElementChild?.matches('.avatar') ? e.currentTarget.firstElementChild : e.currentTarget, 'right'), channelId))
   }
+  const openMenu = nameMenu(author && ((at, el) => onSheet(userMenu(author, at, beside(el, 'right'), channelId, onSheet))))
   return (
     <div className="message-head">
-      <span className="author-avatar" onClick={author ? openProfile : undefined}>
+      <span className="author-avatar" onClick={author ? openProfile : undefined} onContextMenu={openMenu}>
         <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} machine={message.author.bot ? botName : null} />
       </span>
-      <span className="author" {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={message.author.bot && botName ? (message.author.global_name ?? message.author.username) : undefined}>
+      <span className="author" onContextMenu={openMenu} {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={message.author.bot && botName ? (message.author.global_name ?? message.author.username) : undefined}>
         <E>{name}</E>
       </span>
       {message.author.bot && <BotTag />}
@@ -2526,16 +2527,17 @@ export function Chat({
     const page = store.data.messages[channel.id]
     return Boolean(page?.staleFrom || page?.initialPending || page?.initialFailed || waitingJump.current)
   }, [channel.id])
+  const onScreen = useCallback(() => Boolean(scroller.current?.clientHeight && !scroller.current.closest('[aria-hidden="true"]')), [])
   const atEnd = useCallback(() => {
     const el = scroller.current
-    return Boolean(el?.clientHeight && !place.current && !hasDestination && follow.state === 'end' && !stale() &&
-      !el.closest('[aria-hidden="true"]') && document.visibilityState === 'visible' && document.hasFocus() && isEnd(el))
-  }, [stale, hasDestination])
+    return Boolean(el && onScreen() && !place.current && !hasDestination && follow.state === 'end' && !stale() &&
+      document.visibilityState === 'visible' && document.hasFocus() && isEnd(el))
+  }, [stale, onScreen, hasDestination])
   const readVisibleEnd = useCallback(() => {
     const last = renderedTail.current
     if (last?.channel_id === channel.id && atEnd()) store.reached(channel.id, last.id)
   }, [channel.id, atEnd])
-  useEffect(() => store.follow(channel.id, atEnd), [channel.id, atEnd])
+  useEffect(() => store.follow(channel.id, { open: onScreen, atEnd }), [channel.id, onScreen, atEnd])
   useEffect(() => {
     // Returning to the same mounted chat from the phone list need not
     // change its messages or produce a scroll event.
@@ -2547,6 +2549,7 @@ export function Chat({
         jumping.current++
         waitingJump.current = null
         history.supersede()
+        store.release(channel.id)
       } else readVisibleEnd()
     })
     if (chat) visibility.observe(chat, { attributes: true, attributeFilter: ['aria-hidden'] })

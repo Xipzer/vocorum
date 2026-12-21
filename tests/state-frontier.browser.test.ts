@@ -445,6 +445,7 @@ test('scale: held unread survives a late automatic acknowledgement while open', 
   const s = fresh()
   await hold(snapshot(),s).land()
   const close = s.show('5')
+  s.follow('5', { open: () => true, atEnd: () => true })
   s.markSeen('5','30'); s.saveSeen(); s.markUnread('5','9')
   await Promise.resolve()
   s.apply('MESSAGE_ACK',{channel_id:'5',message_id:'30',manual:false})

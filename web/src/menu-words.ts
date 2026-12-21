@@ -29,6 +29,8 @@ export const W = {
   createTextChannel: 'Create Text Channel',
   duplicateChannel: 'Duplicate Channel',
   deleteChannel: 'Delete Channel',
+  deleteCategory: 'Delete Category',
+  deleteThread: 'Delete Thread',
   moveTo: 'Move to',
   closeThread: 'Close Thread',
   openThread: 'Open Thread',

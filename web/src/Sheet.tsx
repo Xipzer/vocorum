@@ -11,7 +11,7 @@ import { leave } from './text.ts'
 import { strayPress } from './own-press.ts'
 import { byKey } from './last-input.ts'
 import { Switch } from './Switch.tsx'
-import { DESKTOP, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
+import { DESKTOP, isDesktop, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
 import { sheetOpens } from './keyboard.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
@@ -764,6 +764,14 @@ const LIGHT_MS = 230
 // in what keeps a finger for itself: a field, a player, a drag handle, or a press of its own.
 // `[data-own-touch]`: controls on a held row that a tap works and a hold does not (HoldRow's quick buttons).
 const OWN_TOUCH = 'input, textarea, select, video[controls], audio[controls], [contenteditable="true"], [data-swipe="off"], [data-drag-handle], [draggable="true"], [data-own-touch]'
+
+/** A right click on a name opens its menu, not the message's under it. */
+export const nameMenu = (open: ((at: { x: number; y: number }, el: Element) => void) | undefined) => (e: React.MouseEvent<HTMLElement>) => {
+  if (!open || !isDesktop()) return
+  e.preventDefault()
+  e.stopPropagation()
+  open({ x: e.clientX, y: e.clientY }, e.currentTarget)
+}
 
 export function usePress(onPress: (at: { x: number; y: number }) => void, lifetime?: () => AbortSignal, { within = false }: { within?: boolean } = {}) {
   // The wait for the hold (gesture.ts longPress), and what calls it off.

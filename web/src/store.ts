@@ -38,6 +38,8 @@ export type Gap = { after: string; before: string }
 // `sent`: this person's latest send from this window, by the id of its row: the local one, or
 // the hub's when it had none until then (a file, a voice note). `filling`: the gap being loaded.
 export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; initialPending?: boolean; initialFailed?: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true; kept?: true; readAt?: string }
+/** A chat on the page, as the read position asks it (Chat.tsx). */
+export type Reader = { open: () => boolean; atEnd: () => boolean }
 
 // A state response alone never certifies the messages already in memory.
 // Record the viewer and version known *before* the newest page was requested.
@@ -1970,7 +1972,9 @@ class Store {
     const change = this.reads.make(channelId, (seen) => ({ ...seen, [channelId]: before }), true)
     delete this.unsentRead[channelId]
     this.setSeen(channelId, before)
-    this.set({ held: { ...this.data.held, [channelId]: messageId } })
+    // It stays unread while he has it before him. One he marks from a list is read as any other when he opens it.
+    if (this.readers.get(channelId)?.open()) this.set({ held: { ...this.data.held, [channelId]: messageId } })
+    else this.release(channelId)
     // The mentions from there on are unread again: counted at once where the messages are loaded.
     const counted = this.countMentions(channelId, before)
     void api.markUnread(channelId, messageId, this.receiptOwner).then(
@@ -2078,10 +2082,11 @@ class Store {
   // Chats whose reader is at the newest message with the window in front. A message there is
   // read in the same update that adds it, so nothing (the sidebar above all) draws it as
   // unread for a moment and then as read again.
-  private readers = new Map<string, () => boolean>()
-  follow(channelId: string, atEnd: () => boolean) {
-    this.readers.set(channelId, atEnd)
-    return () => { if (this.readers.get(channelId) === atEnd) this.readers.delete(channelId) }
+  // `open`: it is before him, not a phone's chat behind its channel list.
+  private readers = new Map<string, Reader>()
+  follow(channelId: string, reader: Reader) {
+    this.readers.set(channelId, reader)
+    return () => { if (this.readers.get(channelId) === reader) this.readers.delete(channelId) }
   }
   show(channelId: string) {
     this.hidden.delete(channelId)
@@ -2879,7 +2884,7 @@ class Store {
           if (isDm(channel)) this.liveDmPreview(channel.id, preview)
           else this.previews.set(channel.id, preview)
         }
-        if (news && this.readers.get(message.channel_id)?.()) this.reached(message.channel_id, message.id)
+        if (news && this.readers.get(message.channel_id)?.atEnd()) this.reached(message.channel_id, message.id)
         const typing = this.data.typing[message.channel_id]
         if (typing?.[message.author.id]) {
           const { [message.author.id]: _, ...rest } = typing

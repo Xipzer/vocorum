@@ -1,5 +1,5 @@
 // A direct message in the list, as Discord's: a long press on a phone (a right click on a computer)
-// shows its name over Profile, Add to Favorites, Mark As Read, Mute Conversation and Close DM. Close
+// shows its name over Profile, Add to Favorites, Mark As Read (or Mark Unread), Mute Conversation and Close DM. Close
 // DM takes it off his list until a newer message comes; his other devices follow.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -44,7 +44,7 @@ test.skipIf(!behaviour)('phone: a long press on a DM row shows its menu; Close D
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     }
     await sheet.waitFor()
-    expect(await shownTexts(sheet.locator('.sheet-item'))).toEqual(['Profile', 'Add to Favorites', 'Mark As Read', 'Mute Conversation', 'Close DM'])
+    expect(await shownTexts(sheet.locator('.sheet-item'))).toEqual(['Profile', 'Add to Favorites', 'Mark Unread', 'Mute Conversation', 'Close DM'])
     // The release that ended the press opened nothing.
     expect(await p.evaluate(() => location.hash)).not.toContain(dm)
     await sheet.locator('.sheet-item', { hasText: 'Close DM' }).tap()
