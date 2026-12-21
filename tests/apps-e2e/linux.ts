@@ -16,6 +16,27 @@ const wrap = (process.env['VOCORUM_E2E_WRAP'] ?? '').split(' ').filter(Boolean)
 const display = { DISPLAY: process.env['DISPLAY'] || ':0', WAYLAND_DISPLAY: process.env['WAYLAND_DISPLAY'] || 'wayland-0', XDG_RUNTIME_DIR: process.env['XDG_RUNTIME_DIR'] || '/mnt/wslg/runtime-dir' }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// A run's processes (the driver pair, its D-Bus session and accessibility bus, the app and WebKit's)
+// are one process group, ended whole. Ending only the first process (dbus-run-session, under the
+// wrapper) left the rest running, by the dozen across runs, until the PC ran out of inotify
+// instances and a release build failed.
+const groups = new Set<number>()
+process.once('exit', () => { for (const g of groups) try { process.kill(-g, 'SIGKILL') } catch {} })
+function spawnGroup(command: string, args: string[], options: Parameters<typeof spawn>[2]): ChildProcess {
+  const child = spawn(command, args, { ...options, detached: true })
+  if (child.pid) groups.add(child.pid)
+  return child
+}
+const alive = (group: number) => { try { process.kill(-group, 0); return true } catch { return false } }
+async function endGroup(child: ChildProcess) {
+  const group = child.pid
+  if (!group) return
+  try { process.kill(-group, 'SIGTERM') } catch {}
+  for (let i = 0; i < 30 && alive(group); i++) await sleep(100)
+  if (alive(group)) try { process.kill(-group, 'SIGKILL') } catch {}
+  groups.delete(group)
+}
+
 function findPid(dataDir: string): number | null {
   for (const pid of fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
     try {
@@ -54,7 +75,7 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
   const port = await freePair()
   const driver = process.env['VOCORUM_E2E_WEBDRIVER'] ?? 'WebKitWebDriver'
   const script = `dbus-monitor --session "interface='org.freedesktop.Notifications'" > '${monitor}' 2>&1 & exec tauri-driver --port ${port} --native-port ${port + 1} --native-driver '${driver}'`
-  const child: ChildProcess = spawn(wrap[0] ?? 'dbus-run-session', [...wrap.slice(1), ...(wrap.length ? ['dbus-run-session'] : []), '--', 'sh', '-c', script], {
+  const child: ChildProcess = spawnGroup(wrap[0] ?? 'dbus-run-session', [...wrap.slice(1), ...(wrap.length ? ['dbus-run-session'] : []), '--', 'sh', '-c', script], {
     env: { ...process.env, ...display, VOCORUM_DATA_DIR: dataDir, VOCORUM_NO_APPROVAL_KEY: '1', APPIMAGE_EXTRACT_AND_RUN: '1', ...env },
     stdio: ['ignore', 'ignore', fs.openSync(path.join(dir, 'driver.log'), 'w')],
   })
@@ -100,10 +121,7 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
     },
     async stop() {
       await fetch(`${base}/session/${session}`, { method: 'DELETE' }).catch(() => {})
-      child.kill()
-      const pid = findPid(dataDir)
-      if (pid) process.kill(pid)
-      await sleep(500)
+      await endGroup(child)
     },
   }
 }
@@ -112,7 +130,7 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
 // driver (WebDriver needs a page). Its state is read from its profile and from the hub.
 export async function startLinuxHidden({ app, profile, env = {} }: { app: string; profile: string; env?: Record<string, string> }) {
   const log = path.join(path.dirname(profile), 'hidden.log')
-  const child = spawn(wrap[0] ?? 'dbus-run-session', [...wrap.slice(1), ...(wrap.length ? ['dbus-run-session'] : []), '--', app, '--hidden'], {
+  const child = spawnGroup(wrap[0] ?? 'dbus-run-session', [...wrap.slice(1), ...(wrap.length ? ['dbus-run-session'] : []), '--', app, '--hidden'], {
     env: { ...process.env, ...display, VOCORUM_DATA_DIR: profile, VOCORUM_NO_APPROVAL_KEY: '1', ...env },
     stdio: ['ignore', 'ignore', fs.openSync(log, 'a')],
   })
@@ -121,9 +139,7 @@ export async function startLinuxHidden({ app, profile, env = {} }: { app: string
   return {
     log,
     async stop() {
-      const pid = findPid(profile)
-      if (pid) process.kill(pid)
-      child.kill()
+      await endGroup(child)
       for (let i = 0; i < 25 && findPid(profile); i++) await sleep(200)
     },
   }
