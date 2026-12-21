@@ -60,3 +60,11 @@ export function useMessageAge(time: number | string | undefined, format: (at: nu
   const subscribe = useCallback((check: () => void) => watch(at, check), [at])
   return useSyncExternalStore(subscribe, () => Number.isFinite(at) ? format(at) : '')
 }
+
+// The card and the thread list share the same compact age and refresh boundaries.
+export function useThreadAge(at: number | undefined) {
+  return useMessageAge(at, time => {
+    const m = Math.floor((Date.now() - time) / minute)
+    return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
+  })
+}

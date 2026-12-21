@@ -382,6 +382,108 @@ for (const mode of modes)
       } finally { await p.context().close() }
     }, 90_000)
 
+// A job's state is delivered separately from the messages. It can gain its last line
+// between any two frames, even with no new message and while the reply bar is open.
+for (const state of ['running', 'stalled'] as const)
+test.skipIf(!behaviour || engine === 'webkit')(`desktop: a ${state} job keeps the newest message pinned on its first frame`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Live job at the end: ${state}` })
+  for (let i = 0; i < 40; i++) await thread.send(`Entry ${i}\nSecond line.\nThird line.`)
+  for (let i = 0; i < 5; i++) await thread.send(`Streaming result ${i}\nNext line`.repeat(3))
+  const carrier = await thread.send('Checking files')
+  await thread.send('-# ┣ read src/example.ts')
+  await thread.send('While coasting')
+  const last = await thread.send('A message below the card')
+  const report = async (changed: boolean) => {
+    // A silent job is marked by the hub, with the last report's timestamp.
+    // That reaches the chat by a different path from an explicit update.
+    if (changed && state === 'stalled') return f.hub.jobs.sweep(performance.now() + 31_000)
+    const response = await fetch(`${f.origin}/hub/jobs/${thread.id}/check-${state}`, {
+      method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ label: 'Checking files', value: changed ? 3 : 2, max: 4, message_id: carrier.id,
+        stale_after_s: 30, detail: changed ? 'One file left' : null }),
+    })
+    expect(response.ok).toBe(true)
+  }
+  await report(false)
+  const p = await open('desktop', thread)
+  try {
+    const card = p.locator(`#m-${carrier.id} .job-card`)
+    const extra = state === 'running' ? '.job-detail' : '.job-fresh'
+    await p.locator(`#m-${carrier.id} .job-card.running`).waitFor()
+    const row = p.locator(`#m-${last.id}`)
+    if (state === 'stalled') {
+      await row.hover()
+      await row.locator('.message-actions').getByLabel('Reply').click()
+      await p.getByRole('button', { name: 'Cancel reply' }).waitFor()
+    }
+    const before = await settle(p)
+    expect(await pinned(p)).toBe(true)
+    await card.evaluate(async (el, extra) => {
+      const list = el.closest('.chat-history')!
+      const footer = list.parentElement!.querySelector('.chat-foot > .footer')!
+      const last = [...list.querySelectorAll('.message')].at(-1)!
+      const height = el.getBoundingClientRect().height
+      const sizes = () => [list.scrollHeight, list.clientHeight, list.scrollTop,
+        list.querySelector('.status-room')?.clientHeight, footer.clientHeight]
+      // The same probe as pinned(). Let the chat follow it, then change
+      // the card with that extra height still present.
+      const probe = document.createElement('div')
+      probe.style.height = '80px'
+      list.firstElementChild!.append(probe)
+      const offsets: number[] = []
+      for (let i = 0; i < 3; i++) {
+        await new Promise(r => requestAnimationFrame(r))
+        offsets.push(list.scrollHeight - list.clientHeight - list.scrollTop)
+      }
+      const initial = sizes()
+      const sample = () => {
+        if (!el.querySelector(extra)) return void requestAnimationFrame(sample)
+        Object.assign(window, { firstJobFrame: {
+          initial, changed: sizes(), offsets,
+          growth: el.getBoundingClientRect().height - height,
+          end: list.scrollHeight - list.clientHeight - list.scrollTop,
+          gap: footer.getBoundingClientRect().top - last.getBoundingClientRect().bottom - probe.clientHeight,
+        } })
+        probe.remove()
+      }
+      requestAnimationFrame(sample)
+    }, extra)
+    await report(true)
+    const frame = await p.waitForFunction(() => (window as unknown as {
+      firstJobFrame?: { growth: number; end: number; gap: number; offsets: number[] }
+    }).firstJobFrame)
+    const seen = (await frame.jsonValue())!
+    const diagnostic = JSON.stringify({ state, before, ...seen })
+    if (process.env['JOB_FRAMES']) console.log('JOB_FRAME', diagnostic)
+    expect(Math.abs(seen.offsets.at(-1)!), diagnostic).toBeLessThanOrEqual(1)
+    expect(seen.growth).toBeGreaterThan(0)
+    expect.soft(Math.abs(seen.end), diagnostic).toBeLessThanOrEqual(1)
+    expect.soft(Math.abs(seen.gap - before), diagnostic).toBeLessThanOrEqual(1)
+    expect(await card.evaluate((el, state) => el.classList.contains(state), state)).toBe(true)
+    expect(await pinned(p)).toBe(true)
+    if (state === 'running') {
+      const next = await thread.send('Arrives during the check')
+      await p.locator(`#m-${next.id}`).waitFor()
+      expect(Math.abs((await settle(p)) - before)).toBeLessThanOrEqual(1)
+      expect(await pinned(p)).toBe(true)
+    }
+
+    // The same growth below a reader who has wheeled up must leave them there.
+    await report(false)
+    await card.locator(extra).waitFor({ state: 'detached' })
+    const list = p.locator('.app > .chat .chat-history')
+    await list.hover()
+    await p.mouse.wheel(0, -300)
+    const scroll = () => list.evaluate(el => el.scrollTop)
+    const away = await settle(p, scroll)
+    expect(await pinned(p)).toBe(false)
+    await report(true)
+    await card.locator(extra).waitFor({ state: 'attached' })
+    expect(Math.abs((await settle(p, scroll)) - away)).toBeLessThanOrEqual(1)
+    expect(await pinned(p)).toBe(false)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // Scrolled up by his own wheel or finger: what arrives below and the box growing leave the row he
 // reads where it was (on a phone, as far above the box as it was), and Jump to present is offered.
 for (const mode of modes)

@@ -662,6 +662,11 @@ export function StepTitle({ tool, text, ctx, live = false }: { tool: string; tex
   return live ? <> <em>{inline(text, ctx)}</em></> : <>{inline(text, ctx)}</>
 }
 
+// A compact preview can keep a footer italic without making any part of it interactive.
+export function isRunFooter(text: string) {
+  return metaLine([text.startsWith('-# ') ? text.slice(3) : text]) !== null
+}
+
 // Kimaki's run footer ("*project ⋅ branch ⋅ 7m 16s ⋅ 19% ⋅ model*"): a quiet meta line.
 function metaLine(lines: string[]): (Block & { kind: 'meta' }) | null {
   if (lines.length !== 1) return null

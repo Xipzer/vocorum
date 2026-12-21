@@ -120,9 +120,11 @@ a.crumb-parent:hover {
 }
 .thread-card-author {
   display: inline-flex;
+  /* Truncate the preview first, reserving room for an ellipsis and the age. */
+  flex: none;
   align-items: center;
   gap: var(--r-inline);
-  max-width: 65%;
+  max-width: min(65%, 100% - 7em);
   min-width: 0;
 }
 .thread-card-author .avatar.inline { width: 16px; height: 16px; flex: none; }

@@ -154,6 +154,13 @@ export class Following {
     if (this.state === 'end') this.state = 'free'
   }
 
+  // A row has updated on its own. ResizeObserver runs after frame callbacks. Close
+  // the gap now, unless the reader has already moved up and scroll has yet to fire.
+  grew() {
+    const el = this.pane
+    if (el && this.state === 'end' && el.scrollTop >= this.at && el.scrollHeight > this.size.content) this.keep(el)
+  }
+
   // A reader at the end stays there, through new messages and changes of size. Also when the view
   // stands past the end: a list that got shorter under it (its old pages let go on reaching the
   // newest, a line taken back) is fitted by WebKit only while no touch on it counts as under way,

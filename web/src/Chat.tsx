@@ -26,7 +26,9 @@ import { useWork, type Work } from './working.ts'
 import { QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, useThreadQueue } from './queue.ts'
 import { deliveryOf } from './busy-contract.ts'
-import { Markdown, StepTitle, toolKind, type MarkdownContext } from './markdown.tsx'
+import { Markdown, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
+import { useThreadAge } from './message-age.ts'
+import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
@@ -1727,7 +1729,7 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
           {who} started a thread: <strong>{threadName}</strong>
         </span>
         <span className="message-time">{clock(message.timestamp)}</span>
-        {id && <ThreadCard id={id} name={threadName} thread={thread} />}
+        {id && <ThreadCard id={id} name={threadName} thread={thread} ctx={ctx} />}
       </div>
     </div>
   )
@@ -1738,12 +1740,13 @@ function StarterThread({ messageId, threadId, ctx }: { messageId: string; thread
   // Asked by every message row on every event.
   const thread = useStore((d) => d.state && byId(d.state.threads, threadId ?? messageId))
   if (!thread) return null
-  return <ThreadCard id={thread.id} name={plain(thread.name ?? '', ctx.userName, ctx.channelName)} thread={thread} />
+  return <ThreadCard id={thread.id} name={plain(thread.name ?? '', ctx.userName, ctx.channelName)} thread={thread} ctx={ctx} />
 }
 
-function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: Channel }) {
+function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; thread?: Channel; ctx: MarkdownContext }) {
   const session = useStore((d) => d.sessions[id])
   const last = useLast(thread?.id)
+  const age = useThreadAge(last ? snowflakeTime(last) : undefined)
   const writer = useLastWriter(id)
   const preview = useDmPreview(id)
   const state = useStore(d => d.state)
@@ -1752,7 +1755,9 @@ function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: C
   const label = authorName(state?.machine_bots, author, machine)
   const count = thread?.message_count
   // Only with its writer shown: the words of a message he may not read stay out, as its writer does.
-  const words = author && preview && preview.id === last ? preview.content : ''
+  const content = (author && preview && preview.id === last && preview.content) || session?.lastStep || ''
+  // Use the same non-interactive, spoiler-safe text as the DM list.
+  const words = plain(content, ctx.userName, ctx.channelName)
   return (
     <>
     {/* Discord's spine: from under the avatar (or the "started a thread" glyph) round into the card. */}
@@ -1782,9 +1787,9 @@ function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: C
           <span>{label}</span>
         </span>}
         {/* Discord's: the newest message's words; an agent's last step when the hub gave none. */}
-        {words ? <span className="thread-card-last">{words}</span> : session?.lastStep && <span className="thread-card-last">{session.lastStep}</span>}
-        {last && <span className="muted num">{ago(snowflakeDate(last))}</span>}
-        {!words && !session?.lastStep && !last && <span className="thread-card-last quiet">There are no recent messages in this thread.</span>}
+        {words && <span className="thread-card-last">{isRunFooter(content) ? <em>{words}</em> : words}</span>}
+        {age && <span className="muted num">{age}</span>}
+        {!words && !last && <span className="thread-card-last quiet">There are no recent messages in this thread.</span>}
       </span>
     </a>
     </>
@@ -2081,6 +2086,16 @@ function useActivityMotion(active: boolean) {
   return { slot, words }
 }
 
+// Job cards change independently of the message list, even in a chat without a footer.
+// Keep the end in the same commit as the cards. Subscribing here lets progress tick
+// without redrawing the whole chat or running the new-message and read logic.
+function JobHistory({ channelId, follow }: { channelId: string; follow: Following }) {
+  useReadJobs(channelId)
+  const jobs = useJobs(channelId)
+  useLayoutEffect(() => { follow.grew() }, [follow, jobs])
+  return null
+}
+
 // Above the message box: who is working or typing, else what is scheduled here. The line lies
 // over room the chat keeps for it at its end (.status-room), so it never changes the chat's height.
 // In a thread whose agent takes it, the same line also says what waits in its queue and when it
@@ -2196,7 +2211,6 @@ export function Chat({
   // frame, and the store takes the same page over as the chat loads.
   const keptEntry = useMemo(() => { const list = keptPage(channel.id); return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id])
   const entry = useStore((d) => d.messages[channel.id]) ?? keptEntry
-  useReadJobs(channel.id)
   const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list, state.me.id)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   // Shift-clicking Reply starts the reply without pinging the author, as on Discord.
@@ -3343,6 +3357,7 @@ export function Chat({
             ]
           })}
         </div>
+        <JobHistory channelId={channel.id} follow={follow} />
         {entry && <MissingEdits key={`${state.me.id}:${channel.id}`} channel={channel} messages={entry.list} loading={!!entry.loading} />}
         {composing && <div className="status-room" aria-hidden="true" />}
       </div>

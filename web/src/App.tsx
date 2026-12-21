@@ -91,7 +91,7 @@ import { useCallChannel } from './voice.ts'
 import { plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
 import { listAgo } from './Notifications.tsx'
-import { useMessageAge } from './message-age.ts'
+import { useMessageAge, useThreadAge } from './message-age.ts'
 import { useLinkedList } from './linked-list.ts'
 import { drawn, handling, listen, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
@@ -1588,14 +1588,8 @@ function RailEntryButton({ label, tell, active, count, quiet, presence, face, on
   )
 }
 
-// A thread's age in Discord's words: "9m ago", "8h ago", "1d ago".
-function briefAgo(at: number | string) {
-  const m = Math.floor((Date.now() - new Date(at).getTime()) / 60_000)
-  return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 60 * 24 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / (60 * 24))}d ago`
-}
-
 function ThreadAge({ at }: { at: number }) {
-  return <span className="threads-popout-age num">{useMessageAge(at, briefAgo)}</span>
+  return <span className="threads-popout-age num">{useThreadAge(at)}</span>
 }
 
 // A thread's row in the popout carries the picture of who started it, as Discord's; the thread
