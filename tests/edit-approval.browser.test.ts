@@ -277,6 +277,9 @@ check('a window retired by another account cannot replace the correction on vaul
   const { saved } = await read(p)
   const other = await open()
   await other.evaluate('fixture.switchAccount()')
+  // Another window's storage write reaches this one asynchronously. Until it has, this window is
+  // still the owner and may finish its own move; the case starts once it has seen the new account.
+  await p.waitForFunction(() => localStorage.getItem('input:active')?.endsWith(':32'))
   await p.evaluate('fixture.finish()')
   await settle(p)
   expect(await read(p)).toMatchObject({ saved, words: first, patches: [plain(first)] })
