@@ -5,7 +5,7 @@
 
 import { once } from 'node:events'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { ButtonStyle, ChannelType, Client, ComponentType, GatewayIntentBits, type TextChannel, type ThreadChannel } from 'discord.js'
+import { ButtonStyle, ChannelType, Client, ComponentType, GatewayIntentBits, type ForumChannel, type TextChannel, type ThreadChannel } from 'discord.js'
 import { BOARD_FILE } from '../src/workspace-board.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
@@ -135,4 +135,60 @@ test('one mirrored message and its count commit together', async () => {
   await t.hub.mirror.message(null, incoming(th.id, 20), { quiet: true })
   await t.hub.mirror.message(null, incoming(th.id, 20), { quiet: true })
   expect([await rows(th.id), await stored(th.id)]).toEqual([1, 1])
+})
+
+// The next count write fails, on whichever client makes it: a stop between a message and its count.
+function failNextCountWrite() {
+  const prisma = t.hub.twin.prisma as any
+  const fault = Error('injected at the count write')
+  const direct = vi.spyOn(prisma.channel, 'update').mockRejectedValueOnce(fault)
+  const start = prisma.$transaction.bind(prisma)
+  const failing = (tx: any) => new Proxy(tx, { get: (o, k) => k === 'channel' ? new Proxy(o.channel, { get: (c, m) => m === 'update' ? () => Promise.reject(fault) : c[m] }) : o[k] })
+  const wrapped = vi.spyOn(prisma, '$transaction').mockImplementationOnce((async (fn: any, opts: any) => typeof fn === 'function' ? start((tx: any) => fn(failing(tx)), opts) : start(fn, opts)) as any)
+  return () => { direct.mockRestore(); wrapped.mockRestore() }
+}
+const exact = async (id: string) => expect(await stored(id)).toBe(await rows(id))
+
+test('a pin line and its count commit together', async () => {
+  const th = await parent.threads.create({ name: 'Pin line' })
+  const one = await th.send('Pin me')
+  const restore = failNextCountWrite()
+  try { await expect(one.pin()).rejects.toThrow() } finally { restore() }
+  await exact(th.id)
+  const two = await th.send('Pin me too')
+  await two.pin()
+  await exact(th.id)
+  expect(await rows(th.id)).toBe(3)
+})
+
+test("an interaction's message and its count commit together", async () => {
+  const th = await parent.threads.create({ name: 'Follow-up' })
+  const asked = await th.send({ content: 'Choose', components: [{ type: ComponentType.ActionRow, components: [{ type: ComponentType.Button, style: ButtonStyle.Primary, custom_id: 'more', label: 'More' }] }] })
+  const statuses: number[] = []
+  const onClick = async (i: import('discord.js').Interaction) => {
+    if (!i.isButton() || i.channelId !== th.id) return
+    await i.deferUpdate()
+    const followUp = () => fetch(`${t.hub.localUrl}/api/v10/webhooks/${i.applicationId}/${i.token}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Follow-up' }) })
+    const restore = failNextCountWrite()
+    try { statuses.push((await followUp()).status) } finally { restore() }
+    statuses.push((await followUp()).status)
+  }
+  bot.on('interactionCreate', onClick)
+  try {
+    await owner.fetch('/client/interactions', { method: 'POST', json: { type: 'button', channelId: th.id, messageId: asked.id, customId: 'more' } })
+    await waitFor(() => statuses.length === 2)
+  } finally { bot.off('interactionCreate', onClick) }
+  expect(statuses[0]).toBeGreaterThanOrEqual(500)
+  expect(statuses[1]).toBe(200)
+  await exact(th.id)
+  expect(await rows(th.id)).toBe(2)
+})
+
+test("a forum post's opening message and its count commit together", async () => {
+  const forum = await bot.guilds.cache.get(t.config.guildId)!.channels.create({ name: 'population-forum', type: ChannelType.GuildForum }) as ForumChannel
+  const restore = failNextCountWrite()
+  try { await expect(forum.threads.create({ name: 'Opening', message: { content: 'Hello' } })).rejects.toThrow() } finally { restore() }
+  const posts = await forum.threads.create({ name: 'Second opening', message: { content: 'Hello again' } })
+  for (const c of await t.hub.twin.prisma.channel.findMany({ where: { parentId: forum.id } })) await exact(c.id)
+  expect(await rows(posts.id)).toBe(1)
 })

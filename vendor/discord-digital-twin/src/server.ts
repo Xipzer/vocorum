@@ -503,11 +503,14 @@ export async function pinMessage({ prisma, gateway, channelId, messageId, userId
   // quiet: a pin copied from elsewhere (an import) brings its own "pinned a message" line.
   if (!pinned || quiet) return
   const systemId = generateSnowflake()
-  await prisma.message.create({
-    data: { id: systemId, channelId: message.channelId, authorId: userId, type: MessageType.ChannelPinnedMessage, content: '', messageReference: JSON.stringify({ message_id: messageId, channel_id: message.channelId, guild_id: guildId }) },
+  // The line and its count commit together.
+  const system = await prisma.$transaction(async (tx) => {
+    const created = await tx.message.create({
+      data: { id: systemId, channelId: message.channelId, authorId: userId, type: MessageType.ChannelPinnedMessage, content: '', messageReference: JSON.stringify({ message_id: messageId, channel_id: message.channelId, guild_id: guildId }) },
+    })
+    await tx.channel.update({ where: { id: message.channelId }, data: { lastMessageId: systemId, messageCount: { increment: 1 }, totalMessageSent: { increment: 1 } } })
+    return created
   })
-  await prisma.channel.update({ where: { id: message.channelId }, data: { lastMessageId: systemId, messageCount: { increment: 1 }, totalMessageSent: { increment: 1 } } })
-  const system = await prisma.message.findUniqueOrThrow({ where: { id: systemId } })
   gateway.broadcastMessageCreate(messageToAPI(system, await prisma.user.findUniqueOrThrow({ where: { id: userId } }), guildId), guildId ?? '')
 }
 
@@ -692,25 +695,28 @@ export function createServer({
   }
   // A new channel message of an interaction: its response, or a follow-up.
   const createInteractionMessage = async (interaction: { interactionId: string; channelId: string; applicationId: string }, body: { content?: string | null; tts?: boolean | null; flags?: number | null; embeds?: unknown[] | null; components?: unknown[] | null }) => {
-    const dbMessage = await prisma.message.create({
-      data: {
-        id: generateSnowflake(),
-        channelId: interaction.channelId,
-        authorId: actor(),
-        content: body.content ?? '',
-        tts: body.tts ?? false,
-        flags: body.flags ?? 0,
-        embeds: JSON.stringify(body.embeds ?? []),
-        components: JSON.stringify(body.components ?? []),
-        webhookId: interaction.applicationId,
-        applicationId: interaction.applicationId,
-        interactionMetadata: interactionMeta(interaction.interactionId),
-        type: MessageType.Default,
-      },
-    })
-    const channel = await prisma.channel.update({
-      where: { id: interaction.channelId },
-      data: { lastMessageId: dbMessage.id, messageCount: { increment: 1 }, totalMessageSent: { increment: 1 } },
+    // The message and its count commit together.
+    const [dbMessage, channel] = await prisma.$transaction(async (tx) => {
+      const created = await tx.message.create({
+        data: {
+          id: generateSnowflake(),
+          channelId: interaction.channelId,
+          authorId: actor(),
+          content: body.content ?? '',
+          tts: body.tts ?? false,
+          flags: body.flags ?? 0,
+          embeds: JSON.stringify(body.embeds ?? []),
+          components: JSON.stringify(body.components ?? []),
+          webhookId: interaction.applicationId,
+          applicationId: interaction.applicationId,
+          interactionMetadata: interactionMeta(interaction.interactionId),
+          type: MessageType.Default,
+        },
+      })
+      return [created, await tx.channel.update({
+        where: { id: interaction.channelId },
+        data: { lastMessageId: created.id, messageCount: { increment: 1 }, totalMessageSent: { increment: 1 } },
+      })] as const
     })
     const author = await prisma.user.findUniqueOrThrow({ where: { id: actor() } })
     const guildId = channel.guildId ?? undefined
@@ -1629,8 +1635,8 @@ export function createServer({
         await prisma.threadMember.create({
           data: { channelId: threadId, userId: actor() },
         })
-        if (post) {
-          await prisma.message.create({
+        if (post) await prisma.$transaction(async (tx) => {
+          await tx.message.create({
             data: {
               id: threadId,
               channelId: threadId,
@@ -1641,8 +1647,8 @@ export function createServer({
               flags: channelFlags(post.message.flags ?? 0),
             },
           })
-          await prisma.channel.update({ where: { id: threadId }, data: { lastMessageId: threadId, messageCount: 1, totalMessageSent: 1 } })
-        }
+          await tx.channel.update({ where: { id: threadId }, data: { lastMessageId: threadId, messageCount: 1, totalMessageSent: 1 } })
+        })
         const thread = await prisma.channel.findUniqueOrThrow({
           where: { id: threadId },
         })
