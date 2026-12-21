@@ -6,7 +6,7 @@ import path from 'node:path'
 import { chromium, type Browser, type WebSocketRoute } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, webDir } from './fold-kit.ts'
+import { behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
 
 const check = test.skipIf(!behaviour)
 const origin = 'http://127.0.0.1:9876'
@@ -25,13 +25,18 @@ beforeAll(async () => {
 afterEach(async () => { for (const c of browser?.contexts() ?? []) await c.close() })
 afterAll(async () => { await browser?.close() })
 
-async function scene(slide = false) {
+async function scene(slide = false, phone?: 'browser' | 'app') {
   const p = await browser.newPage({ viewport: slide ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    ...(phone && { hasTouch: true, userAgent: IOS_USER_AGENT.phone }),
     reducedMotion: slide ? 'no-preference' : 'reduce', serviceWorkers: 'block' })
+  if (phone === 'app') await iosApp(p.context(), origin, 'phone')
   p.setDefaultTimeout(4000)
-  let ws: WebSocketRoute, seq = 0, offered = features, change = ''
-  let sample = 11, status = 200, hold = false
-  const reads = { live: 0, plans: 0 }, errors: string[] = []
+  const all = phone ? [...features, 'machine-log'] : features
+  const machines = phone ? fleet.map(m => ({ ...m, online: true, registration_id: m.name })) : fleet
+  let ws: WebSocketRoute, seq = 0, offered = all, change = '', current = machines, listed = machines
+  const fresh = Promise.withResolvers<void>()
+  let sample = 11, status = 200, hold = false, replaced = false
+  const reads = { live: 0, plans: 0, log: 0 }, errors: string[] = []
   const send = (t: string, d: unknown) => ws.send(JSON.stringify({ t, d, s: ++seq }))
   const frames = () => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   p.on('pageerror', e => errors.push(e.message))
@@ -48,9 +53,10 @@ async function scene(slide = false) {
     }
   })
   await p.routeWebSocket('**/*', socket => { ws = socket; send('HELLO', {}) })
-  await p.route('**/*', r => {
+  await p.route('**/*', async r => {
     const u = new URL(r.request().url()), key = u.pathname
     if (u.origin !== origin) return r.abort()
+    if (phone === 'app' && key === '/app/info') return r.fallback()
     if (!key.startsWith('/client/')) {
       const file = path.resolve(webDir, key === '/' ? 'index.html' : key.slice(1))
       return file.startsWith(webDir + path.sep) && fs.existsSync(file) ? r.fulfill({ path: file }) : r.fulfill({ status: 404 })
@@ -60,21 +66,32 @@ async function scene(slide = false) {
     const me = { id: change === 'owner' ? '510003' : '510002', username: 'Reader' }
     if (key === '/client/auth/status') return r.fulfill({ json: { signedIn: true, device } })
     if (key === '/client/me') return r.fulfill({ json: { user: me, device } })
+    const server = phone && change ? { ...guild, name: change } : guild
     if (key === '/client/state') return r.fulfill({ json: {
-      me, device, guild, guilds: [guild], bot: { id: '510004' }, users: [me], hub_owner: change !== 'member',
-      machines: fleet.map(m => m.name), channels: [], threads: [], read: {}, features: offered, favourites: [], commands: [], roles: [], members: [],
+      me, device, guild: server, guilds: [server], bot: { id: '510004' }, users: [me], hub_owner: change !== 'member',
+      machines: listed.map(m => m.name), channels: [], threads: [], read: {}, features: offered, favourites: [], commands: [], roles: [], members: [],
     } })
+    if (key === '/client/machines/maple/log') {
+      reads.log++
+      if (phone && sample === 44) await fresh.promise
+      const lines = [{ text: `Log${sample}`, level: 'info', at: sample }]
+      return r.fulfill({ status, headers: hold ? { 'x-held': '1' } : {}, json: { lines } })
+    }
     if (key === '/client/machines/live' || key === '/client/usage/plans') {
       const live = key.endsWith('/live')
       reads[live ? 'live' : 'plans']++
+      if (phone && sample === 44) await fresh.promise
       if (change === 'member') return r.fulfill({ status: 403, json: {} })
       const pair = { used: sample * 1e9, total: 100e9 }
-      const json = live ? { machines: [{ name: 'maple', cpu: [sample - 1, sample + 1], mem: pair, disk: pair, at: sample }] }
+      const json = live ? { machines: current.filter(m => m.online).map(({ name }, i) => ({
+        name, cpu: [sample + i - 1, sample + i + 1], mem: pair, disk: pair,
+        at: replaced && name === 'maple' && sample === 44 ? 1 : sample,
+      })) }
         : { accounts: [{ id: 'same', name: 'Plan', account: `Report${sample}`, kind: 'plan', provider: 'Claude', status: 'ok',
           active: true, machines: ['maple'], threads: [], limits: [], read_at: sample }] }
       return r.fulfill({ status, headers: hold ? { 'x-held': '1' } : {}, json: status === 200 ? json : {} })
     }
-    return r.fulfill({ json: { machines: fleet, sessions: [], requests: [], schedules: [], bookmarks: [], messages: [], items: [], links: [] } })
+    return r.fulfill({ json: { machines: current, sessions: [], requests: [], schedules: [], bookmarks: [], messages: [], items: [], links: [] } })
   })
   const page = p.locator('.chat.overview'), panel = p.locator('.machines-panel')
   const meters = p.locator('.db-meter'), accounts = p.locator('.db-acct-name')
@@ -91,7 +108,7 @@ async function scene(slide = false) {
     send('USAGE_PLANS', { at: value })
     await p.clock.fastForward(10_100)
     await Promise.all([live, plans].map(async reply => (await reply).finished()))
-    if (held) await p.locator('body[data-held="2"]').waitFor({ state: 'attached' })
+    if (held) await p.locator(`body[data-held="${phone ? 3 : 2}"]`).waitFor({ state: 'attached' })
     await frames()
     hold = false; status = 200
   }
@@ -100,8 +117,10 @@ async function scene(slide = false) {
     await frames()
     expect(errors).toEqual([])
   }
-  const state = async (who = '', list = features) => {
-    sample = 44; change = who; offered = list
+  const state = async (who = '', list = all, rows = machines, names = rows) => {
+    sample = 44; change = who; offered = list; current = rows; listed = names
+    // The replacement may start with an earlier CPU timestamp.
+    if (rows[0] !== machines[0] || names[0] !== machines[0]) replaced = true
     const overview = p.waitForResponse('**/client/overview')
     send('GUILD_CREATE', guild)
     await (await overview).finished()
@@ -118,8 +137,83 @@ async function scene(slide = false) {
     await frames()
   }
   await p.goto(`${origin}/#/overview`)
+  if (phone === 'app') await overlayOn(p)
   await shown(11)
-  return { p, page, panel, reads, meters, accounts, history, sampleBoth, release, state, shown, open, send, frames }
+  return { p, page, panel, reads, meters, accounts, history, sampleBoth, release, state, shown, open, send, frames, all, machines, fresh }
+}
+
+// Both states land before Back releases the ordinary store subscribers. Keep
+// the previous poll decoded until the replacement has had a chance to load.
+for (const phone of ['browser', 'app'] as const) {
+  for (const loss of ['machine', 'registration', 'state', 'overview', 'sibling', 'machine-log', 'machine-stats', 'plan-usage', 'unchanged'] as const) {
+    for (const code of loss === 'machine' ? [200, 403] : [200]) check(`machine slide: ${phone}, ${loss} ${code}`, async () => {
+      const s = await scene(true, phone)
+      const { p, page, reads } = s
+      await page.getByText('Log11', { exact: true }).waitFor()
+      await s.sampleBoth(22)
+      await s.shown(22)
+      await page.getByText('Log22', { exact: true }).waitFor()
+      expect(await s.history()).toEqual([2, 2])
+      await s.sampleBoth(77, code, true)
+      const before = { ...reads }
+      await p.waitForFunction(() => !document.documentElement.hasAttribute('data-stack') && !document.querySelector('.sidebar.open'))
+      await p.evaluate(() => {
+        document.querySelector<HTMLButtonElement>('.chat-header .menu')!.click()
+        const slide = document.querySelector('.app > .chat')!.getAnimations()
+        if (!slide.length || !document.documentElement.hasAttribute('data-stack')) throw new Error('Back did not start a slide')
+        for (const animation of slide) animation.pause()
+        window.addEventListener('finish-slide', () => slide.forEach(a => a.play()), { once: true })
+      })
+      const title = p.locator('.side-title')
+      const removed = loss === 'machine' || loss === 'registration' || loss === 'overview' || loss === 'state'
+      const next = loss === 'registration' ? s.machines.map((m, i) => i ? m : { ...m, registration_id: 'new' }) : s.machines
+      const rows = loss === 'sibling' ? next.slice(0, 1) : next
+      await s.state('First snapshot', s.all.filter(f => f !== loss),
+        loss === 'machine' || loss === 'overview' ? rows.slice(1) : rows,
+        loss === 'machine' || loss === 'state' ? rows.slice(1) : rows)
+      expect(await p.locator('html[data-stack]').count()).toBe(1)
+      expect(await title.textContent()).toContain(guild.name)
+      await s.state('Second snapshot', s.all, next)
+      expect(await p.locator('html[data-stack]').count()).toBe(1)
+      expect(await title.textContent()).toContain(guild.name)
+      expect(reads).toEqual(before)
+      const first = await p.evaluate(() => new Promise(resolve => {
+        const frame = () => {
+          if (document.documentElement.hasAttribute('data-stack')) return void requestAnimationFrame(frame)
+          resolve({
+            log: !!document.querySelector('.db-log-line')?.textContent?.includes('Log22'),
+            cpu: !!document.querySelector('[aria-label="CPU"][aria-valuenow="22"]'),
+            cedar: !!document.querySelector('[aria-label="CPU"][aria-valuenow="23"]'),
+            plan: document.querySelector('.db-acct-name')?.textContent === 'Report22',
+          })
+        }
+        window.dispatchEvent(new Event('finish-slide'))
+        requestAnimationFrame(frame)
+      }))
+      expect(await title.textContent()).toContain('Second snapshot')
+      const log = removed || loss === 'machine-log'
+      const cpu = removed || loss === 'machine-stats' || loss === 'sibling'
+      const plan = removed || loss === 'plan-usage'
+      expect.soft(first).toEqual({
+        log: !log, plan: !plan, cpu: !removed && loss !== 'machine-stats',
+        cedar: loss !== 'machine-stats' && loss !== 'sibling',
+      })
+      s.fresh.resolve()
+      await page.getByText('Report44', { exact: true }).first().waitFor()
+      await s.frames()
+      await s.release()
+      expect.soft(await page.locator('.db-log-body').textContent()).toContain(log ? 'Log44' : 'Log77')
+      expect.soft(await s.accounts.allTextContents()).toEqual(['Report44'])
+      expect.soft(await page.locator('[aria-label="CPU"]').evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-valuenow'))))
+        .toEqual(cpu ? ['44', '45'] : ['77', '78'])
+      expect.soft(await s.history()).toEqual(loss === 'machine-stats' ? [] : cpu ? [3] : [3, 3])
+      expect(reads).toEqual({ live: before.live + Number(cpu), log: before.log + Number(log), plans: before.plans + 1 })
+      await s.sampleBoth(88)
+      await s.shown(88)
+      await page.getByText('Log88', { exact: true }).waitFor()
+      expect(await s.history()).toEqual(removed ? [2, 4] : loss === 'sibling' ? [4, 2] : cpu ? [2, 2] : [4, 4])
+    }, 15000)
+  }
 }
 
 for (const who of ['owner', 'device']) check(`a new ${who} during Back clears both reports before the first frame`, async () => {

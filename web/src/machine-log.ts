@@ -19,13 +19,20 @@ let choice: string | undefined
 let log: MachineLog | null = null
 let stop: (() => void) | undefined
 
+const notify = () => { for (const tell of listeners) tell() }
 function publish(next: MachineLog | null) {
   log = next
-  for (const tell of listeners) tell()
+  if (store.data.pendingAccess) notify()
+  else store.whenTold(notify)
 }
 
+// While the follow-up Overview is in flight the old fleet may still include
+// a withdrawn machine. A newer fleet can also introduce new machines.
+let beforeOverview: typeof store.data.machines | undefined
+store.onSnapshot(() => { beforeOverview = store.data.machines })
 function sync() {
-  const machines = store.data.machines
+  const fleet = store.data.machines
+  const machines = fleet === beforeOverview ? fleet.filter(m => store.data.state?.machines.includes(m.name)) : fleet
   const access = allowed()
   if (!access || (choice && !machines.some(m => m.name === choice))) choice = undefined
   const machine = access && readers.size ? choice ?? machines.find(m => m.online !== false)?.name ?? machines[0]?.name : undefined
@@ -71,6 +78,16 @@ store.onViewerChange(() => {
   readers.clear()
   choice = undefined
   sync()
+  notify()
+})
+
+store.onMachineSnapshot(removed => {
+  if (!allowed() || (choice && removed.has(choice))) choice = undefined
+  if (!log || (allowed() && !removed.has(log.machine))) return
+  stop?.()
+  stop = undefined
+  publish(null)
+  store.whenTold(sync)
 })
 
 export function selectLog(machine: string) {
@@ -87,9 +104,8 @@ function subscribe(tell: () => void) {
     access = allowed()
     sync()
   })
-  // A navigation animation can batch several fleet changes into one render.
   const events = store.onEvent(t => {
-    if (t === 'MACHINES_UPDATE' || t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE') sync()
+    if (t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE') sync()
   })
   return () => {
     off()

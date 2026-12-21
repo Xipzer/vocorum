@@ -7,13 +7,16 @@ import { store } from './store.ts'
 // refreshes until the last reader leaves. Both routes are owner-only even on
 // hubs which advertise their features to everyone.
 function ownerReport<Reply, Value>(feature: string, path: string, trigger: number | 'USAGE_PLANS',
-  empty: Value, merge: (previous: Value, reply: Reply) => Value) {
+  empty: Value, merge: (previous: Value, reply: Reply) => Value,
+  without: (value: Value, removed: ReadonlySet<string>) => Value) {
   const readers = new Set<() => void>()
   let value = empty
   let disconnect: (() => void) | undefined
+  const notify = () => { for (const tell of readers) tell() }
   const publish = (next: Value) => {
     value = next
-    for (const tell of readers) tell()
+    if (store.data.pendingAccess) notify()
+    else store.whenTold(notify)
   }
   const access = () => {
     const { state, pendingAccess } = store.data
@@ -24,11 +27,11 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     let features: string[] | undefined
     let timer: number | undefined
     let request: AbortController | undefined
-    const stop = () => {
+    const stop = (next = empty) => {
       window.clearInterval(timer)
       request?.abort()
       request = undefined
-      publish(empty)
+      publish(next)
     }
     const read = async () => {
       if (!access()) return
@@ -56,12 +59,20 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
       void read()
     }
     const off = store.subscribe(sync)
+    const snapshots = store.onMachineSnapshot(removed => {
+      const allowed = access()
+      if ((value === empty && !request) || (allowed && !removed.size)) return
+      // A bulk reply can contain the previous registration. Retire the read
+      // now and keep the other machines' samples until the next report.
+      features = undefined
+      stop(allowed ? without(value, removed) : empty)
+    })
     const events = store.onEvent(type => {
       if (type === 'ACCESS_CHANGED' || type === 'CHANNEL_PERMISSIONS_UPDATE') sync()
       if (type === trigger && request) void read()
     })
     sync()
-    return () => { off(); events(); stop() }
+    return () => { off(); events(); snapshots(); stop() }
   }
 
   // A phone slide can hold normal store notifications across the handoff.
@@ -69,6 +80,7 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
   store.onViewerChange(() => {
     disconnect?.()
     disconnect = undefined
+    notify()
     readers.clear()
   })
   const subscribe = (tell: () => void) => {
@@ -88,7 +100,8 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
 }
 
 export const usePlans = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
-  'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => reply.accounts)
+  'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => reply.accounts,
+  (accounts, removed) => accounts?.filter(a => !a.machines.some(name => removed.has(name))) ?? null)
 
 export const MACHINE_LIVE_FEATURE = 'machine-stats'
 export type MachineLive = { name: string; cpu: number[]; mem: { used: number; total: number }; disk: { used: number; total: number }; at: number }
@@ -102,4 +115,5 @@ export const useMachineLive = ownerReport<{ machines: MachineLive[] }, Record<st
       if (before && before.at >= m.at) return [m.name, before]
       const mean = m.cpu.length ? m.cpu.reduce((a, b) => a + b, 0) / m.cpu.length : 0
       return [m.name, { ...m, load: [...(before?.load ?? []), mean].slice(-12) }]
-    })))
+    })),
+  (samples, removed) => Object.fromEntries(Object.entries(samples).filter(([name]) => !removed.has(name))))

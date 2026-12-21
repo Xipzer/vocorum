@@ -405,6 +405,21 @@ class Store {
     return () => this.snapshotListeners.delete(listener)
   }
 
+  // State lists names. Overview and MACHINES_UPDATE carry registrations
+  // independently, so either can retire a machine before the next render.
+  private fleetListeners = new Set<(removed: ReadonlySet<string>) => void>()
+  onMachineSnapshot(listener: (removed: ReadonlySet<string>) => void) {
+    let names = this.data.state?.machines ?? []
+    const off = this.onSnapshot(() => {
+      const removed = new Set(names)
+      names = this.data.state?.machines ?? []
+      for (const name of names) removed.delete(name)
+      listener(removed)
+    })
+    this.fleetListeners.add(listener)
+    return () => { off(); this.fleetListeners.delete(listener) }
+  }
+
   // Every hub event after the store applied it; 'RESYNC' after a reconnect.
   onEvent = (listener: (t: string, d: any) => void) => {
     this.eventListeners.add(listener)
@@ -855,6 +870,20 @@ class Store {
     return !this.data.pendingAccess && this.data.state != null && this.data.state.hub_owner !== false
   }
 
+  private setFleet(machines: MachineSummary[], sessions?: Data['sessions']) {
+    const before = this.data.machines
+    this.batch(() => {
+      this.set({ machines, ...(sessions && { sessions, sessionsRead: true }) })
+      if (machines === before || !this.fleetListeners.size || !this.ownsFleet()) return
+      const next = new Map(machines.map(m => [m.name, m.registration_id]))
+      const removed = new Set<string>()
+      for (const m of before) {
+        if (!next.has(m.name) || next.get(m.name) !== m.registration_id) removed.add(m.name)
+      }
+      if (removed.size) for (const listener of this.fleetListeners) listener(removed)
+    })
+  }
+
   async loadOverview() {
     if (this.data.pendingAccess) return
     const access = this.data.accessVersion
@@ -877,7 +906,7 @@ class Store {
     const machines = this.data.state?.hub_owner === false
       ? changed.size ? memberMachines(overview.machines, sessions) : overview.machines
       : before === this.data.machines ? overview.machines : this.data.machines
-    this.set({ sessions, sessionsRead: true, machines })
+    this.setFleet(machines, sessions)
   }
 
   private updateSession(id: string, session?: SessionSummary) {
@@ -2671,7 +2700,7 @@ class Store {
         this.generalChanged()
         break
       case 'MACHINES_UPDATE':
-        if (this.ownsFleet()) this.set({ machines: d as MachineSummary[] })
+        if (this.ownsFleet()) this.setFleet(d as MachineSummary[])
         break
       case 'TYPING_START': {
         // A notice lasts ten seconds; one from before this window showed the channel says what is left.
