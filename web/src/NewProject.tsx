@@ -14,8 +14,14 @@ import { projectSlug } from '../../src/project-slug.ts'
 // The hub's refusals in his words.
 function why(error: unknown, machine: string, name: string) {
   const status = error instanceof ApiError ? error.status : 0
-  if (status === 400) return 'Use letters, numbers and dashes for the name.'
-  if (status === 409) return name ? `There is already a project called ${name} on ${machine}.` : 'That folder is inside another project, so it can only be connected where it is.'
+  const said = status === 400 || status === 409 ? (error as ApiError).message : ''
+  // Kimaki was asked and failed: only it knows why.
+  if (/^Kimaki /.test(said)) return `${machine} could not add it. ${said}`
+  if (status === 400) return name ? 'Use letters, numbers and dashes for the name.' : `That folder is not on ${machine} any more.`
+  if (status === 409 && name) return `There is already a project called ${name} on ${machine}.`
+  if (/ is inside another /.test(said)) return 'That folder is inside another project, so it can only be connected where it is.'
+  if (/^A folder named /.test(said)) return 'A folder with that name is in the projects folder already. Connect this one where it is.'
+  if (status === 409) return `${machine} could not add that folder.`
   if (status === 503) return `${machine} is offline. Start it, then try again.`
   if (status === 504) return `${machine} did not answer. Try again.`
   return `Couldn't reach ${machine}. Try again.`
@@ -87,7 +93,10 @@ function useProjects({ target, current, refused }: Selection, scan = false) {
         const next = await api.machineProjects(target)
         if (!live || !current()) return
         setList(next)
-        if (scan && next.candidates === null && tries < 15) timer = window.setTimeout(() => read(tries + 1), 2000)
+        if (scan && next.candidates === null) {
+          if (tries < 15) timer = window.setTimeout(() => read(tries + 1), 2000)
+          else setFailed(`${target.machine} is still looking for folders.`)
+        }
       } catch (e) {
         if (live && current() && !refused(e)) setFailed(why(e, target.machine, ''))
       }
@@ -107,7 +116,7 @@ function useProjects({ target, current, refused }: Selection, scan = false) {
 
 // The list identifies folders, not create attempts. Never infer success from a
 // name or repeat an uncertain write. Offer the exact folder for inspection.
-function folder(root: string, slug: string) {
+function inside(root: string, slug: string) {
   const separator = root.includes('\\') && !root.includes('/') ? '\\' : '/'
   return `${root.endsWith(separator) ? root : root + separator}${slug}`
 }
@@ -132,7 +141,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
   const visible = useStore(d => target && available && pending?.channel && current() &&
     canOpen(d, pending.channel, pending.access) ? pending.channel : null)
   const slug = projectSlug(name)
-  const directory = list?.root ? folder(list.root.path, slug || '…') : null
+  const directory = list?.root ? inside(list.root.path, slug || '…') : null
   const recoverable = !!target?.registration && !!pending?.directory
   const ready = slug.length > 0 && !busy && available && !!list && (!pending || recoverable)
   const check = async (attempt: Unconfirmed) => {
@@ -258,11 +267,12 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
 
 function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
   const { target, current, available, refused } = selection
-  const { list, failed } = useProjects(selection, true)
+  const { list, failed, retry } = useProjects(selection, true)
   const [done, setDone] = useState<Record<string, { channel: string; access: number | undefined }>>({})
   const access = useStore(d => d.accessVersion)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const root = list?.root?.path
   const connect = (folder: ProjectFolder, move: boolean) => {
     if (!target || !current() || !available || store.data.pendingAccess || !store.data.state?.hub_owner) return
     setBusy(folder.path)
@@ -271,10 +281,22 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
       ({ channel_id }) => {
         if (current()) setDone(d => ({ ...d, [folder.path]: { channel: channel_id, access } }))
       },
-      (e) => { if (current() && !refused(e)) setError(why(e, machine, '')) },
+      async (e) => {
+        if (!current() || refused(e)) return
+        // It may be connected all the same: by an answer that was lost, or from somewhere else.
+        const status = e instanceof ApiError ? e.status : 0
+        if (status !== 400 && status !== 503) {
+          const grant = store.data.accessVersion
+          const directory = move && root ? inside(root, folder.name) : folder.path
+          const next = await api.machineProjects(target).catch((error) => { refused(error); return null })
+          if (!current()) return
+          const channel = next?.projects.find(p => p.directory === directory)?.channel_id
+          if (channel) return setDone(d => ({ ...d, [folder.path]: { channel, access: grant } }))
+        }
+        setError(why(e, machine, ''))
+      },
     ).finally(() => setBusy(null))
   }
-  const root = list?.root?.path
   const folders = target && available ? list?.candidates ?? [] : []
   const connected = ({ channel, access: grant }: { channel: string; access: number | undefined }) => {
     if (grant !== access || !canOpen(store.data, channel, grant)) return <span>Check the project channels.</span>
@@ -285,7 +307,12 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
     }}>Open</button>
   }
   return (
-    <Dialog title="Add existing folders" sub={`on ${machine}`} className="new-project" onClose={onClose} footer={(close) => <button type="button" className="button medium" onClick={close}>Done</button>}>
+    <Dialog title="Add existing folders" sub={`on ${machine}`} className="new-project" onClose={onClose} footer={(close) => (
+      <>
+        {target && failed && <button type="button" className="button medium" disabled={!available} onClick={retry}>Check again</button>}
+        <button type="button" className="button medium" onClick={close}>Done</button>
+      </>
+    )}>
       {!target && <div className="error" role="alert">{changedComputer}</div>}
       {target && failed && <div className="error" role="alert">{failed}</div>}
       {target && !failed && (!list || list.candidates === null) && <p className="new-project-where" role="status">Looking for folders on {machine}…</p>}

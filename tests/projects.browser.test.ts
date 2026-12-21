@@ -121,6 +121,53 @@ test.skipIf(!behaviour)('folders already on the machine: one click each, moving 
   }
 }, 60_000)
 
+test.skipIf(!behaviour)('a folder that is refused says why; one that was connected all the same opens', async () => {
+  const p = await f.page('desktop')
+  try {
+    await machine(p)
+    let list: { projects: typeof LIST.projects; candidates: typeof LIST.candidates | null } = LIST
+    let offline = false
+    let answer = { status: 409, message: '' }
+    await p.route('**/client/machines/workstation/projects*', (r) => offline ? r.fulfill({ status: 503, json: { message: 'x' } }) : r.fulfill({ json: { ...LIST, ...list } }))
+    await p.route('**/client/machines/workstation/projects/connect', (r) => r.fulfill({ status: answer.status, json: { message: answer.message } }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const dialog = p.getByRole('dialog', { name: 'Add existing folders' })
+    const open = async () => {
+      await p.getByRole('button', { name: 'New project on workstation' }).click()
+      await p.getByRole('dialog', { name: 'New project' }).getByRole('button', { name: 'Add a folder that\'s already there' }).click()
+    }
+    await open()
+    const site = dialog.locator('.project-folder', { hasText: 'site' })
+    const press = async (status: number, message: string, name = 'Connect') => {
+      answer = { status, message }
+      await site.getByRole('button', { name }).click()
+    }
+    const alert = () => dialog.getByRole('alert').textContent()
+    await press(409, 'Kimaki could not add it: no space left')
+    await expect.poll(alert).toBe('workstation could not add it. Kimaki could not add it: no space left')
+    await press(409, 'A folder named site is in ~/Projects already', 'Move into ~/Projects')
+    await expect.poll(alert).toBe('A folder with that name is in the projects folder already. Connect this one where it is.')
+    await press(409, '~/code/site is inside another git repository (~/code); move that one instead', 'Move into ~/Projects')
+    await expect.poll(alert).toContain('inside another project')
+    await press(400, '~/code/site is not a folder on this computer')
+    await expect.poll(alert).toBe('That folder is not on workstation any more.')
+    // The answer was lost, or it was connected from elsewhere: the list knows.
+    list = { ...LIST, projects: [...LIST.projects, { channel_id: f.demo.website.id, name: 'site', directory: '~/code/site' }] }
+    await press(409, '~/code/site has a channel already')
+    await expect.poll(() => site.getByRole('button').allTextContents()).toEqual(['Open'])
+    expect(await dialog.getByRole('alert').count()).toBe(0)
+    // Offline when it opens: it can be asked again.
+    await dialog.getByRole('button', { name: 'Done' }).click()
+    offline = true
+    await p.getByRole('button', { name: 'New project on workstation' }).click()
+    await p.getByRole('dialog', { name: 'New project' }).getByRole('button', { name: 'Add a folder that\'s already there' }).click()
+    await expect.poll(alert).toContain('is offline')
+    offline = false
+    await dialog.getByRole('button', { name: 'Check again' }).click()
+    await site.waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the category stops offering New project while its capable machine is offline', async () => {
   const p = await f.page('desktop')
   try {
