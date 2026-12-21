@@ -157,6 +157,6 @@ test.skipIf(!ready)('a revoked destination leaves the picker immediately and its
     await p.keyboard.press('Escape')
     await p.keyboard.press('Control+Shift+F')
     await field.waitFor()
-    expect(await p.locator('.search-recent-text').allInnerTexts()).toEqual(['gardening'])
+    expect(await p.locator('.search-recent-text > span').allTextContents()).toEqual(['gardening'])
   } finally { release(); vi.restoreAllMocks(); await f.stop() }
 }, 40_000)
