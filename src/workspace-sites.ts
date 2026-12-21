@@ -31,6 +31,8 @@ const HUB_COOKIES = new Set([SESSION_COOKIE, LOCAL_COOKIE])
 // Hop-by-hop headers are the connection's own, never passed on.
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer', 'proxy-authorization', 'proxy-authenticate'])
 
+const CHECKED_EVERY_MS = 60_000
+
 const bad = (message: string): never => {
   throw new HttpError(400, message)
 }
@@ -223,9 +225,11 @@ export class WorkspaceSites {
     if (answer !== 'offline') await this.mark(row, answer === 'ok' ? 'running' : 'stopped')
   }
 
-  // Readers hear when a site starts or stops answering; nothing becomes unread.
+  // Readers hear when a site starts or stops answering; nothing becomes unread. A page is hundreds
+  // of requests (a dev server's files), so an answer like the last one is written once in a while.
   private async mark(row: Row, status: SiteStatus) {
     const now = Date.now()
+    if (status === row.status && Math.abs(now - (row.checked_at ?? 0)) < CHECKED_EVERY_MS) return
     await this.db.execute({ sql: 'UPDATE workspace_sites SET status = ?, checked_at = ? WHERE thread = ? AND id = ?', args: [status, now, row.thread, row.id] })
     if (status === row.status) return
     row.status = status

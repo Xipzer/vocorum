@@ -158,6 +158,26 @@ test('a site gets a port of its own, is served through the relay, and the hub co
   allowed = true
 })
 
+test('a page of many files does not write to the database for each of them', async () => {
+  const thread = await session('many files')
+  const { url } = (await (await put(thread.id, 'app', { port: sitePort })).json()) as { url: string }
+  await get(url)
+  const execute = vi.spyOn(hub.store.db, 'execute')
+  try {
+    await Promise.all(Array.from({ length: 30 }, (_, n) => get(new URL(`/m${n}.js`, url).href)))
+    const statements = execute.mock.calls.map(([q]) => (typeof q === 'string' ? q : q.sql))
+    expect(statements.filter((sql) => sql.startsWith('UPDATE workspace_sites'))).toEqual([])
+  } finally {
+    execute.mockRestore()
+  }
+  // A change is still written, and told, at once.
+  await put(thread.id, 'app', { port: 1 })
+  await get(url)
+  expect((await hub.workspace.sites.of(thread.id, 'app'))!.status).toBe('stopped')
+  await fetch(`${hub.localUrl}/hub/workspace/${thread.id}/items/app`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+  await hub.workspace.sites.removed(thread.id)
+})
+
 test('the link never changes: a new port on the machine, a closed item published again', async () => {
   const thread = await session('moving server')
   const one = (await (await put(thread.id, 'web', { port: 1 })).json()) as { url: string }
