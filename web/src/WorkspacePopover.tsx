@@ -17,6 +17,7 @@ import { drawerPull } from './gesture.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
+import { parkOnList } from './live-rows.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { bytes, SpoilerCover } from './Media.tsx'
 import { can, P } from './perms.ts'
@@ -65,6 +66,16 @@ const versionsOf = (i: Item) => i.output?.versions.length ?? (i.hub!.site ? 1 : 
 // Published versions keep their numbers even when an earlier file is gone.
 const versionAt = (i: Item, index: number) => i.hub?.versions[index]?.v ?? index + 1
 const newest = (i: Item) => versionAt(i, versionsOf(i) - 1)
+
+// The menu opens the latest file. A renewed download link for the same
+// attachment is still that file. A site keeps its address across publishes.
+function choiceKey(i: Item) {
+  const hub = i.hub
+  const file = (index: number) => hub?.versions[index]?.url.split('?')[0] ??
+    i.output?.versions[index]?.attachment.id
+  return JSON.stringify([i.id, kindOfItem(i), hub?.machine, hub?.v, newest(i),
+    file(0), file(versionsOf(i) - 1), hub?.site?.port, hub?.site?.path, hub?.site?.status])
+}
 
 function parse(value: string | null) {
   if (!value) return null
@@ -212,15 +223,19 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item, v, address, channelId, asked])
   const show = (next: Item, nv = versionsOf(next) - 1, push = true) => setWorkspaceItem(viewer ?? '', channelId, addressOf(next, nv), push && next.id !== item?.id)
+  const [menuAt, setMenuAt] = useState<SheetSpec['at'] | null>(null)
   // On the newest version when a newer one arrives: that one is shown. On an older one he chose, he stays.
   const latest = item ? newest(item) : 0
   const was = useRef<{ id: string; latest: number } | null>(null)
   useEffect(() => {
+    // Keep the list live, but advance the reader on its own history entry.
+    // Replacing the menu's entry would undo the advance on Escape or Back.
+    if (menuAt) return
     const before = was.current
     was.current = item ? { id: item.id, latest } : null
     if (item && before?.id === item.id && latest > before.latest && versionAt(item, v) === before.latest) setWorkspaceItem(viewer ?? '', channelId, addressOf(item, versionsOf(item) - 1), false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?.id, latest])
+  }, [item?.id, latest, menuAt])
   // The hub keeps the newest version of an agent's item he has looked at, and an agent asking
   // him to look at the one on screen marks nothing.
   const hubItem = item?.hub
@@ -248,9 +263,11 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   useLayoutEffect(() => {
     const previous = focused.current
     if (previous && (document.activeElement === document.body || document.activeElement === previous) && !previous.getClientRects().length) {
+      const menu = box.current?.querySelector<HTMLElement>('.sheet-layer:not([data-leaving]) [role=menu]')
+      if (menu) return parkOnList(menu)
       box.current?.focus({ preventScroll: true })
     }
-  }, [phone, mode, item?.id, item?.output?.kind])
+  }, [phone, mode, item?.id, item?.output?.kind, menuAt, items])
   const close = () => {
     const now = opener && openerNow(opener)
     const back = now?.getClientRects().length && !now.matches(':disabled')
@@ -271,14 +288,36 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
 
   // The file menu is drawn from the list as it is now: what the agent publishes while it is open
   // shows in it (a new file, a new version) instead of closing it under him.
-  const [menuAt, setMenuAt] = useState<SheetSpec['at'] | null>(null)
-  const openMenu = (el: Element) => setMenuAt(below(el, 'start'))
-  // A change of access or viewer is a new list to judge, not an update: the menu closes, as it does
-  // when nothing is left in it.
   const access = useStore((d) => `${d.accessVersion ?? 0}:${d.viewerVersion ?? 0}`)
-  useLayoutEffect(() => setMenuAt(null), [access])
-  const fileMenu = (at: SheetSpec['at']): SheetSpec => {
-    const depth = workspaceDepth()
+  // A choice runs after the menu's Back lands. Keep its identity through
+  // that close, retiring it on a new opening, a changed destination or
+  // lost access. Removing and returning the same file is a new choice.
+  const choices = useRef(new Map<string, object>())
+  const openMenu = (el: Element) => {
+    choices.current.clear()
+    setMenuAt(below(el, 'start'))
+  }
+  const depth = workspaceDepth()
+  useLayoutEffect(() => {
+    if (!choices.current.size) return
+    const current = new Set(items.map(choiceKey))
+    if (depth > 0) current.add(`back:${depth}`)
+    if (more && !loading) current.add('earlier')
+    for (const key of choices.current.keys()) {
+      if (!current.has(key)) choices.current.delete(key)
+    }
+  }, [items, depth, more, loading])
+  const fileMenu = (at: NonNullable<SheetSpec['at']>) => {
+    const ids = new Map<string, object>()
+    const choice = (itemKey: string, run: () => void) => {
+      const token = choices.current.get(itemKey) ?? {}
+      ids.set(itemKey, token)
+      return { itemKey, run: () => {
+        if (choices.current.get(itemKey) !== token) return
+        choices.current.clear()
+        run()
+      } }
+    }
     const meta = (i: Item) => {
       const n = newest(i)
       const last = i.output?.versions.at(-1)
@@ -287,22 +326,34 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       if (i.hub?.site) return `${who} · ${siteState(i.hub.site)}`
       return `${who} · ${agoAt(i.hub ? Date.parse(i.hub.updated_at) : last!.at)}${n > 1 ? ` · v${n}` : ''}${i.hub && unseen(i.hub) ? ' · new' : ''}`
     }
-    const row = (i: Item) => ({ label: called(i, i.id === item?.id ? v : undefined), sub: meta(i), icon: ICONS[kindOfItem(i)], radio: true, checked: i.id === item?.id, run: () => show(i) })
+    const row = (i: Item) => ({ label: called(i, i.id === item?.id ? v : undefined), sub: meta(i), icon: ICONS[kindOfItem(i)], radio: true, checked: i.id === item?.id, ...choice(choiceKey(i), () => show(i)) })
     const mine = items.filter((i) => i.hub)
     const files = items.filter((i) => !i.hub)
-    return {
+    const spec: SheetSpec = {
       title: 'Workspace',
       at,
       groups: [
-        ...(depth > 0 ? [[{ label: 'Back', icon: 'back' as const, run: () => history.back() }]] : []),
+        ...(depth > 0 ? [[{ label: 'Back', icon: 'back' as const, ...choice(`back:${depth}`, () => history.back()) }]] : []),
         ...(mine.length ? [mine.map(row)] : []),
         ...(files.length ? [files.map(row)] : []),
-        ...(more ? [[{ label: loading ? 'Reading older messages…' : 'Find earlier files', icon: 'search' as const, run: loadEarlier }]] : []),
+        ...(more ? [[{ label: loading ? 'Reading older messages…' : 'Find earlier files', icon: 'search' as const, ...choice('earlier', loadEarlier) }]] : []),
       ],
     }
+    return { spec, ids }
   }
-  const menu = menuAt && fileMenu(menuAt)
-  if (menuAt && !menu?.groups.length) setMenuAt(null)
+  const drawnMenu = menuAt && fileMenu(menuAt)
+  // A redraw of the same choices must not cancel a finger still down.
+  const signature = drawnMenu && JSON.stringify(drawnMenu.spec.groups)
+  const menu = useMemo(() => drawnMenu, [menuAt, signature]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (menu) choices.current = menu.ids
+  }, [menu])
+  useLayoutEffect(() => {
+    choices.current.clear()
+    setMenuAt(null)
+    return () => choices.current.clear()
+  }, [access, channelId])
+  if (menuAt && !menu?.spec.groups.length) setMenuAt(null)
 
   const room = useRoom(!phone && mode !== 'full')
   const kind: Shown = item ? kindOfItem(item) : 'markdown'
@@ -505,7 +556,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
           </div>
         </>
       )}
-      {menu && <Sheet spec={menu} onClose={() => setMenuAt(null)} />}
+      {menu && menuAt && <Sheet opening={menuAt} spec={menu.spec} onClose={() => setMenuAt(null)} />}
     </aside>
   )
 })
