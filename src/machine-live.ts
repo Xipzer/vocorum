@@ -108,8 +108,9 @@ export class MachineLive {
     if (req.method !== 'GET') throw new HttpError(405, 'GET only')
     if (pathname === '/client/machines/live') {
       this.watched()
-      const names = [...new Set([...this.hub.botTokens.values()].map((m) => m.toLowerCase()))].sort()
-      return { every_s: EVERY_S, machines: names.flatMap((name) => (this.samples.has(name) ? [{ name, ...this.samples.get(name)! }] : [])) }
+      // By the machine's own spelling ("Studio"), as every list of machines has it; samples are kept by the lower-cased name.
+      const names = new Map([...this.hub.botTokens.values()].map((m) => [m.toLowerCase(), m]))
+      return { every_s: EVERY_S, machines: [...names].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([key, name]) => (this.samples.has(key) ? [{ name, ...this.samples.get(key)! }] : [])) }
     }
     const machine = decodeURIComponent(pathname.split('/')[3]!).toLowerCase()
     const request = crypto.randomBytes(9).toString('base64url')
