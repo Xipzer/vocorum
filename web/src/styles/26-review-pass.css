@@ -1,11 +1,9 @@
 /* ===== Review pass. Last in the file on purpose:
    these settle conflicts with earlier blocks. ===== */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  /* A panel that is a column of the app keeps the room of an iPad's status bar above what it
-     shows (0 on a computer), as the list does (.side-main) and the chat's header does in its own
-     height (04-chat-header.css). The header rows' heights are with their components: the chat's
-     in 04-chat-header.css, a panel's in 15-side-panels.css, the list's title in 22-desktop-frame.css. */
-  .app > .side-panel:not(.popout, .members-panel) {
+  /* Only a docked column needs the status bar above its content. A whole page
+     includes it in the header; a centred form sits below it (15-side-panels.css). */
+  .app > .side-panel:not(.popout, .members-panel, .whole-page, .form-sheet) {
     padding-top: env(safe-area-inset-top);
   }
   .side-panel {

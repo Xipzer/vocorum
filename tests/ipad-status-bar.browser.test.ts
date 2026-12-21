@@ -5,7 +5,7 @@
 // under its own bottom edge by the bar's room, and the messages showed through beneath.)
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, safeArea, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let thread = ''
@@ -56,7 +56,51 @@ for (const [size, bar] of [[{ width: 1366, height: 1024 }, 32], [{ width: 834, h
     await panel.waitFor()
     const inside = await panel.evaluate((el) => Math.round(Math.min(...[...el.children].filter((c) => (c as HTMLElement).offsetParent).map((c) => c.getBoundingClientRect().top))))
     expect(inside, 'nothing of a panel is under the bar').toBeGreaterThanOrEqual(bar)
+    // Direct Search is a centred card. Its header starts at the card's inner edge
+    // even on a screen with a status bar above the card.
+    const card = await panel.evaluate(el => el.getBoundingClientRect().top + el.clientTop)
+    expect((await panel.locator(':scope > .panel-head').evaluate(rect)).top).toBe(Math.round(card))
     await p.context().close()
+  }, 60_000)
+}
+
+// A whole page carries the status bar in its header. Giving it a column's padding
+// as well moved both the header and everything beneath it down by a second bar.
+for (const theme of ['vocorum', 'dark']) for (const kind of ['channel', 'thread']) {
+  test.skipIf(!behaviour)(`iPad app, ${theme}: ${kind} details and nested Search reserve one status bar`, async () => {
+    for (const size of [{ width: 1032, height: 1376 }, { width: 1376, height: 1032 }]) {
+      const p = await f.page(size, { theme }, { ios: true, touch: true })
+      try {
+        await f.go(p, `#/c/${kind === 'channel' ? f.demo.website.id : thread}`)
+        const chat = p.locator('.chat-header').first()
+        await chat.locator('.chat-title').tap()
+        const details = p.locator('.app > .channel-panel.whole-page')
+        const search = p.locator('.app > .search-panel.whole-page')
+        await details.locator('.panel-back').first().waitFor()
+        await p.evaluate(() => document.fonts.ready.then(() => undefined))
+        // The chat sits inside the app's border; the fixed page starts at the window edge.
+        const base = (await chat.evaluate(rect)).height
+        for (const page of [details, search]) {
+          if (page === search) await details.getByRole('button', { name: 'Search', exact: true }).tap()
+          const head = page.locator(':scope > .panel-head')
+          const content = page.locator('.panel-body').first()
+          await content.waitFor()
+          let start = 0
+          for (const bar of engine === 'chromium' ? [0, 24, 32] : [0]) {
+            if (engine === 'chromium') await safeArea(p, { top: bar, bottom: 20 })
+            await expect.poll(async () => (await chat.evaluate(rect)).height).toBe(base + bar)
+            const top = (await content.evaluate(rect)).top
+            if (!bar) start = top
+            const at = `${size.width} ${page === search ? 'Search' : 'details'} bar ${bar}`
+            expect.soft((await head.evaluate(rect)).bottom, at).toBe(base + bar)
+            expect.soft(top - start, at).toBe(bar)
+          }
+        }
+        await search.locator(':scope > .panel-head > .panel-back').tap()
+        await search.waitFor({ state: 'hidden' })
+        expect.soft((await details.locator(':scope > .panel-head').evaluate(rect)).bottom).toBe((await chat.evaluate(rect)).height)
+      } finally { await p.context().close() }
+    }
   }, 60_000)
 }
 
