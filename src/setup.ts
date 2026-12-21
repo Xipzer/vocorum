@@ -15,7 +15,9 @@ import { promisify } from 'node:util'
 import { deviceListener, HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner } from './folder-owner.ts'
-import { installTask, launchdFile, launchdLabel, NODE_MIN, nodeSupported, restartTask, taskState, tool, WINDOWS } from './platform.ts'
+import { installTask, launchdFile, launchdLabel, NODE_MIN, nodeSupported, restartTask, serviceManager, taskState, tool, WINDOWS } from './platform.ts'
+
+export { serviceManager }
 
 const run = promisify(execFile)
 
@@ -29,15 +31,6 @@ export function serviceName(paths: HubPaths) {
   if (path.resolve(paths.root) === path.join(os.homedir(), '.vocorum')) return 'vocorum'
   const base = path.basename(paths.root).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'hub'
   return `vocorum-${base}`
-}
-
-// Is there a service manager this user can install into? Containers and WSL often have none.
-// Windows: a Task Scheduler task (a real Windows service needs an administrator).
-export async function serviceManager(): Promise<'systemd' | 'launchd' | 'task' | null> {
-  if (process.platform === 'darwin') return 'launchd'
-  if (WINDOWS) return 'task'
-  if (process.platform !== 'linux') return null
-  return (await out('systemctl', ['--user', 'show-environment'])) === null ? null : 'systemd'
 }
 
 // Without a service manager the hub runs as a detached process: hub.pid and hub.log

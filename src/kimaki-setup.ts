@@ -10,7 +10,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { botEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
-import { installAgentService, WINDOWS } from './platform.ts'
+import { readEnv, startAgent, WINDOWS } from './platform.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 
@@ -92,6 +92,19 @@ export function resolveKimaki(file: string): string {
   return exec[1]!.replace(/'/g, '')
 }
 
+/** This computer's Kimaki: the one on PATH. Null: none. */
+export async function findKimaki(): Promise<string | null> {
+  return (await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => '')) || null
+}
+
+// A Kimaki given as its cli.js runs on this node.
+function kimakiCommand(file: string): string[] {
+  if (!file) throw new Error('No kimaki command found. Kimaki is the agent bot that answers in your channels: install it with npm install -g kimaki@latest (https://kimaki.dev), then run this again. Or pass --kimaki <path to kimaki>.')
+  if (/\.m?js$/.test(file)) return [process.execPath, file]
+  const resolved = resolveKimaki(file)
+  return resolved === file ? [file] : resolved.split(/\s+/)
+}
+
 export type KimakiOptions = { machine: string; guilds: string[]; kimaki?: string; lockPort?: number; peerDataDir?: string; service: boolean; extraArgs: string[] }
 
 export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: KimakiOptions) {
@@ -100,31 +113,33 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   // (talk-post.ts), "admin" alone is in the Admin server (admin.ts). A Kimaki never takes them.
   if (options.machine === TALK_MACHINE) throw new Error(`"${TALK_MACHINE}" is reserved for the Talk bot (vocorum bots add ${TALK_MACHINE}, then vocorum bots user ${TALK_MACHINE} Talk); choose another machine name`)
   if (options.machine === ADMIN_MACHINE) throw new Error(`"${ADMIN_MACHINE}" is reserved for the Admin agent (vocorum admin setup); choose another machine name`)
-  const kimaki = options.kimaki ?? (await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => ''))
-  if (!kimaki) throw new Error('No kimaki command found. Kimaki is the agent bot that answers in your channels: install it with npm install -g kimaki@latest (https://kimaki.dev), then run this again. Or pass --kimaki <path to kimaki>.')
-  // A Kimaki given as its cli.js runs on this node.
-  const command = /\.m?js$/.test(kimaki) ? `${process.execPath} ${kimaki}` : resolveKimaki(kimaki)
+  const command = kimakiCommand(options.kimaki ?? (await findKimaki()) ?? '')
   const dataDir = path.join(paths.root, 'kimaki-data')
   const envFile = path.join(paths.root, `${options.machine}.env`)
-  if (fs.existsSync(envFile)) throw new Error(`${envFile} exists: this machine already has a hub bot. Revoke it first (vocorum bots revoke ${options.machine}) to make a new one.`)
-  let lockPort = options.lockPort ?? 29990
-  if (!options.lockPort) while (!(await portFree(lockPort))) lockPort++
-
   const { outsideStore } = await import('./store.ts')
   const store = outsideStore(paths)
   await store.migrate()
-  let env: string
+  let lockPort: number
+  // An earlier try that stopped before its Kimaki ran left its bot: carry on with it.
+  let resumed = false
   try {
-    const minted = await store.addBot(options.machine, options.guilds.length ? options.guilds : undefined)
-    env = botEnv(config, minted, { local: true })
+    const bot = fs.existsSync(envFile) && (await store.listBots()).some((b) => b.machine === options.machine && !b.revokedAt)
+    if (fs.existsSync(envFile) && !(bot && options.service)) throw new Error(`${envFile} exists: this machine already has a hub bot. Revoke it first (vocorum bots revoke ${options.machine}) to make a new one.`)
+    if (bot) {
+      resumed = true
+      lockPort = Number(readEnv(envFile)['KIMAKI_LOCK_PORT']) || 29990
+    } else {
+      lockPort = options.lockPort ?? 29990
+      if (!options.lockPort) while (!(await portFree(lockPort))) lockPort++
+      const minted = await store.addBot(options.machine, options.guilds.length ? options.guilds : undefined)
+      // The command is kept so vocorum projects can run this same Kimaki later.
+      // Where its new projects go: the same folder the hub uses (machine-projects.ts).
+      const { projectsRootFor } = await import('./machine-projects.ts')
+      fs.writeFileSync(envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}\n# kimaki: ${command.join(' ')}\n`, { mode: 0o600 })
+    }
   } finally {
     store.close()
   }
-  // The command is kept so vocorum projects can run this same Kimaki later.
-  // Where its new projects go: the same folder the hub uses (machine-projects.ts).
-  const { projectsRootFor } = await import('./machine-projects.ts')
-  const projects = config.projectsRoot ?? projectsRootFor()
-  fs.writeFileSync(envFile, `${env}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${projects}\n# kimaki: ${command}\n`, { mode: 0o600 })
   await fetch(`http://127.0.0.1:${config.port}/admin/reload`, { method: 'POST', headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) }).catch(() => null)
 
   // Coordinator mode off: a message in a project channel starts its own thread, as on the hub's own
@@ -133,45 +148,12 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   const args = [`--data-dir`, dataDir, ...(options.peerDataDir ? ['--peer-data-dir', options.peerDataDir] : []), ...coordinator, ...options.extraArgs]
   const log = path.join(paths.root, 'kimaki.log')
   const ca = config.privateListener ? path.join(paths.ca, 'ca.crt') : null
-  let unit: string | null = null
   const { serviceName } = await import('./setup.ts')
-  const hubUnit = serviceName(paths)
-  const name = await kimakiService(paths)
-  if (options.service && process.platform === 'linux') {
-    unit = path.join(os.homedir(), `.config/systemd/user/${name}.service`)
-    if (fs.existsSync(unit)) throw new Error(`${unit} exists already. Remove it or pass --no-service.`)
-    fs.mkdirSync(path.dirname(unit), { recursive: true })
-    fs.writeFileSync(
-      unit,
-      `[Unit]
-Description=Kimaki on Vocorum (${options.machine})
-After=${hubUnit}.service
-
-[Service]
-Type=simple
-WorkingDirectory=%h
-Environment=PATH=${process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin'}
-EnvironmentFile=${envFile}
-${ca ? `Environment=NODE_EXTRA_CA_CERTS=${ca}\n` : ''}ExecStart=${command} ${args.join(' ')}
-Restart=on-failure
-RestartSec=10
-# Kimaki's supervisor forwards one SIGTERM to the bot; signalling the whole group
-# sends two, the second kills it and the unit ends "failed".
-KillMode=mixed
-StandardOutput=append:${log}
-StandardError=append:${log}
-
-[Install]
-WantedBy=default.target
-`,
-    )
-    await run('systemctl', ['--user', 'daemon-reload']).catch(() => null)
-    await run('systemctl', ['--user', 'enable', '--now', name]).catch(() => null)
-  } else if (options.service && (process.platform === 'darwin' || WINDOWS)) {
-    unit = await installAgentService({ name, description: `Kimaki on Vocorum (${options.machine})`, command: [...command.split(' '), ...args], envFile, env: { PATH: process.env['PATH'] ?? '', ...(ca && { NODE_EXTRA_CA_CERTS: ca }) }, cwd: os.homedir(), log }, paths.root)
-  }
+  const unit = options.service
+    ? await startAgent({ name: await kimakiService(paths), description: `Kimaki on Vocorum (${options.machine})`, after: serviceName(paths), command: [...command, ...args], envFile, env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', ...(ca && { NODE_EXTRA_CA_CERTS: ca }) }, cwd: os.homedir(), log, pid: path.join(paths.root, 'kimaki.pid') }, paths.root, { keep: resumed })
+    : null
   const manual = WINDOWS
-    ? `Get-Content ${envFile} | ? { $_ -match '^[A-Z_]+=' } | % { $k, $v = $_ -split '=', 2; Set-Item "env:$k" $v }; ${ca ? `$env:NODE_EXTRA_CA_CERTS='${ca}'; ` : ''}${command} ${args.join(' ')}`
-    : `set -a; . ${envFile}; set +a; ${ca ? `NODE_EXTRA_CA_CERTS=${ca} ` : ''}${command} ${args.join(' ')}`
-  return { machine: options.machine, envFile, dataDir, lockPort, unit, command: manual, log }
+    ? `Get-Content ${envFile} | ? { $_ -match '^[A-Z_]+=' } | % { $k, $v = $_ -split '=', 2; Set-Item "env:$k" $v }; ${ca ? `$env:NODE_EXTRA_CA_CERTS='${ca}'; ` : ''}${command.join(' ')} ${args.join(' ')}`
+    : `set -a; . ${envFile}; set +a; ${ca ? `NODE_EXTRA_CA_CERTS=${ca} ` : ''}${command.join(' ')} ${args.join(' ')}`
+  return { machine: options.machine, envFile, dataDir, lockPort, unit, resumed, command: manual, log }
 }

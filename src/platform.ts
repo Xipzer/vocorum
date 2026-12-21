@@ -2,7 +2,7 @@
 // tools are, which ports are listening, and the Windows service (a Task
 // Scheduler task, since a real Windows service needs an administrator).
 
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -166,12 +166,105 @@ export async function launchdState(service: string): Promise<string | null> {
   return /^\s*state = (.+)$/m.exec(stdout)?.[1]?.trim() ?? 'unknown'
 }
 
-// --- an agent (Kimaki) as a service on macOS or Windows: its secrets stay in its env file,
-// read when it starts, never copied into the service definition.
+// Is there a service manager this user can install into? Containers and WSL often have none.
+// Windows: a Task Scheduler task (a real Windows service needs an administrator).
+export async function serviceManager(): Promise<'systemd' | 'launchd' | 'task' | null> {
+  if (process.platform === 'darwin') return 'launchd'
+  if (WINDOWS) return 'task'
+  if (process.platform !== 'linux') return null
+  return (await out('systemctl', ['--user', 'show-environment'])) === null ? null : 'systemd'
+}
 
-export type AgentService = { name: string; description: string; command: string[]; envFile: string; env: Record<string, string>; cwd: string; log: string }
+// --- an agent (Kimaki) as a service: its secrets stay in its env file, read when it starts, never
+// copied into the service definition. `after`: the systemd unit it starts after; `pid`: where its
+// process id is kept when no service manager runs it.
 
-export async function installAgentService(service: AgentService, root: string): Promise<string> {
+export type AgentService = { name: string; description: string; command: string[]; envFile: string; env: Record<string, string>; cwd: string; log: string; after?: string; pid: string }
+
+export const systemdFile = (service: string) => path.join(os.homedir(), `.config/systemd/user/${service}.service`)
+
+export function readEnv(file: string): Record<string, string> {
+  const env: Record<string, string> = {}
+  if (!fs.existsSync(file)) return env
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const m = /^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(line)
+    if (m) env[m[1]!] = m[2]!
+  }
+  return env
+}
+
+export function runningPid(file: string): number | null {
+  const pid = fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0
+  if (!pid) return null
+  try {
+    process.kill(pid, 0)
+    return pid
+  } catch {
+    return null
+  }
+}
+
+// Starts an agent with what this computer has: its service manager, else in the background. Run
+// again it changes nothing but starts one that is stopped; a changed definition restarts it. An
+// agent that could not be started is an error, never "started". keep: a definition that is there
+// stays as it is (the person may have changed it).
+export async function startAgent(service: AgentService, root: string, { keep = false, service: managed = true } = {}): Promise<string> {
+  const manager = managed ? await serviceManager() : null
+  if (manager === 'launchd' || manager === 'task') return installAgentService(service, root, keep)
+  if (manager === 'systemd') {
+    const file = systemdFile(service.name)
+    const body = `[Unit]
+Description=${service.description}
+${service.after ? `After=${service.after}.service\n` : ''}
+[Service]
+Type=simple
+WorkingDirectory=${service.cwd}
+EnvironmentFile=${service.envFile}
+${Object.entries(service.env).map(([k, v]) => `Environment=${k}=${v}\n`).join('')}ExecStart=${service.command.join(' ')}
+Restart=on-failure
+RestartSec=10
+# Kimaki's supervisor forwards one SIGTERM to the bot; signalling the whole group
+# sends two, the second kills it and the unit ends "failed".
+KillMode=mixed
+StandardOutput=append:${service.log}
+StandardError=append:${service.log}
+
+[Install]
+WantedBy=default.target
+`
+    const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null
+    if (before !== null && !before.includes(`EnvironmentFile=${service.envFile}\n`)) throw new Error(`${file} runs something else. Remove it, or pass --no-service.`)
+    const changed = before === null || (!keep && before !== body)
+    if (changed) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, body)
+    }
+    const control = async (...args: string[]) => {
+      const error = await run('systemctl', ['--user', ...args], { timeout: 60_000 }).then(() => null, (e: { stderr?: string; message: string }) => e.stderr?.trim() || e.message)
+      if (error) throw new Error(`${service.name} could not be started: ${error}`)
+    }
+    await control('daemon-reload')
+    await control('enable', '--now', service.name)
+    if (before !== null && changed) await control('restart', service.name)
+    return `systemd user unit ${service.name}.service`
+  }
+  let pid = runningPid(service.pid)
+  if (!pid) {
+    const log = fs.openSync(service.log, 'a', 0o600)
+    // KIMAKI_DATA_DIR would be another Kimaki's folder.
+    const { KIMAKI_DATA_DIR: _, ...env } = process.env
+    const child = spawn(service.command[0]!, service.command.slice(1), { cwd: service.cwd, detached: true, stdio: ['ignore', log, log], env: { ...env, ...service.env, ...readEnv(service.envFile) } })
+    const failed = await new Promise<Error | null>((resolve) => child.once('error', resolve).once('spawn', () => resolve(null)))
+    fs.closeSync(log)
+    if (failed) throw new Error(`${service.name} could not be started: ${failed.message}`)
+    child.unref()
+    pid = child.pid!
+    fs.writeFileSync(service.pid, String(pid), { mode: 0o600 })
+  }
+  return `in the background (pid ${pid}); it does not start after a reboot by itself`
+}
+
+async function installAgentService(service: AgentService, root: string, keep: boolean): Promise<string> {
   if (process.platform === 'darwin') {
     const file = launchdFile(service.name)
     const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -187,7 +280,7 @@ export async function installAgentService(service: AgentService, root: string): 
 <key>StandardOutPath</key><string>${xml(service.log)}</string><key>StandardErrorPath</key><string>${xml(service.log)}</string>
 </dict></plist>
 `
-    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== body) {
+    if (!fs.existsSync(file) || (!keep && fs.readFileSync(file, 'utf8') !== body)) {
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(file, body, { mode: 0o600 })
       await out('launchctl', ['bootout', `gui/${process.getuid?.()}`, file])

@@ -24,11 +24,11 @@
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { botEnv, readSecret, saveConfig, type HubConfig, type HubPaths } from './config.ts'
+import { readEnv, runningPid } from './platform.ts'
 
 const run = promisify(execFile)
 
@@ -188,7 +188,7 @@ export type AdminOptions = { kimaki?: string; service: boolean; model?: string }
 
 export async function adminSetup(config: HubConfig, paths: HubPaths, options: AdminOptions) {
   const { resolveKimaki } = await import('./kimaki-setup.ts')
-  const { serviceManager, serviceName } = await import('./setup.ts')
+  const { serviceName } = await import('./setup.ts')
   const p = adminPaths(paths)
   const steps: Array<{ step: string; detail: string }> = []
   const kimaki = options.kimaki ?? (await run('sh', ['-c', 'command -v kimaki']).then((r) => r.stdout.trim(), () => ''))
@@ -275,53 +275,9 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
   } else steps.push({ step: 'channel', detail: '#admin, already there' })
 
   const unitName = `kimaki-${serviceName(paths)}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')
-  const manager = options.service ? await serviceManager() : null
-  if (manager === 'systemd') {
-    const unit = path.join(os.homedir(), `.config/systemd/user/${unitName}.service`)
-    const body = `[Unit]
-Description=Vocorum admin agent (Kimaki)
-After=${serviceName(paths)}.service
-
-[Service]
-Type=simple
-WorkingDirectory=${p.workspace}
-Environment=PATH=${process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin'}
-EnvironmentFile=${p.envFile}
-${config.privateListener ? `Environment=NODE_EXTRA_CA_CERTS=${path.join(paths.ca, 'ca.crt')}\n` : ''}ExecStart=${command} ${botArgs.join(' ')}
-Restart=on-failure
-RestartSec=10
-KillMode=mixed
-StandardOutput=append:${p.log}
-StandardError=append:${p.log}
-
-[Install]
-WantedBy=default.target
-`
-    const changed = fs.existsSync(unit) && fs.readFileSync(unit, 'utf8') !== body
-    if (!fs.existsSync(unit) || changed) {
-      fs.mkdirSync(path.dirname(unit), { recursive: true })
-      fs.writeFileSync(unit, body)
-      await run('systemctl', ['--user', 'daemon-reload']).catch(() => null)
-    }
-    await run('systemctl', ['--user', 'enable', '--now', unitName]).catch(() => null)
-    // A unit written by an older setup: the running agent picks up the new arguments.
-    if (changed) await run('systemctl', ['--user', 'restart', unitName]).catch(() => null)
-    steps.push({ step: 'agent', detail: `systemd user unit ${unitName}.service (log: ${p.log})` })
-  } else if (manager === 'launchd' || manager === 'task') {
-    const { installAgentService } = await import('./platform.ts')
-    const ca = config.privateListener ? path.join(paths.ca, 'ca.crt') : null
-    const detail = await installAgentService({ name: unitName, description: 'Vocorum admin agent (Kimaki)', command: [...command.split(' '), ...botArgs], envFile: p.envFile, env: { PATH: process.env['PATH'] ?? '', ...(ca && { NODE_EXTRA_CA_CERTS: ca }) }, cwd: p.workspace, log: p.log }, paths.root)
-    steps.push({ step: 'agent', detail: `${detail} (log: ${p.log})` })
-  } else {
-    if (!adminPid(paths)) {
-      const log = fs.openSync(p.log, 'a', 0o600)
-      const child = spawn(bin!, [...pre, ...botArgs], { cwd: p.workspace, detached: true, stdio: ['ignore', log, log], env })
-      child.unref()
-      fs.closeSync(log)
-      fs.writeFileSync(p.pid, String(child.pid), { mode: 0o600 })
-    }
-    steps.push({ step: 'agent', detail: `running in the background (pid ${adminPid(paths)}, log: ${p.log}); it does not start after a reboot by itself` })
-  }
+  const { startAgent } = await import('./platform.ts')
+  const detail = await startAgent({ name: unitName, description: 'Vocorum admin agent (Kimaki)', after: serviceName(paths), command: [...command.split(' '), ...botArgs], envFile: p.envFile, env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', ...(config.privateListener && { NODE_EXTRA_CA_CERTS: path.join(paths.ca, 'ca.crt') }) }, cwd: p.workspace, log: p.log, pid: p.pid }, paths.root, { service: options.service })
+  steps.push({ step: 'agent', detail: `${detail} (log: ${p.log})` })
   if (options.model) {
     // Through the running bot, once it is up.
     let set = false
@@ -334,26 +290,7 @@ WantedBy=default.target
   return { guildId, workspace: p.workspace, steps }
 }
 
-export function adminPid(paths: HubPaths): number | null {
-  const file = adminPaths(paths).pid
-  if (!fs.existsSync(file)) return null
-  const pid = Number(fs.readFileSync(file, 'utf8'))
-  try {
-    process.kill(pid, 0)
-    return pid
-  } catch {
-    return null
-  }
-}
-
-function readEnv(file: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    const at = line.indexOf('=')
-    if (at > 0 && !line.startsWith('#')) out[line.slice(0, at).trim()] = line.slice(at + 1).trim()
-  }
-  return out
-}
+export const adminPid = (paths: HubPaths) => runningPid(adminPaths(paths).pid)
 
 async function freeLockPort() {
   const net = await import('node:net')

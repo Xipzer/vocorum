@@ -704,7 +704,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     try {
       await store.ensureGuild(config.guildId, config.guildName)
       // The first machine's Kimaki answers in Home #general (kimaki-general.ts); later ones keep their own channels.
-      first = (await store.listBots()).filter((b) => !b.revokedAt && b.machine !== 'talk' && b.machine !== 'admin').length === 0 && !config.generalAgent
+      first = (await store.listBots()).filter((b) => !b.revokedAt && b.machine !== 'talk' && b.machine !== 'admin' && b.machine !== machine).length === 0 && !config.generalAgent
       for (const g of guildNames) {
         const found = await store.findGuild(g.trim())
         if (!found) throw new Error(`No server "${g}". See: vocorum guilds list`)
@@ -716,7 +716,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const { kimakiSetup } = await import('./kimaki-setup.ts')
     const result = await kimakiSetup(config, paths, { machine, guilds, kimaki: str(flags['kimaki']), lockPort: str(flags['lock-port']) ? Number(flags['lock-port']) : undefined, peerDataDir: str(flags['peer-data-dir']), service: flags['no-service'] !== true, extraArgs: extra })
     await emit(result, () => {
-      console.log(`Hub bot "${machine}" made. Its token is only in ${result.envFile} (0600).`)
+      console.log(`Hub bot "${machine}" ${result.resumed ? 'was made before and is used again' : 'made'}. Its token is only in ${result.envFile} (0600).`)
       console.log(result.unit ? `Service: ${result.unit} (started). Log: ${result.log}` : `Start it with:\n  ${result.command}`)
       console.log(`It uses its own data folder (${result.dataDir}) and lock port ${result.lockPort}, so it never answers for a Kimaki on Discord.`)
       if (first && !result.unit) console.log(`Once it has started, make it answer in Home #general: vocorum kimaki general ${machine}`)
