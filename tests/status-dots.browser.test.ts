@@ -61,7 +61,7 @@ test.skipIf(!behaviour)('a computer: no status dot is cut in the member column, 
   await p.locator('.members-panel .member').first().waitFor()
   await check(p, 'the member column', 2)
   // The measure itself: a box that hides what leaves it, around an avatar, is reported.
-  await p.addStyleTag({ content: '.member-avatar { overflow: hidden }' }).then((tag) => tag.evaluate((el) => (el as Element).setAttribute('data-probe', '')))
+  await p.addStyleTag({ content: '.member-avatar { overflow: hidden } .member-avatar > .presence { right: -4px }' }).then((tag) => tag.evaluate((el) => (el as Element).setAttribute('data-probe', '')))
   expect((await dots(p)).cut.some((line) => line.includes('cut by .member-avatar'))).toBe(true)
   await p.evaluate(() => document.querySelector('style[data-probe]')!.remove())
   // The user panel's own light is among them.

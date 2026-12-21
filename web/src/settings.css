@@ -1527,10 +1527,6 @@ select.settings-input {
   position: absolute;
   inset: -2px;
 }
-.settings-layer .presence {
-  --ring: var(--bg-2);
-  box-shadow: 0 0 0 3px var(--ring);
-}
 .settings-field + .settings-actions,
 .settings-feedback + .settings-actions {
   margin-top: 8px;

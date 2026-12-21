@@ -28,13 +28,12 @@
   height: 80px;
   font-size: 32px;
 }
-.profile-avatar .presence {
-  --ring: var(--sheet);
-  right: 8px;
-  bottom: 8px;
-  width: 16px;
-  height: 16px;
-  box-shadow: 0 0 0 5px var(--ring);
+.profile-avatar {
+  --dot: 16px;
+  --dot-x: 8px;
+  --dot-y: 8px;
+  --dot-cut: 5px;
+  --dot-inset: 6px;
 }
 .profile-body {
   padding: 45px 15px 15px;
@@ -283,11 +282,14 @@
   background: var(--accent);
 }
 /* Last in the sheet and stuck to its foot as it scrolls (the sheet moves by a transform, under
-   which a fixed bar would scroll with it). */
+   which a fixed bar would scroll with it). Where Discord's stands: 24 above the screen's edge on a
+   phone with a home bar, 10 into its 34 (Discord iOS 2130/019: the dock's foot at 932 of 956),
+   else 16. */
 .self-sheet .profile-dock {
+  --dock-foot: max(16px, env(safe-area-inset-bottom) - 10px);
   position: sticky;
   z-index: 1;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: var(--dock-foot);
   width: fit-content;
   margin: 24px auto 0;
   display: flex;
@@ -314,7 +316,7 @@
   left: 50%;
   width: 100vw;
   top: -24px;
-  bottom: calc(-1 * max(16px, env(safe-area-inset-bottom)));
+  bottom: calc(-1 * var(--dock-foot));
   transform: translateX(-50%);
   background: linear-gradient(transparent, var(--sheet) 24px);
   pointer-events: none;

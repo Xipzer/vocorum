@@ -69,8 +69,9 @@ for (const [mode, app] of MODES) {
         const r = (await sheet.boundingBox())!
         expect([r.x, Math.round(r.x + r.width), Math.round(r.y + r.height)]).toEqual([0, 390, 844])
         const settings = sheet.locator('.profile-dock button')
-        const button = (await settings.boundingBox())!
-        expect(button.y + button.height).toBeLessThanOrEqual(844 - bottom)
+        // The dock's foot where Discord's is: 24 above the edge with a home bar (10 into its 34), else 16 (PROF-003).
+        const dock = (await sheet.locator('.profile-dock').boundingBox())!
+        expect(Math.round(844 - (dock.y + dock.height))).toBe(Math.max(16, bottom - 10))
       await settings.tap()
       await p.locator('.settings-phone-list').waitFor()
       expect(await sheet.evaluate(el => !!el.closest('[inert]'))).toBe(true)

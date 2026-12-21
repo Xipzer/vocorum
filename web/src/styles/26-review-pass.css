@@ -367,8 +367,7 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   border-color: var(--composer-rule);
 }
 .system-light {
-  --ring: color-mix(in srgb, var(--backdrop, var(--bg-1)), rgb(var(--tint-rgb)) 5%);
-  background: var(--ring);
+  background: transparent;
 }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .footer {

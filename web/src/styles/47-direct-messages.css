@@ -117,13 +117,9 @@
   flex: none;
   display: grid;
 }
-.dm-avatar .presence {
-  --ring: var(--bg-1);
-  right: -2px;
-  bottom: -2px;
-  width: 10px;
-  height: 10px;
-  box-shadow: 0 0 0 3px var(--ring);
+.dm-avatar {
+  --dot-x: -2px;
+  --dot-y: -2px;
 }
 .dm-row .bot-tag {
   flex: none;
@@ -191,13 +187,11 @@
   font-size: 12px;
 }
 /* The person's status on their picture, as on their row in the list (.dm-avatar). */
-.title-avatar .presence {
-  --ring: var(--bg-2);
-  right: -2px;
-  bottom: -2px;
-  width: 8px;
-  height: 8px;
-  box-shadow: 0 0 0 2px var(--ring);
+.title-avatar {
+  --dot: 8px;
+  --dot-x: -2px;
+  --dot-y: -2px;
+  --dot-cut: 2px;
 }
 /* An iPhone's DM header: Discord's picture is 32 (his crawl 2130/021). */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
@@ -209,10 +203,9 @@
     height: 32px;
     font-size: 14px;
   }
-  .title-avatar .presence {
-    width: 10px;
-    height: 10px;
-    box-shadow: 0 0 0 3px var(--ring);
+  .title-avatar {
+    --dot: 10px;
+    --dot-cut: 3px;
   }
 }
 .snackbar.ok > svg {
