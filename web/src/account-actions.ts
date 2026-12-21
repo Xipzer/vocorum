@@ -26,16 +26,30 @@ export const keyPage = (a: Pick<PlanAccount, 'provider'>) => KEY_PAGES[a.provide
 
 const WHY: Record<string, string> = { timeout: 'did not answer', offline: 'is offline', unsupported: 'cannot do this yet', gone: 'no longer has it' }
 
+// The Hub deduplicates names case-insensitively, then answers in its own
+// order and spelling. A missing answer is different from a machine refusing.
+function completeResults(results: unknown, machines: string[]): results is Result[] {
+  const waiting = new Set(machines.map(m => m.toLowerCase()))
+  if (!waiting.size || !Array.isArray(results) || results.length !== waiting.size) return false
+  for (const r of results) {
+    if (typeof r?.machine !== 'string' || !waiting.delete(r.machine.toLowerCase())) return false
+    if (typeof r.ok !== 'boolean' || (r.error !== undefined && (r.ok || typeof r.error !== 'string'))) return false
+  }
+  return true
+}
+
 // `confirmedPaid`: the person said yes to a key that is billed by use. The hub makes no key active
 // without it (src/plan-usage.ts), so only the question below may pass it.
 export async function accountAction(a: PlanAccount, action: Action, machines: string[], confirmedPaid = false): Promise<Result[]> {
   const path = `/client/usage/plans/${encodeURIComponent(a.id)}${action === 'activate' ? '/activate' : ''}`
-  const { results } = await call<{ results: Result[] }>(path, { method: action === 'activate' ? 'POST' : 'DELETE', json: { machines, ...(confirmedPaid && { confirmed_paid: true }) } })
+  const reply = await call<{ results?: unknown } | null>(path, { method: action === 'activate' ? 'POST' : 'DELETE', json: { machines, ...(confirmedPaid && { confirmed_paid: true }) } })
+  const results = reply?.results
+  if (!completeResults(results, machines)) throw new Error(`Could not confirm the change on ${machines.join(', ')}. Check Usage before trying again.`)
   return results
 }
 
 // One line for what happened: done, or which machines did not do it and why.
-export function outcome(a: PlanAccount, action: Action, results: Result[]): string {
+function outcome(a: PlanAccount, action: Action, results: Result[]): string {
   const failed = results.filter((r) => !r.ok)
   const done = action === 'activate' ? `${a.name} is now active on ${results.filter((r) => r.ok).map((r) => r.machine).join(', ')}` : a.kind === 'key' ? `${a.name} removed` : `Signed out of ${a.name}`
   if (!failed.length) return action !== 'activate' && results.length > 1 ? `${done} on ${results.length} machines` : done
@@ -67,6 +81,19 @@ const allowed = () => {
   return !pendingAccess && state?.hub_owner === true && !!state.features?.includes(PLAN_ACCOUNT_FEATURE) && state.features.includes('plan-usage')
 }
 
+// A row and a picker in another panel can both change the same machine.
+// Supersede feedback only once the next choice is actually submitted.
+const feedback = new Set<(next: PlanAccount, action: Action, machines: string[]) => void>()
+function trackFeedback(a: PlanAccount, action: Action, machines: string[], signal: AbortSignal, clear: () => void) {
+  for (const notify of feedback) notify(a, action, machines)
+  const supersede = (next: PlanAccount, kind: Action, on: string[]) => {
+    const sameSlot = action === 'activate' && kind === 'activate' && makerOfAccount(a) === makerOfAccount(next)
+    if ((sameSlot || a.id === next.id) && machines.some(m => on.includes(m))) clear()
+  }
+  feedback.add(supersede)
+  signal.addEventListener('abort', () => feedback.delete(supersede), { once: true })
+}
+
 // A selection can run after Back has closed its sheet. Keep its signal until
 // the row changes or leaves, including through a second, confirming sheet.
 export function useAccountActions<T>(accounts: PlanAccount[]) {
@@ -88,7 +115,13 @@ export function useAccountActions<T>(accounts: PlanAccount[]) {
   }, [accounts, acts])
   useEffect(() => {
     if (!said) return
-    const timer = window.setTimeout(() => setSaid(null), 8000)
+    const open = pending.current
+    const timer = window.setTimeout(() => {
+      if (pending.current !== open) return
+      open?.controller.abort()
+      pending.current = null
+      setSaid(null)
+    }, 8000)
     return () => window.clearTimeout(timer)
   }, [said])
 
@@ -114,8 +147,25 @@ export function useAccountActions<T>(accounts: PlanAccount[]) {
         const target = accounts.find(row => row.id === a.id)
         if (!target || !machines.length) return
         const who = JSON.stringify(identity(target))
-        open.matches = rows => rows.some(row => row.id === a.id && JSON.stringify(identity(row)) === who && machines.every(m => row.machines.includes(m)))
+        const seenActive = new Set<string>()
+        open.matches = rows => {
+          const row = rows.find(r => r.id === a.id)
+          if (!row || JSON.stringify(identity(row)) !== who || !machines.every(m => row.machines.includes(m))) return false
+          // Once the report shows the switch, a subsequent switch away
+          // retires the old answer even if it came from another device.
+          if (action !== 'activate') return true
+          for (const m of machines) {
+            if (activeOn(row).includes(m)) seenActive.add(m)
+            else if (seenActive.has(m)) return false
+          }
+          return true
+        }
         if (!open.matches(latest.current)) return
+        trackFeedback(a, action, machines, controller.signal, () => {
+          controller.abort()
+          pending.current = null
+          setSaid(null)
+        })
         void accountAction(a, action, machines, confirmedPaid).then(
           results => say(outcome(a, action, results)),
           (error: Error) => say(error.message),

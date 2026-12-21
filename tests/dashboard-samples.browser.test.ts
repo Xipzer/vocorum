@@ -529,3 +529,132 @@ for (const usage of [false, true]) check(`account controls: late ${usage ? 'pick
   expect(await s.view.locator('.db-acct-said, .db-using-said').count()).toBe(0)
   expect(s.writes).toHaveLength(1)
 })
+
+// The Hub answers once per chosen machine, in its own order and spelling.
+// Exercise the feedback itself, including incomplete replies outside that contract.
+const maple = { machine: 'maple', ok: true }
+const cedar = { machine: 'cedar', ok: true }
+const offline = { machine: 'cedar', ok: false, error: 'offline' }
+for (const [label, action, reply, expected] of [
+  ['empty activation', 'activate', { results: [] }],
+  ['empty sign-out', 'remove', { results: [] }],
+  ['missing machine', 'remove', { results: [maple] }],
+  ['repeated machine', 'remove', { results: [maple, maple] }],
+  ['conflicting duplicate', 'remove', { results: [maple, cedar, { ...offline, machine: 'CEDAR' }] }],
+  ['wrong target', 'activate', { results: [cedar] }],
+  ['extra machine', 'activate', { results: [maple, cedar] }],
+  ['non-boolean success', 'activate', { results: [{ machine: 'maple', ok: 'false' }] }],
+  ['success with an error', 'activate', { results: [{ ...maple, error: 'gone' }] }],
+  ['failure without a machine name', 'remove', { results: [maple, { ok: false }] }],
+  ['wrong result type', 'activate', { results: {} }],
+  ['missing results', 'remove', {}],
+  ['null entry', 'remove', { results: [maple, null] }],
+  ['different case and order', 'remove', { results: [{ ...cedar, machine: 'Cedar' }, maple] }, 'Signed out of Spare on 2 machines'],
+  ['activation confirmed', 'activate', { results: [maple] }, 'Spare is now active on maple'],
+  ['machine refused', 'activate', { results: [{ ...maple, ok: false, error: 'gone' }] }, 'Not done: maple no longer has it'],
+  ['one refusal', 'remove', { results: [offline, maple] }, 'Signed out of Spare, except: cedar is offline'],
+  ['all refused', 'remove', { results: [{ ...maple, ok: false, error: 'timeout' }, offline] }, 'Not done: maple did not answer, cedar is offline'],
+] as const) check(`action feedback: ${label}`, async () => {
+  const remove = action === 'remove'
+  const s = await controls(remove)
+  const sent: unknown[] = []
+  await s.p.route('**/client/usage/plans/**', r => {
+    const req = r.request()
+    sent.push([req.method(), new URL(req.url()).pathname, req.postDataJSON()])
+    return r.fulfill({ json: reply, headers: { 'x-held': '1' } })
+  })
+  if (remove) {
+    await s.signOut()
+    expect(sent).toEqual([])
+    await s.item('Sign out on all 2 machines').click()
+  } else {
+    await s.more('Spare')
+    await s.item('Make active on maple').click()
+  }
+  await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+  expect(sent).toEqual([remove ? ['DELETE', '/client/usage/plans/Spare', { machines: ['maple', 'cedar'] }]
+    : ['POST', '/client/usage/plans/Spare/activate', { machines: ['maple'] }]])
+  await s.release()
+  const text = await s.row('Spare').locator('.db-acct-said').allTextContents()
+  expect(text).toEqual([expected ?? expect.stringMatching(/^Could not confirm/)])
+})
+
+for (const remove of [false, true]) check(`action feedback: an empty reply cannot confirm key ${remove ? 'removal' : 'activation'}`, async () => {
+  const s = await controls(true)
+  const sent: unknown[] = []
+  await s.p.route('**/client/usage/plans/**', r => {
+    const req = r.request()
+    sent.push([req.method(), new URL(req.url()).pathname, req.postDataJSON()])
+    return r.fulfill({ json: { results: [] } })
+  })
+  if (remove) {
+    await s.more('Paid'); await s.item('Remove key').click()
+    await s.item('Only on maple').waitFor()
+  } else await s.paid()
+  expect(sent).toEqual([])
+  await (remove ? s.item('Only on maple') : s.pay).click()
+  await expect.poll(() => sent).toHaveLength(1)
+  expect(sent).toEqual([remove ? ['DELETE', '/client/usage/plans/Paid', { machines: ['maple'] }]
+    : ['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]])
+  const status = s.view.locator(remove ? '.db-acct-said' : '.db-using-said')
+  await status.waitFor()
+  expect(await status.innerText()).toMatch(/^Could not confirm/)
+})
+
+for (const via of ['Usage', 'report']) check(`action feedback: a delayed success cannot contradict a later switch via ${via}`, async () => {
+  const s = await controls(false)
+  s.hold()
+  await s.more('Spare'); await s.item('Make active on maple').click()
+  await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+  // A report can arrive before the answer, or the refresh can still be in flight.
+  const active = async (index: number) => {
+    s.rows.forEach((a, i) => { a.active = i === index; a.active_on = a.active ? ['maple'] : [] })
+    await s.refresh()
+  }
+  await active(1)
+  if (via === 'Usage') {
+    await s.open('Usage')
+    await s.p.route('**/client/usage/plans/Current/activate', r => r.fulfill({ json: { results: [maple] } }))
+    await s.panel.locator('button.db-using-acct[aria-label*="on maple: Spare"]').click()
+    await s.item('Current').click()
+    await s.panel.locator('.db-using-said', { hasText: 'Current is now active on maple' }).waitFor()
+  } else await active(0)
+  await s.release()
+  expect(await s.row('Spare').locator('.db-acct-said').count()).toBe(0)
+  if (via === 'Usage') expect(await s.panel.locator('.db-using-said').innerText()).toBe('Current is now active on maple')
+})
+
+check('action feedback: a switch on another machine leaves the first answer alone', async () => {
+  const s = await controls(false)
+  s.hold()
+  await s.more('Spare'); await s.item('Make active on maple').click()
+  await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+  await s.open('Usage')
+  await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ json: { results: [cedar] } }))
+  await s.panel.locator('button.db-using-acct[aria-label*="on cedar:"]').click()
+  await s.item('Spare').click()
+  await s.panel.locator('.db-using-said', { hasText: 'Spare is now active on cedar' }).waitFor()
+  await s.release()
+  expect(await s.row('Spare').locator('.db-acct-said').textContent()).toBe('Spare is now active on maple')
+})
+
+check('action feedback: a later report clears a visible activation without reviving it', async () => {
+  const s = await controls(true)
+  await s.pick(); await s.item('Spare').click()
+  const said = s.panel.locator('.db-using-said')
+  await said.filter({ hasText: 'Spare is now active on maple' }).waitFor()
+  for (const active of [1, 0, 1]) {
+    s.rows.forEach((a, i) => { a.active = i === active; a.active_on = a.active ? ['maple'] : [] })
+    await s.refresh()
+    if (!active) expect.soft(await said.count()).toBe(0)
+  }
+  expect(await said.count()).toBe(0)
+  expect(s.writes).toHaveLength(1)
+})
+
+check('action feedback: a refusal from the Hub is still shown as a refusal', async () => {
+  const s = await controls(false)
+  await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ status: 400, json: { error: 'maple does not have this account' } }))
+  await s.more('Spare'); await s.item('Make active on maple').click()
+  await s.row('Spare').getByRole('status').filter({ hasText: 'maple does not have this account' }).waitFor()
+})
