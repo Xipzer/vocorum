@@ -183,6 +183,8 @@
   .send-strip .strip-step { display: none; }
   .strip-count { position: relative; }
   .strip-count::after { content: ''; position: absolute; inset: -10px 0; }
+  /* The open panel's foot holds that whole reach, so a button at the end of its last row (a job's Cancel) keeps its own 44pt. */
+  .wait-body { --wait-foot: calc(var(--label-h, 30px) + 5px); }
   .strip-asof { display: none; }
 }
 /* The narrowest phones give the count less padding. */

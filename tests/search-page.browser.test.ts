@@ -77,8 +77,9 @@ inBoth('Recent: a search is kept on this device, individual removal, and Clear a
   expect(await field(p).inputValue()).toBe('flamingo')
   await p.locator('.result', { hasText: 'flamingo' }).first().waitFor()
   await field(p).fill('')
-  // On touch the row draws no Remove: a hold on it offers Remove From Recent, and searches nothing.
-  expect(await p.getByRole('button', { name: 'Remove heron' }).count()).toBe(0)
+  // On touch the row has Remove once, as its quick button (Xipz, 19 Dec 12:17: the most used action stands on the
+  // row); a hold on it offers Remove From Recent too, and searches nothing.
+  expect(await p.getByRole('button', { name: 'Remove heron' }).count()).toBe(1)
   await holdRow(p.locator('.search-recent', { hasText: 'heron' }))
   const remove = p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remove From Recent', exact: true })
   await remove.waitFor()

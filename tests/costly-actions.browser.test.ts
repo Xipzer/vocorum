@@ -150,6 +150,14 @@ test.skipIf(!ready)('an iPad with a keyboard: a job\'s menu never opens under th
     expect(asked).toEqual([])
     await down(p, 'Cancel Job')
     await p.keyboard.press('Enter')
+    // A cancelled job is gone for good, so it asks first: the Enter that picked it answers nothing, and the question
+    // starts on its card too.
+    await question(p, 'Cancel this job?').waitFor()
+    await expect.poll(() => focus(p)).toEqual({ card: true, item: null })
+    await enterAgainAndHeld(p)
+    expect(asked).toEqual([])
+    await down(p, 'Cancel Job')
+    await p.keyboard.press('Enter')
     await expect.poll(() => asked).toEqual(['POST'])
   } finally { await p.context().close() }
 }, 90_000)

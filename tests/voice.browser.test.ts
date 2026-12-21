@@ -203,7 +203,7 @@ test.skipIf(!ready)('a rejected voice upload survives a reload and retries the o
     await p.route('**/client/uploads', r => r.fulfill({status:400,body:'Bad multipart body'}))
     await p.getByRole('button',{name:'Record a voice message'}).click(); await p.locator('.recording-label').waitFor(); await timerAt(p, 1); await p.keyboard.press('Enter')
     // Refused: the note stays in the chat, failed, with the hub's reason, and is there again after a reload.
-    const failed = p.locator('.message.unsent'); await failed.getByText('Message failed to send').waitFor(); await p.reload()
+    const failed = p.locator('.message.unsent'); await failed.getByText('Message not sent.').waitFor(); await p.reload()
     const local = failed.getByRole('button',{name:'Save audio'}); await local.waitFor()
     const download = p.waitForEvent('download'); await local.click()
     expect(fs.statSync((await (await download).path())!).size).toBeGreaterThan(1024)
@@ -625,8 +625,8 @@ test.skipIf(!ready)('the microphone going away mid-recording sends nothing: the 
       // A note needs something in it to be kept: on a starved machine the encoder can be a second behind the clock.
       await page.waitForFunction(() => window.mediaWatch.heard() >= 4096, undefined, { timeout: 30_000 })
       await page.evaluate(() => window.mediaWatch.unplug())
-      await draft.getByText('Unsent voice note', { exact: true }).waitFor()
-      await draft.getByText('The microphone stopped.', { exact: true }).waitFor()
+      // The shared error (ErrorNote): what failed, and why, as the microphone is his to see to.
+      await draft.locator('.error-note-text', { hasText: 'Voice note not sent: The microphone stopped' }).waitFor()
       expect(await bar.count()).toBe(0)
       await released(page)
     }
@@ -1297,7 +1297,7 @@ test.skipIf(!ready)('the hub is away: the note waits in the chat as a message, t
       line.hears = false
       await record()
       if (older) {
-        await box.getByText('Unsent voice note', { exact: true }).waitFor(LONG)
+        await box.locator('.error-note-text', { hasText: 'Voice note not sent' }).waitFor(LONG)
       } else {
         // In the chat, as the message it is: dimmed, a clock and "Waiting to send", nothing red, no notice, nothing in the box.
         await waiting.locator('.send-waiting').getByText('Waiting to send', { exact: true }).waitFor(LONG)
@@ -1373,7 +1373,8 @@ test.skipIf(!ready || older)('a note that waits goes at the app\'s next start, w
     await p.route(`**/client/channels/${demo.website.id}/messages`, (route) => (route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ status: 403, json: { message: 'You cannot send here' } })))
     const tries = sends.length
     await record()
-    await failed.getByText('You cannot send here').waitFor(LONG)
+    // (No permission is a cause we know, said our way: failure.ts reasonFor.)
+    await failed.getByText(/: You can’t post here\.$/).waitFor(LONG)
     expect(await waiting.count()).toBe(0)
     // Longer than the first wait before a resend (1 s): none comes. (A slow machine cannot fail this.)
     await p.waitForTimeout(2500)

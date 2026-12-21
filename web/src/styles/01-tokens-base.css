@@ -72,7 +72,6 @@
   --voice-key: var(--group-line);
   --danger-text: #ff8a96;
   /* A send the hub refused: its row's tint (FailedSend, 57-select-messages.css). */
-  --send-failed-tint: color-mix(in srgb, var(--danger) 8%, transparent);
   --text: #e3e3e9;
   --text-strong: #ffffff;
   --text-muted: #a3a3ae;

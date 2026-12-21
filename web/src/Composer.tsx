@@ -18,6 +18,7 @@ import { DropNotice, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
 import { heldKey, loadFiles, recordVoice, saveFiles, targetDraft, voiceFile, voiceKey as voiceKeyOf, voiceOwner, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
 import { confirmedSend, type SendTarget } from './target-send.ts'
+import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { createDraftFiles, fileKind, readDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
@@ -944,8 +945,8 @@ export function Composer({
       return
     }
     setSaid(o.waiting ? 'Voice message waiting to send.' : 'Voice message not sent.')
-    if (!o.durable) onError('Voice note not sent. Keep this window open. Save audio or free some space and retry.')
-    else if (!o.inChat) onError('Voice note not confirmed. Your recording is saved on this device.')
+    if (!o.durable) onError('Recording not saved: keep this window open.')
+    else if (!o.inChat) onError('Voice note not confirmed. Recording kept.')
   }), [channelId])
   // Voice notes, as Discord's. Touch: hold the mic to record and release to send; slide up
   // onto the lock to keep recording hands-free, or onto the bin to drop it. A quick tap only
@@ -1897,7 +1898,7 @@ export function Composer({
       if (!sameViewer()) return
       const result = await startWith(channelId, prompt, choice)
       if (!sameViewer()) return
-      if (!result.acknowledged) return onError(`The bot did not acknowledge /new-session within 3 seconds. Check the channel before trying again. Ref ${result.interactionId}.`)
+      if (!result.acknowledged) return onError('/new-session may have run. Check the channel.')
       if (textRevision.current === sentText) setText((t) => (t === content ? '' : t))
       setChoice(channelId, null)
       onResult(result, 'new-session')
@@ -2151,17 +2152,14 @@ export function Composer({
         )}
         {retained && (
           <div className="footer-line voice-recovery" data-row-action="" role="group" aria-label="Voice recording">
-            <div className="voice-recovery-copy">
-              <span>{voiceBusy ? 'Sending voice note…' : 'Unsent voice note'}</span>
-              {!voiceBusy && retained.reason && <span>{retained.reason}</span>}
-            </div>
-            {!voiceBusy && (
-              <>
-                {/* A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way. */}
-                <button className="button" onClick={() => deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, nonce: retained.nonce, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}>Retry</button>
-                {saveUrl && <a className="button" href={saveUrl} download={retained.name}>Save audio</a>}
-                <button className="button soft-danger" onClick={(e) => discardVoice(below(e.currentTarget, 'start'))}>Discard</button>
-              </>
+            {voiceBusy ? <div className="voice-recovery-copy"><span>Sending voice note…</span></div> : (
+              // The shared error (ErrorNote): what failed in a few words, its reason for a pointer resting on it.
+              // A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way.
+              <ErrorNote className="voice-recovery-note" detail={retained.reason}
+                retry={() => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, nonce: retained.nonce, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}
+                actions={[...(saveUrl ? [{ label: 'Save audio', run: () => {}, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
+                {reasonFor(retained.reason) ? `Voice note not sent: ${reasonFor(retained.reason)}` : 'Voice note not sent.'}
+              </ErrorNote>
             )}
           </div>
         )}

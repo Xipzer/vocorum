@@ -555,6 +555,9 @@ export const api = {
 
 // Where this window is, for presence: sent on change and again after every reconnect.
 let liveSocket: WebSocket | null = null
+// The events socket's open, while one is wanted and closed: Retry on the connection error tries now.
+let openNow: (() => void) | null = null
+export const reconnectNow = () => openNow?.()
 // takes: the smaller forms of events this page reads (the hub sends the whole form to a page that does not say).
 let focus: { channel_id: string | null; visible: boolean; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, live: [], typing: [], takes: ['services-delta'] }
 const sendFocus = () => {
@@ -640,6 +643,7 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
     }
   }
   open()
+  openNow = () => { if (socket?.readyState === WebSocket.CLOSED) { delay = 500; open() } }
   // Back on the page with the socket closed: reconnect now instead of when the retry is due.
   const wake = () => {
     if (document.visibilityState === 'visible' && socket?.readyState === WebSocket.CLOSED) open()
@@ -648,6 +652,7 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
   return () => {
     closed = true
     clearTimeout(retry)
+    openNow = null
     document.removeEventListener('visibilitychange', wake)
     // Closing is asynchronous. Retire this viewer's callbacks before a new
     // subscription can receive HELLO, including any already queued frames.

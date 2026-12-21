@@ -484,8 +484,8 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
           const extra = item.undelivered ? 'retry' : i > 0 ? 'first' : undefined
           const held: RowAction[] = gone ? [] : [
             ...(extra ? [{ id: extra, label: extra === 'first' ? 'Move First' : 'Retry', icon: extra === 'first' ? 'moveFirst' as const : 'retry' as const, tone: 'accent' as const, why, disabled: pending, run: () => void act(item, extra) }] : []),
-            ...(edit ? [{ id: 'edit', label: 'Edit', icon: 'pencil' as const, disabled: off || pending, run: edit }] : []),
-            { id: 'remove', label: 'Delete', icon: 'trash', tone: 'destructive', why, disabled: pending, ...(!off && { confirm: { title: 'Delete from queue?', label: 'Delete' } }), run: () => void act(item, 'remove') },
+            ...(edit ? [{ id: 'edit', label: 'Edit', icon: 'pencil' as const, quick: true as const, disabled: off || pending, run: edit }] : []),
+            { id: 'remove', label: 'Delete', icon: 'trash', tone: 'destructive', quick: true, why, disabled: pending, ...(!off && { confirm: { title: 'Delete from queue?', label: 'Delete' } }), run: () => void act(item, 'remove') },
           ]
           const actions = !gone && desktop && (
             <span className="queue-actions" data-row-action="">

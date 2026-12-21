@@ -2249,8 +2249,9 @@ test.skipIf(!ready)('overview on a phone: the row\'s Actions menu offers Dismiss
     expect(await age.innerText()).toBe('now')
     await expect.poll(readable).toBe(true)
     expect(await actions.getAttribute('aria-expanded')).toBe('false')
-    // The row draws no Dismiss: a hold opens it in the menu.
-    expect(await item.getByRole('button', { name: 'Dismiss', exact: true }).count()).toBe(0)
+    // The row has Dismiss once, as its quick button beside the age (Xipz, 19 Dec 12:17: the most used action stands
+    // on the row); a hold opens it in the menu too.
+    expect(await item.getByRole('button', { name: 'Dismiss', exact: true }).count()).toBe(1)
     const before = await age.boundingBox()
     // The labelled alternative to a hold must also work from the keyboard.
     await actions.focus()
@@ -2523,7 +2524,8 @@ test.skipIf(!ready)('a slow send keeps its text and upload through a retry; neit
     await box.fill('Unrelated new draft')
     release!()
     const refused = p.locator('.message.unsent', { hasText: 'Still writing more' })
-    await refused.getByText(/Synthetic refusal/).waitFor()
+    // (A reason we do not know is the shared error's title, not its line: failure.ts reasonFor.)
+    await expect.poll(() => refused.locator('.error-note').getAttribute('title')).toMatch(/Synthetic refusal/)
     expect(await box.inputValue()).toBe('Unrelated new draft')
     await refused.getByRole('button', { name: 'Delete' }).click()
     await refused.waitFor({ state: 'detached' })
@@ -2892,7 +2894,8 @@ test.skipIf(!ready)('error states read as words: a refused send, a failed upload
   const box = p.getByPlaceholder('Message #kimaki')
   await box.fill('hello there')
   await box.press('Enter')
-  await p.getByText("You don't have permission to do that here.").waitFor()
+  // (No permission is a cause we know, said our way: failure.ts reasonFor.)
+  await p.getByText('Can’t be sent: You can’t post here.').waitFor()
   await expect(p.getByText('Missing Permissions').count()).resolves.toBe(0)
   await p.unroute('**/client/channels/*/messages')
   await box.fill('')
@@ -2906,7 +2909,7 @@ test.skipIf(!ready)('error states read as words: a refused send, a failed upload
   await q.routeWebSocket(/client\/events/, (ws) => ws.close())
   await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
   await q.locator('.message').last().waitFor()
-  await q.locator('.offline-notice', { hasText: "Can't reach the hub. Retrying." }).waitFor({ timeout: 8000 })
+  await q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub.' }).waitFor({ timeout: 8000 })
   await off.close()
 }, 60_000)
 

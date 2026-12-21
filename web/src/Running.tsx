@@ -13,7 +13,7 @@ import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 
 type Props = {
-  items: SessionSummary[]; names: (s: string) => string; onOpen: (id: string) => void; onDismiss: (s: SessionSummary) => void
+  items: SessionSummary[]; names: (s: string) => string; onOpen: (id: string) => void; onDismiss: (s: SessionSummary, undo?: boolean) => void
   age: (iso: number, now: number) => string; now: number; known: Set<string> | null
 }
 type Act = (kind: RunAction, runs: SessionSummary[], anchor: Element) => void
@@ -34,7 +34,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
   const title = names(s.title)
   const model = s.model
   const desktop = useDesktop()
-  const dismiss = <button className="icon-button" aria-label="Dismiss" title="Hide this row without stopping the run" onClick={() => onDismiss(s)}>
+  const dismiss = <button className="icon-button" aria-label="Dismiss" title="Hide this row without stopping the run" onClick={() => onDismiss(s, true)}>
     <Icon name="close" size={16} />
   </button>
   // On touch the clock stands straight after the title, in the row's own line (running.css); a desktop keeps it at the row's end, where its tools come.
@@ -69,7 +69,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
     {/* A hold opens the run's menu: Select starts a selection with it (Stop and the model stay on the row). */}
     <HoldRow className="ov-hold" label={title} title={title} actions={!selecting && [
       { id: 'select', label: 'Select', icon: 'tick', run: () => toggle([s]) },
-      { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', why: 'Hide this row without stopping the run', run: () => onDismiss(s) },
+      { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', why: 'Hide this row without stopping the run', run: () => onDismiss(s, true) },
     ]} disabled={selecting}>{body}</HoldRow>
   </div>
 })

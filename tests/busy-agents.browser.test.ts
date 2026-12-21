@@ -1052,9 +1052,10 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (phone) {
         // The box's own edges, as every layer docked above it (it stood 4pt right of them).
         expect([listBox.x, listBox.right]).toEqual([footer.x, footer.right])
-        // A hold on the row opens its actions in the menu: the row draws none of them, and it is a finger's height or more.
+        // A hold on the row opens its actions in the menu. Of them the row draws Delete alone, its quick button (Xipz,
+        // 19 Dec 12:17: the most used action stands on the row), and it is a finger's height or more.
         expect(await row('When the migration').locator('.queue-actions button').count()).toBe(0)
-        expect(await row('When the migration').getByRole('button', { name: /^(Move first|Remove|Retry|Delete)$/i }).count()).toBe(0)
+        expect(await row('When the migration').getByRole('button', { name: /^(Move first|Remove|Retry|Delete)$/i }).evaluateAll(all => all.map(b => b.getAttribute('aria-label')))).toEqual(['Delete'])
         expect((await box(row('When the migration').locator('.hold-row'))).height).toBeGreaterThanOrEqual(44)
       } else {
         expect(listBox.width).toBe(Math.min(560, footer.width))
@@ -1286,10 +1287,11 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       expect(await merged.locator('.queue-main[role="button"]').count()).toBe(0)
       if (!phone) await merged.hover()
       else if (!older) await holdRow(merged.locator('.hold-row').first())
-      // A hold offers Delete in the menu, which asks first (jobs-queue-phone); a desktop row keeps its Remove icon.
+      // A hold offers Delete in the menu, which asks first (jobs-queue-phone), and the row has it once as its quick
+      // button (Xipz, 19 Dec 12:17: the most used action stands on the row); a desktop row keeps its Remove icon.
       if (phone && !older) {
         expect(await menu(page).getByRole('menuitem', { name: 'Delete', exact: true }).count()).toBe(1)
-        expect(await merged.getByRole('button', { name: /^(Delete|Remove)$/ }).count()).toBe(0)
+        expect(await merged.getByRole('button', { name: /^(Delete|Remove)$/ }).evaluateAll(all => all.map(b => b.getAttribute('aria-label')))).toEqual(['Delete'])
         await page.keyboard.press('Escape')
         await expect.poll(() => menu(page).count()).toBe(0)
       } else expect(await merged.getByRole('button', { name: 'Remove', exact: true }).count()).toBe(1)
@@ -1999,10 +2001,10 @@ test.skipIf(!after)('voice notes: queued and forked by the keys and the ways in 
     await record()
     await page.keyboard.press('Alt+Enter')
     const unsent = page.locator('.message.unsent')
-    await unsent.getByText('Message failed to send').waitFor()
+    await unsent.getByText('Message not sent.').waitFor()
     await page.reload()
     await page.locator('.composer textarea').waitFor()
-    await unsent.getByText('Message failed to send').waitFor()
+    await unsent.getByText('Message not sent.').waitFor()
     await page.unroute('**/client/uploads')
     const again = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids.spoken}/messages`))
     await unsent.getByRole('button', { name: 'Retry', exact: true }).click()

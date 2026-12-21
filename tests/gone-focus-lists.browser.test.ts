@@ -163,7 +163,12 @@ test.skipIf(!ready)("a phone's jobs: Cancel Job chosen by the keyboard from a ro
     await p.keyboard.press('Enter')
     const stop = p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Cancel Job', exact: true })
     const rows = list.locator('.hold-row[data-hold]')
-    expect(await goneBy(p, stop, rows, 0)).toBe('list wait-panel')
+    // Cancel Job asks first (quick-marks: a costly action that cannot be undone): the keyboard answers the
+    // question too, and the focus goes to the queue all the same.
+    await stop.focus()
+    await p.keyboard.press('Enter')
+    const yes = p.locator('.sheet.confirm').getByRole('menuitem', { name: 'Cancel Job', exact: true })
+    expect(await goneBy(p, yes, rows, 0)).toBe('list wait-panel')
   } finally { await p.context().close() }
 }, 90_000)
 

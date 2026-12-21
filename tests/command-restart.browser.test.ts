@@ -151,7 +151,10 @@ test.skipIf(!executablePath)('a reference from an unacknowledged answer survives
     const s = await state(c)
     measured['no-ack-restart'] = s
     expect(s.calls).toHaveLength(1)
-    expect(s.recovery.join(' ')).toContain('Ref 71')
+    // The reference is kept with the run and given by its Copy Run ID, never on the line (errors rule, Xipz 20 Dec).
+    expect(s.forms[0]).toMatchObject({ ref: '71' })
+    expect(s.recovery.join(' ')).toContain('Copy Run ID')
+    expect(s.recovery.join(' ')).not.toMatch(/\bRef\b|71/)
   } finally { await context.close() }
 })
 

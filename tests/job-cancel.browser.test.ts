@@ -50,9 +50,10 @@ for (const mode of ['desktop', 'phone', 'phone-app', 'tablet', 'tablet-app']) {
       await p.locator('.strip-count').click()
       await list.waitFor()
       await capture('list', list)
-      // On touch the row draws no Cancel: a hold on it opens Cancel Job in the menu, and neither sends nor opens the job.
+      // On touch the row has Cancel once, as its quick button (Xipz, 19 Dec 12:17: the most used action stands on the
+      // row); a hold on it opens Cancel Job in the menu too, and neither sends nor opens the job.
       if (touch) {
-        expect(await list.getByRole('button', { name: 'Cancel Review files' }).count()).toBe(0)
+        expect(await list.getByRole('button', { name: 'Cancel Review files' }).count()).toBe(1)
         await holdRow(list.locator('.job-row').first())
         expect(requests).toHaveLength(0)
         expect(await list.locator('.job-line').getAttribute('aria-expanded')).toBe('false')
@@ -61,7 +62,14 @@ for (const mode of ['desktop', 'phone', 'phone-app', 'tablet', 'tablet-app']) {
       await stop.waitFor()
       if (touch) expect((await stop.boundingBox())!.height).toBeGreaterThanOrEqual(44)
       const response = p.waitForResponse(`**${x.path}`)
-      if (touch) await stop.tap()
+      if (touch) {
+        // A cancelled job is gone for good, so on touch it asks first (the quick button and the menu's item alike); the answer sends it.
+        await stop.tap()
+        const answer = p.locator('.sheet.confirm').getByRole('menuitem', { name: 'Cancel Job', exact: true })
+        await answer.waitFor()
+        expect(requests).toHaveLength(0)
+        await answer.tap()
+      }
       else await stop.press('Enter')
       const { job } = await (await response).json()
       expect(job.cancel.state).toBe('requested')

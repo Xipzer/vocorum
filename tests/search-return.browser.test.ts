@@ -24,8 +24,9 @@ test.skipIf(!ready)('recall is editable immediately; removing one recent or clea
     await field.press('Enter')
     await field.fill('')
     const button = (name: string) => p.getByRole('button', { name, exact: true })
-    // A phone's Remove is in the menu a hold on the recent search opens.
-    expect(await button('Remove Compost').count()).toBe(0)
+    // A phone's recent search has Remove once, as its quick button (Xipz, 19 Dec 12:17: the most used action stands on
+    // the row), and in the menu a hold on it opens.
+    expect(await button('Remove Compost').count()).toBe(1)
     await holdRow(p.locator('.search-recent', { hasText: 'Compost' }))
     await p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remove From Recent', exact: true }).tap()
     // A menu's choice runs once the Back that closes the menu has landed (Sheet.tsx), a moment later.

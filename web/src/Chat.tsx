@@ -85,6 +85,7 @@ import { unsentActions, type UnsentActions } from './unsent.ts'
 import { useFailed, whenHubAnswers } from './hub-away.ts'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
+import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -693,11 +694,16 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
     )
   }
   const { title, why } = unsentWords(message, actions)
+  // A wide screen: the shared error under the message, Retry first (ErrorNote). It says what failed and,
+  // when the reason is about him (no access here), why; the machinery's own words are its title only
+  // (reasonFor). A phone, as Discord's: the mark alone beside the message, its sheet holding all.
   return (
-    <div className="interaction-failed send-failed" role="alert">
+    <div className="send-failed" role="alert">
       <button className="failed-mark send-failed-mark" aria-label={`${title}${why ? `: ${why}` : ''}. Options`} aria-haspopup="menu" onClick={(e) => onSheet(unsentSheet(message, actions, below(e.currentTarget, 'start')))}>!</button>
-      <span className="send-failed-text">{title}{why ? <span className="send-failed-why"> · {why}</span> : null}</span>
-      {acts('send-failed-act')}
+      <ErrorNote className="send-failed-note" role="none" retry={actions.retry} detail={why}
+        actions={[...(actions.more ?? []).map((a) => ({ label: a.label, run: a.run })), { label: 'Delete', run: actions.discard, danger: true }]}>
+        {reasonFor(why) ? `${actions.retry ? 'Not sent' : 'Can’t be sent'}: ${reasonFor(why)}` : actions.retry ? 'Message not sent.' : 'Message can’t be sent.'}
+      </ErrorNote>
     </div>
   )
 }
@@ -2822,7 +2828,7 @@ export function Chat({
   const runCommand = async (name: string) => {
     try {
       const result = await api.command(channel.id, name, [])
-      if (!result.acknowledged) return setToast(`The bot did not acknowledge /${name} within 3 seconds. Check the thread before trying again. Ref ${result.interactionId}.`)
+      if (!result.acknowledged) return setToast(`/${name} may have run. Check the thread.`)
       setOpensReply((ids) => new Set(ids).add(result.interactionId))
       commandResult(result, name)
     } catch (e) {

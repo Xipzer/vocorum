@@ -37,11 +37,29 @@ const listeners = new Set<() => void>()
 const subscribe = (notify: () => void) => { listeners.add(notify); return () => { listeners.delete(notify) } }
 const requestKey = (s: SessionSummary) => s.state === 'waiting' && s.ask ? `${s.since}:${s.ask.messageId}` : s.since
 const visible = (s: SessionSummary) => dismissed[s.id] !== s.since && dismissed[s.id] !== requestKey(s)
-function dismiss(session: SessionSummary) {
-  if (session.state === 'done') store.markSeen(session.id)
-  dismissed = { ...dismissed, [session.id]: requestKey(session) }
+const keep = (next: Record<string, string>) => {
+  dismissed = next
   for (const notify of listeners) notify()
   try { localStorage.setItem('dismissed', JSON.stringify(dismissed)) } catch { /* Keep it dismissed in this window. */ }
+}
+// What a dismissal changed, so Undo puts back exactly that: the row's earlier dismissal (if any) and,
+// for a finished run, its read position here and on every device (as the Mentions page's Undo).
+type Dismissal = { id: string; before?: string; key: string; seen?: { at: string | undefined } }
+function dismiss(session: SessionSummary): Dismissal {
+  const seenBefore = store.data.seen[session.id]
+  if (session.state === 'done') store.markSeen(session.id)
+  const done: Dismissal = { id: session.id, before: dismissed[session.id], key: requestKey(session) }
+  if (store.data.seen[session.id] !== seenBefore) done.seen = { at: seenBefore }
+  keep({ ...dismissed, [session.id]: done.key })
+  return done
+}
+function undismiss(done: Dismissal) {
+  // A later dismissal of the same row (a newer question dismissed since) is not this one's to undo.
+  if (dismissed[done.id] === done.key) {
+    const { [done.id]: _, ...rest } = dismissed
+    keep(done.before === undefined ? rest : { ...rest, [done.id]: done.before })
+  }
+  if (done.seen) store.restoreSeen(done.id, done.seen.at)
 }
 
 export function useWaiting() {
@@ -54,7 +72,7 @@ export function useWaiting() {
 
 // Memoised: the Overview is drawn again for every message anywhere, and a row changes only with
 // its own session. So its props must keep their identity (see OverviewBody).
-const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving }: { session: SessionSummary; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (session: SessionSummary) => void; arriving?: boolean }) {
+const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving }: { session: SessionSummary; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (session: SessionSummary, undo?: boolean) => void; arriving?: boolean }) {
   drawn('overview-row')
   // Fixed when the row is made: it fades in once, and a later redraw does not cut that short.
   const [fading] = useState(arriving === true)
@@ -80,7 +98,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
     }
   }
   const title = names(session.title)
-  const dismiss = <button className="icon-button ov-dismiss" onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
+  const dismiss = <button className="icon-button ov-dismiss" onClick={() => onDismiss(session, true)} aria-label="Dismiss" title="Dismiss">
     <Icon name="close" size={16} />
   </button>
   // On touch the place is a line of its own under the title, so the time stands straight after the title's words (running.css).
@@ -117,7 +135,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
     </>
   )
   return <div className={`ov-item${fading ? ' arriving' : ''}`} data-row-action="">
-    {desktop ? body : <HoldRow key={requestKey(session)} className="ov-hold" label={title} title={title} actions={!busy && [{ id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', run: () => onDismiss(session) }]}>{body}</HoldRow>}
+    {desktop ? body : <HoldRow key={requestKey(session)} className="ov-hold" label={title} title={title} actions={!busy && [{ id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', quick: true, run: () => onDismiss(session, true) }]}>{body}</HoldRow>}
   </div>
 })
 
@@ -153,7 +171,19 @@ export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string
     [users, named],
   )
   const [now, setNow] = useState(Date.now())
-  const { onOpen, onDismiss } = useStable({ onOpen: openLatest, onDismiss: dismiss })
+  // His Dismiss hides a row on this device only and offers Undo for 8s, as Notifications does: a hidden
+  // Waiting row may be a question he still owes. Dismissals in a row add up; one Undo brings them all back.
+  // A question answered from its row goes without one.
+  const [undo, setUndo] = useState<Dismissal[]>([])
+  useEffect(() => {
+    if (!undo.length) return
+    const timer = window.setTimeout(() => setUndo([]), 8000)
+    return () => window.clearTimeout(timer)
+  }, [undo])
+  const { onOpen, onDismiss } = useStable({ onOpen: openLatest, onDismiss: (session: SessionSummary, offer?: boolean) => {
+    const done = dismiss(session)
+    if (offer) setUndo((was) => [...was, done])
+  } })
   const waiting = useWaiting()
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -204,6 +234,10 @@ export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string
   })
   return (
     <div className="ov" {...hold}>
+      {undo.length > 0 && <div className="panel-meta inbox-feedback ov-feedback" role="status">
+        {undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`}
+        <button className="link-button" onClick={() => { for (const done of [...undo].reverse()) undismiss(done); setUndo([]) }}>Undo</button>
+      </div>}
       {only ? !groups.find(g => g.state === only)?.items.length && <Empty icon="check" title={{busy: 'No agents running', waiting: 'Nothing waiting for you', failed: 'No failed runs', done: 'No new completed runs'}[only]} /> : groups.every((g) => g.items.length === 0) && more === 0 && <Empty icon="check" title="Nothing needs you">{running ? `${running} running.` : undefined}</Empty>}
       {groups.filter(g => !only || g.state === only).map((group) => (
         <Fragment key={group.state}>

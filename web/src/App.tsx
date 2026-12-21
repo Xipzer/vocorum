@@ -13,7 +13,8 @@ import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEf
 import { createPortal } from 'react-dom'
 import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
-import { api, connectEvents, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
+import { ErrorNote } from './ErrorNote.tsx'
+import { api, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, machineIcon } from './Avatar.tsx'
@@ -2777,12 +2778,8 @@ function OfflineNotice() {
       </div>
     )
   }
-  return (
-    <div className="offline-notice" role="status">
-      <Icon name="warn" size={16} />
-      Can't reach the hub. Retrying.
-    </div>
-  )
+  // It tries again by itself; Retry tries now.
+  return <ErrorNote className="offline-notice" role="status" retry={reconnectNow}>Couldn’t connect to the hub.</ErrorNote>
 }
 
 const SCHEDULED_KEY = 'scheduledPanel'

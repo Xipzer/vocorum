@@ -79,10 +79,12 @@ async function gestures(p: Page, row: Locator) {
   expect(await expanded(row)).toBe('false')
 }
 
-// The row draws none of its actions; from its Actions button Enter opens the menu, and the arrow
-// keys reach the action.
+// The row draws the action once, as its quick button, whole to a finger at this size too (each action
+// asked for here is one he named: Dismiss, Cancel Message, Cancel Reminder, a queued message's Delete;
+// Xipz, 19 Dec 12:17). From its Actions button Enter opens the menu, and the arrow keys reach the action.
 async function focusAction(p: Page, row: Locator, name: string, steps = 1) {
-  expect(await row.getByRole('button', { name, exact: true }).count()).toBe(0)
+  expect(await row.getByRole('button', { name, exact: true }).count()).toBe(1)
+  expect.soft(await hit(row.getByRole('button', { name, exact: true }))).toBe(true)
   const action = item(p, name)
   await trigger(row).focus()
   await p.keyboard.press('Enter')
@@ -273,6 +275,8 @@ for (const theme of ['vocorum', 'dark']) {
       await row.waitFor()
       await holdRow(row.locator('xpath=descendant-or-self::*[@data-hold]').first())
       await item(p, 'Cancel Reminder').tap()
+      // A cancelled reminder is gone for good, so it asks first; the answer cancels it, once.
+      await p.locator('.sheet.confirm').getByRole('menuitem', { name: 'Cancel Reminder', exact: true }).tap()
       await expect.poll(() => deletes).toBe(1)
     } finally { await p.context().close() }
   }, 45_000)

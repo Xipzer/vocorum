@@ -506,7 +506,15 @@ export function commandDrafts(channel: string) {
     return previous ? exclusive(previous.key, run) : run()
   }
   const dismiss = (saved: CommandRevision) => exclusive(saved.key, () => forget(saved))
-  return { read, check, send, dismiss }
+  // The command is known to have run (a later run of it was answered, or a late reply to one of its
+  // runs arrived): every kept attempt of it here goes, as there is nothing left to warn about.
+  const ran = async (command: { id: string; name: string }) => {
+    for (const form of await read()) {
+      if (form.id !== command.id || form.name !== command.name) continue
+      await exclusive(form.saved.key, () => settle(form.saved)).catch(() => {})
+    }
+  }
+  return { read, check, send, dismiss, ran }
 }
 
 // Who is told when a send of theirs is answered, while this page lives.

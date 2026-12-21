@@ -1,0 +1,53 @@
+/* The one error (ErrorNote.tsx): Kimaki's red callout as the chat draws it (a container: the card's
+   surface and outline, its red bar inside the outline from card-edges.css) on a faint red tint. The line
+   says what failed; the buttons are what can be done, Retry first. A wide screen keeps them on the line
+   at its end; a phone gives them a row of their own under it, from the words' left edge, so neither the
+   line nor the buttons wrap at random. */
+.error-note {
+  --card-bg: color-mix(in srgb, var(--danger) 9%, var(--bg-3));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 8px;
+  min-width: 0;
+  max-width: min(100%, 600px);
+  padding: 8px 8px 8px 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-line, var(--line-raised));
+  border-radius: var(--r-card);
+  color: var(--text);
+  font: 400 14px/20px var(--font);
+}
+.error-note-icon { flex: none; color: var(--danger); }
+.error-note-text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.error-note-acts {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.error-note-act { height: 28px; padding: 0 12px; font-size: 13px; }
+.error-note-acts { order: 2; }
+.error-note-close { order: 3; flex: none; width: 28px; height: 28px; color: var(--text-muted); }
+.error-note-act:not(.soft-danger) { background: var(--bg-4); }
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .error-note-acts {
+    flex-basis: 100%;
+    margin-left: 24px;
+  }
+  .error-note-act { height: 32px; }
+  .error-note-acts { order: 3; }
+  .error-note-close { order: 2; }
+}
+/* A kept command that may have run (SlashCommand.tsx), in the box's head where its row stood. */
+.send-waiting.error-note { margin: 4px 0 2px; font-size: 14px; color: var(--text); }
+/* The connection's note stands where its pill stood, at the top of the chat (53-offline-skeleton-gaps.css). */
+.offline-notice.error-note { height: auto; max-width: calc(100vw - 24px); pointer-events: auto; }
+.offline-notice.error-note .error-note-acts { flex-basis: auto; margin-left: auto; }

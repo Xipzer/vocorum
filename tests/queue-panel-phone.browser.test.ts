@@ -87,6 +87,8 @@ const fitsAcross = { past: [], scrolls: [], page: false }
 type Box = { x: number; y: number; right: number; bottom: number; width: number; height: number }
 const boxes = (p: Page, selector: string) => p.evaluate((sel) => [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length > 0).map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height } }), selector) as Promise<Box[]>
 const box = async (p: Page, selector: string) => (await boxes(p, selector))[0]!
+// The actions drawn on queue rows as buttons, by name, in order.
+const rowActions = (rows: Locator) => rows.getByRole('button', { name: /^(Delete|Remove|Move first|Retry|Edit)$/i }).evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
 const meet = (a: Box, b: Box) => a.x < b.right - 0.5 && b.x < a.right - 0.5 && a.y < b.bottom - 0.5 && b.y < a.bottom - 0.5
 // The panel against what is above the message box: the chat's pane from its top, and its header.
 const room = (p: Page) => p.evaluate(() => {
@@ -142,8 +144,12 @@ inBoth('phone 440: a merged item of 19 long messages ellipsises inside the panel
       }))
       expect.soft(texts.filter((t) => !(t.ellipsis && t.cut && t.inRow && t.inPanel)), state).toEqual([])
 
-      // No compact control over the text: a hold on the row opens its actions, and the row is a finger's height or more.
-      expect.soft(await item.getByRole('button', { name: /^(Delete|Remove|Move first|Retry|Edit)$/i }).count(), state).toBe(0)
+      // Under a finger the row's one control is Delete, the quick button he named for a queued message (Xipz, 19 Dec
+      // 12:17: the most used one or two stand on the row, a hold opens the full set), beside the words and over
+      // none; the row is a finger's height or more.
+      expect.soft(await rowActions(item), state).toEqual(['Delete'])
+      const quick = await box(p, '.wait-panel .queue-top .hold-row-quick > button')
+      expect.soft((await boxes(p, '.wait-panel :is(.queue-line > *, .queue-part, .queue-parts-more)')).filter((w) => meet(quick, w)), state).toEqual([])
       const held = await box(p, '.wait-panel .queue-top.hold-row')
       expect.soft(held.height).toBeGreaterThanOrEqual(44)
       const line = await box(p, '.wait-panel .queue-line')
@@ -225,13 +231,17 @@ for (const [name, size, touch] of [['a desktop 1440', { width: 1440, height: 900
       const at = await room(p)
       expect(at.panel.top).toBeGreaterThanOrEqual(at.header)
       expect(at.foot.bottom).toBeLessThanOrEqual(at.panel.bottom)
-      // The inline action under a pointer, over no words; under a finger none at all (a hold opens them).
+      // The inline action under a pointer, over no words; under a finger the quick Delete alone, over none either (a hold opens the rest).
       if (!touch) {
         await p.locator('.wait-panel .queue-row').hover()
         const remove = await box(p, '.wait-panel .queue-actions button[aria-label="Remove"]')
         const words = await boxes(p, '.wait-panel :is(.queue-line > *, .queue-part, .queue-parts-more)')
         expect(words.filter((w) => meet(remove, w))).toEqual([])
-      } else expect(await p.locator('.wait-panel .queue-row').getByRole('button', { name: /^(Delete|Remove|Move first|Retry|Edit)$/i }).count()).toBe(0)
+      } else {
+        expect(await rowActions(p.locator('.wait-panel .queue-row'))).toEqual(['Delete'])
+        const quick = await box(p, '.wait-panel .queue-top .hold-row-quick > button')
+        expect((await boxes(p, '.wait-panel :is(.queue-line > *, .queue-part, .queue-parts-more)')).filter((w) => meet(quick, w))).toEqual([])
+      }
     } finally {
       await p.context().close()
     }
@@ -278,7 +288,8 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834, 1440]) {
       }
       if (stage === 'before') { await shot('actions'); return }
       expect(await sideways(p)).toEqual(fitsAcross)
-      expect(await second.getByRole('button', { name: 'Delete' }).count()).toBe(0)
+      // The row has Delete once, as its quick button (Xipz, 19 Dec 12:17: the most used action stands on the row).
+      expect(await rowActions(second)).toEqual(['Delete'])
       // A hold opens the row's menu. (A drag across a row is the page's now, a swipe to the members
       // or Back: hold-rows checks it moves nothing on the row.)
       await holdRow(second.locator('.hold-row'))
@@ -354,9 +365,10 @@ for (const theme of ['dark', 'vocorum']) {
         if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${shots}/waiting-${theme}-${step}.png` })
       }
       await row.getByText('Check the garden plan').waitFor()
-      expect(await row.getByRole('button', { name: /^(Edit|Delete)$/ }).count()).toBe(0)
-      expect(await panel.locator('.queue-row').nth(1).locator('.queue-actions').getByText('Edit').count()).toBe(0)
-      // A hold reveals Edit, and Delete in its own group under it.
+      // His own message has both quick buttons, an agent's Delete alone (it has no Edit to offer).
+      expect(await rowActions(row)).toEqual(['Edit', 'Delete'])
+      expect(await rowActions(panel.locator('.queue-row').nth(1))).toEqual(['Delete'])
+      // A hold has Edit, and Delete in its own group under it.
       await holdRow(row.locator('.hold-row'))
       await edit.waitFor()
       expect(calls).toEqual([])

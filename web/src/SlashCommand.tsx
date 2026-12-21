@@ -19,6 +19,7 @@ import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
 import { store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
+import { ErrorNote } from './ErrorNote.tsx'
 import { CommandUnreadable, commandDrafts, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
 import { motion } from './text.ts'
 import { hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
@@ -233,6 +234,9 @@ function segmentsOf(text: string, head: string, options: CommandOption[]): Segme
 type Upload = CommandForm['files'][string] & { consumed?: boolean }
 
 /** A picked command in the box: its header, its chips, its Send and its keys (Composer.tsx). */
+// How long a run the bot has not answered reads as still working before it may have run.
+export const STILL_WORKING_MS = 15_000
+
 export function useSlashCommand({
   command,
   setCommand,
@@ -288,6 +292,10 @@ export function useSlashCommand({
   const currentScope = useRef(scope)
   currentScope.current = scope
   const restoring = useRef<CommandForm | null>(null)
+  // Retry on a kept run: once it is back in the box (its text), it runs.
+  const runRestored = useRef<string | null>(null)
+  // The runs this box sent, while it is open: those are the ones still working for a while.
+  const sentHere = useRef(new Set<string>())
   const retry = useRef<CommandRevision | undefined>(undefined)
   const reading = useRef(0)
   const refresh = useCallback(async () => {
@@ -312,9 +320,27 @@ export function useSlashCommand({
     setFiles(restored?.files ?? {})
     setFound([])
     setMiss(null)
-    setError(restored ? `Check the thread before sending again. This command may have run.${restored.ref ? ` Ref ${restored.ref}.` : ''}` : null)
+    setError(restored ? 'Check the thread before sending again. This command may have run.' : null)
     setClosed(null)
   }, [command])
+  // Retry on a kept run: it is in the box again, with what was picked, and runs.
+  useEffect(() => {
+    if (!command || runRestored.current === null || text !== runRestored.current) return
+    runRestored.current = null
+    void run()
+  }, [command, text, picked, files])
+  // A late reply to a kept run (the bot answered after the hub stopped waiting, as a fresh bot can):
+  // the command ran, so its note goes, and the box's own word about it.
+  const replies = useStore((d) => d.messages[channelId]?.list)
+  const privateReplies = useStore((d) => d.privateReplies[channelId])
+  useEffect(() => {
+    const answered = new Set([...replies ?? [], ...privateReplies ?? []].map((m) => (m.interaction_metadata ?? m.interaction)?.id).filter(Boolean))
+    const ran = pending.filter((f) => f.ref && answered.has(f.ref))
+    if (!ran.length) return
+    if (ran.some((f) => f.saved.key === retry.current?.key)) { retry.current = undefined; setError(null) }
+    const drafts = commandDrafts(channelId)
+    void Promise.all(ran.map((f) => drafts.ran(f))).finally(refresh)
+  }, [replies, privateReplies, pending])
   // The command's name gone from the box (Backspace, a cut, a select-all and type): the command goes, the text stays.
   useEffect(() => {
     if (command && !text.startsWith(head)) setCommand(null)
@@ -550,6 +576,7 @@ export function useSlashCommand({
         }
       }, async ({ saved, attempt, sources }) => {
         if (c === command && mine === turn.current) retry.current = saved
+        sentHere.current.add(saved.key)
         const name = (c.base ?? c).name
         const valid = store.viewerGuard()
         const result = await api.command(channelId, name, options, attempt)
@@ -585,12 +612,16 @@ export function useSlashCommand({
       // The box moved on while the bot answered (the command taken away, another typed or picked, the
       // same one picked again): the run is still said, and what is in the box now is left alone.
       const still = turn.current === mine
+      // Not answered in Discord's 3 s: the hub still takes a later answer (a fresh bot can be slow), so the run
+      // is kept (outbox.ts). In the box, the command stays with one line about it, for him to run it again (the
+      // same attempt) or change it; left, its kept run is the one note (`recovery`). No raw id on either.
       if (!result.acknowledged) {
-        if (still) setError(`The bot did not acknowledge /${base.name} within 3 seconds. Check the thread before trying again. Ref ${result.interactionId}.`)
-        else onError(`The bot did not acknowledge /${base.name} within 3 seconds. Check the thread before trying again. Ref ${result.interactionId}.`)
+        if (still) setError(`No answer yet from /${base.name}. Check the thread before running it again.`)
         return
       }
       finish(command, result)
+      // Answered: no earlier unanswered run of it is left to warn about.
+      void commandDrafts(channelId).ran(command).finally(refresh)
       if (!still) return
       // The acknowledged attempt has been retired from the outbox. Further
       // edits are a fresh form, never a retry of its deleted key.
@@ -629,7 +660,8 @@ export function useSlashCommand({
       const owner = currentScope.current, input = writer()
       const moved = () => currentScope.current !== owner || writer() !== input
       void submit(c, { id: c.id, name: c.name, text: `/${c.name} `, picked: {}, files: {} }, c.sub ? [{ name: c.sub, type: 1, options: [] }] : []).then(
-        (result) => moved() ? undefined : result.acknowledged ? finish(c, result) : onError(`The bot did not acknowledge /${(c.base ?? c).name} within 3 seconds. Check the thread before trying again. Ref ${result.interactionId}.`),
+        // Unanswered, its kept run is the one note about it (the box's head, `recovery`); answered, no earlier one is left.
+        (result) => { if (!moved() && result.acknowledged) { finish(c, result); void commandDrafts(channelId).ran(c).finally(refresh) } },
         (e: unknown) => { if (!moved()) onError(e instanceof Error ? e.message : String(e)) },
       )
       return
@@ -738,30 +770,66 @@ export function useSlashCommand({
     ? <Chips key={command?.id ?? 'typed'} textarea={textarea} text={text} segments={segments} miss={wanting?.name ?? null} />
     : /```|https?:\/\//i.test(text) && <DraftInk textarea={textarea}>{draftText(text)}</DraftInk>
   const send = command && <RunCommand desktop={desktop} disabled={busy || Boolean(uploading)} textarea={textarea} run={run} />
-  const recovery = !command && pending.map(form => (
-    <div className="send-waiting" data-row-action="" role="status" key={form.saved.key}>
-      <span>Check the thread. This command may have run.{form.ref && ` Ref ${form.ref}.`}</span>
-      <button className="link-button" onClick={async () => {
-        if (text && text !== form.text) return onError('Keep or clear your current draft before reviewing this command.')
-        const before = revision.current, mine = turn.current
-        try { await commandDrafts(channelId).check(form.saved) } catch (e) {
-          // Unreadable files are not a change: the row and its warning stay.
-          if (e instanceof CommandUnreadable) return onError(e.message)
-          void refresh()
-          return onError('This saved command changed. Check the thread before trying again.')
-        }
-        if (mine !== turn.current || revision.current !== before || currentScope.current !== scope) return
-        const c = withSubcommands(store.commandsFor(channelId)).find(row => row.id === form.id && row.name === form.name)
-        if (!c || reservedInvite(c.name) || hasInvite(form.text) || inviteOption(form.text)) return onError('This command is unavailable here.')
-        retry.current = form.saved
-        restoring.current = form
-        setCommand(c)
-        replaceRange(0, text.length, form.text, [form.text.length, form.text.length])
-      }}>Review /{form.name}</button>
-      <button className="link-button" onClick={() => {
-        void commandDrafts(channelId).dismiss(form.saved).catch(() => onError('Could not dismiss the saved command.')).finally(refresh)
-      }}>Dismiss</button>
+  // Review: the kept run goes back in the box, as it was, for him to look at and run again (the same
+  // attempt, which the hub knows: it is not run twice). Retry: the same, and it runs.
+  const review = async (form: RecoveredCommand, andRun: boolean) => {
+    if (text && text !== form.text) return onError('Keep or clear your draft first.')
+    const before = revision.current, mine = turn.current
+    try { await commandDrafts(channelId).check(form.saved) } catch (e) {
+      // Unreadable files are not a change: the row and its warning stay.
+      if (e instanceof CommandUnreadable) return onError(e.message)
+      void refresh()
+      return onError('This command changed. Check the thread first.')
+    }
+    if (mine !== turn.current || revision.current !== before || currentScope.current !== scope) return
+    const c = withSubcommands(store.commandsFor(channelId)).find(row => row.id === form.id && row.name === form.name)
+    if (!c || reservedInvite(c.name) || hasInvite(form.text) || inviteOption(form.text)) return onError('This command is unavailable here.')
+    retry.current = form.saved
+    restoring.current = form
+    runRestored.current = andRun ? form.text : null
+    setCommand(c)
+    replaceRange(0, text.length, form.text, [form.text.length, form.text.length])
+  }
+  // A run not answered yet is still working for a while (a fresh bot's first answer can take seconds), then
+  // it may have run: the note says so then, not at once.
+  const [now, setNow] = useState(Date.now)
+  const sentAt = (form: RecoveredCommand) => Number(BigInt(form.saved.key.slice(form.saved.key.lastIndexOf(':') + 1)) >> 22n) + 1420070400000
+  // Only a run this box sent is waited for: one found on opening (a restart, another window) is not live here.
+  const working = (form: RecoveredCommand) => sentHere.current.has(form.saved.key) && now - sentAt(form) < STILL_WORKING_MS
+  useEffect(() => {
+    const next = Math.min(...pending.map((f) => sentAt(f) + STILL_WORKING_MS).filter((at) => at > Date.now()))
+    if (!Number.isFinite(next)) return
+    const id = window.setTimeout(() => setNow(Date.now()), next - Date.now() + 50)
+    return () => window.clearTimeout(id)
+  }, [pending, now])
+  // Put away: every kept run of that command.
+  const dismissAll = (form: RecoveredCommand) => {
+    const drafts = commandDrafts(channelId)
+    void Promise.all(pending.filter(f => f.id === form.id && f.name === form.name).map(f => drafts.dismiss(f.saved)))
+      .catch(() => onError('Couldn’t dismiss it.')).finally(refresh)
+  }
+  // One note per command, whatever number of its runs went unanswered: the latest run speaks for them.
+  const unanswered = [...pending.reduce((by, form) => {
+    const k = `${form.id}:${form.name}`, kept = by.get(k)
+    if (!kept || form.saved.key > kept.saved.key) by.set(k, form)
+    return by
+  }, new Map<string, RecoveredCommand>()).values()]
+  const recovery = !command && unanswered.length > 0 && unanswered.map(form => working(form) ? (
+    <div key={`${form.id}:${form.name}`} className="send-waiting command-working" role="status">
+      <span className="working-dots" aria-hidden="true"><i /><i /><i /></span>
+      <span>/{form.name} is still working…</span>
+      <button type="button" className="icon-button error-note-close" aria-label="Dismiss" onClick={() => dismissAll(form)}><Icon name="close" size={16} /></button>
     </div>
+  ) : (
+    <ErrorNote key={`${form.id}:${form.name}`} className="send-waiting command-unanswered" role="status"
+      retry={() => void review(form, true)}
+      actions={[
+        { label: `Review /${form.name}`, run: () => void review(form, false) },
+        ...(form.ref ? [{ label: 'Copy Run ID', run: () => void navigator.clipboard?.writeText(form.ref!).catch(() => {}) }] : []),
+      ]}
+      onDismiss={() => dismissAll(form)}>
+      /{form.name} may have run. Check the thread.
+    </ErrorNote>
   ))
   return { header: recovery || header, backdrop, send, keyDown, pick, run, takeFile, populated }
 }

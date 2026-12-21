@@ -311,7 +311,7 @@ test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the f
   await q.routeWebSocket(/client\/events/, (ws) => ws.close())
   await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
   await q.locator('.message').last().waitFor()
-  const pill = q.locator('.offline-notice', { hasText: "Can't reach the hub. Retrying." })
+  const pill = q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub.' })
   await pill.waitFor({ timeout: 8000 })
   // In the chat it sits 8px under the 49px header.
   expect(Math.round((await pill.boundingBox())!.y)).toBe(57)

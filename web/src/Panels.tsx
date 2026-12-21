@@ -1912,8 +1912,8 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   return (
     <div ref={row} className="reminder-row" data-row-action="" data-place={b.message.id}>
       <NotificationRow label={`bookmark from ${name}, ${when(b.message.timestamp)}`} title="Bookmark" desk={actions} held={[
-        reminders && { id: 'remind', label: 'Remind Me', icon: 'clock', run: (at) => current() && setSheet(remindSheet(below(at), { channelId: b.channel.id, messageId: b.message.id, current }, setError, remindSet)) },
-        { id: 'remove', label: 'Remove Bookmark', icon: 'bookmark', tone: 'destructive', run: removeBookmark },
+        reminders && { id: 'remind', label: 'Remind Me', icon: 'clock', quick: true, run: (at) => current() && setSheet(remindSheet(below(at), { channelId: b.channel.id, messageId: b.message.id, current }, setError, remindSet)) },
+        { id: 'remove', label: 'Remove Bookmark', icon: 'bookmarked', tone: 'destructive', quick: true, run: removeBookmark },
       ]}>
         <button className="reminder-main" onClick={(e) => { if (!current()) return; keepFrom('bookmarks', e.currentTarget, b.message.id); onJump(b.channel.id, b.message.id) }}>
           <span className="reminder-text">
@@ -1958,7 +1958,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   return (
     <div ref={row} className={`reminder-row${due ? ' due' : ''}`} data-row-action="" data-edge={due ? 'info' : undefined}>
       <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindTime(r.at)} in ${where}`} title="Reminder" desk={cancel} held={[
-        !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', run: done },
+        !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this reminder?', label: 'Cancel Reminder' }, run: done },
       ]}>
         <button className="reminder-main" disabled={!channel} onClick={go}>
           {text && <span className="reminder-text">{message?.author && !r.note ? <b>{authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel))}: </b> : null}{fullText ? text : text.slice(0, 140)}</span>}
@@ -2021,7 +2021,7 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
                 <Icon name="close" size={16} />
               </button>
             } held={[
-              { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', disabled: cancellation.busy(s), run: () => void cancellation.cancel(s) },
+              { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this message?', label: 'Cancel Message' }, disabled: cancellation.busy(s), run: () => void cancellation.cancel(s) },
             ]}>
               <button className="reminder-main" disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
                 <span className="reminder-when num">

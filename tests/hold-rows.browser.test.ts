@@ -1,6 +1,7 @@
 // Every touch row that has actions, on the iPhone and iPad apps, in the Vocorum and Discord (dark)
 // looks (Xipz, 19 Dec: rows open a menu on a hold, not a tray behind a swipe). At rest a row draws
-// each control once, none of its menu's actions and no Actions or More button. A finger held on
+// each control once, of its menu's actions only the one or two he named as quick buttons (12:17 the
+// same day; `quick` below) and no Actions or More button. A finger held on
 // it lights the row before the menu comes, as a held message does, then the shared menu sheet
 // opens with the row's actions, with a haptic, and the row is lit no longer once the finger lifts.
 // A finger drawn across it moves nothing on it and uncovers nothing. The rows: Running and Waiting
@@ -46,8 +47,9 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 // `menu`: what its menu offers. `never`: names its controls must not have on touch (its menu's
-// actions drawn on the row as well).
-type Surface = { name: string; menu: string[]; never: RegExp; open: (p: Page, phone: boolean) => Promise<Locator> }
+// actions drawn on the row as well). `quick`: the buttons that do stand on the row, by name and in
+// order, exactly: the actions he named for that row, and nothing on a row he did not name.
+type Surface = { name: string; menu: string[]; never: RegExp; quick?: string[]; open: (p: Page, phone: boolean) => Promise<Locator> }
 
 const overview = async (p: Page) => {
   const now = Date.now()
@@ -68,7 +70,7 @@ const strip = async (p: Page, hash: string, panel: string) => {
 
 const SURFACES: Surface[] = [
   { name: 'running', menu: ['Select', 'Dismiss'], never: /^(Dismiss|Actions for|More)\b/, open: async (p) => { await overview(p); return p.locator('.run-row', { hasText: 'Check tabs' }) } },
-  { name: 'waiting', menu: ['Dismiss'], never: /^(Dismiss|Actions for|More)\b/, open: async (p) => { await overview(p); return p.locator('.ov-item:not(.run-row)', { hasText: 'Review the cover' }) } },
+  { name: 'waiting', menu: ['Dismiss'], never: /^(Dismiss|Actions for|More)\b/, quick: ['Dismiss'], open: async (p) => { await overview(p); return p.locator('.ov-item:not(.run-row)', { hasText: 'Review the cover' }) } },
   // A phone's and an iPad's Inbox is Discord's Notifications page: a mention is a notification row.
   { name: 'mention', menu: ['Remove Notification'], never: /^(Remove|Mark|Dismiss|Jump|Actions for|More)\b/, open: async (p, phone) => {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -76,15 +78,15 @@ const SURFACES: Surface[] = [
     await p.locator('.inbox-button:visible').first().tap()
     return p.locator('.inbox-panel .notif', { hasText: 'Planting tray 1' }).first()
   } },
-  { name: 'search', menu: ['Remove From Recent'], never: /^(Remove|Actions for|More)\b/, open: async (p, phone) => {
+  { name: 'search', menu: ['Remove From Recent'], never: /^(Remove|Actions for|More)\b/, quick: ['Remove flamingo feathers'], open: async (p, phone) => {
     await f.go(p, phone ? '#/overview' : `#/c/${f.demo.kimaki.id}`)
     const key = await p.evaluate(async () => { const s = await (await fetch('/client/state')).json(); return `recent-searches:${s.bot.id}:${s.device.id}:${s.me.id}` })
     await p.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify(['flamingo feathers', 'heron'])), { key })
     await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
     return p.locator('.search-recent', { hasText: 'flamingo feathers' })
   } },
-  { name: 'queue', menu: ['Move First', 'Delete'], never: /^(Delete|Remove|Move first|Actions for|More)\b/i, open: async (p) => { await strip(p, `#/c/${queueThread}`, '.wait-panel[data-open] .queue-row'); return p.locator('.wait-panel[data-open] .queue-row').nth(1) } },
-  { name: 'share', menu: ['Remove Attachment'], never: /^(Remove|Actions for|More)\b/, open: async (p) => {
+  { name: 'queue', menu: ['Move First', 'Delete'], never: /^(Delete|Remove|Move first|Actions for|More)\b/i, quick: ['Delete'], open: async (p) => { await strip(p, `#/c/${queueThread}`, '.wait-panel[data-open] .queue-row'); return p.locator('.wait-panel[data-open] .queue-row').nth(1) } },
+  { name: 'share', menu: ['Remove Attachment'], never: /^(Remove|Actions for|More)\b/, quick: ['Remove notes-1.txt'], open: async (p) => {
     await f.go(p, `#/c/${f.demo.thread.id}`)
     await p.evaluate(async () => {
       const c = await caches.open('vocorum-share')
@@ -95,7 +97,7 @@ const SURFACES: Surface[] = [
     return p.locator('.modal.share .share-file').first()
   } },
   // A job lasts while it reports: a fresh one for each window.
-  { name: 'job', menu: ['Cancel Job'], never: /^(Cancel|Actions for|More)\b/, open: async (p) => {
+  { name: 'job', menu: ['Cancel Job'], never: /^(Cancel|Actions for|More)\b/, quick: ['Cancel Review files'], open: async (p) => {
     const t = await f.demo.kimaki.threads.create({ name: 'Cancel checks' })
     const message = await t.send('Review files')
     const r = await fetch(`${f.origin}/hub/jobs/${t.id}/review`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' },
@@ -126,8 +128,11 @@ const look = (row: Locator) => row.evaluate((r) => {
     held.setAttribute('data-pressing', '')
     lit = { on, off }
   }
+  // The row's quick buttons stand beside its words in the row that is held, which may be the row itself, hold it or be in it.
+  const quick = [...(r.closest('.hold-row') ?? r.querySelector('.hold-row') ?? r).querySelectorAll(':scope > .hold-row-quick > button')]
   return {
-    controls: [...r.querySelectorAll('button, [role=button], a[href]')].filter(shown).map(name),
+    controls: [...r.querySelectorAll('button, [role=button], a[href]')].filter(el => shown(el) && !quick.includes(el)).map(name),
+    quick: quick.filter(shown).map(name),
     words: words.map(el => Math.round(el.getBoundingClientRect().left)),
     lit,
   }
@@ -170,8 +175,8 @@ for (const [mode, size] of MODES) for (const [look_, storage] of THEMES) for (co
       }
       await shot('rest')
       const rest = await look(row)
-      expect.soft({ duplicates: duplicates(rest.controls), menu_on_row: rest.controls.filter(n => s.never.test(n)) }, rest.controls.join(' | '))
-        .toEqual({ duplicates: [], menu_on_row: [] })
+      expect.soft({ duplicates: duplicates([...rest.controls, ...rest.quick]), menu_on_row: rest.controls.filter(n => s.never.test(n)), quick: rest.quick }, [...rest.controls, ...rest.quick].join(' | '))
+        .toEqual({ duplicates: [], menu_on_row: [], quick: s.quick ?? [] })
 
       // Held: lit first, then the menu with a haptic; lit no longer once the finger lifts.
       const before = await buzzes(p)

@@ -931,7 +931,9 @@ test.skipIf(!ready)('a send the hub refuses stays, failed, with its reason: not 
     await sends(page, async (route) => { posts++; if (refuse) await route.fulfill({ status: 500, json: { error: 'The hub could not take it' } }); else await route.fallback() })
     const failed = page.locator('.messages .message.unsent')
     await write(page, 'zz-refused words')
-    await failed.locator('.send-failed', { hasText: 'Message failed to send · The hub could not take it' }).waitFor()
+    // (The shared error, ErrorNote: what failed; the hub's own sentence is not a cause we know (failure.ts reasonFor), so it is the note's title only.)
+    await failed.locator('.send-failed .error-note-text', { hasText: 'Message not sent.' }).waitFor()
+    expect(await failed.locator('.send-failed .error-note').getAttribute('title')).toBe('The hub could not take it')
     expect(await failed.locator('.markdown').innerText()).toBe('zz-refused words')
     expect(await page.locator('.composer textarea').inputValue()).toBe('')
     await page.waitForTimeout(1_500)
@@ -968,16 +970,20 @@ test.skipIf(!ready)('a refusal that stands (no permission) offers no Retry and s
     const line = failed.locator('.send-failed')
     for (const reloaded of [false, true]) {
       if (reloaded) await page.reload()
-      await line.locator('.send-failed-text', { hasText: 'This message cannot be sent · You cannot send messages here' }).waitFor()
-      expect(await line.getByRole('button').allInnerTexts(), reloaded ? 'after a reload' : 'at once').toEqual(['!', 'Delete'])
+      // (No permission is a cause we know: said our way, failure.ts reasonFor.)
+      await line.locator('.error-note-text', { hasText: 'Can’t be sent: You can’t post here.' }).waitFor()
+      // (On a wide screen the error's own buttons; the mark is a phone's.)
+      expect(await line.getByRole('button').allInnerTexts(), reloaded ? 'after a reload' : 'at once').toEqual(['Delete'])
     }
     for (const width of [1440, 900, 780]) {
       await page.setViewportSize({ width, height: 800 })
-      const box = await line.evaluate((el) => { const r = el.getBoundingClientRect(), a = el.querySelector('.send-failed-act:last-child')!.getBoundingClientRect(), t = el.querySelector('.send-failed-text') as HTMLElement; return { height: Math.round(r.height), actIn: a.right <= r.right + 1 && a.width > 20, cut: t.scrollWidth > t.clientWidth } })
-      expect(box, `at ${width}`).toEqual({ height: 20, actIn: true, cut: true })
+      // The error's line is one line, its buttons inside the note. (Its words are ours and short now, so there is
+      // nothing to cut: the hub's long sentence is the note's title, not the line.)
+      const box = await line.evaluate((el) => { const n = el.querySelector('.error-note')!.getBoundingClientRect(), a = el.querySelector('.error-note-act:last-child')!.getBoundingClientRect(), t = el.querySelector('.error-note-text') as HTMLElement; return { height: Math.round(t.getBoundingClientRect().height), actIn: a.right <= n.right + 1 && a.width > 20, cut: t.scrollWidth > t.clientWidth } })
+      expect(box, `at ${width}`).toEqual({ height: 20, actIn: true, cut: false })
     }
-    // Its mark opens what is left to do: no Retry there either.
-    await line.getByRole('button', { name: /This message cannot be sent/ }).click()
+    // The row's sheet (a right-click; the mark is a phone's) has no Retry either.
+    await failed.locator('.markdown').click({ button: 'right' })
     const menu = page.locator('.sheet-layer .sheet')
     await menu.waitFor()
     expect(await menu.locator('.sheet-item').allInnerTexts()).toEqual(['Copy Text', 'Delete'])

@@ -710,7 +710,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                   </button>
                 </div>
                 {recent.map((s) => (
-                  <HoldRow key={s} className="search-recent" label={s} title={s} actions={[{ id: 'remove', label: 'Remove From Recent', name: `Remove ${s}`, icon: 'close', tone: 'destructive', run: () => forget(s) }]}>
+                  <HoldRow key={s} className="search-recent" label={s} title={s} actions={[{ id: 'remove', label: 'Remove From Recent', name: `Remove ${s}`, icon: 'close', tone: 'destructive', quick: true, run: () => forget(s) }]}>
                   <button className="search-recent-text" onClick={e => {
                     const el = body.current
                     if (el) recalled.current = { value: s, y: e.currentTarget.getBoundingClientRect().top - el.getBoundingClientRect().top, guildId }
