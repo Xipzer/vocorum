@@ -33,7 +33,10 @@ Everything the machine runs on now: a report replaces the machine's last one. Pe
   `unit` ("requests", "tokens"); `window` (ms) and `resets_at` when known; `id` optional.
 - `spend: {today, month, counter?}` (this machine's own runs on the key, by UTC day and month;
   `counter` names the count itself and stays when the machine is set up under another name, so it is
-  added once),
+  added once. It is kept in `key-spend.json` in the Kimaki data folder: on a copy of that folder run
+  beside the first one, remove that file before its first start, or only the newer of the two is
+  counted. A machine set up under another name before it sent a `counter` counts twice until its old
+  name is revoked or the month ends),
   `balance: {amount, unit?}` (credit a provider reports for a login; no provider gives an API key's
   balance), `extra: {enabled, used?, limit?}` (paid use beyond the plan),
   `last_limited: {at, ms? | until?, limit?, model?}`, `threads` (thread ids, or `{id, working?}`),
