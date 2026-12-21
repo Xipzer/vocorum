@@ -19,6 +19,17 @@ async function overview(theme: string) {
   const response = Promise.withResolvers<typeof original>()
   const access = Promise.withResolvers<void>()
   let paused = false
+  // WebKit does not tell an intercepted request's body when it is a picked file (postDataBuffer is
+  // null there), so what was sent is read where the page hands it over.
+  await p.addInitScript(() => {
+    const send = window.fetch, sent: Array<Promise<string>> = []
+    Object.assign(window, { sentFiles: sent })
+    window.fetch = (input, init) => {
+      if (init?.body instanceof Blob) sent.push(init.body.arrayBuffer().then(b => btoa(String.fromCharCode(...new Uint8Array(b)))))
+      return send(input, init)
+    }
+  })
+  const file = async () => await p.evaluate(() => (window as unknown as { sentFiles: Array<Promise<string>> }).sentFiles.shift()) === png.toString('base64')
   await p.route('**/*', async r => {
     const req = r.request(), url = new URL(req.url()), path = url.pathname
     if (url.origin !== f.origin) return r.abort()
@@ -38,8 +49,8 @@ async function overview(theme: string) {
     if (path === '/client/read' || path === '/client/telemetry') return r.fulfill({ json: {} })
     if (!path.startsWith('/client/guilds/')) return r.abort()
     const method = req.method()
-    writes.push({ path, method, value: method === 'PATCH' ? req.postDataJSON().name : method === 'PUT' ? String(req.postDataBuffer()?.equals(png)) : '' })
-    return r.fulfill({ json: writes.length === 1 ? await response.promise : { ...original, icon: 'second' } })
+    const first = writes.push({ path, method, value: method === 'PATCH' ? req.postDataJSON().name : method === 'PUT' ? String(await file()) : '' }) === 1
+    return r.fulfill({ json: first ? await response.promise : { ...original, icon: 'second' } })
   })
   const settle = () => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   const layer = p.getByRole('dialog', { name: 'Server settings' })
