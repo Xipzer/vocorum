@@ -40,6 +40,26 @@ export class ThreadCounts {
     for (const [id, entry] of this.revisions) if (entry.guild === guild) this.forget(id)
   }
 
+  // A thread's stored count is its rows. Counts written before every write and removal kept them
+  // together drifted; this sets each wrong one from its rows. Each thread is one statement, so a
+  // message written meanwhile lands wholly before or after it. Only a changed count is raised and
+  // sent, so a second run changes nothing. Returns the threads it corrected.
+  async recount() {
+    const prisma = this.hub.twin.prisma
+    const types = [...THREAD_TYPES].join(',')
+    const wrong = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT c."id" FROM "Channel" c WHERE c."type" IN (${types}) AND c."messageCount" != (SELECT count(*) FROM "Message" m WHERE m."channelId" = c."id")`)
+    const fixed: string[] = []
+    for (const { id } of wrong) {
+      const changed = await prisma.$executeRawUnsafe(
+        `UPDATE "Channel" SET "messageCount" = (SELECT count(*) FROM "Message" m WHERE m."channelId" = "Channel"."id") WHERE "id" = ? AND "messageCount" != (SELECT count(*) FROM "Message" m WHERE m."channelId" = "Channel"."id")`, id)
+      if (!changed) continue
+      fixed.push(id)
+      this.hub.events.countChanged(id)
+    }
+    return fixed
+  }
+
   // One frame per thread for everything raised so far, each count read when it is sent.
   // It waits until the event queue is idle (events.ts counted), so under steady traffic it lags.
   async publish() {

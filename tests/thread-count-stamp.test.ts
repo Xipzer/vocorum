@@ -229,3 +229,43 @@ test('a count frame still follows when another event is queued behind it', async
   await flush()
   expect(counts(mine, th.id, mark).at(-1)).toMatchObject({ message_count: 2 })
 })
+
+// A count stored before every write and removal kept it with its row is set from rows, once.
+test('a recount sets each drifted count from its rows, raising and sending only where it changed', async () => {
+  const drifted = await parent.threads.create({ name: 'Drifted' })
+  await drifted.send('One')
+  await drifted.send('Two')
+  const exact = await parent.threads.create({ name: 'Exact' })
+  await exact.send('One')
+  await flush()
+  await t.hub.twin.prisma.channel.update({ where: { id: drifted.id }, data: { messageCount: 5 } })
+  const before = await stateRow(drifted.id), exactBefore = await stateRow(exact.id)
+  expect(before.message_count).toBe(5)
+  const mark = mine.length
+  const fixed = await t.hub.counts.recount()
+  expect(fixed).toContain(drifted.id)
+  expect(fixed).not.toContain(exact.id)
+  await flush()
+  const sent = counts(mine, drifted.id, mark)
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toMatchObject({ message_count: 2, count_epoch: before.count_epoch })
+  expect(sent[0].count_revision).toBeGreaterThan(before.count_revision)
+  expect(await stateRow(drifted.id)).toMatchObject({ message_count: 2, count_revision: sent[0].count_revision })
+  expect(counts(mine, exact.id, mark)).toEqual([])
+  expect(await stateRow(exact.id)).toMatchObject({ message_count: 1, count_revision: exactBefore.count_revision })
+  // Again: nothing is wrong, so nothing is raised or sent.
+  const again = mine.length
+  expect(await t.hub.counts.recount()).toEqual([])
+  await flush()
+  expect(mine.slice(again).filter((f) => f.t === 'THREAD_COUNT')).toEqual([])
+})
+
+test('a recount on a live hub keeps the messages sent while it runs', async () => {
+  const th = await parent.threads.create({ name: 'Live recount' })
+  await th.send('First')
+  await t.hub.twin.prisma.channel.update({ where: { id: th.id }, data: { messageCount: 9 } })
+  await Promise.all([t.hub.counts.recount(), ...[1, 2, 3, 4, 5].map((n) => th.send(`Live ${n}`))])
+  const rows = await t.hub.twin.prisma.message.count({ where: { channelId: th.id } })
+  expect(rows).toBe(6)
+  expect((await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: th.id } })).messageCount).toBe(rows)
+})

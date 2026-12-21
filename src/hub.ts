@@ -498,6 +498,9 @@ export class Hub {
       await this.refreshLogins()
     })
     this.events.start()
+    // Counts stored before their writes and removals kept them exact are set from rows, once each.
+    void this.counts.recount().then((fixed) => { if (fixed.length) console.log(`[thread counts] recounted ${fixed.length} thread(s)`) })
+      .catch((error) => console.error('[thread counts] recount', error))
     this.voice.start()
     // During an update's switch, said on the disk first (switch-fence.ts): until a hub opens its
     // port nothing can have been taken in, and a failed switch may then be undone. If it cannot be
