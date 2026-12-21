@@ -11,11 +11,13 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { shownText, shownTexts } from './helpers.ts'
 
 let f: Fold
 let work: ThreadChannel
 // The site's own address: another origin than the app's, as the hub's site port is.
-const SITE = 'http://127.0.0.1:9'
+// WebKit rejects reserved port 9 before the fixture's page route can answer.
+const SITE = 'http://127.0.0.1:49152'
 const NOW = new Date().toISOString()
 const site = (id: string, title: string, status: 'running' | 'stopped' | 'unknown', port: number, url: string) => ({
   id, kind: 'site', title, v: 1, machine: 'kimaki', updated_at: NOW, seen_v: 1, versions: [], site: { status, port, path: '/', url },
@@ -115,7 +117,7 @@ test.skipIf(!behaviour && !stills)('a live site runs as itself on its own addres
 
   // The items menu names it with its state.
   await pop(p).locator('.wsp-title').click()
-  expect(await p.locator('.sheet-item', { hasText: 'Importer' }).innerText()).toMatch(/Running · port 5173$/)
+  expect(await shownText(p.locator('.sheet-item', { hasText: 'Importer' }))).toMatch(/Running · port 5173$/)
   await p.context().close()
 }, 90_000)
 
@@ -187,9 +189,9 @@ test.skipIf(!behaviour && !stills)('Services lists every site an agent launched,
   await openDashboardTab(p, 'Services')
   const panel = p.locator('.side-panel')
   await panel.locator('.panel-section', { hasText: 'Sites' }).waitFor()
-  expect(await panel.locator('.panel-section', { hasText: 'Sites' }).innerText()).toBe('Sites\n2')
+  expect(await shownText(panel.locator('.panel-section', { hasText: 'Sites' }))).toBe('Sites\n2')
   const rows = panel.locator('.service-row', { has: p.locator('.result-where', { hasText: 'Ship the importer' }) })
-  expect(await rows.allInnerTexts()).toEqual(['Importer\nrunning · port 5173\nShip the importer · kimaki', 'Docs site\nstopped · port 4321\nShip the importer · kimaki'])
+  expect(await shownTexts(rows)).toEqual(['Importer\nrunning · port 5173\nShip the importer · kimaki', 'Docs site\nstopped · port 4321\nShip the importer · kimaki'])
   await still(p, 'site-1440-services')
   await rows.first().click()
   await expect.poll(() => p.evaluate(() => location.hash)).toBe(`#/c/${work.id}?w=importer@1`)
