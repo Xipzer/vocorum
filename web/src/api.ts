@@ -295,6 +295,8 @@ export type HubUpdate = {
   mode: 'off' | 'notify' | 'auto'
   // With mode auto: a version is installed as soon as it is ready, also while agents are working.
   whileBusy?: boolean
+  // With mode auto: until when the hub starts no install by itself (wall time, ms). A hub from before this does not say.
+  kept_until?: number | null
   checked: { supported: false; reason: string } | { supported: true; current: HubRelease; checked_at: number; available: HubRelease[]; blocked: string | null } | null
   run: { status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
   // Where an update's new screens show: browser pages at once; the apps with their own next

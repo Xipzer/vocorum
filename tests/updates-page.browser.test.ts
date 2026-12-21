@@ -226,6 +226,20 @@ check('a hub that updates itself does not hold the app: Restart to update instal
   await p.context().close()
 })
 
+check('a hub on automatic updates says when it installs the waiting version, and Update now is still there', async () => {
+  const p = await open({ mode: 'auto', whileBusy: true, kept_until: NOW + 100 * 60_000, checked: checked() })
+  await actionsAre(p, ['Update now'])
+  expect(await status(p)).toContain('Installs by itself after 18:00, with everything new by then.')
+  await p.context().close()
+  // The time is over, or the hub does not say: the words of before.
+  for (const kept_until of [NOW - 1000, null, undefined]) {
+    const q = await open({ mode: 'auto', whileBusy: true, kept_until, checked: checked() })
+    await actionsAre(q, ['Update now'])
+    expect(await status(q)).toContain('Apps get the changes with their next update.')
+    await q.context().close()
+  }
+})
+
 check('an app update still waits while the hub is restarting', async () => {
   const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'restart') }, { app: APP })
   await expect.poll(() => p.locator('.update-progress').count()).toBe(1)

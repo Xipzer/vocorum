@@ -8,6 +8,7 @@ import { deviceStatus, deviceUiRows } from './device-ui.ts'
 import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { useStore } from './store.ts'
+import { clock } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { changeHub, checkUpdates, desktopUpdates, holdsApp, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
 
@@ -88,6 +89,8 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const error = hubError || appError || failed
   const waiting = first || restart
   const canCheck = desktopUpdates || (owner && !manual && hub?.mode !== 'off')
+  // A hub on automatic updates keeps its installs apart, and says when the next one may start.
+  const alone = hub?.mode === 'auto' && hub.kept_until && hub.kept_until > Date.now() ? clock(new Date(hub.kept_until)) : null
   const updated = run?.status === 'done' && run.finished_at && Date.now() - run.finished_at < 86_400_000 ? run.finished_at : null
   const label = installing ? 'Updating Vocorum…'
     : loading || checking ? 'Checking for updates…'
@@ -100,6 +103,7 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const note = step ? `${STEPS[step] ?? 'Updating'}. Vocorum reconnects automatically.`
     : installing === 'app' ? 'The app will restart when the update is installed.'
     : checking || loading ? null
+    : first && alone ? `Installs by itself after ${alone}, with everything new by then.`
     : first ? app ? 'The hub updates first. Vocorum checks this app again after reconnecting.'
       : hub?.reach?.apps === 'bundles' ? 'Apps check for new screens when they open.' : 'Apps get the changes with their next update.'
     : restart ? `Restart this app to install Vocorum ${app.version}.`

@@ -56,6 +56,11 @@ export type UpdateSource = {
   // The commit the hub in this folder runs. With it, a hub that starts finds out by itself
   // that the update which restarted it worked, when the updater was ended before it could say.
   commit?(repo: string): Promise<string>
+  // When the version in this folder was put there (wall time, ms), by whatever means, going back
+  // included. An install by itself keeps its distance from it (AUTO_APART).
+  installedAt?(repo: string): Promise<number | null>
+  // Whether what is newer holds a change marked as urgent: that install does not keep the distance.
+  urgent?(repo: string, target: string): Promise<boolean>
   // What runs now and what is newer, or a sentence saying why this hub does not update itself.
   look(repo: string): Promise<Found | string>
   // Puts found.target in place and restarts the hub on it. If that fails it leaves the hub
@@ -113,6 +118,7 @@ async function upstream(repo: string): Promise<{ remote: string; branch: string 
 const gitCheckout: UpdateSource = {
   runs: () => true,
   commit: (repo) => git(repo, ['rev-parse', 'HEAD']),
+  installedAt: headMoved,
 
   // Asks the remote what is newest. Reads only; nothing in the checkout changes.
   async look(repo) {
@@ -259,9 +265,14 @@ export async function staleBuild(repo: string): Promise<boolean> {
   if (!fs.existsSync(path.join(repo, '.git'))) return false
   const times = ['dist/hub.mjs', 'web/dist/index.html'].map((f) => fs.statSync(path.join(repo, f), { throwIfNoEntry: false })?.mtimeMs)
   if (times.some((t) => t === undefined)) return false
-  // When HEAD last moved, from git's own record: a pulled commit can be older than the build.
+  // A pulled commit can be older than the build.
+  return ((await headMoved(repo)) ?? 0) > Math.min(...(times as number[]))
+}
+
+// When a checkout's HEAD last moved (wall time, ms), from git's own record.
+async function headMoved(repo: string): Promise<number | null> {
   const moved = /@\{(\d+)/.exec(await git(repo, ['log', '-g', '-1', '--date=unix', '--format=%gd', 'HEAD']).catch(() => ''))?.[1]
-  return Number(moved ?? 0) * 1000 > Math.min(...(times as number[]))
+  return moved ? Number(moved) * 1000 : null
 }
 
 // The packages the checkout's lockfile names.
@@ -396,15 +407,29 @@ export const modeOf = (config: { updates?: string | null } | null): UpdateMode =
 // otherwise never update by itself.
 export const installsNow = (config: { updatesWhileBusy?: true | null } | null, sessions: readonly { state: string }[]) => config?.updatesWhileBusy === true || sessions.every((s) => s.state !== 'busy')
 
-// How long automatic mode waits before it asks again, in milliseconds; 0: install now. Agents at
-// work are asked about every five minutes; what the hub updates from may ask for a moment more
-// (holdOff), and is asked again in a minute.
-export async function waitsFor(config: { updatesWhileBusy?: true | null } | null, sessions: readonly { state: string }[], from: Pick<UpdateSource, 'holdOff'>, repo: string): Promise<number> {
+const HOUR = 3_600_000
+
+// Automatic installs are this far apart. Each one restarts the hub, and what is pressed in those
+// seconds waits or is lost: a source that offers many versions a day had every one of them
+// installed the moment it was ready. The next install takes everything that is new by then at once.
+export const AUTO_APART = 3 * HOUR
+
+// Until when an install by itself leaves the version that runs in place (wall time, ms), or null: no longer.
+export async function keptUntil(from: Pick<UpdateSource, 'installedAt' | 'urgent'>, repo: string, target: string): Promise<number | null> {
+  const at = (await from.installedAt?.(repo).catch(() => null)) ?? null
+  // A time ahead of the clock (it was set back) says nothing.
+  if (at === null || at > Date.now() || at + AUTO_APART <= Date.now()) return null
+  return (await from.urgent?.(repo, target).catch(() => false)) ? null : at + AUTO_APART
+}
+
+// How long automatic mode waits before it asks again, in milliseconds; 0: install now. The distance
+// to the last install and agents at work are looked at again after five minutes at most; what the
+// hub updates from may ask for a moment more (holdOff), and is asked again in a minute.
+export async function waitsFor(config: { updatesWhileBusy?: true | null } | null, sessions: readonly { state: string }[], from: Pick<UpdateSource, 'holdOff'>, repo: string, kept: number | null = null): Promise<number> {
+  if (kept !== null && kept > Date.now()) return Math.min(kept - Date.now(), 5 * 60_000)
   if (!installsNow(config, sessions)) return 5 * 60_000
   return (await from.holdOff?.(repo).catch(() => null)) ? 60_000 : 0
 }
-
-const HOUR = 3_600_000
 
 // A refused install, with what the hub knows now, so the page shows that instead of what it had.
 export class UpdateRefused extends HttpError {
@@ -425,6 +450,8 @@ export class Updates {
   private begun = 0
   private begunTick = -Infinity
   private following: NodeJS.Timeout | null = null
+  // The earliest an install by itself may start, for the page (keptUntil at the last look).
+  private kept: number | null = null
 
   constructor(private readonly hub: Hub) {}
 
@@ -476,7 +503,7 @@ export class Updates {
     // at once; the desktop app draws the UI built into it, unless this hub serves signed UI bundles.
     const ui = this.hub.uiBundles.identity()
     const apps: 'bundles' | 'next-app-update' = ui ? 'bundles' : 'next-app-update'
-    return { mode: this.mode, whileBusy: this.hub.options.config.updatesWhileBusy === true, checked: saved.checked ?? null, run, reach: { pages: true, apps, ...(ui && { ui }) } }
+    return { mode: this.mode, whileBusy: this.hub.options.config.updatesWhileBusy === true, kept_until: this.mode === 'auto' && this.kept !== null && this.kept > Date.now() ? this.kept : null, checked: saved.checked ?? null, run, reach: { pages: true, apps, ...(ui && { ui }) } }
   }
 
   async check(): Promise<Checked> {
@@ -487,7 +514,9 @@ export class Updates {
         // Whatever the owner's devices show changes with it: a new version, none any more (it
         // was installed, here or by hand), or another version running.
         const shown = (c: Checked | undefined) => JSON.stringify(c?.supported ? [c.target, c.current?.commit, c.available.length, c.blocked] : [c?.supported ?? null])
-        if (shown(checked) !== shown(before)) this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
+        const kept = this.kept
+        await this.readKept(checked)
+        if (shown(checked) !== shown(before) || this.kept !== kept) this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
         this.installWhenQuiet()
         return checked
       } finally {
@@ -497,16 +526,20 @@ export class Updates {
     return this.checking
   }
 
-  // Automatic mode: installs what the last check found as soon as it may (waitsFor: at once, when
-  // nobody's agent is in the middle of a turn, or when its source no longer asks to hold off). A
-  // version that failed is not tried again by itself: the owner can, by hand.
+  private async readKept(checked: Checked | undefined) {
+    this.kept = checked?.supported && checked.target ? await keptUntil(source(this.repo), this.repo, checked.target) : null
+  }
+
+  // Automatic mode: installs what the last check found as soon as it may (waitsFor: three hours after
+  // the last install, when nobody's agent is in the middle of a turn, and when its source no longer
+  // asks to hold off). A version that failed is not tried again by itself: the owner can, by hand.
   private installWhenQuiet() {
     if (this.quiet) clearTimeout(this.quiet)
     this.quiet = null
     const { checked, run } = load(this.paths)
     if (this.mode !== 'auto' || !checked?.supported || !checked.target || checked.blocked) return
     if (run?.status === 'failed' && run.to === checked.target) return
-    void waitsFor(this.hub.options.config, this.hub.sessions.list(), source(this.repo), this.repo)
+    void this.readKept(checked).then(() => waitsFor(this.hub.options.config, this.hub.sessions.list(), source(this.repo), this.repo, this.kept))
       .then((ms) => (ms ? void (this.quiet = setTimeout(() => this.installWhenQuiet(), ms).unref()) : this.begin()))
       .catch(() => {})
   }

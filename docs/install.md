@@ -142,7 +142,7 @@ hub's owner sees an update button at the bottom left of the app. It opens
 **Settings > Updates > Your hub**, which lists what changed.
 
 - **Update now** installs it. The hub backs itself up, installs the new version and restarts. The app reconnects after a few seconds and reloads.
-- **Update automatically** lets the hub install new versions by itself, when no agent is in the middle of a turn.
+- **Update automatically** lets the hub install new versions by itself, when no agent is in the middle of a turn. It does so three hours after the last one at the earliest, with everything new by then, so the hub does not restart over and over on a busy day. **Update now** never waits.
 - **Wait until no agent is working** (shown with it, on by default): turn it off and a version is installed as soon as it is ready. The apps reconnect for a few seconds. Kimaki sends again what the hub refused while it restarted, so agents carry on; a bot that does not can lose what it sent in those seconds.
 - **Check now** asks straight away.
 

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { hubPaths } from '../src/config.ts'
 import { updateSources } from '../src/extensions.ts'
 import { backstage } from '../src/git.ts'
-import { apply, check, installsNow, staleBuild, waitsFor, type UpdateSource } from '../src/updates.ts'
+import { apply, AUTO_APART, check, installsNow, staleBuild, waitsFor, type UpdateSource } from '../src/updates.ts'
 import { claimFolder, releaseFolder } from '../src/folder-owner.ts'
 import { portOpening } from '../src/switch-fence.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
@@ -229,6 +229,12 @@ test('only the hub owner sees or starts updates, and nothing can be installed wh
     expect(await waitsFor({ updatesWhileBusy: true }, busy, { holdOff: async () => null }, '.')).toBe(0)
     expect(await waitsFor({ updatesWhileBusy: true }, busy, { holdOff: () => Promise.reject(new Error('unreadable')) }, '.')).toBe(0)
     expect(await waitsFor({}, busy, { holdOff: async () => null }, '.')).toBe(5 * 60_000)
+    // The distance to the last install: looked at again when it is over, after five minutes at most.
+    const wait = await waitsFor({ updatesWhileBusy: true }, busy, {}, '.', Date.now() + 90_000)
+    expect(wait).toBeGreaterThan(80_000)
+    expect(wait).toBeLessThanOrEqual(90_000)
+    expect(await waitsFor({ updatesWhileBusy: true }, busy, {}, '.', Date.now() + 3_600_000)).toBe(5 * 60_000)
+    expect(await waitsFor({ updatesWhileBusy: true }, busy, {}, '.', Date.now() - 1)).toBe(0)
     expect((await owner.fetch('/client/hub/update', { method: 'PUT', json: { whileBusy: 'yes' } })).status).toBe(400)
     expect((await owner.fetch('/client/hub/update', { method: 'PUT', json: {} })).status).toBe(400)
     expect(await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'notify' } })).toMatchObject({ mode: 'notify', whileBusy: true })
@@ -245,6 +251,93 @@ test('only the hub owner sees or starts updates, and nothing can be installed wh
       expect((await sam.fetch(route, { method, ...(method !== 'GET' && { json: { mode: 'auto' } }) })).status).toBe(403)
     }
   } finally {
+    await t.cleanup()
+  }
+})
+
+test('installs by itself are three hours apart; the owner\'s own Update and a change marked as urgent do not wait', async () => {
+  const t = await startTestHub()
+  const HOUR = 3_600_000
+  const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
+  let installed: number | null = Date.now() - HOUR
+  let urgent = false
+  let target = 'b'.repeat(40)
+  updateSources.push({
+    runs: () => true, commit: async () => 'a'.repeat(40), installedAt: async () => installed, urgent: async () => urgent,
+    look: async () => ({ current: release('a'.repeat(40), 'Old'), source: 'test', target, available: [release(target, 'New')], blocked: null }), install: async () => {},
+  })
+  // Starting the updater is as far as this goes: it is a process of its own.
+  const begin = vi.spyOn(t.hub.updates as unknown as { begin(): Promise<void> }, 'begin').mockResolvedValue()
+  const looked = async () => {
+    begin.mockClear()
+    await t.hub.updates.check()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    return begin.mock.calls.length
+  }
+  try {
+    const owner = await pairedDevice(t.hub, 'owner-laptop')
+    await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'auto', whileBusy: true } })
+    // An hour after the last install, version after version: none goes in by itself, and the page can say when.
+    for (const c of ['b', 'c', 'd']) {
+      target = c.repeat(40)
+      expect(await looked()).toBe(0)
+    }
+    expect((await owner.json('/client/hub/update')).kept_until).toBe(installed + 3 * HOUR)
+    // Only for installs by itself: notify mode has no such time, and Update now starts at once.
+    expect((await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'notify' } })).kept_until).toBeNull()
+    await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'auto' } })
+    begin.mockClear()
+    expect(await owner.json('/client/hub/update', { method: 'POST', json: {} })).toEqual({ started: true })
+    expect(begin).toHaveBeenCalledTimes(1)
+    // A change marked as urgent goes in with everything new so far.
+    urgent = true
+    expect(await looked()).toBe(1)
+    expect((await owner.json('/client/hub/update')).kept_until).toBeNull()
+    urgent = false
+    expect(await looked()).toBe(0)
+    // Three hours are over: one install, of the newest.
+    installed = Date.now() - 3 * HOUR - 1000
+    expect(await looked()).toBe(1)
+    // The clock was set back, or the source does not know: it is not held.
+    installed = Date.now() + HOUR
+    expect(await looked()).toBe(1)
+    installed = null
+    expect(await looked()).toBe(1)
+  } finally {
+    updateSources.pop()
+    begin.mockRestore()
+    await t.cleanup()
+  }
+})
+
+test('a git checkout keeps its distance from the moment it moved, whoever moved it', async () => {
+  const from = path.join(work, 'apart-upstream')
+  const repo = path.join(work, 'apart-hub')
+  fs.mkdirSync(from)
+  git(from, 'init', '-q', '-b', 'main')
+  // Published long ago: what counts is when this hub got it.
+  const old = { ...process.env, GIT_AUTHOR_DATE: '2026-11-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-11-01T00:00:00Z' }
+  const release = (title: string) => {
+    fs.writeFileSync(path.join(from, 'version.txt'), `${title}\n`)
+    git(from, 'add', '-A')
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', `${title}\n\n- ${title}.`], { cwd: from, env: old })
+  }
+  release('First release')
+  execFileSync('git', ['clone', '-q', from, repo])
+  release('Second release')
+  const t = await startTestHub()
+  const updates = t.hub.updates as unknown as { repo: string; begin(): Promise<void> }
+  updates.repo = repo
+  const begin = vi.spyOn(updates, 'begin').mockResolvedValue()
+  try {
+    t.hub.options.config.updates = 'auto'
+    expect(await t.hub.updates.check()).toMatchObject({ supported: true, available: [{ title: 'Second release' }] })
+    const until = t.hub.updates.summary().kept_until!
+    expect(Math.abs(until - Date.now() - AUTO_APART)).toBeLessThan(120_000)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(begin).not.toHaveBeenCalled()
+  } finally {
+    begin.mockRestore()
     await t.cleanup()
   }
 })
