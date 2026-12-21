@@ -43,7 +43,7 @@ export function remindSheet(at: SheetAt, target: ({ channelId: string; messageId
   const set = (when: number) => {
     if (!current()) return
     if ('reminder' in target) {
-      void store.changeReminder(target.reminder, when).catch((e: Error) => { if (current()) onError(e.message) })
+      void store.changeReminder(target.reminder, when)
       return
     }
     void api.remind({ channel_id: target.channelId, ...(target.messageId && { message_id: target.messageId }), at: when })

@@ -134,6 +134,9 @@ type Data = {
   // This person's reminders, soonest first; null on a hub without them.
   reminders: Reminder[] | null
   changingReminders?: Record<string, Reminder | 'retired'>
+  // The outcome of the last refused action, shown on the row it was about
+  // and on identical copies of it. changed: another device acted first.
+  reminderNotes?: Record<string, { row: Reminder; text: string; changed: boolean }>
   // Messages waiting to be posted (and ones that failed), soonest first.
   scheduled: Schedule[]
   // This person's bookmarked messages, newest first; null until loaded.
@@ -792,7 +795,7 @@ class Store {
         this.recentCreates.clear()
         // An unmatched author receipt is private to the previous connection.
         this.receipts = new Receipts()
-        this.set({ messages: {}, held: {}, typing: {}, bookmarks: null, scheduled: [], reminders: null, changingReminders: {},
+        this.set({ messages: {}, held: {}, typing: {}, bookmarks: null, scheduled: [], reminders: null, changingReminders: {}, reminderNotes: {},
           inboxReads: {}, requests: [], deciding: {}, notice: null, noticeAction: null })
         this.linkReads.clear()
         this.privacyWrites.clear()
@@ -3302,35 +3305,55 @@ class Store {
       changingReminders[id] = this.data.reminders?.includes(prior) && matches.length === 1 && next && sameFields(prior, next)
         ? next : 'retired'
     }
-    return { reminders: sortReminders(rows), changingReminders }
+    const reminderNotes: NonNullable<Data['reminderNotes']> = {}
+    for (const [id, note] of Object.entries(this.data.reminderNotes ?? {})) {
+      const matches = rows.filter(r => r.id === id)
+      if (this.data.reminders?.includes(note.row) && matches.length === 1 && sameFields(note.row, matches[0])) reminderNotes[id] = { ...note, row: matches[0]! }
+    }
+    return { reminders: sortReminders(rows), changingReminders, reminderNotes }
   }
 
   // Cancel, Done and Later share one outstanding write across both panels.
-  // Only success can follow a refreshed copy. Errors still belong to the
-  // initiating control, which checks its original row and access.
+  // The outcome follows identical refreshed copies of the row, success or
+  // refusal. The hub refuses an occurrence another device changed first.
   async changeReminder(row: Reminder, at?: number) {
     const { id } = row
     if (this.data.changingReminders?.[id] || !this.data.reminders?.includes(row)) return
     if (this.data.reminders.some(r => r !== row && r.id === id)) return
     const viewer = this.viewerGuard()
-    this.set({ changingReminders: { ...this.data.changingReminders, [id]: row } })
+    const { [id]: _note, ...notes } = this.data.reminderNotes ?? {}
+    this.set({ changingReminders: { ...this.data.changingReminders, [id]: row }, reminderNotes: notes })
+    const expect = row.source && { status: row.source.status, next_at: row.source.next_at, last_run_at: row.source.last_run_at }
     const current = () => {
       const target = this.data.changingReminders?.[id]
       return viewer() && target && target !== 'retired' && this.data.reminders?.includes(target)
     }
     try {
       if (at === undefined) {
-        const reply = await api.forget(id, 200)
+        const reply = await api.forget(id, 200, expect)
         if (!current()) return
         if (!reply || typeof reply !== 'object' || !('cancelled' in reply) || reply.cancelled !== id) throw new Error('The hub did not confirm this removal.')
         this.dropReminder(id)
       } else {
-        const reply = await api.snooze(id, at, 200)
+        const reply = await api.snooze(id, at, 200, expect)
         if (!current()) return
         if (!matchesSnooze(row, at, reply)) {
           throw new Error('The hub did not confirm this reminder.')
         }
         this.upsertReminder(toReminder(reply))
+      }
+    } catch (error) {
+      if (!viewer()) return
+      const now = error instanceof ApiError && error.status === 409 ? changedReminder(row, error.body) : undefined
+      if (now !== undefined) {
+        if (current()) {
+          if (now) this.upsertReminder(toReminder(now))
+          else this.dropReminder(id)
+        }
+        const shown = this.data.reminders?.filter(r => r.id === id) ?? []
+        if (shown.length === 1) this.noteReminder(shown[0]!, 'This reminder changed on another device.', true)
+      } else if (current()) {
+        this.noteReminder(this.data.changingReminders![id] as Reminder, error instanceof Error ? error.message : String(error), false)
       }
     } finally {
       if (viewer()) {
@@ -3338,6 +3361,10 @@ class Store {
         this.set({ changingReminders: rest })
       }
     }
+  }
+
+  private noteReminder(row: Reminder, text: string, changed: boolean) {
+    this.set({ reminderNotes: { ...this.data.reminderNotes, [row.id]: { row, text, changed } } })
   }
 
   dropReminder(id: string) {
@@ -3572,6 +3599,23 @@ function reuseHistory(previous: Message[], next: Message[]) {
 
 // Later changes only the status and requested time. The Hub separately
 // fetches the linked message excerpt, which can change or lose visibility.
+const owner = (s: Schedule) => (s as Schedule & { user_id?: unknown }).user_id
+
+// A 409 names the occurrence as the hub has it now: the same reminder (live,
+// or null when it has gone), or undefined when the answer is not one.
+function changedReminder(row: Reminder, body: unknown): Schedule | null | undefined {
+  const source = row.source
+  const now = body && typeof body === 'object' && 'schedule' in body ? (body as { schedule: unknown }).schedule : undefined
+  if (!source || now === undefined) return undefined
+  if (now === null) return null
+  if (typeof now !== 'object') return undefined
+  const s = now as Schedule
+  if (s.id !== row.id || s.kind !== 'reminder' || s.cron !== null || owner(s) !== owner(source) || s.channel_id !== row.channel_id ||
+      s.message_id !== row.message_id || s.created_at !== source.created_at) return undefined
+  if (s.status !== 'pending' && s.status !== 'done') return null
+  return Number.isSafeInteger(s.next_at ?? s.last_run_at ?? s.created_at) ? s : undefined
+}
+
 function matchesSnooze(row: Reminder, at: number, reply: Schedule) {
   const source = row.source
   if (!source || source.kind !== 'reminder' || source.status !== 'done' || source.id !== row.id ||

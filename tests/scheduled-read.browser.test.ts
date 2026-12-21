@@ -39,7 +39,7 @@ afterEach(async () => {
 afterAll(async () => { await browser?.close() })
 
 async function fixture(phone: boolean, initial: Result = [], cancel?: string, snooze = false,
-  reply?: (at: number) => { status: number; json: object }) {
+  reply?: (at: number, body: { expect?: unknown } | undefined) => { status: number; json: object }) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', hasTouch: phone,
     viewport: phone ? { width: 390, height: 844 } : { width: 1340, height: 900 } })
   let ws: WebSocketRoute, seq = 0, viewer = me, reads = 0
@@ -48,6 +48,7 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string, sn
   const startup = 2
   const writes: string[] = []
   const moves: number[] = []
+  const bodies: unknown[] = []
   const replies = new Map<number, (result: Result) => void>()
   const deletion = Promise.withResolvers<void>()
   const access = Promise.withResolvers<void>()
@@ -65,10 +66,12 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string, sn
     if (req.method() !== 'GET') {
       if (cancel && req.method() === (snooze ? 'PATCH' : 'DELETE') && key === `/client/schedules/${cancel}` && !url.search) {
         writes.push(key)
-        const at = snooze ? req.postDataJSON().at : undefined
+        const body = req.postData() ? req.postDataJSON() : undefined
+        bodies.push(body)
+        const at = snooze ? body.at : undefined
         if (snooze) moves.push(at)
         await deletion.promise
-        if (reply) return r.fulfill(reply(at))
+        if (reply) return r.fulfill(reply(at, body))
         if (snooze) return r.fulfill({ json: { ...due, status: 'pending', next_at: at } })
         return r.fulfill({ json: { cancelled: cancel } })
       }
@@ -136,7 +139,7 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string, sn
     expect(writes).toEqual(Array(deletes).fill(`/client/schedules/${cancel}`))
     expect(await p.getByText('Private refusal detail').count()).toBe(0)
   }
-  return { p, panel, list, status, alert, retry, empty, open, answer, verify, frames, writes, deletion, moves,
+  return { p, panel, list, status, alert, retry, empty, open, answer, verify, frames, writes, deletion, moves, bodies,
     pauseAccess: async () => {
       checking = true
       const request = p.waitForRequest('**/client/state*')
@@ -450,8 +453,8 @@ for (const variant of ['accepted', 'partial', 'time', 'text', 'run', 'result', '
     expect(await row.locator('time').getAttribute('datetime')).toBe(new Date(valid ? f.moves[0]! : item.last_run_at).toISOString())
     expect(await row.locator('.reminder-actions button:enabled').count()).toBe(valid ? 0 : 2)
     const error = row.locator('.reminder-error')
-    expect(await error.count()).toBe(valid || stale ? 0 : 1)
-    if (variant === 'quota') expect(await error.innerText()).toBe(quota)
+    expect(await error.count()).toBe(valid ? 0 : 1)
+    if (variant.endsWith('quota')) expect(await error.innerText()).toBe(quota)
   }, 15000)
 }
 for (const variant of ['accepted', 'partial', 'manual refusal', 'automatic refusal']) {
@@ -476,7 +479,59 @@ for (const variant of ['accepted', 'partial', 'manual refusal', 'automatic refus
     await f.verify(variant === 'automatic refusal' ? 2 : 1, 1)
     expect(await button.count()).toBe(1)
     expect(await button.isEnabled()).toBe(true)
-    expect(await f.list.locator('.reminder-error').count()).toBe(status === 503 ? 0 : 1)
+    const error = f.list.locator('.reminder-error')
+    expect(await error.count()).toBe(1)
+    if (status === 503) expect(await error.innerText()).toBe('Previous refusal')
+  }, 15000)
+}
+const changedNote = 'This reminder changed on another device.'
+for (const variant of ['done after later', 'later after later', 'later after refire', 'later after dismiss', 'older hub']) {
+  check(`Reminder occurrence: ${variant}`, async () => {
+    const item = { ...due, user_id: me.id, flags: 0, delivery: null, zone: null, message: null }
+    const chosen = now + 7200000
+    const refired = variant === 'later after refire'
+    const current = refired ? { ...item, last_run_at: now - 1000 } : { ...item, status: 'pending', next_at: chosen }
+    const control = variant === 'later after dismiss' || variant === 'older hub'
+    const f = await fixture(false, [item], item.id, variant !== 'done after later', at => {
+      if (variant === 'later after dismiss') return { status: 404, json: { error: 'Unknown schedule' } }
+      if (variant === 'older hub') return { status: 200, json: { ...item, status: 'pending', next_at: at } }
+      return { status: 409, json: { error: changedNote, schedule: current } }
+    })
+    await f.p.locator('.inbox-button').first().click()
+    const inbox = f.p.locator('.inbox-panel')
+    await inbox.getByRole('tab', { name: 'Reminders' }).click()
+    const row = inbox.locator('.reminder-row')
+    if (variant === 'done after later') await row.getByRole('button', { name: 'Done', exact: true }).click()
+    else {
+      await row.getByRole('button', { name: 'Later', exact: true }).click()
+      await f.p.getByRole('menuitem', { name: /In 20 minutes/ }).click()
+    }
+    await expect.poll(() => f.writes.length).toBe(1)
+    const settled = f.p.waitForResponse(r => r.request().method() !== 'GET' && r.url().endsWith('/client/schedules/' + item.id))
+    f.deletion.resolve()
+    await (await settled).finished()
+    await f.verify(0, 1)
+    const error = row.locator('.reminder-error'), note = row.locator('.reminder-note')
+    if (!control) expect((f.bodies[0] as { expect?: unknown }).expect).toEqual({ status: 'done', next_at: null, last_run_at: item.last_run_at })
+    if (variant === 'older hub') {
+      expect(await row.locator('time').getAttribute('datetime')).toBe(new Date(f.moves[0]!).toISOString())
+      expect(await error.count() + await note.count()).toBe(0)
+      return
+    }
+    expect(await row.count()).toBe(1)
+    expect(await row.locator('.reminder-text').allTextContents()).toEqual([item.content])
+    if (variant === 'later after dismiss') {
+      expect(await row.locator('time').getAttribute('datetime')).toBe(new Date(item.last_run_at).toISOString())
+      expect(await error.innerText()).toBe('Unknown schedule')
+      expect(await note.count()).toBe(0)
+      return
+    }
+    expect(await row.getAttribute('class')).toBe(refired ? 'reminder-row due' : 'reminder-row')
+    expect(await row.locator('time').getAttribute('datetime')).toBe(new Date(refired ? current.last_run_at : chosen).toISOString())
+    expect(await note.innerText()).toBe(changedNote)
+    expect(await note.getAttribute('role')).toBe('status')
+    expect(await error.count()).toBe(0)
+    expect(await row.locator('button:disabled').count()).toBe(0)
   }, 15000)
 }
 for (const change of ['refresh', 'reconnect', 'removed', 'updated', 'socket'] as const) {

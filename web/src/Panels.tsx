@@ -1971,8 +1971,9 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
 
 // A reminder: due ones lead with Done and Later; upcoming ones say when, and can go.
 function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { reminder: Reminder; due: boolean; onJump: Jump; onOpen: (id: string) => void; fullText?: boolean }) {
-  const { row, current, sheet, setSheet, error, setError } = useSavedRow(r)
+  const { row, current, sheet, setSheet, setError } = useSavedRow(r)
   const busy = useStore(d => !!d.changingReminders?.[r.id])
+  const note = useStore(d => d.reminderNotes?.[r.id]?.row === r ? d.reminderNotes[r.id]! : null)
   const channel = useStore(() => store.channel(r.channel_id))
   const where = channel ? (isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : `#${plain(channel.name ?? '')}`) : 'a channel you can no longer see'
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
@@ -1982,8 +1983,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   // Done dismisses a fired one on every device; the cross cancels an upcoming one.
   const done = () => {
     if (!current() || busy) return
-    setError(null)
-    void store.changeReminder(r).catch((e: Error) => { if (current()) setError(e.message) })
+    void store.changeReminder(r)
   }
   const cancel = !due && (
     <button className="icon-button reminder-cancel" disabled={busy} onClick={done} aria-label="Cancel reminder" title="Cancel reminder">
@@ -2002,7 +2002,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
             <time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time>
             <span className="reminder-where">{where}</span>
           </span>
-          {error && <span className="reminder-error">{error}</span>}
+          {note && (note.changed ? <span className="reminder-note" role="status">{note.text}</span> : <span className="reminder-error">{note.text}</span>)}
         </button>
       </NotificationRow>
       {due && (

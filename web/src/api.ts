@@ -148,6 +148,8 @@ export type MachineRoutines = { machine: string; updated_at?: number; routines: 
 // Two occurrences can have the same display time and note. Keep the full
 // source for comparing a pending action with a subsequent list read.
 export type Reminder = { id: string; channel_id: string; message_id: string | null; at: number; note: string | null; due: boolean; message: Schedule['message']; source?: Schedule }
+// The occurrence a reminder action was chosen on; a hub refuses another one (409).
+export type ScheduleOccurrence = Pick<Schedule, 'status' | 'next_at' | 'last_run_at'>
 export const toReminder = (s: Schedule): Reminder => ({ id: s.id, channel_id: s.channel_id, message_id: s.message_id, at: s.next_at ?? s.last_run_at ?? s.created_at, note: s.content || null, due: s.status !== 'pending', message: s.message ?? null, source: s })
 
 // Who is in which voice channel (Discord's voice state); channel_id null once they leave.
@@ -510,8 +512,8 @@ export const api = {
   schedules: () => call<{ schedules: Schedule[] }>('/client/schedules'),
   schedule: (body: { channel_id: string; content: string; flags?: number; at?: number; cron?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body, ...(body.cron && { zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) } }),
   remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'reminder', ...body } }),
-  forget: (id: string, expectedStatus?: number) => call('/client/schedules/' + id, { method: 'DELETE' }, expectedStatus),
-  snooze: (id: string, at: number, expectedStatus?: number) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at } }, expectedStatus),
+  forget: (id: string, expectedStatus?: number, expect?: ScheduleOccurrence) => call('/client/schedules/' + id, { method: 'DELETE', ...(expect && { json: { expect } }) }, expectedStatus),
+  snooze: (id: string, at: number, expectedStatus?: number, expect?: ScheduleOccurrence) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at, ...(expect && { expect }) } }, expectedStatus),
   dms: () => call<{ channels: ChannelIn[] }>('/client/dms'),
   machineProjects: (target: ProjectMachine) => projectRequest<MachineProjects>(target),
   createProject: (target: ProjectMachine, name: string) => projectRequest<ProjectResult>(target, { name }),
