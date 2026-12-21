@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
+import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
 import { ProjectDialogs } from './NewProject.tsx'
 import { Icon } from './icons.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
@@ -21,8 +22,8 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
   const manage = !thread && can(P.MANAGE_CHANNELS, channel)
   // #general, where the first machine's agent answers: for lasting work, a project on that machine.
   const machine = useStore((d) => {
-    const general = d.state?.general_agent
-    if (thread || d.state?.hub_owner !== true || general?.channel_id !== channel.id) return null
+    const general = visibleHome(d.state)
+    if (thread || general?.channel_id !== channel.id) return null
     return general.machine
   })
   const viewer = useStore(d => machine ? navigationViewer(d.state) : '')
@@ -64,7 +65,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
 // Losing the connection removes the entry point, but the owner can still
 // cancel or retry an open form. Never transfer it to a different machine.
 function GeneralProjects({ machine }: { machine: string }) {
-  const available = useStore(d => d.machines.find(m => m.name === machine)?.features?.includes('projects'))
+  const available = useStore(d => liveFleet(d) && offersProjects(d.machines.find(m => m.name === machine)))
   const [project, setProject] = useState(false)
   return (
     <>

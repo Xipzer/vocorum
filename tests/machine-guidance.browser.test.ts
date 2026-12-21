@@ -15,6 +15,40 @@ afterAll(async () => { await f?.stop() })
 for (const phone of [false, true]) {
   const device = phone ? 'phone' : 'desktop'
   const page = () => f.page(device, {}, phone ? { ios: true } : { windows: true })
+  test.skipIf(!behaviour)(`${device}: Home requires a visible text channel and its own online machine`, async () => {
+    const p = await page()
+    try {
+      const row = (name: string, online: boolean | null) => ({ name, online, features: ['projects'], waiting: 0, running: 0, failed: 0 })
+      const other = row('other', true)
+      let machines = [other, row('desk', false)]
+      let channel = home
+      await rewriteState(p, s => ({ ...s, machines: ['desk', 'other'], general_agent: { channel_id: channel, machine: 'desk' } }))
+      await p.route('**/client/overview', r => r.fulfill({ json: { machines, sessions: [] } }))
+      await p.route('**/client/machines/desk/projects', r => r.fulfill({ json: { root: null, projects: [], candidates: [] } }))
+      const entry = p.locator('.start-project button')
+      const field = p.getByLabel('Project name')
+      const update = (online: boolean | null) => {
+        machines = [other, row('desk', online)]
+        f.hub.events.send('MACHINES_UPDATE', machines, { hubOwner: true })
+      }
+      await f.go(p, `#/c/${home}`)
+      await p.locator('.channel-start').waitFor()
+      expect.soft(await entry.count()).toBe(0)
+      update(true)
+      await entry.click()
+      await field.fill('Keep this name')
+      update(null)
+      await expect.poll(() => entry.count(), { timeout: 2500 }).toBe(0)
+      expect(await field.inputValue()).toBe('Keep this name')
+      update(true)
+      await entry.waitFor()
+      expect(await field.inputValue()).toBe('Keep this name')
+      channel = '140000000000000099'
+      await p.reload()
+      await p.locator('.channel-start').waitFor()
+      expect(await entry.count()).toBe(0)
+    } finally { await p.context().close() }
+  }, 30_000)
   test.skipIf(!behaviour)(`${device}: machine guidance uses live status, never enrols or changes consent`, async () => {
     const p = await page()
     try {

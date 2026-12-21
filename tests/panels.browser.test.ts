@@ -2404,8 +2404,8 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   await rewriteState(p, state => ({ ...state, machines: [], general_agent: { channel_id: general, machine: 'desk' } }))
   await visit(p, `${origin}/#/c/${general}`)
   for (const step of ['Get the Vocorum app', 'Machine setup', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
-  // #general is where the first machine's agent answers: said here, as "here".
-  expect(await p.locator('.channel-start .start-steps > p').innerText()).toBe('Once a machine is connected, ask anything here. One-off tasks fit here; for lasting work, start a new project.')
+  // A stale assignment without a matching live machine cannot promise an answer here.
+  expect(await p.locator('.channel-start .start-steps > p').innerText()).toBe('Once Home is set up, ask your agent in #general.')
   // A hub open on this computer only: Add a device says no other device can reach it yet, and offers
   // the app here (its download, then Open in app on the loopback link), never an AI agent's help.
   await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: null, qr: null, app_link: 'vocorum://pair?h=localhost&a=127.0.0.1&c=ABC123',

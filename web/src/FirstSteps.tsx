@@ -8,6 +8,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { HubDiscordCopy } from './DiscordCopy.tsx'
+import { onlineHome } from './home-machine.ts'
 import { native } from './native.ts'
 import { goTo } from './layers.ts'
 import { store, useStore } from './store.ts'
@@ -20,10 +21,7 @@ const DISCORD = 'Move my Discord history into my Vocorum hub. In the Vocorum fol
 // Where to ask: Home #general, where the first machine's agent answers. In #general itself, "here",
 // and what goes there. #general opens from the words once the hub says which channel it is.
 export function AskInGeneral({ channelId }: { channelId?: string }) {
-  const general = useStore(d => {
-    const id = d.state?.general_agent?.channel_id
-    return id && d.state?.channels.some(c => c.id === id) ? id : null
-  })
+  const general = useStore(d => onlineHome(d)?.channel_id)
   if (channelId && channelId === general) return <p>Once a machine is connected, ask anything here. One-off tasks fit here; for lasting work, start a new project.</p>
   return (
     <p>

@@ -62,6 +62,7 @@ import { copyUserId, profileSheet, selfSheet } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { CreateChannelDialog, type Creating } from './CreateChannel.tsx'
 import { ProjectDialogs } from './NewProject.tsx'
+import { liveFleet, offersProjects } from './home-machine.ts'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
@@ -2021,7 +2022,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   drawn('sidebar')
   const online = useStore((d) => d.online)
   // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
-  const machines = useStore((d) => d.machines.map(({ name, online, features }) => ({ name, online, projects: features?.includes('projects') === true })), (a, b) => a.length === b.length && a.every((m, i) => m.name === b[i]!.name && m.projects === b[i]!.projects && m.online === b[i]!.online))
+  const machines = useStore((d) => d.machines.map(m => ({ name: m.name, online: m.online, projects: liveFleet(d) && offersProjects(m) })), (a, b) => a.length === b.length && a.every((m, i) => m.name === b[i]!.name && m.projects === b[i]!.projects && m.online === b[i]!.online))
   const favourites = useStore((d) => d.favourites)
   const mentionCounts = useStore((d) => d.mentions)
   const held = useStore((d) => d.held)

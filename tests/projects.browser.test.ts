@@ -116,6 +116,19 @@ test.skipIf(!behaviour)('folders already on the machine: one click each, moving 
   }
 }, 60_000)
 
+test.skipIf(!behaviour)('the category stops offering New project while its capable machine is offline', async () => {
+  const p = await f.page('desktop')
+  try {
+    await machine(p)
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const start = p.getByRole('button', { name: 'New project on workstation' })
+    await start.waitFor()
+    const fleet = await f.hub.sessions.machines()
+    f.hub.events.send('MACHINES_UPDATE', fleet.map(m => ({ ...m, online: false, features: ['projects'] })), { hubOwner: true })
+    await expect.poll(() => start.count(), { timeout: 2500 }).toBe(0)
+  } finally { await p.context().close() }
+}, 30_000)
+
 test.skipIf(!behaviour)('#general offers a new project on the machine that answers there; a machine that cannot keeps Create Channel', async () => {
   const p = await f.page('desktop')
   try {

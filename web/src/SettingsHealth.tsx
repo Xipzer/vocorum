@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
+import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
 import { ProjectDialogs } from './NewProject.tsx'
@@ -34,8 +35,8 @@ function useMachineCheck(): SetupHealthRow {
   const machines = useStore(d => d.machines)
   const known = useStore(d => !!d.state?.machines.length)
   const home = useStore(d => d.state?.general_agent)
-  const visible = useStore(d => !!home && d.state?.channels.some(c => c.id === home.channel_id))
-  const current = useStore(d => d.online && !d.presencePending && !d.pendingAccess && d.sessionsRead)
+  const visible = useStore(d => !!visibleHome(d.state))
+  const current = useStore(liveFleet)
   const row = (line: string, state: SetupHealthRow['state'] = 'todo'): SetupHealthRow =>
     ({ id: 'bots', group: 'machines', title: 'Machines', line, state })
   if (!current) return row('Waiting for the hub to confirm machine status.')
@@ -144,6 +145,11 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   }, [check, servers, back])
   const [showHidden, setShowHidden] = useState(false)
   const machine = useMachineCheck()
+  const available = useStore(d => liveFleet(d) ? d.machines : null)
+  const offered = (action: NonNullable<SetupHealthRow['run']>) =>
+    action.id === 'project-new' || action.id === 'project-folders'
+      ? offersProjects(available?.find(m => m.name === action.machine))
+      : SUPPORTED_ACTIONS.has(action.id)
   const checks = health?.rows.map(r => r.id === 'bots' ? machine : r) ?? []
   if (health && !checks.some(r => r.id === 'bots')) checks.push(machine)
   const ignore = (row: SetupHealthRow, ignored: boolean) => {
@@ -201,7 +207,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
                         {r.alt.label}
                       </button>
                     )}
-                    {r.run && SUPPORTED_ACTIONS.has(r.run.id) && !r.ignored && (
+                    {r.run && offered(r.run) && !r.ignored && (
                       <button className="button small" disabled={running === r.id} onClick={() => run(r)}>
                         {r.run.label}
                       </button>

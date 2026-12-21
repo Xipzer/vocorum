@@ -147,6 +147,8 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
     await p.route('**/client/setup/health?*', (r) => r.fallback())
     await p.route('**/client/setup/health', (r) => (reads++, r.fulfill({ json: { ...HEALTH, rows: [folders, create, ...HEALTH.rows] } })))
     const list = { root: { path: '/srv/work', how: 'found' }, projects: [], candidates: [{ path: '/srv/old/tool', name: 'tool', kind: 'git', under_root: false }] }
+    const fleet = ['desk', 'bench'].map(name => ({ name, online: true, features: ['projects'], running: 0, waiting: 0, failed: 0 }))
+    await p.route('**/client/overview', r => r.fulfill({ json: { machines: fleet, sessions: [] } }))
     await p.route('**/client/machines/*/projects', (r) => r.fulfill({ json: list }))
     const content = await open(p, 'desktop')
     await content.locator('[data-check="projects desk"]').waitFor()
@@ -159,7 +161,12 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
     await existing.getByRole('button', { name: 'Done' }).click()
     await expect.poll(() => existing.count()).toBe(0)
     await expect.poll(() => reads).toBeGreaterThan(before)
-    await content.locator('[data-check="projects bench"]').getByRole('button', { name: 'New project' }).click()
+    const start = content.locator('[data-check="projects bench"]').getByRole('button', { name: 'New project' })
+    await start.waitFor()
+    f.hub.events.send('MACHINES_UPDATE', [fleet[0], { ...fleet[1], online: false }], { hubOwner: true })
+    await expect.poll(() => start.count(), { timeout: 2500 }).toBe(0)
+    f.hub.events.send('MACHINES_UPDATE', fleet, { hubOwner: true })
+    await start.click()
     await p.getByRole('dialog', { name: 'New project' }).getByText('on bench').waitFor()
   } finally {
     await p.context().close()
