@@ -24,6 +24,7 @@ import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { listen } from './perf.ts'
 import { onReconnect, useFailed } from './hub-away.ts'
+import { previewSize } from '../../src/preview-widths.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 
 const IS_VOICE = 1 << 13
@@ -526,10 +527,13 @@ function VideoFallback({ url, name }: { url: string; name: string }) {
 // Message images ask the hub for a copy about as wide as they show: an original photo
 // decodes to tens of megabytes. The lightbox still opens the original.
 export function previewUrl(url: string, width: number | null | undefined, shownWidth: number) {
-  const want = Math.min(1920, Math.ceil(shownWidth * (window.devicePixelRatio || 1)))
+  const want = previewSize(Math.ceil(shownWidth * (window.devicePixelRatio || 1))) ?? 1920
   if (!url.startsWith('/attachments/') || (width && width <= want)) return url
   return `${url}${url.includes('?') ? '&' : '?'}width=${want}`
 }
+
+// The picture's own width in an address from previewUrl; the original has no bound.
+const previewOf = (src: string) => ({ file: src.split('?')[0], width: Number(/[?&]width=(\d+)/.exec(src)?.[1] ?? Infinity) })
 
 // A picture not yet loaded is marked until it is, so the stylesheet can fade it in. One already
 // there (from the cache) is never marked: it is simply shown.
@@ -693,10 +697,14 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic }
       const w = img.clientWidth
       if (!w) return
       const src = previewUrl(url, width, w)
-      if (img.getAttribute('src') !== src) {
-        img.src = src
-        fadeIn(img)
-      }
+      const now = img.getAttribute('src')
+      if (now === src) return
+      const next = previewOf(src)
+      const had = now && !(img.complete && !img.naturalWidth) ? previewOf(now) : null
+      // The same picture, drawn smaller: the copy it has does. Drawn larger: that copy stays until the sharper one is there.
+      if (had?.file === next.file && had!.width >= next.width) return
+      img.src = src
+      if (had?.file !== next.file) fadeIn(img)
     })
     const unwatch = watch(img, visible => {
       if (visible) resize.observe(img)

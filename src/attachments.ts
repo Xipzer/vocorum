@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises'
 import type http from 'node:http'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import { previewSize } from './preview-widths.ts'
 import type { AttachmentRow, HubStore } from './store.ts'
 
 // Sized previews (?width=), like Discord's media proxy: a 4000 px photo shown at
@@ -19,8 +20,6 @@ import type { AttachmentRow, HubStore } from './store.ts'
 // a fixed set so the cache stays small; each is made once and kept on disk in
 // the attachment's own folder (.previews/, gone with it). The resize runs in a
 // short-lived child process, so its decoding memory never stays in the hub.
-// Bound the disk variants, but keep the extra decoded width below 30% even on narrow tiles.
-const PREVIEW_WIDTHS = [80, 100, 128, 160, 200, 256, 320, 400, 480, 560, 640, 800, 960, 1120, 1280, 1600, 1920]
 const PREVIEW_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'])
 const PREVIEW_JOBS = 2
 const RESIZE = `const [sharpUrl, input, output, width] = process.argv.slice(1)
@@ -32,7 +31,7 @@ await sharp(input, { limitInputPixels: 100_000_000, failOn: 'error' }).rotate().
 export function previewWidth(asked: string | null): number | null {
   const w = Number(asked)
   if (!asked || !Number.isFinite(w) || w <= 0) return null
-  return PREVIEW_WIDTHS.find((size) => size >= w) ?? null
+  return previewSize(w)
 }
 
 let sharpUrl: string | null | undefined
