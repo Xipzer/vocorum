@@ -162,11 +162,16 @@ const categories = async (size: { width: number; height: number }, app: AppMode)
   return p
 }
 for (const [name, size] of [['a phone', PHONE], ['an iPad', { width: 1376, height: 1032 }]] as const) {
-  inBoth(`${name}: a category has no "+" and no picture before its name`, async (app) => {
+  inBoth(`${name}: the server head, search tools and category controls`, async (app) => {
     const p = await categories(size, app)
     expect(await p.locator('.category-add').count()).toBe(0)
     expect(await p.locator('.category-icon').count()).toBe(0)
     expect(await p.locator('.side-title-pill > svg path').getAttribute('d')).toBe('m9 6 6 6-6 6')
+    const head = await box(p, '.side-head')
+    const field = await box(p, '.thread-search-tools > .search')
+    const filter = await box(p, '.thread-search-tools .side-filter')
+    expect([field.left - head.left, field.top - head.top, head.right - filter.right]).toEqual([16, 49, 16])
+    expect(await style(p, '.side-title', 'font-size', 'line-height', 'border-bottom-width')).toEqual(['20px', '24px', '0px'])
     await p.context().close()
   }, 90_000)
   heldInBoth(`${name}: Create Channel is in a category's own menu, which a hold opens`, async (app) => {
@@ -180,6 +185,31 @@ for (const [name, size] of [['a phone', PHONE], ['an iPad', { width: 1376, heigh
     await p.context().close()
   }, 90_000)
 }
+
+test.skipIf(!behaviour)('at the minimum iPad column width Search and Add Friends still fit', async () => {
+  const p = await f.page({ width: 1032, height: 1376 }, { 'column:side': JSON.stringify({ width: 200, collapsed: false }) }, { touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const field = p.getByRole('textbox', { name: 'Search sessions' })
+    await field.waitFor()
+    await p.evaluate(() => document.fonts.ready)
+    expect.soft(await field.evaluate(el => {
+      const ctx = document.createElement('canvas').getContext('2d')!
+      const s = getComputedStyle(el)
+      ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`
+      return ctx.measureText((el as HTMLInputElement).placeholder).width <= el.clientWidth + 1
+    })).toBe(true)
+    await p.getByRole('button', { name: 'Direct messages', exact: true }).first().tap()
+    const add = p.getByRole('button', { name: 'Add Friends' })
+    await add.waitFor()
+    expect(await add.evaluate(el => {
+      const range = document.createRange()
+      range.selectNodeContents(el.lastChild!)
+      const label = range.getBoundingClientRect(), box = el.getBoundingClientRect()
+      return label.height <= box.height && label.left >= box.left && label.right <= box.right
+    })).toBe(true)
+  } finally { await p.context().close() }
+})
 
 // Enough channels that the last one lies below the fold (made once, for both modes).
 let last = ''

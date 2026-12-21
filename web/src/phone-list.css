@@ -83,33 +83,35 @@
     -webkit-mask-image: var(--rail-blend-mask);
     mask-image: var(--rail-blend-mask);
   }
+}
 
-  /* The head of the list. Discord's: the server's name in 20pt bold with a small chevron that
-     leads on; under it one row from 16pt in to 16pt in. */
-  /* The name's capitals are centred 28pt under the panel's top and the field starts 49pt under
-     it (the name's line is 24pt and its own pressed pill adds 6 above and below). */
+/* The server and Messages lists share their head on a phone and iPad, even when the chat
+   beside them is wide. 16pt inside each edge also leaves the last target clear of the handle. */
+html:not([data-desktop]) {
+  /* Keep the padding in the title's own row: 8 + the 36pt pill + 5 = 49pt.
+     Its bottom lines up with the chat header even with a status bar above both. */
   .sidebar .side-head {
-    padding: 8px var(--page-inset) 8px;
-    gap: 5px;
+    container: list-head / inline-size;
+    padding: 0 var(--page-inset) 8px;
+    gap: 0;
   }
   .sidebar .side-title {
-    position: relative;
     align-self: flex-start;
     width: fit-content;
     max-width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 8px 0 5px;
+    border-bottom: 0;
+    font-size: var(--fs-title);
     font-weight: var(--fw-bold);
     line-height: 24px;
-  }
-  .sidebar .side-title::before {
-    content: '';
-    position: absolute;
-    inset: min(0px, calc((100% - var(--hit)) / 2)) 0;
   }
   .sidebar .side-title-pill {
     gap: 5px;
   }
   .sidebar .side-head > .admin-note {
-    margin-bottom: 6px;
+    margin-bottom: 11px;
   }
   .sidebar .side-title-pill > svg {
     flex: none;
@@ -148,6 +150,19 @@
     .sidebar .thread-search-tools > .search:not(:focus-within) input:placeholder-shown { width: auto; }
   }
   .sidebar .thread-search-tools > .search:not(:focus-within) input::placeholder { color: var(--text-strong); }
+}
+
+/* Two 32pt tools and their gaps use 88pt. In a column dragged down to 200pt
+   the middle label has only 80pt left: keep the words and the full hit areas. */
+@container list-head (width < 220px) {
+  .dm-add { padding-inline: 0; }
+  .dm-add > svg { display: none; }
+}
+@container list-head (width < 192px) {
+  .thread-search-tools > .search > svg { display: none; }
+}
+
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* The channel icon sits under the field's leading edge. A thread starts just
      beyond its parent's label, with the bend still meeting the vertical line. */
   .sidebar .channel-list:not(.dm-list) .channel:has(> .hash) { padding-left: 3px; }
@@ -213,11 +228,6 @@ button.side-tool::after,
   inset: calc(50% - 22px);
 }
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
-  .sidebar .thread-search-tools {
-    gap: var(--phone-gap);
-    /* The column handle straddles this edge by 4px. Keep the last target clear. */
-    padding-right: 4px;
-  }
   .sidebar > .user-panel > .icon-button::after {
     content: '';
     position: absolute;

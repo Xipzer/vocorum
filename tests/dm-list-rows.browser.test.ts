@@ -172,6 +172,16 @@ test.skipIf(!behaviour)('an iPad: the Messages list has Discord\'s head and two-
     const head = p.locator('.side-head')
     expect(await head.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim()))).toEqual(['Find a conversation', 'Add Friends', 'New message'])
     expect(await head.locator('.side-title').innerText()).toMatch(/^Messages\s*$/)
+    const panel = (await head.boundingBox())!
+    const find = (await head.locator('.dm-find').boundingBox())!
+    const start = (await head.locator('.dm-start').boundingBox())!
+    expect([find.x - panel.x, find.y - panel.y, panel.x + panel.width - start.x - start.width]).toEqual([16, 49, 16])
+    expect(await font(p, '.side-title')).toBe('20px')
+    await head.locator('.dm-find').tap()
+    await head.getByRole('textbox').fill('zzz')
+    await p.getByText('No conversations match').waitFor()
+    await head.getByRole('button', { name: 'Cancel' }).tap()
+    await row.waitFor()
     await expect.poll(() => row.locator('.dm-last').innerText()).toMatch(/^You: /)
     expect(await row.locator('.dm-ago').count()).toBe(1)
   } finally { await p.context().close() }
