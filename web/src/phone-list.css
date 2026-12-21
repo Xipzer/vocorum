@@ -182,6 +182,10 @@ html:not([data-desktop]) {
     right: var(--page-inset);
     --pill-gap: var(--phone-gap);
   }
+  /* The same middle at the top: its dock lies in the column, so its inset is a margin. */
+  .side-main > .list-pill-dock.top {
+    margin: 0 var(--page-inset);
+  }
   /* Only the button uses the shared opaque pill surface. */
   .sidebar .list-pill {
     left: 50%;

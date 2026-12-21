@@ -1,0 +1,52 @@
+// The list's NEW pills at both ends, together: the same height and the same middle, inside the list, with rows
+// under them and nothing of their own behind them. The two ends were placed by different rules, and a fix to
+// one kept missing the other.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { TextChannel } from 'discord.js'
+import { ready, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+const rooms: string[] = []
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  const guildId = f.hub.options.config.guildId
+  for (let i = 0; i < 60; i++) await f.hub.twin.simulateChannelCreate({ guildId, type: 0, name: `room-${String(i).padStart(2, '0')}` })
+  const all = await f.hub.twin.prisma.channel.findMany({ where: { type: 0 } })
+  rooms.push(...all.filter((c) => c.name?.startsWith('room-')).sort((a, b) => a.name!.localeCompare(b.name!)).map((c) => c.id))
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+let turn = 0
+for (const [name, size, touch] of [['phone', { width: 440, height: 956 }, true], ['iPad', { width: 1032, height: 1376 }, true], ['computer', 'desktop', false]] as const) for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!ready)(`${name}, ${theme}: both ends stand alike`, async () => {
+    const p = await f.page(size, { theme }, { ios: touch, touch })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (name === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.sidebar .user-panel').locator('visible=true').waitFor()
+      await p.locator('.sidebar .channel-list').evaluate((e) => { e.scrollTop = (e.scrollHeight - e.clientHeight) / 2 })
+      await p.waitForTimeout(700)
+      // One room far above and one far below turn unread; each view has its own two.
+      for (const id of [rooms[turn]!, rooms.at(-1 - turn)!]) await ((await f.demo.kimaki.client.channels.fetch(id)) as TextChannel).send('new')
+      turn++
+      await expect.poll(() => p.locator('.list-pill').count(), { timeout: 3000 }).toBe(2)
+      await p.waitForTimeout(350)
+      const at = await p.evaluate(() => {
+        const box = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+        const end = (s: string) => { const b = box(s); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, height: b.height, behind: getComputedStyle(document.querySelector(s)!.parentElement!).backgroundColor } }
+        return { top: end('.list-pill-dock.top .list-pill'), bottom: end('.list-pill-dock.bottom .list-pill'), list: end('.sidebar .channel-list'), panel: end('.user-panel') }
+      })
+      expect(at.top.height).toBe(at.bottom.height)
+      // The lower one ends where the account bar does, a pixel before the rows on a wide screen.
+      expect(Math.abs((at.top.left + at.top.right) / 2 - (at.bottom.left + at.bottom.right) / 2)).toBeLessThanOrEqual(0.5)
+      for (const pill of [at.top, at.bottom]) {
+        expect(pill.left).toBeGreaterThanOrEqual(at.list.left)
+        expect(pill.right).toBeLessThanOrEqual(at.list.right)
+        expect(pill.behind).toBe('rgba(0, 0, 0, 0)')
+      }
+      expect(at.top.top).toBeGreaterThanOrEqual(at.list.top)
+      expect(at.bottom.bottom).toBeLessThanOrEqual(at.panel.top)
+    } finally { await p.context().close() }
+  }, 30_000)
+}
