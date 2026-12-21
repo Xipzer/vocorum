@@ -56,7 +56,8 @@ for (const windows of [true, false]) {
         await body.locator(row).nth(2).waitFor()
         expect((await box(panel)).height).toBe(800)
         await p.setViewportSize(small)
-        const edge = windows ? (await box(p.locator('.titlebar'))).height : (await box(p.locator('.user-panel'))).y
+        const bar = await box(p.locator(windows ? '.titlebar' : '.user-panel'))
+        const edge = windows ? bar.y + bar.height + 3 : bar.y
         const room = windows ? small.height - edge - 16 : Math.round(edge - 16)
         await expect.poll(async () => (await box(panel)).height).toBe(room)
         const frame = await box(panel)
