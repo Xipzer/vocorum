@@ -254,8 +254,10 @@ svg.flip {
 .ws-table .n {
   text-align: right;
 }
-.ws-table tbody tr:hover td {
-  background: var(--fill-hover);
+@media (hover: hover) {
+  .ws-table tbody tr:hover td {
+    background: var(--fill-hover);
+  }
 }
 
 
@@ -306,8 +308,10 @@ svg.flip {
   text-align: left;
   cursor: pointer;
 }
-.wsp-title:hover:not(:disabled) {
-  background: var(--fill-hover);
+@media (hover: hover) {
+  .wsp-title:hover:not(:disabled) {
+    background: var(--fill-hover);
+  }
 }
 .wsp-title:disabled {
   cursor: default;
@@ -608,9 +612,13 @@ html:not([data-desktop]) {
   cursor: col-resize;
   touch-action: none;
 }
-.wsp-resize:hover,
 .workspace-pop[data-dragging] .wsp-resize {
   background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+}
+@media (hover: hover) {
+  .wsp-resize:hover {
+    background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+  }
 }
 .workspace-pop[data-dragging] {
   user-select: none;

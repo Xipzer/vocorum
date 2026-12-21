@@ -43,9 +43,11 @@
 .format-button b {
   font-weight: 800;
 }
-.format-button:hover {
-  background: var(--fill-control-hover);
-  color: var(--text-strong);
+@media (hover: hover) {
+  .format-button:hover {
+    background: var(--fill-control-hover);
+    color: var(--text-strong);
+  }
 }
 .format-button:active {
   background: var(--fill-control-press);

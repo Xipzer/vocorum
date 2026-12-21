@@ -154,3 +154,41 @@ test('a control that hovering brings up is brought up only where there is hover'
   }
   expect(loose).toEqual([])
 })
+
+// The same for what hovering paints: a fill, ring or underline. iOS keeps the last tapped element
+// under :hover until something else is tapped, so a button that opened a sheet stayed lit after the
+// sheet was swiped away (Xipz, 21 Dec: his own button in the list's bar). A press, focus or open
+// state written beside the hover stays where it is; only the hover moves under `(hover: hover)`.
+test('a fill that hovering paints is painted only where there is hover', () => {
+  const split = (selector: string) => {
+    const out: string[] = []
+    let depth = 0, cur = ''
+    for (const ch of selector) {
+      if (ch === '(') depth++
+      if (ch === ')') depth--
+      if (ch === ',' && !depth) { out.push(cur.trim()); cur = '' } else cur += ch
+    }
+    return [...out, cur.trim()]
+  }
+  const loose: string[] = []
+  for (const file of files.filter((f) => f.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const stack: string[] = []
+    for (const [, before, brace] of css.matchAll(/([^{}]*)([{}])/g)) {
+      if (brace === '{') { stack.push(before!.trim()); continue }
+      const selector = stack.pop() ?? ''
+      if (selector.startsWith('@') || !selector.includes(':hover')) continue
+      const paints = [...before!.matchAll(/(?:^|[;\s])(?:background(?:-color)?|box-shadow|outline|text-decoration)\s*:\s*([^;]*)/g)]
+        .some((m) => !/^(none|transparent|0|unset|initial|inherit)\b/.test(m[1]!.trim()))
+      if (!paints) continue
+      const media = stack.filter((s) => s.startsWith('@')).join(' ')
+      if (/\(hover: hover\)|\(pointer: fine\)/.test(media) || selector.includes('data-desktop')) continue
+      // `.a, .a:hover`: the same look at rest, so a kept hover changes nothing.
+      const parts = split(selector)
+      const rest = new Set(parts.filter((s) => !s.includes(':hover')))
+      if (parts.filter((s) => s.includes(':hover')).every((s) => rest.has(s.replace(/:hover\b/g, '')))) continue
+      loose.push(`${file}: ${selector.replace(/\s+/g, ' ')}`)
+    }
+  }
+  expect(loose).toEqual([])
+})

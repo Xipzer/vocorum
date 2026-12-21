@@ -90,9 +90,11 @@
 .sheet-item svg {
   color: var(--text-muted);
 }
-.sheet-item:hover {
-  background: var(--active);
-  color: var(--text-strong);
+@media (hover: hover) {
+  .sheet-item:hover {
+    background: var(--active);
+    color: var(--text-strong);
+  }
 }
 .sheet-item.red,
 .sheet-item.red svg {

@@ -179,8 +179,10 @@ button.forum-tag:disabled {
   color: var(--accent);
   font: 500 14px/20px var(--font);
 }
-.mark-clear:hover {
-  background: var(--fill-hover);
+@media (hover: hover) {
+  .mark-clear:hover {
+    background: var(--fill-hover);
+  }
 }
 .forum-post-tags {
   display: flex;

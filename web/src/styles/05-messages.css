@@ -48,9 +48,13 @@
   background-color: color-mix(in srgb, var(--fill-row-hover) 45%, transparent);
 }
 /* The message being replied to stays highlighted while the reply bar is up, hovered or not. */
-.message.replying,
-.message.replying:not(.needs):hover {
+.message.replying {
   background: var(--highlight-bg, rgb(var(--accent-rgb) / 0.12));
+}
+@media (hover: hover) {
+  .message.replying:not(.needs):hover {
+    background: var(--highlight-bg, rgb(var(--accent-rgb) / 0.12));
+  }
 }
 .message-body {
   min-width: 0;
@@ -129,9 +133,11 @@
   place-items: center;
   color: var(--text-muted);
 }
-.message-actions > button:hover {
-  background: var(--active);
-  color: var(--text-strong);
+@media (hover: hover) {
+  .message-actions > button:hover {
+    background: var(--active);
+    color: var(--text-strong);
+  }
 }
 .collapse-here {
   flex: none;
@@ -201,8 +207,10 @@
   color: var(--link);
   cursor: pointer;
 }
-.step-toggle:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .step-toggle:hover {
+    text-decoration: underline;
+  }
 }
 .step-text {
   margin: 2px 0 6px 6px;

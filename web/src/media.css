@@ -75,9 +75,15 @@
   letter-spacing: 0.04em;
   border-radius: 4px;
 }
-.alt-badge:is(:hover, :focus-visible) > span {
+.alt-badge:focus-visible > span {
   background: var(--text-strong);
   color: var(--bg-1);
+}
+@media (hover: hover) {
+  .alt-badge:hover > span {
+    background: var(--text-strong);
+    color: var(--bg-1);
+  }
 }
 .alt-description.overlay { z-index: 210; }
 .alt-text {
@@ -671,7 +677,9 @@ button.file-link {
   border-radius: 0;
 }
 .viewer-action { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 36px; padding: 0 8px; border-radius: var(--r-control); color: var(--on-media); font: 500 14px/20px var(--font); }
-.viewer-action:hover { background: var(--on-media-fill-hover); }
+@media (hover: hover) {
+  .viewer-action:hover { background: var(--on-media-fill-hover); }
+}
 .lightbox-nav {
   position: absolute;
   top: 50%;
@@ -1084,7 +1092,9 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 .ephemeral { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 /* Dismiss message is a link, in the theme's link colour. */
 .ephemeral button { color: var(--link); font: inherit; }
-.ephemeral button:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .ephemeral button:hover { text-decoration: underline; }
+}
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .ephemeral button { min-height: 32px; }
 }
@@ -1212,8 +1222,10 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   font: 500 14px/18px var(--font);
   color: var(--text);
 }
-.poll-answer:enabled:hover {
-  background: var(--fill-selected);
+@media (hover: hover) {
+  .poll-answer:enabled:hover {
+    background: var(--fill-selected);
+  }
 }
 .poll-fill {
   position: absolute;

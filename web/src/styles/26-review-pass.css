@@ -163,8 +163,10 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
     background: var(--fill-row-hover);
   }
 }
-.thread-card:hover {
-  background: var(--bg-4);
+@media (hover: hover) {
+  .thread-card:hover {
+    background: var(--bg-4);
+  }
 }
 .message-actions > button.quick {
   font-family: var(--emoji-font), sans-serif;

@@ -129,9 +129,11 @@
   width: 20px;
   height: 20px;
 }
-.reactions-tab:hover {
-  background: var(--fill-hover);
-  color: var(--text);
+@media (hover: hover) {
+  .reactions-tab:hover {
+    background: var(--fill-hover);
+    color: var(--text);
+  }
 }
 .reactions-tab.on {
   background: var(--active);

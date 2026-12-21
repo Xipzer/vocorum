@@ -205,7 +205,9 @@
 }
 .queue-tag.bad { display: block; min-width: 0; color: var(--danger-text); white-space: normal; flex-shrink: 1; }
 .queue-tag.link { border-radius: var(--r-inline); color: var(--text-muted); }
-.queue-tag.link:hover { color: var(--text-strong); text-decoration: underline; }
+@media (hover: hover) {
+  .queue-tag.link:hover { color: var(--text-strong); text-decoration: underline; }
+}
 .queue-again {
   margin-left: 2px;
   border-radius: var(--r-inline);

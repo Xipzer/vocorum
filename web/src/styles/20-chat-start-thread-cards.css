@@ -64,8 +64,13 @@
 .message.thread-created .clip > span {
   overflow-wrap: anywhere;
 }
-.message.thread-created .all-threads:is(:hover, :focus-visible) {
+.message.thread-created .all-threads:focus-visible {
   text-decoration: underline;
+}
+@media (hover: hover) {
+  .message.thread-created .all-threads:hover {
+    text-decoration: underline;
+  }
 }
 .message.thread-created .message-time {
   display: inline-block;

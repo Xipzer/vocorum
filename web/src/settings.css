@@ -2410,7 +2410,9 @@ select.settings-input {
   font: inherit;
   cursor: pointer;
 }
-.settings-health-hidden:hover {
-  color: var(--text-strong);
-  text-decoration: underline;
+@media (hover: hover) {
+  .settings-health-hidden:hover {
+    color: var(--text-strong);
+    text-decoration: underline;
+  }
 }

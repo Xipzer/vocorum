@@ -620,10 +620,17 @@
   color: #fff;
   border-radius: 8px;
 }
-.composer .send:is(:hover, :active):not(:disabled) {
+.composer .send:active:not(:disabled) {
   --send-fill: color-mix(in srgb, var(--accent) 88%, #000);
   background: var(--send-fill);
   color: #fff;
+}
+@media (hover: hover) {
+  .composer .send:hover:not(:disabled) {
+    --send-fill: color-mix(in srgb, var(--accent) 88%, #000);
+    background: var(--send-fill);
+    color: #fff;
+  }
 }
 .composer .send > svg {
   width: 18px;
@@ -655,9 +662,15 @@
   --rec-ink: var(--text-muted);
 }
 .composer .mic.send,
-.composer .mic.send:is(:hover, :active):not(:disabled) {
+.composer .mic.send:active:not(:disabled) {
   background: var(--rec-fill, var(--send-fill));
   color: var(--rec-ink, #fff);
+}
+@media (hover: hover) {
+  .composer .mic.send:hover:not(:disabled) {
+    background: var(--rec-fill, var(--send-fill));
+    color: var(--rec-ink, #fff);
+  }
 }
 
 /* The recording bar, measured from Discord on iPhone: a bin where the + was, a 5.3pt red
@@ -1094,13 +1107,20 @@ html[data-kb-overlay] .sidebar.open.with-rail > .side-main::before { pointer-eve
 .new-thread-model .model-pill-level,
 .new-thread-model .model-pill > svg { flex: none; }
 .new-thread-model button { cursor: pointer; }
-.new-thread-model button.model-pill:hover,
 .new-thread-model button.model-pill:active,
 .new-thread-model button.model-pill[aria-expanded='true'] {
   background: var(--fill-hover);
   color: var(--text-strong);
 }
-.new-thread-model button.model-bubble:hover { background: var(--fill-control-hover); }
+@media (hover: hover) {
+  .new-thread-model button.model-pill:hover {
+    background: var(--fill-hover);
+    color: var(--text-strong);
+  }
+}
+@media (hover: hover) {
+  .new-thread-model button.model-bubble:hover { background: var(--fill-control-hover); }
+}
 .new-thread-model.changed .model-pill { box-shadow: inset 0 0 0 1px var(--accent); color: var(--text-strong); }
 .new-thread-model.fixed .model-pill { padding-left: 4px; }
 .new-thread-model-note {

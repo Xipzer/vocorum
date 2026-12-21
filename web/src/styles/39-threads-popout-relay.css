@@ -46,9 +46,11 @@
   width: var(--threads-popout-pic);
   height: var(--threads-popout-pic);
 }
-.threads-popout-row:hover {
-  background: var(--fill-menu-hover);
-  color: var(--text-strong);
+@media (hover: hover) {
+  .threads-popout-row:hover {
+    background: var(--fill-menu-hover);
+    color: var(--text-strong);
+  }
 }
 .threads-popout-name {
   min-width: 0;

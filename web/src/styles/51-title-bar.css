@@ -82,16 +82,20 @@ html[data-chrome] #root > :not(.titlebar) {
   color: var(--text-muted);
   transition: background var(--fast), color var(--fast);
 }
-.titlebar-controls button:hover {
-  background: rgb(var(--tint-rgb) / 0.08);
-  color: var(--text-strong);
+@media (hover: hover) {
+  .titlebar-controls button:hover {
+    background: rgb(var(--tint-rgb) / 0.08);
+    color: var(--text-strong);
+  }
 }
 .titlebar-controls button:active {
   background: rgb(var(--tint-rgb) / 0.12);
 }
-.titlebar-controls button.close:hover {
-  background: #c42b1c;
-  color: #fff;
+@media (hover: hover) {
+  .titlebar-controls button.close:hover {
+    background: #c42b1c;
+    color: #fff;
+  }
 }
 .titlebar-controls button.close:active {
   background: #b0281a;

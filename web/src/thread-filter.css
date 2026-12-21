@@ -5,7 +5,10 @@
 .mark-options { position:absolute; inset-inline-end:0; top:100%; z-index:21; margin:4px 0 0; padding:6px; min-width:172px; background:var(--sheet); border:1px solid var(--line-raised); border-radius:var(--r-float); color:var(--text); }
 .mark-options legend { float:left; width:100%; padding:4px 8px; font:600 13px/18px var(--font); }
 .mark-options label { clear:both; display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:var(--r-control); font:500 14px/20px var(--font); cursor:pointer; }
-.mark-options label:hover,.mark-options label:focus-within { background:var(--fill-hover); }
+.mark-options label:focus-within { background:var(--fill-hover); }
+@media (hover: hover) {
+  .mark-options label:hover { background:var(--fill-hover); }
+}
 .mark-options input { width:16px; height:16px; margin:0; accent-color:var(--accent); }
 .mark-swatch { width:5px;height:10px;border-radius:0 8px 8px 0;background:var(--text-strong); }
 .mark-swatch.s0 { background:var(--busy); } .mark-swatch.s1 { background:var(--accent); } .mark-swatch.s2 { background:var(--danger); } .mark-swatch.s4 { background:transparent; border:1px solid var(--text-muted); }

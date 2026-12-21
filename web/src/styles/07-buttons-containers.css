@@ -9,9 +9,13 @@
   margin-top: 6px;
 }
 .action-row .button.primary,
-.action-row .button.primary:hover:not(:disabled),
 .action-row .button.danger {
   box-shadow: var(--button-ring);
+}
+@media (hover: hover) {
+  .action-row .button.primary:hover:not(:disabled) {
+    box-shadow: var(--button-ring);
+  }
 }
 .button {
   display: inline-flex;
@@ -275,7 +279,10 @@
 }
 .new-bar + .voice-mini { margin-top: var(--new-bar-height); }
 .voice-mini button { height: 44px; border-radius: var(--r-control); }
-.voice-mini button:is(:hover, :focus-visible) { background: var(--fill-hover); }
+.voice-mini button:focus-visible { background: var(--fill-hover); }
+@media (hover: hover) {
+  .voice-mini button:hover { background: var(--fill-hover); }
+}
 .voice-mini-toggle, .voice-mini-close { flex: none; width: 44px; display: grid; place-items: center; }
 .voice-mini-toggle svg { background: var(--accent); color: var(--accent-ink); padding: 8px; box-sizing: content-box; border-radius: 50%; }
 .voice-mini-close { color: var(--text-muted); }

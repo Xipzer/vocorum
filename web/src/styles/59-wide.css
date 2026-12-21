@@ -29,11 +29,19 @@
     touch-action: none;
     cursor: col-resize;
   }
-  .thread-divider:is(:hover, :active, :focus-visible)::before {
+  .thread-divider:is(:active, :focus-visible)::before {
     content: '';
     position: absolute;
     inset: 0 3px;
     background: var(--accent);
+  }
+  @media (hover: hover) {
+    .thread-divider:hover::before {
+      content: '';
+      position: absolute;
+      inset: 0 3px;
+      background: var(--accent);
+    }
   }
   .side-panel.split-panel {
     --panel-floats: clamp(0px, (var(--panel-min) - var(--panel-room)) * 9999, 1px);

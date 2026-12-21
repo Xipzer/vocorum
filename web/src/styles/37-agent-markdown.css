@@ -113,9 +113,11 @@
   cursor: pointer;
   transition: background var(--t-fast), color var(--t-fast);
 }
-.relay-toggle:hover {
-  background: var(--fill-control-hover);
-  color: var(--text-strong);
+@media (hover: hover) {
+  .relay-toggle:hover {
+    background: var(--fill-control-hover);
+    color: var(--text-strong);
+  }
 }
 .relay-toggle svg {
   /* Not the colour-fade time, which is nothing on a touch screen: the chevron turns there too. */
@@ -144,10 +146,12 @@
   background: var(--mention-bg);
   transition: background var(--t-snap), color var(--t-snap);
 }
-.markdown .mention:hover,
-.used-command:hover {
-  background: var(--mention-hover-bg);
-  color: var(--mention-hover-text);
+@media (hover: hover) {
+  .markdown .mention:hover,
+  .used-command:hover {
+    background: var(--mention-hover-bg);
+    color: var(--mention-hover-text);
+  }
 }
 /* The command's glyph, measured on Discord's desktop app: 10 with 2 after it, on the text's line. */
 .used-command {
@@ -164,19 +168,25 @@
   color: rgb(var(--role));
   background: rgb(var(--role) / 0.1);
 }
-.markdown .role-mention:hover {
-  background: rgb(var(--role) / 0.3);
-  color: rgb(var(--role));
+@media (hover: hover) {
+  .markdown .role-mention:hover {
+    background: rgb(var(--role) / 0.3);
+    color: rgb(var(--role));
+  }
 }
 /* In a message that mentions him the row is tinted already: a pill underlines on hover instead. */
-.message.mentioned .markdown .mention:hover {
-  background: var(--mention-bg);
-  color: var(--mention-text);
-  text-decoration: underline;
+@media (hover: hover) {
+  .message.mentioned .markdown .mention:hover {
+    background: var(--mention-bg);
+    color: var(--mention-text);
+    text-decoration: underline;
+  }
 }
-.message.mentioned .markdown .role-mention:hover {
-  background: rgb(var(--role) / 0.1);
-  color: rgb(var(--role));
+@media (hover: hover) {
+  .message.mentioned .markdown .role-mention:hover {
+    background: rgb(var(--role) / 0.1);
+    color: rgb(var(--role));
+  }
 }
 .markdown .muted-mention {
   color: var(--text-muted);
@@ -210,8 +220,10 @@
   background: rgb(var(--tint-rgb) / 0.06);
   font-variant-numeric: tabular-nums;
 }
-.spoiler:not(.shown):hover {
-  background: var(--spoiler-bg-hover);
+@media (hover: hover) {
+  .spoiler:not(.shown):hover {
+    background: var(--spoiler-bg-hover);
+  }
 }
 /* Emoji images (Twemoji and custom): text size in names and labels, 22px in messages, as
    Discord. Selected, they copy as the emoji. */
@@ -384,7 +396,9 @@ img.emoji.jumbo {
   color: var(--text-muted);
   cursor: pointer;
 }
-.codeblock-fold:hover {
-  color: var(--text-strong);
-  text-decoration: underline;
+@media (hover: hover) {
+  .codeblock-fold:hover {
+    color: var(--text-strong);
+    text-decoration: underline;
+  }
 }

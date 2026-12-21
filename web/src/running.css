@@ -6,7 +6,10 @@
 .run-head[data-selecting=true] { position: sticky; top: 0; z-index: 2; background: var(--bg-2); box-shadow: inset 0 -1px var(--line); }
 .run-select, .run-bar { font: 500 14px/20px var(--font); }
 .run-bar button { height: 32px; padding: 0 8px; border-radius: var(--r-control); }
-.run-bar button:hover, .run-model button:hover { background: var(--fill-hover); color: var(--text-strong); }
+@media (hover: hover) {
+  .run-bar button:hover,
+  .run-model button:hover { background: var(--fill-hover); color: var(--text-strong); }
+}
 .run-bar { flex-wrap: wrap; }
 :is(.run-bar,.run-tools) button:disabled { color: var(--text-faint); opacity: var(--disabled-opacity); }
 .run-group { gap: 8px; margin-top: 6px; min-height: 32px; max-width: 100%; color: var(--text-faint); font: 500 12px/16px var(--font); overflow-wrap: anywhere; }
@@ -28,8 +31,14 @@
 .run-tools .icon-button { width: 30px; height: 30px; }
 /* Stop ends work, so it carries a hint of the danger colour; Dismiss only hides the row and stays neutral. */
 .run-tools [aria-label="Stop"]:enabled { color: color-mix(in srgb, var(--danger-text) 55%, var(--text-muted)); }
-.run-tools [aria-label="Stop"]:enabled:is(:hover, :focus-visible) { color: var(--danger-text); background: color-mix(in srgb, var(--danger) 14%, transparent); }
-.run-tools [aria-label="Dismiss"]:is(:hover, :focus-visible) { color: var(--text-strong); background: var(--fill-hover); }
+.run-tools [aria-label="Stop"]:enabled:focus-visible { color: var(--danger-text); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+@media (hover: hover) {
+  .run-tools [aria-label="Stop"]:enabled:hover { color: var(--danger-text); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+}
+.run-tools [aria-label="Dismiss"]:focus-visible { color: var(--text-strong); background: var(--fill-hover); }
+@media (hover: hover) {
+  .run-tools [aria-label="Dismiss"]:hover { color: var(--text-strong); background: var(--fill-hover); }
+}
 .run-row:focus-within .run-tools { opacity: 1; pointer-events: auto; }
 .run-row:focus-within:has(.run-tools) .ov-age { visibility: hidden; }
 /* Hovering brings the checkbox and the tools up only where a pointer hovers. On touch a hold opens

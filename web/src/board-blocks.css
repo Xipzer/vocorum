@@ -36,7 +36,9 @@
 .bb-files { display: flex; flex-direction: column; }
 .bb-files > .ws-meta { padding: 0 0 6px; }
 .bb-file { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 6px; margin: 0 -6px; border-radius: var(--r-inline); text-align: start; color: var(--text); }
-.bb-file:hover { background: var(--fill-hover); }
+@media (hover: hover) {
+  .bb-file:hover { background: var(--fill-hover); }
+}
 .bb-change { width: 18px; flex: none; font: 700 12px/16px var(--mono); text-align: center; color: var(--warn-text); }
 .bb-change[data-change='A'] { color: var(--ok-text); }
 .bb-change[data-change='D'] { color: var(--danger-text); }

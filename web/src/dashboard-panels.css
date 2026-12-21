@@ -35,7 +35,10 @@
   & .db-meter-track, & .db-meter-detail { flex-basis: 100%; }
   & .db-machine-acts:not(:empty) { border-top: 1px solid var(--line-raised); padding-top: 10px; flex-wrap: wrap; }
   & .db-machine-acts .button.db-small { min-height: 32px; padding-inline: 12px; border-radius: var(--r-control); color: var(--text); background: var(--fill-hover); }
-  & .db-machine-acts .button.db-small:is(:hover,:focus-visible,[aria-pressed=true]) { background: var(--fill-press); color: var(--text-strong); }
+  & .db-machine-acts .button.db-small:is(:focus-visible, [aria-pressed=true]) { background: var(--fill-press); color: var(--text-strong); }
+  @media (hover: hover) {
+    & .db-machine-acts .button.db-small:hover { background: var(--fill-press); color: var(--text-strong); }
+  }
   & .db-log-body { max-height: none; }
   & .db-h { margin: 8px 0 12px; }
   & .db-accts { display: grid; gap: 10px; }

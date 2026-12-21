@@ -71,7 +71,10 @@
   font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font);
   transition: color var(--fast), background-color var(--fast), opacity var(--fast);
 }
-.job-jump:is(:hover, :focus-visible) { color: var(--text-strong); background: var(--fill-hover); }
+.job-jump:focus-visible { color: var(--text-strong); background: var(--fill-hover); }
+@media (hover: hover) {
+  .job-jump:hover { color: var(--text-strong); background: var(--fill-hover); }
+}
 @media (hover: hover) and (pointer: fine) {
   .job-jump {
     position: absolute;
@@ -99,7 +102,10 @@
   font: var(--fw-semibold) var(--fs-meta) / var(--lh-meta) var(--font);
 }
 .job-stop:disabled { color: var(--text-muted); }
-.job-stop:enabled:is(:hover, :focus-visible) { background: var(--bg-4); }
+.job-stop:enabled:focus-visible { background: var(--bg-4); }
+@media (hover: hover) {
+  .job-stop:enabled:hover { background: var(--bg-4); }
+}
 /* The row's surface holds its button (the whole width of the row, as before) and the report under it. */
 .job-entry {
   flex: 1;
@@ -137,7 +143,10 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.job-entry:has(> .job-line:not(:disabled):is(:hover, :focus-visible)) { background: var(--bg-4); }
+.job-entry:has(> .job-line:not(:disabled):focus-visible) { background: var(--bg-4); }
+@media (hover: hover) {
+  .job-entry:has(> .job-line:not(:disabled):hover) { background: var(--bg-4); }
+}
 /* The report opens under the row and folds back into it on the Waiting panel's own clocks
    (--panel-in with --ease-out, --panel-out with --panel-out-ease); with reduced motion, at once. */
 .job-fold {

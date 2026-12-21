@@ -22,9 +22,11 @@
   margin-left: -4px;
   white-space: nowrap;
 }
-.crumb-parent:hover {
-  color: var(--text-strong);
-  background: var(--hover);
+@media (hover: hover) {
+  .crumb-parent:hover {
+    color: var(--text-strong);
+    background: var(--hover);
+  }
 }
 .crumb-parent svg,
 .chat-title .title-icon,
@@ -66,8 +68,10 @@
   /* Discord's field keeps its width when focused (measured 6 Dec); only its fill changes. */
   transition: background var(--fast);
 }
-.search-field:hover {
-  background: var(--bg-4);
+@media (hover: hover) {
+  .search-field:hover {
+    background: var(--bg-4);
+  }
 }
 .search-field span {
   flex: 1;
