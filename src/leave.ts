@@ -41,11 +41,22 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
     const written = { channels: 0, threads: 0 }
     const missing: string[] = []
 
-    const write = async (folder: string, channel: Row, title: string) => {
+    // Names are used more than once (threads mostly): each channel gets a name of its own in its
+    // folder, also where a disk takes capitals and small letters for the same. The later ones carry their id.
+    const taken = new Set<string>()
+    const named = (folder: string, channel: Row) => {
+      const id = String(channel['id'])
+      const name = safe(String(channel['name'] ?? id))
+      const free = [name, `${name} ${id}`].find((n) => !taken.has(path.join(folder, n).toLowerCase()))!
+      taken.add(path.join(folder, free).toLowerCase())
+      return free
+    }
+
+    const write = async (folder: string, as: string, channel: Row, title: string) => {
       const list = await rows(twin, 'SELECT id, authorId, content, timestamp, editedTimestamp, attachments, embeds, messageReference, pinned FROM Message WHERE channelId = ? ORDER BY length(id), id', [String(channel['id'])])
       if (!list.length) return
       fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
-      const base = path.join(folder, safe(String(channel['name'] ?? channel['id'])))
+      const base = path.join(folder, as)
       const md: string[] = [`# ${title}`, '']
       const jsonl: string[] = []
       let day = ''
@@ -59,12 +70,16 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
           const stored = files.get(a.id)
           const from = stored ? path.join(paths.root, 'attachments', a.id, stored) : null
           if (from && fs.existsSync(from)) {
-            const to = path.join(dir, 'files', id, safe(a.filename))
-            fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 })
+            const folder = path.join(dir, 'files', id)
+            fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
+            const name = safe(a.filename)
+            // Several pasted pictures of one message are all called image.png.
+            const to = path.join(folder, fs.existsSync(path.join(folder, name)) ? `${a.id} ${name}` : name)
             try {
               fs.linkSync(from, to)
             } catch {
-              fs.copyFileSync(from, to)
+              // Never onto a file that is there: it may be a link to one the hub keeps.
+              fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL)
             }
             copied++
             attached.push({ id: a.id, filename: a.filename, path: path.relative(dir, to) })
@@ -95,14 +110,18 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
       for (const c of channels.filter((c) => c['guildId'] === g['id'] && !THREAD_TYPES.has(Number(c['type'])) && Number(c['type']) !== 4)) {
         const category = c['parentId'] ? byId.get(String(c['parentId'])) : null
         const folder = category ? path.join(root, safe(String(category['name']))) : root
-        await write(folder, c, `#${c['name']} in ${g['name']}`)
-        for (const t of channels.filter((t) => THREAD_TYPES.has(Number(t['type'])) && t['parentId'] === c['id'])) await write(path.join(folder, `${safe(String(c['name']))} threads`), t, `${t['name']} (a thread in #${c['name']})`)
+        const as = named(folder, c)
+        await write(folder, as, c, `#${c['name']} in ${g['name']}`)
+        const threads = path.join(folder, `${as} threads`)
+        for (const t of channels.filter((t) => THREAD_TYPES.has(Number(t['type'])) && t['parentId'] === c['id'])) await write(threads, named(threads, t), t, `${t['name']} (a thread in #${c['name']})`)
       }
     }
     for (const dm of dms) {
       const other = String(dm['user_a']) === config.ownerUserId ? String(dm['user_b']) : String(dm['user_a'])
       const channel = byId.get(String(dm['channel_id']))
-      if (channel) await write(path.join(dir, 'direct messages'), { ...channel, name: dm['machine'] ? `${name(other)} on ${dm['machine']}` : name(other) }, `Direct messages with ${name(other)}`)
+      const folder = path.join(dir, 'direct messages')
+      const row = { ...channel, name: dm['machine'] ? `${name(other)} on ${dm['machine']}` : name(other) }
+      if (channel) await write(folder, named(folder, row), row, `Direct messages with ${name(other)}`)
     }
     const people = [...users.values()].map((u) => ({ id: String(u['id']), username: String(u['username']), name: u['globalName'] ?? null, bot: Boolean(Number(u['bot'])) }))
     fs.writeFileSync(path.join(dir, 'people.json'), `${JSON.stringify(people, null, 1)}\n`, { mode: 0o600 })
@@ -118,6 +137,7 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
         'files/<message id>/<file name>                every stored file, linked from the messages',
         'people.json                                   who each id is',
         '',
+        'When a name is used again in the same folder, the later ones have their id in the name.',
         'Other people\'s direct messages are not included.',
         ...(missing.length ? ['', `${missing.length} files were never stored on the hub (they stayed on Discord or were lost there):`, ...missing.slice(0, 200).map((m) => `  ${m}`)] : []),
         '',
