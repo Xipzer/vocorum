@@ -3,7 +3,7 @@
 // open, its CPU, memory and disk; the sessions (OverviewBody) on the page's own ground; the owner's accounts and keys on the right; and each machine's Kimaki log, read only.
 
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { call, type SessionSummary } from './api.ts'
+import type { SessionSummary } from './api.ts'
 import { EmbeddedPanels, Empty, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
 import { useKeepTab } from './tab-memory.ts'
 import { extensions } from './extensions.tsx'
@@ -14,7 +14,7 @@ import { TerminalPanel } from './Terminal.tsx'
 import { Replicas } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
-import { store, useMachineName, useStore } from './store.ts'
+import { useMachineName, useStore } from './store.ts'
 import { activeText, byUse, kindLine, makerTitle, named, share, shortName, slots, stateOf, stateText, moment, tightest, title, usable, usedLeft, resets, type PlanAccount, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { CountBadge } from './CountBadge.tsx'
@@ -22,71 +22,14 @@ import { accountMenu, activate as makeActive, PAID_KEY, PLAN_ACCOUNT_FEATURE } f
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { clockSeconds } from './text.ts'
 import { selectLog, useLogAccess, useMachineLog, type LogLine, type MachineLog } from './machine-log.ts'
+import { MACHINE_LIVE_FEATURE, useMachineLive, usePlans, type Machine } from './dashboard-reports.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
+export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
 
 // Hubs that send each machine's numbers and Kimaki log (docs/terminal.md) list these in
 // /client/state features. Until then those parts are not drawn at all.
-export const MACHINE_LIVE_FEATURE = 'machine-stats'
 export const TERMINAL_FEATURE = 'terminal'
 const useFeature = (name: string) => useStore((d) => d.state?.features?.includes(name) === true)
-
-// ---- live machine numbers: the machine's hub bot samples every 10 s, only while a page watches ----
-/** As the hub sends it: `cpu` is each core's percent at `at`. */
-export type MachineLive = { name: string; cpu: number[]; mem: { used: number; total: number }; disk: { used: number; total: number }; at: number }
-/** What the page draws: the cores' mean, and the last two minutes of it (one sample each 10 s). */
-type Machine = MachineLive & { load: number[] }
-const KEPT = 12
-
-const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
-
-function useMachineLive(on: boolean) {
-  const [live, setLive] = useState<Record<string, Machine>>({})
-  useEffect(() => {
-    if (!on) return
-    let stop = false
-    const read = () =>
-      call<{ machines: MachineLive[] }>('/client/machines/live')
-        .then(
-          (r) =>
-            !stop &&
-            setLive((was) =>
-              Object.fromEntries(
-                r.machines.map((m) => {
-                  const before = was[m.name]
-                  // A sample already counted (the same `at`) is not counted twice.
-                  const load = before && before.at === m.at ? before.load : [...(before?.load ?? []), mean(m.cpu)].slice(-KEPT)
-                  return [m.name, { ...m, load }]
-                }),
-              ),
-            ),
-        )
-        .catch(() => {})
-    read()
-    const id = window.setInterval(read, 10_000)
-    return () => {
-      stop = true
-      window.clearInterval(id)
-    }
-  }, [on])
-  return live
-}
-
-function usePlans() {
-  const [accounts, setAccounts] = useState<PlanAccount[] | null>(null)
-  const features = useStore((d) => d.state?.features)
-  useEffect(() => {
-    if (!features?.includes('plan-usage')) return
-    let live = true
-    const read = () => call<{ accounts: PlanAccount[] }>('/client/usage/plans').then((r) => live && setAccounts(r.accounts), () => {})
-    read()
-    const off = store.onEvent((type) => type === 'USAGE_PLANS' && read())
-    return () => {
-      live = false
-      off?.()
-    }
-  }, [features])
-  return accounts
-}
 
 // ---- small parts ----
 const gb = (bytes: number) => (bytes >= 1e12 ? `${+(bytes / 1e12).toFixed(1)} TB` : `${Math.round(bytes / 1e9)} GB`)
@@ -499,7 +442,7 @@ type Open = (id: string) => void
 
 function Stats({ onLog }: { onLog: Open }) {
   const machines = useStore(d => d.machines)
-  const live = useMachineLive(useFeature(MACHINE_LIVE_FEATURE))
+  const live = useMachineLive()
   const [terminal, setTerminal] = useState<string | null>(null)
   if (!machines.length) return <Empty icon="monitor" title="No machines connected" />
   const online = machines.filter(m => m.online !== false).length
@@ -588,7 +531,7 @@ function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     const id = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(id)
   }, [])
-  const live = useMachineLive(useFeature(MACHINE_LIVE_FEATURE))
+  const live = useMachineLive()
   const accounts = usePlans()
   const log = useMachineLog()
   const [terminal, setTerminal] = useState<string | null>(null)
