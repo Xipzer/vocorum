@@ -1,5 +1,6 @@
 import { BotTag } from './BotTag.tsx'
-import { CopyNotice, copyText } from './clipboard.tsx'
+import { copyText } from './clipboard.tsx'
+import { ActionNotice } from './action-notice.tsx'
 import { developerMode, idItems } from './developer.ts'
 import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
@@ -3709,7 +3710,7 @@ function Main() {
   return (
     <div className="app">
       <OfflineNotice />
-      <CopyNotice />
+      <ActionNotice />
       <MediaExport />
       {shareAgain && (
         <div className="offline-notice share-again" role="status">

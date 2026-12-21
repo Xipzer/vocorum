@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Icon } from './icons.tsx'
+import { noticeGuard, showActionResult } from './action-notice.tsx'
 
 // A menu has normally closed by the time the clipboard answers. Show its
 // result over the current view, without keeping any copied content there.
-type Result = { ok: boolean; label: string }
-let report: ((result: Result | null) => void) | undefined
+let dismiss: (() => void) | undefined
 let latest = 0
 
 export function showCopyResult(ok: boolean, label: string) {
   latest++
-  report?.({ ok, label })
+  dismiss = showActionResult(ok, label)
 }
 
 // Text and images share one clipboard. Retire the previous notice at the
 // next press, even if that write is refused or finishes out of order.
 export function beginCopy() {
   const attempt = ++latest
-  report?.(null)
-  return () => attempt === latest
+  const current = noticeGuard()
+  dismiss?.()
+  return () => attempt === latest && current()
 }
 
 export async function copyText(text: string, label = 'Copied', current?: () => boolean) {
@@ -28,11 +27,11 @@ export async function copyText(text: string, label = 'Copied', current?: () => b
   try {
     await navigator.clipboard.writeText(text)
   } catch {
-    if (valid()) report?.({ ok: false, label: 'Could not copy. Try again.' })
+    if (valid()) dismiss = showActionResult(false, 'Could not copy. Try again.')
     return false
   }
   if (!valid()) return false
-  if (label) report?.({ ok: true, label })
+  if (label) dismiss = showActionResult(true, label)
   return true
 }
 
@@ -50,22 +49,4 @@ export function useCopyMark() {
     timer.current = window.setTimeout(() => setCopied(null), 1500)
   }
   return { copied, copy }
-}
-
-export function CopyNotice() {
-  const [result, show] = useState<Result | null>(null)
-  useEffect(() => {
-    report = show
-    return () => { report = undefined; latest++ }
-  }, [])
-  useEffect(() => {
-    if (!result) return
-    const timer = window.setTimeout(() => show(null), 3000)
-    return () => window.clearTimeout(timer)
-  }, [result])
-  return result && createPortal(
-    <div role={result.ok ? 'status' : 'alert'} className="copy-notice">
-      <Icon name={result.ok ? 'check' : 'error'} size={16} />{result.label}
-    </div>, document.body,
-  )
 }

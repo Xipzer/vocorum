@@ -2,6 +2,7 @@
 // REST API and the event socket.
 
 import { keepClicked } from './chosen.ts'
+import { noticeGuard, showActionResult } from './action-notice.tsx'
 import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
@@ -656,6 +657,7 @@ class Store {
     this.batch(() => {
       if (handoff) {
         this.accountEpoch++
+        this.dismissDmError?.()
         // A call (a voice channel, a thread's talk) is the viewer's who joined it: it ends with him,
         // and the microphone with it.
         leaveCall()
@@ -2032,17 +2034,27 @@ class Store {
   // A direct message: the hub's one if it exists, else a new one; it joins the list at once.
   private openingDms = new Map<string, Promise<Channel>>()
   private dmChoice = 0
-  async openDm(to: { recipient_id: string } | { machine: string }) {
+  private dismissDmError?: () => void
+  // New message, profiles, the switcher and message menus all close before
+  // the hub answers. Only the desktop profile field stays to show its error.
+  async openDm(to: { recipient_id: string } | { machine: string }, feedback: 'notice' | 'inline' = 'notice') {
+    this.dismissDmError?.()
+    this.dismissDmError = undefined
     const choice = ++this.dmChoice
     const existing = this.data.state?.channels.find((c) => isDm(c) && ('machine' in to ? c.machine?.toLowerCase() === to.machine.toLowerCase() : !c.machine && c.recipients?.some((u) => u.id === to.recipient_id)))
     if (existing) return existing
     const from = location.hash
     const account = this.data.state?.me.id
-    const key = `${account}:${'machine' in to ? `machine:${to.machine.toLowerCase()}` : to.recipient_id}`
+    const viewer = this.viewerGuard(), mounted = noticeGuard()
+    const current = () => viewer() && choice === this.dmChoice && location.hash === from && this.data.state?.me.id === account
+    const key = `${this.accountEpoch}:${account}:${'machine' in to ? `machine:${to.machine.toLowerCase()}` : to.recipient_id}`
     const load = this.openingDms.get(key) ?? api.openDm(to).finally(() => this.openingDms.delete(key))
     this.openingDms.set(key, load)
-    const c = await load
-    if (choice !== this.dmChoice || location.hash !== from || this.data.state?.me.id !== account) throw new DOMException('Navigation changed', 'AbortError')
+    const c = await load.catch(error => {
+      if (feedback === 'notice' && current() && mounted()) this.dismissDmError = showActionResult(false, 'Could not open the conversation. Try again.')
+      throw error
+    })
+    if (!current()) throw new DOMException('Navigation changed', 'AbortError')
     this.addUsers(c.recipients ?? [])
     this.upsertChannel({ ...c, guild_id: DM_GUILD })
     return c

@@ -75,6 +75,7 @@ test.skipIf(!ready)('a failed DM open or outbox write leaves the profile message
     await field.press('Enter')
     const error = p.locator('.profile-message [role=alert]')
     await expect.poll(() => error.count()).toBe(1)
+    expect(await p.getByText('Could not open the conversation. Try again.', { exact: true }).count()).toBe(1)
     expect(await field.inputValue()).toBe('Keep this message')
     await p.evaluate(() => {
       const original = Storage.prototype.setItem
@@ -145,3 +146,68 @@ test.skipIf(!ready)('a phone keeps the Message button', async () => {
     expect(await card.locator('.profile-message').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const source of ['New message', 'profile'] as const)
+  test.skipIf(!ready)(`${source}: a refused conversation is visible after the menu closes and can be retried`, async () => {
+    const p = await f.page('phone', {}, { ios: true })
+    try {
+      await withPerson(p)
+      let attempts = 0
+      await p.route('**/client/dms', r => {
+        if (r.request().method() !== 'POST') return r.continue()
+        return ++attempts === 1 ? r.fulfill({ status: 503, json: { message: 'Unavailable' } })
+          : r.fulfill({ json: { id: '303', type: 1, recipients: [person] } })
+      })
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (source === 'New message') {
+        await p.getByRole('button', { name: 'Channels' }).first().tap()
+        await p.locator('.rail-item[aria-label="Direct messages"]').first().tap()
+      }
+      const choose = async () => {
+        if (source === 'New message') {
+          await p.getByRole('button', { name: source, exact: true }).first().tap()
+          await p.locator('.sheet-item', { hasText: 'Sample' }).first().tap()
+        } else {
+          if (!await p.locator('.member', { hasText: 'Sample' }).first().isVisible()) await p.locator('.chat-header .chat-title').tap()
+          await p.locator('.member', { hasText: 'Sample' }).first().tap()
+          await p.locator('.profile-sheet').getByRole('button', { name: 'Message', exact: true }).tap()
+        }
+      }
+      await choose()
+      const alert = p.getByRole('alert').filter({ hasText: 'Could not open the conversation. Try again.' })
+      await expect.poll(() => attempts).toBe(1)
+      await expect.poll(() => alert.isVisible(), { timeout: 2000 }).toBe(true)
+      await choose()
+      await expect.poll(() => p.evaluate(() => location.hash)).toBe('#/c/303')
+      expect(attempts).toBe(2)
+      expect(await alert.count()).toBe(0)
+    } finally { await p.context().close() }
+  }, 45_000)
+
+test.skipIf(!ready)('a late New message refusal stays out of the next channel', async () => {
+  const p = await f.page('desktop')
+  const release = Promise.withResolvers<void>()
+  try {
+    await withPerson(p)
+    await p.route('**/client/dms', async r => {
+      if (r.request().method() !== 'POST') return r.continue()
+      await release.promise
+      await r.fulfill({ status: 503, json: { message: 'Unavailable' } })
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.rail-item[aria-label="Direct messages"]').first().click()
+    await p.getByRole('button', { name: 'New message', exact: true }).first().click()
+    const pending = p.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/client/dms'))
+    await p.locator('.sheet-item', { hasText: 'Sample' }).first().click()
+    await pending
+    await p.evaluate(id => { location.hash = `#/c/${id}` }, f.demo.website.id)
+    const draft = p.locator('.app > .chat .composer textarea').first()
+    await draft.fill('Keep this here')
+    const done = p.waitForResponse(r => r.url().endsWith('/client/dms') && r.status() === 503)
+    release.resolve()
+    await (await done).finished()
+    await p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    expect(await p.getByText('Could not open the conversation. Try again.').count()).toBe(0)
+    expect(await draft.inputValue()).toBe('Keep this here')
+  } finally { release.resolve(); await p.context().close() }
+}, 45_000)
