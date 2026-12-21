@@ -1,0 +1,130 @@
+import { afterEach, expect, test, vi } from 'vitest'
+import { api, type HubState, type Message } from '../web/src/api.ts'
+import { store } from '../web/src/store.ts'
+
+const row = (id: string, content = id) => ({ id, content, channel_id: '8', author: { id: '7' } } as Message)
+const page = () => Promise.withResolvers<Awaited<ReturnType<typeof api.messages>>>()
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+function setup() {
+  vi.stubGlobal('window', globalThis)
+  const s = new (store.constructor as new () => typeof store)()
+  s.data.state = { bot: { id: '1' }, me: { id: '2' }, guilds: [], channels: [],
+    threads: [{ id: '8', parent_id: '5', type: 11, permissions: '68608' }] } as unknown as HubState
+  s.data.messages['8'] = { list: [row('11'), row('12')], staleFrom: '12', hasMore: true, kept: true, loading: false }
+  const close = s.show('8')
+  const state = Promise.withResolvers<void>()
+  vi.spyOn(s, 'loadState').mockReturnValueOnce(state.promise)
+  const read = vi.spyOn(api, 'messages')
+  const current = () => s.data.messages['8']!
+  const refresh = () => s.loadMessages('8', { refresh: true, inPlace: true })
+  const earlier = () => s.loadMessages('8', { older: true })
+  return { s, state, close, current, read, refresh, earlier }
+}
+
+test.each(['short', 'long', 'denied', 'closed', 'state failed'] as const)('resume gets the saved page before earlier history: %s', async kind => {
+  const { s, state, close, current, read, refresh, earlier } = setup()
+  const first = page(), latest = page(), previous = page()
+  read.mockImplementation((_id, before) => before ? previous.promise : latest.promise).mockReturnValueOnce(first.promise)
+  const retry = vi.spyOn(s as any, 'retryState').mockImplementation(() => {})
+  s.data.online = true
+  const initial = refresh()
+  const resume = s.resync()
+  first.resolve({ messages: [row('11', 'retired')], hasMore: false, privateReplies: [row('15')] })
+  await initial
+  expect(current().list.map(m => m.content)).toEqual(['11', '12'])
+  expect(s.data.privateReplies['8']).toBeUndefined()
+  const fill = earlier()
+  expect(current().loading).toBe(true)
+  expect.soft(read).toHaveBeenCalledOnce()
+  if (kind === 'closed') close()
+  const idle: boolean[] = []
+  const off = s.subscribe(() => { if (current().kept) idle.push(!current().loading) })
+  if (kind === 'state failed') state.reject(new Error('offline'))
+  else state.resolve()
+  await vi.waitFor(() => expect(read.mock.calls.map(c => c[1])).toEqual([undefined, undefined]))
+  off()
+  // Only visible refreshes start in the handoff batch. A closed chat
+  // waits for the visible queue and then starts in a background worker.
+  if (kind === 'closed') expect(idle.at(-1)).toBe(false)
+  else expect(idle).not.toContain(true)
+  if (kind === 'denied') s.data.pendingAccess = new Set(['*'])
+  latest.resolve({ messages: [row('11', 'updated')], hasMore: kind === 'long' })
+  if (kind === 'long') {
+    await vi.waitFor(() => expect(read.mock.calls.map(c => c[1])).toEqual([undefined, undefined, '11']))
+    expect(current().list.map(m => m.content)).toEqual(['updated'])
+    previous.resolve({ messages: [row('10')], hasMore: false })
+  }
+  await Promise.all([fill, resume])
+  expect(current().loading).toBe(false)
+  expect(current().list.map(m => m.content)).toEqual(kind === 'denied' ? ['11', '12'] : kind === 'long' ? ['10', 'updated'] : ['updated'])
+  expect(retry).toHaveBeenCalledTimes(kind === 'state failed' ? 1 : 0)
+  if (kind !== 'closed') close()
+})
+
+test('a normal live page still pages while the connection resumes', async () => {
+  const { s, state, close, current, read, earlier } = setup()
+  current().kept = undefined
+  read.mockResolvedValueOnce({ messages: [row('10')], hasMore: false })
+    .mockResolvedValueOnce({ messages: [row('11')], hasMore: true })
+  const resume = s.resync()
+  await earlier()
+  expect(read.mock.calls.map(c => c[1])).toEqual(['11'])
+  state.resolve()
+  await resume
+  expect(current().list.map(m => m.id)).toEqual(['10', '11'])
+  close()
+})
+
+test('a second greeting inherits the pending replacement when the first state finishes late', async () => {
+  const { s, state, close, current, read, refresh, earlier } = setup()
+  const first = page(), latest = page()
+  const next = Promise.withResolvers<void>()
+  vi.mocked(s.loadState).mockReturnValueOnce(next.promise)
+  read.mockReturnValueOnce(first.promise).mockReturnValueOnce(latest.promise)
+  const initial = refresh()
+  const resume = s.resync()
+  first.resolve({ messages: [], hasMore: false })
+  await initial
+  const fill = earlier()
+  const replacement = s.resync()
+  state.resolve()
+  await resume
+  expect(current().loading).toBe(true)
+  expect(read).toHaveBeenCalledOnce()
+  next.resolve()
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  latest.resolve({ messages: [row('11', 'updated')], hasMore: false })
+  await Promise.all([replacement, fill])
+  expect(current().loading).toBe(false)
+  expect(current().list.map(m => m.content)).toEqual(['updated'])
+  expect(read).toHaveBeenCalledTimes(2)
+  close()
+})
+
+test('a failed earlier read reaches the waiting reader and cannot stall another chat', async () => {
+  const { s, state, close, current, read, refresh, earlier } = setup()
+  const first = page(), prior = page()
+  read.mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ messages: [row('11', 'updated')], hasMore: true })
+    .mockReturnValueOnce(prior.promise)
+    .mockResolvedValueOnce({ messages: [], hasMore: false })
+  s.data.messages['9'] = { list: [], hasMore: true, loading: false }
+  s.data.online = true
+  const initial = refresh()
+  const resume = s.resync()
+  first.resolve({ messages: [], hasMore: false })
+  await initial
+  let settled = false
+  const fill = earlier().finally(() => { settled = true })
+  state.resolve()
+  await resume
+  expect(settled).toBe(false)
+  expect(read.mock.calls.map(([id, before]) => [id, before])).toEqual([['8', undefined], ['8', undefined], ['8', '11'], ['9', undefined]])
+  expect(current().list.map(m => m.content)).toEqual(['updated'])
+  prior.reject(new Error('Earlier page failed'))
+  await expect(fill).rejects.toThrow('Earlier page failed')
+  expect(current().loading).toBe(false)
+  expect(current().hasMore).toBe(true)
+  close()
+})

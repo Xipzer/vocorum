@@ -608,6 +608,8 @@ class Store {
   private snapshots = 0
   // Each resync (a reconnect or a missed frame): a catch-up begun before it cannot cover what it missed.
   private gaps = 0
+  // Earlier history requested from a saved page before resumed state arrived.
+  private resuming?: Map<string, (read?: Promise<void>) => void>
   private settled: { connection: number; snapshot: number } | null = null
 
   private duringStateLoad(type: string, data: any) {
@@ -751,6 +753,8 @@ class Store {
         this.asking.clear()
         for (const controller of this.initialPages.values()) controller.abort()
         this.initialPages.clear()
+        for (const finish of this.resuming?.values() ?? []) finish()
+        this.resuming?.clear()
         this.refreshAfter.clear()
         this.currentReads.clear()
         this.readingHistory.clear()
@@ -1397,7 +1401,7 @@ class Store {
   // `inPlace`: a view showing this channel catches up (a reconnect or wake) and keeps what it
   // shows. Only the newest page is fetched, and if it does not reach the loaded messages the
   // space between them is a gap, which the open chat then loads by itself (fillGap).
-  async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}): Promise<void> {
+  async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}, earlier?: (read: Promise<void>) => void): Promise<void> {
     const epoch = this.accountEpoch
     // A chat not in memory that this device kept (message-cache.ts): its kept page shows at once,
     // as a list caught up in place, stale from its newest message, so live ones wait for the
@@ -1435,6 +1439,15 @@ class Store {
       this.initialPages.delete(channelId)
     } else if (current && !older && !refresh) return
     if (older && (!current || !current.hasMore)) return
+    // A greeting can retire the first read while the saved chat still
+    // shows. Honour an earlier request now (so the reader holds its place),
+    // but wait for the replacement to establish the actual cursor.
+    const resuming = this.resuming
+    if (older && current?.kept && resuming) {
+      const done = new Promise<void>(resolve => resuming.set(channelId, resolve))
+      this.setMessages(channelId, { ...current, loading: true }, false)
+      return done
+    }
     // Live rows can precede the very first history response. They are not a
     // cached page, even when a reconnect or a manual retry takes over.
     const firstPage = !older && (!current || current.initialPending || current.initialFailed)
@@ -1531,6 +1544,11 @@ class Store {
       }
       this.catchUpOver(channelId)
       this.showWaiting(channelId)
+      // Only the reader waits for earlier history (and sees its errors).
+      // Other chats can resume as soon as this newest page is current.
+      if (earlier && this.shown.has(channelId) && history.valid() && this.data.messages[channelId]?.hasMore) {
+        earlier(this.loadMessages(channelId, { older: true }))
+      }
     } catch (error) {
       if (epoch !== this.accountEpoch || initial?.signal.aborted) return
       const now = this.data.messages[channelId]
@@ -3361,6 +3379,7 @@ class Store {
     const previous = this.data.state
     // A state load that fails is tried again, and does not hold back the messages.
     window.clearTimeout(this.stateRetry)
+    const resuming = this.resuming = new Map(this.resuming)
     await this.loadState(true).catch(() => this.retryState())
     for (const id of links) if (this.channel(id)) void this.loadLinks(id).catch(() => {})
     // A failed read batch may be the last action in the old chat. No new
@@ -3377,8 +3396,32 @@ class Store {
       else if (!(comparable && page.staleFrom && !page.loading && !page.waiting?.length && !page.overdue && !page.list.some((m) => m.local) &&
         !this.data.privateReplies[id]?.length && page.readAt && page.readAt === historyVersion(next, id))) rest.push(id)
     }
-    const refresh = async (id: string) => this.loadMessages(id, { refresh: true, inPlace: this.shown.has(id) }).catch(() => {})
-    await Promise.all(first.map(refresh))
+    const claimed = this.resuming === resuming
+    const refresh = async (id: string) => {
+      const earlier = claimed ? resuming.get(id) : undefined
+      try { await this.loadMessages(id, { refresh: true, inPlace: this.shown.has(id) }, earlier) }
+      catch { /* The chat owns its retry. */ }
+      finally { earlier?.() } // No cursor or a retired read: settle any unused request.
+    }
+    // Release only the loads this resync inherited. A new greeting takes
+    // their ownership too. Show no idle frame before the visible refresh.
+    const started: Promise<void>[] = []
+    this.batch(() => {
+      if (claimed) {
+        this.resuming = undefined
+        for (const [id, finish] of resuming) {
+          const page = this.data.messages[id]
+          this.refreshAfter.delete(id)
+          if (page?.kept && page.loading) this.setMessages(id, { ...page, loading: false }, false)
+          if (!page?.kept || !this.shown.has(id)) {
+            finish()
+            resuming.delete(id)
+          }
+        }
+      }
+      for (const id of first) started.push(refresh(id))
+    })
+    await Promise.all(started)
     let at = 0
     const worker = async () => {
       while (at < rest.length && this.data.online) {
