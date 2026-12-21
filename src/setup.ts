@@ -15,7 +15,7 @@ import { promisify } from 'node:util'
 import { deviceListener, HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner } from './folder-owner.ts'
-import { installTask, launchdFile, launchdLabel, NODE_MIN, nodeSupported, restartTask, serviceManager, taskState, tool, WINDOWS } from './platform.ts'
+import { installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, taskState, tool, WINDOWS } from './platform.ts'
 
 export { serviceManager }
 
@@ -401,9 +401,9 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
       if (!same) {
         fs.mkdirSync(path.dirname(file), { recursive: true })
         fs.writeFileSync(file, body)
-        await out('launchctl', ['bootout', `gui/${process.getuid?.()}`, file])
-        await out('launchctl', ['bootstrap', `gui/${process.getuid?.()}`, file])
-      } else if (restart) await out('launchctl', ['kickstart', '-k', `gui/${process.getuid?.()}/${launchdLabel(serviceName(paths))}`])
+      }
+      // Also one that is as it was but stopped.
+      await loadLaunchd(serviceName(paths), { changed: !same, restart })
       log({ step: 'service', status: same ? 'already' : 'done', detail: file })
     } else {
       const file = path.join(os.homedir(), `.config/systemd/user/${serviceName(paths)}.service`)

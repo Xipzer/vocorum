@@ -166,6 +166,26 @@ export async function launchdState(service: string): Promise<string | null> {
   return /^\s*state = (.+)$/m.exec(stdout)?.[1]?.trim() ?? 'unknown'
 }
 
+type Exec = (cmd: string, args: string[]) => Promise<unknown>
+
+// Loads a launchd agent, or makes sure the one that is loaded runs. changed: its file is new or was
+// written again. bootout returns before the old agent is gone, and until then launchd refuses to load
+// it again, so that is asked for until it is taken. What launchd refuses for good is an error.
+export async function loadLaunchd(service: string, { changed = false, restart = false, waitMs = 15_000, exec = (cmd, args) => run(cmd, args, { timeout: 15_000 }) }: { changed?: boolean; restart?: boolean; waitMs?: number; exec?: Exec } = {}): Promise<void> {
+  const domain = `gui/${process.getuid?.()}`
+  const target = `${domain}/${launchdLabel(service)}`
+  const refused = (...args: string[]) => exec('launchctl', args).then(() => null, (e: { stderr?: string; message: string }) => e.stderr?.trim() || e.message)
+  const loaded = (await refused('print', target)) === null
+  let error: string | null
+  if (loaded && !changed) error = await refused('kickstart', ...(restart ? ['-k'] : []), target)
+  else {
+    if (loaded) await refused('bootout', target)
+    const until = performance.now() + waitMs
+    while ((error = await refused('bootstrap', domain, launchdFile(service))) !== null && performance.now() < until) await new Promise((r) => setTimeout(r, 500))
+  }
+  if (error !== null) throw new Error(`${launchdLabel(service)} could not be started: ${error}`)
+}
+
 // Is there a service manager this user can install into? Containers and WSL often have none.
 // Windows: a Task Scheduler task (a real Windows service needs an administrator).
 export async function serviceManager(): Promise<'systemd' | 'launchd' | 'task' | null> {
@@ -280,12 +300,12 @@ async function installAgentService(service: AgentService, root: string, keep: bo
 <key>StandardOutPath</key><string>${xml(service.log)}</string><key>StandardErrorPath</key><string>${xml(service.log)}</string>
 </dict></plist>
 `
-    if (!fs.existsSync(file) || (!keep && fs.readFileSync(file, 'utf8') !== body)) {
+    const changed = !fs.existsSync(file) || (!keep && fs.readFileSync(file, 'utf8') !== body)
+    if (changed) {
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(file, body, { mode: 0o600 })
-      await out('launchctl', ['bootout', `gui/${process.getuid?.()}`, file])
-      await out('launchctl', ['bootstrap', `gui/${process.getuid?.()}`, file])
-    } else await out('launchctl', ['kickstart', `gui/${process.getuid?.()}/${launchdLabel(service.name)}`])
+    }
+    await loadLaunchd(service.name, { changed })
     return `launchd agent ${launchdLabel(service.name)}`
   }
   if (WINDOWS) {

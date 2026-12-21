@@ -48,7 +48,7 @@ export async function kimakiDefaults(
     return { changed: true, file }
   }
   if (platform === 'darwin') {
-    const { launchdFile } = await import('./platform.ts')
+    const { launchdFile, loadLaunchd } = await import('./platform.ts')
     const file = launchdFile(name)
     if (!fs.existsSync(file)) return null
     const text = fs.readFileSync(file, 'utf8')
@@ -59,8 +59,7 @@ export async function kimakiDefaults(
     if (!at) return { changed: false, file }
     const rewritten = program[0].replace(at[0], `${at[0]}${DEFAULT_ARGS.map((a) => `<string>${a}</string>`).join('')}`)
     fs.writeFileSync(file, text.replace(program[0], rewritten), { mode: 0o600 })
-    await exec('launchctl', ['bootout', `gui/${process.getuid?.()}`, file]).catch(() => {})
-    await exec('launchctl', ['bootstrap', `gui/${process.getuid?.()}`, file])
+    await loadLaunchd(name, { changed: true, exec })
     return { changed: true, file }
   }
   return null
