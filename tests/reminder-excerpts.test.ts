@@ -132,3 +132,26 @@ test.each(['mention', 'reminder', 'excerpt', 'note'])('access changes during the
     expect(await row(device, r.id)).toMatchObject({ status: losesChannel ? 'failed' : 'done', message: null })
   } finally { lookup.mockRestore() }
 })
+
+const nearCut = 'a'.repeat(144) + ' '
+test.each([
+  ['ordinary', 'Read ||hidden line|| later', 'Read Spoiler later'],
+  ['crossing the cut', nearCut + '||hidden line beyond the cut|| done', nearCut + 'Spoiler done'],
+  ['multiline', 'Read ||hidden\nline||\n later', 'Read Spoiler later'],
+  ['escaped marks', '\\|\\|literal\\|\\| and \\||literal\\||', '\\|\\|literal\\|\\| and \\||literal\\||'],
+  ['inline code', '`||literal||` and ||hidden||', '`||literal||` and Spoiler'],
+  ['fenced code', '```\n||literal||\n```', '``` ||literal|| ```'],
+  ['explicit note', 'Read ||hidden|| later', 'Read Spoiler later', 'My own reminder'],
+] as const)('reminder excerpts and due notices hide spoilers: %s', async (_case, content, expected, note: string = '') => {
+  const target = await t.hub.twin.simulateUserMessage({ channelId: demo.website.id, userId: t.config.ownerUserId, content })
+  const r = await remind(owner, target.id, note)
+  const saved = await row(owner, r.id)
+  const pending = await waitFor(() => updates.find(u => u.id === r.id && u.status === 'pending'))
+  const moved = await owner.json(`/client/schedules/${r.id}`, { method: 'PATCH', json: { at: at() } })
+  await t.hub.schedules.runDue(moved.next_at)
+  const done = await waitFor(() => updates.find(u => u.id === r.id && u.status === 'done'))
+  expect(saved.content).toBe(note)
+  expect(await t.hub.twin.prisma.message.findUnique({ where: { id: target.id } })).toMatchObject({ content })
+  expect.soft(bodies(target.id)).toEqual([note || expected])
+  for (const excerpt of [saved.message, pending.message, moved.message, done.message]) expect.soft(excerpt).toMatchObject({ content: expected })
+})
