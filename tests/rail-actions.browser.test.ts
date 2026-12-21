@@ -14,7 +14,7 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 test.skipIf(!behaviour)('right-clicking a second server targets only that server and keeps the chat', async () => {
-  const p = await f.page('desktop')
+  const p = await f.page('desktop', { 'developer-mode': '1' })
   try {
     await p.addInitScript(() => {
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { document.title = `Copied ${text}` } } })
@@ -35,7 +35,7 @@ test.skipIf(!behaviour)('right-clicking a second server targets only that server
 }, 30_000)
 
 test.skipIf(!behaviour)('the server icon can mute and unmute that server without switching chats', async () => {
-  const p = await f.page('desktop')
+  const p = await f.page('desktop', { 'developer-mode': '1' })
   try {
     const origin = `#/c/${f.demo.kimaki.id}`
     await f.go(p, origin)
@@ -67,7 +67,7 @@ test.skipIf(!behaviour)('the server icon can mute and unmute that server without
 }, 30_000)
 
 test.skipIf(!behaviour || engine !== 'chromium')('keyboard context menus focus their actions and return to the right header', async () => {
-  const p = await f.page('desktop')
+  const p = await f.page('desktop', { 'developer-mode': '1' })
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     for (const [selector, item] of [['button.side-title', 'Copy Server ID'], ['.chat-title', 'Copy Link'], ['.rail button.active', 'Copy Server ID']] as const) {

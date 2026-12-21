@@ -2720,6 +2720,8 @@ test.skipIf(!ready)('members: a machine in the member list opens its profile car
   const fresh = await p.evaluate((g) => fetch(`/client/guilds/${g}/channels`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'profile-check' }) }).then((r) => r.json()), hub.options.config.guildId)
   await hub.twin.simulateUserMessage({ channelId: fresh.id, userId: hub.options.config.ownerUserId, content: 'zz-profile-author' })
   await visit(p, `${origin}/#/c/${fresh.id}`)
+  // Copy User ID is a Developer Mode item, as on Discord.
+  await p.evaluate(() => localStorage.setItem('developer-mode', '1'))
   await p.locator('.message', { hasText: 'zz-profile-author' }).locator('.author').click()
   const mine = p.locator('.profile-sheet')
   await mine.getByRole('button', { name: 'Copy user ID' }).waitFor()

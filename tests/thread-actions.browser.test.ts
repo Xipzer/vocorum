@@ -106,6 +106,12 @@ test.skipIf(!ready)('a channel and a category mute and set their level from thei
   const p = await open(`#/c/${demo.kimaki.id}`)
   const settings = async () => (await owner.json('/client/notifications')).settings
   const channel = p.locator(`.sidebar [data-nav="${demo.website.id}"]`)
+  // As Discord's, Copy Channel ID is a Developer Mode item.
+  await channel.click({ button: 'right' })
+  await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
+  expect(await p.getByRole('menuitem', { name: 'Copy Channel ID' }).count()).toBe(0)
+  await p.keyboard.press('Escape')
+  await p.evaluate(() => localStorage.setItem('developer-mode', '1'))
   await channel.click({ button: 'right' })
   expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mute Channel', expect.stringMatching(/^Notification Settings/), 'Copy Link', 'Copy Channel ID']))
   await p.getByRole('menuitem', { name: 'Mute Channel' }).click()
@@ -139,6 +145,7 @@ test.skipIf(!ready)('a channel and a category mute and set their level from thei
 
 test.skipIf(!ready)('on desktop a second menu opens beside its item with a chevron, and the keys walk in and out of it', async () => {
   const p = await open(`#/c/${demo.kimaki.id}`)
+  await p.evaluate(() => localStorage.setItem('developer-mode', '1'))
   const channel = p.locator(`.sidebar [data-nav="${demo.website.id}"]`)
   const mute = p.getByRole('menuitem', { name: 'Mute Channel' })
   const fly = p.locator('.sheet-fly')

@@ -288,7 +288,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
 }
 
 for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum', 'dark'] as const) test.skipIf(!behaviour)(`Roles and Members agree on rank and revoked permissions, ${size} ${theme}`, async () => {
-  const p = await f.page(size, { theme })
+  const p = await f.page(size, { theme, 'developer-mode': '1' })
   const writes: string[] = []
   p.on('request', (r) => { if (['DELETE', 'PATCH'].includes(r.method())) writes.push(r.method()) })
   let manage = true

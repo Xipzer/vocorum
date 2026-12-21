@@ -788,6 +788,7 @@ const state = async (p: Page) => {
 }
 
 test.skipIf(!ready)('roles: a role row’s right-click menu has Edit, Duplicate, Delete (which asks first) and Copy ID; @everyone has Edit and Copy ID', async () => {
+  await page.evaluate(() => localStorage.setItem('developer-mode', '1'))
   await openServerSettings(page)
   await dialog(page).getByRole('button', { name: 'Roles', exact: true }).click()
   await dialog(page).getByRole('button', { name: 'Create role' }).click()

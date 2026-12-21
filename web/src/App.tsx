@@ -1,6 +1,6 @@
 import { BotTag } from './BotTag.tsx'
 import { CopyNotice, copyText } from './clipboard.tsx'
-import { developerMode } from './developer.ts'
+import { developerMode, idItems } from './developer.ts'
 import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
 import { ALL_MARKS, BusyHalo, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
@@ -1014,7 +1014,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
           ...(manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) },
           { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
-          { label: W.copyChannelId, icon: 'hash', run: () => void copyText(thread.id) },
+          ...idItems({ label: W.copyChannelId, icon: 'hash' as const, run: () => void copyText(thread.id) }),
           ...(manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.say) }] : []),
         ],
         membership ?? [],
@@ -1262,7 +1262,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
         ],
         [
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
-          { label: W.copyChannelId, icon: 'hash', run: () => void copyText(channel.id) },
+          ...idItems({ label: W.copyChannelId, icon: 'hash' as const, run: () => void copyText(channel.id) }),
         ],
       ],
     }),
@@ -2289,7 +2289,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
         ],
         [
           { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) },
-          { label: W.copyServerId, icon: 'copy', run: () => void copyText(gid) },
+          ...idItems({ label: W.copyServerId, icon: 'copy' as const, run: () => void copyText(gid) }),
         ],
         [{ label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.say) }],
       ],
@@ -2480,7 +2480,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                           { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
                         ],
                         alertActions(state, category, at, show, (text) => store.notice(text)),
-                        [{ label: W.copyCategoryId, icon: 'hash', run: () => void copyText(category.id) }],
+                        idItems({ label: W.copyCategoryId, icon: 'hash' as const, run: () => void copyText(category.id) }),
                       ],
                     }), category.id)
                   }
@@ -2568,7 +2568,7 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
             if (current() && location.hash === `#/c/${channel.id}` && dmClosed(channel.id, store.data.closedDms, store.lasts)) goTo('#/dms')
           }, store.say)
         } }],
-        developerMode() ? [{ label: W.copyChannelId, icon: 'hash', run: () => { if (current() && developerMode()) void copyText(channel.id) } }] : [],
+        idItems({ label: W.copyChannelId, icon: 'hash' as const, run: () => { if (current() && developerMode()) void copyText(channel.id) } }),
       ].filter((g) => g.length > 0) as SheetAction[][],
     })
   })

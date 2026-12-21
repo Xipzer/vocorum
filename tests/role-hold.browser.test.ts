@@ -23,7 +23,7 @@ const hold = async (p: Page, x: number, y: number) => {
 
 for (const size of [{ width: 1180, height: 820 }, { width: 844, height: 390 }])
   test.skipIf(!ready)(`a touch screen ${size.width}x${size.height}: holding a role opens its menu, without a right click`, async () => {
-    const p = await f.page(size, { theme: 'dark' }, { ios: true, touch: true })
+    const p = await f.page(size, { theme: 'dark', 'developer-mode': '1' }, { ios: true, touch: true })
     try {
       // No contextmenu reaches the page, as on iOS.
       await p.addInitScript(() => window.addEventListener('contextmenu', (e) => e.stopImmediatePropagation(), true))

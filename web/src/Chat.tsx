@@ -1,7 +1,7 @@
 // The message pane: header, messages (grouped like Discord, tool lines folded
 // into steps) and the footer, which is the whole input area.
 
-import { developerMode } from './developer.ts'
+import { idItems } from './developer.ts'
 import { motionAt } from './motion.ts'
 import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
@@ -1183,7 +1183,7 @@ const MessageItem = memo(function MessageItem({
           ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => goTo(`#/c/${c.id}`)).catch(() => {}) }] : []),
           ...(message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
-          ...(developerMode() ? [{ label: W.copyMessageId, icon: 'hash' as const, run: () => void copyText(message.id) }] : []),
+          ...idItems({ label: W.copyMessageId, icon: 'hash' as const, run: () => void copyText(message.id) }),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
         mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
@@ -1224,7 +1224,7 @@ const MessageItem = memo(function MessageItem({
         ],
         mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
         // Discord's desktop shows the ID last, in Developer Mode only.
-        developerMode() ? [{ label: W.copyMessageId, icon: 'hash', run: () => void copyText(message.id) }] : [],
+        idItems({ label: W.copyMessageId, icon: 'hash' as const, run: () => void copyText(message.id) }),
       ],
     })
   // As in Discord, deleting asks first: there is no undo.

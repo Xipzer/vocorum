@@ -281,7 +281,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`an unconfirmed dis
 
 for (const theme of ['vocorum', 'dark']) for (const mode of ['privacy', 'status', 'channel', 'service', 'profile', 'role', 'name']) {
   test.skipIf(!ready)(`viewer handoff: ${mode}, ${theme}`, async () => {
-    const p = await f.page('desktop', { theme })
+    const p = await f.page('desktop', { theme, ...(mode === 'role' && { 'developer-mode': '1' }) })
     const a = Promise.withResolvers<void>(), b = Promise.withResolvers<void>()
     let second = false
     const writes: string[] = []

@@ -18,7 +18,7 @@ afterAll(async () => { if (ready) await f.stop() })
 const server = '.rail .rail-item:has(.rail-guild:not(.rail-home, .rail-dm, .rail-face))'
 
 test.skipIf(!behaviour)('a long server rail scrolls to its last icon above the user panel', async () => {
-  const p = await f.page({ width: 1024, height: 680 })
+  const p = await f.page({ width: 1024, height: 680 }, { 'developer-mode': '1' })
   try {
     const extra = Array.from({ length: 24 }, (_, i) => ({ id: String(1000 + i), name: `Dock ${i}`, icon: null }))
     await rewriteState(p, state => ({ ...state, guilds: [...state.guilds, ...extra] }))
@@ -48,7 +48,7 @@ test.skipIf(!behaviour)('a long server rail scrolls to its last icon above the u
 
 // The hold is a CDP touch, which only Chromium has.
 test.skipIf(!behaviour || engine !== 'chromium')('phone: a long press on a server icon shows its name, Mark As Read, Notifications and More Options beside it; More Options is its menu', async () => {
-  const p = await f.page('phone')
+  const p = await f.page('phone', { 'developer-mode': '1' })
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'Channels' }).first().tap()
@@ -89,7 +89,7 @@ test.skipIf(!behaviour)('phone: a tap on a server icon still opens the server an
 }, 60_000)
 
 test.skipIf(!behaviour)("a computer: a right click on a server icon is the server's menu", async () => {
-  const p = await f.page('desktop')
+  const p = await f.page('desktop', { 'developer-mode': '1' })
   // WebKit gets live events only through a paired socket; without one the hub drops it and the menu retires.
   if (engine === 'webkit') await pairedEvents(f, p)
   try {

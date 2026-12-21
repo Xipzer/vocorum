@@ -17,6 +17,7 @@ import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback } from './SettingsKit.tsx'
 import { dayTime } from './text.ts'
 import { useBackEntry, useLayer } from './layers.ts'
+import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
 import { focusHome } from './live-rows.ts'
 
@@ -492,7 +493,7 @@ export function RolesPage({ state }: { state: HubState }) {
           ...(!everyone && writable && ctx.canGrantRole(r) ? [{ label: 'Duplicate', icon: 'copy' as const, run: () => create(r) }] : []),
           ...(!everyone && writable && ctx.manageable(r) ? [{ label: 'Delete', icon: 'trash' as const, red: true, run: () => { if (ctx.authorised()) setDeleting(r) } }] : []),
         ],
-        [{ label: W.copyRoleId, icon: 'hash', run: () => void copyText(r.id) }],
+        idItems({ label: W.copyRoleId, icon: 'hash' as const, run: () => void copyText(r.id) }),
       ],
     }
   }
