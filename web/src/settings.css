@@ -1449,7 +1449,7 @@ select.settings-input {
    the profile it was opened from (54, above). */
 .settings-dim {
   position: fixed;
-  inset: 0;
+  inset: var(--window-top) 0 0;
   z-index: 54;
   background: var(--scrim);
   pointer-events: none;
