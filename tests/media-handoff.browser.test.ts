@@ -25,12 +25,13 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
 
-async function scene(size: Size, theme: string, data: object) {
+async function scene(size: Size, theme: string, data: object, localEvents = false) {
   const p = await f.page(size, { theme }, { ios: size !== 'desktop', touch: size !== 'desktop' })
   const errors: string[] = []
-  let original: object, frame: ((patch: object) => void) | undefined
-  if (engine === 'webkit') await p.routeWebSocket('**/client/events', ws => {
-    frame = d => ws.send(JSON.stringify({ t: 'MESSAGE_UPDATE', d }))
+  let original: object, frame: ((t: string, d: object) => void) | undefined
+  if (engine === 'webkit' || localEvents) await p.routeWebSocket('**/client/events', ws => {
+    frame = (t, d) => ws.send(JSON.stringify({ t, d }))
+    if (localEvents) frame('HELLO', {})
   })
   p.on('pageerror', e => errors.push(e.name))
   await p.route(`**/client/channels/${channel}/messages?*`, async r => {
@@ -57,7 +58,7 @@ async function scene(size: Size, theme: string, data: object) {
   }
   const edit = async (patch: object) => {
     const m = { ...original, ...patch }
-    if (frame) return frame(m)
+    if (frame) return frame('MESSAGE_UPDATE', m)
     f.hub.events.send('MESSAGE_UPDATE', m, { channelId: channel })
     await f.hub.events.flush()
   }
@@ -71,12 +72,14 @@ async function scene(size: Size, theme: string, data: object) {
       await r.fulfill({ json: s })
     })
     const response = p.waitForResponse(r => new URL(r.url()).pathname === '/client/state')
-    f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.thread.guildId }); await f.hub.events.flush()
+    const change = { guild_id: f.demo.thread.guildId }
+    if (localEvents) frame!('ACCESS_CHANGED', change)
+    else { f.hub.events.send('ACCESS_CHANGED', change); await f.hub.events.flush() }
     await (await response).finished()
     if (switchViewer) await expect.poll(() => p.evaluate(() => location.hash)).toBe('#/channels')
     await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   }
-  return { p, row, open, check, shot, edit, refresh }
+  return { p, row, box, errors, open, check, shot, edit, refresh }
 }
 
 async function videoSource(p: Page) {
@@ -119,6 +122,107 @@ const background = (p: Page, hidden: boolean) => p.evaluate(value => {
 
 // Some Linux WebKit builds crash on video without the GStreamer WebM plugins.
 const webm = engine === 'chromium' || process.env['FOLD_WEBM'] === '1'
+for (const boundary of ['switch', 'switch then regrant', 'same viewer'] as const) {
+  test.skipIf(!behaviour || !webm)(`Inline video ownership: ${boundary} during renewal`, async ctx => {
+    const file = (v: number) => ({ ...movie, url: `${movie.url}?v=${v}` })
+    const data = { attachments: [file(1)] }
+    const { p, row, box, errors, open, edit, refresh } = await scene('desktop', 'vocorum', data, true)
+    const release = Promise.withResolvers<void>()
+    try {
+      if (!await videoSource(p)) return ctx.skip()
+      let second = false, listed = true
+      await p.route('**/client/state', async route => {
+        const response = await route.fetch()
+        if (!response.ok()) return route.fulfill({ response })
+        const state = await response.json()
+        if (!state.me || !state.users || !state.threads) return route.fulfill({ response })
+        if (second) {
+          const user = state.users.find((u: { id: string }) => u.id === state.me.id)
+          state.me.id = '909'; state.hub_owner = false
+          Object.assign(user, { id: '909', global_name: 'Second reader' })
+        }
+        if (!listed) state.threads = state.threads.filter((t: { id: string }) => t.id !== channel)
+        await route.fulfill({ json: state })
+      })
+      const streams: string[] = []
+      await p.route('**/sample.webm?*', async route => {
+        const query = new URL(route.request().url()).searchParams
+        if (!query.has('poster')) {
+          streams.push(query.get('v')!)
+          if (query.get('v') === '2') await release.promise
+        }
+        await route.fallback()
+      })
+      const video = row.locator('.video-attachment video')
+      const visit = async (id: string) => p.evaluate(id => { location.hash = `#/c/${id}` }, id)
+      const watch = async (time: number) => {
+        await video.evaluate(async (v: HTMLVideoElement) => { v.muted = true; await v.play() })
+        await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.2)
+        await video.evaluate((v: HTMLVideoElement, time) => { v.pause(); v.currentTime = time }, time)
+        await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 2 && v.currentTime)).toBe(time)
+      }
+      const fresh = async (text: string) => {
+        await row.locator('video[src]').waitFor()
+        await expect.poll(() => box.inputValue()).toBe(text)
+        await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+        expect(await video.evaluate(playback)).toMatchObject({ paused: true, poster: true, time: 0, ready: 0 })
+        expect(streams).toEqual([])
+      }
+      await p.addInitScript(() => document.addEventListener('play', e => {
+        if (e.target instanceof HTMLVideoElement) {
+          const data = document.documentElement.dataset
+          data.plays = String(Number(data.plays ?? 0) + 1)
+        }
+      }, true))
+      await open()
+      await row.locator('video[src]').waitFor()
+      await watch(2.5)
+      await edit({ attachments: [file(2)] })
+      await expect.poll(() => streams.includes('2')).toBe(true)
+      const old = (await video.elementHandle())!
+      second = boundary !== 'same viewer'
+      listed = boundary === 'switch'
+      data.attachments = [file(3)]
+      streams.length = 0
+      await refresh()
+      await video.waitFor({ state: 'detached' })
+      expect(await old.evaluate(playback)).toMatchObject(released)
+      release.resolve()
+      await old.evaluate(el => {
+        for (const name of ['loadeddata', 'seeked', 'pause']) el.dispatchEvent(new Event(name))
+      })
+      // Losing a thread may take its owner to the parent channel's composer.
+      expect(await p.locator('.composer textarea').evaluateAll(els => els.map(el => (el as HTMLTextAreaElement).value))).not.toContain(draft)
+      expect(streams).toEqual([])
+      if (!listed) { listed = true; await refresh() }
+      await visit(channel)
+      if (second) {
+        await fresh('')
+        expect(await p.evaluate(() => document.documentElement.dataset.plays)).toBe('1')
+        await watch(4)
+        second = false
+        streams.length = 0
+        await refresh()
+        await video.waitFor({ state: 'detached' })
+        await visit(channel)
+        await fresh(draft)
+      } else {
+        const kept = async () => {
+          await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused && v.readyState >= 2 && !v.seeking && v.currentTime)).toBe(2.5)
+          expect(await box.inputValue()).toBe(draft)
+        }
+        await kept()
+        await visit(f.demo.kimaki.id)
+        await video.waitFor({ state: 'detached' })
+        await visit(channel)
+        await kept()
+      }
+      expect(await p.evaluate(() => document.documentElement.dataset.plays)).toBe(boundary === 'same viewer' ? '1' : '2')
+      expect(errors).toEqual([])
+    } finally { release.resolve(); await p.context().close() }
+  })
+}
+
 for (const journey of ['renewal', 'remount', 'covered mosaic', 'source fragment'] as const) {
   test.skipIf(!behaviour || !webm)(`Inline video return: ${journey} keeps the decoded pause point`, async ctx => {
     const tile = journey === 'covered mosaic'

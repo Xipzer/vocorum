@@ -569,8 +569,9 @@ const snapshot = (video: HTMLVideoElement) => ({
 type Position = ReturnType<typeof snapshot>
 const inlinePlayers = new WeakMap<HTMLVideoElement, Position>()
 // Where each chat video was left, by the file it plays (a renewed address is the same file), so a
-// row drawn again, or one whose address was renewed, starts there. For the page's life, the newest 100.
+// row drawn again, or one whose address was renewed, starts there. Keep the newest 100 for this viewer.
 const places = new Map<string, number>()
+store.onViewerChange(() => places.clear())
 const placeOf = (src: string) => src.split('#')[0]!.split('?')[0]!
 
 type PlaybackOptions = { autoPlay?: boolean; poster?: string; firstFrame?: boolean }
@@ -651,13 +652,14 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
   useLayoutEffect(() => {
     const video = ref.current!
     if (!src) return
+    const current = store.viewerGuard()
     const key = placeOf(src)
     const position = { ...snapshot(video), time: autoPlay ? 0 : places.get(key) ?? 0 }
     inlinePlayers.set(video, position)
     const stop = playback(video, src, position, { autoPlay, poster, firstFrame })
     // A video that would not load while the hub was away loads again once it is back.
     const again = onReconnect(() => {
-      if (!video.hasAttribute('src')) return
+      if (!current() || !video.hasAttribute('src')) return
       if (video.error) {
         video.preload = 'metadata'
         video.load()
@@ -668,7 +670,8 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
     })
     return () => {
       again(); inlinePlayers.delete(video); stop()
-      if (autoPlay) return
+      // The old row can unmount after the viewer change has cleared the map.
+      if (autoPlay || !current()) return
       places.delete(key)
       if (position.time) places.set(key, position.time)
       if (places.size > 100) places.delete(places.keys().next().value!)
