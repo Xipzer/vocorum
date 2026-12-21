@@ -89,6 +89,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   fromRef.current = from
   // The user settings dialog fades with its scrim; the full-screen layer on its own.
   const scrim = useRef<HTMLDivElement>(null)
+  // The dark behind a phone's drawer: its own part, so it comes and goes with the drawer.
+  const dimmed = useRef<HTMLDivElement>(null)
   // The phone's Settings stack rises over the existing profile. Leave the
   // profile and its Back entry in place, out of reach until the stack leaves.
   const drawer = phone && !chrome && !sheet
@@ -105,7 +107,12 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   }, [overProfile])
   // The app behind is usable again as soon as the layer starts to fade.
   const shut = () => {
-    if (drawer) return leave(layer.current, () => closeRef.current(), 217, true)
+    // A drawer keeps the focus and holds the app until it is down, but the card it was opened from
+    // comes forward again as it falls, not after it.
+    if (drawer) {
+      modal.drop()
+      return leave(layer.current, () => closeRef.current(), 440, true)
+    }
     modal.release()
     leave(scrim.current ?? layer.current, () => closeRef.current())
   }
@@ -424,22 +431,30 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       const gone = completesSwipe(cancelled, velocity, dy > h / (drawer ? 2 : 4), !drawer || dy > 24)
       // With motion reduced it is gone, or back, at once.
       const still = motion() === 'auto'
-      const run = el.animate([{ transform: `translateY(${dy}px)` }, { transform: gone ? `translateY(${h}px)` : 'translateY(0)' }], { duration: still ? 0 : gone ? Math.max(120, 217 * (1 - dy / h)) : 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' })
+      const move: KeyframeAnimationOptions = { duration: still ? 0 : gone ? Math.max(120, 217 * (1 - dy / h)) : 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' }
+      const run = el.animate([{ transform: `translateY(${dy}px)` }, { transform: gone ? `translateY(${h}px)` : 'translateY(0)' }], move)
+      if (dimmed.current) dimmed.current.style.opacity = ''
+      const dim = dimmed.current?.animate([{ opacity: 1 - dy / h }, { opacity: gone ? 0 : 1 }], move)
       // The page it came from goes at once, so the chat is what shows above it as it goes, as under
       // Discord's sheet.
       if (gone) {
         leaving = true
+        modal.drop()
         fromRef.current?.()
       } else run.id = 'settings-return'
       void run.finished.then(() => {
-        if (!gone) return run.cancel()
+        if (!gone) return run.cancel(), dim?.cancel()
         modal.release()
         closeRef.current()
-      }, () => {})
+      }, () => dim?.cancel())
     }
     return drawerPull(el, () => !leaving && modal.top() ? {
       returning: el.getAnimations().find(a => a.id === 'settings-return'),
-      move(dy) { if (motion() !== 'auto') el.style.transform = `translateY(${dy}px)` },
+      move(dy) {
+        if (motion() === 'auto') return
+        el.style.transform = `translateY(${dy}px)`
+        if (dimmed.current) dimmed.current.style.opacity = String(1 - dy / (el.clientHeight || 1))
+      },
       end: settle,
     } : null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -464,54 +479,57 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const goesBack = Boolean(from) && !compactFrame
     const dismiss = <SheetDismiss mode={goesBack ? 'pushed' : 'modal'} onClick={close} label={goesBack ? 'Back' : `Close ${label.toLowerCase()}`} />
     return createPortal(
-      <div ref={layer} className={`settings-layer phone${sheet && !compactFrame ? ' as-sheet' : ''}${drawer ? ' menu-drawer' : ''}`} role="dialog" aria-modal="true" aria-label={label}>
-        {compactFrame && <WindowFrame className="settings-window" />}
-        <div className={`settings-push list${section !== null ? ` under${rooted ? ' root' : ''}` : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
-          <header className="settings-phone-head">
-            {goesBack ? dismiss : <span />}
-            <h1 tabIndex={-1}>{label}</h1>
-            {goesBack ? <span /> : dismiss}
-          </header>
-          <div className="settings-phone-list">
-            {search}
-            {shown.length === 0 && empty}
-            {shown.map((group, i) => (
-              <section key={i}>
-                {group.heading && <h2 className="settings-phone-heading">{group.heading}</h2>}
-                <div className="settings-phone-group">
-                  {group.items.map((item) => (
-                    <button key={item.id} className={`settings-phone-row${item.red ? ' red' : ''}`} data-icon={item.icon} onClick={e => {
-                      if (!item.run) opener.current = e.currentTarget
-                      pick(item)
-                    }}
-                      aria-label={item.id === 'appearance' && themeLabel ? item.label : undefined}
-                      aria-description={item.id === 'appearance' ? themeLabel : undefined}>
-                      {item.icon && <Icon name={item.icon} size={26} />}
-                      <span>{item.label}</span>
-                      {!item.run && <Icon name="chevron" size={18} />}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
-            {footer}
-          </div>
-        </div>
-        {top !== null && (
-          <div className={`settings-push page${going ? ' off' : rooted ? ' root' : ''}`} key={top} inert={going} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
+      <>
+        <div ref={layer} className={`settings-layer phone${sheet && !compactFrame ? ' as-sheet' : ''}${drawer ? ' menu-drawer' : ''}`} role="dialog" aria-modal="true" aria-label={label}>
+          {compactFrame && <WindowFrame className="settings-window" />}
+          <div className={`settings-push list${section !== null ? ` under${rooted ? ' root' : ''}` : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
             <header className="settings-phone-head">
-              <SheetDismiss mode="pushed" onClick={() => {
-                // A pending form (Invite, device rename or sign out) owns Back first.
-                if (stacked && !pageEntry.isTop()) history.back()
-                else returnToList()
-              }} label="Back" />
-              <h1>{items.find((i) => i.id === top)?.label ?? title}</h1>
-              {compactFrame ? dismiss : <span />}
+              {goesBack ? dismiss : <span />}
+              <h1 tabIndex={-1}>{label}</h1>
+              {goesBack ? <span /> : dismiss}
             </header>
-            <div className="settings-content">{going ? page.current?.body : children}</div>
+            <div className="settings-phone-list">
+              {search}
+              {shown.length === 0 && empty}
+              {shown.map((group, i) => (
+                <section key={i}>
+                  {group.heading && <h2 className="settings-phone-heading">{group.heading}</h2>}
+                  <div className="settings-phone-group">
+                    {group.items.map((item) => (
+                      <button key={item.id} className={`settings-phone-row${item.red ? ' red' : ''}`} data-icon={item.icon} onClick={e => {
+                        if (!item.run) opener.current = e.currentTarget
+                        pick(item)
+                      }}
+                        aria-label={item.id === 'appearance' && themeLabel ? item.label : undefined}
+                        aria-description={item.id === 'appearance' ? themeLabel : undefined}>
+                        {item.icon && <Icon name={item.icon} size={26} />}
+                        <span>{item.label}</span>
+                        {!item.run && <Icon name="chevron" size={18} />}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))}
+              {footer}
+            </div>
           </div>
-        )}
-      </div>,
+          {top !== null && (
+            <div className={`settings-push page${going ? ' off' : rooted ? ' root' : ''}`} key={top} inert={going} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
+              <header className="settings-phone-head">
+                <SheetDismiss mode="pushed" onClick={() => {
+                  // A pending form (Invite, device rename or sign out) owns Back first.
+                  if (stacked && !pageEntry.isTop()) history.back()
+                  else returnToList()
+                }} label="Back" />
+                <h1>{items.find((i) => i.id === top)?.label ?? title}</h1>
+                {compactFrame ? dismiss : <span />}
+              </header>
+              <div className="settings-content">{going ? page.current?.body : children}</div>
+            </div>
+          )}
+        </div>
+        {drawer && <div ref={dimmed} className="settings-dim" />}
+      </>,
       document.body,
     )
   }

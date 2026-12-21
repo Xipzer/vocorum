@@ -1438,8 +1438,18 @@ select.settings-input {
   top: max(16px, calc(env(safe-area-inset-top) + 10px));
   border-radius: 40px 40px 0 0;
   background: var(--sheet);
-  box-shadow: 0 0 0 100vmax var(--scrim);
   animation: settings-rise 460ms cubic-bezier(.2, .8, .2, 1);
+}
+/* The dark behind it comes and goes with it. As the drawer's own shadow it was there in the first
+   frame and gone in the last. It comes after the drawer in the page and under it on the screen, over
+   the profile it was opened from (54, above). */
+.settings-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 54;
+  background: var(--scrim);
+  pointer-events: none;
+  animation: fade 460ms cubic-bezier(.2, .8, .2, 1);
 }
 .menu-drawer .settings-push.list:not(.under, .back) { animation: none; }
 /* The section it opened on rises with it (Settings.tsx, `rooted`): one way in, not up and across. */
@@ -1457,13 +1467,15 @@ select.settings-input {
     animation-timing-function: cubic-bezier(.2, .8, .2, 1);
   }
 }
-.settings-layer.phone.menu-drawer[data-leaving] {
-  animation: settings-fall 217ms ease-in forwards;
-}
+/* Closed, it falls as Discord's does (iPhone, 60 fps: 43% of the way at 100 ms, 68% at 167, 93% at
+   317, still by 430): off at once and a soft landing, what was dark behind it clearing with it. Drawn
+   down by a finger it goes on at the finger's own speed (Settings.tsx settle). */
+.settings-layer.phone.menu-drawer[data-leaving] { animation: settings-fall 440ms cubic-bezier(.3, .5, .4, 1) forwards; }
+.settings-layer[data-leaving] + .settings-dim { animation: fade-out 440ms cubic-bezier(.3, .5, .4, 1) forwards; }
 @keyframes settings-rise { from { transform: translateY(100%); } }
 @keyframes settings-fall { to { transform: translateY(100%); } }
 @media (prefers-reduced-motion: reduce) {
-  .settings-layer.phone.menu-drawer { animation: none; }
+  .settings-layer.phone.menu-drawer, .settings-dim { animation: none; }
 }
 .menu-drawer .settings-phone-head {
   height: 84px;
