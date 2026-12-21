@@ -133,3 +133,16 @@ test('a deleted thread takes what was kept about it with it', async () => {
   await waitFor(async () => (await t.hub.store.db.execute({ sql: 'SELECT COUNT(*) AS n FROM thread_titles WHERE thread = ?', args: [th.id] })).rows[0]!['n'] === 0)
   expect((await t.hub.store.db.execute({ sql: 'SELECT COUNT(*) AS n FROM thread_meta WHERE thread = ?', args: [th.id] })).rows[0]!['n']).toBe(0)
 })
+
+test('two quick changes to one thread reach devices in the order they were made', async () => {
+  const th = await thread('quick roles')
+  const real = t.hub.boards.withoutCarriers.bind(t.hub.boards)
+  // The first change's count read answers last.
+  const slow = vi.spyOn(t.hub.boards, 'withoutCarriers').mockImplementationOnce(async (rows) => { await new Promise((r) => setTimeout(r, 300)); return real(rows) })
+  try {
+    await t.hub.threadNames.setRole(th.id, 'First')
+    await t.hub.threadNames.setRole(th.id, 'Second')
+    await waitFor(() => updates(th.id).filter((u) => u.role_line).length >= 2)
+  } finally { slow.mockRestore() }
+  expect(updates(th.id).map((u) => u.role_line).filter(Boolean)).toEqual(['First', 'Second'])
+})

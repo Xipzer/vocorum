@@ -222,6 +222,10 @@ export class ClientEvents {
   private unobserve: (() => void) | null = null
   private ping: NodeJS.Timeout | null = null
   private queue: Promise<void> = Promise.resolve()
+  // Frames built outside the Twin's dispatches keep their place among the queued ones.
+  inOrder(run: () => Promise<void>) {
+    this.queue = this.queue.then(run).catch((error) => console.error('[events]', error))
+  }
 
   constructor(private readonly hub: Hub) {}
 
@@ -576,7 +580,7 @@ export class ClientEvents {
       data = { guild_id: guildId, commands: await this.hub.twin.getRegisteredCommands({ guildId }) } as Data
     }
     if ((event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') && await this.hub.boards.isCarrier(data)) data = { ...data, board_carrier: true }
-    if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = { ...data, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }
+    if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = (await this.hub.boards.withoutCarriers([{ ...data, id: data.id, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }]))[0]!
     // A DM's deletion says what its list line shows now; only its two sides hear it.
     if ((event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK') && data.channel_id && this.hub.dms.get(data.channel_id)) data = { ...data, last_message: await this.hub.dms.lastMessage(data.channel_id) }
     const payload = this.hub.relativize(JSON.stringify({ t: event, d: data }))

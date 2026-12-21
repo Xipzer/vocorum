@@ -102,7 +102,10 @@ export class ThreadNames {
   private announce(channel: Parameters<typeof channelToAPI>[0]) {
     const data = { ...channelToAPI(channel), ...this.fields(channel.id, Boolean(channel.archived)) }
     this.told.set(channel.id, data.lifecycle)
-    this.hub.events.send('THREAD_UPDATE', data, { channelId: channel.id })
+    this.hub.events.inOrder(async () => {
+      const [row] = await this.hub.boards.withoutCarriers([data])
+      this.hub.events.send('THREAD_UPDATE', row, { channelId: channel.id })
+    })
   }
 
   async setRole(thread: string, role: string | null) {

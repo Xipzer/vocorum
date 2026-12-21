@@ -48,6 +48,7 @@ import {
   type HttpExtension,
   type AttachmentStore,
   pinMessage,
+  removeCountedMessage,
   setThreadMember,
   startThreadFromMessage,
 } from './server.js'
@@ -705,12 +706,14 @@ export class DigitalDiscord {
       messageReference: message.messageReference ? JSON.stringify(message.messageReference) : null,
       extra: message.passthrough && Object.keys(message.passthrough).length ? JSON.stringify(message.passthrough) : null,
     }
-    const row = existing ? await this.prisma.message.update({ where: { id: message.id }, data }) : await this.prisma.message.create({ data: { id: message.id, ...data } })
-    if (!existing) {
-      const channel = await this.prisma.channel.findUnique({ where: { id: message.channelId } })
+    // A new row and its count commit together, and the newest is read under the write lock.
+    const row = existing ? await this.prisma.message.update({ where: { id: message.id }, data }) : await this.prisma.$transaction(async (tx) => {
+      const created = await tx.message.create({ data: { id: message.id, ...data } })
+      const channel = await tx.channel.findUnique({ where: { id: message.channelId } })
       const newer = !channel?.lastMessageId || BigInt(message.id) > BigInt(channel.lastMessageId)
-      await this.prisma.channel.update({ where: { id: message.channelId }, data: { messageCount: { increment: 1 }, totalMessageSent: { increment: 1 }, ...(newer && { lastMessageId: message.id }) } })
-    }
+      await tx.channel.update({ where: { id: message.channelId }, data: { messageCount: { increment: 1 }, totalMessageSent: { increment: 1 }, ...(newer && { lastMessageId: message.id }) } })
+      return created
+    })
     if (!quiet) {
       const channel = await this.prisma.channel.findUnique({ where: { id: row.channelId } })
       const author = await this.prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
@@ -722,8 +725,7 @@ export class DigitalDiscord {
 
   async mirrorMessageDelete(messageId: string): Promise<void> {
     const message = await this.prisma.message.findUnique({ where: { id: messageId }, include: { channel: true } })
-    if (!message) return
-    await this.prisma.message.delete({ where: { id: messageId } })
+    if (!message || !(await removeCountedMessage(this.prisma, messageId))) return
     this.server?.gateway.notifyObservers(GatewayDispatchEvents.MessageDelete, { id: messageId, channel_id: message.channelId, guild_id: message.channel.guildId ?? undefined })
   }
 

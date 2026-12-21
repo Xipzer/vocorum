@@ -858,7 +858,7 @@ export class ClientApi {
       guild: primary ? { id: primary.id, name: primary.name } : null,
       channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
       // original_title, title_history, role_line, lifecycle: thread-names.ts.
-      threads: threads.map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), last_message: tipped.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) })),
+      threads: await this.hub.boards.withoutCarriers(threads.map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), last_message: tipped.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) }))),
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // pending: never had a device (imported from Discord, or invited and not joined yet).
       // discord: pending and brought from Discord by a machine's mirror; their presence is not known here.
@@ -1209,7 +1209,7 @@ export class ClientApi {
     const messages = await this.toClient(v, rows, () => channel.guildId ?? undefined)
     if (grant !== this.hub.access.generation) await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
     return { messages, hasMore,
-      ...(thread && { thread_card: { id: thread.id, message_count: thread.messageCount, last_message_id: thread.lastMessageId } }),
+      ...(thread && { thread_card: (await this.hub.boards.withoutCarriers([{ id: thread.id, message_count: thread.messageCount, last_message_id: thread.lastMessageId }]))[0] }),
       ...(!before && !after && { privateReplies: this.hub.twin.privateReplies?.list(v.userId, channelId) ?? [] }) }
   }
 
@@ -1222,7 +1222,8 @@ export class ClientApi {
     const permissions = String(await this.hub.access.channel(v.userId, c.id))
     const overwrites = (await this.hub.store.overwrites()).get(c.id) ?? []
     const thread = THREAD_TYPES.has(c.type)
-    return { ...channelToAPI(c), permission_overwrites: overwrites, permissions, ...(thread && { last_message_id: c.lastMessageId, ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) }) }
+    const [row] = await this.hub.boards.withoutCarriers([{ ...channelToAPI(c), permission_overwrites: overwrites, permissions, ...(thread && { last_message_id: c.lastMessageId, ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) }) }])
+    return row!
   }
 
   private channel(v: Viewer, channelId: string, perm = 0n) {
@@ -1627,7 +1628,8 @@ export class ClientApi {
     if (typeof body['locked'] === 'boolean') await this.hub.twin.simulateThreadLock({ channelId, locked: body['locked'] })
     if (body['role_line'] === null || typeof body['role_line'] === 'string') await this.hub.threadNames.setRole(channelId, body['role_line'] as string | null)
     const updated = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })
-    return { ...channelToAPI(updated), ...this.hub.threadNames.fields(channelId, Boolean(updated.archived)) }
+    const [row] = await this.hub.boards.withoutCarriers([{ ...channelToAPI(updated), ...this.hub.threadNames.fields(channelId, Boolean(updated.archived)) }])
+    return row!
   }
 
   async uploadStream(req: http.IncomingMessage, device: DeviceRow) {

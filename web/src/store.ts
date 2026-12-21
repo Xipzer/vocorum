@@ -2502,10 +2502,11 @@ class Store {
       this.patchMessages(channelId, messages => messages.filter(m => m !== target))
       removeKeptMessages(channelId, [id])
       // A new state, thread update or live arrival takes precedence. An older
-      // hub can prove the row absent without providing a thread summary.
+      // hub can prove the row absent without providing a thread summary. The
+      // summary counts chat messages, never a board carrier on the page.
       const card = page.thread_card
       if (!thread || card?.id !== channelId ||
-          !Number.isSafeInteger(card.message_count) || card.message_count < rows.length || card.last_message_id === id) return
+          !Number.isSafeInteger(card.message_count) || card.message_count < rows.filter(row => !row.board_carrier).length || card.last_message_id === id) return
       const newest = card.last_message_id
       if (newest !== null && (typeof newest !== 'string' || !/^\d{1,20}$/.test(newest))) return
       const prior = this.threadRepairs.get(thread)

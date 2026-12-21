@@ -405,6 +405,18 @@ export function resolveRouteScope(pathname: string): RouteScope {
   return { kind: 'denied' }
 }
 
+// A removed message leaves its channel's count in the same transaction, as a local removal does.
+// The row's own channel: a thread's starter is kept in its parent. False when it was already gone.
+export async function removeCountedMessage(prisma: PrismaClient, id: string): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.message.findUnique({ where: { id }, select: { channelId: true } })
+    if (!row || (await tx.message.deleteMany({ where: { id } })).count !== 1) return false
+    const channel = await tx.channel.findUnique({ where: { id: row.channelId }, select: { messageCount: true } })
+    if (channel) await tx.channel.update({ where: { id: row.channelId }, data: { messageCount: Math.max(0, channel.messageCount - 1) } })
+    return true
+  })
+}
+
 // Discord puts the thread started from a message on that message (`thread`,
 // and the Has Thread flag). Older twin databases have threads with their own
 // ids, so the lookup goes by starter message.
@@ -1234,7 +1246,7 @@ export function createServer({
           )
         }
         const remove = async () => {
-          await prisma.message.delete({ where: { id: params.message_id } })
+          if (!(await removeCountedMessage(prisma, params.message_id))) throw unknownMessage()
           gateway.broadcast(GatewayDispatchEvents.MessageDelete, {
             id: params.message_id,
             channel_id: params.channel_id,
@@ -2355,7 +2367,7 @@ export function createServer({
           where: { id: dbMessage.channelId },
         })
         return interactionWrite(interaction, dbMessage, false, async () => {
-          await prisma.message.delete({ where: { id: messageId } })
+          if (!(await removeCountedMessage(prisma, messageId))) throw unknownMessage()
           gateway.broadcast(GatewayDispatchEvents.MessageDelete, {
             id: messageId,
             channel_id: dbMessage.channelId,

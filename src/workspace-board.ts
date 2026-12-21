@@ -451,6 +451,19 @@ export class WorkspaceBoards {
 
   // The accepted carrier among these messages: only the board message a thread's writer
   // published, never any other message that happens to hold a file of that name.
+  // A carrier is not a chat message, so no count a device reads includes it. One per thread at
+  // most, and only while it is a stored row of that thread (a removal clears the board after).
+  async withoutCarriers<T extends { id: string; message_count?: number }>(threads: T[]): Promise<T[]> {
+    const counted = threads.filter((c) => typeof c.message_count === 'number')
+    if (!counted.length) return threads
+    const { rows } = await this.db.execute({ sql: 'SELECT thread,message FROM panels WHERE thread IN (SELECT value FROM json_each(?))', args: [JSON.stringify(counted.map((c) => c.id))] })
+    if (!rows.length) return threads
+    const stored = await this.hub.twin.prisma.message.findMany({ where: { id: { in: rows.map((r) => String(r.message)) } }, select: { id: true, channelId: true } })
+    const home = new Map(stored.map((m) => [m.id, m.channelId]))
+    const carried = new Set(rows.filter((r) => home.get(String(r.message)) === String(r.thread)).map((r) => String(r.thread)))
+    return threads.map((c) => (carried.has(c.id) && typeof c.message_count === 'number' ? { ...c, message_count: Math.max(0, c.message_count - 1) } : c))
+  }
+
   async carriers(ids: string[]) {
     if (!ids.length) return new Set<string>()
     const { rows } = await this.db.execute({ sql: 'SELECT message FROM panels WHERE message IN (SELECT value FROM json_each(?))', args: [JSON.stringify(ids)] })
