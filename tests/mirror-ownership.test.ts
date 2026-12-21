@@ -3,7 +3,7 @@
 // are named in the answer, as one message's PUT is refused with 409.
 
 import { once } from 'node:events'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import { startTestHub } from './helpers.ts'
 
@@ -64,4 +64,21 @@ test('its own copy in its own channel is still updated', async () => {
   expect(answer).toMatchObject({ messages: 1, created: 0, updated: 1 })
   expect(answer).not.toHaveProperty('refused')
   expect(await stored(m.id)).toMatchObject({ channelId: room, content: 'Edited' })
+})
+
+test('an import that is cut off lands when it runs again', async () => {
+  const room = await thread('cut off')
+  // The hub stops while it records whose messages these are, then while it stores the messages.
+  for (const [n, cut] of [() => vi.spyOn(t.hub.store.db, 'batch'), () => vi.spyOn(t.hub.twin.prisma, '$transaction')].entries()) {
+    const m = incoming(room, 10 + n)
+    const stopped = cut().mockRejectedValueOnce(new Error('stopped'))
+    await expect(t.hub.mirror.bulk([m])).rejects.toThrow('stopped')
+    stopped.mockRestore()
+    const again = await t.hub.mirror.bulk([m])
+    expect(again).toMatchObject({ messages: 1 })
+    expect(again).not.toHaveProperty('refused')
+    expect(await stored(m.id)).toMatchObject({ channelId: room, content: m.content })
+    // Still its own copy: a later edit arrives.
+    expect(await t.hub.mirror.bulk([{ ...m, content: 'Edited', edited_timestamp: new Date(Date.UTC(2026, 10, 3, 12)).toISOString() }])).toMatchObject({ updated: 1 })
+  }
 })

@@ -540,6 +540,9 @@ export class Mirror {
       return before.content !== r.content || (before.editedTimestamp?.getTime() ?? null) !== (r.editedTimestamp?.getTime() ?? null) || before.pinned !== r.pinned || before.flags !== r.flags || before.embeds !== r.embeds || (before.extra ?? null) !== r.extra || componentFiles(JSON.parse(r.components)).some((f) => !before.attachments.includes(`"${f.id}"`))
     })
     if (fresh.length) {
+      // Recorded first, as for one message: an import cut off after the messages would find them
+      // without an origin, take them for messages typed in the hub and refuse them for good.
+      await this.hub.store.db.batch(fresh.map((r) => ({ sql: "INSERT OR IGNORE INTO message_origins (message_id, origin) VALUES (?, 'discord')", args: [r.id] })), 'write')
       const additions = new Map<string, { count: number; newest: string }>()
       for (const row of fresh) {
         const part = additions.get(row.channelId) ?? { count: 0, newest: row.id }
@@ -572,7 +575,6 @@ export class Mirror {
       const saved = await prisma.message.update({ where: { id: r.id }, data: { ...data, attachments, components: JSON.stringify(pointAtCopies(JSON.parse(r.components), JSON.parse(attachments))) } })
       this.hub.events.importedHistory(saved.channelId)
     }
-    if (fresh.length) await this.hub.store.db.batch(fresh.map((r) => ({ sql: "INSERT OR IGNORE INTO message_origins (message_id, origin) VALUES (?, 'discord')", args: [r.id] })), 'write')
     await this.hub.search.writeMany([...fresh, ...changed].map((r) => ({ ...r, components: r.components, embeds: r.embeds, attachments: r.attachments })))
     return { messages: count, created: fresh.length + voiceCreated, updated: changed.length + voiceUpdated, ...(refused.length && { refused }) }
   }

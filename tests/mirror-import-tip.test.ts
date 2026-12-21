@@ -150,7 +150,6 @@ for (const point of ['createMany', 'update', 'beforeCommit']) {
     } finally { hook.mockRestore(); invalidated.mockRestore() }
     expect([committed(a), committed(b)]).toEqual(before)
     expect((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: seed.id } })).content).toBe(seed.content)
-    expect((await t.hub.mirror.origins(fresh.map((m) => m.id))).size).toBe(0)
     expect((await t.hub.mirror.bulk(fresh)).created).toBe(3)
     expect([committed(a), committed(b)]).toEqual([settled(2, fresh[1]!.content), settled(2, fresh[2]!.content)])
   })
