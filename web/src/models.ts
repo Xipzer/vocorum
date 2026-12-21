@@ -105,15 +105,24 @@ export function modelCategories(list: ModelChoice[], provider?: string) {
   return categories
 }
 
+// The providers the thread's bot has, when it can name them (":providers:", one "id/" each);
+// null from an older bot, which answers that as a search that finds nothing.
+async function providersFor(threadId: string): Promise<string[] | null> {
+  const r = await api.autocomplete(threadId, 'model', [{ name: 'model', type: 3, value: ':providers:' }], 'model').catch(() => null)
+  const ids = (r?.choices ?? []).map(c => String(c.value)).filter(v => /^[\w.-]+\/$/.test(v)).map(v => v.slice(0, -1))
+  return ids.length ? ids : null
+}
+
 // A short autocomplete page can be entirely occupied by one provider. Ask
-// the bot for the provider's own page before presenting a partial catalogue.
+// the bot for each provider's own page before presenting a partial catalogue.
 export async function menuModels(threadId: string, active?: ThreadModel) {
   const current = catalogueGuard([threadId])
   const list = await modelsFor(threadId)
   if (list.length < 25) return keep(threadId, list)
-  // Repeated picks of one provider should only spend one provider lookup.
+  // Every provider the bot names; from an older bot, the usual ones and this device's picks.
+  const named = await providersFor(threadId)
   const providers = new Set(history().items.map(k => k.split('/')[0]))
-  const wanted = new Set(['anthropic', 'openai', active?.provider, ...[...providers].slice(0, 5)])
+  const wanted = new Set(named ?? ['anthropic', 'openai', active?.provider, ...[...providers].slice(0, 5)])
   const pages = await Promise.all([...wanted].filter((v): v is string => !!v && /^[\w.-]+$/.test(v)).map(id =>
     modelsFor(threadId, `${id}/`).then(rows => rows.filter(m => m.provider === id), () => [])))
   if (!current()) throw new Error('The catalogue changed. Open Model again.')
