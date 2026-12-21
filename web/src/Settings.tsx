@@ -12,7 +12,7 @@ import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
 import { api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
 import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme, type ThemeInfo } from './themes.ts'
-import { iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
+import { APP_ICONS, iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
 import { setShowTouches, showingTouches } from './telemetry.ts'
 import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
 import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
@@ -1023,6 +1023,8 @@ function AppIcons() {
   const device = useAppIcon()
   const [inApp, setInApp] = useState(true)
   const { offered, current, pick } = inApp ? home : device
+  // An installed app offers only the icons its build carries: say so when that is fewer than the full set.
+  const fewer = !inApp && device.scope !== null && device.offered.length > 0 && device.offered.length < APP_ICONS.length
   const note = inApp ? 'The Direct Messages button. Theme follows your current colours.' :
     device.scope === 'home' ? 'The icon on your Home Screen. Saved on this device.' : device.scope === 'running' ? 'The icon in the Dock or taskbar while Vocorum is open. Saved on this device.' : native ? 'The device icon is unavailable in this app.' : 'The icon in this browser’s tab. Saved on this device.'
   return (
@@ -1047,6 +1049,7 @@ function AppIcons() {
           </label>
         ))}
       </div>
+      {fewer && <p className="settings-note">More icons come with the next app update.</p>}
     </Group>
   )
 }
