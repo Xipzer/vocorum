@@ -11,7 +11,7 @@ import type http from 'node:http'
 import { MessageFlags } from 'discord-api-types/v10'
 import { HttpError } from './auth.ts'
 import type { InStatement, ResultSet } from './sqlite.ts'
-import { match, readJson, TEXT_LIMIT } from './http.ts'
+import { JSON_LIMIT, match, readBody, readJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { messageText, type Viewer } from './client-api.ts'
 import { isDelivery, type Delivery } from './agent-queues.ts'
@@ -40,6 +40,53 @@ export type Schedule = {
 }
 
 const MAX_PER_PERSON = 100
+
+// The occurrence a device saw when it acted on a schedule. Another device can snooze, dismiss or
+// fire it first; then the write is refused, not redirected.
+type Occurrence = { status: Schedule['status']; next_at: number | null; last_run_at: number | null }
+const STATUSES = new Set(['pending', 'done', 'failed', 'cancelled'])
+const instant = (v: unknown) => v === null || Number.isSafeInteger(v)
+function expectation(value: unknown): Occurrence | null {
+  if (value === undefined) return null
+  const v = value as Record<string, unknown>
+  if (!v || typeof v !== 'object' || !STATUSES.has(v['status'] as string) || !instant(v['next_at']) || !instant(v['last_run_at'])) {
+    throw new HttpError(400, 'expect must name status, next_at and last_run_at')
+  }
+  return { status: v['status'] as Occurrence['status'], next_at: v['next_at'] as number | null, last_run_at: v['last_run_at'] as number | null }
+}
+const occurs = (row: Record<string, unknown>, e: Occurrence) =>
+  row['status'] === e.status && (row['next_at'] == null ? null : Number(row['next_at'])) === e.next_at &&
+  (row['last_run_at'] == null ? null : Number(row['last_run_at'])) === e.last_run_at
+// A DELETE names its occurrence in an optional JSON body. Older clients send none, or a body that
+// is not JSON: both keep the earlier behaviour, whatever its content type says. A request has a
+// body only when it declares a length or a transfer encoding.
+async function deleteExpectation(req: http.IncomingMessage) {
+  const headers = req.headers ?? {}
+  if (!(Number(headers['content-length'] ?? 0) > 0) && headers['transfer-encoding'] === undefined) return null
+  const body = (await readBody(req, JSON_LIMIT)).toString('utf8')
+  let value: unknown
+  try {
+    value = body.trim() ? JSON.parse(body) : undefined
+  } catch {
+    return null
+  }
+  return value && typeof value === 'object' ? expectation((value as Record<string, unknown>)['expect']) : null
+}
+
+// Answered as 409 with the viewer's row as it is now (client-api.ts).
+export class ScheduleChanged extends Error {
+  constructor(readonly schedule: unknown = null) {
+    super('This reminder changed on another device.')
+  }
+}
+// Compared under the write lock: a row that is gone or finished is left to the write, which then
+// changes nothing and answers 404 as before.
+const unchanged = (userId: string, id: string, expect: Occurrence | null) => (read: (input: InStatement) => ResultSet) => {
+  if (!expect) return true
+  const [row] = read({ sql: "SELECT status, next_at, last_run_at FROM schedules WHERE id = ? AND user_id = ? AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))", args: [id, userId] }).rows
+  if (row && !occurs(row, expect)) throw new ScheduleChanged()
+  return true
+}
 const MAX_WAIT_MS = 60 * 60_000
 
 // The receipt written with the message identifies this occurrence, not the
@@ -337,7 +384,7 @@ export class Schedules {
     })
   }
 
-  private async cancel(userId: string, id: string) {
+  private async cancel(userId: string, id: string, expect: Occurrence | null = null) {
     const [s] = await this.rows("id = ? AND user_id = ? AND kind = 'message'", [id, userId])
     // A restart can leave a committed send whose schedule still looks pending.
     // Keep that occurrence's receipt even if the user stops all future ones.
@@ -345,7 +392,7 @@ export class Schedules {
     const update: InStatement = posted && s
       ? { sql: "UPDATE schedules SET status = ?, next_at = NULL, last_run_at = next_at, last_result = ? WHERE id = ? AND user_id = ? AND status = 'pending' AND next_at = ?", args: [s.cron ? 'cancelled' : 'done', `posted ${posted}`, id, userId, s.next_at] }
       : { sql: "UPDATE schedules SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE 'dismissed' END, next_at = NULL WHERE id = ? AND user_id = ? AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))", args: [id, userId] }
-    const [result] = await this.db.batch([update, bump(userId)], 'write') as [ResultSet, ResultSet]
+    const [result] = await this.db.batch([update, bump(userId)], 'write', unchanged(userId, id, expect)) as [ResultSet, ResultSet]
     if (result.rowsAffected) {
       this.arm()
       this.changed(userId, id)
@@ -353,6 +400,17 @@ export class Schedules {
     if (s?.status === 'done' || (posted && !s?.cron)) throw new HttpError(404, 'This message has already been posted.')
     if (!result.rowsAffected) throw new HttpError(404, 'Unknown schedule')
     return { cancelled: id }
+  }
+
+  // A refused occurrence answers with the viewer's row as it is now, read after the rollback.
+  private async current<T>(userId: string, id: string, change: () => Promise<T>): Promise<T> {
+    try {
+      return await change()
+    } catch (error) {
+      if (!(error instanceof ScheduleChanged)) throw error
+      const [now] = await this.withMessages(userId, await this.rows('id = ? AND user_id = ?', [id, userId]))
+      throw new ScheduleChanged(now ?? null)
+    }
   }
 
   // The message a reminder is about, as a short excerpt, when the person can still see it.
@@ -374,7 +432,7 @@ export class Schedules {
   // A new schedule and a fired reminder returning to pending both take a slot.
   // Decide from the row under the write lock: it may have fired or been dismissed
   // while the request body was being read. A pending row already has its slot.
-  private async writePending(userId: string, change: { insert: InStatement } | { id: string; at: number; reminderOnly: boolean }) {
+  private async writePending(userId: string, change: { insert: InStatement } | { id: string; at: number; reminderOnly: boolean; expect: Occurrence | null }) {
     const statement = 'insert' in change ? change.insert : {
       sql: "UPDATE schedules SET status = 'pending', next_at = ? WHERE id = ? AND user_id = ?",
       args: [change.at, change.id, userId],
@@ -382,13 +440,14 @@ export class Schedules {
     const [, revision] = await this.db.batch([statement, bump(userId)], 'write', read => {
       if ('id' in change) {
         const [row] = read({
-          sql: `SELECT kind, cron, status FROM schedules WHERE id = ? AND user_id = ?
+          sql: `SELECT kind, cron, status, next_at, last_run_at FROM schedules WHERE id = ? AND user_id = ?
                 AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))`,
           args: [change.id, userId],
         }).rows
         if (!row || (change.reminderOnly ? row['kind'] !== 'reminder' : row['cron'] !== null)) {
           throw new HttpError(404, change.reminderOnly ? 'Unknown reminder' : 'Unknown schedule')
         }
+        if (change.expect && !occurs(row, change.expect)) throw new ScheduleChanged()
         if (row['status'] === 'pending') return true
       }
       const count = read({ sql: "SELECT COUNT(*) AS n FROM schedules WHERE user_id = ? AND status = 'pending'", args: [userId] }).rows[0]!
@@ -463,7 +522,8 @@ export class Schedules {
     const [row] = params ? await this.rows("id = ? AND user_id = ? AND kind = 'reminder' AND status IN ('pending', 'done')", [params['id']!, v.userId]) : []
     if (!params || !row) throw new HttpError(404, 'Unknown reminder')
     if (method === 'DELETE') {
-      await this.db.batch([{ sql: "UPDATE schedules SET status = 'cancelled', next_at = NULL WHERE id = ?", args: [row.id] }, bump(v.userId)], 'write')
+      const expect = await deleteExpectation(req)
+      await this.current(v.userId, row.id, () => this.db.batch([{ sql: "UPDATE schedules SET status = 'cancelled', next_at = NULL WHERE id = ?", args: [row.id] }, bump(v.userId)], 'write', unchanged(v.userId, row.id, expect)))
       this.arm()
       this.hub.events.send('REMINDER_DELETE', { id: row.id }, { userId: v.userId })
       return { deleted: row.id }
@@ -472,7 +532,8 @@ export class Schedules {
       const body = await readJson(req)
       const at = typeof body['at'] === 'number' ? body['at'] : typeof body['at'] === 'string' ? Date.parse(body['at']) : NaN
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
-      await this.writePending(v.userId, { id: row.id, at, reminderOnly: true })
+      const expect = expectation(body['expect'])
+      await this.current(v.userId, row.id, () => this.writePending(v.userId, { id: row.id, at, reminderOnly: true, expect }))
       this.arm()
       const [updated] = await this.rows('id = ?', [row.id])
       const reminder = { ...reminderOf(updated!), due: false }
@@ -496,7 +557,8 @@ export class Schedules {
     // Cancels a pending one; a reminder that already fired is dismissed (done on every device).
     if (params && method === 'DELETE') {
       const id = params['id']!
-      return this.inOrder(v.userId, id, () => this.cancel(v.userId, id))
+      const expect = await deleteExpectation(req)
+      return this.inOrder(v.userId, id, () => this.current(v.userId, id, () => this.cancel(v.userId, id, expect)))
     }
     // A new time: snoozes a fired reminder (back to pending) or moves a pending one-off.
     if (params && method === 'PATCH') {
@@ -504,12 +566,13 @@ export class Schedules {
       const at = typeof body['at'] === 'number' ? body['at'] : typeof body['at'] === 'string' ? Date.parse(body['at']) : NaN
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
       const id = params['id']!
-      return this.inOrder(v.userId, id, async () => {
-        await this.writePending(v.userId, { id, at, reminderOnly: false })
+      const expect = expectation(body['expect'])
+      return this.inOrder(v.userId, id, () => this.current(v.userId, id, async () => {
+        await this.writePending(v.userId, { id, at, reminderOnly: false, expect })
         this.arm()
         this.changed(v.userId, id)
         return (await this.withMessages(v.userId, await this.rows('id = ?', [id])))[0]
-      })
+      }))
     }
     throw new HttpError(404, 'Not found')
   }
