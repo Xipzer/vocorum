@@ -109,17 +109,44 @@ export function Group({ title, note, action, children }: { title?: string; note?
 // hex in a field), then Discord's twenty colours in two rows. A click chooses at once. The colours
 // are the person's choice, not the theme's.
 export const ROLE_COLOURS = ['#1abc9c', '#2ecc71', '#3498db', '#9b59b6', '#e91e63', '#f1c40f', '#e67e22', '#e74c3c', '#95a5a6', '#607d8b', '#11806a', '#1f8b4c', '#206694', '#71368a', '#ad1457', '#c27c0e', '#a84300', '#992d22', '#979c9f', '#546e7a']
-export function ColourChoice({ label, value, onChange, disabled }: { label: string; value: string | null; onChange: (color: string | null) => void; disabled?: boolean }) {
+// A picker can be closed and reopened while a save is in flight. Keep writes
+// in order for that target, and show its live value again as soon as they settle.
+const colourWrites = new Map<string, Promise<boolean>>()
+export function ColourChoice({ target, label, value: saved, onSave, disabled }: { target: string; label: string; value: string | null; onSave: (color: number | null) => Promise<void>; disabled?: boolean }) {
+  const feedback = useFeedback({ latestOnly: true })
+  const [pending, setPending] = useState<{ colour: string | null } | null>(null)
+  const value = pending ? pending.colour : saved
   const [typed, setTyped] = useState<string | null>(null)
+  const onChange = (colour: string | null) => {
+    setTyped(null)
+    const pick = { colour }
+    setPending(pick)
+    const viewer = store.viewerGuard()
+    const key = JSON.stringify([store.settingsViewer(), target])
+    const previous = colourWrites.get(key)
+    const done = feedback.run(async () => {
+      if (previous) {
+        await previous
+        // A system colour picker may have emitted several more changes.
+        if (colourWrites.get(key) !== done) return
+      }
+      if (viewer()) await onSave(colour === null ? null : parseInt(colour.slice(1), 16))
+    })
+    colourWrites.set(key, done)
+    void done.then(() => {
+      if (colourWrites.get(key) === done) colourWrites.delete(key)
+      setPending(current => current === pick ? null : current)
+    })
+  }
   const custom = value !== null && !ROLE_COLOURS.includes(value)
   const field = typed ?? (value ?? '').replace('#', '')
   const take = (text: string) => {
     setTyped(text)
     const clean = text.replace(/[^0-9a-f]/gi, '').toLowerCase()
-    if (/^[0-9a-f]{6}$/.test(clean)) { onChange(`#${clean}`); setTyped(null) }
+    if (/^[0-9a-f]{6}$/.test(clean)) onChange(`#${clean}`)
   }
   return (
-    <div className="colour-choice" role="group" aria-label={label}>
+    <div className="colour-choice" role="group" aria-label={label} aria-busy={!!pending}>
       <div className="colour-big">
         <button type="button" className="colour-swatch default" style={{ color: accentInk('#99aab5') }} disabled={disabled} aria-pressed={value === null} aria-label="Default colour" title="Default" onClick={() => onChange(null)}>
           {value === null && <Icon name="tick" size={20} />}
@@ -140,6 +167,7 @@ export function ColourChoice({ label, value, onChange, disabled }: { label: stri
         <span>#</span>
         <input type="text" inputMode="text" maxLength={7} disabled={disabled} value={field} aria-label={`${label}: hex`} spellCheck={false} onChange={(e) => take(e.target.value)} onBlur={() => setTyped(null)} />
       </label>
+      <Feedback text={feedback.text} />
     </div>
   )
 }

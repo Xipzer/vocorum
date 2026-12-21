@@ -2183,6 +2183,9 @@ select.settings-input {
   gap: 8px 12px;
   align-items: start;
 }
+.colour-choice > .settings-feedback {
+  grid-column: 1 / -1;
+}
 .colour-big {
   grid-area: big;
   display: flex;

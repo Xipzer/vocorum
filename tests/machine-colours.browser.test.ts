@@ -38,6 +38,69 @@ const openMembers = async (p: Page) => {
 }
 const head = (p: Page) => p.locator('.message', { hasText: 'Build finished.' }).last().locator('.message-head .author, .message-head b, .message-head .name').first().evaluate((e) => [e.textContent, getComputedStyle(e).color])
 
+for (const kind of ['role', 'machine']) for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!ready)(`${kind} colour: a refused choice restores the saved swatch and hex, ${theme}`, async () => {
+    const p = await f.page('desktop', { theme })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (kind === 'role') {
+        await p.locator('.side-title').first().click()
+        await p.getByRole('menuitem', { name: /Server Settings/ }).click()
+        await p.locator('.settings-nav-item', { hasText: /^Roles$/ }).first().click()
+        await p.getByRole('button', { name: 'Edit Workstation PC' }).click()
+      } else {
+        await p.locator('.user-audio').getByRole('button', { name: 'Open settings' }).click()
+        await p.locator('.settings-nav-item', { hasText: /^Devices$/ }).click()
+      }
+      const choice = p.getByRole('group', { name: kind === 'role' ? 'Role colour' : 'Workstation PC colour', exact: true })
+      const field = choice.getByLabel(/: hex$/)
+      const saved = await field.inputValue()
+      const target = kind === 'role' ? `**/client/guilds/*/roles/${roleId}` : '**/client/machines/workstation/color'
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      const writes: (number | null)[] = []
+      await p.route(target, async route => {
+        const attempt = writes.push(route.request().postDataJSON().color)
+        if (attempt === 2) await held
+        if (attempt <= 2 || attempt === 4) return route.fulfill({ status: 409, json: { error: 'Colour not saved' } })
+        return route.fallback()
+      })
+      const pick = choice.getByRole('button', { name: '#9b59b6' })
+      await pick.click()
+      await p.locator('.settings-feedback.bad').waitFor()
+      expect.soft(await field.inputValue()).toBe(saved)
+      expect(await pick.getAttribute('aria-pressed')).toBe('false')
+
+      // Hold a retry while choosing a custom colour. The older refusal cannot
+      // clear the newer selection, or put its error back beside a successful save.
+      await pick.click()
+      await expect.poll(() => writes.length).toBe(2)
+      try {
+        await choice.getByRole('button', { name: '#1abc9c' }).click()
+        await field.fill('b500ff')
+        expect(await field.inputValue()).toBe('b500ff')
+        expect(writes).toEqual([0x9b59b6, 0x9b59b6])
+      } finally { release() }
+      await expect.poll(() => writes.length).toBe(3)
+      await expect.poll(() => choice.getAttribute('aria-busy')).toBe('false')
+      expect(writes).toEqual([0x9b59b6, 0x9b59b6, 0xb500ff])
+      expect(await field.inputValue()).toBe('b500ff')
+      expect(await p.locator('.settings-feedback.bad').count()).toBe(0)
+      const reset = choice.getByRole('button', { name: 'Default colour' })
+      await reset.click()
+      await p.locator('.settings-feedback.bad').waitFor()
+      expect(await field.inputValue()).toBe('b500ff')
+      expect(await choice.locator('.colour-swatch.custom.on').count()).toBe(1)
+      if (saved) await field.fill(saved)
+      else await reset.click()
+      await expect.poll(() => choice.getAttribute('aria-busy')).toBe('false')
+      expect(writes.slice(3)).toEqual(kind === 'role' ? [0, 0xff0000] : [null, null])
+      expect(await field.inputValue()).toBe(saved)
+      expect(await p.locator('.settings-feedback.bad').count()).toBe(0)
+    } finally { await p.context().close() }
+  })
+}
+
 test.skipIf(!ready)('a machine and its Discord bot are one member, in the bot\'s role colour; its messages too; the owner can colour a machine without a role', async () => {
   const p = await f.page('desktop')
   try {

@@ -305,7 +305,6 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
   // Keep the same role and unfinished name in view while read-only. Losing
   // permission cancels the confirmation, never the user's typing.
   const feedback = useFeedback()
-  const [color, setColor] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<Role | null>(null)
   if (deleting && (!editable || !sameRole(deleting, role))) setDeleting(null)
   else if (deleting && deleting !== role) setDeleting(role)
@@ -328,7 +327,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
           <Group title="Display">
             <TextSetting target={`role:${ctx.guild.id}:${role.id}`} saveMode="recover" label="Role name" value={role.name} max={100} disabled={!editable} onSave={(v) => ctx.editRole(role, { name: v })} />
             <Item stack label="Role colour" note="Members use the colour of the highest role they have on the roles list.">
-              <ColourChoice label="Role colour" value={color ?? current} disabled={!editable} onChange={(c) => (setColor(c), patch({ color: c ? parseInt(c.slice(1), 16) : 0 }))} />
+              <ColourChoice target={`role:${ctx.guild.id}:${role.id}`} label="Role colour" value={current} disabled={!editable} onSave={color => ctx.editRole(role, { color: color ?? 0 })} />
             </Item>
             <Item label="Show members separately" note="List people with this role in their own group in the member list.">
               <Switch label="Show members separately" checked={role.hoist} disabled={!editable} onChange={(v) => patch({ hoist: v })} />

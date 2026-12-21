@@ -700,25 +700,36 @@ function AccountPage({ state }: { state: HubState }) {
 function MachineColours() {
   const owner = useStore((d) => d.state?.hub_owner === true)
   const bots = useStore((d) => d.state?.machine_bots)
-  const [picked, setPicked] = useState<Record<string, string>>({})
-  const feedback = useFeedback()
   const machines = Object.entries(bots ?? {})
   if (!owner || !machines.length) return null
-  const save = (machine: string, color: number | null) => void feedback.run(async () => {
-    // The hub tells every window, this one too (MACHINE_BOTS_UPDATE).
-    await api.machineColor(machine, color)
-  })
+  const save = async (machine: string, id: string, color: number | null) => {
+    const viewer = store.viewerGuard()
+    const changed = new Error('Machine changed. Check the current colour and try again.')
+    const current = () => {
+      const state = store.data.state
+      const bot = state?.machine_bots?.[machine]
+      if (!viewer() || !state?.hub_owner || !bot || bot.discord_user_id !== id) throw changed
+      return bot
+    }
+    const before = current()
+    const reply = await api.machineColor(machine, color)
+    const live = current()
+    if (reply.machine !== machine || reply.discord_user_id !== id || reply.color !== color) throw changed
+    // The live event can win the race. Never overwrite a newer colour or name.
+    if (live.color === color) return
+    if (live.color !== before.color) throw changed
+    store.apply('MACHINE_BOTS_UPDATE', { machine, ...live, color })
+  }
   return (
     <Group title="Machines" note="Each machine's name colour in messages and the member list. A role's colour, where it has one, comes first, as on Discord.">
       {machines.map(([machine, bot]) => {
         const current = bot.color != null ? hex(bot.color) : null
         return (
-          <Item stack key={machine} label={bot.name} note={machine}>
-            <ColourChoice label={`${bot.name} colour`} value={picked[machine] === '' ? null : (picked[machine] ?? current)} onChange={(c) => (setPicked({ ...picked, [machine]: c ?? '' }), save(machine, c ? parseInt(c.slice(1), 16) : null))} />
+          <Item stack key={`${machine}:${bot.discord_user_id}`} label={bot.name} note={machine}>
+            <ColourChoice target={`machine:${machine}`} label={`${bot.name} colour`} value={current} onSave={color => save(machine, bot.discord_user_id, color)} />
           </Item>
         )
       })}
-      <Feedback text={feedback.text} />
     </Group>
   )
 }
