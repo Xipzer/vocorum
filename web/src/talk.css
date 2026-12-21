@@ -44,11 +44,14 @@
   container-type: size;
 }
 .talk-stage-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  /* Keep the centred figure still when the subtitle comes and goes. Both rows can wrap. */
+  flex: none;
+  display: grid;
+  grid-template-rows: auto minmax(1lh, auto);
+  justify-items: center;
   gap: 2px;
   max-width: min(560px, 100%);
+  overflow-wrap: anywhere;
   text-align: center;
   font: 400 14px/18px var(--font);
   color: var(--text-muted);
@@ -56,7 +59,6 @@
 .talk-stage-state b {
   font: 600 20px/26px var(--font);
   color: var(--figure-tone);
-  overflow-wrap: anywhere;
 }
 .talk-stage[data-phase='muted'] .talk-stage-state b,
 .talk-stage[data-phase='offline'] .talk-stage-state b {
