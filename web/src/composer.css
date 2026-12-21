@@ -604,7 +604,8 @@
     /* Over the remove marks' room: a finger there is the marks' and the row's, but what the line says. */
     pointer-events: none;
   }
-  .footer:has(> .upload-row) > .status-line > * {
+  /* Without the row this is what they are anyway; asked through :has() it restyled the page per message. */
+  :where(.footer > .status-line) > * {
     pointer-events: auto;
   }
 }

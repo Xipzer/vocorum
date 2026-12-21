@@ -140,8 +140,9 @@
     font: var(--chat-title-font);
   }
   /* Keep the type and the two-line layout. Extend the title in its own column,
-     except over an independently tappable topic or other control. */
-  .chat-header .chat-titles:has(.crumbs > .chat-title):not(:has(:is(button, a, [role='button']):not(.chat-title, .desk-only))) {
+     except over a topic that opens. Name that control by its class: a :has() that looks for any button
+     or link makes WebKit restyle the whole page for each message added (row-restyle test). */
+  .chat-header .chat-titles:has(.crumbs > .chat-title):not(:has(button.sub-topic)) {
     position: relative;
     min-height: var(--hit);
     justify-content: center;
