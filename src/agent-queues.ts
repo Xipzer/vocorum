@@ -362,6 +362,12 @@ export class AgentQueues {
   // Which computer each machine's bot runs on (its own hostname and Tailscale node), for matching
   // the computers on his tailnet to machines. last_seen: now while its bot is connected, else its
   // last hello. Only machines whose Kimaki reports it are listed.
+  // Whether the machine's Kimaki said hello since the hub started.
+  helloed(machine: string): boolean {
+    const name = machine.toLowerCase()
+    return [...this.hellos.keys()].some((m) => m.toLowerCase() === name)
+  }
+
   machineNodes(): MachineNode[] {
     const connected = this.hub.twin.connectedGatewayTokens()
     const now = new Date().toISOString()

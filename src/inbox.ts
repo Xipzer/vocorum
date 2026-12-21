@@ -77,6 +77,11 @@ export class Inbox {
     return machine && this.machines.has(machine.toLowerCase()) && (await this.hub.machineInGuild(machine, channel.guildId)) ? machine : null
   }
 
+  // A machine whose Kimaki said it speaks delivery-v1 (kept across restarts).
+  speaksDelivery(machine: string): boolean {
+    return this.machines.has(machine.toLowerCase())
+  }
+
   machineOf(clientKey: string) {
     return this.hub.botTokens.get(clientKey) ?? null
   }

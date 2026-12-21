@@ -662,10 +662,14 @@ export class Sessions {
       return [summary(name)]
     })
     // A machine whose Kimaki answers in Home #general (kimaki-general.ts, --default-channel) may
-    // have no category: its hub bot names it. The hub's own bots are no machines.
+    // have no category: its hub bot names it. The hub's own bots are no machines, and a bot with a
+    // name of its own (an assistant) is one only once its Kimaki has said hello.
+    const ownUsers = await this.hub.store.botUsers()
+    const kimaki = (machine: string) => this.hub.queues.helloed(machine) || this.hub.inbox.speaksDelivery(machine)
     for (const bot of bots) {
       const key = bot.machine.toLowerCase()
       if (seen.has(key) || key === TALK_MACHINE || key === ADMIN_MACHINE) continue
+      if (ownUsers.has(bot.machine) && !kimaki(bot.machine)) continue
       seen.add(key)
       listed.push(summary(bot.machine))
     }
