@@ -11,6 +11,7 @@
 import type http from 'node:http'
 import { PassThrough, type Duplex, type Readable } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { keepPulse } from 'discord-digital-twin/src/pulse'
 import type { Hub } from './hub.ts'
 import type { SiteRelay, SiteRequest, SiteResponse } from './workspace-sites.ts'
 
@@ -44,6 +45,7 @@ export class WorkspaceRelay implements SiteRelay {
       this.links.set(machine, link)
       // A bot whose connection drops (reset, network) is a closed link, never an error the hub dies of.
       ws.on('error', () => ws.terminate())
+      keepPulse(ws)
       ws.on('message', (raw, binary) => this.frame(link, raw as Buffer, binary))
       ws.on('close', () => {
         if (this.links.get(machine) === link) this.links.delete(machine)

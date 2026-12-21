@@ -19,6 +19,7 @@ import crypto from 'node:crypto'
 import type http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { match, readJson } from './http.ts'
@@ -139,6 +140,7 @@ export class Terminal {
       const link: Link = { ws, next: 1 }
       this.links.set(machine, link)
       ws.on('error', () => ws.terminate())
+      keepPulse(ws)
       ws.on('message', (raw, binary) => this.fromBot(link, raw as Buffer, binary))
       ws.on('close', () => {
         if (this.links.get(machine) === link) this.links.delete(machine)
@@ -350,6 +352,7 @@ export class Terminal {
       this.server.handleUpgrade(req, socket, head, (ws) => {
         s.client = ws
         ws.on('error', () => ws.terminate())
+        keepPulse(ws)
         for (const bytes of s.early.splice(0)) ws.send(bytes, { binary: true })
         ws.on('message', (raw, binary) => {
           if (s.ended) return

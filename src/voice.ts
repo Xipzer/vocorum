@@ -22,6 +22,7 @@ import fs from 'node:fs'
 import type http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { HttpError } from './auth.ts'
 import { P } from './access.ts'
 import type { Hub } from './hub.ts'
@@ -182,6 +183,7 @@ export class VoiceRooms {
     debug(`user ${c.userId} device ${c.deviceId} joined channel ${c.channelId}`)
     void this.publish(c)
     c.ws.on('error', () => c.ws.terminate())
+    keepPulse(c.ws)
     c.ws.on('close', () => this.leave(c))
     c.ws.on('message', (data, isBinary) => {
       if (!isBinary) return this.control(c, String(data))

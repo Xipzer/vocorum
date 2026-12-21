@@ -8,6 +8,7 @@ import type http from 'node:http'
 import { randomUUID } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
+import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { closeGently } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
 import { P, THREAD_TYPES } from './access.ts'
@@ -243,7 +244,7 @@ export class ClientEvents {
     return timer
   }
   private unobserve: (() => void) | null = null
-  private ping: NodeJS.Timeout | null = null
+  private check: NodeJS.Timeout | null = null
   private queue: Promise<void> = Promise.resolve()
   // Frames built outside the Twin's dispatches keep their place among the queued ones.
   inOrder(run: () => Promise<void>) {
@@ -299,13 +300,12 @@ export class ClientEvents {
       this.queue = this.queue.then(() => this.dispatch(event, data as Data)).catch((error) => console.error('[events]', error))
       if (COUNTED.has(event) && id) this.counted()
     })
-    this.ping = setInterval(() => {
+    this.check = setInterval(() => {
       this.largeTick = (this.largeTick + 1) % 2
       if (this.largeTick === 0) this.reportLarge()
-      for (const socket of this.sockets.keys()) socket.ping()
       void this.endExpired().catch((error) => console.error('[events]', error))
     }, 30_000)
-    this.ping.unref()
+    this.check.unref()
   }
 
   // Before stop(): every device's socket is told that the hub is closing it and given graceMs to
@@ -321,7 +321,7 @@ export class ClientEvents {
 
   stop() {
     this.unobserve?.()
-    if (this.ping) clearInterval(this.ping)
+    if (this.check) clearInterval(this.check)
     // A line that was waiting is written now: the hub's last word on that message.
     for (const row of this.rows.values()) {
       clearTimeout(row.timer)
@@ -710,6 +710,7 @@ export class ClientEvents {
       this.wss.handleUpgrade(req, socket, head, (ws) => {
         const connection: DeviceConnection & { sequence: number } = { sequence: 0, deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
         this.sockets.set(ws, connection)
+        keepPulse(ws)
         const opened = performance.now()
         // The recording this socket's time falls in: none when it was off at the open.
         const recorded = this.hub.telemetry.enabled ? this.hub.telemetry.generation : null

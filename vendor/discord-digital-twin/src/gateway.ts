@@ -31,6 +31,7 @@ import type {
   APISoundboardSound,
   GatewayVoiceServerUpdateDispatchData,
 } from 'discord-api-types/v10'
+import { keepPulse } from './pulse.js'
 import type { DiscordVoiceServer } from './voice.js'
 
 // Closes sockets with a close frame (1001, going away) and resolves when each peer has answered or
@@ -568,6 +569,7 @@ export class DiscordGateway {
     ws.on('close', () => clearTimeout(identifyTimer))
     // Oversized frames and protocol errors end this connection, never the process.
     ws.on('error', () => ws.terminate())
+    keepPulse(ws)
 
     ws.on('message', (raw) => {
       void this.handleMessage(client, raw.toString())
