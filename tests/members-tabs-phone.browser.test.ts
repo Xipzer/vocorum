@@ -1,7 +1,5 @@
-// A channel's page on a phone, its tabs and its member list's head as Discord's iPhone members sheet
-// (his film of 12 Dec, 389.5): semibold 14pt tab labels 30pt under the "Thread in" line and 23pt
-// over the rule, the chosen one and its line in the same colour, then "Online — N" in 16pt, 34pt
-// under the rule and 17pt over the first card (all measured middle to middle). An iPad keeps its own.
+// Discord's members page on iPhone and iPad (12 Dec): the distances between the kind, tab
+// label, rule, group heading and first card are the same. Measure the text at its middle.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
@@ -48,20 +46,16 @@ const read = async (p: Page, threadId: string) => {
   })
 }
 
-for (const [mode, app] of MODES)
-  test.skipIf(!behaviour)(`phone: the page's tabs and Online head are Discord's measures (as ${mode})`, async () => {
-    const thread = await f.demo.kimaki.threads.create({ name: `Tabs ${mode}` })
-    const p = await f.page({ width: 440, height: 956 }, {}, { touch: true, ...app })
+const pages = [
+  ...MODES.map(([mode, app]) => ({ name: `phone as ${mode}`, size: { width: 440, height: 956 }, app })),
+  { name: 'iPad portrait', size: { width: 1032, height: 1376 }, app: { ios: true } },
+  { name: 'iPad landscape', size: { width: 1376, height: 1032 }, app: { ios: true } },
+]
+for (const { name, size, app } of pages)
+  test.skipIf(!behaviour)(`${name}: the page's tabs and Online heading match Discord`, async () => {
+    const thread = await f.demo.kimaki.threads.create({ name: `Tabs ${name}` })
+    const p = await f.page(size, {}, { touch: true, ...app })
     try {
       expect(await read(p, thread.id)).toEqual({ font: '600 14px', ink: true, title: 30, rule: 23, online: 34, card: 17, head: '16px' })
     } finally { await p.context().close() }
   }, 60_000)
-
-test.skipIf(!behaviour)('iPad: the page keeps its tabs', async () => {
-  const thread = await f.demo.kimaki.threads.create({ name: 'Tabs iPad' })
-  const p = await f.page({ width: 1376, height: 1032 }, {}, { touch: true, ios: true })
-  try {
-    const at = await read(p, thread.id)
-    expect([at.font, at.head]).toEqual(['500 13px', '14px'])
-  } finally { await p.context().close() }
-}, 60_000)

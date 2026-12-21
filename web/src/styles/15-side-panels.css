@@ -409,10 +409,10 @@ mark {
 .channel-page-tabs { flex: none; margin-top: 12px; padding: 0 16px; border-bottom: 1px solid var(--line-strong); }
 .channel-page-tabs .panel-tabs { gap: 24px; margin-bottom: -1px; }
 .channel-page-tabs .tab { padding: 10px 0; }
-/* A phone, as Discord's iPhone members sheet (his film, 12 Dec, 389.5): semibold 14pt tab labels
-   whose middle is 30pt under the "Thread in" line's and 23pt over the rule, then "Online — N" in
-   16pt, its middle 34pt under the rule and 17pt over the first card. */
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+/* The phone layout and touch tablets share Discord's channel page. On both, the tab labels
+   sit 30pt below the thread kind and 23pt above the rule. The group heading sits 34pt below
+   the rule and 17pt above the first card (centres measured on iPhone and iPad, 12 Dec). */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .channel-page-name { font-weight: var(--fw-bold); }
   .channel-page-kind .link-button { color: var(--channel-link, var(--link)); }
   .channel-page-tabs { margin-top: 1px; }
