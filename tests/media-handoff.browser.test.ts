@@ -117,6 +117,35 @@ const background = (p: Page, hidden: boolean) => p.evaluate(value => {
   document.dispatchEvent(new Event('visibilitychange'))
 }, hidden)
 
+test.skipIf(!behaviour || engine !== 'chromium')('Inline video return: a renewed link keeps the pause point but a different file starts at the first frame', async ctx => {
+  const { p, row, open, edit, check } = await scene('desktop', 'dark', { attachments: [{ ...movie, url: movie.url + '?v=1' }] })
+  try {
+    if (!await videoSource(p)) return ctx.skip()
+    await open()
+    const video = row.locator('.video-attachment video')
+    const loaded = async (url: string) => {
+      await expect.poll(() => video.getAttribute('src').then(src => src?.split('#')[0])).toBe(url)
+      await video.evaluate((v: HTMLVideoElement) => { v.preload = 'auto' })
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState >= 1 && !v.seeking)).toBe(true)
+    }
+    await loaded(movie.url + '?v=1')
+    await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 2.5 })
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.currentTime)).toBe(2.5)
+    const renewed = movie.url + '?v=2'
+    await edit({ attachments: [{ ...movie, url: renewed }] })
+    await loaded(renewed)
+    expect(await video.evaluate(playback)).toMatchObject({ paused: true, time: 2.5 })
+    const replacement = '/attachments/71/sample.webm?v=2'
+    await edit({ attachments: [{ ...movie, id: '71', url: replacement }] })
+    await loaded(replacement)
+    // The first frame can be at 0.1s, the poster requested by VideoPlayer.
+    const fresh = await video.evaluate(playback)
+    expect(fresh.paused).toBe(true)
+    expect(fresh.time).toBeLessThanOrEqual(0.1)
+    await check()
+  } finally { await p.context().close() }
+})
+
 for (const theme of ['vocorum', 'dark']) {
   test.skipIf(!behaviour || engine !== 'chromium')(`covered media: channel transition keeps no second player ${theme}`, async ctx => {
     const { p, row, open, shot } = await scene('phone', theme, { attachments: [movie], embeds: [loop] })

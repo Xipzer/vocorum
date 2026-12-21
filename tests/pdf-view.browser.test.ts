@@ -215,6 +215,48 @@ for (const theme of ['vocorum', 'dark']) {
   }, 30_000)
 }
 
+test.skipIf(!behaviour)('Workspace return: code keeps its scroll between files and the PDF keeps its page across close', async () => {
+  await publishDoc('listing', Buffer.from('const sample = 1\n'.repeat(180)), 'text/plain')
+  await publishDoc('reading', report(12))
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${work.id}?w=listing`)
+    const panel = pop(p), body = panel.locator('.look-body')
+    const pick = async (name: string) => {
+      await panel.locator('.wsp-title').click()
+      await p.locator('.sheet-item', { hasText: name }).click()
+    }
+    const page = panel.locator('[data-page="7"]')
+    const onSeven = async () => {
+      await expect.poll(() => panel.locator('.pdf-pager .num').innerText()).toBe('7 / 12')
+      await expect.poll(() => page.evaluate(el => {
+        const box = el.parentElement!.getBoundingClientRect(), rect = el.getBoundingClientRect()
+        const middle = box.top + box.height / 2
+        return rect.top <= middle && middle <= rect.bottom && !!el.querySelector('img')?.naturalWidth
+      })).toBe(true)
+    }
+    await body.locator('.look-code').waitFor()
+    await body.evaluate(el => { el.scrollTop = 410 })
+    await pick('reading')
+    await page.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await onSeven()
+    await panel.getByRole('button', { name: 'Close', exact: true }).click()
+    await panel.waitFor({ state: 'detached' })
+    await p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ }).click()
+    await onSeven()
+    // Closing clears document scrolls, so a pull from the top can move the sheet.
+    await pick('listing')
+    await body.locator('.look-code').waitFor()
+    expect(await body.evaluate(el => el.scrollTop)).toBe(0)
+    await body.evaluate(el => { el.scrollTop = 320 })
+    await pick('reading')
+    await panel.locator('.pdf-view').waitFor()
+    await pick('listing')
+    await body.locator('.look-code').waitFor()
+    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBe(320)
+  } finally { await p.context().close() }
+}, 30_000)
+
 test.skipIf(!ready)('renewing document links retains the page of the same PDF version', async () => {
   const p = await f.page('desktop')
   try {
