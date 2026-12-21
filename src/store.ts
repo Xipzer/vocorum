@@ -800,6 +800,13 @@ export class HubStore {
     const statements = [
       // The search index first: its text rows are found through message_index.
       ...(present.has('message_fts') && present.has('message_index') ? [{ sql: 'DELETE FROM message_fts WHERE rowid IN (SELECT id FROM message_index WHERE channel_id IN (SELECT value FROM json_each(?)))', args: [inChats] }] : []),
+      // Each person whose schedules go is told by their revision (schedules.ts), before the rows go.
+      ...(present.has('schedules') && present.has('schedule_revisions') ? [{
+        sql: `INSERT INTO schedule_revisions (user_id, revision)
+              SELECT DISTINCT user_id, 1 FROM schedules WHERE channel_id IN (SELECT value FROM json_each(?))
+              ON CONFLICT(user_id) DO UPDATE SET revision = revision + 1`,
+        args: [inChats],
+      }] : []),
       ...REMOVED_WITH_CHATS.filter(([table]) => present.has(table)).map(([table, column]) => byChat(table, column)),
       ...(present.has('message_origins') ? [by('message_origins', 'message_id', inMessages)] : []),
       by('forwarded_files', 'message_id', inMessages),

@@ -184,14 +184,15 @@ test('the hub stops after a scheduled message was posted and before its schedule
   const first = s.next_at as number
   const posted = () => t.hub.twin.prisma.message.count({ where: { channelId: general.id, content: 'hourly beat' } })
   // The stop: the message is in, the schedule still says this time is due.
-  const execute = t.hub.store.db.execute.bind(t.hub.store.db)
-  const stop = vi.spyOn(t.hub.store.db, 'execute').mockImplementation((async (statement: Parameters<typeof execute>[0]) => {
+  const batch = t.hub.store.db.batch.bind(t.hub.store.db)
+  const stop = vi.spyOn(t.hub.store.db, 'batch').mockImplementation((async (...args: Parameters<typeof batch>) => {
+    const [statement] = args[0]
     if (typeof statement === 'object' && statement.sql.startsWith('UPDATE schedules SET status')) {
       stop.mockRestore()
       throw new Error('the hub stops here')
     }
-    return execute(statement)
-  }) as typeof execute)
+    return batch(...args)
+  }) as typeof batch)
   await expect(t.hub.schedules.runDue(first)).rejects.toThrow('the hub stops here')
   expect(await posted()).toBe(1)
   // Back: the same due time is run again, and once more for good measure.

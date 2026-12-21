@@ -180,14 +180,15 @@ for (const repeat of [false, true]) test.skipIf(!ready)(`cancellation after an i
   try {
     // Same interruption as the retry control in schedules.test.ts. Here the
     // user cancels *before* another sweep can repair the pending schedule.
-    const execute = hub.store.db.execute.bind(hub.store.db)
-    const stop = vi.spyOn(hub.store.db, 'execute').mockImplementation((async (statement: Parameters<typeof execute>[0]) => {
+    const batch = hub.store.db.batch.bind(hub.store.db)
+    const stop = vi.spyOn(hub.store.db, 'batch').mockImplementation((async (...args: Parameters<typeof batch>) => {
+      const [statement] = args[0]
       if (typeof statement === 'object' && statement.sql.startsWith('UPDATE schedules SET status')) {
         stop.mockRestore()
         throw new Error('Lost schedule update')
       }
-      return execute(statement)
-    }) as typeof execute)
+      return batch(...args)
+    }) as typeof batch)
     await expect(hub.schedules.runDue(due)).rejects.toThrow('Lost schedule update')
     const message = await receipt()
     expect(message).toBeTruthy()

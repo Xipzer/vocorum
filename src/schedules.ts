@@ -10,7 +10,7 @@ import crypto from 'node:crypto'
 import type http from 'node:http'
 import { MessageFlags } from 'discord-api-types/v10'
 import { HttpError } from './auth.ts'
-import type { InStatement } from './sqlite.ts'
+import type { InStatement, ResultSet } from './sqlite.ts'
 import { match, readJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { messageText, type Viewer } from './client-api.ts'
@@ -151,10 +151,41 @@ function reminderOf(s: Schedule) {
 
 // --- the scheduler
 
+// A person's schedule revision: one count per person, raised in the same write as every change to
+// their rows, so a list and a create can be ordered against each other. It holds no schedule data.
+// Its epoch is new at every start: a restore, rollback or older Hub in between can lower or skip
+// the count, and a client compares revisions only within one epoch.
+const REVISIONS = 'CREATE TABLE IF NOT EXISTS schedule_revisions (user_id TEXT PRIMARY KEY, revision INTEGER NOT NULL)'
+// Raised only when the statement before it in the batch changed a row.
+const bump = (userId: string): InStatement => ({
+  sql: 'INSERT INTO schedule_revisions (user_id, revision) SELECT ?, 1 WHERE changes() > 0 ON CONFLICT(user_id) DO UPDATE SET revision = revision + 1 RETURNING revision',
+  args: [userId],
+})
+const toSchedules = (result: ResultSet): Schedule[] => result.rows.map((r) => ({
+    id: String(r['id']),
+    user_id: String(r['user_id']),
+    kind: String(r['kind']) as ScheduleKind,
+    channel_id: String(r['channel_id']),
+    message_id: r['message_id'] == null ? null : String(r['message_id']),
+    content: String(r['content']),
+    flags: Number(r['flags'] ?? 0),
+    delivery: isDelivery(r['delivery']) ? r['delivery'] : null,
+    cron: r['cron'] == null ? null : String(r['cron']),
+    zone: r['zone'] == null ? null : String(r['zone']),
+    next_at: r['next_at'] == null ? null : Number(r['next_at']),
+    status: String(r['status']) as Schedule['status'],
+    last_run_at: r['last_run_at'] == null ? null : Number(r['last_run_at']),
+    last_result: r['last_result'] == null ? null : String(r['last_result']),
+    created_at: Number(r['created_at']),
+}))
+const revisionOf = (result: ResultSet | undefined) => Number(result?.rows[0]?.['revision'] ?? 0)
+
 export class Schedules {
   private timer: NodeJS.Timeout | null = null
   private running: Promise<void> = Promise.resolve()
   private readonly changes = new Map<string, Promise<void>>()
+
+  readonly epoch = crypto.randomUUID()
 
   constructor(private readonly hub: Hub) {}
 
@@ -187,6 +218,7 @@ export class Schedules {
     await this.hub.store.addColumn('schedules', 'flags', 'INTEGER NOT NULL DEFAULT 0')
     await this.hub.store.addColumn('schedules', 'zone', 'TEXT')
     await this.hub.store.addColumn('schedules', 'delivery', 'TEXT')
+    await this.db.execute(REVISIONS)
     this.arm()
   }
 
@@ -196,24 +228,22 @@ export class Schedules {
   }
 
   private async rows(where: string, args: Array<string | number>) {
-    return (await this.db.execute({ sql: `SELECT * FROM schedules WHERE ${where}`, args })).rows.map((r) => ({
-      id: String(r['id']),
-      user_id: String(r['user_id']),
-      kind: String(r['kind']) as ScheduleKind,
-      channel_id: String(r['channel_id']),
-      message_id: r['message_id'] == null ? null : String(r['message_id']),
-      content: String(r['content']),
-      flags: Number(r['flags'] ?? 0),
-      delivery: isDelivery(r['delivery']) ? r['delivery'] : null,
-      cron: r['cron'] == null ? null : String(r['cron']),
-      zone: r['zone'] == null ? null : String(r['zone']),
-      next_at: r['next_at'] == null ? null : Number(r['next_at']),
-      status: String(r['status']) as Schedule['status'],
-      last_run_at: r['last_run_at'] == null ? null : Number(r['last_run_at']),
-      last_result: r['last_result'] == null ? null : String(r['last_result']),
-      created_at: Number(r['created_at']),
-    }))
+    return toSchedules(await this.db.execute({ sql: `SELECT * FROM schedules WHERE ${where}`, args }))
   }
+
+  // The person's rows and their revision, read in one transaction.
+  private async listed(userId: string, where: string, args: Array<string | number>) {
+    const [revision, rows] = await this.db.batch([
+      { sql: 'SELECT revision FROM schedule_revisions WHERE user_id = ?', args: [userId] },
+      { sql: `SELECT * FROM schedules WHERE ${where}`, args },
+    ], 'read')
+    return { rows: toSchedules(rows!), revision: this.revision(revision) }
+  }
+
+  private revision(result: ResultSet | undefined) {
+    return { revision: revisionOf(result), revision_epoch: this.epoch }
+  }
+
 
   // Wakes at the next due time (at most an hour away, so clock changes are caught).
   private arm() {
@@ -246,7 +276,7 @@ export class Schedules {
         // The last device can be revoked after selection, including while
         // another post is finishing. Recheck this owner at dispatch.
         if (!eligible.has(s.user_id) || !await this.hasDevice(s.user_id)) {
-          await this.db.execute({ sql: "UPDATE schedules SET status = 'failed', next_at = NULL, last_run_at = ?, last_result = ? WHERE id = ? AND status = 'pending' AND next_at = ?", args: [now, 'No signed-in device', s.id, at] })
+          await this.db.batch([{ sql: "UPDATE schedules SET status = 'failed', next_at = NULL, last_run_at = ?, last_result = ? WHERE id = ? AND status = 'pending' AND next_at = ?", args: [now, 'No signed-in device', s.id, at] }, bump(s.user_id)], 'write')
           this.changed(s.user_id, s.id)
           return
         }
@@ -260,7 +290,7 @@ export class Schedules {
         }
         const next = s.cron ? nextCron(s.cron, Math.max(now, at), s.zone) : null
         const status = next !== null ? 'pending' : failed ? 'failed' : 'done'
-        await this.db.execute({ sql: "UPDATE schedules SET status = ?, next_at = ?, last_run_at = ?, last_result = ? WHERE id = ? AND status = 'pending' AND next_at = ?", args: [status, next, now, result.slice(0, 500), s.id, at] })
+        await this.db.batch([{ sql: "UPDATE schedules SET status = ?, next_at = ?, last_run_at = ?, last_result = ? WHERE id = ? AND status = 'pending' AND next_at = ?", args: [status, next, now, result.slice(0, 500), s.id, at] }, bump(s.user_id)], 'write')
         this.changed(s.user_id, s.id)
       })
     }
@@ -312,9 +342,10 @@ export class Schedules {
     // A restart can leave a committed send whose schedule still looks pending.
     // Keep that occurrence's receipt even if the user stops all future ones.
     const posted = s?.status === 'pending' && s.next_at !== null ? await this.hub.twin.sentBefore(occurrence(s)) : null
-    const result = posted && s
-      ? await this.db.execute({ sql: "UPDATE schedules SET status = ?, next_at = NULL, last_run_at = next_at, last_result = ? WHERE id = ? AND user_id = ? AND status = 'pending' AND next_at = ?", args: [s.cron ? 'cancelled' : 'done', `posted ${posted}`, id, userId, s.next_at] })
-      : await this.db.execute({ sql: "UPDATE schedules SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE 'dismissed' END, next_at = NULL WHERE id = ? AND user_id = ? AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))", args: [id, userId] })
+    const update: InStatement = posted && s
+      ? { sql: "UPDATE schedules SET status = ?, next_at = NULL, last_run_at = next_at, last_result = ? WHERE id = ? AND user_id = ? AND status = 'pending' AND next_at = ?", args: [s.cron ? 'cancelled' : 'done', `posted ${posted}`, id, userId, s.next_at] }
+      : { sql: "UPDATE schedules SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE 'dismissed' END, next_at = NULL WHERE id = ? AND user_id = ? AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))", args: [id, userId] }
+    const [result] = await this.db.batch([update, bump(userId)], 'write') as [ResultSet, ResultSet]
     if (result.rowsAffected) {
       this.arm()
       this.changed(userId, id)
@@ -348,7 +379,7 @@ export class Schedules {
       sql: "UPDATE schedules SET status = 'pending', next_at = ? WHERE id = ? AND user_id = ?",
       args: [change.at, change.id, userId],
     }
-    await this.db.batch([statement], 'write', read => {
+    const [, revision] = await this.db.batch([statement, bump(userId)], 'write', read => {
       if ('id' in change) {
         const [row] = read({
           sql: `SELECT kind, cron, status FROM schedules WHERE id = ? AND user_id = ?
@@ -364,6 +395,7 @@ export class Schedules {
       if (Number(count['n']) >= MAX_PER_PERSON) throw new HttpError(429, `At most ${MAX_PER_PERSON} pending schedules`)
       return true
     })
+    return this.revision(revision)
   }
 
   async create(v: Viewer, body: Record<string, unknown>) {
@@ -401,13 +433,15 @@ export class Schedules {
       next = at
     }
     const id = crypto.randomUUID()
-    await this.writePending(v.userId, { insert: {
+    const revision = await this.writePending(v.userId, { insert: {
       sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, content, flags, delivery, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
       args: [id, v.userId, kind, channelId, messageId, content, flags, delivery, cron, zone, next, Date.now()],
     } })
     this.arm()
     this.changed(v.userId, id)
-    return (await this.rows('id = ?', [id]))[0]
+    // The row with the person's revision as of this write, never from a later read.
+    const [row] = await this.rows('id = ?', [id])
+    return { ...row!, ...revision }
   }
 
   // /client/reminders: the reminder view of the same rows. A fired reminder
@@ -415,20 +449,21 @@ export class Schedules {
   private async reminders(req: http.IncomingMessage, pathname: string, v: Viewer) {
     const method = req.method ?? 'GET'
     if (pathname === '/client/reminders' && method === 'GET') {
-      return { reminders: (await this.rows("user_id = ? AND kind = 'reminder' AND cron IS NULL AND status IN ('pending', 'done') ORDER BY COALESCE(next_at, last_run_at)", [v.userId])).map((s) => ({ ...reminderOf(s), due: s.status === 'done' })) }
+      const { rows, revision } = await this.listed(v.userId, "user_id = ? AND kind = 'reminder' AND cron IS NULL AND status IN ('pending', 'done') ORDER BY COALESCE(next_at, last_run_at)", [v.userId])
+      return { reminders: rows.map((s) => ({ ...reminderOf(s), due: s.status === 'done' })), ...revision }
     }
     if (pathname === '/client/reminders' && method === 'POST') {
       const body = await readJson(req)
-      const created = (await this.create(v, { kind: 'reminder', channel_id: body['channel_id'], message_id: body['message_id'], content: typeof body['note'] === 'string' ? body['note'] : '', at: body['at'] }))!
+      const created = await this.create(v, { kind: 'reminder', channel_id: body['channel_id'], message_id: body['message_id'], content: typeof body['note'] === 'string' ? body['note'] : '', at: body['at'] })
       const reminder = { ...reminderOf(created), due: false }
       this.hub.events.send('REMINDER_CREATE', reminder, { userId: v.userId })
-      return reminder
+      return { ...reminder, revision: created.revision, revision_epoch: created.revision_epoch }
     }
     const params = match('/client/reminders/:id', pathname)
     const [row] = params ? await this.rows("id = ? AND user_id = ? AND kind = 'reminder' AND status IN ('pending', 'done')", [params['id']!, v.userId]) : []
     if (!params || !row) throw new HttpError(404, 'Unknown reminder')
     if (method === 'DELETE') {
-      await this.db.execute({ sql: "UPDATE schedules SET status = 'cancelled', next_at = NULL WHERE id = ?", args: [row.id] })
+      await this.db.batch([{ sql: "UPDATE schedules SET status = 'cancelled', next_at = NULL WHERE id = ?", args: [row.id] }, bump(v.userId)], 'write')
       this.arm()
       this.hub.events.send('REMINDER_DELETE', { id: row.id }, { userId: v.userId })
       return { deleted: row.id }
@@ -452,7 +487,10 @@ export class Schedules {
     if (pathname === '/client/reminders' || pathname.startsWith('/client/reminders/')) return this.reminders(req, pathname, v)
     if (!pathname.startsWith('/client/schedules')) return undefined
     const method = req.method ?? 'GET'
-    if (pathname === '/client/schedules' && method === 'GET') return { schedules: await this.withMessages(v.userId, await this.rows("user_id = ? AND status NOT IN ('cancelled', 'dismissed') ORDER BY COALESCE(next_at, last_run_at)", [v.userId])) }
+    if (pathname === '/client/schedules' && method === 'GET') {
+      const { rows, revision } = await this.listed(v.userId, "user_id = ? AND status NOT IN ('cancelled', 'dismissed') ORDER BY COALESCE(next_at, last_run_at)", [v.userId])
+      return { schedules: await this.withMessages(v.userId, rows), ...revision }
+    }
     if (pathname === '/client/schedules' && method === 'POST') return this.create(v, await readJson(req, TEXT_LIMIT))
     const params = match('/client/schedules/:id', pathname)
     // Cancels a pending one; a reminder that already fired is dismissed (done on every device).
