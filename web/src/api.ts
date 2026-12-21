@@ -88,7 +88,7 @@ export type Message = {
 // from the channel (store.lasts, useLast, useLasts), since it moves with every message anywhere.
 // A direct message's newest message, for the Messages list's line under the name (dms.ts lastMessage).
 export type DmPreview = { id: string; author_id: string; content: string; attachments: number }
-export type ThreadCardSummary = { id: string; message_count: number; last_message_id: string | null }
+export type ThreadCardSummary = { id: string; message_count: number; last_message_id: string | null; count_epoch?: string; count_revision?: number }
 export type ChannelIn = Channel & { last_message_id?: string | null; last_author_id?: string; last_message?: DmPreview | null }
 export type Channel = {
   id: string
@@ -100,6 +100,9 @@ export type Channel = {
   position?: number
   thread_metadata?: { archived: boolean; locked?: boolean; archive_timestamp?: string; auto_archive_duration?: number }
   message_count?: number
+  // The Hub's order for message_count: a new epoch at each Hub start, and a revision within it.
+  count_epoch?: string
+  count_revision?: number
   owner_id?: string
   // Forums: their tags; posts in a forum: the ids of the tags applied.
   available_tags?: ForumTag[]

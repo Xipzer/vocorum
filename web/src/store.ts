@@ -545,6 +545,22 @@ class Store {
   }
   onLast = (channelId: string, listener: () => void) => this.newest.on(channelId, listener)
   onLasts = this.newest.onAll
+  // Each thread's message count as the Hub stamped it (thread-counts.ts on the Hub): within one
+  // Hub start the highest revision wins, from a state, a history card or a THREAD_COUNT frame.
+  private counts = new Map<string, { epoch: string; revision: number; count: number }>()
+  private counted<T extends ChannelIn>(row: T, snapshot: boolean): T {
+    if (!THREAD_TYPES.has(row.type)) return row
+    const held = this.counts.get(row.id)
+    const { count_epoch: epoch, count_revision: revision, message_count: count } = row
+    if (typeof epoch !== 'string' || !Number.isSafeInteger(revision) || !Number.isSafeInteger(count)) {
+      // A full state from an older Hub is the count again; a gateway update cannot order against a stamp.
+      if (snapshot) this.counts.delete(row.id)
+      return held && !snapshot ? { ...row, message_count: held.count } : row
+    }
+    if (held && held.epoch === epoch && held.revision > revision!) return { ...row, message_count: held.count, count_epoch: epoch, count_revision: held.revision }
+    this.counts.set(row.id, { epoch, revision: revision!, count: count! })
+    return row
+  }
   // Each direct message's newest message, for its row in the Messages list (useDmPreview).
   private previews = new Keyed<DmPreview>(() => this.applying > 0)
   onPreview = (channelId: string, listener: () => void) => this.previews.on(channelId, listener)
@@ -737,6 +753,8 @@ class Store {
       local = {}
       try { local = JSON.parse(localStorage.getItem(`seen:${owner}`) ?? '{}') ?? {} } catch { /* no usable local copy */ }
     }
+    if (switched) this.counts.clear()
+    state.threads = state.threads.map((c) => this.counted(c, true))
     this.remote = { ...state.read }
     const visible = new Set([...state.channels, ...state.threads].map(c => c.id))
     for (const [id, read] of Object.entries(this.pending)) {
@@ -2368,7 +2386,7 @@ class Store {
   private upsertChannel(heard: ChannelIn) {
     const state = this.data.state
     if (!state) return
-    const { last_message_id, last_author_id, last_message, ...channel } = heard
+    const { last_message_id, last_author_id, last_message, ...channel } = this.counted(heard, false)
     // The hub's newest at its answer; a message heard since is newer, and stays.
     const shown = this.previews.all[channel.id]
     if (last_message !== undefined && (!shown || (last_message && !snowflakeGt(shown.id, last_message.id)))) this.previews.set(channel.id, last_message)
@@ -2448,7 +2466,7 @@ class Store {
       this.writers.set(thread.id, preview?.author_id)
       this.newest.set(thread.id, card.last_message_id)
     }
-    this.upsertChannel({ id: thread.id, type: thread.type, message_count: card.message_count })
+    this.upsertChannel({ id: thread.id, type: thread.type, message_count: card.message_count, count_epoch: card.count_epoch, count_revision: card.count_revision })
     return true
   }
 
@@ -2914,6 +2932,14 @@ class Store {
         this.upsertChannel(isDm(c) ? { ...c, guild_id: DM_GUILD } : c)
         // The gateway's DM lacks the hub's own fields (machine, note): read them back.
         if (isDm(c) && !('machine' in c)) void this.refreshDms()
+        break
+      }
+      // A count alone: never a new thread, a read or any words.
+      case 'THREAD_COUNT': {
+        const thread = this.data.state && byId(this.data.state.threads, d.id)
+        if (!thread || !Number.isSafeInteger(d.message_count) || d.message_count < 0 || typeof d.count_epoch !== 'string' ||
+            !Number.isSafeInteger(d.count_revision) || d.count_revision < 0) break
+        this.upsertChannel({ id: thread.id, type: thread.type, message_count: d.message_count, count_epoch: d.count_epoch, count_revision: d.count_revision })
         break
       }
       case 'THREAD_DELETE':
@@ -3539,7 +3565,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
+const REPLAYED = new Set(['MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.
