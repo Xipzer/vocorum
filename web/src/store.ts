@@ -613,9 +613,23 @@ class Store {
   // loading flag holds the reader's place but no history GET owns it yet.
   private pendingEarlier = new Map<string, {
     waiting: boolean
+    scope: ReadonlySet<string>
+    deletionVersion?: number
     eligible: () => boolean
     finish: (read?: Promise<void>) => void
   }>()
+
+  // A greeting can clear opened chats before the replacement state arrives.
+  // Remember the chat and its ancestors even if only a parent id is listed.
+  private earlierScope(id: string) {
+    const scope = new Set([id])
+    let parent = this.channel(id)?.parent_id
+    while (parent && !scope.has(parent)) {
+      scope.add(parent)
+      parent = this.channel(parent)?.parent_id
+    }
+    return scope
+  }
 
   private cancelEarlier(id: string) {
     const request = this.pendingEarlier.get(id)
@@ -1470,11 +1484,16 @@ class Store {
           scope.parent_id === now.parent_id && scope.permissions === now.permissions
       }
       if (!eligible()) return
-      const done = new Promise<void>(finish => this.pendingEarlier.set(channelId, { waiting: true, eligible, finish }))
+      const done = new Promise<void>(finish => this.pendingEarlier.set(channelId, {
+        waiting: true, scope: this.earlierScope(channelId), eligible, finish,
+      }))
       this.setMessages(channelId, { ...current, loading: true }, false)
       return done
     }
-    if (earlier) earlier.waiting = false
+    if (earlier) {
+      earlier.waiting = false
+      earlier.deletionVersion = undefined
+    }
     // Live rows can precede the very first history response. They are not a
     // cached page, even when a reconnect or a manual retry takes over.
     const firstPage = !older && (!current || current.initialPending || current.initialFailed)
@@ -1506,6 +1525,14 @@ class Store {
       }
       if ((!owns || eligible) && history.valid()) return false
       const now = this.data.messages[channelId]
+      // A separate deletion can invalidate the newest page while it is
+      // in flight. Discard it and let one fresh page establish the cursor.
+      if (eligible && now?.kept && !failed && !catchUp?.signal.aborted &&
+          earlier.deletionVersion !== undefined && earlier.deletionVersion === this.data.accessVersion) {
+        earlier.waiting = true
+        this.refreshAfter.add(channelId)
+        return true
+      }
       if (now) this.setMessages(channelId, { ...now, loading: false, initialPending: undefined, initialFailed: firstPage || undefined }, false)
       return true
     }
@@ -2675,7 +2702,11 @@ class Store {
         ...(refresh && { pendingAccess: new Set(this.data.pendingAccess).add(d.guild_id ?? '*') }),
       })
       // A permission check retires the action even if the grant comes back.
-      for (const id of this.pendingEarlier.keys()) this.cancelEarlier(id)
+      // For deletion, check only this chat's original and current ancestors.
+      for (const [id, request] of this.pendingEarlier) {
+        if (refresh || request.scope.has(d.id) || this.earlierScope(id).has(d.id)) this.cancelEarlier(id)
+        else if (!request.waiting) request.deletionVersion = this.data.accessVersion
+      }
       if (refresh) {
         this.generalRead?.abort()
         const pending = this.data.pendingAccess
