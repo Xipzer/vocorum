@@ -10,6 +10,7 @@ import crypto from 'node:crypto'
 import type http from 'node:http'
 import { MessageFlags } from 'discord-api-types/v10'
 import { HttpError } from './auth.ts'
+import type { InStatement } from './sqlite.ts'
 import { match, readJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { messageText, type Viewer } from './client-api.ts'
@@ -339,6 +340,32 @@ export class Schedules {
     return out
   }
 
+  // A new schedule and a fired reminder returning to pending both take a slot.
+  // Decide from the row under the write lock: it may have fired or been dismissed
+  // while the request body was being read. A pending row already has its slot.
+  private async writePending(userId: string, change: { insert: InStatement } | { id: string; at: number; reminderOnly: boolean }) {
+    const statement = 'insert' in change ? change.insert : {
+      sql: "UPDATE schedules SET status = 'pending', next_at = ? WHERE id = ? AND user_id = ?",
+      args: [change.at, change.id, userId],
+    }
+    await this.db.batch([statement], 'write', read => {
+      if ('id' in change) {
+        const [row] = read({
+          sql: `SELECT kind, cron, status FROM schedules WHERE id = ? AND user_id = ?
+                AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))`,
+          args: [change.id, userId],
+        }).rows
+        if (!row || (change.reminderOnly ? row['kind'] !== 'reminder' : row['cron'] !== null)) {
+          throw new HttpError(404, change.reminderOnly ? 'Unknown reminder' : 'Unknown schedule')
+        }
+        if (row['status'] === 'pending') return true
+      }
+      const count = read({ sql: "SELECT COUNT(*) AS n FROM schedules WHERE user_id = ? AND status = 'pending'", args: [userId] }).rows[0]!
+      if (Number(count['n']) >= MAX_PER_PERSON) throw new HttpError(429, `At most ${MAX_PER_PERSON} pending schedules`)
+      return true
+    })
+  }
+
   async create(v: Viewer, body: Record<string, unknown>) {
     const kind = body['kind'] === 'reminder' ? 'reminder' : body['kind'] === 'message' ? 'message' : null
     if (!kind) throw new HttpError(400, 'kind must be message or reminder')
@@ -373,10 +400,11 @@ export class Schedules {
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
       next = at
     }
-    const count = Number((await this.db.execute({ sql: "SELECT COUNT(*) AS n FROM schedules WHERE user_id = ? AND status = 'pending'", args: [v.userId] })).rows[0]?.['n'] ?? 0)
-    if (count >= MAX_PER_PERSON) throw new HttpError(429, `At most ${MAX_PER_PERSON} pending schedules`)
     const id = crypto.randomUUID()
-    await this.db.execute({ sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, content, flags, delivery, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)", args: [id, v.userId, kind, channelId, messageId, content, flags, delivery, cron, zone, next, Date.now()] })
+    await this.writePending(v.userId, { insert: {
+      sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, content, flags, delivery, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+      args: [id, v.userId, kind, channelId, messageId, content, flags, delivery, cron, zone, next, Date.now()],
+    } })
     this.arm()
     this.changed(v.userId, id)
     return (await this.rows('id = ?', [id]))[0]
@@ -409,7 +437,7 @@ export class Schedules {
       const body = await readJson(req)
       const at = typeof body['at'] === 'number' ? body['at'] : typeof body['at'] === 'string' ? Date.parse(body['at']) : NaN
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
-      await this.db.execute({ sql: "UPDATE schedules SET status = 'pending', next_at = ? WHERE id = ?", args: [at, row.id] })
+      await this.writePending(v.userId, { id: row.id, at, reminderOnly: true })
       this.arm()
       const [updated] = await this.rows('id = ?', [row.id])
       const reminder = { ...reminderOf(updated!), due: false }
@@ -439,8 +467,7 @@ export class Schedules {
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
       const id = params['id']!
       return this.inOrder(v.userId, id, async () => {
-        const result = await this.db.execute({ sql: "UPDATE schedules SET status = 'pending', next_at = ? WHERE id = ? AND user_id = ? AND cron IS NULL AND (status = 'pending' OR (kind = 'reminder' AND status = 'done'))", args: [at, id, v.userId] })
-        if (result.rowsAffected === 0) throw new HttpError(404, 'Unknown schedule')
+        await this.writePending(v.userId, { id, at, reminderOnly: false })
         this.arm()
         this.changed(v.userId, id)
         return (await this.withMessages(v.userId, await this.rows('id = ?', [id])))[0]
