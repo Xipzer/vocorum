@@ -161,6 +161,72 @@ test.skipIf(!ready)('the hub and a bot that takes it: the choice, a queued send,
   await line.getByRole('button', { name: /waiting/ }).waitFor({ state: 'detached' })
 }, 90_000)
 
+// The first request can still be waiting for the hub when the next Enter arrives.
+// Count only actual POSTs and bot deliveries, and compare with a fresh history read.
+test.skipIf(!ready)('Queue Enter keeps the second message while the first POST waits and ignores an empty Enter', async () => {
+  const page = await open()
+  const input = page.locator('.composer textarea')
+  const queue = page.locator('.composer .inline-ways').getByRole('button', { name: 'Queue', exact: true })
+  const path = `/client/channels/${thread.id}/messages`
+  const words = ['When that passes, write the numbers into docs/performance.md', 'And the phone numbers too']
+  const draft = 'Next edit stays here'
+  const pending = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('outbox:send:'))
+    .sort().map(key => {
+      const { content, nonce, delivery } = JSON.parse(localStorage.getItem(key)!)
+      return { content, nonce, delivery }
+    }))
+  const errors: Error[] = []
+  page.on('pageerror', e => errors.push(e))
+  const before = delivered.length
+  const posts: Array<{ content: string; nonce: string; delivery: string }> = []
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route(`**${path}`, async route => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      const { content, nonce, delivery } = request.postDataJSON()
+      posts.push({ content, nonce, delivery })
+      if (posts.length === 1) await held
+    }
+    await route.continue()
+  })
+  try {
+    await queue.click()
+    expect(await queue.getAttribute('aria-pressed')).toBe('true')
+    for (const text of words) {
+      await input.fill(text)
+      await input.press('Enter')
+    }
+    await input.press('Enter')
+    expect(await input.inputValue()).toBe('')
+    await input.fill(draft)
+    await expect.poll(() => posts.length).toBe(1)
+    const waiting = await pending()
+    expect(waiting.map(({ content, delivery }) => ({ content, delivery }))).toEqual(words.map(content => ({ content, delivery: 'queue' })))
+    expect(new Set(waiting.map(row => row.nonce)).size).toBe(2)
+    expect(posts).toEqual(waiting.slice(0, 1))
+    expect(delivered.slice(before)).toEqual([])
+    release()
+    await expect.poll(pending).toEqual([])
+    await expect.poll(() => delivered.length).toBe(before + 2)
+    await page.reload()
+    await input.waitFor()
+    expect(await input.inputValue()).toBe(draft)
+    expect(await queue.getAttribute('aria-pressed')).toBe('true')
+    const history = await owner.json<{ messages: Array<{ id: string; content: string; delivery?: string }> }>(`${path}?limit=50`)
+    const rows = history.messages.filter(m => words.includes(m.content))
+    expect(rows.map(m => m.content)).toEqual(words)
+    expect(rows.map(({ id, content, delivery }) => ({ id, content, delivery }))).toEqual(delivered.slice(before))
+    expect(rows.map(m => m.delivery)).toEqual(['queue', 'queue'])
+    expect(posts).toEqual(waiting)
+    expect(await pending()).toEqual([])
+    expect(errors).toEqual([])
+  } finally {
+    release()
+    await page.context().close()
+  }
+})
+
 test.skipIf(!ready)('a voice note sent with the Queue in the box reaches the bot queued, and is tagged so', async () => {
   const page = await open()
   const ways = page.locator('.composer .inline-ways')
