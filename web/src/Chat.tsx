@@ -91,6 +91,7 @@ import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { ringed } from './last-input.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
+import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -335,13 +336,13 @@ const FOOTER = /^(-#|>) \*?[^\n]*⋅[^\n]*\d+%[^\n]*?\*?(\s*<@!?\d+>)?\s*$/m
 
 type RenderMessage = (m: Message, compact: boolean) => ReactNode
 
-// Discord's placeholder while older history loads: grey avatars and bars above the oldest
-// message, swapped for the real ones in place (useMessageHistory holds the view).
-const SKELETON = [
-  { name: 96, lines: [62, 38] },
-  { name: 120, lines: [44], block: true },
-  { name: 80, lines: [70, 56, 30] },
-  { name: 104, lines: [48] },
+// What stands above the oldest message while older history loads, swapped for the real ones in place
+// (useMessageHistory holds the view).
+const EARLIER: OutlineRow[] = [
+  { name: 96, lines: [208, 150] },
+  { name: 80, lines: [159, 'block', 193, 214, 135] },
+  { name: 112, lines: [180] },
+  { name: 72, lines: [210, 160, 135] },
 ]
 // Where a reader who had scrolled up left each chat: the first message at the top of the
 // view, and how far below the top it was. A reader at the newest message comes back there.
@@ -349,20 +350,7 @@ type ReadingRow = { id: string; y: number }
 const places = new Map<string, ReadingRow[]>()
 store.onViewerChange(() => places.clear())
 
-function HistorySkeleton({ label = 'Loading earlier messages' }: { label?: string }) {
-  return (
-    <div className="history-skeleton" role="status" aria-label={label}>
-      {SKELETON.map((g, i) => (
-        <div key={i} className="skeleton-message" aria-hidden="true">
-          <i className="skeleton-avatar" />
-          <i className="skeleton-bar name" style={{ width: g.name }} />
-          {g.lines.map((w, j) => <i key={j} className="skeleton-bar" style={{ width: `${w}%` }} />)}
-          {g.block && <i className="skeleton-block" />}
-        </div>
-      ))}
-    </div>
-  )
-}
+const HistorySkeleton = ({ label = 'Loading earlier messages' }: { label?: string }) => <LoadingRows className="history-skeleton" rows={EARLIER} label={label} />
 // The newest run of steps at the bottom of a chat whose agent is still working keeps its
 // latest step outside the fold, so the owner sees what is happening now. It folds in when
 // the agent writes text (a checkpoint) or stops working.

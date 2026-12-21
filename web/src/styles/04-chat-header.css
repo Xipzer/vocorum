@@ -27,6 +27,8 @@
 }
 :root[data-wallpaper='on'] .chat {
   --chat-veil: linear-gradient(color-mix(in srgb, var(--bg-2) var(--chat-wallpaper-dim, 85%), transparent) 0 0);
+  /* Over a picture the loading rows have to stand off its brightest and its darkest parts. */
+  --skeleton: rgb(var(--tint-rgb) / 0.24);
 }
 :root:not([data-theme]):not([data-gradient='off']) .chat,
 :root[data-gradient='on'] .chat {

@@ -58,6 +58,7 @@ import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, 
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
+import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { W } from './menu-words.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
@@ -1417,17 +1418,13 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
   )
 }
 
+const INBOX_ROWS: OutlineRow[] = [{ name: 104, lines: ['72%'] }, { name: 104, lines: ['58%'] }, { name: 104, lines: ['81%'] }]
+
 // The inbox (bell in the user panel): everything that wants you, across every server:
 // sessions waiting on you or failed, then mentions.
 function InboxRead({ error, retry }: Pick<ReturnType<typeof useMentions>, 'error' | 'retry'>) {
   if (error) return <div role="alert" className="error panel-pad" data-row-action="">{error} <button className="link-button" onClick={retry}>Try again</button></div>
-  return <div role="status" aria-label="Loading inbox">
-    {[72, 58, 81].map(width => <div className="skeleton-message" aria-hidden="true" key={width}>
-      <i className="skeleton-avatar" />
-      <i className="skeleton-bar name" style={{ width: 104 }} />
-      <i className="skeleton-bar" style={{ width: `${width}%` }} />
-    </div>)}
-  </div>
+  return <LoadingRows label="Loading inbox" rows={INBOX_ROWS} />
 }
 
 /** A tab the Inbox was opened for (a link): it wins over the tab the Inbox was left on (tab-memory.ts). */

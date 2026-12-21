@@ -12,20 +12,20 @@
 .history-edge svg { transform: rotate(90deg); }
 /* Earlier pages load by themselves: the button is not shown, but kept for a keyboard (MES0004). */
 .history-edge.quiet button:not(:focus-visible) { opacity: 0; }
-/* Discord's loading skeleton above the oldest message (f-09): an avatar circle, a name bar,
-   text bars and now and then an attachment block, in a flat grey that breathes gently. */
+/* Discord's loading rows (f-09), its tones measured: over the background, white at 13.6% for the name,
+   7.5% for the avatar, 5.2% for the text and 2.6% for a picture. All of them come from --skeleton. */
 .history-skeleton { padding-bottom: 16px; }
-.skeleton-message { position: relative; display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding: 2px 16px 2px var(--gutter); max-width: none; }
-.skeleton-message > i { display: block; background: var(--skeleton, rgb(var(--tint-rgb) / 0.06)); }
-.skeleton-avatar { position: absolute; left: 16px; top: 2px; width: 40px; height: 40px; border-radius: 50%; }
-.skeleton-bar { height: 14px; max-width: 480px; border-radius: 7px; }
-.skeleton-bar.name { height: 16px; border-radius: 8px; margin-top: 2px; }
-.skeleton-block { width: min(384px, 70%); height: 200px; border-radius: 8px; }
-/* The whole skeleton breathes as one: each bar with its own animation was sixteen layers to make
-   and fade while the chat was opening. Nothing else is in it, so it looks the same. */
+.skeleton-message { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 18px; padding: 2px 16px 2px var(--gutter); max-width: none; }
+.skeleton-message > i { display: block; max-width: 100%; }
+.skeleton-avatar { position: absolute; left: 16px; top: 2px; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 2.4%); }
+.skeleton-bar { height: 16px; border-radius: 8px; background: var(--skeleton); }
+.skeleton-bar.name { margin-top: 1px; background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 8.8%); }
+.skeleton-block { width: 386px; height: 226px; border-radius: 4px; background: color-mix(in srgb, var(--skeleton) 50%, transparent); }
+/* The rows breathe as one: each bar with its own animation was sixteen layers to make and fade while
+   the chat was opening. Nothing else is in there, so it looks the same. */
 @media (prefers-reduced-motion: no-preference) {
-  .history-skeleton { animation: skeleton-breathe 1.6s ease-in-out infinite; animation-play-state: var(--ambient, running); }
-  @keyframes skeleton-breathe { 50% { opacity: 0.55; } }
+  .loading-rows { animation: skeleton-breathe 1.6s ease-in-out infinite; animation-play-state: var(--ambient, running); }
+  @keyframes skeleton-breathe { 50% { opacity: 0.7; } }
 }
 /* A gap between two loaded stretches shows the skeleton while it loads by itself; a page that
    failed shows the history edge's quiet line to try again (Chat.tsx). */
