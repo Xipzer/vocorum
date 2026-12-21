@@ -117,34 +117,78 @@ const background = (p: Page, hidden: boolean) => p.evaluate(value => {
   document.dispatchEvent(new Event('visibilitychange'))
 }, hidden)
 
-test.skipIf(!behaviour || engine !== 'chromium')('Inline video return: a renewed link keeps the pause point but a different file starts at the first frame', async ctx => {
-  const { p, row, open, edit, check } = await scene('desktop', 'dark', { attachments: [{ ...movie, url: movie.url + '?v=1' }] })
-  try {
-    if (!await videoSource(p)) return ctx.skip()
-    await open()
-    const video = row.locator('.video-attachment video')
-    const loaded = async (url: string) => {
-      await expect.poll(() => video.getAttribute('src').then(src => src?.split('#')[0])).toBe(url)
-      await video.evaluate((v: HTMLVideoElement) => { v.preload = 'auto' })
-      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState >= 1 && !v.seeking)).toBe(true)
-    }
-    await loaded(movie.url + '?v=1')
-    await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 2.5 })
-    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.currentTime)).toBe(2.5)
-    const renewed = movie.url + '?v=2'
-    await edit({ attachments: [{ ...movie, url: renewed }] })
-    await loaded(renewed)
-    expect(await video.evaluate(playback)).toMatchObject({ paused: true, time: 2.5 })
-    const replacement = '/attachments/71/sample.webm?v=2'
-    await edit({ attachments: [{ ...movie, id: '71', url: replacement }] })
-    await loaded(replacement)
-    // The first frame can be at 0.1s, the poster requested by VideoPlayer.
-    const fresh = await video.evaluate(playback)
-    expect(fresh.paused).toBe(true)
-    expect(fresh.time).toBeLessThanOrEqual(0.1)
-    await check()
-  } finally { await p.context().close() }
-})
+// Some Linux WebKit builds crash on video without the GStreamer WebM plugins.
+const webm = engine === 'chromium' || process.env['FOLD_WEBM'] === '1'
+for (const journey of ['renewal', 'remount', 'covered mosaic', 'source fragment'] as const) {
+  test.skipIf(!behaviour || !webm)(`Inline video return: ${journey} keeps the decoded pause point`, async ctx => {
+    const tile = journey === 'covered mosaic'
+    const fragment = journey === 'source fragment' ? '#chapter-2' : ''
+    const url = movie.url + '?v=1' + fragment
+    // One video is a standalone player. A second attachment exercises the mosaic tile.
+    const attachments = [{ ...movie, url }]
+    if (tile) attachments.push({ ...photo, id: '72', url: '/attachments/72/photo.png?poster=1' })
+    const { p, row, open, edit, check } = await scene('desktop', tile ? 'vocorum' : 'dark', { attachments })
+    try {
+      if (!await videoSource(p)) return ctx.skip()
+      await p.addInitScript(() => document.addEventListener('play', e => {
+        if (e.target instanceof HTMLVideoElement) document.documentElement.dataset.videoPlayed = 'yes'
+      }, true))
+      await open()
+      const video = row.locator(tile ? '.media-cell video' : '.video-attachment video')
+      const loaded = async (url: string, fresh = false) => {
+        await expect.poll(() => video.getAttribute('src').then(src => src?.split('#')[0])).toBe(url.split('#')[0])
+        // Only force a fresh poster to decode. A restored player must seek on its own.
+        if (fresh) {
+          expect(await video.getAttribute('preload')).toBe('none')
+          await video.evaluate((v: HTMLVideoElement) => { v.preload = 'auto' })
+        }
+        // WebKit can report the requested time before decoding, then seek to the poster.
+        await expect.poll(() => video.evaluate((v: HTMLVideoElement) =>
+          [v.videoWidth, v.videoHeight, v.readyState >= 2, !v.seeking, !v.error])).toEqual([320, 180, true, true, true])
+        await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+        expect(await video.evaluate((v: HTMLVideoElement) => [v.paused, v.autoplay, v.seeking])).toEqual([true, false, false])
+      }
+      await loaded(url, true)
+      expect(await video.getAttribute('src')).toBe(fragment ? url : url + '#t=0.1')
+      expect(await video.getAttribute('poster')).toBe(movie.url + '?v=1&poster=1')
+      await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 2.5 })
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.currentTime)).toBe(2.5)
+      const renewed = movie.url + '?v=2'
+      if (journey === 'renewal') {
+        await edit({ attachments: [{ ...movie, url: renewed }] })
+      } else if (journey === 'remount') {
+        await edit({ attachments: [] })
+        await video.waitFor({ state: 'detached' })
+        await edit({ attachments })
+      } else {
+        await background(p, true)
+        expect(await video.evaluate(playback)).toMatchObject(released)
+        await background(p, false)
+      }
+      await loaded(journey === 'renewal' ? renewed : url)
+      expect(await video.evaluate(playback)).toMatchObject({ paused: true, time: 2.5, poster: false })
+      expect(await video.getAttribute('preload')).toBe('metadata')
+      expect(await video.getAttribute('src')).toBe(journey === 'renewal' ? renewed : url)
+      expect(await p.evaluate(() => document.documentElement.dataset.videoPlayed)).toBeUndefined()
+      await check()
+      const resumed = await video.evaluate(async (v: HTMLVideoElement) => { v.muted = true; await v.play(); return v.currentTime })
+      expect(resumed).toBeGreaterThanOrEqual(2.5)
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(2.55)
+      await video.evaluate((v: HTMLVideoElement) => v.pause())
+      if (journey === 'renewal') {
+        await p.evaluate(() => { delete document.documentElement.dataset.videoPlayed })
+        const replacement = '/attachments/71/sample.webm?v=2'
+        await edit({ attachments: [{ ...movie, id: '71', url: replacement }] })
+        await loaded(replacement, true)
+        expect(await video.getAttribute('src')).toBe(replacement + '#t=0.1')
+        expect(await video.getAttribute('poster')).toBe(replacement + '&poster=1')
+        expect((await video.evaluate(playback)).time).toBeLessThanOrEqual(0.1)
+        expect(await p.evaluate(() => document.documentElement.dataset.videoPlayed)).toBeUndefined()
+      }
+      await check()
+    } finally { await p.context().close() }
+  })
+}
 
 for (const theme of ['vocorum', 'dark']) {
   test.skipIf(!behaviour || engine !== 'chromium')(`covered media: channel transition keeps no second player ${theme}`, async ctx => {

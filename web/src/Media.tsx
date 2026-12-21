@@ -502,7 +502,7 @@ function ViewerVideo({ item }: { item: Viewable }) {
     const viewer = ref.current!, inline = item.inline
     const owner = inline && inlinePlayers.get(inline)
     const position = owner && inline ? (inline.hasAttribute('src') ? snapshot(inline) : { ...owner }) : snapshot(viewer)
-    const stop = playback(viewer, item.url, position, playOnOpen())
+    const stop = playback(viewer, item.url, position, { autoPlay: playOnOpen() })
     return () => {
       stop()
       // The tile can be off screen with no src, or its element reused for another file.
@@ -573,10 +573,13 @@ const inlinePlayers = new WeakMap<HTMLVideoElement, Position>()
 const places = new Map<string, number>()
 const placeOf = (src: string) => src.split('#')[0]!.split('?')[0]!
 
-function playback(video: HTMLVideoElement, src: string, position: Position, autoPlay = false, poster?: string) {
+type PlaybackOptions = { autoPlay?: boolean; poster?: string; firstFrame?: boolean }
+
+function playback(video: HTMLVideoElement, src: string, position: Position, { autoPlay = false, poster, firstFrame }: PlaybackOptions) {
   const viewer = video.closest('.lightbox')
   const pane = video.closest('.app > section, .app > .sidebar')
   const root = video.closest('#root')
+  const lazy = video.preload === 'none'
   let start = autoPlay
   const release = () => {
     if (!video.hasAttribute('src')) return
@@ -596,12 +599,17 @@ function playback(video: HTMLVideoElement, src: string, position: Position, auto
     if (document.hidden || !video.isConnected || root?.hasAttribute('inert') || pane?.matches('[inert], [aria-hidden="true"]') ||
         (viewers.size && Array.from(viewers).at(-1) !== viewer)) return release()
     if (video.hasAttribute('src')) return
-    if (poster) video.poster = poster
+    // A lazy player can report the saved time without decoding it and stall on
+    // Play in WebKit. Load the paused frame for a return, but only a still at first.
+    if (lazy) video.preload = position.time ? 'metadata' : 'none'
+    if (poster && !(lazy && position.time)) video.poster = poster
     video.autoplay = start
     video.muted = position.muted
     video.volume = position.volume
     video.defaultPlaybackRate = video.playbackRate = position.rate
-    video.src = src
+    // WebKit applies a media fragment after the initial seek. Only ask for a poster
+    // frame on a fresh start, and never append it to a fragment the source supplied.
+    video.src = firstFrame && !position.time && !src.includes('#') ? `${src}#t=0.1` : src
     if (position.time) video.currentTime = position.time
   }
   let cover: MutationObserver | undefined
@@ -631,7 +639,7 @@ function playback(video: HTMLVideoElement, src: string, position: Position, auto
   return () => { unwatch(); leave() }
 }
 
-export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttributes<HTMLVideoElement>) {
+export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: VideoHTMLAttributes<HTMLVideoElement> & PlaybackOptions) {
   // Even metadata can allocate an entire hardware decoder. A visible, unplayed recording
   // needs only the hub's cached still; the native controls load the stream on play.
   if (!autoPlay && src?.startsWith('/attachments/')) {
@@ -646,14 +654,14 @@ export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttrib
     const key = placeOf(src)
     const position = { ...snapshot(video), time: autoPlay ? 0 : places.get(key) ?? 0 }
     inlinePlayers.set(video, position)
-    const stop = playback(video, src, position, autoPlay, poster)
+    const stop = playback(video, src, position, { autoPlay, poster, firstFrame })
     // A video that would not load while the hub was away loads again once it is back.
     const again = onReconnect(() => {
       if (!video.hasAttribute('src')) return
       if (video.error) {
         video.preload = 'metadata'
         video.load()
-      } else if (poster && !video.readyState) {
+      } else if (poster && video.hasAttribute('poster') && !video.readyState) {
         video.removeAttribute('poster')
         video.poster = poster
       }
@@ -665,7 +673,7 @@ export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttrib
       if (position.time) places.set(key, position.time)
       if (places.size > 100) places.delete(places.keys().next().value!)
     }
-  }, [src, poster, autoPlay])
+  }, [src, poster, autoPlay, firstFrame])
   return <video ref={ref} {...props} />
 }
 
@@ -732,7 +740,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace }: { item: Viewabl
   return (
     <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}`} style={style} data-picture={shown && !item.video ? item.url : undefined}>
       <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
-        {item.video ? <InlineVideo src={`${item.url}#t=0.1`} muted playsInline preload="metadata" /> : <Thumbnail url={item.url} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
+        {item.video ? <InlineVideo src={item.url} firstFrame muted playsInline preload="metadata" /> : <Thumbnail url={item.url} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
         {item.video && shown && (
           <span className="media-play">
             <Icon name="play" size={20} />
@@ -1002,8 +1010,7 @@ function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoE
   const style: CSSProperties | undefined = a.width && a.height ? { width: Math.round(a.width * Math.min(1, 550 / a.width, 350 / a.height)), aspectRatio: `${a.width} / ${a.height}` } : undefined
   return (
     <div className={`video-attachment${shown ? '' : ' spoiler'}`} style={style}>
-      {/* #t=0.1 asks for the first frame as the poster. */}
-      <InlineVideo src={`${a.url}#t=0.1`} controls={shown} preload="metadata" playsInline onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} />
+      <InlineVideo src={a.url} firstFrame controls={shown} preload="metadata" playsInline onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} />
       {shown && failed && <VideoFallback url={a.url} name={a.filename} />}
       {shown ? (
         <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open in viewer">
