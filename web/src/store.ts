@@ -158,6 +158,8 @@ export function snowflakeGt(a: string | null | undefined, b: string | null | und
 
 export const DM_GUILD = '@me'
 export const isDm = (c: { type: number } | undefined) => c?.type === 1 || c?.type === 3
+// Chats whose newest message the hub says, and that keep it live: a DM's row, a thread's card.
+const hasPreview = (c: { type: number } | undefined) => isDm(c) || (c !== undefined && THREAD_TYPES.has(c.type))
 // The other person in a direct message (yourself for a note to self).
 export function dmUser(c: Channel, me: string) {
   return c.recipients?.find((u) => u.id !== me) ?? c.recipients?.[0]
@@ -510,6 +512,8 @@ class Store {
     }
     if (!(shown && ids.includes(shown.id)) && !(asking && !shown)) return
     this.previews.set(channelId, null)
+    // A DM's line before it is asked for; a thread's card waits for the next message or state read.
+    if (!isDm(this.channel(channelId))) return
     const read = (this.previewReads[channelId] ?? 0) + 1
     this.previewReads[channelId] = read
     const viewer = this.viewerGuard()
@@ -2287,7 +2291,7 @@ class Store {
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
         this.receiveMessage(message)
         if (news) this.bumpLastMessage(message.channel_id, message.id, message.author.id)
-        if (news && isDm(this.channel(message.channel_id)) && snowflakeGt(message.id, this.previews.all[message.channel_id]?.id))
+        if (news && hasPreview(this.channel(message.channel_id)) && snowflakeGt(message.id, this.previews.all[message.channel_id]?.id))
           this.livePreview(message.channel_id, { id: message.id, author_id: message.author.id, content: previewText(message.content ?? ''), attachments: message.attachments?.length ?? 0 })
         if (news && this.readers.get(message.channel_id)?.()) this.markSeen(message.channel_id, message.id)
         const typing = this.data.typing[message.channel_id]

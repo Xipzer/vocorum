@@ -29,7 +29,7 @@ import { deliveryOf } from './busy-contract.ts'
 import { Markdown, StepTitle, toolKind, type MarkdownContext } from './markdown.tsx'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
 import { useWorkspaceWaiting } from './Workspace.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -1743,11 +1743,14 @@ function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: C
   const session = useStore((d) => d.sessions[id])
   const last = useLast(thread?.id)
   const writer = useLastWriter(id)
+  const preview = useDmPreview(id)
   const state = useStore(d => d.state)
   const author = last && writer && state && thread && can(P.READ_MESSAGE_HISTORY, thread) ? userById(state.users, state.user_aliases?.[writer] ?? writer) : undefined
   const machine = author?.bot ? machineOf(state, thread) : null
   const label = authorName(state?.machine_bots, author, machine)
   const count = thread?.message_count
+  // Only with its writer shown: the words of a message he may not read stay out, as its writer does.
+  const words = author && preview && preview.id === last ? preview.content : ''
   return (
     <>
     {/* Discord's spine: from under the avatar (or the "started a thread" glyph) round into the card. */}
@@ -1776,9 +1779,10 @@ function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: C
           {author.bot && <BotTag />}
           <span>{label}</span>
         </span>}
-        {session?.lastStep && <span className="thread-card-last">{session.lastStep}</span>}
+        {/* Discord's: the newest message's words; an agent's last step when the hub gave none. */}
+        {words ? <span className="thread-card-last">{words}</span> : session?.lastStep && <span className="thread-card-last">{session.lastStep}</span>}
         {last && <span className="muted num">{ago(snowflakeDate(last))}</span>}
-        {!session?.lastStep && !last && <span className="thread-card-last quiet">There are no recent messages in this thread.</span>}
+        {!words && !session?.lastStep && !last && <span className="thread-card-last quiet">There are no recent messages in this thread.</span>}
       </span>
     </a>
     </>
