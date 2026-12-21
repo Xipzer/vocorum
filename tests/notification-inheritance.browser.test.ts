@@ -28,7 +28,7 @@ async function notices(levels: Levels, gap: number) {
     options: { config: { ownerUserId: viewers[0] } }, guildIds: new Set([guild.id]), guilds: [guild],
     boards: { isCarrier: async () => false }, dms: { get: () => null },
     access: { can: async () => true, listed: async () => true }, presence: { doNotDisturb: () => false },
-    store: { notificationSettings: async (id: string) => settings(levels, id), pushSubscriptions: async () => [] },
+    store: { notificationSettings: async (id: string) => settings(levels, id), pushSubscriptions: async () => [], listDevices: async () => [], db: { execute: async () => ({}) } },
     twin: { prisma: {
       channel: { findUnique: async () => ({ id: channel.id, name: channel.name, guildId: guild.id, parentId: null }) },
       guildMember: { findMany: async () => members },

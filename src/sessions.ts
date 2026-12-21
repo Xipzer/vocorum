@@ -203,14 +203,19 @@ function asks(m: LiteMessage, ownerId: string) {
   // A mention only inside an accented card (an alert) with nothing to answer is a notice.
   return speaksTo(m.content, ownerId) || (speaksTo(card, ownerId) && !isNoticeCard(m.components)) || [m.content, card].some((said) => /^\*\*Question:\*\*/m.test(ownWords(said)))
 }
+const asked = (m: LiteMessage, ownerId: string) => text(m).replace(new RegExp(`<@!?${ownerId}>`, 'g'), '')
+
+// What came after the owner's last message. A message he sent to fork is answered in another
+// thread, and a queued one waits its turn: neither starts a turn here until its bot says it was
+// delivered (a fork never does).
+function currentTurn(messages: LiteMessage[], ownerId: string) {
+  const lastOwner = messages.findLastIndex((m) => m.authorId === ownerId && (m.type === 0 || m.type === 19) && (!m.delivery || (m.delivery === 'queue' && m.outcome === 'delivered')))
+  return { lastOwner, turn: messages.slice(lastOwner + 1).filter((m) => m.bot && (m.type === 0 || m.type === 19)) }
+}
 
 // The rules, newest information first. `messages` is oldest first.
 export function deriveState(messages: LiteMessage[], ownerId: string, { typingUntil = 0, now = Date.now() }: { typingUntil?: number; now?: number } = {}): Pick<SessionSummary, 'retrying' | 'state' | 'since' | 'ask' | 'lastStep' | 'error'> {
-  // A message he sent to fork is answered in another thread, and a queued one waits its turn: neither
-  // starts a turn here until its bot says it was delivered (a fork never does).
-  const human = (m: LiteMessage) => m.authorId === ownerId && (m.type === 0 || m.type === 19) && (!m.delivery || (m.delivery === 'queue' && m.outcome === 'delivered'))
-  const lastOwner = messages.findLastIndex(human)
-  const turn = messages.slice(lastOwner + 1).filter((m) => m.bot && (m.type === 0 || m.type === 19))
+  const { lastOwner, turn } = currentTurn(messages, ownerId)
   const last = turn.at(-1)
   const at = (m: LiteMessage | undefined) => m?.timestamp ?? messages.at(-1)?.timestamp ?? new Date(now).toISOString()
 
@@ -218,7 +223,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   const asking = turn.findLast((m) => asks(m, ownerId))
   const fresh = (iso: string, ttl: number) => now - new Date(iso).getTime() < ttl
   if (asking && fresh(asking.timestamp, ASK_TTL)) {
-    const whole = text(asking).replace(new RegExp(`<@!?${ownerId}>`, 'g'), '')
+    const whole = asked(asking, ownerId)
     const body = plainText(whole)
     const choices = choicesOf(asking)
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
@@ -545,6 +550,36 @@ export class Sessions {
     return job
   }
 
+  // The thread's recent conversation, oldest first.
+  private async recent(channelId: string): Promise<LiteMessage[]> {
+    // A board carrier is not part of the conversation; its thread's writes settle first.
+    await this.hub.boards.settled(channelId)
+    const found = await this.prisma.message.findMany({ where: { channelId }, orderBy: { id: 'desc' }, take: RECENT })
+    const carriers = await this.hub.boards.carriers(found.map((r) => r.id))
+    // Nor is a Workspace card (workspace-items.ts): the hub posts it for the agent, it says nothing of the run.
+    const rows = found.filter((r) => !carriers.has(r.id) && !r.extra?.includes('"workspace":{'))
+    const bots = new Set((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.authorId))] }, bot: true }, select: { id: true } })).map((u) => u.id))
+    return rows.reverse().map((r) => ({
+      id: r.id,
+      authorId: r.authorId,
+      bot: bots.has(r.authorId),
+      type: r.type,
+      content: r.content,
+      components: safeJson(r.components),
+      attachments: safeJson(r.attachments),
+      timestamp: r.timestamp.toISOString(),
+      ...deliveryOf(r.extra),
+    }))
+  }
+
+  // The words of one question of a thread while it is open: null once it is answered or gone, also
+  // when a newer one is open beside it.
+  async question(channelId: string, messageId: string): Promise<string | null> {
+    const { ownerUserId } = this.hub.options.config
+    const open = currentTurn(await this.recent(channelId), ownerUserId).turn.find((m) => m.id === messageId && asks(m, ownerUserId))
+    return open ? clip(plainText(asked(open, ownerUserId)), 160) : null
+  }
+
   private async compute(channelId: string, quiet: boolean) {
     const { config } = this.hub.options
     const thread = await this.prisma.channel.findUnique({ where: { id: channelId } })
@@ -556,24 +591,7 @@ export class Sessions {
       if (this.summaries.delete(channelId) && !quiet) this.emit('SESSION_STATE', { id: channelId, removed: true })
       return
     }
-    // A board carrier is not part of the conversation; its thread's writes settle first.
-    await this.hub.boards.settled(channelId)
-    const found = await this.prisma.message.findMany({ where: { channelId }, orderBy: { id: 'desc' }, take: RECENT })
-    const carriers = await this.hub.boards.carriers(found.map((r) => r.id))
-    // Nor is a Workspace card (workspace-items.ts): the hub posts it for the agent, it says nothing of the run.
-    const rows = found.filter((r) => !carriers.has(r.id) && !r.extra?.includes('"workspace":{'))
-    const bots = new Set((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.authorId))] }, bot: true }, select: { id: true } })).map((u) => u.id))
-    const messages: LiteMessage[] = rows.reverse().map((r) => ({
-      id: r.id,
-      authorId: r.authorId,
-      bot: bots.has(r.authorId),
-      type: r.type,
-      content: r.content,
-      components: safeJson(r.components),
-      attachments: safeJson(r.attachments),
-      timestamp: r.timestamp.toISOString(),
-      ...deliveryOf(r.extra),
-    }))
+    const messages = await this.recent(channelId)
     const parent = thread.parentId ? await this.prisma.channel.findUnique({ where: { id: thread.parentId } }) : null
     const category = parent?.parentId ? await this.prisma.channel.findUnique({ where: { id: parent.parentId } }) : null
     // deriveState counts in wall time, as the stamps of its messages do: the typing that is left

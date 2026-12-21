@@ -28,7 +28,7 @@ async function connect(id: string, userId = owner) {
     userId, deviceId: id, name: 'synthetic', kind: 'app', channelId: null, visible: false, sequence: 0,
     live: null, typing: null, takes: new Set(), session: { kind: 'bearer', token: login.token },
   }
-  const socket = { readyState: 1, send: (frame: string) => {
+  const socket = { readyState: 1, ping() {}, send: (frame: string) => {
     const { t: type, d } = JSON.parse(frame)
     if (type === 'NOTIFY') local.push({ id, notice: d })
   } }

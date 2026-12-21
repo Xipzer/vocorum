@@ -185,6 +185,18 @@ const SCHEMA = [
     auth TEXT NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  // Alerts an app has not answered for yet (owed-alerts.ts), per device. Ids only.
+  `CREATE TABLE IF NOT EXISTS owed_alerts (
+    device_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    about TEXT NOT NULL,
+    id TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (device_id, key)
+  )`,
   // Hub spaces, like Discord servers. The hub creates each in the twin.
   `CREATE TABLE IF NOT EXISTS guilds (
     id TEXT PRIMARY KEY,
@@ -1192,6 +1204,7 @@ export class HubStore {
       await this.db.execute({ sql: 'UPDATE devices SET revoked_at = ? WHERE id = ?', args: [Date.now(), device.id] })
       await this.db.execute({ sql: 'DELETE FROM sessions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM push_subscriptions WHERE device_id = ?', args: [device.id] })
+      await this.db.execute({ sql: 'DELETE FROM owed_alerts WHERE device_id = ?', args: [device.id] })
     }
     return devices.map((device) => device.id)
   }
@@ -1255,11 +1268,12 @@ export class HubStore {
     return device
   }
 
-  // Signing out also ends the pairing's Web Push: the browser no longer speaks for it.
+  // Signing out also ends the pairing's Web Push and what its app is owed: it no longer speaks for the pairing.
   async deleteSession(token: string) {
     const hash = sha256(token)
     await this.db.batch([
       { sql: 'DELETE FROM push_subscriptions WHERE device_id IN (SELECT device_id FROM sessions WHERE token_hash = ?)', args: [hash] },
+      { sql: 'DELETE FROM owed_alerts WHERE device_id IN (SELECT device_id FROM sessions WHERE token_hash = ?)', args: [hash] },
       { sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [hash] },
     ], 'write')
   }
@@ -1347,5 +1361,5 @@ const REMOVED_WITH_CHATS: Array<[string, string]> = [
   ['schedules', 'channel_id'], ['hub_made', 'channel_id'], ['poll_ballots', 'channel_id'],
   ['message_nonces', 'channel_id'], ['opened_modals', 'channel_id'], ['output_views', 'channel_id'],
   ['user_output_views', 'channel_id'], ['jobs', 'thread_id'], ['retired_job_runs', 'thread_id'],
-  ['user_left_threads', 'thread_id'],
+  ['user_left_threads', 'thread_id'], ['owed_alerts', 'channel_id'],
 ]

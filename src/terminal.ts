@@ -328,8 +328,13 @@ export class Terminal {
   // His other devices hear of every open.
   private async tellOthers(v: Viewer, machine: string) {
     const others = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && d.id !== v.device.id && this.hub.userOf(d) === v.userId)
-    const payload = { kind: 'security' as const, title: `Terminal opened on ${machine}`, body: `From ${v.device.name}`, tag: `terminal:${machine}`, url: '/', channel_id: '', guild_id: null, message_id: null }
-    for (const d of others) await this.hub.notifications.pushAll(payload, { deviceId: d.id })
+    for (const d of others) await this.hub.notifications.pushAll(opened(`terminal:${machine}`, v.device.name), { deviceId: d.id, about: v.device.id })
+  }
+
+  // The same notice for a device that was away (owed-alerts.ts): tag as it was sent, from: the device that opened it.
+  async notice(tag: string, from: string) {
+    const device = (await this.hub.store.listDevices()).find((d) => d.id === from)
+    return device ? opened(tag, device.name) : null
   }
 
   // --- the app's stream
@@ -376,4 +381,5 @@ export class Terminal {
   }
 }
 
+const opened = (tag: string, from: string) => ({ kind: 'security' as const, title: `Terminal opened on ${tag.slice('terminal:'.length)}`, body: `From ${from}`, tag, url: '/', channel_id: '', guild_id: null, message_id: null })
 const size = (value: unknown, fallback: number) => (Number.isInteger(value) && (value as number) >= 2 && (value as number) <= 1000 ? (value as number) : fallback)

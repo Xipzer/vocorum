@@ -101,6 +101,8 @@ const ACCESS = new Set(['GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DE
 // `takes`: the smaller forms of events the window said it reads (its focus message's `takes`), e.g.
 // 'services-delta'; a window that did not say gets the whole form, as older apps expect.
 export type DeviceConnection = { deviceId: string; userId: string; name: string; kind: 'web' | 'app'; channelId: string | null; visible: boolean; live: Set<string> | null; typing: Set<string> | null; takes: Set<string>; session?: { token: string; kind: 'bearer' | 'cookie' } }
+// What an app was asked to answer for: the number its ping held, and the alerts sent before it.
+type Asked = { last: number; open: Array<{ n: number; ids: string[] }> }
 
 // Who a hub-made event is for. Absent fields do not restrict.
 export type Audience = {
@@ -384,17 +386,55 @@ export class ClientEvents {
     return devices
   }
 
-  // A reconnect can briefly leave two sockets for one app. A revoked socket can
-  // also be closing while it is still in this map. Only count one open route.
-  notifyApps(payload: unknown, only: { userId?: string; deviceId?: string }, quiet: ReadonlySet<string>) {
+  // A reconnect can briefly leave two sockets for one app: the newest is the one it reads. A
+  // revoked socket can also be closing while it is still in this map. owed: the alert's id, which
+  // the app answers for; one that shows the chat, and every one when payload is null, only says that it is awake.
+  notifyApps(payload: object | null, only: { userId?: string; deviceId?: string }, quiet: ReadonlySet<string>, owed: string | null = null) {
     const notified = new Set<string>()
-    for (const [ws, c] of this.sockets) {
+    const seen = new Set<string>()
+    for (const [ws, c] of [...this.sockets].reverse()) {
       if (c.kind !== 'app' || (only.userId && c.userId !== only.userId) || (only.deviceId && c.deviceId !== only.deviceId)) continue
-      if (ws.readyState !== WebSocket.OPEN || quiet.has(c.deviceId) || notified.has(c.deviceId)) continue
-      ws.send(JSON.stringify({ t: 'NOTIFY', d: payload }))
-      notified.add(c.deviceId)
+      if (ws.readyState !== WebSocket.OPEN || seen.has(c.deviceId)) continue
+      seen.add(c.deviceId)
+      if (payload && !quiet.has(c.deviceId)) {
+        ws.send(JSON.stringify({ t: 'NOTIFY', d: payload }))
+        notified.add(c.deviceId)
+      }
+      if (owed) this.ask(ws, [owed])
     }
     return notified
+  }
+
+  // Asks an app to answer for the alerts it was just sent. A ping behind them does that with every
+  // app there is: it reads its frames in turn and returns the ping's number when it gets there, and
+  // a sleeping one does not. It may answer only the last of several, so that one stands for all before it.
+  private asked = new WeakMap<WebSocket, Asked>()
+  private ask(ws: WebSocket, ids: string[]) {
+    const asked = this.asked.get(ws)
+    if (!asked) return
+    asked.open.push({ n: ++asked.last, ids })
+    ws.ping(String(asked.last))
+  }
+
+  private answers(ws: WebSocket, connection: DeviceConnection) {
+    const asked: Asked = { last: 0, open: [] }
+    this.asked.set(ws, asked)
+    ws.on('pong', (data) => {
+      const n = /^\d{1,15}$/.test(String(data)) ? Number(String(data)) : 0
+      const ids = asked.open.filter((a) => a.n <= n).flatMap((a) => a.ids)
+      if (!ids.length) return
+      asked.open = asked.open.filter((a) => a.n > n)
+      void this.hub.notifications.owed.given(connection.deviceId, ids).catch((error) => console.error('[owed]', error))
+    })
+  }
+
+  // What the device missed while it was away.
+  private tellOwed(ws: WebSocket, connection: DeviceConnection) {
+    void this.hub.notifications.owed.back(connection, (payload, ids) => {
+      if (ws.readyState !== WebSocket.OPEN) return
+      if (payload) ws.send(JSON.stringify({ t: 'NOTIFY', d: payload }))
+      this.ask(ws, ids)
+    }).catch((error) => console.error('[owed]', error))
   }
 
   connections(): DeviceConnection[] {
@@ -715,6 +755,9 @@ export class ClientEvents {
           // A page in a browser is not shown that: it is told in words, if it listens for them.
           if (connection.takes.has('pulse')) ws.send('{"t":"PULSE"}')
         })
+        // Its alerts wait for its first focus message: which chat it shows decides what it is told.
+        let back = connection.kind === 'app'
+        if (back) this.answers(ws, connection)
         const opened = performance.now()
         // The recording this socket's time falls in: none when it was off at the open.
         const recorded = this.hub.telemetry.enabled ? this.hub.telemetry.generation : null
@@ -756,6 +799,8 @@ export class ClientEvents {
           }
           if (connection.channelId && previous !== connection.channelId) void this.hub.sessions.focused(connection.userId, connection.channelId).catch(() => {})
           this.hub.presence.changed()
+          if (back) this.tellOwed(ws, connection)
+          back = false
         })
         // An app's shell says what it is when it connects: `x-vocorum-app: 0.2.55; build 412; ios`,
         // or without a build, `0.2.55; windows`; and the UI it would serve its page, `...; ui 1a2b3c4d5e6f built-in`

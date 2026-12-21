@@ -419,16 +419,28 @@ export class Schedules {
     }
     // A reminder: only about something the person can still see.
     if (!(await this.hub.access.listed(s.user_id, s.channel_id))) throw new Error('The channel is no longer visible')
+    const { payload, excerpt } = await this.reminder(s)
+    await this.hub.notifications.pushAll(payload, { userId: s.user_id, reminderExcerpt: excerpt, about: s.id })
+    this.hub.events.send('REMINDER_DUE', { reminder: { ...reminderOf(s), due: true } }, { userId: s.user_id })
+    return 'reminded'
+  }
+
+  private async reminder(s: Schedule) {
     const where = await this.hub.notifications.chain(s.channel_id)
     // The excerpt the list shows, under the same checks: a note the person wrote wins.
     const [row] = !s.content && s.message_id ? await this.withMessages(s.user_id, [s]) : []
     const body = s.content || row?.message?.content || 'Reminder'
-    await this.hub.notifications.pushAll(
-      { kind: 'reminder', title: 'Reminder', body, tag: `reminder-${s.id}`, url: `/?channel=${s.channel_id}${s.message_id ? `&message=${s.message_id}` : ''}`, channel_id: s.channel_id, guild_id: where?.guildId ?? null, message_id: s.message_id },
-      { userId: s.user_id, reminderExcerpt: !!row?.message },
-    )
-    this.hub.events.send('REMINDER_DUE', { reminder: { ...reminderOf(s), due: true } }, { userId: s.user_id })
-    return 'reminded'
+    const payload = { kind: 'reminder' as const, title: 'Reminder', body, tag: `reminder-${s.id}`, url: `/?channel=${s.channel_id}${s.message_id ? `&message=${s.message_id}` : ''}`, channel_id: s.channel_id, guild_id: where?.guildId ?? null, message_id: s.message_id }
+    return { payload, excerpt: !!row?.message }
+  }
+
+  // The alert of a reminder for a device that was away when it was due (owed-alerts.ts): none once
+  // it was dismissed or put off. One that is due this moment is still pending.
+  async reminderAgain(userId: string, id: string) {
+    const [s] = await this.rows("id = ? AND user_id = ? AND kind = 'reminder' AND (status = 'done' OR (status = 'pending' AND next_at <= ?))", [id, userId, Date.now()])
+    if (!s) return null
+    const { payload, excerpt } = await this.reminder(s)
+    return this.hub.notifications.reminderSeen(payload, userId, excerpt)
   }
 
   private changed(userId: string, id: string) {

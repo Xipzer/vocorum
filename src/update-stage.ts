@@ -62,7 +62,7 @@ export async function rehearse(paths: HubPaths, tree: string, data: string, seco
     const { openSqlite } = await import('./sqlite.ts')
     const db = openSqlite(`file:${path.join(dir, 'hub.db')}`)
     try {
-      for (const table of ['push_subscriptions', 'schedules']) {
+      for (const table of ['push_subscriptions', 'owed_alerts', 'schedules']) {
         const exists = await db.execute(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='${table}'`)
         if (exists.rows.length) await db.execute(`DELETE FROM ${table}`)
       }
