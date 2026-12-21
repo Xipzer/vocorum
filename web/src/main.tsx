@@ -31,7 +31,11 @@ markDesktop()
 markNavScroll()
 installRegionFocus()
 installEmojiCopy()
-installTelemetry({ state: () => store.data.state, subscribe: store.subscribe, send: (batch) => call<{ on: boolean; gen?: number }>('/client/telemetry', { method: 'POST', json: batch }) })
+installTelemetry({
+  state: () => store.data.state,
+  subscribe: store.subscribe,
+  send: (batch, keepalive) => call<{ on: boolean; gen?: number }>('/client/telemetry', { method: 'POST', json: batch, keepalive }),
+})
 keepFresh((check) => store.onEvent((type) => void (type === 'RESYNC' && check())))
 
 // Committed with the rest of the tree, or not at all: the desktop and phone apps keep an interface

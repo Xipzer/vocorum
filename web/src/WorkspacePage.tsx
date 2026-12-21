@@ -400,5 +400,5 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       )}
     </>
   )
-  return { version, tools, body }
+  return { version, tools, body, earlier: Boolean(earlier) }
 }

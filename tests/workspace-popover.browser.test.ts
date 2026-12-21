@@ -232,6 +232,55 @@ test.skipIf(!behaviour)('desktop: the left edge resizes the Panel, kept per kind
   await p.context().close()
 }, 90_000)
 
+for (const theme of ['vocorum', 'dark']) for (const interruption of ['resize', 'blur', 'cover', 'cancel', 'capture'] as const) {
+  test.skipIf(!behaviour)(`retained Workspace: ${interruption} retires the old desktop resize without moving the reader, ${theme}`, async () => {
+    const p = await f.page(DESK, { theme, 'ws-width:markdown': '530' })
+    try {
+      await openThread(p)
+      const draft = p.locator('.app > .chat .composer textarea').first()
+      await draft.fill('Check that first line')
+      await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
+      await pop(p).locator('.look-doc h1').waitFor()
+      const place = pop(p).locator('.look-body')
+      await place.evaluate(el => { el.scrollTop = 90 })
+      const top = () => place.evaluate(el => Math.round(el.scrollTop))
+      expect(await top()).toBe(90)
+      const edge = await rect(p, '.wsp-resize')
+      const handle = pop(p).locator('.wsp-resize')
+      await handle.evaluate(el => el.addEventListener('pointerdown', e => el.setAttribute('data-pointer', String((e as PointerEvent).pointerId)), { once: true }))
+      const width = () => pop(p).locator('.wsp-resize').getAttribute('aria-valuenow')
+      await p.mouse.move(edge.left + 4, edge.top + 200)
+      await p.mouse.down()
+      await p.mouse.move(edge.left - 60, edge.top + 200)
+      expect(await pop(p).getAttribute('data-dragging')).toBe('')
+      if (interruption === 'resize') await p.setViewportSize({ width: 1550, height: 880 })
+      if (interruption === 'blur') await p.evaluate(() => window.dispatchEvent(new Event('blur')))
+      if (interruption === 'cancel' || interruption === 'capture') {
+        await handle.evaluate((el, event) => {
+          const pointerId = Number(el.getAttribute('data-pointer'))
+          if (event === 'cancel') el.dispatchEvent(new PointerEvent('pointercancel', { pointerId, bubbles: true }))
+          else el.releasePointerCapture(pointerId)
+        }, interruption)
+        await p.mouse.move(edge.left - 80, edge.top + 200)
+      }
+      if (interruption === 'cover') {
+        await pop(p).getByLabel('Cover the chat').press('Enter')
+        await pop(p).getByLabel('Panel size').press('Enter')
+      }
+      await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+      expect.soft(await pop(p).getAttribute('data-dragging')).toBeNull()
+      await p.mouse.move(edge.left - 150, edge.top + 200)
+      await p.mouse.up()
+      expect.soft(await width()).toBe('530')
+      expect.soft(await p.evaluate(() => localStorage.getItem('ws-width:markdown'))).toBe('530')
+      expect(await top()).toBe(90)
+      expect(await draft.inputValue()).toBe('Check that first line')
+      await pop(p).locator('.wsp-resize').press('ArrowLeft')
+      expect(await width()).toBe('546')
+    } finally { await p.context().close() }
+  }, 25_000)
+}
+
 // A finger on the sheet's handle, through the browser's own touch input. Each event carries its
 // own time (a move every ms / steps), however slowly this machine delivers them: the sheet reads
 // a flick from the events' times, as on a phone.

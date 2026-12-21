@@ -3,6 +3,7 @@
 // default), or, chosen in Settings, opens the Workspace beside the chat as before.
 
 import { useSyncExternalStore } from 'react'
+import { store } from './store.ts'
 
 export type BoardAsks = 'mark' | 'open'
 
@@ -26,6 +27,10 @@ export const useBoardAsks = () => useSyncExternalStore(subscribe, boardAsks)
 
 // Threads whose agent asked to show a board version that has not been opened since, this page.
 let asked = new Set<string>()
+store.onViewerChange(() => {
+  asked.clear()
+  tell()
+})
 export function markAsked(thread: string) {
   if (asked.has(thread)) return
   asked = new Set(asked).add(thread)

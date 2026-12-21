@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, shots, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { shownText } from './helpers.ts'
 
 let f: Fold
 let bar: string
@@ -54,7 +55,7 @@ for (const [where, size, app] of [['a desktop window', 'desktop', {}], ['a phone
       await card(p).waitFor()
       // The bar's text is not drawn under the card: one card, not two.
       expect(await p.locator(`#m-${bar} .markdown`).count()).toBe(0)
-      expect(await card(p).locator('.bb-bar-head').innerText()).toMatch(/^Model downloads\s+33\.2 of 304\.5 GB · 10%$/)
+      expect(await shownText(card(p).locator('.bb-bar-head'))).toMatch(/^Model downloads\s+33\.2 of 304\.5 GB · 10%$/)
       expect(await card(p).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('33.2')
       expect(await card(p).locator('.job-detail').innerText()).toBe('8 files')
       // Live, so not a word about how fresh it is, now or a few seconds on.
@@ -62,7 +63,7 @@ for (const [where, size, app] of [['a desktop window', 'desktop', {}], ['a phone
       expect(await card(p).innerText()).not.toMatch(/ago|updated/i)
       // The bar stands where the job is, to less than a whole percent.
       expect(await filled(p)).toBeCloseTo((33.2 / 304.5) * 100, 0)
-      await expect.poll(() => line(p).innerText()).toBe('1 job')
+      await expect.poll(() => shownText(line(p))).toBe('1 job')
       // Reduced motion paints immediately. With motion, the initial fill still starts at
       // its reported position, and later updates must not take a report interval to land.
       expect(await moveMs(p)).toBe(0)
@@ -98,7 +99,7 @@ for (const [where, size, app] of [['a desktop window', 'desktop', {}], ['a phone
       expect(await job.getAttribute('aria-expanded')).toBe('true')
       await p.locator('.wait-panel').getByRole('button', { name: 'Jump to job in chat' }).click()
       await expect.poll(() => card(p).evaluate((c) => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })).toBe(true)
-      await expect.poll(() => line(p).innerText()).toBe('1 job')
+      await expect.poll(() => shownText(line(p))).toBe('1 job')
       await put('models', { state: 'stalled' })
       await expect.poll(() => card(p).getAttribute('class')).toContain('stalled')
       expect(await card(p).locator('.job-fresh').innerText()).toMatch(/^No update since \d{2}:\d{2}$/)
@@ -186,7 +187,7 @@ test.skipIf(!behaviour)('a job with no number shows how long it has run; a faile
     expect(await c.getByRole('progressbar').count()).toBe(0)
     // No bar to move: its clock is its sign of life, with nothing about when it last reported.
     expect(await c.locator('.job-fresh').innerText()).toMatch(/^Running for \d+ s$/)
-    await expect.poll(() => line(p).innerText()).toBe('1 job')
+    await expect.poll(() => shownText(line(p))).toBe('1 job')
     await put('build', { state: 'failed', error: 'out of disk space' })
     await expect.poll(() => c.locator('summary .job-error').innerText().catch(() => '')).toBe('out of disk space')
     await p.reload()

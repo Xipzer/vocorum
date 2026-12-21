@@ -458,9 +458,10 @@ test.skipIf(!behaviour || !kit)('touch Workspace: versions leave the file menu a
       expect.soft(await menu.locator('.look-name').evaluate(el => el.clientWidth), `name at ${width}`).toBeGreaterThan(44)
       await older.tap()
       await pop(p).locator('.wsp-older').waitFor()
-      expect.soft(await pop(p).locator('.wsp-frame').evaluate(el => el.clientHeight), `preview at ${width}`).toBeGreaterThan(0)
+      expect.soft(await pop(p).locator('.wsp-frame').evaluate(el => el.clientHeight), `preview at ${width}`).toBeGreaterThanOrEqual(44)
       await head.getByRole('button', { name: 'Newer version' }).tap()
       await pop(p).locator('.wsp-older').waitFor({ state: 'detached' })
+      if (width < 768) expect.soft(Math.abs((await pop(p).boundingBox())!.height - height * 0.4)).toBeLessThan(1)
     }
     await menu.tap()
     await p.locator('.sheet-item', { hasText: 'Rollout notes' }).first().tap()

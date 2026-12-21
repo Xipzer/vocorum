@@ -307,14 +307,40 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const room = useRoom(!phone && mode !== 'full')
   const kind: Shown = item ? kindOfItem(item) : 'markdown'
   const [width, setWidth] = useState<number | null>(() => savedWidth(kind))
-  useEffect(() => setWidth(savedWidth(kind)), [kind])
-  const resizing = useRef<number | null>(null)
+  useLayoutEffect(() => setWidth(savedWidth(kind)), [kind])
+  const resizing = useRef<{ id: number; handle: HTMLElement; preview?: number } | null>(null)
+  const [preview, setPreview] = useState<number | null>(null)
   const [held, setHeld] = useState(false)
   const available = room ? room.right - room.left : MIN + 2 * INSET
   const maxWidth = Math.max(0, available - 2 * INSET)
   const clamp = (px: number) => Math.min(maxWidth, Math.max(MIN, px))
-  const panelWidth = clamp(width ?? Math.min(960, available * 0.45))
-  const release = () => { resizing.current = null; setHeld(false) }
+  const committed = clamp(width ?? Math.min(960, available * 0.45))
+  const panelWidth = preview === null ? committed : clamp(preview)
+  // Only pointerup commits a drag. If its handle or coordinate system goes
+  // away, discard the preview and release capture before the next gesture.
+  const release = () => {
+    const drag = resizing.current
+    resizing.current = null
+    if (drag?.handle.hasPointerCapture(drag.id)) drag.handle.releasePointerCapture(drag.id)
+    setPreview(null)
+    setHeld(false)
+  }
+  useLayoutEffect(() => {
+    if (!held || phone) return
+    window.addEventListener('resize', release)
+    window.addEventListener('blur', release)
+    return () => {
+      window.removeEventListener('resize', release)
+      window.removeEventListener('blur', release)
+    }
+  }, [held, phone])
+  const cancelResize = (e: React.PointerEvent) => {
+    if (resizing.current?.id === e.pointerId) release()
+  }
+  const commitWidth = (px: number) => {
+    setWidth(px)
+    localStorage.setItem(widthKey(kind), String(px))
+  }
   const resize = {
     tabIndex: maxWidth > MIN ? 0 : -1,
     'aria-valuemin': Math.min(MIN, maxWidth),
@@ -322,36 +348,43 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     'aria-valuenow': panelWidth,
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.altKey || e.metaKey || e.ctrlKey) return
-      const next = e.key === 'ArrowLeft' ? panelWidth + 16 : e.key === 'ArrowRight' ? panelWidth - 16
+      const next = e.key === 'ArrowLeft' ? committed + 16 : e.key === 'ArrowRight' ? committed - 16
         : e.key === 'Home' ? MIN : e.key === 'End' ? maxWidth : null
       if (next === null) return
       e.preventDefault()
       e.stopPropagation()
-      const px = clamp(next)
-      setWidth(px)
-      localStorage.setItem(widthKey(kind), String(px))
+      release()
+      commitWidth(clamp(next))
     },
     onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0 || !room || resizing.current !== null) return
       e.preventDefault()
-      resizing.current = e.pointerId
-      setHeld(true)
       e.currentTarget.setPointerCapture(e.pointerId)
+      resizing.current = { id: e.pointerId, handle: e.currentTarget }
+      setHeld(true)
     },
     onPointerMove: (e: React.PointerEvent) => {
-      if (room && resizing.current === e.pointerId) setWidth(clamp(Math.round(room.right - INSET - e.clientX)))
+      const drag = resizing.current
+      if (!room || drag?.id !== e.pointerId) return
+      drag.preview = clamp(Math.round(room.right - INSET - e.clientX))
+      setPreview(drag.preview)
     },
     onPointerUp: (e: React.PointerEvent) => {
-      if (resizing.current !== e.pointerId) return
+      const drag = resizing.current
+      if (drag?.id !== e.pointerId) return
       release()
-      if (width) localStorage.setItem(widthKey(kind), String(width))
+      if (drag.preview !== undefined) commitWidth(drag.preview)
     },
-    onPointerCancel: release,
-    onLostPointerCapture: release,
+    onPointerCancel: cancelResize,
+    onLostPointerCapture: cancelResize,
   }
 
   // Phone: a bottom sheet at 40%, 90% or the full height, following the finger.
-  const heights = () => [0.4, 0.9, 1].map((f) => Math.round(window.innerHeight * f))
+  const heights = () => {
+    const h = window.innerHeight
+    const floor = parseFloat(box.current?.style.getPropertyValue('--wsp-peek-min') || '0')
+    return [Math.min(h * 0.9, Math.max(h * 0.4, floor)), h * 0.9, h].map(Math.round)
+  }
   // Only a live pull is measured in pixels. A settled stop scales with
   // the viewport, including when the open sheet rotates or changes layout.
   const [stop, setStop] = useState(0)
@@ -411,7 +444,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const sheetAt = held ? 'moving' : ['peek', 'tall', 'full'][stop]
 
   const geometry: CSSProperties = phone
-    ? { height: pull ?? ['40%', '90%', '100%'][stop] }
+    ? { height: pull ?? ['clamp(40%, var(--wsp-peek-min, 0px), 90%)', '90%', '100%'][stop] }
     : mode === 'full' || !room
       ? {}
       : mode === 'cover'
@@ -530,10 +563,35 @@ function Frame({ output, positions, v, ctx, onV, onJump, head, covered }: FrameP
 // A page an agent wrote, live: its frame fills the body, its tools the header.
 function PageFrame({ thread, item, v, display, onV, onCompose, head }: { thread: string; item: WorkspaceItem; v: number; display: 'inline' | 'fullscreen'; onV: (v: number) => void; onCompose: () => void; head: (tools: ReactNode) => ReactNode }) {
   const page = usePage({ thread, item, v, display, onV, onCompose })
+  const body = useRef<HTMLDivElement>(null)
+  const phone = useMediaQuery(PHONE)
+  // In a short sheet the header and version notice can take the whole
+  // peek. Leave at least one touch row of the page below the notice.
+  useLayoutEffect(() => {
+    if (!phone || !page.earlier) return
+    const content = body.current
+    const sheet = content?.closest<HTMLElement>('.wsp-sheet')
+    const header = sheet?.querySelector<HTMLElement>('.wsp-grab-area')
+    const notice = content?.querySelector<HTMLElement>('.wsp-older')
+    if (!content || !sheet || !header || !notice) return
+    const measure = () => {
+      const inset = parseFloat(getComputedStyle(content).paddingBottom)
+      const fixed = header.getBoundingClientRect().height + notice.getBoundingClientRect().height + sheet.clientTop + inset
+      sheet.style.setProperty('--wsp-peek-min', `${Math.ceil(fixed) + 44}px`)
+    }
+    const sizes = new ResizeObserver(measure)
+    sizes.observe(header)
+    sizes.observe(notice)
+    measure()
+    return () => {
+      sizes.disconnect()
+      sheet.style.removeProperty('--wsp-peek-min')
+    }
+  }, [phone, page.earlier, display, v])
   return (
     <>
       {head(page.tools)}
-      <div className="wsp-body look-page">{page.body}</div>
+      <div ref={body} className="wsp-body look-page">{page.body}</div>
     </>
   )
 }

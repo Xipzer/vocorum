@@ -122,6 +122,8 @@ const felt = (r: FeltRecord): Omit<Ev, 'v'> =>
   'out' in r ? { k: r.kind, t: r.at, m: r.m, s: r.out, dy: r.dy, sp: r.v, gap: r.gap, moves: r.moves } :
   'lost' in r ? { k: r.kind, t: r.at, m: r.m, ...(r.ms !== undefined && { ms: r.ms }), c: r.lost } : { k: r.kind, t: r.at, m: r.m, ms: r.ms, frames: r.frames, late: r.late, longestMs: r.longestMs, hz: r.hz }
 
+type SendBatch = (batch: unknown, keepalive?: boolean) => Promise<{ on: boolean; gen?: number }>
+
 /** The recorder: `start` listens and sends, `stop` ends both. One per page. */
 export class Recorder {
   private waiting: Ev[] = []
@@ -142,7 +144,7 @@ export class Recorder {
   private refused = 0
   running = false
 
-  constructor(private readonly send: (batch: unknown) => Promise<{ on: boolean; gen?: number }>, private readonly view: () => string) {}
+  constructor(private readonly send: SendBatch, private readonly view: () => string) {}
 
   /** `t` and `m`: when it happened, if not now (a gesture is timed from its touch). */
   add(e: Omit<Ev, 't' | 'm' | 'v'> & { t?: number; m?: number }) {
@@ -152,7 +154,8 @@ export class Recorder {
       this.dropped++
     }
     this.waiting.push({ t: Date.now(), m: Math.round(performance.now()), ...e, v: this.view() })
-    if (this.waiting.length >= FLUSH_AT) void this.flush()
+    // The hidden event itself may fill a batch before its explicit flush.
+    if (this.waiting.length >= FLUSH_AT) void this.flush(document.visibilityState === 'hidden')
   }
 
   /** The hub's generation, from its state and its event: a new one means he erased, and what waits here goes. */
@@ -169,14 +172,14 @@ export class Recorder {
     this.gen = gen
   }
 
-  async flush() {
+  async flush(keepalive = false) {
     if (this.waiting.length === 0 || this.gen === undefined) return
     const gen = this.gen
     const events = this.waiting.splice(0, 500)
     const dropped = this.dropped
     this.dropped = 0
     try {
-      const answer = await this.send({ gen: this.gen, session: this.session, sent: Date.now(), size: [innerWidth, innerHeight], app: this.app, dropped, events })
+      const answer = await this.send({ gen: this.gen, session: this.session, sent: Date.now(), size: [innerWidth, innerHeight], app: this.app, dropped, events }, keepalive)
       this.answered(true)
       // Erased since this page last heard (the hub did not keep that batch): the rest goes too.
       if (this.gen !== gen) return
@@ -303,11 +306,13 @@ export class Recorder {
       }, KEYS_END_MS)
     })
 
+    // WebKit can cancel ordinary fetches during either navigation event. Keep
+    // the normal response and refusal handling for these final batches.
     on('visibilitychange', () => {
       this.add({ k: 'app', s: document.visibilityState === 'hidden' ? 'hidden' : 'shown' })
-      if (document.visibilityState === 'hidden') void this.flush()
+      if (document.visibilityState === 'hidden') void this.flush(true)
     }, document)
-    on('pagehide', () => void this.flush())
+    on('pagehide', () => void this.flush(true))
     on('focus', (e) => e.target === window && this.add({ k: 'app', s: 'front' }))
     on('blur', (e) => e.target === window && this.add({ k: 'app', s: 'back' }))
     on('online', () => this.add({ k: 'network', s: 'online' }))
@@ -411,7 +416,7 @@ export function feltWrong() {
 }
 if (typeof window !== 'undefined') window.addEventListener('vocorum:felt-wrong', feltWrong)
 
-export function installTelemetry({ state, subscribe, send }: { state: () => HubWord; subscribe: (listener: () => void) => unknown; send: (batch: unknown) => Promise<{ on: boolean; gen?: number }> }) {
+export function installTelemetry({ state, subscribe, send }: { state: () => HubWord; subscribe: (listener: () => void) => unknown; send: SendBatch }) {
   const kindOf = (id: string) => {
     const now = state()
     const channel = now?.channels.find((c) => c.id === id) ?? now?.threads.find((c) => c.id === id)

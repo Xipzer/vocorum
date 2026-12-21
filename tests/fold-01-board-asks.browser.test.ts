@@ -5,7 +5,10 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Message, ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
+import { rewriteState } from './helpers.ts'
+import { snowflake } from '../src/config.ts'
 
 let f: Fold
 let carrier: Message
@@ -66,6 +69,33 @@ test.skipIf(!behaviour)('the old "Open it" choice opens nothing: the request mar
   expect(await region(p).count()).toBe(0)
   await p.context().close()
 }, 60_000)
+
+for (const change of ['me', 'device'] as const) test.skipIf(!behaviour)(`Workspace mark: a previous ${change === 'me' ? 'account' : 'device'} leaves no live request`, async () => {
+  const p = await f.page('desktop', { theme: change === 'me' ? 'vocorum' : 'dark' })
+  if (engine === 'webkit') await pairedEvents(f, p)
+  const next = snowflake()
+  let replaced = false
+  try {
+    await rewriteState(p, s => {
+      if (replaced) s[change].id = next
+      return s
+    })
+    await f.go(p, thread())
+    await button(p).waitFor()
+    const mark = () => button(p).getAttribute('aria-label')
+    await ask(p)
+    await expect.poll(mark).toBe('Workspace: the agent asks you to look')
+    replaced = true
+    f.hub.events.send('ACCESS_CHANGED', { guild_id: work.guildId })
+    await expect.poll(() => new URL(p.url()).hash.startsWith(thread())).toBe(false)
+    await p.evaluate(hash => { location.hash = hash }, thread())
+    await p.locator('.message', { hasText: 'Checked case 14 of' }).waitFor()
+    expect(await mark()).toBe('Workspace')
+    expect(await region(p).count()).toBe(0)
+    await ask(p)
+    await expect.poll(mark).toBe('Workspace: the agent asks you to look')
+  } finally { await p.context().close() }
+}, 30_000)
 
 test.skipIf(!stills)('stills: the agent asks to show its board while he reads the chat', async () => {
   const p = await f.page()
