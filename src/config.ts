@@ -74,7 +74,14 @@ export type HubConfig = {
   // Machines the hub trusts only in part (machine-trust.ts, vocorum bots trust): in the servers named
   // for them and nowhere else. Absent: every machine is fully trusted.
   semiTrusted?: string[] | null
+  // Services on this computer that machines use through the hub (shared-services.ts), by name.
+  // kind whisper: an OpenAI speech-to-text server (speaches, whisper.cpp), url its /v1.
+  sharedServices?: Record<string, SharedService> | null
+  // The shared services each semi-trusted machine may use. A fully trusted machine uses all.
+  semiServices?: Record<string, string[]> | null
 }
+
+export type SharedService = { kind: 'whisper'; url: string }
 
 export type HubPaths = ReturnType<typeof hubPaths>
 

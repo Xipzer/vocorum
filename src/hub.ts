@@ -22,6 +22,7 @@ import { ClientEvents, type Audience } from './events.ts'
 import { RESUME, Sessions } from './sessions.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { machineGuilds, machineTrust } from './machine-trust.ts'
+import { handleShared } from './shared-services.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
 import { portOpening } from './switch-fence.ts'
 import { readJson, sendError, sendJson } from './http.ts'
@@ -609,6 +610,8 @@ export class Hub {
     this.options.config.generalAgent = fresh.generalAgent ?? null
     if (fresh.ownerDiscordIds !== undefined) this.options.config.ownerDiscordIds = fresh.ownerDiscordIds
     this.options.config.semiTrusted = fresh.semiTrusted ?? null
+    this.options.config.sharedServices = fresh.sharedServices ?? null
+    this.options.config.semiServices = fresh.semiServices ?? null
     // Narrow connected clients before guild changes can be broadcast. New guilds join in syncBots.
     if (fresh.semiTrusted?.length) {
       const memberships = await this.store.botGuilds()
@@ -838,6 +841,7 @@ export class Hub {
         res.once('finish', () => console.log(`[http] ${req.method} ${pathname} ${res.statusCode} ${Math.round(performance.now() - started)}ms`))
       }
       if (pathname.startsWith('/admin/')) return await this.handleAdmin(req, res, pathname)
+      if (pathname.startsWith('/hub/shared/')) return await handleShared(this, req, res, pathname)
       // Machines' own calls, with their hub bot token.
       if (pathname.startsWith('/hub/')) {
         const machine = this.botMachine(req.headers.authorization)

@@ -48,3 +48,12 @@ export function machineGuilds(config: TrustConfig, memberships: Memberships, mac
   if (semi) return [...new Set(guilds.filter((id) => isolated(config, memberships, machine, id)))]
   return guilds.length ? [...new Set(guilds)] : [config.guildId]
 }
+
+// Whether a machine may use a shared service (shared-services.ts): every one for a full machine,
+// for a semi-trusted one only those named for it.
+export function mayUseService(config: Pick<HubConfig, 'sharedServices' | 'semiServices' | 'semiTrusted'>, machine: string, name: string): boolean {
+  if (!config.sharedServices || !Object.hasOwn(config.sharedServices, name)) return false
+  if (machineTrust(config, machine) === 'full') return true
+  const named = Object.entries(config.semiServices ?? {}).find(([m]) => m.toLowerCase() === machine.toLowerCase())?.[1] ?? []
+  return named.includes(name)
+}

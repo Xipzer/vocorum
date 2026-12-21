@@ -7,6 +7,8 @@
 //   bots guilds <machine> <ID|NAME,...>             set which guilds a bot is in (default: the primary one)
 //   bots trust <machine> full|semi                  semi: dedicated servers only
 //   bots identity <machine> <DISCORD_BOT_ID> <NAME> bind a machine's Discord bot as the owner
+//   bots services <machine> <NAME,...>|none         the shared services a semi-trusted machine may use
+//   shared whisper <URL>|none                       a speech-to-text server machines use through the hub
 //   bots user <machine> <NAME> | --shared           the machine is its own bot user (named), or the shared bot again
 //   guilds add <name> | guilds list | guilds rename <ID|NAME> <new name> | guilds primary <ID|NAME> | guilds remove <ID|NAME>
 //   people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN]   a person with a 24-hour pairing code
@@ -144,7 +146,8 @@ Move from Discord
 
 Bots and machines
   kimaki setup <machine>   a Kimaki on this machine that lives on the hub
-  bots add|list|revoke|guilds|trust|identity|user
+  bots add|list|revoke|guilds|trust|identity|services|user
+  shared whisper <URL>|none   speech-to-text machines use through the hub
   machines icon <machine> avatar|guild_icon <image file|none>
 
 People and devices
@@ -174,13 +177,21 @@ vocorum bots revoke <machine>
 vocorum bots guilds <machine> <ID|NAME,...>
 vocorum bots trust <machine> full|semi
 vocorum bots identity <machine> <DISCORD_BOT_ID> <NAME>
+vocorum bots services <machine> <NAME,...>|none
 vocorum bots user <machine> <NAME> | --shared
 
 add makes a bot login for a machine and prints it once (or writes it to --out).
 guilds sets which servers the bot is in (default: Home for full, none for semi).
 trust semi removes Home, Admin and shared memberships. Only dedicated servers are allowed.
 The machine cannot join servers, set its Discord identity or start services for the hub.
-identity assigns a Discord bot to a machine through the running hub.`,
+identity assigns a Discord bot to a machine through the running hub.
+services: the shared services (vocorum shared) a semi-trusted machine may use; full machines use all.`,
+  shared: `vocorum shared whisper <URL>|none
+
+A service on this computer that machines use through the hub with their own login, so they need
+no other port: https://<hub>/hub/shared/whisper as KIMAKI_WHISPER_URL, the machine's bot login as
+KIMAKI_WHISPER_API_KEY. URL is the server's OpenAI API, like http://127.0.0.1:8000/v1. Only its
+models list and transcriptions pass.`,
   people: `vocorum people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN]
 vocorum people list
 vocorum people remove <username>
@@ -321,7 +332,8 @@ async function main() {
       const guildName = (id: string) => guilds.find((g) => g.id === id)?.name ?? id
       for (const bot of bots) {
         const ids = machineGuilds(config, memberships, bot.machine, new Set(guilds.map((g) => g.id)))
-        const trust = machineTrust(config, bot.machine) === 'semi' ? '\tsemi-trusted' : ''
+        const services = Object.entries(config.semiServices ?? {}).find(([m]) => m.toLowerCase() === bot.machine.toLowerCase())?.[1] ?? []
+        const trust = machineTrust(config, bot.machine) === 'semi' ? `\tsemi-trusted${services.length ? ` (uses ${services.join(', ')})` : ''}` : ''
         console.log(`${bot.machine}\tclient ${bot.clientId.slice(0, 8)}…\tcreated ${ago(bot.createdAt)}\t${bot.revokedAt ? `revoked ${ago(bot.revokedAt)}` : 'active'}${trust}\tin ${ids.length ? ids.map(guildName).join(', ') : 'no server'}${users.has(bot.machine) ? `\tas "${users.get(bot.machine)!.name}"` : ''}`)
       }
       if (bots.length === 0) console.log('No bots.')
@@ -357,6 +369,31 @@ async function main() {
         const kept = machineGuilds(config, await store.botGuilds(), name, known)
         console.log(`"${name}" is semi-trusted: ${kept.length ? `${kept.length} dedicated server(s)` : 'no server'}. Removed ${removed} unsafe membership(s).`)
       })
+      await reload(config)
+      return
+    }
+    case 'bots services': {
+      const config = requireConfig()
+      const list = args[3]
+      if (!name || !list) throw new Error('usage: bots services <machine> <NAME,...>|none')
+      const names = list === 'none' ? [] : list.split(',').map((n) => n.trim()).filter(Boolean)
+      const unknown = names.filter((n) => !config.sharedServices || !Object.hasOwn(config.sharedServices, n))
+      if (unknown.length) throw new Error(`No shared service called ${unknown.join(', ')} (vocorum shared)`)
+      const others = Object.fromEntries(Object.entries(config.semiServices ?? {}).filter(([m]) => m.toLowerCase() !== name.toLowerCase()))
+      config.semiServices = names.length ? { ...others, [name.toLowerCase()]: names } : others
+      saveConfig(paths, config)
+      console.log(names.length ? `"${name}" may use: ${names.join(', ')} (when semi-trusted; full machines use all).` : `"${name}" uses no shared service when semi-trusted.`)
+      await reload(config)
+      return
+    }
+    case 'shared whisper': {
+      const config = requireConfig()
+      if (!name) throw new Error('usage: shared whisper <URL>|none')
+      const others = Object.fromEntries(Object.entries(config.sharedServices ?? {}).filter(([n]) => n !== 'whisper'))
+      if (name !== 'none' && !/^https?:\/\/[^\s]+$/.test(name)) throw new Error('URL: the server\'s OpenAI API, like http://127.0.0.1:8000/v1')
+      config.sharedServices = name === 'none' ? others : { ...others, whisper: { kind: 'whisper', url: name } }
+      saveConfig(paths, config)
+      console.log(name === 'none' ? 'No shared whisper service.' : `Machines transcribe through the hub: /hub/shared/whisper -> ${name}`)
       await reload(config)
       return
     }
