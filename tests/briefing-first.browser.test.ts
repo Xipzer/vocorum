@@ -109,6 +109,14 @@ async function clear(p: Page, parts: Locator[], what: string) {
 }
 const asking = (p: Page, id: string) => card(p, id).locator('.vk-brief-choice').all()
 const firstItem = async (p: Page) => [card(p, 'accent').locator('.vk-card-title'), card(p, 'accent').locator('.vk-brief-body p').first(), ...(await asking(p, 'accent')), card(p, 'accent').locator('.vk-brief-skip')]
+// Check real hits in the frame. A missed press just below Review must not land on Send.
+async function touchReach(button: Locator) {
+  const hits = await button.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return [-21, 0, 21].map(dy => el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + dy)))
+  })
+  expect.soft(hits, await button.innerText()).toEqual([true, true, true])
+}
 // Moves the page so `part` ends `gap` px above the answers bar: the worst place to answer from.
 async function above(p: Page, part: Locator, gap = 2) {
   const by = foot(await box(part)) - (await box(bar(p))).y + gap
@@ -134,7 +142,8 @@ for (const [name, size] of PHONES) {
     expect(await bar(p).getByRole('button', { name: 'Send all answers' }).isVisible()).toBe(true)
     expect.soft(await bar(p).locator('.vk-brief-hint').isVisible(), 'the hint at rest').toBe(false)
     // Review and Send keep a finger's height, though the row is short.
-    expect.soft(await bar(p).getByRole('button', { name: 'Review' }).evaluate((el) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top - 8); return at === el || el.contains(at) }), 'Review is reached 8px above its drawing').toBe(true)
+    for (const choice of await asking(p, 'accent')) await touchReach(choice)
+    await touchReach(bar(p).getByRole('button', { name: 'Review' }))
     expect((await box(bar(p).getByRole('button', { name: 'Send all answers' }))).height).toBeGreaterThanOrEqual(44)
 
     // Answered from right above the bar: the hint comes, and the line that replaced the choice is not under it.
@@ -142,6 +151,8 @@ for (const [name, size] of PHONES) {
     await above(p, last)
     await last.tap()
     await expect.poll(() => card(p, 'credit').getAttribute('data-chosen')).toBe('true')
+    await touchReach(bar(p).getByRole('button', { name: 'Review' }))
+    await touchReach(bar(p).getByRole('button', { name: 'Send all answers' }))
     expect(await bar(p).locator('.vk-brief-hint').innerText()).toBe('3 left open: they go as open. Skipped items go as skipped.')
     expect(await bar(p).locator('.vk-brief-hint').isVisible()).toBe(true)
     await clear(p, [card(p, 'credit').locator('.vk-brief-chosen'), card(p, 'credit').getByRole('button', { name: 'Change' })], 'the chosen line')
@@ -216,6 +227,7 @@ inBoth('an iPad: at Full screen the head stands under the status bar and the pag
   // The window is still the Workspace's from edge to edge: only what it holds keeps clear of the bars.
   expect(await box(pop(p))).toEqual({ x: 0, y: 0, width: IPAD.width, height: IPAD.height })
   await clear(p, await firstItem(p), 'the first item')
+  for (const choice of await asking(p, 'accent')) await touchReach(choice)
   await p.context().close()
 })
 

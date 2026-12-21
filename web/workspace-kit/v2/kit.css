@@ -760,6 +760,8 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 
 /* Touch screens: every control at least 44px tall, as the app's are on phones. */
 @media (pointer: coarse) {
+  /* Wrapping choices use the control size as a minimum instead of a fixed height. */
+  .vk-brief { --vk-control: 44px; }
   .vk-btn,
   .vk-btn-sm,
   .vk-btn-lg,
