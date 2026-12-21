@@ -1970,9 +1970,9 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
 }
 
 // A reminder: due ones lead with Done and Later; upcoming ones say when, and can go.
-const removingReminders = new WeakSet<Reminder>()
 function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { reminder: Reminder; due: boolean; onJump: Jump; onOpen: (id: string) => void; fullText?: boolean }) {
   const { row, current, sheet, setSheet, error, setError } = useSavedRow(r)
+  const busy = useStore(d => !!d.changingReminders?.[r.id])
   const channel = useStore(() => store.channel(r.channel_id))
   const where = channel ? (isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : `#${plain(channel.name ?? '')}`) : 'a channel you can no longer see'
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
@@ -1981,20 +1981,19 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   const go = () => current() && (r.message_id ? onJump(r.channel_id, r.message_id) : onOpen(r.channel_id))
   // Done dismisses a fired one on every device; the cross cancels an upcoming one.
   const done = () => {
-    if (!current() || removingReminders.has(r)) return
-    removingReminders.add(r)
-    void api.forget(r.id).then(() => { if (current()) store.dropReminder(r.id) }, (e: Error) => { if (current()) setError(e.message) })
-      .finally(() => removingReminders.delete(r))
+    if (!current() || busy) return
+    setError(null)
+    void store.changeReminder(r).catch((e: Error) => { if (current()) setError(e.message) })
   }
   const cancel = !due && (
-    <button className="icon-button reminder-cancel" onClick={done} aria-label="Cancel reminder" title="Cancel reminder">
+    <button className="icon-button reminder-cancel" disabled={busy} onClick={done} aria-label="Cancel reminder" title="Cancel reminder">
       <Icon name="close" size={16} />
     </button>
   )
   return (
     <div ref={row} className={`reminder-row${due ? ' due' : ''}`} data-row-action="" data-edge={due ? 'info' : undefined}>
       <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindTime(r.at)} in ${where}`} title="Reminder" desk={cancel} held={[
-        !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this reminder?', label: 'Cancel Reminder' }, run: done },
+        !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this reminder?', label: 'Cancel Reminder' }, disabled: busy, run: done },
       ]}>
         <button className="reminder-main" disabled={!channel} onClick={go}>
           {text && <span className="reminder-text">{message?.author && !r.note ? <b>{authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel))}: </b> : null}{fullText ? text : text.slice(0, 140)}</span>}
@@ -2008,10 +2007,10 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
       </NotificationRow>
       {due && (
         <span className="reminder-actions">
-          <button className="button" onClick={(e) => current() && !removingReminders.has(r) && setSheet(remindSheet(below(e.currentTarget), { reminder: r, current }, setError))}>
+          <button className="button" disabled={busy} onClick={(e) => current() && !busy && setSheet(remindSheet(below(e.currentTarget), { reminder: r, current }, setError))}>
             Later
           </button>
-          <button className="button" onClick={done}>
+          <button className="button" disabled={busy} onClick={done}>
             Done
           </button>
         </span>
@@ -2034,7 +2033,9 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const viewer = store.viewerGuard()
   const refresh = () => {
     if (!viewer() || !store.data.state || store.data.pendingAccess) return
-    void store.loadInboxList('reminders', row => 'kind' in row ? cancellingSchedule(row) : removingReminders.has(row)).catch(() => {})
+    // A reminder success can follow a fresh copy through refreshedReminders.
+    // Keeping its old object here would also carry over a stale refusal.
+    void store.loadInboxList('reminders', row => 'kind' in row && cancellingSchedule(row)).catch(() => {})
   }
   const opened = useRef<object | null | undefined>(null)
   useLayoutEffect(() => {

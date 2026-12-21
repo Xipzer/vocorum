@@ -11,13 +11,14 @@ test.skipIf(!ready)('an open Later menu retires when another window moves the sa
   const p = await f.page('desktop')
   const original = { id: '877', kind: 'reminder', channel_id: f.demo.website.id, content: 'Check draft', status: 'done', created_at: Date.now() }
   const moved = { ...original, status: 'pending', next_at: Date.now() + 1200000 }
+  const revised = { ...original, content: 'Check revised draft' }
   const writes: string[] = []
   try {
     if (engine === 'webkit') await pairedEvents(f, p)
     await p.route('**/client/schedules', r => r.fulfill({ json: { schedules: [original] } }))
     await p.route('**/client/schedules/877', r => {
       writes.push(r.request().method())
-      return r.fulfill({ json: moved })
+      return r.fulfill({ json: { ...revised, status: 'pending', next_at: r.request().postDataJSON().at } })
     })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.inbox-button').first().click()
@@ -34,12 +35,14 @@ test.skipIf(!ready)('an open Later menu retires when another window moves the sa
     await p.keyboard.press('Enter')
     expect(writes).toEqual([])
     // It fires again. A newly opened menu on the same row is still actionable.
-    f.hub.events.send('SCHEDULE_UPDATE', { ...original, content: 'Check revised draft' })
-    await panel.locator('.reminder-row', { hasText: 'Check revised draft' }).getByRole('button', { name: 'Later', exact: true }).click()
+    f.hub.events.send('SCHEDULE_UPDATE', revised)
+    const updated = panel.locator('.reminder-row', { hasText: revised.content })
+    await updated.getByRole('button', { name: 'Later', exact: true }).click()
     const response = p.waitForResponse('**/client/schedules/877')
     await choice.click()
     await (await response).finished()
-    await row.getByRole('button', { name: 'Cancel reminder' }).waitFor()
+    await updated.getByRole('button', { name: 'Cancel reminder' }).waitFor()
+    expect(await row.count()).toBe(0)
     expect(writes).toEqual(['PATCH'])
   } finally { await p.context().close() }
 })

@@ -40,8 +40,13 @@ export function remindSheet(at: SheetAt, target: ({ channelId: string; messageId
   // Later on a fired reminder snoozes the same one.
   const viewer = store.viewerGuard()
   const current = () => viewer() && (target.current?.() ?? true)
-  const set = (when: number) =>
-    current() && void ('reminder' in target ? api.snooze(target.reminder.id, when) : api.remind({ channel_id: target.channelId, ...(target.messageId && { message_id: target.messageId }), at: when }))
+  const set = (when: number) => {
+    if (!current()) return
+    if ('reminder' in target) {
+      void store.changeReminder(target.reminder, when).catch((e: Error) => { if (current()) onError(e.message) })
+      return
+    }
+    void api.remind({ channel_id: target.channelId, ...(target.messageId && { message_id: target.messageId }), at: when })
       .then((s) => {
         if (!current()) return
         const r = toReminder(s)
@@ -49,6 +54,7 @@ export function remindSheet(at: SheetAt, target: ({ channelId: string; messageId
         onDone?.(r)
       })
       .catch((e: Error) => { if (current()) onError(e.message) })
+  }
   return {
     at,
     title: 'reminder' in target ? 'Remind me again' : 'Remind me',

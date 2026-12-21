@@ -143,8 +143,10 @@ export type Schedule = { id: string; kind: 'message' | 'reminder'; channel_id: s
 // Kimaki's own routines on each machine, read-only here (they are edited in Kimaki).
 export type Routine = { id: string; prompt: string; schedule: string; channel_id: string | null; thread_id: string | null; agent: string | null; model: string | null; next_run: string | null; status: string | null }
 export type MachineRoutines = { machine: string; updated_at?: number; routines: Routine[] }
-export type Reminder = { id: string; channel_id: string; message_id: string | null; at: number; note: string | null; due: boolean; message: Schedule['message'] }
-export const toReminder = (s: Schedule): Reminder => ({ id: s.id, channel_id: s.channel_id, message_id: s.message_id, at: s.next_at ?? s.last_run_at ?? s.created_at, note: s.content || null, due: s.status !== 'pending', message: s.message ?? null })
+// Two occurrences can have the same display time and note. Keep the full
+// source for comparing a pending action with a subsequent list read.
+export type Reminder = { id: string; channel_id: string; message_id: string | null; at: number; note: string | null; due: boolean; message: Schedule['message']; source?: Schedule }
+export const toReminder = (s: Schedule): Reminder => ({ id: s.id, channel_id: s.channel_id, message_id: s.message_id, at: s.next_at ?? s.last_run_at ?? s.created_at, note: s.content || null, due: s.status !== 'pending', message: s.message ?? null, source: s })
 
 // Who is in which voice channel (Discord's voice state); channel_id null once they leave.
 export type VoiceState = { guild_id?: string; channel_id: string | null; user_id: string; self_mute?: boolean; self_deaf?: boolean }
@@ -320,7 +322,7 @@ export function onAnswered(listener: () => void) {
   return () => void answered.delete(listener)
 }
 
-export async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+export async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}, expectedStatus?: number): Promise<T> {
   const owner = writer()
   const headers = new Headers(init.headers)
   let body = init.body
@@ -346,7 +348,12 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
     throw new ApiError(0, "Can't reach the hub. Check the connection and try again.")
   })
   if (response.ok) for (const heard of answered) heard()
-  return answer<T>(response.status, response.ok, await response.text())
+  const text = await response.text()
+  // A matching body alone cannot turn an accepted or partial response into a receipt.
+  if (response.ok && expectedStatus !== undefined && response.status !== expectedStatus) {
+    throw new ApiError(response.status, `Unexpected HTTP ${response.status}`)
+  }
+  return answer<T>(response.status, response.ok, text)
 }
 
 // The hub's answer, from its status and text: the parsed body, or the error it names.
@@ -495,8 +502,8 @@ export const api = {
   schedules: () => call<{ schedules: Schedule[] }>('/client/schedules'),
   schedule: (body: { channel_id: string; content: string; flags?: number; at?: number; cron?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body, ...(body.cron && { zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) } }),
   remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'reminder', ...body } }),
-  forget: (id: string) => call('/client/schedules/' + id, { method: 'DELETE' }),
-  snooze: (id: string, at: number) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at } }),
+  forget: (id: string, expectedStatus?: number) => call('/client/schedules/' + id, { method: 'DELETE' }, expectedStatus),
+  snooze: (id: string, at: number, expectedStatus?: number) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at } }, expectedStatus),
   dms: () => call<{ channels: ChannelIn[] }>('/client/dms'),
   machineProjects: (target: ProjectMachine) => projectRequest<MachineProjects>(target),
   createProject: (target: ProjectMachine, name: string) => projectRequest<ProjectResult>(target, { name }),

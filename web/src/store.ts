@@ -124,6 +124,7 @@ type Data = {
   privacyDraft?: Partial<NonNullable<HubState['privacy']>>
   // This person's reminders, soonest first; null on a hub without them.
   reminders: Reminder[] | null
+  changingReminders?: Record<string, Reminder | 'retired'>
   // Messages waiting to be posted (and ones that failed), soonest first.
   scheduled: Schedule[]
   // This person's bookmarked messages, newest first; null until loaded.
@@ -734,7 +735,7 @@ class Store {
         this.recentCreates.clear()
         // An unmatched author receipt is private to the previous connection.
         this.receipts = new Receipts()
-        this.set({ messages: {}, held: {}, typing: {}, bookmarks: null, scheduled: [], reminders: null,
+        this.set({ messages: {}, held: {}, typing: {}, bookmarks: null, scheduled: [], reminders: null, changingReminders: {},
           inboxReads: {}, requests: [], deciding: {}, notice: null, noticeAction: null })
         this.linkReads.clear()
         this.privacyWrites.clear()
@@ -869,7 +870,7 @@ class Store {
           }
           const reminders = untouched.filter(s => s.kind === 'reminder' && s.status !== 'cancelled' && s.status !== 'dismissed')
           this.set({
-            reminders: sortReminders(merge(this.data.reminders ?? [], reminders.map(toReminder))),
+            ...this.refreshedReminders(merge(this.data.reminders ?? [], reminders.map(toReminder))),
             scheduled: sortScheduled(merge(this.data.scheduled, untouched.filter(waiting))),
           })
         } finally {
@@ -2874,6 +2875,55 @@ class Store {
     if (made) this.saves.taken(key, made)
   }
 
+  // Only an accepted list read can carry a pending action to an identical
+  // copy. A socket replacement or an omission breaks the chain permanently.
+  private refreshedReminders(rows: Reminder[]) {
+    const changingReminders = { ...this.data.changingReminders }
+    for (const [id, prior] of Object.entries(changingReminders)) {
+      if (prior === 'retired') continue
+      const matches = rows.filter(r => r.id === id)
+      const next = matches[0]
+      changingReminders[id] = this.data.reminders?.includes(prior) && matches.length === 1 && next && sameFields(prior, next)
+        ? next : 'retired'
+    }
+    return { reminders: sortReminders(rows), changingReminders }
+  }
+
+  // Cancel, Done and Later share one outstanding write across both panels.
+  // Only success can follow a refreshed copy. Errors still belong to the
+  // initiating control, which checks its original row and access.
+  async changeReminder(row: Reminder, at?: number) {
+    const { id } = row
+    if (this.data.changingReminders?.[id] || !this.data.reminders?.includes(row)) return
+    if (this.data.reminders.some(r => r !== row && r.id === id)) return
+    const viewer = this.viewerGuard()
+    this.set({ changingReminders: { ...this.data.changingReminders, [id]: row } })
+    const current = () => {
+      const target = this.data.changingReminders?.[id]
+      return viewer() && target && target !== 'retired' && this.data.reminders?.includes(target)
+    }
+    try {
+      if (at === undefined) {
+        const reply = await api.forget(id, 200)
+        if (!current()) return
+        if (!reply || typeof reply !== 'object' || !('cancelled' in reply) || reply.cancelled !== id) throw new Error('The hub did not confirm this removal.')
+        this.dropReminder(id)
+      } else {
+        const reply = await api.snooze(id, at, 200)
+        if (!current()) return
+        if (!matchesSnooze(row, at, reply)) {
+          throw new Error('The hub did not confirm this reminder.')
+        }
+        this.upsertReminder(toReminder(reply))
+      }
+    } finally {
+      if (viewer()) {
+        const { [id]: _, ...rest } = this.data.changingReminders ?? {}
+        this.set({ changingReminders: rest })
+      }
+    }
+  }
+
   dropReminder(id: string) {
     this.scheduleChanges?.add(id)
     this.set({ reminders: (this.data.reminders ?? []).filter((r) => r.id !== id) })
@@ -3085,6 +3135,23 @@ function reuseHistory(previous: Message[], next: Message[]) {
     }
   }
   return previous.length === next.length && next.every((m, i) => m === previous[i]) ? previous : next
+}
+
+// Later changes only the status and requested time. The Hub separately
+// fetches the linked message excerpt, which can change or lose visibility.
+function matchesSnooze(row: Reminder, at: number, reply: Schedule) {
+  const source = row.source
+  if (!source || source.kind !== 'reminder' || source.status !== 'done' || source.id !== row.id ||
+      !Number.isSafeInteger(at) || !reply || typeof reply !== 'object') return false
+  const { message, ...stored } = reply
+  if (message != null) {
+    if (!source.message_id || typeof message.content !== 'string') return false
+    const author = message.author
+    if (author !== null && (typeof author?.id !== 'string' || typeof author.username !== 'string' ||
+        (author.global_name !== null && typeof author.global_name !== 'string'))) return false
+  }
+  const { message: _, ...original } = source
+  return sameFields({ ...original, status: 'pending', next_at: at }, stored)
 }
 
 function sameFields(a: unknown, b: unknown): boolean {
