@@ -305,7 +305,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
           <button key={m.value} type="button" role="radio" aria-checked={pick?.model === m.value} className={`bulk-model-row${pick?.model === m.value ? ' on' : ''}`} onClick={() => { if (pick?.model !== m.value) void choose(m.value) }} disabled={locked}>
             <ProviderMark model={m} size={18} />
             <span className="bulk-model-name">{choiceName(m, shown)}</span>
-            <span className="bulk-model-maker">{accessName(m)}</span>
+            {accessName(m) && <span className="bulk-model-maker">{accessName(m)}</span>}
             {pick?.model === m.value ? <Icon name="check" size={16} className="bulk-model-tick" /> : <span className="bulk-model-tick" aria-hidden />}
           </button>
         ))}

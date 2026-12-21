@@ -67,7 +67,8 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
         await p.locator('.slash-pill').filter({ hasText: /^model$/ }).click()
         const choices = p.locator('.slash-choices')
         await choices.waitFor()
-        expect.soft(await choices.innerText()).toContain('Access unknown')
+        // Access said only where it is known: never a row of "Access unknown".
+        expect.soft(await choices.innerText()).not.toContain('Access unknown')
         await shot('choices')
         return
       }
@@ -137,6 +138,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
       const rows = p.getByRole('menuitemradio', { name: /Twin/ })
       await rows.first().waitFor()
       const recent = await rows.locator('.sheet-item-text').allInnerTexts()
+      expect.soft(recent.join('\n')).not.toContain('Access unknown')
       await shot('recent')
       expect.soft(recent).toHaveLength(2)
       expect.soft(new Set(recent).size).toBe(2)
@@ -147,7 +149,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
       await shot('browse')
       const twins = await p.locator('.bulk-model-name').filter({ hasText: 'Twin' }).allInnerTexts()
       expect.soft(new Set(twins).size).toBe(2)
-      expect.soft(await p.locator('.bulk-model-row').filter({ hasText: 'Local' }).innerText()).toContain('Access unknown')
+      expect.soft(await p.locator('.bulk-model-row').filter({ hasText: 'Local' }).innerText()).not.toContain('Access unknown')
       const filter = p.getByRole('combobox', { name: 'Model category' })
       await filter.selectOption({ label: 'Frequently used' })
       expect(await p.locator('.bulk-model-row').count()).toBe(1)
@@ -156,7 +158,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
       await search.fill('archive')
       const archived = p.getByRole('radio', { name: /Archived/ })
       await archived.waitFor()
-      expect.soft(await archived.innerText()).toContain('Access unknown')
+      expect.soft(await archived.innerText()).not.toContain('Access unknown')
       await search.press('Enter')
       await search.fill('late')
       await started.promise
