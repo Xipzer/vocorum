@@ -675,7 +675,7 @@ class Store {
     // message. Don't restore its older badge. New arrivals, and manual
     // moves back to unread, are replayed below.
     const mentions = { ...state.mentions }
-    for (const id in mentions) if (lasts[id] && !snowflakeGt(lasts[id], seen[id])) delete mentions[id]
+    for (const id in mentions) if (!visible.has(id) || (lasts[id] && !snowflakeGt(lasts[id], seen[id]))) delete mentions[id]
     const previous = this.data.state
     const handoff = previous && (switched || previous.device.id !== state.device.id || previous.hub_owner !== state.hub_owner)
     if (handoff) this.generalRead?.abort()
@@ -2207,14 +2207,35 @@ class Store {
     return release
   }
 
+  // A dismissal or Undo carries the whole map. On replay it can only replace
+  // counts for chats listed both when it arrived and in the new state.
+  private receiveMentions(counts: Data['mentions'], before?: Pick<HubState, 'channels' | 'threads'>) {
+    const { state, pendingAccess, mentions: previous } = this.data
+    if (!state) return
+    const mentions: Data['mentions'] = {}
+    for (const id of new Set([...Object.keys(counts), ...Object.keys(previous)])) {
+      const chat = byId(state.channels, id) ?? byId(state.threads, id)
+      if (!chat) continue
+      // Keep the last confirmed count only for servers still being checked.
+      const checking = pendingAccess && (pendingAccess.has('*') || pendingAccess.has(chat.guild_id ?? state.guild?.id))
+      const newlyListed = before && !byId(before.channels, id) && !byId(before.threads, id)
+      const count = checking || newlyListed ? previous[id] : counts[id]
+      if (count) mentions[id] = count
+    }
+    this.set({ mentions })
+  }
+
   private applyEvent(t: string, d: any, replay = false) {
-    if (!replay && (t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE' || t === 'CHANNEL_DELETE' || t === 'THREAD_DELETE')) {
+    // The removed member can receive their own removal but no longer be in
+    // the audience for the server's subsequent ACCESS_CHANGED.
+    const selfRemoved = t === 'GUILD_MEMBER_REMOVE' && typeof d.user?.id === 'string' && d.user.id === this.data.state?.me.id
+    const refresh = t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE' || selfRemoved
+    if (!replay && (refresh || t === 'CHANNEL_DELETE' || t === 'THREAD_DELETE')) {
       const drop = <T,>(all: Record<string, T>) => {
-        if (t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE') return {}
+        if (refresh) return {}
         const { [d.id]: removed, ...rest } = all
         return removed ? rest : all
       }
-      const refresh = t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE'
       this.set({
         accessVersion: (this.data.accessVersion ?? 0) + 1,
         opened: drop(this.data.opened), privateReplies: drop(this.data.privateReplies), linked: drop(this.data.linked),
@@ -2252,9 +2273,14 @@ class Store {
       // Mentions he dismissed or took back, on this device or another: the unread counts as the hub has them now.
       case 'MENTIONS_DISMISSED':
       case 'MENTIONS_RESTORED':
-        if (!replay && this.stateLoads.size) this.duringStateLoad(t, d)
         this.asking.clear()
-        if (d?.mentions && typeof d.mentions === 'object') this.set({ mentions: d.mentions })
+        if (d?.mentions && typeof d.mentions === 'object') {
+          if (!replay && this.stateLoads.size && this.data.state) {
+            const { channels, threads } = this.data.state
+            this.duringStateLoad(t, { mentions: d.mentions, before: { channels, threads } })
+          }
+          this.receiveMentions(d.mentions, replay ? d.before : undefined)
+        }
         break
       case 'PANEL_UPDATE':
         if (d?.slot === 'board' && typeof d.thread_id === 'string') {

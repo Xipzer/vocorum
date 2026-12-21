@@ -592,10 +592,11 @@ function useInboxCount() {
 }
 
 // The same count on the installed app's icon, where the platform has app badges.
-function useAppBadge(count: number) {
+function useAppBadge(count: number | null) {
   useEffect(() => {
-    if (!('setAppBadge' in navigator)) return
-    void (count ? navigator.setAppBadge(count) : navigator.clearAppBadge()).catch(() => {})
+    if (count === null) return
+    const request = count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.()
+    void request?.catch(() => {})
   }, [count])
 }
 
@@ -3901,6 +3902,9 @@ export function App() {
   // Signed in but in no server (never added, or removed from the last one): nothing to
   // open, and nothing wrong to retry.
   const noServer = useStore((d) => d.state !== null && !d.state.guild)
+  // Main publishes the inbox total. These two confirmed screens have no Main.
+  // A slow or unreachable hub tells us nothing about the last count.
+  useAppBadge(phase === 'login' || (phase === 'ready' && noServer) ? 0 : null)
   const [error, setError] = useState('')
   // The hub's first answer can take long (a phone off home Wi-Fi, a dead kept connection, a hub
   // restarting): the first check is not waited on behind the splash for more than 3 s, and checks
@@ -3928,9 +3932,7 @@ export function App() {
         state.catch(() => {})
       }
       if (!status.signedIn) {
-        // Signed out, here or by the hub: the app's icon stops showing the last count, and the
-        // chats this device kept for the person go (a revoked device keeps nothing of them).
-        if ('clearAppBadge' in navigator) void navigator.clearAppBadge().catch(() => {})
+        // A revoked device keeps none of the person's chats.
         void forgetMessages()
         return setPhase('login')
       }

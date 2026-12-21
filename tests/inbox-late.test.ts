@@ -27,6 +27,7 @@ beforeEach(async () => {
   for (const name of ['inbox', 'markUnread', 'schedules', 'routines', 'requests', 'markRead'])
     if (typeof quiet[name] === 'function') vi.spyOn(quiet, name).mockResolvedValue({})
   vi.spyOn(api, 'overview').mockResolvedValue({ machines: [], sessions: [] } as never)
+  vi.spyOn(api, 'bookmarks').mockResolvedValue({ bookmarks: [] })
   vi.spyOn(api, 'services').mockResolvedValue({ available: true, ...list('running') })
   vi.spyOn(api, 'state').mockResolvedValue(structuredClone(state))
   store.setOnline(true)
@@ -34,6 +35,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -74,4 +76,68 @@ test('a refused bookmark removal after a newer read that still had the row shows
   removal.fail(new Error('Refused'))
   await removing
   await expect.poll(() => store.data.bookmarks?.map((b) => b.message.id)).toEqual(['91'])
+})
+
+// A second server, its thread and a DM. Losing that server leaves the home server and DM alone.
+function inboxSnapshot(second = true) {
+  return {
+    ...structuredClone(state),
+    guilds: second ? [{ id: '12' }, { id: '13' }] : [{ id: '12' }],
+    channels: [...state.channels, ...(second ? [{ id: '72', guild_id: '13', type: 0 }] : [])],
+    threads: second ? [{ id: '73', guild_id: '13', parent_id: '72', type: 11 }] : [],
+    private_channels: [{ id: '74', type: 1 }], read: { '71': '1' },
+    mentions: { ...(second && { '72': 3, '73': 1 }), '71': 2, '74': 1 },
+  } as unknown as HubStateIn
+}
+
+async function loadInbox() {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout, clearTimeout })
+  vi.mocked(api.state).mockImplementation(async () => inboxSnapshot())
+  await store.loadState()
+}
+
+test('only my removal starts the access check, even without a subsequent guild event', async () => {
+  await loadInbox()
+  store.apply('GUILD_MEMBER_REMOVE', { guild_id: '13', user: { id: '32' } })
+  expect(store.data.pendingAccess).toBeUndefined()
+  vi.mocked(api.state).mockResolvedValueOnce(inboxSnapshot(false))
+  store.apply('GUILD_MEMBER_REMOVE', { guild_id: '13', user: me })
+  expect(store.data.pendingAccess?.has('13')).toBe(true)
+  await vi.advanceTimersByTimeAsync(150)
+  expect(store.data.pendingAccess).toBeUndefined()
+  expect(store.data.mentions).toEqual({ '71': 2, '74': 1 })
+})
+
+test.each(['MENTIONS_DISMISSED', 'MENTIONS_RESTORED'])('%s cannot bring back withdrawn channels or threads', async type => {
+  await loadInbox()
+  const late = { mentions: { '72': 8, '73': 5, '71': 4, '74': 1 } }
+  store.apply('ACCESS_CHANGED', { guild_id: '13' })
+  vi.mocked(api.state).mockResolvedValueOnce(inboxSnapshot(false))
+  const read = store.loadState()
+  store.apply(type, late)
+  await read
+  expect(store.data.mentions).toEqual({ '71': 4, '74': 1 })
+  store.apply(type, { mentions: { '72': 9, '73': 9, '74': 2 } })
+  expect(store.data.mentions).toEqual({ '74': 2 })
+  store.apply('ACCESS_CHANGED', { guild_id: '13' })
+  const regrant = store.loadState()
+  store.apply(type, late)
+  await regrant
+  expect(store.data.mentions).toEqual({ '72': 3, '73': 1, '71': 4, '74': 1 })
+  store.apply(type, late)
+  expect(store.data.mentions).toEqual(late.mentions)
+})
+
+test('a second access change supersedes the first read and its replay', async () => {
+  await loadInbox()
+  store.apply('ACCESS_CHANGED', { guild_id: '13' })
+  const first = store.loadState()
+  store.apply('MENTIONS_RESTORED', { mentions: { '72': 7, '71': 2 } })
+  store.apply('ACCESS_CHANGED', { guild_id: '12' })
+  vi.mocked(api.state).mockResolvedValueOnce(inboxSnapshot(false))
+  const second = store.loadState()
+  await Promise.all([first, second])
+  expect(store.data.pendingAccess).toBeUndefined()
+  expect(store.data.mentions).toEqual({ '71': 2, '74': 1 })
 })
