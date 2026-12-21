@@ -113,11 +113,12 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 390]) {
       expect(await first.getAttribute('data-key')).not.toBe(key)
       await first.locator('.upload-thumb-open').tap()
       await expect.poll(() => s.calls.length).toBe(3)
-      await first.locator('.upload-thumb-remove').tap()
+      // Its upload ends with it; what the hub still says to that one is nobody's.
+      const ended = s.p.waitForEvent('requestfailed', r => r.url().endsWith('/client/uploads'))
+      await first.locator('.upload-thumb-remove').tap(); await ended
       await expect.poll(() => s.thumbs.count()).toBe(1)
       await next.locator('.upload-thumb-open').tap(); await s.sheet.waitFor()
-      const complete = s.p.waitForResponse(r => r.url().endsWith('/client/uploads') && r.status() === status)
-      s.hold.resolve(); await (await complete).finished(); await settle(s.p)
+      s.hold.resolve(); await settle(s.p)
       expect(await s.sheet.locator('.sheet-preview img').getAttribute('src')).toBe(url)
       await s.shot(`late-${status}`, { originalRetry: s.calls[2]?.equals(a.buffer), nextUpload: s.calls[1]?.equals(b.buffer) })
       await s.p.keyboard.press('Escape'); await s.sheet.waitFor({ state: 'detached' })

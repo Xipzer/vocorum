@@ -144,8 +144,8 @@ const visual = (type: string) => /^(image|video)\//.test(type)
 const NONE: DraftFile[] = []
 
 export function createDraftFiles(deps: {
-  /** `progress`: told the part sent so far, 0 to 1. */
-  upload: (file: Blob, filename: string, progress: (part: number) => void) => Promise<Attachment>
+  /** `progress`: told the part sent so far, 0 to 1. `stop`: ends it. */
+  upload: (file: Blob, filename: string, progress: (part: number) => void, stop: AbortController) => Promise<Attachment>
   /** `bytes`: the file itself is wanted; otherwise only whether the hub still has it. */
   fetchBack: (a: Attachment, bytes: boolean) => Promise<Fetched>
   keep: FileKeep
@@ -162,7 +162,7 @@ export function createDraftFiles(deps: {
   const drafts = new Map<string, DraftFile[]>()
   // The latest upload per file, settled or not, for a send to wait on.
   const jobs = new Map<string, Promise<Attachment | null>>()
-  // How to stop a library item's upload on its way.
+  // How to stop a file's upload on its way: one removed, renamed or edited is not sent to its end.
   const stops = new Map<string, () => void>()
   const restored = new Map<string, Promise<void>>()
   const listeners = new Set<() => void>()
@@ -278,7 +278,9 @@ export function createDraftFiles(deps: {
     patch(draft, key, { attachment: undefined, error: undefined, waiting: undefined, retryAt: undefined, progress: u.library ? 0 : undefined })
     const release = deps.hold?.()
     const sent = reporter(draft, key, () => jobs.get(key) === job)
-    const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(u.file!, uploadName(u), sent)).then(
+    const stop = new AbortController()
+    if (!u.library) stops.set(key, () => stop.abort())
+    const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(u.file!, uploadName(u), sent, stop)).then(
       (attachment) => {
         release?.()
         if (jobs.get(key) !== job) return null

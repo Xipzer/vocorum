@@ -618,7 +618,7 @@ store.onViewerChange(() => {
 })
 const draftFiles = createDraftFiles({
   uploaded: () => haptic('soft'),
-  upload: (file, filename, progress) => api.upload(file, filename, undefined, progress),
+  upload: (file, filename, progress, stop) => api.upload(file, filename, undefined, progress, stop),
   fetchBack: async (a, bytes): Promise<Fetched> => {
     try {
       const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { method: bytes ? 'GET' : 'HEAD', credentials: 'same-origin' })

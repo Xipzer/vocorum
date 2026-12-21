@@ -52,21 +52,31 @@ beforeAll(async () => {
         const share = rate * 500 / link.live.length
         for (const u of [...link.live]) {
           u.sent = Math.min(u.size, u.sent + share)
-          u.progress?.(u.sent / u.size)
-          if (u.sent >= u.size) { link.live.splice(link.live.indexOf(u), 1); u.resolve({ id: '1000000000000000001' }) }
+          u.progress(u.sent)
+          if (u.sent >= u.size) { link.live.splice(link.live.indexOf(u), 1); u.answer() }
         }
       }, 500)
-      const transport = api.upload
-      api.upload = async (blob, name, meta, progress, signal) => {
-        uploads++
-        if (hang) { hang--; return new Promise(() => {}) }
-        if (!link.rate) return { id: '1000000000000000001' }
-        return new Promise((resolve, reject) => {
-          const u = { size: blob.size, sent: 0, progress, resolve }
-          link.live.push(u); link.most = Math.max(link.most, link.live.length)
-          signal?.addEventListener('abort', () => { const at = link.live.indexOf(u); if (at >= 0) link.live.splice(at, 1); reject(new Error('aborted')) })
-        })
+      // The request an upload goes by: api.upload itself, with its waits, is the real one.
+      const Request = window.XMLHttpRequest
+      class Uplink {
+        upload = {}
+        open() {}
+        setRequestHeader() {}
+        send(body) {
+          uploads++
+          if (hang) { hang--; return }
+          const answer = () => { this.status = 200; this.responseText = JSON.stringify({ id: '1000000000000000001' }); this.onload() }
+          if (!link.rate) return void queueMicrotask(answer)
+          this.going = { size: body.byteLength, sent: 0, progress: loaded => this.upload.onprogress({ lengthComputable: true, loaded, total: body.byteLength }), answer }
+          link.live.push(this.going); link.most = Math.max(link.most, link.live.length)
+        }
+        abort() {
+          const at = link.live.indexOf(this.going)
+          if (at >= 0) link.live.splice(at, 1)
+          this.onabort()
+        }
       }
+      window.XMLHttpRequest = Uplink
       api.send = async (id, body) => {
         posts.push(body)
         if (refuse) { refuse--; throw new (await import('./api.ts')).ApiError(409, 'Refused') }
@@ -88,8 +98,9 @@ beforeAll(async () => {
         most() { return link.most },
         // The real request for a note, ended by its signal while the hub holds it.
         async realUpload() {
+          window.XMLHttpRequest = Request
           const stop = new AbortController()
-          const going = transport(new Blob([new Uint8Array(200_000)], { type: 'audio/mp4' }), 'voice-message.m4a', { durationSecs: 13, waveform: '' }, () => {}, stop.signal)
+          const going = api.upload(new Blob([new Uint8Array(200_000)], { type: 'audio/mp4' }), 'voice-message.m4a', { durationSecs: 13, waveform: '' }, () => {}, stop)
           await new Promise(r => setTimeout(r, 300))
           stop.abort()
           return { ended: await going.then(() => 'answered', e => e.status === 0 ? 'unreached' : String(e)) }

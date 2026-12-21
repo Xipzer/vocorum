@@ -8,7 +8,7 @@
 // A photo never enters the page. Its thumbnail is a small picture from the app's own origin,
 // and the shell sends the original from the library straight to the hub when asked.
 
-import { ApiError, type Attachment } from './api.ts'
+import { ApiError, movedWait, within, type Attachment } from './api.ts'
 import { appCan, appInfo, native } from './native.ts'
 
 export type PhotoAccess = 'undetermined' | 'granted' | 'limited' | 'denied'
@@ -124,19 +124,27 @@ function library(features?: string[]): PhotoLibrary {
     upload(id, filename, progress) {
       const token = `${Date.now().toString(36)}-${++uploads}-${Math.random().toString(36).slice(2)}`
       let stopped = false
-      const done = (async () => {
+      const end = () => void invoke(COMMANDS.cancel, { token }).catch(() => {})
+      // No limit until the shell says it is sending: others may go first, and an original kept in iCloud is fetched.
+      const done = within(null, async (signal, wait) => {
+        signal.addEventListener('abort', end, { once: true })
         const { Channel, invoke } = await core()
         const channel = new Channel<{ sent: number; total: number }>()
-        channel.onmessage = ({ sent, total }) => { if (total > 0) progress?.(Math.min(1, Math.max(0, sent / total))) }
+        channel.onmessage = ({ sent, total }) => {
+          if (!(total > 0)) return
+          const part = Math.min(1, Math.max(0, sent / total))
+          wait(movedWait(part))
+          progress?.(part)
+        }
         if (stopped) throw new Error(CANCELLED)
         return invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel })
-      })().catch((e: unknown) => { throw stopped ? new Error(CANCELLED) : uploadFailure(e) })
+      }).catch((e: unknown) => { throw stopped ? new Error(CANCELLED) : uploadFailure(e) })
       return {
         done,
         cancel: () => {
           if (stopped) return
           stopped = true
-          void invoke(COMMANDS.cancel, { token }).catch(() => {})
+          end()
         },
       }
     },

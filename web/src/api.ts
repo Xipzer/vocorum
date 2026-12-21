@@ -306,6 +306,7 @@ export type HubUpdate = {
   reach?: { pages: true; apps: 'bundles' | 'next-app-update'; ui?: { seq: number; commit: string } }
 }
 
+const LOST = "Can't reach the hub. Check the connection and try again."
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -319,8 +320,8 @@ export class ApiError extends Error {
   }
 }
 
-/** How much of a big file the app is handed at a time (see `upload`). */
-const UPLOAD_PIECE = 8 * 1024 * 1024
+/** How much of a file the app is handed at a time (see `upload`): also how finely it can say how far it has gone. */
+const UPLOAD_PIECE = 1024 * 1024
 
 import { currentInput, writer } from './input-owner.ts'
 
@@ -355,7 +356,7 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
     if (owner !== writer() || !currentInput()) throw new ApiError(0, 'This window belongs to a previous account. Reload to continue.')
     headers.set('x-vocorum-input', writer()!)
   }
-  const lost = () => { throw new ApiError(0, "Can't reach the hub. Check the connection and try again.") }
+  const lost = () => { throw new ApiError(0, LOST) }
   const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(lost)
   if (response.ok) for (const heard of answered) heard()
   // The connection can also drop, or the request be ended, part of the way through the answer.
@@ -369,14 +370,35 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
 
 /** Asks the hub something that must come to an end: a request it never answers (the connection died without
  *  a word, a phone's web view was put to sleep with it open) stays open for good, and holds up all that waits
- *  on it. After `ms`, or once `stop` is aborted, it counts as not reached (ApiError 0). */
-export function within<T>(ms: number, ask: (signal: AbortSignal) => Promise<T>, stop = new AbortController(), words = "Can't reach the hub. Check the connection and try again."): Promise<T> {
+ *  on it. After `ms`, or once `stop` is aborted, it counts as not reached (ApiError 0). `wait`: starts the
+ *  limit again, for a transfer that is still moving; with `ms` null there is none until then. */
+export function within<T>(ms: number | null, ask: (signal: AbortSignal, wait: (ms: number) => void) => Promise<T>, stop = new AbortController(), words = LOST): Promise<T> {
   return new Promise((resolve, reject) => {
-    stop.signal.addEventListener('abort', () => reject(new ApiError(0, words)), { once: true })
-    const late = window.setTimeout(() => stop.abort(), ms)
-    ask(stop.signal).then(resolve, reject).finally(() => window.clearTimeout(late))
+    let late: number | undefined, over = false
+    const end = () => { over = true; window.clearTimeout(late) }
+    const wait = (ms: number, slept = false) => {
+      window.clearTimeout(late)
+      if (over) return
+      const due = Date.now() + ms
+      // A phone that slept through the limit wakes with it past: what was moving gets it once more.
+      late = window.setTimeout(() => (!slept && Date.now() - due > 5_000 ? wait(ms, true) : stop.abort()), ms)
+    }
+    stop.signal.addEventListener('abort', () => { end(); reject(new ApiError(0, words)) }, { once: true })
+    if (ms !== null) wait(ms)
+    ask(stop.signal, (ms) => wait(ms)).then(resolve, reject).finally(end)
   })
 }
+
+// A file is waited for as long as it moves, however slow the uplink: a long note on a phone's uplink can take
+// longer to send than to record. It ends only when nothing has gone for STALL_WAIT, or the hub has not answered
+// STORE_WAIT after the last byte (it makes sure of its disk, and converts a note, first). Before the first byte
+// (the browser sends six at a time), and where a request cannot say how far it has gone (a body the app takes
+// whole), it is given a floor of 2 kB/s.
+const STALL_WAIT = 60_000
+const STORE_WAIT = 120_000
+const unseen = (bytes: number) => STORE_WAIT + Math.min(bytes / 2, 86_400_000)
+/** How much longer a transfer may take, having got this far (0 to 1). */
+export const movedWait = (part: number) => (part >= 1 ? STORE_WAIT : STALL_WAIT)
 
 // The hub's answer, from its status and text: the parsed body, or the error it names.
 function answer<T>(status: number, ok: boolean, text: string): T {
@@ -396,7 +418,7 @@ function answer<T>(status: number, ok: boolean, text: string): T {
 // A file posted with word of how much of it has gone: fetch cannot tell, a request object can.
 function post<T>(path: string, headers: Record<string, string>, body: Blob | ArrayBuffer, progress: (part: number) => void, signal?: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(new ApiError(0, "Can't reach the hub. Check the connection and try again."))
+    if (signal?.aborted) return reject(new ApiError(0, LOST))
     const x = new XMLHttpRequest()
     signal?.addEventListener('abort', () => x.abort(), { once: true })
     x.open('POST', path)
@@ -408,7 +430,7 @@ function post<T>(path: string, headers: Record<string, string>, body: Blob | Arr
     for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v)
     x.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) progress(Math.min(1, e.loaded / e.total)) }
     x.onload = () => { try { resolve(answer<T>(x.status, x.status >= 200 && x.status < 300, x.responseText)) } catch (e) { reject(e) } }
-    x.onerror = x.onabort = () => reject(new ApiError(0, "Can't reach the hub. Check the connection and try again."))
+    x.onerror = x.onabort = () => reject(new ApiError(0, LOST))
     x.send(body)
   })
 }
@@ -475,42 +497,44 @@ export const api = {
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
   patchThread: (channelId: string, body: { name?: string; archived?: boolean; locked?: boolean; role_line?: string | null }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
-  /** `progress`: told the part sent so far, 0 to 1, as it goes. `signal`: ends a voice note's upload (voice-outbox.ts). */
-  upload: async (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, signal?: AbortSignal) => {
+  /** `progress`: told the part sent so far, 0 to 1, as it goes. `stop`: ends it early. One that has stopped moving
+   *  ends by itself, as a hub not reached: never two uploads of one file at once. */
+  upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController) => within(unseen(file.size), async (signal, wait) => {
+    const moved = (part: number) => { wait(movedWait(part)); progress?.(part) }
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
     // view drops a Blob body as it drops a form (see call), so the app sends the bytes.
     const headers = { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(filename) }
     // The app's web view hands a body to the app whole, so there a big file goes in pieces, which
     // the app passes to the hub as one request as they arrive: a video of any size never sits in
     // memory, on a phone least of all. A piece that fails ends the upload; the hub keeps nothing.
-    if (!voice && file.size > 2 * UPLOAD_PIECE && appCan('upload-pieces')) {
-      const { id } = await call<{ id: string }>('/app/upload', { method: 'POST', headers })
+    if (!voice && file.size > UPLOAD_PIECE && appCan('upload-pieces')) {
+      const { id } = await call<{ id: string }>('/app/upload', { method: 'POST', headers, signal })
       try {
         for (let at = 0; at < file.size; at += UPLOAD_PIECE) {
-          await call(`/app/upload/${id}`, { method: 'PUT', body: await file.slice(at, at + UPLOAD_PIECE).arrayBuffer() })
+          await call(`/app/upload/${id}`, { method: 'PUT', body: await file.slice(at, at + UPLOAD_PIECE).arrayBuffer(), signal })
+          // The app takes a piece as one leaves, and holds up to three.
+          wait(unseen(3 * UPLOAD_PIECE))
           progress?.(Math.min(1, (at + UPLOAD_PIECE) / file.size))
         }
+        return await call<Attachment>(`/app/upload/${id}/done`, { method: 'POST', signal })
       } catch (e) {
         void fetch(`/app/upload/${id}`, { method: 'DELETE' }).catch(() => {})
         throw e
       }
-      return call<Attachment>(`/app/upload/${id}/done`, { method: 'POST' })
     }
-    if (!voice && progress && !native) return post<Attachment>('/client/uploads', headers, file, progress)
-    if (!voice) return call<Attachment>('/client/uploads', { method: 'POST', headers, body: native ? await file.arrayBuffer() : file })
+    if (!voice && !native) return post<Attachment>('/client/uploads', headers, file, moved, signal)
+    if (!voice) return call<Attachment>('/client/uploads', { method: 'POST', headers, body: await file.arrayBuffer(), signal })
     const form = new FormData()
     form.append('file', file, filename)
     form.append('voice', '1')
     form.append('durationSecs', String(voice.durationSecs))
     form.append('waveform', voice.waveform)
-    // A note goes by the request that says how far it has gone, so a slow uplink that still moves is
-    // waited for and one that has stopped can be told apart and ended (voice-outbox.ts). The form as
-    // bytes, as call sends it. The app's web view hands its requests to the app whole: there it goes
-    // as call sends it, and ends by the signal.
-    if (native || !progress) return call<Attachment>('/client/uploads', { method: 'POST', body: form, signal })
+    // The form as bytes, as call sends it. The app's web view hands its requests to the app whole: there it
+    // goes as call sends it.
+    if (native) return call<Attachment>('/client/uploads', { method: 'POST', body: form, signal })
     const encoded = new Response(form)
-    return post<Attachment>('/client/uploads', { 'content-type': encoded.headers.get('content-type')! }, await encoded.arrayBuffer(), progress, signal)
-  },
+    return post<Attachment>('/client/uploads', { 'content-type': encoded.headers.get('content-type')! }, await encoded.arrayBuffer(), moved, signal)
+  }, stop),
   search: (q: string, offset = 0, order: SearchOrder = 'newest', within?: SearchWithin, context = false) => call<{ total: number; total_capped?: boolean; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}${within ? '&' + new URLSearchParams(within) : ''}${context ? '&context=1' : ''}`),
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),
   services: () => call<{ available: boolean; services: Service[]; replicas?: Record<string, { cutAt: number | null; ageSeconds: number | null; level: 'green' | 'amber' | 'red'; verify: { ok: boolean; at: number; seconds: number } | null }> }>('/client/services'),
