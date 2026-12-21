@@ -105,7 +105,11 @@ for (const size of ['desktop', 'phone', 'tablet'] as const) for (const theme of 
       await card.waitFor()
       expect(await card.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 })).toBe(true)
       const sent = p.waitForRequest('**/client/dms')
-      await card.getByRole('button', { name: 'Message', exact: true }).click()
+      // A computer's card ends in Discord's message field; a phone's keeps the Message button.
+      if (size === 'desktop') {
+        await card.getByRole('textbox', { name: 'Message @Sample' }).fill('hello')
+        await card.getByRole('textbox').press('Enter')
+      } else await card.getByRole('button', { name: 'Message', exact: true }).click()
       await sent
       await p.evaluate(id => { location.hash = `#/c/${id}` }, f.demo.website.id)
       const draft = p.locator('.composer textarea').first()

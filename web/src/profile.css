@@ -115,6 +115,34 @@
   width: 100%;
   height: 32px;
 }
+/* A person's card on a computer ends in Discord's message field (his capture 06m: 44 tall inside a
+   1px edge, radius 8, a shade darker than the card, 16 above its foot). */
+.profile-message {
+  margin-top: 16px;
+}
+.profile-message [role="alert"] {
+  margin-top: 6px;
+  color: var(--danger-text);
+  overflow-wrap: anywhere;
+}
+.profile-message input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--line-raised);
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.1);
+  color: var(--text);
+  font: 400 14px/18px var(--font);
+}
+.profile-message input::placeholder {
+  color: var(--text-muted);
+}
+.profile-message input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
 
 /* Phones: the existing bottom sheet, the banner along its top under the grab. */
 .sheet-layer.phone .sheet.profile-sheet {

@@ -22,9 +22,10 @@ import { useDesktop } from './viewport.ts'
 import { chrome } from './TitleBar.tsx'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
+import { send } from './outbox.ts'
 
 export type ProfileOf = { user: User; machine?: string | null }
-type Action = { label: string; icon: IconName; run: () => void }
+type Action = { label: string; icon: IconName; run: () => void; go?: boolean }
 
 export async function copyUserId(id: string) {
   await copyText(id, 'User ID copied')
@@ -101,14 +102,16 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       if (allowed()) goTo(`#/c/${c.id}`)
     }).catch(() => {})
   }
+  // On a computer a person's card ends in Discord's "Message @name" field instead of a button.
+  const messageable = !user.bot && !me && Boolean(state.private_channels)
   const actions: Action[] = [
-    ...(!user.bot && !me && state.private_channels ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
-    ...(me && sessionActions.settings ? [{ label: W.editProfile, icon: 'pencil' as const, run: () => sessionActions.settings?.('account') }] : []),
+    ...(messageable && !desktop ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
+    ...(me && sessionActions.settings ? [{ label: W.editProfile, icon: 'pencil' as const, go: true, run: () => sessionActions.settings?.('account') }] : []),
     ...(self ? [] : machine ? [{ label: 'Copy machine name', icon: 'copy' as const, run: () => void copyText(machine) }] : idItems({ label: W.copyUserId, icon: 'copy' as const, run: () => void copyUserId(user.id) })),
   ]
   const buttons = <div className="profile-actions">
-    {actions.map((a, i) => (
-      <button key={a.label} className={`button${desktop && i === 0 ? ' success' : ''}`} onClick={() => {
+    {actions.map((a) => (
+      <button key={a.label} className={`button${desktop && a.go ? ' success' : ''}`} onClick={() => {
         const run = () => { if (allowed()) a.run() }
         if (self && !chrome) run()
         else finish(run)
@@ -168,7 +171,8 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
             </ul>
           </>
         )}
-        {desktop && buttons}
+        {desktop && actions.length > 0 && buttons}
+        {desktop && messageable && <MessageField key={user.id} name={name} finish={finish} to={user.id} allowed={allowed} />}
         {self && !activity && <SelfSections self={self} finish={finish} />}
       </div>
       {self && (
@@ -180,6 +184,41 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         </div>
       )}
     </>
+  )
+}
+
+/** Keep the field open until the outbox owns the message. A dismissed card cannot send later. */
+function MessageField({ name, to, finish, allowed }: { name: string; to: string; finish: (run: () => void) => void; allowed: () => boolean }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return (
+    <form className="profile-message" aria-busy={busy} onSubmit={async (e) => {
+      e.preventDefault()
+      if (busy || !text.trim() || !allowed()) return
+      const form = e.currentTarget
+      setBusy(true)
+      setError('')
+      try {
+        const dm = await store.openDm({ recipient_id: to })
+        if (!form.isConnected || form.closest('[inert]') || !allowed()) return
+        const sent = send({ channelId: dm.id, content: text })
+        if (!sent.saved) {
+          setError(sent.error)
+          return
+        }
+        void sent.answer.catch(store.say)
+        setText('')
+        finish(() => { if (allowed()) goTo(`#/c/${dm.id}`) })
+      } catch {
+        setError('Could not open the conversation. Try again.')
+      } finally {
+        setBusy(false)
+      }
+    }}>
+      <input readOnly={busy} value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message @${name}`} aria-label={`Message @${name}`} enterKeyHint="send" />
+      {error && <div role="alert">{error}</div>}
+    </form>
   )
 }
 
