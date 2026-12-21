@@ -112,7 +112,8 @@ export async function scan(rest: DiscordRest, guildIds: string[] | 'all') {
 // --- import
 
 // channels: only these channels (and their threads); categories still come along for the layout.
-// privateThreads false: the servers' private threads stay on Discord (not listed, read or copied).
+// privateThreads false: the servers' private threads stay on Discord (not listed, read or copied),
+// in this run and every later one of those servers, until a run says true.
 export type ImportOptions = { guilds: string[] | 'all'; channels?: string[]; archive?: string; files?: boolean; privateThreads?: boolean; log?: (line: string) => void }
 
 export async function importDiscord(rest: DiscordRest, config: HubConfig, paths: HubPaths, options: ImportOptions): Promise<ImportReport> {
@@ -151,10 +152,20 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   if (own && me) await hub.call('POST', '/admin/discord/bot-servers', { bot: { id: me.id, name: me.username }, servers: own.map((g) => ({ id: g.id, name: g.name })) }).catch(() => {})
   const ids = options.guilds === 'all' ? (own ?? []).map((g) => g.id) : options.guilds
   if (!ids.length) throw new Error('The bot is in no Discord server it can list. Pass the server id instead of all (vocorum discord scan shows them).')
+  // Kept, and before anything is read: the next run may be one of all servers, by a timer.
+  const leftFile = path.join(dir, 'private-threads-left.json')
+  const left = new Set(readJson<string[]>(leftFile, []))
+  if (options.privateThreads !== undefined) {
+    for (const id of ids) {
+      if (options.privateThreads) left.delete(id)
+      else left.add(id)
+    }
+    writeJson(leftFile, [...left])
+  }
   try {
     for (const guildId of ids) {
       const guild = await rest.get<Guild>(`/guilds/${guildId}`)
-      log(`${guild.name}: reading channels and threads`)
+      log(`${guild.name}: reading channels and threads${left.has(guildId) ? ' (private threads stay on Discord)' : ''}`)
       await hub.call('POST', '/admin/mirror/guild', { id: guildId, name: guild.name })
       // Use the same validated, server-scoped identities as live routing. Never skip a person's post.
       const machineBots = new Set((await hub.call<{ ids: string[] }>('POST', '/admin/mirror/machine-bots', { guild_id: guildId })).ids)
@@ -169,7 +180,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const channels = only ? usable.filter((c) => only.has(c.id) || (c.type === 4 && usable.some((x) => only.has(x.id) && x.parent_id === c.id))) : usable
       if (only && !channels.some((c) => only.has(c.id))) throw new Error(`None of ${[...only].join(', ')} is a text channel the bot can see in ${guild.name}`)
       await hub.call('POST', '/admin/mirror/channels', channels.map((c) => ({ ...c, guild_id: guildId })))
-      const listedThreads = await listThreads(rest, guildId, channels, { privateThreads: options.privateThreads !== false })
+      const listedThreads = await listThreads(rest, guildId, channels, { privateThreads: !left.has(guildId) })
       // A server with thousands of agent sessions: in slices the hub takes in one request. The
       // Discord copies of hub threads (a session started in the hub, shown on Discord in a thread
       // of its own) are not brought in: the hub names them, and they are left out from here on.

@@ -192,6 +192,24 @@ test('a later import adds what is new but never undoes what the owner changed on
   expect(await prisma.reaction.count({ where: { messageId: '1500000000000001002' } })).toBe(3)
 })
 
+test('private threads left on Discord once are left by every later run, the one of all servers too', async () => {
+  routes['/users/@me/guilds'] = [{ id: G, name: 'Gardening Club' }]
+  const threads = async (options: { guilds: string[] | 'all'; privateThreads?: boolean }) => (await importDiscord(rest, config(), t.paths, { ...options, log: () => {} })).guilds[G]!.threads
+  try {
+    expect(await threads({ guilds: 'all' })).toBe(2)
+    expect(await threads({ guilds: [G], privateThreads: false })).toBe(1)
+    expect(await threads({ guilds: 'all' })).toBe(1)
+    expect(await threads({ guilds: [G], privateThreads: true })).toBe(2)
+    expect(await threads({ guilds: 'all' })).toBe(2)
+    // Said for a server the bot is not in yet: it holds from its first run on.
+    const later = '1500000000000000001'
+    await expect(importDiscord(rest, config(), t.paths, { guilds: [later], privateThreads: false, log: () => {} })).rejects.toThrow()
+    expect(JSON.parse(fs.readFileSync(path.join(t.paths.root, 'import', 'private-threads-left.json'), 'utf8'))).toEqual([later])
+  } finally {
+    delete routes['/users/@me/guilds']
+  }
+})
+
 test('someone added to a private thread later sees it at once', async () => {
   expect(await sees(BOB, PRIVATE)).toBe(false)
   await t.hub.twin.prisma.threadMember.create({ data: { channelId: PRIVATE, userId: BOB } })

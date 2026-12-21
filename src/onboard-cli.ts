@@ -210,7 +210,7 @@ read, whether the bot has the Message Content intent, and how long an import and
 cleanup would take.
 
 ${TOKEN_HELP}`,
-  'discord import': `vocorum discord import GUILD_ID ...|all [--channels IDS] [--token-file FILE|--kimaki] [--archive DIR] [--no-files] [--no-private-threads] [--detach] [--json]
+  'discord import': `vocorum discord import GUILD_ID ...|all [--channels IDS] [--token-file FILE|--kimaki] [--archive DIR] [--no-files] [--no-private-threads|--private-threads] [--detach] [--json]
 
 Copies Discord servers into the hub with their Discord ids: channels, active and
 archived threads, every message, files (while Discord still has them), avatars and
@@ -223,7 +223,8 @@ Set your Discord user id first: vocorum config set ownerDiscordIds <id>
   --detach     keep running in the background (needs --token-file or --kimaki)
   --archive D  also read an earlier archive (D/<guild>/<channel>.jsonl)
   --no-files   skip files (not recommended: Discord's file links expire)
-  --no-private-threads   leave private threads on Discord: not read, not copied
+  --no-private-threads   leave private threads on Discord: not read, not copied. Kept for these
+               servers in every later import, until one says --private-threads
 
 ${TOKEN_HELP}`,
   'discord status': `vocorum discord status [--json]
@@ -258,7 +259,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'no-service', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'threads', 'kimaki-keep'])
+const BOOLEAN = new Set(['help', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'no-service', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -844,7 +845,7 @@ async function discordCommand(sub: string | undefined, rest: string[], flags: Re
     }
     if (!(config.ownerDiscordIds ?? []).length) console.error('Note: your own Discord user id is not set, so your Discord messages will show under your Discord name, not as you. Set it first with: vocorum config set ownerDiscordIds <your Discord user id> (then restart the hub).')
     const { importDiscord } = await import('./discord/import.ts')
-    const report = await importDiscord(await discordRest(flags), config, paths, { guilds, channels: (str(flags['channels']) ?? '').split(',').filter(Boolean), archive: str(flags['archive']), privateThreads: flags['no-private-threads'] !== true, files: flags['no-files'] !== true, log: json ? () => {} : console.log })
+    const report = await importDiscord(await discordRest(flags), config, paths, { guilds, channels: (str(flags['channels']) ?? '').split(',').filter(Boolean), archive: str(flags['archive']), privateThreads: flags['no-private-threads'] === true ? false : flags['private-threads'] === true ? true : undefined, files: flags['no-files'] !== true, log: json ? () => {} : console.log })
     await emit(report, () => {
       const gaps = Object.values(report.guilds).reduce((n, g) => n + Object.keys(g.gaps).length + g.files_failed, 0)
       console.log(gaps ? `\nSome messages or files did not arrive. Run the same command again; it resumes.` : `\nEverything arrived. Report: ${path.join(paths.root, 'import', 'report.json')}`)
