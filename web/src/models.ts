@@ -2,8 +2,8 @@
 // (model, variant, scope) when the bot has them, so the menu, the chip and a bulk change all go
 // through the one switch the bot already has. The lists come from the same command's autocomplete.
 
-import { api, type Channel, type ThreadModel } from './api.ts'
-import { store } from './store.ts'
+import { api, ApiError, type Channel, type ThreadModel } from './api.ts'
+import { machineOf, store } from './store.ts'
 import { inputOwner } from './input-owner.ts'
 import { accessName, frequent, orderModels, type Offer } from './model-order.ts'
 
@@ -27,7 +27,16 @@ const lists = new Map<string, Promise<ModelChoice[]>>()
 // while the next one comes (after a reload too). It is only shown: a pick from it waits for the new
 // list to vouch for the model (ModelMenus.tsx).
 const known = new Map<string, ModelChoice[]>()
-store.onViewerChange(() => { lists.clear(); known.clear() })
+// Only the latest open may replace this project's preview. A saved preview
+// never confirms discovery after a reload, an access refresh or a route change.
+type MenuRead = { route: string; first?: string; at: number; request?: AbortController }
+const menus = new Map<string, MenuRead>()
+store.onViewerChange(() => {
+  for (const menu of menus.values()) menu.request?.abort()
+  lists.clear()
+  known.clear()
+  menus.clear()
+})
 const listKey = (threadId: string) => {
   const state = store.data.state
   return state ? `model-list:${inputOwner(state)}:${keyOf(threadId)}` : null
@@ -107,26 +116,107 @@ export function modelCategories(list: ModelChoice[], provider?: string) {
 
 // The providers the thread's bot has, when it can name them (":providers:", one "id/" each);
 // null from an older bot, which answers that as a search that finds nothing.
-async function providersFor(threadId: string): Promise<string[] | null> {
-  const r = await api.autocomplete(threadId, 'model', [{ name: 'model', type: 3, value: ':providers:' }], 'model').catch(() => null)
+async function providersFor(threadId: string, signal?: AbortSignal): Promise<string[] | null> {
+  const r = await api.autocomplete(threadId, 'model', [{ name: 'model', type: 3, value: ':providers:' }], 'model', signal).catch(e => {
+    if (e instanceof ApiError && [401, 403, 404].includes(e.status)) throw e
+    return null
+  })
   const ids = (r?.choices ?? []).map(c => String(c.value)).filter(v => /^[\w.-]+\/$/.test(v)).map(v => v.slice(0, -1))
   return ids.length ? ids : null
 }
 
-// A short autocomplete page can be entirely occupied by one provider. Ask
-// the bot for each provider's own page before presenting a partial catalogue.
+// The extra lookup is optional. Never hold the first answer beyond the bot's
+// original discovery budget, or let a late reply satisfy a subsequent open.
+async function confirm<T>(start: number, parent: AbortSignal, read: (signal: AbortSignal) => Promise<T>): Promise<T | null> {
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  parent.addEventListener('abort', abort)
+  const timer = setTimeout(abort, Math.max(0, start + 2500 - Date.now()))
+  const expiry = new Promise<null>(done => controller.signal.addEventListener('abort', () => done(null)))
+  try {
+    return await Promise.race([read(controller.signal), expiry])
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 0) return null
+    throw e
+  } finally {
+    clearTimeout(timer)
+    parent.removeEventListener('abort', abort)
+  }
+}
+
+// A cold bot can answer before all its providers have registered. For a short
+// first page confirm the choices themselves; for a capped page confirm the
+// provider names before fetching their pages. A warm open needs no extra call.
 export async function menuModels(threadId: string, active?: ThreadModel) {
-  const current = catalogueGuard([threadId])
-  const list = await modelsFor(threadId)
-  if (list.length < 25) return keep(threadId, list)
-  // Every provider the bot names; from an older bot, the usual ones and this device's picks.
-  const named = await providersFor(threadId)
+  const current = catalogueGuard([threadId]), key = keyOf(threadId)
+  const previous = menus.get(key)
+  previous?.request?.abort()
+  const request = new AbortController()
+  const open: MenuRead = { route: catalogueKey(threadId), at: Date.now(), request }
+  menus.set(key, open)
+  const changed = () => new Error('The catalogue changed. Open Model again.')
+  const check = () => {
+    if (request.signal.aborted || !current() || menus.get(key) !== open) throw changed()
+  }
+  // A new open owns its own first request. A stalled answer from the previous
+  // account or route must neither block it nor populate its preview.
+  const stop = store.subscribe(() => { if (!current()) request.abort() })
+  const cancelled = new Promise<never>((_, reject) => request.signal.addEventListener('abort', () => reject(changed())))
+  try {
+    return await Promise.race([readMenu(threadId, active, open, previous, request.signal, check), cancelled])
+  } finally {
+    stop()
+    delete open.request
+    request.abort()
+  }
+}
+
+async function readMenu(threadId: string, active: ThreadModel | undefined, open: MenuRead, previous: MenuRead | undefined, signal: AbortSignal, check: () => void) {
+  let list = await modelsFor(threadId, '', signal)
+  check()
+  let named = list.length >= 25 ? await providersFor(threadId, signal) : null
+  check()
+  // Cost labels and ranking can change on a warm list. Show the new answer
+  // immediately when the inventory is the same.
+  const signature = () => JSON.stringify([list.map(m => m.value).sort(), named])
+  const warm = previous?.route === open.route && previous.first === signature() && open.at - previous.at < 60_000
+  if (!warm && (list.length < 25 || named) && Date.now() - open.at < 2500) {
+    // Only an unconfirmed, fast answer needs a discovery window. The bot
+    // normally spent this time waiting for its own model.updated already.
+    const left = open.at + 450 - Date.now()
+    if (left > 0) await new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, left)
+      signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+    })
+    check()
+    if (list.length < 25) {
+      list = await confirm(open.at, signal, retry => modelsFor(threadId, '', retry)) ?? list
+      check()
+      if (list.length >= 25) named = await providersFor(threadId, signal)
+    } else if (named) {
+      named = await confirm(open.at, signal, retry => providersFor(threadId, retry)) ?? named
+    }
+    check()
+  }
+  const finish = (rows: ModelChoice[]) => {
+    check()
+    open.first = signature()
+    return keep(threadId, rows)
+  }
+  if (list.length < 25) return finish(list)
   const providers = new Set(history().items.map(k => k.split('/')[0]))
   const wanted = new Set(named ?? ['anthropic', 'openai', active?.provider, ...[...providers].slice(0, 5)])
   const pages = await Promise.all([...wanted].filter((v): v is string => !!v && /^[\w.-]+$/.test(v)).map(id =>
-    modelsFor(threadId, `${id}/`).then(rows => rows.filter(m => m.provider === id), () => [])))
-  if (!current()) throw new Error('The catalogue changed. Open Model again.')
-  return keep(threadId, orderModels([...new Map([...list, ...pages.flat()].map(m => [m.value, m])).values()], []))
+    modelsFor(threadId, `${id}/`, signal).then(rows => rows.filter(m => m.provider === id), e => {
+      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) throw e
+      return list.filter(m => m.provider === id)
+    })))
+  // Authoritative provider pages replace earlier rows while keeping the
+  // original order (the bot puts the selected model first). Older bots or a
+  // capped provider list may have search hits outside the requested pages.
+  const fresh = new Map(pages.flat().map(m => [m.value, m]))
+  const first = list.filter(m => fresh.has(m.value) || ((!named || named.length >= 25) && !wanted.has(m.provider)))
+  return finish(orderModels([...new Map([...first, ...fresh.values()].map(m => [m.value, m])).values()], []))
 }
 
 /** The bot answering /model in this thread takes a model by name (no menu). */
@@ -151,8 +241,10 @@ export async function selectedModel(threadId: string): Promise<ThreadModel | und
 
 // One list per project channel: a thread's bot answers for its project's folder.
 const keyOf = (threadId: string) => {
-  const thread = store.data.state?.threads.find((t: Channel) => t.id === threadId)
-  return thread?.parent_id ?? threadId
+  const { state, sessions } = store.data
+  const thread = state?.threads.find((t: Channel) => t.id === threadId)
+  const machine = sessions[threadId]?.machine ?? machineOf(state, thread ?? state?.channels.find(c => c.id === threadId))
+  return JSON.stringify([thread?.parent_id ?? threadId, machine, sessions[threadId]?.projectId])
 }
 
 // The viewer can keep the same identity across an access refresh. Bind a
@@ -182,15 +274,15 @@ export function parseChoice(choice: Offer): ModelChoice {
 }
 
 /** The models the thread's bot can switch to. */
-export function modelsFor(threadId: string, query = ''): Promise<ModelChoice[]> {
+export function modelsFor(threadId: string, query = '', signal?: AbortSignal): Promise<ModelChoice[]> {
   const valid = catalogueGuard([threadId])
   const load = async () => {
     if (!valid()) throw new Error('Checking model access. Try again.')
-    const r = await api.autocomplete(threadId, 'model', [{ name: 'model', type: 3, value: query }], 'model')
+    const r = await api.autocomplete(threadId, 'model', [{ name: 'model', type: 3, value: query }], 'model', signal)
     if (!valid()) throw new Error('The catalogue changed. Open Model again.')
     return orderModels(r.choices.map(parseChoice), [])
   }
-  if (query) return load()
+  if (query || signal) return load()
   const key = catalogueKey(threadId)
   const hit = lists.get(key)
   if (hit) return hit
@@ -201,8 +293,11 @@ export function modelsFor(threadId: string, query = ''): Promise<ModelChoice[]> 
 
 /** The thinking levels of `model` (providerID/modelID), "None (default)" first. */
 export async function levelsFor(threadId: string, model?: string): Promise<Level[]> {
+  const current = catalogueGuard([threadId])
+  if (!current()) throw new Error('Checking model access. Try again.')
   const options = model ? [{ name: 'model', type: 3, value: model }] : []
   const r = await api.autocomplete(threadId, 'model', [...options, { name: 'variant', type: 3, value: '' }], 'variant')
+  if (!current()) throw new Error('The catalogue changed. Open Model again.')
   const levels = r.choices.map((c) => ({ value: String(c.value), name: c.name }))
   if (model) knownLevelLists.set(`${keyOf(threadId)} ${model}`, levels)
   return levels
