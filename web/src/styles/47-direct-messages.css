@@ -20,6 +20,19 @@
 .side-title.static {
   cursor: default;
 }
+.side-head.dm-desktop-head {
+  height: var(--header);
+  padding: 0 8px;
+  justify-content: center;
+  border-bottom: 1px solid var(--frame-line, var(--line-strong));
+  container: dm-head / inline-size;
+}
+@container dm-head (max-width: 208px) {
+  .dm-desktop-head .button {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+}
 /* A phone's Messages head, as Discord's iPhone one (2130/010): under the title a 32 square Search,
    Add Friends filling the row, and New Message on its accent square; Search swaps them for the
    field and Cancel. The squares are the list's own (.side-tool, phone-list.css). */

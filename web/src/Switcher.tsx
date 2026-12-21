@@ -9,13 +9,13 @@ import type { Channel, SessionSummary } from './api.ts'
 import { BotTag } from './BotTag.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { byId, snowflakeGt, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
+import { byId, dmName, dmUser, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
 import { earlierTitles } from './thread-names.ts'
 import { native } from './native.ts'
 import { plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 
-type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; bot?: boolean; sub?: string; side?: string; why?: string; state?: SessionSummary['state']; needs?: boolean; icon: IconName; unread: boolean; mentions: number; open: () => void; rank: number }
+type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: SessionSummary['state']; needs?: boolean; icon: IconName; unread: boolean; mentions: number; open: () => void; rank: number }
 
 import { navigationViewer } from './navigation-viewer.ts'
 const recentKey = () => `recent-channels:${navigationViewer(store.data.state)}`
@@ -41,6 +41,7 @@ export function score(text: string, q: string) {
 
 export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: string | null; onOpen: (id: string) => void; onGuild: (id: string) => void; onClose: () => void }) {
   const state = useSearchState()
+  const refreshingAccess = useStore(d => Boolean(d.pendingAccess))
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const mentions = useStore((d) => d.mentions)
@@ -71,6 +72,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
     const out: Item[] = []
     const add = (item: Omit<Item, 'rank'>, base: number, thread?: Channel) => {
       let s = score(item.label, q)
+      if (item.handle) s = Math.max(s, score(item.handle, q))
       // Keep a current name ahead of an equally good earlier name, even
       // with the visit, activity and archive adjustments. One row per ID.
       if (thread && q && s < 100) {
@@ -78,8 +80,21 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
       }
       if (s > 0) out.push({ ...item, rank: s * 10 + base })
     }
+    const conversations = new Set<string>()
     if (prefix === '' || prefix === '#' || prefix === '!') {
       for (const c of [...state.channels, ...state.threads]) {
+        // Private channels have recipients instead of a channel name. Use the
+        // same label as the list and keep their own unread counts and recency.
+        if (isDm(c)) {
+          if (prefix) continue
+          const person = c.machine ? undefined : dmUser(c, state.me.id)
+          if (person) conversations.add(person.id)
+          if (c.id === current && !q) continue
+          const unread = snowflakeGt(lasts[c.id], seen[c.id])
+          const count = mentions[c.id] ?? 0
+          add({ id: c.id, kind: 'channel', label: dmName(c, state.me.id), icon: 'at', handle: person?.username, sub: 'Direct message', unread, mentions: count, open: () => onOpen(c.id) }, recency(c.id) + (unread ? 5 : 0) + (count ? 10 : 0))
+          continue
+        }
         if (c.type === 4 || c.id === current) continue
         const voice = c.type === 2
         if (prefix === '!' && !voice) continue
@@ -102,11 +117,17 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
     if ((prefix === '' && q) || prefix === '*') {
       for (const g of guilds) add({ id: g.id, kind: 'server', label: g.name, sub: 'Server', icon: 'server', unread: false, mentions: 0, open: () => onGuild(g.id) }, 0)
     }
-    if (prefix === '@') {
-      for (const u of state.users) add({ id: u.id, kind: 'person', label: u.global_name ?? u.username, bot: u.bot, sub: u.username, icon: 'at', unread: false, mentions: 0, open: () => (u.bot || u.id === state.me.id ? void copyText(`<@${u.id}>`) : void store.openDm({ recipient_id: u.id }).then((c) => onOpen(c.id)).catch(() => {})) }, 0)
+    // A plain name can start a DM. Only an explicit @ search offers
+    // copy-mention actions. Never substitute a person for a withheld row.
+    if (!refreshingAccess && (prefix === '@' || (!prefix && q && state.private_channels))) {
+      for (const u of state.users) {
+        const mention = u.bot || u.id === state.me.id
+        if (!prefix && (mention || conversations.has(u.id))) continue
+        add({ id: u.id, kind: 'person', label: u.global_name ?? u.username, bot: u.bot, handle: u.username, icon: 'at', unread: false, mentions: 0, open: () => (mention ? void copyText(`<@${u.id}>`) : void store.openDm({ recipient_id: u.id }).then((c) => onOpen(c.id)).catch(() => {})) }, 0)
+      }
     }
     return out.sort((a, b) => b.rank - a.rank).slice(0, 50)
-  }, [state, seen, lasts, mentions, sessions, query, current, onOpen, onGuild])
+  }, [state, refreshingAccess, seen, lasts, mentions, sessions, query, current, onOpen, onGuild])
 
   const pick = selected === null ? 0 : items.findIndex(item => item.kind + item.id === selected)
   // A permission check can temporarily remove an explicitly focused option.
@@ -173,7 +194,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
             <Icon name={item.icon} size={16} />
             <span className="switcher-label">{item.label}</span>
             {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
-            {item.bot ? <BotTag /> : item.sub && <span className="switcher-sub">{item.sub}</span>}
+            {item.bot ? <BotTag /> : (item.handle || item.sub) && <span className="switcher-sub">{item.handle ? `@${item.handle}` : item.sub}</span>}
             {item.why ? <span className="switcher-why">{item.why}</span> : <span className="switcher-gap" />}
             {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={item.state === 'busy' ? 'Working' : item.state === 'waiting' ? 'Waiting for you' : 'Failed'} />}
             {item.side && <span className="switcher-side">{item.side}</span>}

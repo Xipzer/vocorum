@@ -1,11 +1,11 @@
 // The Messages list on a phone, as Discord's iPhone one (his crawl 2130/010, size-phone-discord.md):
 // under the title Search, Add Friends and New Message; each row the name and how long ago, then who
-// said what last ("You: ..."), kept right as messages come, change and go. A computer's list keeps
-// its search field, its "Direct messages" head and its one-line rows, as Discord's desktop.
+// said what last ("You: ..."), kept right as messages come, change and go. A computer's list has
+// the quick switcher button, a "Direct messages" head and one-line rows, as Discord's desktop.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { pairedDevice } from './helpers.ts'
+import { pairedDevice, rewriteState, shownTexts } from './helpers.ts'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -187,13 +187,98 @@ test.skipIf(!behaviour)('an iPad: the Messages list has Discord\'s head and two-
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('a computer: the list keeps its field, its head and one-line rows', async () => {
+test.skipIf(!behaviour)('a computer: the list keeps its finder, its head and one-line rows', async () => {
   const p = await f.page('desktop')
   try {
     await f.go(p, `#/c/${dm}`)
     await p.locator('.dm-list .dm-row', { hasText: 'robin' }).waitFor()
-    expect(await p.locator('.side-head').getByRole('textbox', { name: 'Find a conversation' }).count()).toBe(1)
+    expect(await p.locator('.side-head').getByRole('button', { name: 'Find or start a conversation' }).count()).toBe(1)
     expect(await p.locator('.dm-list .dm-head').count()).toBe(1)
     expect(await p.locator('.dm-list .dm-last, .dm-list .dm-ago').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!behaviour)(`desktop DM finder opens the switcher without losing the draft, ${theme}`, async () => {
+    const p = await f.page('desktop', { theme })
+    try {
+      await f.go(p, `#/c/${dm}`)
+      const draft = p.locator('.composer textarea').first()
+      await draft.fill('Keep my draft')
+      const find = p.getByRole('button', { name: 'Find or start a conversation' })
+      expect(await find.count()).toBe(1)
+      expect((await find.boundingBox())?.height).toBe(32)
+      await find.click()
+      const box = p.locator('.switcher input:focus')
+      await box.fill('zzz-nothing')
+      await p.getByText('Nothing matches.').waitFor()
+      await box.press('Escape')
+      await p.locator('.switcher').waitFor({ state: 'detached' })
+      expect(await draft.inputValue()).toBe('Keep my draft')
+      expect(new URL(p.url()).hash).toBe(`#/c/${dm}`)
+      await find.press('Enter')
+      await box.fill('#kimaki')
+      await box.press('Enter')
+      await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${f.demo.kimaki.id}`)
+    } finally { await p.context().close() }
+  }, 45_000)
+
+  test.skipIf(!behaviour)(`Ctrl+K finds a conversation by display name and handle, ${theme}`, async () => {
+    const p = await f.page('desktop', { theme })
+    try {
+      await rewriteState(p, state => {
+        const person = { username: 'robin', global_name: 'Pine Tree' }
+        for (const u of state.users) if (u.username === person.username) Object.assign(u, person)
+        for (const c of state.private_channels ?? []) {
+          if (c.id === dm) for (const u of c.recipients ?? []) if (u.username === person.username) Object.assign(u, person)
+        }
+        return state
+      })
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await p.keyboard.press('Control+k')
+      const box = p.locator('.switcher input:focus')
+      const labels = p.locator('.switcher-label')
+      for (const query of ['Pine Tree', 'robin', '@robin']) {
+        await box.fill(query)
+        expect(await shownTexts(labels)).toEqual(['Pine Tree'])
+      }
+      await box.fill('robin')
+      await box.press('Enter')
+      await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${dm}`)
+    } finally { await p.context().close() }
+  }, 45_000)
+}
+
+test.skipIf(!behaviour)('a plain name starts a new DM only on selection, including a retry', async () => {
+  const invite = await owner.json(`/client/guilds/${f.hub.options.config.guildId}/invites`, { method: 'POST', json: { username: 'willowfern' } })
+  const p = await f.page('desktop')
+  let attempts = 0
+  try {
+    await p.route('**/client/dms', route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      return ++attempts === 1 ? route.fulfill({ status: 503, json: { message: 'Unavailable' } }) : route.continue()
+    })
+    await f.go(p, `#/c/${dm}`)
+    const find = p.getByRole('button', { name: 'Find or start a conversation' })
+    const search = async () => {
+      await find.click()
+      await p.locator('.switcher input:focus').fill(invite.user.username)
+      await p.getByRole('option', { name: /willowfern/ }).waitFor()
+    }
+    await search()
+    await p.keyboard.press('Escape')
+    await p.locator('.switcher').waitFor({ state: 'detached' })
+    expect(attempts).toBe(0)
+    await search()
+    await p.keyboard.press('Enter')
+    const error = p.getByRole('alert').filter({ hasText: 'Could not open the conversation' })
+    await error.waitFor()
+    expect(attempts).toBe(1)
+    expect(new URL(p.url()).hash).toBe(`#/c/${dm}`)
+    await search()
+    await p.getByRole('option', { name: /willowfern/ }).click()
+    await p.locator('.dm-row.active', { hasText: 'willowfern' }).waitFor()
+    expect(await error.count()).toBe(0)
+    expect(attempts).toBe(2)
+  } finally { await p.context().close() }
+}, 45_000)

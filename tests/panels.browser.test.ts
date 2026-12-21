@@ -2632,7 +2632,7 @@ test.skipIf(!ready)('direct messages: Home in the rail, the DM list, and New mes
   const p = await page.context().newPage()
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Direct messages' }).click()
-  await p.locator('.side-title', { hasText: 'Direct messages' }).waitFor()
+  await p.locator('.dm-head', { hasText: 'Direct messages' }).waitFor()
   await p.getByRole('button', { name: 'New message' }).first().click()
   // People to write to, or (when no one else is on the hub) Invite people; never a machine.
   await p.locator('.sheet-item').first().waitFor()

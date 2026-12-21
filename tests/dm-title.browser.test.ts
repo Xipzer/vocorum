@@ -18,7 +18,7 @@ async function dms(size: 'phone' | 'desktop', theme: 'vocorum' | 'dark' = 'vocor
   await p.locator('.dm-list').waitFor()
   return p
 }
-const title = (p: Page) => shownText(p.locator('.side-title'))
+const title = (p: Page) => shownText(p.locator('.side-title, .dm-head'))
 
 test.skipIf(!behaviour)('a phone titles the page Messages; a desktop keeps Direct messages', async () => {
   const phone = await dms('phone')

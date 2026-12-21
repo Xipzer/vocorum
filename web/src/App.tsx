@@ -1988,7 +1988,7 @@ function Sidebar(props: Omit<SidebarProps, 'seen' | 'lasts'>) {
   return <SidebarMemo {...props} seen={seen} lasts={lasts} />
 }
 
-function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, railPick = null }: { state: HubState; seen: Record<string, string>; lasts: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; railPick?: string | null }) {
+function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, onSwitch, railPick = null }: { state: HubState; seen: Record<string, string>; lasts: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; onSwitch: () => void; railPick?: string | null }) {
   // A phone and an iPad follow Discord's iOS list where it differs from its desktop one: the name's
   // chevron leads on, Invite stands beside Search, and a category has no "+" and no picture.
   const desktop = useDesktop()
@@ -2011,7 +2011,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       menuOwner.current = null
     }
   }, [scope, menuAccess, state.me.id])
-  const searchState = useListSearch(scope)
+  const searchState = useListSearch(desktop && scope === DM_GUILD ? 'desktop:dms' : scope)
   const { listRef, query, setQuery, q, composing, composition } = searchState
   useLayoutEffect(() => {
     if (selection.get().kind === 'threads') selection.clear()
@@ -2359,7 +2359,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       {column?.rail?.Column ? (
         <column.rail.Column current={current} onOpen={onOpen} />
       ) : guild === DM_GUILD ? (
-        <DmList state={state} current={current} onOpen={onOpen} searchState={searchState} />
+        <DmList state={state} current={current} onOpen={onOpen} onSwitch={onSwitch} searchState={searchState} />
       ) : (
       <>
           <div className="side-head" onClick={(e) => {
@@ -2629,7 +2629,7 @@ function DmLastLine({ channelId, me }: { channelId: string; me: string }) {
   return <span className="dm-last"><E>{`${last.author_id === me ? 'You' : (name(last.author_id) ?? 'Someone')}: ${text}`}</E></span>
 }
 
-function DmList({ state, current, onOpen, searchState }: { state: HubState; current: string | null; onOpen: (id: string) => void; searchState: ReturnType<typeof useListSearch> }) {
+function DmList({ state, current, onOpen, onSwitch, searchState }: { state: HubState; current: string | null; onOpen: (id: string) => void; onSwitch: () => void; searchState: ReturnType<typeof useListSearch> }) {
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const presences = usePresences()
@@ -2667,29 +2667,32 @@ function DmList({ state, current, onOpen, searchState }: { state: HubState; curr
     })
   const dmPin = pins.forList(dms.map(({ c }) => c))
   const start = (at: SheetAt) => setSheet(newDmSheet(state, at, onOpen))
-  // A phone's and a touch iPad's page is "Messages", as Discord's (2130/010, ipad/005); a desktop's
-  // list keeps its name.
+  // Desktop opens the same switcher as Ctrl+K. Touch filters the list in place.
   const touch = !useDesktop()
   // Their head is Discord's iOS one (2130/010, ipad/005): Search, Add Friends and New Message under the
   // title; Search puts the field in their place until Cancel. Add Friends invites a person (Members).
   const [finding, setFinding] = useState(false)
-  const searching = !touch || finding || query !== ''
+  const searching = finding || query !== ''
   const inviter = (state.guilds ?? []).some((g) => canInvite(g.id))
   return (
     <>
-      <div className={`side-head${touch ? ' dm-phone-head' : ''}`}>
+      {!touch ? (
+        <div className="side-head dm-desktop-head">
+          <button className="button" aria-haspopup="dialog" onClick={onSwitch}>Find or start a conversation</button>
+        </div>
+      ) : <div className="side-head dm-phone-head">
         <div className="side-title static">
           <span className="side-title-pill">
-            <span>{touch ? 'Messages' : 'Direct messages'}</span>
+            <span>Messages</span>
           </span>
         </div>
         {searching ? (
           <div className="dm-search-row">
             <label className="search">
               <Icon name="search" size={18} />
-              <input {...composition} autoFocus={touch && finding} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
+              <input {...composition} autoFocus={finding} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
             </label>
-            {touch && <button className="dm-cancel" onClick={() => { setQuery(''); setFinding(false) }}>Cancel</button>}
+            <button className="dm-cancel" onClick={() => { setQuery(''); setFinding(false) }}>Cancel</button>
           </div>
         ) : (
           <div className="dm-actions">
@@ -2705,7 +2708,7 @@ function DmList({ state, current, onOpen, searchState }: { state: HubState; curr
             </button>
           </div>
         )}
-      </div>
+      </div>}
       <div className="channel-list dm-list" ref={listRef}>
         <div className="category">
           {!touch && <div className="category-name static dm-head">
@@ -3728,7 +3731,7 @@ function Main() {
       <BulkModelHost />
       <OpenDashboard.Provider value={showDashboard}>
         <Profiler id="sidebar" onRender={rendered}>
-          <Sidebar state={state} current={overview ? 'overview' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
+          <Sidebar state={state} current={overview ? 'overview' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onSwitch={() => setSwitcher('switcher')} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
         </Profiler>
       </OpenDashboard.Provider>
       {overview ? (
