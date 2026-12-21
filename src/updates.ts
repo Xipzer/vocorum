@@ -503,7 +503,7 @@ export class Updates {
     // at once; the desktop app draws the UI built into it, unless this hub serves signed UI bundles.
     const ui = this.hub.uiBundles.identity()
     const apps: 'bundles' | 'next-app-update' = ui ? 'bundles' : 'next-app-update'
-    return { mode: this.mode, whileBusy: this.hub.options.config.updatesWhileBusy === true, kept_until: this.mode === 'auto' && this.kept !== null && this.kept > Date.now() ? this.kept : null, checked: saved.checked ?? null, run, reach: { pages: true, apps, ...(ui && { ui }) } }
+    return { mode: this.mode, whileBusy: this.hub.options.config.updatesWhileBusy === true, kept_until: this.next(saved) && this.kept !== null && this.kept > Date.now() ? this.kept : null, checked: saved.checked ?? null, run, reach: { pages: true, apps, ...(ui && { ui }) } }
   }
 
   async check(): Promise<Checked> {
@@ -530,17 +530,27 @@ export class Updates {
     this.kept = checked?.supported && checked.target ? await keptUntil(source(this.repo), this.repo, checked.target) : null
   }
 
+  // What the hub installs next by itself, if anything. A version that failed is not tried again by
+  // itself: the owner can, by hand.
+  private next({ checked, run }: ReturnType<typeof load>) {
+    if (this.mode !== 'auto' || !checked?.supported || !checked.target || checked.blocked) return null
+    return run?.status === 'failed' && run.to === checked.target ? null : checked
+  }
+
   // Automatic mode: installs what the last check found as soon as it may (waitsFor: three hours after
   // the last install, when nobody's agent is in the middle of a turn, and when its source no longer
-  // asks to hold off). A version that failed is not tried again by itself: the owner can, by hand.
+  // asks to hold off).
   private installWhenQuiet() {
     if (this.quiet) clearTimeout(this.quiet)
     this.quiet = null
-    const { checked, run } = load(this.paths)
-    if (this.mode !== 'auto' || !checked?.supported || !checked.target || checked.blocked) return
-    if (run?.status === 'failed' && run.to === checked.target) return
+    const checked = this.next(load(this.paths))
+    if (!checked) return
     void this.readKept(checked).then(() => waitsFor(this.hub.options.config, this.hub.sessions.list(), source(this.repo), this.repo, this.kept))
-      .then((ms) => (ms ? void (this.quiet = setTimeout(() => this.installWhenQuiet(), ms).unref()) : this.begin()))
+      .then((ms) => {
+        if (ms) this.quiet = setTimeout(() => this.installWhenQuiet(), ms).unref()
+        // Looking takes a moment: he may have switched it off meanwhile.
+        else if (this.next(load(this.paths))) return this.begin()
+      })
       .catch(() => {})
   }
 

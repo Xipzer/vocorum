@@ -310,6 +310,52 @@ test('installs by itself are three hours apart; the owner\'s own Update and a ch
   }
 })
 
+test('only an install that will come by itself is announced, and switching it off stops one that is about to start', async () => {
+  const t = await startTestHub()
+  const HOUR = 3_600_000
+  const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
+  const target = 'b'.repeat(40)
+  let installed = Date.now() - HOUR
+  let blocked: string | null = null
+  let looking: Promise<void> | null = null
+  updateSources.push({
+    runs: () => true, commit: async () => 'a'.repeat(40), installedAt: async () => { await looking; return installed },
+    look: async () => ({ current: release('a'.repeat(40), 'Old'), source: 'test', target, available: [release(target, 'New')], blocked }), install: async () => {},
+  })
+  const begin = vi.spyOn(t.hub.updates as unknown as { begin(): Promise<void> }, 'begin').mockResolvedValue()
+  const until = async () => { await t.hub.updates.check(); return t.hub.updates.summary().kept_until }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
+  try {
+    const owner = await pairedDevice(t.hub, 'owner-laptop')
+    await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'auto', whileBusy: true } })
+    expect(await until()).toBe(installed + 3 * HOUR)
+    // Neither one that cannot be installed nor one that failed is tried again by itself.
+    blocked = 'Files in this checkout were changed by hand.'
+    expect(await until()).toBeNull()
+    blocked = null
+    const file = path.join(t.paths.root, 'update.json')
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), run: { status: 'failed', step: 'restart', error: 'not healthy', to: target, started_at: Date.now(), finished_at: Date.now() } }))
+    expect(await until()).toBeNull()
+    fs.writeFileSync(file, '{}')
+    expect(await until()).toBe(installed + 3 * HOUR)
+    await settled()
+    expect(begin).not.toHaveBeenCalled()
+    // The three hours are over, and he switches it off while the hub still looks.
+    installed = Date.now() - 4 * HOUR
+    const held = Promise.withResolvers<void>()
+    looking = held.promise
+    await owner.json('/client/hub/update', { method: 'PUT', json: { whileBusy: true } })
+    await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'notify' } })
+    held.resolve()
+    await settled()
+    expect(begin).not.toHaveBeenCalled()
+  } finally {
+    updateSources.pop()
+    begin.mockRestore()
+    await t.cleanup()
+  }
+})
+
 test('a git checkout keeps its distance from the moment it moved, whoever moved it', async () => {
   const from = path.join(work, 'apart-upstream')
   const repo = path.join(work, 'apart-hub')
