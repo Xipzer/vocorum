@@ -18,6 +18,9 @@
   --voice-pill: #29292d;
   --voice-pill-line: #36363b;
   --voice-key: #36363b;
+  /* Your reaction (us-13): the accent at 23.5% under a light brand count. */
+  --reaction-mine-fill: rgb(var(--accent-rgb) / 0.235);
+  --reaction-mine-ink: #b9c8ff;
   /* State fills over any surface: list hover #222225 and selected #2c2c30 on #121214,
      message and member hover #29292d on #1a1a1e, menu hover #35353b on #28282d. */
   --fill-hover: rgb(255 255 255 / 0.068);
@@ -28,6 +31,12 @@
   --fill-menu-hover: rgb(255 255 255 / 0.063);
   --menu-group-bg: #2c2d32;
   --menu-group-hover: #393a3f;
+  /* A file waiting in the message box (2026-12-05 h-03): the card, its rule, its tools and the panel
+     a tall picture stands on. */
+  --upload-tile-fill: #242429;
+  --upload-tile-line: #3b3b41;
+  --upload-tools-fill: #2c2d32;
+  --upload-panel: #323237;
   --fill-row-hover: rgb(255 255 255 / 0.066);
   /* Rules: the frame #222225, chat-side rules #29292d, cards #323237, menus #35353b. */
   --line: #222225;

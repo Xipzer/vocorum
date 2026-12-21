@@ -303,11 +303,12 @@ img.emoji.jumbo {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* A right float 5px inside the card's corner: the code wraps around it, so it never covers a line,
-   and its space stays reserved while it is hidden so hovering doesn't reflow the block. */
+/* A right float in the card's corner: the code wraps around it, so it never covers a line,
+   and its space stays reserved while it is hidden so hovering doesn't reflow the block. It
+   reaches 5px into the card's 7px top and bottom, so a one-line card keeps Discord's 34. */
 .codeblock-tools {
   float: right;
-  margin: -3px -3px -3px 4px;
+  margin: -5px -3px -5px 4px;
   user-select: none;
   display: flex;
   align-items: center;

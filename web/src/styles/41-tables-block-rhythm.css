@@ -198,7 +198,10 @@
   border-radius: 4px;
   padding: var(--code-pad);
 }
+.codeblock pre,
 .codeblock pre code {
+  /* The card in its code's type too, not the message's 16/22, whose taller line box held each
+     18px line of code open (f-06: one line 34 tall, three 70). */
   font-size: 14px;
   line-height: 18px;
 }

@@ -18,15 +18,19 @@
   font: 600 16px/20px var(--font);
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
+.reaction .num {
+  min-width: 12px;
+  text-align: center;
+}
 .reaction-emoji {
   font-size: 20px;
   line-height: 1;
   font-family: var(--emoji-font), sans-serif;
 }
 .reaction.me {
-  background: rgb(var(--accent-rgb) / 0.2);
+  background: var(--reaction-mine-fill);
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--reaction-mine-ink);
 }
 @media (hover: hover) {
   .reaction:hover {

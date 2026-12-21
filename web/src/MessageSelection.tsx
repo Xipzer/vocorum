@@ -2,6 +2,7 @@
 // backing history: one folded group can stand for many different messages.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Message } from './api.ts'
+import { useDeleteState } from './deferred-delete.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon, Tick } from './icons.tsx'
 import { shownFileName } from './spoiler-file.ts'
@@ -90,6 +91,7 @@ export function useMessageSelection(channelId: string, onDeleted: (ids: readonly
 type Selection = ReturnType<typeof useMessageSelection>
 
 export function PickRow({ message, allowed, selection, children }: { message: Message; allowed: boolean; selection: Selection; children: ReactNode }) {
+  const deleting = useDeleteState(message.id)
   const checked = selection.picked!.has(message.id)
   const prior = useRef(message)
   useLayoutEffect(() => {
@@ -99,6 +101,8 @@ export function PickRow({ message, allowed, selection, children }: { message: Me
       selection.invalidate(id => id !== message.id)
     }
   }, [message, checked])
+  // Keep Undo interactive and leave the pending row out of range selection.
+  if (deleting === 'waiting' || deleting === 'sent') return children
   const name = message.author.global_name ?? message.author.username
   const file = message.attachments[0]
   const excerpt = plain(message.content).slice(0, 100) || (file && shownFileName(file)) || message.embeds[0]?.title || 'Message'

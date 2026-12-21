@@ -258,6 +258,26 @@
     margin-inline: -4px;
     padding-inline: 8px;
   }
+  /* The reply bar, as Discord's (film 10i): a strip across the top of the box from rule to rule, 35px
+     over a 1px line, a shade over the box's fill; "Replying to" in body text, the name in its colour,
+     and a filled circle with an x 17px from the right. */
+  .footer > .composer-box > .reply-bar {
+    margin: -4px -4px 0;
+    min-height: 36px;
+    padding: 0 12px 0 16px;
+    border-bottom: 1px solid rgb(var(--tint-rgb) / 0.055);
+    border-radius: calc(var(--r-control) - 1px) calc(var(--r-control) - 1px) 0 0;
+    background: rgb(var(--tint-rgb) / 0.037);
+    font: var(--fw-regular) 14px / 18px var(--font);
+    color: var(--text);
+  }
+  .reply-bar strong {
+    color: var(--text-strong);
+    font-weight: 600;
+  }
+  .reply-bar .icon-button {
+    color: var(--text-muted);
+  }
   /* What sits above the text (files, the reply bar) keeps its size; only the text scrolls. */
   .footer > .composer-box > :not(.composer) {
     flex: none;
@@ -427,3 +447,16 @@
   flex: 1;
   min-width: 0;
 }
+.delete-notices {
+  position: fixed;
+  z-index: 250;
+  right: 16px;
+  top: calc(max(var(--window-top, 0px), env(safe-area-inset-top)) + 8px);
+  display: grid;
+  gap: 6px;
+  max-width: min(380px, 100vw - 32px);
+  max-height: 70dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.delete-notices .snackbar { position: static; }

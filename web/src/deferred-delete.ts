@@ -1,0 +1,174 @@
+// The document owns the five seconds. Rows can disappear, move into selection or
+// be shown in two places. Only the deadline may start a delete.
+import { useSyncExternalStore } from 'react'
+import { api, ApiError, type Channel, type Message } from './api.ts'
+import { currentInput } from './input-owner.ts'
+import { can, P } from './perms.ts'
+import { store } from './store.ts'
+
+export const UNDO_MS = 5000
+type Entry = {
+  id: string
+  channel: string
+  expected: string
+  author: string
+  revision: string
+  viewer: () => boolean
+  access: number | undefined
+  timer: number
+  rows: number
+  state: 'waiting' | 'sent' | 'failed'
+  error?: string
+  failure?: string
+}
+const entries = new Map<string, Entry>()
+const watchers = new Set<() => void>()
+let snapshot: Entry[] = []
+function changed() {
+  snapshot = [...entries.values()]
+  for (const w of watchers) w()
+}
+function watch(w: () => void) {
+  watchers.add(w)
+  return () => { watchers.delete(w) }
+}
+export const useDeletes = () => useSyncExternalStore(watch, () => snapshot)
+export function useDeleteState(id: string) {
+  return useSyncExternalStore(watch, () => entries.get(id)?.state)
+}
+
+// Compare what was selected, excluding read receipts, reactions and refreshed file URLs.
+const revision = (m: Message) => JSON.stringify([
+  m.id, m.channel_id, m.author.id, m.timestamp, m.edited_timestamp, m.content, m.type,
+  m.attachments.map(a => [a.id, a.filename, a.description, a.spoiler, a.flags]), m.components ?? [], m.embeds,
+])
+function allowed(e: Entry, channel: Channel | undefined) {
+  const mine = e.author === store.data.state?.me.id
+  return channel?.id === e.channel && channel.permissions != null &&
+    can(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY | (mine ? 0n : P.MANAGE_MESSAGES), channel)
+}
+function sameTarget(e: Entry, row: Message | undefined): row is Message {
+  return !!row && row.id === e.id && row.channel_id === e.channel && row.author?.id === e.author &&
+    typeof row.delete_revision === 'string' && !!row.delete_revision.trim() && Array.isArray(row.attachments)
+}
+function unchanged(e: Entry, row: Message) {
+  return row.delete_revision === e.expected && revision(row) === e.revision
+}
+function valid(e: Entry) {
+  const d = store.data
+  if (!d.state?.features?.includes('delete-if-unchanged')) return false
+  if (!e.viewer() || d.pendingAccess || d.accessVersion !== e.access || !allowed(e, store.channel(e.channel))) return false
+  // Leaving a long history can evict its older rows. A missing cache entry is
+  // checked against the hub at expiry, just like one still on screen.
+  const row = d.messages[e.channel]?.list.find(m => m.id === e.id)
+  return !row || unchanged(e, row)
+}
+function clear(e: Entry) {
+  if (entries.get(e.id) !== e) return
+  window.clearTimeout(e.timer)
+  entries.delete(e.id)
+  changed()
+}
+export function undoDelete(id: string) {
+  const e = entries.get(id)
+  if (e && e.state !== 'sent') clear(e)
+}
+
+// A split chat can show two copies, and switching panels can remove both
+// without changing the main route. Offer the app's Undo while no row has it.
+export function showInlineUndo(id: string) {
+  const e = entries.get(id)
+  if (!e || e.state !== 'waiting') return
+  if (++e.rows === 1) changed()
+  return () => {
+    if (--e.rows === 0 && entries.get(id) === e) changed()
+  }
+}
+
+// A regrant never revives an earlier decision. Keep checking during the reads
+// at expiry too, so a delayed response cannot submit for a new entry or viewer.
+function check() {
+  for (const e of entries.values()) {
+    if (e.state === 'waiting' ? !valid(e) : !e.viewer()) clear(e)
+  }
+}
+store.subscribe(check)
+store.onEvent((type, data) => {
+  if (type === 'MESSAGE_DELETE') undoDelete(data.id)
+  if (type === 'MESSAGE_DELETE_BULK') for (const id of data.ids) undoDelete(id)
+  if (type === 'MESSAGE_UPDATE') {
+    const e = entries.get(data.id)
+    if (e?.state === 'waiting' && !unchanged(e, data)) clear(e)
+  }
+})
+window.addEventListener('storage', check)
+window.addEventListener('pagehide', () => {
+  for (const e of entries.values()) if (e.state === 'waiting') clear(e)
+})
+
+export function deleteAfterUndo(channel: string, message: Message) {
+  const { id, author } = message
+  if (message.local || message.pending || message.private_reply || !/^\d+$/.test(id)) return
+  const prior = entries.get(id)
+  if (prior && prior.state !== 'failed') return
+  // Bind the decision to the revision on screen. A later read must never
+  // supply a missing precondition or authorise a different revision.
+  const expected = message.delete_revision
+  if (!store.data.state?.features?.includes('delete-if-unchanged') || channel !== message.channel_id ||
+      typeof expected !== 'string' || !expected.trim()) {
+    return store.notice('Shift Delete isn’t available for this message.')
+  }
+  const viewer = store.viewerGuard(), owner = store.settingsViewer()
+  const e: Entry = {
+    id, channel, expected, author: author.id, revision: revision(message), state: 'waiting', timer: 0, rows: 0,
+    viewer: () => viewer() && owner === store.settingsViewer() && currentInput(),
+    access: store.data.accessVersion,
+  }
+  if (!valid(e)) return store.notice('Could not delete this message. Check the chat and try again.')
+  e.timer = window.setTimeout(() => void expire(e), UNDO_MS)
+  entries.set(id, e)
+  changed()
+}
+
+function failed(e: Entry, failure: string, detail?: string) {
+  if (entries.get(e.id) !== e || !e.viewer()) return clear(e)
+  e.state = 'failed'
+  e.failure = failure
+  e.error = detail
+  changed()
+}
+
+// A conflict can be an edit or a change in access. Never retry the write.
+async function stale(e: Entry, target?: Message) {
+  failed(e, 'Couldn’t delete the message.')
+  if (entries.get(e.id) !== e || !valid(e)) return
+  target ??= await api.message(e.channel, e.id).catch(() => undefined)
+  if (!sameTarget(e, target) || !valid(e) || (entries.has(e.id) && entries.get(e.id) !== e) || unchanged(e, target)) return
+  store.replaceMessage(target, row => unchanged(e, row))
+  failed(e, 'The message changed. It wasn’t deleted.')
+}
+
+async function expire(e: Entry) {
+  if (entries.get(e.id) !== e || e.state !== 'waiting') return
+  if (!valid(e)) return clear(e)
+  try {
+    const [channel, target] = await Promise.all([
+      api.channel(e.channel),
+      api.message(e.channel, e.id),
+    ])
+    if (entries.get(e.id) !== e || !valid(e)) return clear(e)
+    if (!allowed(e, channel)) throw new Error('You no longer have permission to delete this message.')
+    if (!sameTarget(e, target)) return failed(e, 'Couldn’t verify the message. It wasn’t deleted.')
+    if (!unchanged(e, target)) return stale(e, target)
+    e.state = 'sent'
+    const request = api.removeIfUnchanged(e.channel, e.id, e.expected)
+    changed()
+    await request
+    if (e.viewer()) store.removeMessages(target.channel_id, [e.id])
+    clear(e)
+  } catch (error) {
+    if (e.state === 'sent' && error instanceof ApiError && error.status === 409) return stale(e)
+    const detail = error instanceof Error ? error.message : undefined
+    failed(e, detail === 'You can only delete your own messages' ? detail : 'Couldn’t delete the message.', detail)
+  }
+}

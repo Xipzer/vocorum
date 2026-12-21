@@ -26,7 +26,7 @@ const DISCORD = {
     buttonSmall: { height: 32, size: 14, line: 18, weight: 500 }, // H9 / S26 .sizeSmall_9OQtot
     buttonMedium: { height: 40, size: 16, line: 18, weight: 500 }, // H10 / S27 .sizeMedium_9OQtot
     dialog: { width: 442, head: [16, 24, 0, 24], bodyTop: 8, bodySides: 24, foot: [16, 24, 16, 24] }, // H26, P10-P12
-    tooltip: { height: 32, size: 14, line: 16, weight: 500 }, // H30, P22, S25 .tooltip_3_v8qp
+    tooltip: { height: 34, size: 14, line: 16, weight: 500 }, // H30, P22, S25 .tooltip_3_v8qp: 16 + 2x8 inside its 1px edge (captures e-04, h-04: 34)
     menuItem: { height: 34, size: 14, line: 18, weight: 500 }, // H8, S23 .labelContainer_M3qk4j
     suggestRow: { height: 32, size: 14, line: 16, weight: 500, radius: 3, popupRadius: 5 }, // H23, S40, R22
     messageRight: 16, // P4 .wrapper_2i8Bfm padding-inline-end

@@ -1253,32 +1253,35 @@ export class DigitalDiscord {
   async simulateUserMessageDelete({
     messageId,
     channelId,
+    checkDelete,
+    beforeCommit,
   }: {
     messageId: string
     channelId: string
+    checkDelete?: (row: import('./generated/client.js').Message | null) => void
+    beforeCommit?: () => Promise<void>
   }): Promise<void> {
     if (!this.server) {
       throw new Error('Server not started')
     }
-    const existing = await this.prisma.message.findUnique({
-      where: { id: messageId },
-    })
-    if (!existing) {
-      throw new Error(`Message ${messageId} not found`)
-    }
-    if (existing.channelId !== channelId) {
-      throw new Error(`Message ${messageId} is not in channel ${channelId}`)
-    }
-
-    const channel = await this.prisma.channel.findUnique({
-      where: { id: channelId },
-    })
-    const guildId = channel?.guildId ?? undefined
-
-    await this.prisma.message.delete({ where: { id: messageId } })
-    await this.prisma.channel.update({
-      where: { id: channelId },
-      data: { messageCount: { decrement: 1 } },
+    // The row, channel summary and final grant check share a write transaction.
+    // Neither the gateway nor a local observer can see an aborted delete.
+    const guildId = await this.prisma.$transaction(async tx => {
+      const existing = await tx.message.findUnique({ where: { id: messageId } })
+      checkDelete?.(existing)
+      if (!existing) throw new Error(`Message ${messageId} not found`)
+      if (existing.channelId !== channelId) throw new Error(`Message ${messageId} is not in channel ${channelId}`)
+      const channel = await tx.channel.findUniqueOrThrow({ where: { id: channelId }, select: { guildId: true, messageCount: true, lastMessageId: true } })
+      const removed = await tx.message.deleteMany({ where: { id: messageId, channelId } })
+      if (removed.count !== 1) throw new Error('Message was not removed')
+      const replaceLast = channel.lastMessageId === messageId
+      const last = replaceLast ? await tx.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true } }) : null
+      await tx.channel.update({ where: { id: channelId }, data: {
+        messageCount: Math.max(0, channel.messageCount - 1),
+        ...(replaceLast && { lastMessageId: last?.id ?? null }),
+      } })
+      await beforeCommit?.()
+      return channel.guildId
     })
     this.server.gateway.broadcast(GatewayDispatchEvents.MessageDelete, {
       id: messageId,

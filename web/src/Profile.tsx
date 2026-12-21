@@ -107,7 +107,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const actions: Action[] = [
     ...(messageable && !desktop ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
     ...(me && sessionActions.settings ? [{ label: W.editProfile, icon: 'pencil' as const, go: true, run: () => sessionActions.settings?.('account') }] : []),
-    ...(self ? [] : machine ? [{ label: 'Copy machine name', icon: 'copy' as const, run: () => void copyText(machine) }] : idItems({ label: W.copyUserId, icon: 'copy' as const, run: () => void copyUserId(user.id) })),
+    ...(self ? [] : machine ? [{ label: 'Copy machine name', icon: 'copy' as const, run: () => void copyText(machine) }] : idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyUserId(user.id) })),
   ]
   const buttons = <div className="profile-actions">
     {actions.map((a) => (

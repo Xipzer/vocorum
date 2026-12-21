@@ -825,7 +825,7 @@ function mentionMenu(m: Mention, unread: boolean, at: SheetAt, jump: () => void,
       [
         unread
           ? { label: W.markAsRead, icon: 'check' as const, run: () => store.markSeen(m.channel.id, m.message.id) }
-          : { label: W.markUnread, icon: 'eye' as const, run: () => store.markUnread(m.channel.id, m.message.id) },
+          : { label: W.markUnread, icon: 'markUnread' as const, run: () => store.markUnread(m.channel.id, m.message.id) },
         { label: 'Jump', icon: 'arrowDown' as const, run: jump },
       ],
       ...(dismiss ? [[{ label: 'Dismiss', icon: 'close' as const, red: true, run: dismiss }]] : []),
@@ -882,7 +882,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
       <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
         unread
           ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
-          : { id: 'unread', label: W.markUnread, icon: 'eye', run: () => store.markUnread(m.channel.id, m.message.id) },
+          : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) },
         { id: 'jump', label: 'Jump', icon: 'arrowDown', run: jump },
         onDismiss && { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', why: 'It leaves Mentions for good', run: () => onDismiss([m]) },
       ]}>
@@ -1737,7 +1737,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         } } satisfies RowAction] : []),
         unread(m)
           ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
-          : { id: 'unread', label: W.markUnread, icon: 'eye', run: () => store.markUnread(m.channel.id, m.message.id) },
+          : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) },
       ]} /> })),
   ].sort((a, b) => b.at - a.at).map(a => a.node).concat(alerts.sections.flatMap(section => section.rows.map(a => (
     <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="bolt" size={24} /></span>}

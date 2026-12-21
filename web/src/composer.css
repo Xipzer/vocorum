@@ -28,8 +28,8 @@
   width: var(--tile);
   height: var(--tile);
   padding: var(--tile-pad);
-  background: var(--bg-4);
-  border: 1px solid var(--line-raised);
+  background: var(--upload-tile-fill);
+  border: 1px solid var(--upload-tile-line);
   border-radius: var(--r-control);
   transition: border-color var(--t-fast);
 }
@@ -54,7 +54,7 @@
   height: auto;
   max-height: var(--tile-room);
   object-fit: contain;
-  background: var(--bg-5, color-mix(in srgb, var(--bg-4), rgb(var(--tint-rgb)) 6%));
+  background: var(--upload-panel);
   border-radius: var(--r-control);
   transition: filter var(--t-fast), opacity var(--t-fast);
 }
@@ -212,28 +212,27 @@
   top: -1px;
   right: -17px;
   display: flex;
-  gap: 2px;
-  padding: 2px;
-  background: var(--bg-3);
+  background: var(--upload-tools-fill);
   border: 1px solid var(--line-raised);
   border-radius: var(--r-control);
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.3);
 }
+/* Three 32px buttons edge to edge: Discord's bar is 98 x 34 with its rule. */
 .upload-actions .icon-button {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: 6px;
 }
 .upload-actions .icon-button[aria-pressed='true'] {
   color: var(--accent);
 }
 .upload-actions .icon-button.danger {
-  color: var(--danger);
+  color: var(--danger-text, var(--danger));
 }
 @media (hover: hover) {
   .upload-actions .icon-button.danger:hover {
     background: rgb(255 77 94 / 0.14);
-    color: var(--danger);
+    color: var(--danger-text, var(--danger));
   }
 }
 
@@ -648,8 +647,10 @@
 .composer .send-ring circle {
   transition: stroke-dasharray 120ms linear;
 }
-/* Keep the lower glyph visible. Over the bin it loses its accent fill. */
-.composer:has(.rec-trash.over) .mic.send {
+/* Keep the lower glyph visible. Over the bin, or rising to the lock off its square, it loses its
+   accent fill, as Discord's: in one step, never a square half there. */
+.composer:has(.rec-trash.over) .mic.send,
+.composer .mic.send[data-rising] {
   --rec-fill: transparent;
   --rec-ink: var(--text-muted);
 }

@@ -1,7 +1,7 @@
 // The message pane: header, messages (grouped like Discord, tool lines folded
 // into steps) and the footer, which is the whole input area.
 
-import { idItems } from './developer.ts'
+import { developerMode, idItems } from './developer.ts'
 import { motionAt } from './motion.ts'
 import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
@@ -61,7 +61,8 @@ import { remindSheet, remindTime } from './remind.ts'
 import { levelSheet, modelSheet } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
 import { useMessageHistory } from './useMessageHistory.ts'
-import { useMessageToolbar } from './useMessageToolbar.ts'
+import { useMessageToolbar, useShiftHeld } from './useMessageToolbar.ts'
+import { deleteAfterUndo, showInlineUndo, undoDelete, useDeleteState } from './deferred-delete.ts'
 import { PickRow, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
 import { parsePermission, PermissionCard } from './Permission.tsx'
 import { memberRows, RequestCard } from './Panels.tsx'
@@ -774,6 +775,11 @@ function useRowFacts(channelId: string): RowFacts {
   return useMemo(() => ({ me, users, icons, bots, guildName, bookmarks, myRoles, nameColor: nameColors }), [me, users, icons, bots, guildName, bookmarks, myRoles, nameColors])
 }
 
+function InlineUndo({ id }: { id: string }) {
+  useLayoutEffect(() => showInlineUndo(id), [id])
+  return <button className="link-button" onClick={() => undoDelete(id)}>Undo</button>
+}
+
 const MessageItem = memo(function MessageItem({
   message,
   compact,
@@ -996,6 +1002,8 @@ const MessageItem = memo(function MessageItem({
     return () => void editors.delete(message.id)
   }, [channelId, message.id, message.content, revision, draft, editing, savedEdit, unfinished, mine])
   const { hot, warm } = useMessageToolbar()
+  const shiftBar = useShiftHeld(hot && isDesktop())
+  const deleting = useDeleteState(message.id)
   // Reactions toggle like Discord's: yours lights up; clicking it again (on the message or
   // the toolbar) takes it off.
   const mineOn = (emoji: string) => Boolean(message.reactions_summary?.find((r) => r.emoji === emoji)?.me)
@@ -1112,11 +1120,12 @@ const MessageItem = memo(function MessageItem({
   const remind = (at: SheetAt) => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)))
   // The menu and P both preview the same message before making a public pin.
   // Unpin stays a direct action, including when the connection is recovering.
-  const changePin = (at: SheetAt) => {
+  const changePin = (at: SheetAt | null) => {
     const pin = !message.pinned
     const apply = () => void whenHubAnswers(() => api.pin(channelId, message.id, pin), pin ? 'The message was not pinned.' : 'The message was not unpinned.')
       .catch((e: Error) => onError(e.message))
-    if (!pin) return apply()
+    // Shift held (the Shift bar), as Discord's: at once, without asking.
+    if (!pin || !at) return apply()
     onSheet({
       at,
       title: 'Pin message?',
@@ -1180,14 +1189,14 @@ const MessageItem = memo(function MessageItem({
         ],
         [
           ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
-          { label: W.markUnread, icon: 'eye', run: () => store.markUnread(channelId, message.id) },
+          { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           ...pinAction(at),
           ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, chevron: true, run: () => remind(at) }] : []),
           ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => goTo(`#/c/${c.id}`)).catch(() => {}) }] : []),
           ...(message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
-          ...idItems({ label: W.copyMessageId, icon: 'hash' as const, run: () => void copyText(message.id) }),
+          ...idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
         mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
@@ -1220,7 +1229,7 @@ const MessageItem = memo(function MessageItem({
           ...pinAction(at),
           ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)) }] : []),
-          { label: W.markUnread, icon: 'eye', run: () => store.markUnread(channelId, message.id) },
+          { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           // Vocorum's own, after Discord's.
           ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
@@ -1228,7 +1237,7 @@ const MessageItem = memo(function MessageItem({
         ],
         mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
         // Discord's desktop shows the ID last, in Developer Mode only.
-        idItems({ label: W.copyMessageId, icon: 'hash' as const, run: () => void copyText(message.id) }),
+        idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
       ],
     })
   // As in Discord, deleting asks first: there is no undo.
@@ -1333,6 +1342,16 @@ const MessageItem = memo(function MessageItem({
     e.preventDefault()
     store.markUnread(channelId, message.id)
   }
+  if (deleting === 'sent') return null
+  if (deleting === 'waiting') return (
+    <div id={`m-${message.id}`} className="message system deleting" role="status">
+      <Icon name="trash" size={14} />
+      <span className="system-rename">
+        Deleting message.{' '}
+        <InlineUndo id={message.id} />
+      </span>
+    </div>
+  )
   if (message.type === 6) {
     const target = message.message_reference?.message_id
     return (
@@ -1505,7 +1524,18 @@ const MessageItem = memo(function MessageItem({
       </div>
       {/* What a long press opens, for VoiceOver (and the iPhone's other ways in): not shown, out of the Tab order. */}
       {!privateReply && <button className="visually-hidden" tabIndex={-1} aria-label="More actions" onClick={(e) => openMenu(below(e.currentTarget))} />}
-      {hot && !privateReply && <div className="message-actions" role="toolbar" aria-label="Message actions">
+      {hot && !privateReply && shiftBar && !message.local ? <div className="message-actions shift" role="toolbar" aria-label="Message actions">
+        {/* Discord's with Shift held (MES0093): what the menu has, one press each; Pin and Delete do not ask (Delete offers Undo). */}
+        {developerMode() && <button onClick={() => void copyText(message.id)} aria-label={W.copyMessageId} title={W.copyMessageId}><Icon name="copyId" size={20} /></button>}
+        <button onClick={() => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`)} aria-label={W.copyMessageLink} title={W.copyMessageLink}><Icon name="link" size={20} /></button>
+        <button onClick={() => store.markUnread(channelId, message.id)} aria-label={W.markUnread} title={W.markUnread}><Icon name="markUnread" size={20} /></button>
+        {bookmarks && <button onClick={toggleBookmark} aria-label={bookmarked ? 'Remove Bookmark' : 'Bookmark Message'} title={bookmarked ? 'Remove Bookmark' : 'Bookmark Message'}><Icon name={bookmarked ? 'bookmarked' : 'bookmark'} size={20} /></button>}
+        {pinOk && <button onClick={() => changePin(null)} aria-label={message.pinned ? W.unpinMessage : W.pinMessage} title={message.pinned ? W.unpinMessage : W.pinMessage}><Icon name="pin" size={20} /></button>}
+        <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction"><Icon name="smile" size={20} /></button>
+        <button onClick={() => onReply(message, false)} aria-label="Reply" title="Reply"><Icon name="reply" size={20} /></button>
+        <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
+        {(mine || canManage) && <button className="danger" onClick={() => deleteAfterUndo(channelId, message)} aria-label={W.deleteMessage} title={W.deleteMessage}><Icon name="trash" size={20} /></button>}
+      </div> : hot && !privateReply && <div className="message-actions" role="toolbar" aria-label="Message actions">
         {quickEmoji(3).map((emoji) => (
           <button key={emoji} className={`quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => toggle(emoji)} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
             <Emoji emoji={emoji} />

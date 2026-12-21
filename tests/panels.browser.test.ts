@@ -157,9 +157,11 @@ async function expectFill(button: import('playwright-core').Locator, value: stri
 // Check painted pixels, not a particular CSS implementation. A strip stopping
 // short, a solid rectangle with square ends, and a border curling into the
 // horizontal edges all looked plausible in computed styles.
-async function checkCardEdge(card: import('playwright-core').Locator, file?: string) {
+// A link or bot card on a computer is Discord's (MSG-026): its bar is the card's left edge, not inside an
+// outline, so it is solid 4px from each end at its middle and only the outermost corner pixel is rounded off.
+async function checkCardEdge(card: import('playwright-core').Locator, file?: string, barIsEdge = false) {
   const image = await card.screenshot({ animations: 'disabled', ...(file && { path: path.join(shots, file) }) })
-  const result = await card.evaluate(async (el, png) => {
+  const result = await card.evaluate(async (el, { png, barIsEdge }) => {
     const img = new Image()
     img.src = `data:image/png;base64,${png}`
     await img.decode()
@@ -187,11 +189,11 @@ async function checkCardEdge(card: import('playwright-core').Locator, file?: str
       cleanRight: !right.includes(colour),
       // The bar is inside the card's 1px outline and follows its inner curve (card-edges.css, Discord's):
       // 4px from each end it is solid; the outline shows round it.
-      top: has(4, 4), bottom: has(4, -4),
-      roundTop: !has(1, 1), roundBottom: !has(1, -2),
+      top: barIsEdge ? has(2, 4) : has(4, 4), bottom: barIsEdge ? has(2, -4) : has(4, -4),
+      roundTop: barIsEdge ? !has(0, 0) : !has(1, 1), roundBottom: barIsEdge ? !has(0, -0.5) : !has(1, -2),
       straightInside: !has(6, 3) && !has(6, -3),
     }
-  }, image.toString('base64'))
+  }, { png: image.toString('base64'), barIsEdge })
   expect(result).toEqual({ solidMiddle: true, flush: true, cleanRight: true, top: true, bottom: true, roundTop: true, roundBottom: true, straightInside: true })
 }
 
@@ -208,7 +210,7 @@ test.skipIf(!ready)('card accents reach both corners on short and wrapping messa
       await p.setViewportSize({ width, height: 844 })
       await p.mouse.move(0, 0)
       for (const [id, selector, name] of [[short.id, '.container.accented', 'short'], [long.id, '.container.accented', 'list'], [embed.id, '.embed-card', 'embed'], [ask.id, '.approval.open', 'approval']] as const) {
-        await checkCardEdge(p.locator(`#m-${id} ${selector}`), `edge-${name}-${width}.png`)
+        await checkCardEdge(p.locator(`#m-${id} ${selector}`), `edge-${name}-${width}.png`, name === 'embed' && width === 1280)
       }
       const accept = p.locator(`#m-${ask.id}`).getByRole('button', { name: 'Accept', exact: true })
       expect(await accept.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])).toEqual(['rgb(2, 133, 70)', 'rgb(255, 255, 255)'])

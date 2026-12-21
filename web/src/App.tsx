@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom'
 import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { ErrorNote } from './ErrorNote.tsx'
+import { undoDelete, useDeletes } from './deferred-delete.ts'
 import { api, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
@@ -1020,7 +1021,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
           ...(manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) },
           { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
-          ...idItems({ label: W.copyChannelId, icon: 'hash' as const, run: () => void copyText(thread.id) }),
+          ...idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(thread.id) }),
           ...(manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.say) }] : []),
         ],
         membership ?? [],
@@ -1301,7 +1302,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
         channel.type === 2 ? [] : [{ label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } }],
         // Asks first, on the channel's own Delete page: it cannot be undone.
         manage ? [{ label: W.deleteChannel, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(channel.id, 'delete') }] : [],
-        idItems({ label: W.copyChannelId, icon: 'hash' as const, run: () => void copyText(channel.id) }),
+        idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(channel.id) }),
       ],
     }),
   )
@@ -2326,7 +2327,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
         ],
         [
           { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) },
-          ...idItems({ label: W.copyServerId, icon: 'copy' as const, run: () => void copyText(gid) }),
+          ...idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) }),
         ],
         [{ label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.say) }],
       ],
@@ -2517,7 +2518,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                           { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
                         ],
                         alertActions(state, category, at, show, (text) => store.notice(text)),
-                        idItems({ label: W.copyCategoryId, icon: 'hash' as const, run: () => void copyText(category.id) }),
+                        idItems({ label: W.copyCategoryId, icon: 'copyId' as const, run: () => void copyText(category.id) }),
                       ],
                     }), category.id)
                   }
@@ -2605,7 +2606,7 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
             if (current() && location.hash === `#/c/${channel.id}` && dmClosed(channel.id, store.data.closedDms, store.lasts)) goTo('#/dms')
           }, store.say)
         } }],
-        idItems({ label: W.copyChannelId, icon: 'hash' as const, run: () => { if (current() && developerMode()) void copyText(channel.id) } }),
+        idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => { if (current() && developerMode()) void copyText(channel.id) } }),
       ].filter((g) => g.length > 0) as SheetAction[][],
     })
   })
@@ -2866,6 +2867,21 @@ function Navigation() {
 const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel'])
 type PanelState = { kind: 'search'; q?: string; channelId?: string; everywhere?: boolean; /** Opened from the channel page, and back to it. */ page?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView | null
 type LeftList = { panel: NonNullable<PanelState>; route: string | null; entry: number; same: boolean }
+function DeleteNotices() {
+  const notices = useDeletes().filter(e => e.state === 'failed' || (e.state === 'waiting' && !e.rows))
+  if (!notices.length) return null
+  return createPortal(<div className="delete-notices">
+    {notices.map(e => e.state === 'failed'
+      ? <ErrorNote key={e.id} detail={e.error} onDismiss={() => undoDelete(e.id)}>
+          {e.failure}
+        </ErrorNote>
+      : <div key={e.id} className="snackbar" role="status">
+          <span>Deleting a message in {store.channel(e.channel)?.name || 'another chat'}.</span>
+          <button className="link-button" onClick={() => undoDelete(e.id)}>Undo</button>
+        </div>)}
+  </div>, document.body)
+}
+
 function Main() {
   drawn('app')
   const state = useStore((d) => d.state)
@@ -3824,6 +3840,7 @@ function Main() {
       <TalkCall state={state} onOpen={open} />
       <LogOutHost />
       <PairLinkHost />
+      <DeleteNotices />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
       {panel?.kind === 'links' && <LinksPanel key={`l${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onJump={jump} />}
       {panel?.kind === 'split' && channel && (() => {

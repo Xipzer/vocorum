@@ -62,3 +62,85 @@ for (const theme of ['dark', 'vocorum'] as const) {
     } finally { await p.context().close() }
   }, 60_000)
 }
+
+// Shift held over a message, as Discord's (MES0093, Devices' capture of 21 Dec: walk/MSG-011/
+// before-discord-win-classic-dark-hover-other-shift.png): the quick reactions and More give way to
+// Copy Message ID (Developer Mode), Copy Message Link, Mark Unread, Bookmark, Pin, then Add Reaction,
+// Reply, Forward and a red Delete, nine on a 28px pitch with no rule. Let go of Shift, the usual bar.
+// Its Delete asks nothing, as Discord's shift-click, but ours keeps the rule that nothing is lost without
+// an Undo: the row says it is deleted, with Undo for 5 s, and the hub hears of it only after that.
+test.skipIf(!behaviour)('Shift held over a message: Discord\'s bar of nine; its Delete offers Undo for 5 s, then deletes', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Shift bar' })
+  await th.send('Above.')
+  const target = await th.send('A message to act on.')
+  const p = await f.page('desktop', { 'developer-mode': '1', theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    const row = p.locator(`#m-${target.id}`)
+    await row.hover()
+    const bar = row.locator('.message-actions')
+    await bar.locator('.quick').first().waitFor()
+    const labels = () => bar.locator('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
+    await p.keyboard.down('Shift')
+    await expect.poll(labels).toEqual(['Copy Message ID', 'Copy Message Link', 'Mark Unread', 'Bookmark Message', 'Pin Message', 'Add reaction', 'Reply', 'Forward', 'Delete Message'])
+    const m = await bar.evaluate((el) => ({
+      rule: el.querySelectorAll('.actions-rule').length,
+      steps: [...el.querySelectorAll('button')].map((b) => { const r = b.getBoundingClientRect(); return r.left + r.width / 2 }).map((c, i, all) => (i ? c - all[i - 1]! : 0)).slice(1),
+      red: getComputedStyle(el.querySelector('[aria-label="Delete Message"]')!).color,
+    }))
+    expect(m.rule).toBe(0)
+    expect(m.steps).toEqual([28, 28, 28, 28, 28, 28, 28, 28])
+    expect(m.red).toBe('rgb(248, 126, 122)')
+    await p.keyboard.up('Shift')
+    await expect.poll(labels).toEqual(['React 👍', 'React ✅', 'React 👀', 'Add reaction', 'Reply', 'Forward', 'More'])
+    const shiftDelete = async () => {
+      await row.hover()
+      await p.keyboard.down('Shift')
+      await row.locator('.message-actions.shift').getByRole('button', { name: 'Delete Message' }).click()
+      await p.keyboard.up('Shift')
+    }
+    await shiftDelete()
+    expect(await p.getByText('Delete message?').count()).toBe(0)
+    const undo = row.getByRole('button', { name: 'Undo' })
+    await undo.waitFor()
+    expect(await row.getByText('A message to act on.').count()).toBe(0)
+    await undo.click()
+    await row.getByText('A message to act on.').waitFor()
+    // Past the 5 s, nothing was sent: after a reload the message is still there.
+    await p.waitForTimeout(6000)
+    await p.reload()
+    await row.getByText('A message to act on.').waitFor()
+    await shiftDelete()
+    await row.getByRole('button', { name: 'Undo' }).waitFor()
+    await expect.poll(() => row.count(), { timeout: 10_000 }).toBe(0)
+    await p.reload()
+    await p.locator(`#m-${th.id}, .message`).first().waitFor()
+    await p.waitForTimeout(500)
+    expect(await row.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 90_000)
+
+// Copy Message ID and Mark Unread wear Discord's glyphs (the ID badge, the bubble with its dot), solid
+// as Discord's, from the shared icon set: the Shift bar and the message's menu draw the same ones.
+test.skipIf(!behaviour)('Copy Message ID and Mark Unread: Discord\'s ID badge and unread bubble, the same in the bar and the menu', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Glyphs' })
+  const target = await th.send('Glyph target.')
+  const p = await f.page('desktop', { 'developer-mode': '1', theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    const row = p.locator(`#m-${target.id}`)
+    await row.hover()
+    await p.keyboard.down('Shift')
+    const bar = row.locator('.message-actions.shift')
+    await bar.waitFor()
+    const glyph = (el: Element) => { const svg = el.querySelector('svg')!; const path = svg.querySelector('path')!; return { d: path.getAttribute('d'), fill: svg.getAttribute('fill'), rule: path.getAttribute('fill-rule') } }
+    const inBar = { id: await bar.getByRole('button', { name: 'Copy Message ID' }).evaluate(glyph), unread: await bar.getByRole('button', { name: 'Mark Unread' }).evaluate(glyph) }
+    await p.keyboard.up('Shift')
+    await row.locator('.markdown').first().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Reply' }).waitFor()
+    const inMenu = { id: await p.getByRole('menuitem', { name: 'Copy Message ID' }).evaluate(glyph), unread: await p.getByRole('menuitem', { name: 'Mark Unread' }).evaluate(glyph) }
+    expect(inBar).toEqual(inMenu)
+    for (const g of [inBar.id, inBar.unread]) expect([g.fill, g.rule]).toEqual(['currentColor', 'evenodd'])
+    expect(inBar.id.d).not.toBe(inBar.unread.d)
+  } finally { await p.context().close() }
+}, 60_000)

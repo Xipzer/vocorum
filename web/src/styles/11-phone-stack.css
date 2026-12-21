@@ -164,6 +164,7 @@
     height: var(--control);
     font-size: 16px;
   }
+  .codeblock pre,
   .codeblock pre code {
     font-size: 12px;
     line-height: 18px;

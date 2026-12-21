@@ -39,6 +39,7 @@ export type InteractionMeta = { id: string; type: number; name?: string; command
 export type Component = { type: number; [key: string]: any }
 export type Reaction = { emoji: string; count: number; me: boolean }
 export type Message = {
+  delete_revision?: string
   inbox?: InboxReceipt
   origin?: string
   discord_echo?: string
@@ -434,6 +435,10 @@ export const api = {
   edit: (channelId: string, messageId: string, content: string, edited_timestamp: string | null, secretOk = false) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content, edited_timestamp, ...(secretOk && { secret_ok: true }) } }),
   suppressEmbeds: (channelId: string, message: Message) => call(`/client/channels/${channelId}/messages/${message.id}`, { method: 'PATCH', json: { suppress_embeds: true, edited_timestamp: message.edited_timestamp ?? null } }),
   remove: (channelId: string, messageId: string) => call(`/client/channels/${channelId}/messages/${messageId}`, { method: 'DELETE' }),
+  message: (channelId: string, messageId: string) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`),
+  // A separate endpoint keeps older hubs from treating a guarded write as an ordinary delete.
+  removeIfUnchanged: (channelId: string, messageId: string, expected: string) =>
+    call<void>(`/client/channels/${channelId}/messages/${messageId}/delete-if-unchanged`, { method: 'POST', json: { expected_revision: expected } }, 204),
   // Discord's message forward (message_reference type 1); the hub adds the snapshot.
   forward: (channelId: string, from: { channel_id: string; message_id: string }, receipt: { nonce: string; enforce_nonce: boolean }) =>
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: { message_reference: { type: 1, ...from }, ...receipt } }),

@@ -50,6 +50,11 @@
   --fill-control-press: rgb(255 255 255 / 0.16);
   --fill-menu-hover: rgb(255 255 255 / 0.065);
   --menu-group-hover: var(--fill-menu-hover);
+  /* A file waiting in the message box: its card, rule, tools and the panel a tall picture stands on. */
+  --upload-tile-fill: var(--bg-4);
+  --upload-tile-line: var(--line-raised);
+  --upload-tools-fill: var(--bg-3);
+  --upload-panel: color-mix(in srgb, var(--bg-4), rgb(var(--tint-rgb)) 6%);
   /* A hovered message row: Discord's band is 1.20:1 against its chat; 8% white gives 1.19:1 on ours. */
   --fill-row-hover: rgb(255 255 255 / 0.08);
   --disabled-opacity: 0.5;
@@ -70,6 +75,9 @@
   --voice-pill: var(--group);
   --voice-pill-line: var(--group-line);
   --voice-key: var(--group-line);
+  /* Your reaction: the accent at 20% under an accent count (Dark: Discord's 23.5% and light brand). */
+  --reaction-mine-fill: rgb(var(--accent-rgb) / 0.2);
+  --reaction-mine-ink: var(--accent);
   --danger-text: #ff8a96;
   /* A send the hub refused: its row's tint (FailedSend, 57-select-messages.css). */
   --text: #e3e3e9;
@@ -284,9 +292,10 @@
   --threads-popout-title-pad: 6px 8px 0;
   --threads-popout-gap: 2px;
   --threads-popout-pic: 16px;
-  /* Tooltips: 32 tall, 8 12 inside (our 1px rule is part of that), 14/16 medium. */
-  --tooltip-h: 32px;
-  --tooltip-pad: 7px 11px;
+  /* Tooltips: 8 12 inside, the 1px rule outside that on the top and bottom (34 tall, as on Discord's
+     captures e-04 and h-04) and part of it at the sides (as wide as the text and 24), 14/16 medium. */
+  --tooltip-h: 34px;
+  --tooltip-pad: 8px 11px;
   --tooltip-font: var(--fw-medium) var(--fs-small) / 16px var(--font);
   /* The shadow under a tooltip, and under a thread row's hover card, which stands in its place. */
   --tip-shadow: 0 4px 16px rgb(0 0 0 / 0.4);

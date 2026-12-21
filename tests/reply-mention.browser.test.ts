@@ -12,9 +12,13 @@ const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dir
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const chrome = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).sort().reverse().map((d) => path.join(cache, d, 'chrome-linux64/chrome')).find((f) => fs.existsSync(f)) : undefined)
 
+// Shift is held first, as a person holds it: held, the bar is Discord's Shift bar (MES0093), whose
+// Reply starts the reply without its ping.
 const hoverReply = async (page: Page, id: string, modifiers: Array<'Shift'> = []) => {
   await page.locator(`#m-${id}`).hover()
-  await page.locator(`#m-${id}`).getByRole('button', { name: 'Reply', exact: true }).click({ modifiers })
+  for (const key of modifiers) await page.keyboard.down(key)
+  await page.locator(`#m-${id}`).getByRole('button', { name: 'Reply', exact: true }).click()
+  for (const key of modifiers) await page.keyboard.up(key)
 }
 
 test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('the reply bar toggles the ping; shift-click starts it off; a pinged reply header shows the @', async () => {

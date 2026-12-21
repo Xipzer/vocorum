@@ -935,6 +935,26 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
 .embed-card.has-video {
   width: calc(var(--embed-width, 400px) + 2 * (var(--card-inset) + 1px));
 }
+/* A link or bot card on a computer, as Discord's (MSG-026, its desktop app, 21 Dec): the coloured bar is
+   the card's left edge, 4px with no grey line outside it, a 1px outline on the other three sides and
+   corners 4; inside, 10 above the first row (Discord's 2 and the row's 8), 12 after the bar. Callouts
+   keep their outline round the bar, as Discord's do. */
+html[data-desktop] .embed-card {
+  padding: 10px 16px 16px 12px;
+  border-left: 4px solid var(--edge);
+  border-radius: 4px;
+}
+html[data-desktop] .embed-card::before {
+  content: none;
+}
+/* Its site name in the text colour at 500, as Discord's. */
+html[data-desktop] .embed-provider {
+  font-weight: 500;
+  color: var(--text);
+}
+html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
+  width: calc(var(--embed-width, 400px) + 12px + 16px + 4px + 1px);
+}
 /* Video embeds: thumbnail and a play button that swaps in the player. */
 .embed-video {
   position: relative;

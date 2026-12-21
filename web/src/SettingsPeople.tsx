@@ -492,7 +492,7 @@ export function RolesPage({ state }: { state: HubState }) {
           ...(!everyone && writable && ctx.canGrantRole(r) ? [{ label: 'Duplicate', icon: 'copy' as const, run: () => create(r) }] : []),
           ...(!everyone && writable && ctx.manageable(r) ? [{ label: 'Delete', icon: 'trash' as const, red: true, run: () => { if (ctx.authorised()) setDeleting(r) } }] : []),
         ],
-        idItems({ label: W.copyRoleId, icon: 'hash' as const, run: () => void copyText(r.id) }),
+        idItems({ label: W.copyRoleId, icon: 'copyId' as const, run: () => void copyText(r.id) }),
       ],
     }
   }

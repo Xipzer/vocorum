@@ -12,6 +12,7 @@
 // For enum bitfield "zero" values (no flags set), we use a small helper
 // that keeps the cast localized to one place.
 
+import { createHash } from 'node:crypto'
 import { snowflakeDate } from './snowflake.js'
 import { FORUM_TYPES, parseTags, type ForumTag } from './forum-tags.js'
 import {
@@ -244,6 +245,15 @@ function neutralPolls(extra: Record<string, unknown>) {
   }
 }
 
+// Compare the stored message, before any per-viewer decorations. Edits from
+// a bot or an import can change a card or a file without advancing the clock.
+export function deleteRevision(m: Message): string {
+  return createHash('sha256').update(JSON.stringify([
+    m.id, m.channelId, m.authorId, m.timestamp, m.editedTimestamp, m.type, m.content,
+    m.attachments, m.embeds, m.components, m.flags, m.messageReference, m.extra,
+  ])).digest('hex')
+}
+
 export function messageToAPI(
   message: Message,
   author: User,
@@ -294,6 +304,7 @@ export function messageToAPI(
     ...(message.interactionMetadata ? interactionFields(JSON.parse(message.interactionMetadata) as StoredInteraction) : {}),
     // Fields kept as they came from Discord or a bot (forwards, polls, stickers, calls).
     ...extra,
+    delete_revision: deleteRevision(message),
     ...(message.messageReference
       ? { message_reference: JSON.parse(message.messageReference) }
       : {}),

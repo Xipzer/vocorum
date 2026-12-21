@@ -53,11 +53,15 @@ const PATHS = {
   star: 'm12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   hash: 'M9.5 4 8 20M16 4l-1.5 16M4.5 9h15M4 15h15',
+  // Discord's Copy ... ID: a solid badge with "ID" cut out of it.
+  copyId: 'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3ZM7 8.5h2v7H7zM11 8.5h3a3.5 3.5 0 0 1 0 7h-3zM13 10.3v3.4h1a1.7 1.7 0 0 0 0-3.4z',
+  // Discord's Mark Unread: a solid speech bubble, its corner given to a turning arrow.
+  markUnread: 'M18.85 12.07A8.5 8.5 0 1 0 2.51 13.41L2 20l5.59-1.51A8.5 8.5 0 0 0 12.07 18.85A6 6 0 0 1 18.85 12.07ZM18 13.5A4.5 4.5 0 1 1 13.5 18H15A3 3 0 1 0 18 15ZM18 12v4.5l-2.5-2.25Z',
   // An announcement channel, as Discord's: a megaphone in the hash's place.
   megaphone: 'M4 9.5v5h3l8 5v-15l-8 5zM7 14.5l1 5h3l-1-4.2M18 9a4 4 0 0 1 0 6',
   stop: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM9.5 9.5h5v5h-5z',
   // Diagonal like Discord's, so it fills the grid as the other toolbar glyphs do.
-  pin: 'M14.82 2.25 21.75 9.18M16.12 3.55l-5.2 5.2-6.94.87 10.4 10.4.87-6.94 5.2-5.2M9.18 14.82 2.25 21.75',
+  pin: 'M12 2a1.2 1.2 0 0 1 2-1l9 9a1.2 1.2 0 0 1-1 2h-5l-1 2v5a1.2 1.2 0 0 1-2 1L4 10a1.2 1.2 0 0 1 1-2h5l2-1ZM6.8 14.5l2.7 2.7-6 4.2a.7.7 0 0 1-.9-.9z',
   bookmark: 'M6.5 3.5h11v17L12 16.5l-5.5 4z',
   bookmarked: 'M6.5 3.5h11v17L12 16.5l-5.5 4z',
   at: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm0 0v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1',
@@ -84,7 +88,8 @@ const PATHS = {
   gear: 'M10.22 6.17L10.44 3.95A8.2 8.2 0 0 1 13.56 3.95L13.78 6.17A6.1 6.1 0 0 1 14.86 6.61L16.59 5.20A8.2 8.2 0 0 1 18.80 7.41L17.39 9.14A6.1 6.1 0 0 1 17.83 10.22L20.05 10.44A8.2 8.2 0 0 1 20.05 13.56L17.83 13.78A6.1 6.1 0 0 1 17.39 14.86L18.80 16.59A8.2 8.2 0 0 1 16.59 18.80L14.86 17.39A6.1 6.1 0 0 1 13.78 17.83L13.56 20.05A8.2 8.2 0 0 1 10.44 20.05L10.22 17.83A6.1 6.1 0 0 1 9.14 17.39L7.41 18.80A8.2 8.2 0 0 1 5.20 16.59L6.61 14.86A6.1 6.1 0 0 1 6.17 13.78L3.95 13.56A8.2 8.2 0 0 1 3.95 10.44L6.17 10.22A6.1 6.1 0 0 1 6.61 9.14L5.20 7.41A8.2 8.2 0 0 1 7.41 5.20L9.14 6.61A6.1 6.1 0 0 1 10.22 6.17ZM12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z',
   keyboard: 'M4 6.5h16a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V8A1.5 1.5 0 0 1 4 6.5ZM6.5 10h.01M9.5 10h.01M12.5 10h.01M15.5 10h.01M18 10h.01M8 14h8',
   backspace: 'M8.5 5.5H19a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H8.5L3.5 12l5-6.5ZM11 9.5l5 5M16 9.5l-5 5',
-  smile: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM8.5 14a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01',
+  // Let the surface show through the eyes and mouth at every size.
+  smile: 'M12 1a11 11 0 1 1 0 22 11 11 0 1 1 0-22ZM8 9a2 2 0 1 0 0 4 2 2 0 1 0 0-4ZM16 9a2 2 0 1 0 0 4 2 2 0 1 0 0-4ZM7.6 14.2a1 1 0 0 0-.2 1.4 5.8 5.8 0 0 0 9.2 0 1 1 0 0 0-1.6-1.2 3.8 3.8 0 0 1-6 0 1 1 0 0 0-1.4-.2Z',
   external: 'M14 4.5h5.5V10M19.5 4.5 11 13M10 6H4.5v13.5H18V14',
   expand: 'M4.5 9.5v-5h5M19.5 9.5v-5h-5M4.5 14.5v5h5M19.5 14.5v5h-5',
   shrink: 'M9.5 4.5v5h-5M14.5 4.5v5h5M9.5 19.5v-5h-5M14.5 19.5v-5h5',
@@ -130,7 +135,9 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS
 
-const FILLED = new Set<IconName>(['play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock', 'clear'])
+const FILLED = new Set<IconName>(['pin', 'smile', 'play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock', 'clear', 'copyId', 'markUnread'])
+// Solid glyphs with shapes cut out of them, drawn even-odd.
+const CUT = new Set<IconName>(['copyId', 'markUnread'])
 
 // The tick inside a checked box.
 export const Tick = () => (
@@ -145,7 +152,6 @@ const SOLID: Partial<Record<IconName, string>> = {
   reply: 'M11 3.8a1 1 0 0 0-1.7-.7l-7 7a1.3 1.3 0 0 0 0 1.8l7 7a1 1 0 0 0 1.7-.7V14c5 0 8.2 2.4 10.2 6.3.2.5 1 .3 1-.3C22.2 12 18.5 7.6 11 7z',
   forward: 'M13 3.8a1 1 0 0 1 1.7-.7l7 7a1.3 1.3 0 0 1 0 1.8l-7 7a1 1 0 0 1-1.7-.7V14c-5 0-8.2 2.4-10.2 6.3-.2.5-1 .3-1-.3C1.8 12 5.5 7.6 13 7z',
   copy: 'M5 2h9a2 2 0 0 1 2 2v1H9a4 4 0 0 0-4 4v8H4a2 2 0 0 1-2-2V5a3 3 0 0 1 3-3M9 7h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2',
-  pin: 'm14 2 8 8-1.6 1.6-1.3-1.3-4 4-.6 6.1-4.7-4.7-6.7 6.6-1.4-1.4 6.6-6.7-4.7-4.7 6.1-.6 4-4-1.3-1.3z',
   clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M11 6h2v5.5l4 2.4-1 1.8-5-3z',
   bookmark: PATHS.bookmarked,
   eye: 'M1 13c2-4.6 6.5-7 11-7h1a6 6 0 0 0 7 5.1c.5.6.9 1.2 1.2 1.9-2.2 4.5-5.8 7-10.2 7S3 17.5 1 13m6.2 0a4 4 0 1 0 8 0 4 4 0 1 0-8 0m2.2 0a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0M19 1.5a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 1 0 0-7.6',
@@ -169,7 +175,7 @@ export function Icon({ name, size = 20, className, solid }: { name: IconName; si
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {/* A fixed 1.75px line at any rendered size, so small and large icons weigh the same. */}
-      <path d={silhouette ?? PATHS[name]} fillRule={silhouette ? 'evenodd' : undefined} vectorEffect="non-scaling-stroke" />
+      <path d={silhouette ?? PATHS[name]} fillRule={silhouette || CUT.has(name) ? 'evenodd' : undefined} vectorEffect="non-scaling-stroke" />
     </svg>
   )
 }

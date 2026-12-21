@@ -142,12 +142,14 @@ test.skipIf(!ready)('3. a link preview with a large picture is as wide as the pi
     lane: await rect(page, `#m-${large.id} .embeds`),
   }))
   for (const [where, r] of Object.entries(seen)) {
-    // A single image keeps its full size where it fits. Both edges line up
-    // with the content of a normal card, including on a narrow phone.
+    // A single image keeps its full size where it fits. On a phone both edges line up with the content
+    // of a normal card; on a computer the card is Discord's (MSG-026): its 4px bar is the left edge with
+    // 12 after it, and 16 inside the 1px outline on the right.
     const inset = r.text.x - r.frame.x
-    expect(Math.round(r.image.width), where).toBe(Math.min(400, Math.round(r.lane.width - 2 * inset)))
-    expect(r.image.x - r.card.x, `${where}: left inset`).toBe(inset)
-    expect(r.card.right - r.image.right, `${where}: right inset`).toBe(inset)
+    const [left, right] = where === '1440' ? [16, 17] : [inset, inset]
+    expect(Math.round(r.image.width), where).toBe(Math.min(400, Math.round(r.lane.width - left - right)))
+    expect(r.image.x - r.card.x, `${where}: left inset`).toBe(left)
+    expect(r.card.right - r.image.right, `${where}: right inset`).toBe(right)
     expect(r.thumb, where).toBe(1)
   }
 }, 90_000)

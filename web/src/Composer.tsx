@@ -12,7 +12,7 @@ import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiDrawer, EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
 import { authorName, machineOf, shownAuthor, store, useStore } from './store.ts'
-import { peopleIn, rolesIn } from './scope.ts'
+import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
@@ -55,6 +55,9 @@ import { haptic } from './haptics.ts'
 import { useFittedLine } from './fit-line.ts'
 import { handling, listen, mark } from './perf.ts'
 import { liveRows } from './live-rows.ts'
+
+// How far above where it pressed a holding finger is off Send's square (half its 36pt): rising to the lock.
+const RISE_PX = 18
 
 type Upload = DraftFile
 
@@ -2066,6 +2069,8 @@ export function Composer({
       lockPart.current.style.setProperty('--rec-up', String(1 - up))
     }
     if (trash.current) trash.current.style.scale = String(1 + 0.35 * near)
+    // Off Send's square, rising to the lock: Discord's Send is its arrow alone, in one step.
+    e.currentTarget.toggleAttribute('data-rising', -dy >= RISE_PX)
   }
   const pressMic = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!e.isPrimary || e.button !== 0) return
@@ -2092,8 +2097,8 @@ export function Composer({
   // The holding pointer's handlers, on the mic and on Send: the same element under the finger.
   const held = {
     onPointerMove: handling('pointermove', (e: React.PointerEvent<HTMLButtonElement>) => { recorder.move(e); follow(e) }),
-    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => recorder.lift(e),
-    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => recorder.drop(e),
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => (e.currentTarget.removeAttribute('data-rising'), recorder.lift(e)),
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => (e.currentTarget.removeAttribute('data-rising'), recorder.drop(e)),
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   }
   const discardVoice = (at: SheetAt) =>
@@ -2164,9 +2169,9 @@ export function Composer({
           </div>
         )}
         {replyTo && (
-          <div className="footer-line" data-row-action="">
+          <div className="footer-line reply-bar" data-row-action="">
             <span>
-              Replying to <strong>{shownAuthor(hub, channelId, replyTo.author)}</strong>
+              Replying to <strong style={{ color: messageAuthorColor(hub, store.channel(channelId), replyTo.author) }}>{shownAuthor(hub, channelId, replyTo.author)}</strong>
             </span>
             {replyTo.author.id !== hub?.me.id && (
               <button className={`reply-ping${replyPing ? ' on' : ''}`} aria-pressed={replyPing} onClick={() => onReplyPing(!replyPing)} title={replyPing ? 'Click to disable pinging the original author.' : 'Click to enable pinging the original author.'}>
@@ -2174,7 +2179,7 @@ export function Composer({
               </button>
             )}
             <button className="icon-button" onClick={onCancelReply} aria-label="Cancel reply">
-              <Icon name="close" size={16} />
+              <Icon name="clear" size={18} />
             </button>
           </div>
         )}

@@ -2186,6 +2186,17 @@ class Store {
     for (const t of this.data.state?.threads ?? []) if (t.parent_id === channelId && this.data.messages[t.id]?.list.some((m) => gone.has(m.id))) this.patchMessages(t.id, remove)
   }
 
+  // A refused change can reveal an edit we missed. Update only the copies
+  // still showing the original, without replacing newer edits or adding rows.
+  replaceMessage(message: Message, accept: (row: Message) => boolean = () => true) {
+    const replace = (list: Message[]) => list.map(m => m.id === message.id && m.channel_id === message.channel_id && accept(m)
+      ? { ...this.receipts.row(this.data.state?.me.id, message, m), reactions_summary: m.reactions_summary, ...keepClicked(m, message) }
+      : m)
+    this.patchMessages(message.channel_id, replace)
+    // A thread starter is shown inside its thread too.
+    for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === message.channel_id && this.data.messages[thread.id]?.list.some(m => m.id === message.id)) this.patchMessages(thread.id, replace)
+  }
+
   private patchMessages(channelId: string, fn: (list: Message[]) => Message[]) {
     const current = this.data.messages[channelId]
     if (current) this.setMessages(channelId, { ...current, list: fn(current.list), ...(current.waiting && { waiting: fn(current.waiting) }) })
@@ -2429,8 +2440,6 @@ class Store {
       }
       case 'MESSAGE_UPDATE':
         {
-          // Full replacement: Discord omits empty fields (components: []).
-          const replace = (list: Message[]) => list.map((m) => (m.id === d.id ? { ...this.receipts.row(this.data.state?.me.id, d as Message, m), reactions_summary: m.reactions_summary, ...keepClicked(m, d as Message) } : m))
           // The bot has made the thread a fork asked for, once: it opens if he waited for it in
           // the thread he sent from (queue.ts), else the app says so, with Open.
           const forkThread = forkThreadOf(d as Message)
@@ -2439,11 +2448,9 @@ class Store {
             if (forkToOpen(d.channel_id, d.id, here)) goTo(`#/c/${forkThread}`)
             else this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
           }
-          this.patchMessages(d.channel_id, replace)
+          this.replaceMessage(d as Message)
           if (this.previews.all[d.channel_id]?.id === d.id) this.livePreview(d.channel_id, { ...this.previews.all[d.channel_id]!, content: previewText(d.content ?? ''), attachments: d.attachments?.length ?? 0 })
           if (this.isBookmarked(d.id)) this.editBookmarks(`text:${d.id}`, (list) => list.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
-          // A thread starter is shown inside its thread too.
-          for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === d.channel_id && this.data.messages[thread.id]?.list.some(m => m.id === d.id)) this.patchMessages(thread.id, replace)
         }
         break
       // Another of this person's devices bookmarked a message, or one went.

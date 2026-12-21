@@ -533,9 +533,11 @@ test.skipIf(!fingers)('phone, as the app: a flick up to the lock and back follow
       await slide({ x: at.x, y: at.y }, 4, 2)
     }
     const seen = (await cut()).samples.filter((s) => s.fingerY !== null && s.sendY !== null)
-    // Crossing 72pt switches the lock. Send's square and arrow stay in the lower slot.
+    // Crossing 72pt switches the lock. Send's arrow stays in the lower slot; its square, as Discord's
+    // (film 1604Z/003, 1.92 to 2.42 s), is there only while the finger is on it: raised off it
+    // towards the lock, the arrow alone, in one step (no frame between).
     const up = (s: Sample) => Math.min(72, Math.max(0, at.y - s.fingerY!))
-    const off = seen.map((s) => ({ send: Math.abs(s.sendY!), shut: Math.abs(Number(up(s) >= 72) - (s.shut ?? 0)), fill: Math.abs(1 - s.sendFill!) }))
+    const off = seen.map((s) => ({ send: Math.abs(s.sendY!), shut: Math.abs(Number(up(s) >= 72) - (s.shut ?? 0)), fill: Math.abs(Number(up(s) < RISE) - s.sendFill!) }))
     note('flick', { frames: seen.length, worstSend: Math.max(...off.map((o) => o.send)), worstShut: Math.max(...off.map((o) => o.shut)), worstFill: Math.max(...off.map((o) => o.fill)), offFrames: off.filter((o) => o.send > 1 || o.shut > 0.05 || o.fill > 0.05).length, perFrame: seen.map((s) => [Math.round(at.y - s.fingerY!), s.sendY, s.shut, s.sendFill]) })
     // Stills of the same flick, slowly: on the bar, nearing the lock, on it, and back.
     for (const [name, dy] of [['flick-1-bar', 0], ['flick-2-up36', 36], ['flick-3-up60', 60], ['flick-4-lock', 100], ['flick-5-down60', 60], ['flick-6-bar', 0]] as const) {
@@ -549,7 +551,10 @@ test.skipIf(!fingers)('phone, as the app: a flick up to the lock and back follow
     // faded once the finger is back on the bar, none lagging on its way up.
     expect(off.filter((o) => o.shut > 0.05).length).toBe(0)
     expect(off.filter((o) => o.fill > 0.05).length).toBe(0)
-    expect(seen.filter((s) => Math.abs(s.glyph! - s.sendFill!) > 0.05)).toHaveLength(0)
+    // The arrow is drawn whole in every frame, with its square or without.
+    expect(seen.filter((s) => s.glyph! < 0.95)).toHaveLength(0)
+    // Both ways were seen, and never a square half there.
+    expect(new Set(seen.map((s) => s.sendFill))).toEqual(new Set([0, 1]))
     // Back on the bar the lock is open and Send is its full square.
     const last = seen.at(-1)!
     expect([last.shut, last.sendFill]).toEqual([0, 1])
@@ -819,7 +824,10 @@ test.skipIf(!fingers)('phone, as the app (X007): sliding to the bin, Send stays 
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!fingers)('phone, as the app (X008): lifted towards the lock, Send is drawn whole, never under the line above the box', async () => {
+// Off Send's square (half its 36pt) the finger is rising to the lock: Discord drops the square, the arrow stays.
+const RISE = 18
+
+test.skipIf(!fingers)('phone, as the app (X008): lifted towards the lock, Send is drawn whole, never under the line above the box; off its square, the arrow alone, as Discord', async () => {
   const { p, at, touch, slide, drop } = await phone()
   try {
     await touch('touchStart')
@@ -828,17 +836,27 @@ test.skipIf(!fingers)('phone, as the app (X008): lifted towards the lock, Send i
     // Send's own colour, as the screen shows it at its middle, at each height on its way up.
     const accent = await p.evaluate(() => { const i = document.createElement('i'); i.style.background = 'var(--accent)'; document.body.append(i); const c = getComputedStyle(i).backgroundColor; i.remove(); const k = document.createElement('canvas').getContext('2d')!; k.fillStyle = c; k.fillRect(0, 0, 1, 1); return [...k.getImageData(0, 0, 1, 1).data].slice(0, 3) })
     const off: number[] = []
+    const bare: number[] = []
     for (const up of [8, 16, 24, 32, 40]) {
       await slide({ x: at.x, y: at.y - up }, 2, 2)
       const b = (await p.locator('.composer .mic.send').boundingBox())!
       // A band 4px high across Send's middle, left of its arrow.
       const shot = await p.screenshot({ clip: { x: b.x + 3, y: b.y + b.height / 2 - 2, width: 4, height: 4 } })
       const px = [...(await sharp(shot).removeAlpha().raw().toBuffer()).subarray(0, 3)]
-      off.push(Math.max(...px.map((v, i) => Math.abs(v - accent[i]!))))
+      const d = Math.max(...px.map((v, i) => Math.abs(v - accent[i]!)))
+      if (up < RISE) off.push(d)
+      else {
+        bare.push(d)
+        // The arrow itself is still drawn whole, in the muted ink, in its slot.
+        expect(await p.locator('.composer .mic.send').evaluate((b) => getComputedStyle(b).backgroundColor)).toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
+        expect(await p.locator('.composer .mic.send svg').isVisible()).toBe(true)
+      }
     }
-    note('lifted send', { accent, off })
-    // Drawn in its own colour at every height (a little shading allowed), not the chat's.
+    note('lifted send', { accent, off, bare })
+    // On its square: drawn in its own colour (a little shading allowed), not the chat's.
     expect(off.every((d) => d <= 24)).toBe(true)
+    // Off it: no accent square left behind.
+    expect(bare.every((d) => d > 60)).toBe(true)
     await slide({ x: at.x, y: at.y }, 2, 2)
     await drop()
   } finally { await p.context().close() }

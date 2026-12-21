@@ -1,6 +1,6 @@
 // At most one row owns the action bar, including across a split view. Only
 // the old and new owner update when a pointer crosses a long list of messages.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 type Source = 'pointer' | 'keyboard'
 type Owner = { set: (on: boolean) => void; source: Source }
@@ -51,3 +51,32 @@ export function useMessageToolbar() {
     },
   } }
 }
+
+// Whether Shift is held, for the bar's other set (Discord's: Shift over a message). One listener
+// for the window, read by the one row that owns the bar.
+let shift = false
+const shiftWatchers = new Set<() => void>()
+const setShift = (on: boolean) => { if (on !== shift) { shift = on; shiftWatchers.forEach((w) => w()) } }
+function watchShift(w: () => void) {
+  if (!shiftWatchers.size) {
+    addEventListener('keydown', onShiftKey, true)
+    addEventListener('keyup', onShiftKey, true)
+    addEventListener('blur', offShift)
+  }
+  shiftWatchers.add(w)
+  return () => {
+    shiftWatchers.delete(w)
+    if (shiftWatchers.size) return
+    removeEventListener('keydown', onShiftKey, true)
+    removeEventListener('keyup', onShiftKey, true)
+    removeEventListener('blur', offShift)
+    shift = false
+  }
+}
+function onShiftKey(e: KeyboardEvent) { setShift(e.shiftKey) }
+function offShift() { setShift(false) }
+/** Shift held while `on` (the row owns the bar); false otherwise, with nothing listening. */
+export function useShiftHeld(on: boolean) {
+  return useSyncExternalStore(on ? watchShift : noWatch, () => on && shift)
+}
+const noWatch = () => () => {}

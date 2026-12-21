@@ -18,6 +18,9 @@
   --voice-pill: #efeff0;
   --voice-pill-line: #d6d6d9;
   --voice-key: #e4e4e6;
+  /* Your reaction: the accent at 20% under an accent count (Dark: Discord's 23.5% and light brand). */
+  --reaction-mine-fill: rgb(var(--accent-rgb) / 0.2);
+  --reaction-mine-ink: var(--accent);
   /* State fills over any surface: list hover #e8e8ea and selected #dddde0 on #f3f3f4,
      message and member hover #efeff0 on #fbfbfb, menu hover #f2f2f3 on #ffffff. */
   --fill-hover: rgb(151 151 159 / 0.122);
@@ -28,6 +31,11 @@
   --fill-menu-hover: rgb(151 151 159 / 0.122);
   --menu-group-bg: var(--group);
   --menu-group-hover: var(--fill-menu-hover);
+  /* A file waiting in the message box: its card, rule, tools and the panel a tall picture stands on. */
+  --upload-tile-fill: var(--bg-4);
+  --upload-tile-line: var(--line-raised);
+  --upload-tools-fill: var(--bg-3);
+  --upload-panel: color-mix(in srgb, var(--bg-4), rgb(var(--tint-rgb)) 6%);
   --fill-row-hover: rgb(151 151 159 / 0.122);
   /* Rules: the frame #d9d9dc, chat-side rules #dfdfe1, cards #e2e2e4, menus #e2e2e4. */
   --line: #d9d9dc;

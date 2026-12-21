@@ -19,7 +19,7 @@ import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import { generateSnowflake, knownSender, SentBefore, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
 import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowflake'
-import { channelToAPI, isoTimestamp, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
+import { channelToAPI, deleteRevision, isoTimestamp, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
 import { toOggOpus } from './attachments.ts'
 import { HttpError } from './auth.ts'
@@ -425,7 +425,24 @@ export class ClientApi {
       if (privateReplies?.forUser(v.userId, channelId, id)) privateReplies.remove(id)
       return send(204, undefined)
     }
+    if (method === 'POST' && (params = match('/client/channels/:id/messages/:mid/delete-if-unchanged', pathname))) {
+      const body = await readJson(req)
+      const expected = body['expected_revision']
+      if (Object.keys(body).length !== 1 || typeof expected !== 'string' || !/^[0-9a-f]{64}$/.test(expected)) throw new HttpError(400, 'Send the original expected_revision only.')
+      return send(204, await this.deleteMessage(v, params['id']!, params['mid']!, { req, expected }))
+    }
     if ((params = match('/client/channels/:id/messages/:mid', pathname))) {
+      if (method === 'GET') {
+        const channelId = params['id']!, id = params['mid']!
+        const view = await this.hub.access.view(v.userId)
+        const channel = await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
+        const row = await this.prisma.message.findUnique({ where: { id } })
+        if (!row || row.channelId !== channelId) throw new HttpError(404, 'Unknown message')
+        const [message] = await this.toClient(v, [row], () => channel.guildId ?? undefined)
+        const device = await this.hub.auth.requireDevice(req)
+        if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId || !this.hub.access.isCurrent(view)) throw new HttpError(404, 'Unknown message')
+        return send(200, message)
+      }
       if (method === 'PATCH') {
         const body = await readJson(req, TEXT_LIMIT)
         if ('flags' in body) throw new HttpError(400, 'Message flags cannot be set directly')
@@ -819,7 +836,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, 'suppress-embeds', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE] : [])],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, 'suppress-embeds', 'delete-if-unchanged', SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1503,10 +1520,30 @@ export class ClientApi {
   }
 
   // Your own messages, or anyone's with Manage Messages.
-  async deleteMessage(v: Viewer, channelId: string, messageId: string) {
-    const message = await this.messageIn(v, channelId, messageId)
-    requireMessageDelete(v.userId, message.authorId, await this.hub.access.channel(v.userId, channelId))
-    await this.hub.twin.simulateUserMessageDelete({ channelId: message.channelId, messageId })
+  async deleteMessage(v: Viewer, channelId: string, messageId: string, conditional?: { req: http.IncomingMessage; expected: string }) {
+    const access = this.hub.access
+    const view = await access.view(v.userId)
+    const message = await this.messageIn(v, channelId, messageId, conditional ? P.READ_MESSAGE_HISTORY : 0n)
+    if (conditional && message.channelId !== channelId) throw new HttpError(404, 'Unknown message')
+    const permissions = view.channels.get(channelId) ?? 0n
+    requireMessageDelete(v.userId, message.authorId, permissions)
+    const stale = () => new HttpError(409, 'Message or access changed. Check the message before deleting.')
+    await this.hub.twin.simulateUserMessageDelete({
+      channelId: message.channelId, messageId,
+      checkDelete: current => {
+        if (!current || current.channelId !== message.channelId) throw new HttpError(404, 'Unknown message')
+        if (!access.isCurrent(view)) throw stale()
+        requireMessageDelete(v.userId, current.authorId, permissions)
+        if (conditional && deleteRevision(current) !== conditional.expected) throw stale()
+      },
+      beforeCommit: async () => {
+        if (conditional) {
+          const device = await this.hub.auth.requireDevice(conditional.req)
+          if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw stale()
+        }
+        if (!access.isCurrent(view)) throw stale()
+      },
+    })
   }
 
   private async deleteSelectedMessages(v: Viewer, channelId: string, ids: string[]) {
