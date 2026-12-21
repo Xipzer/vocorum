@@ -10,7 +10,7 @@ import { developerMode, setDeveloperMode } from './developer.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
-import { api, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
+import { api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
 import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme, type ThemeInfo } from './themes.ts'
 import { iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
 import { setShowTouches, showingTouches } from './telemetry.ts'
@@ -31,7 +31,7 @@ import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, push
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
-import { byChannelOrder, store, THREAD_TYPES, useStore } from './store.ts'
+import { byChannelOrder, byId, store, THREAD_TYPES, useStore } from './store.ts'
 import { whenHubAnswers } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
@@ -1580,6 +1580,15 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
   )
 }
 
+function channelGroups(state: HubState, guild: string) {
+  const inGuild = (c: Channel) => (c.guild_id ?? state.guild.id) === guild
+  const categories = state.channels.filter(c => c.type === 4 && inGuild(c)).sort(byChannelOrder)
+  const channels = state.channels.filter(c => c.type !== 4 && inGuild(c)).sort(byChannelOrder)
+  const groups = [{ category: null as Channel | null, list: channels.filter(c => !categories.some(k => k.id === c.parent_id)) },
+    ...categories.map(category => ({ category, list: channels.filter(c => c.parent_id === category.id) }))]
+  return { categories, groups }
+}
+
 function ChannelsPage({ state }: { state: HubState }) {
   const guild = currentGuild(state)
   const [creating, setCreating] = useState<'channel' | 'category' | null>(null)
@@ -1587,39 +1596,28 @@ function ChannelsPage({ state }: { state: HubState }) {
   const viewer = store.viewerGuard()
   const access = useStore(d => d.accessVersion)
   const checking = useStore(d => d.pendingAccess?.has(guild.id) || d.pendingAccess?.has('*'))
-  const inGuild = (c: Channel) => (c.guild_id ?? state.guild.id) === guild.id
-  const categories = state.channels.filter((c) => c.type === 4 && inGuild(c)).sort(byChannelOrder)
-  const channels = state.channels.filter((c) => c.type !== 4 && inGuild(c)).sort(byChannelOrder)
-  const groups = [{ category: null as Channel | null, list: channels.filter((c) => !c.parent_id || !categories.some((k) => k.id === c.parent_id)) }, ...categories.map((category) => ({ category, list: channels.filter((c) => c.parent_id === category.id) }))]
-  const move = (list: Channel[], index: number, by: -1 | 1) =>
-    void feedback.run(async () => {
-      const next = [...list]
-      const [item] = next.splice(index, 1)
-      next.splice(index + by, 0, item!)
-      const current = () => {
-        const live = store.data.state
-        return live && viewer() && store.data.accessVersion === access && !checking && currentGuild(live).id === guild.id &&
-          list.every(c => {
-            const row = store.channel(c.id)
-            return row && inGuild(row) && row.type === c.type && row.parent_id === c.parent_id && can(P.MANAGE_CHANNELS, row)
-          })
-      }
-      if (!current()) return
-      const { channels: moved } = await api.reorderChannels(guild.id, next.map((c, i) => ({ id: c.id, position: i })))
-      // A move acknowledges positions only. Validate the complete batch before
-      // touching a row; upserting stale channel snapshots can revive deletions.
-      if (!current() || moved.length !== next.length) return
-      const byId = new Map(moved.map(c => [c.id, c]))
-      const rows = next.map(c => store.channel(c.id)!)
-      if (!next.every((c, i) => {
-        const reply = byId.get(c.id)
-        return reply && inGuild(reply) && reply.type === c.type && reply.position === i &&
-          (rows[i]!.position === c.position || rows[i]!.position === i)
-      })) return
-      rows.forEach((c, position) => {
-        if (c.position !== position) store.apply('CHANNEL_UPDATE', { ...c, position })
-      })
-    })
+  const { categories, groups } = channelGroups(state, guild.id)
+  const move = (channel: Channel, by: -1 | 1) => {
+    if (!viewer() || checking || store.data.accessVersion !== access) return
+    const parent = channel.type === 4 ? null : categories.find(c => c.id === channel.parent_id)?.id ?? null
+    // A button means one place from this row's current position. A drop
+    // or a refresh can change its neighbour while this action waits.
+    const step = (source: Channel) => {
+      const live = store.data.state
+      if (!live || currentGuild(live).id !== guild.id || source.parent_id !== channel.parent_id) return
+      const now = channelGroups(live, guild.id)
+      const list = source.type === 4 ? now.categories : now.groups.find(g => (g.category?.id ?? null) === parent)?.list
+      if (!list) return
+      const index = list.findIndex(c => c.id === source.id)
+      if (index < 0) return
+      if (!list[index + by]) return []
+      list.splice(index, 1)
+      list.splice(index + by, 0, source)
+      return list.map((c, position) => ({ id: c.id, position }))
+    }
+    const key = choiceKey(channelTarget(channel, guild.id))
+    void feedback.run(() => channelWriter(channel, guild.id, key, step, 'step')({ parent_id: parent }))
+  }
   const row = (c: Channel, list: Channel[], index: number) => (
     <div key={c.id} className={`settings-channel${c.type === 4 ? ' category' : ''}`}>
       {c.type !== 4 && <Icon name={c.type === 15 ? 'threads' : c.type === 5 ? 'feed' : 'hash'} size={18} />}
@@ -1628,10 +1626,10 @@ function ChannelsPage({ state }: { state: HubState }) {
         {topicText(c.topic) && <div className="settings-item-note">{topicText(c.topic)}</div>}
       </div>
       <div className="settings-row-tools">
-        <button className="icon-button" disabled={checking || index === 0} onClick={() => move(list, index, -1)} aria-label={`Move ${c.name} up`} title="Move up">
+        <button className="icon-button" disabled={checking || index === 0} onClick={() => move(c, -1)} aria-label={`Move ${c.name} up`} title="Move up">
           <Icon name="down" size={16} className="settings-up" />
         </button>
-        <button className="icon-button" disabled={checking || index === list.length - 1} onClick={() => move(list, index, 1)} aria-label={`Move ${c.name} down`} title="Move down">
+        <button className="icon-button" disabled={checking || index === list.length - 1} onClick={() => move(c, 1)} aria-label={`Move ${c.name} down`} title="Move down">
           <Icon name="down" size={16} />
         </button>
         <button className="icon-button" onClick={() => sessionActions.channelSettings?.(c.id)} aria-label={`Edit ${c.name}`} title="Edit">
@@ -1915,15 +1913,239 @@ function workspace(state: HubState, channel: Channel) {
 // A move or temporary loss of access keeps the draft. Explicit deletion ends
 // this editor lifetime, even if the same id appears again before a save lands.
 const deletedDrafts = new Map<string, number>()
+const channelTarget = (channel: Channel, guild: string) => `${guild}:${channel.type}:${channel.id}:${deletedDrafts.get(channel.id) ?? 0}`
+const choiceKey = (target: string) => JSON.stringify([store.settingsViewer(), target])
+
+// Both controls replace a whole field. Keep the latest choice visible across
+// reopen, but let the previous write settle before sending its replacement.
+type ChannelChoice = { parent_id: string | null } | { applied_tags: string[] }
+type ChannelWrite = { pick: ChannelChoice | null; done: Promise<void>; uncertain?: boolean }
+const channelChoices = new Map<string, ChannelWrite>()
+const channelOrders = new Map<string, ChannelWrite>()
+const choiceListeners = new Set<(key: string, error?: string) => void>()
+const tellChoice = (key: string, error?: string) => {
+  for (const show of choiceListeners) show(key, error)
+}
+store.onViewerChange(() => {
+  channelOrders.clear()
+  for (const key of channelChoices.keys()) {
+    channelChoices.delete(key)
+    tellChoice(key)
+  }
+})
+
+// The row menu and drop targets must also see a pending Settings move.
+export function channelParent(channel: Channel, guild: string) {
+  const pick = channelChoices.get(choiceKey(channelTarget(channel, guild)))?.pick
+  return pick && 'parent_id' in pick ? pick.parent_id : channel.parent_id ?? null
+}
+
+type ChannelMove = { id: string; position: number; parent_id?: string | null }
+type OrderChannels = (source: Channel) => ChannelMove[] | undefined
+
+// Use listed rows only. A previously opened channel can still be cached
+// after a full snapshot removes it from the list.
+const listedChannel = (id: string) => {
+  const state = store.data.state
+  return state && byId(state.channels, id)
+}
+
+async function applyOrder(guild: string, moves: ChannelMove[], positions: Map<string, Channel>, current: () => Channel) {
+  positions.clear()
+  for (const move of moves) {
+    const member = listedChannel(move.id)
+    if (!member) throw new Error('The channel list changed. Move the channel again.')
+    positions.set(move.id, member)
+  }
+  current()
+  const { channels } = await api.reorderChannels(guild, moves)
+  const source = current()
+  // Validate the entire batch before merging any positions. The hub omits
+  // unchanged rows, so accept an omission only at the confirmed position.
+  const replies = new Map(channels.map(c => [c.id, c]))
+  for (const move of moves) {
+    const original = positions.get(move.id)!, live = listedChannel(move.id)!
+    const result = replies.get(move.id) ?? live
+    if ((result.guild_id ?? store.data.state?.guild.id) !== guild || result.type !== original.type ||
+        result.position !== move.position || (move.parent_id !== undefined && result.parent_id !== move.parent_id) ||
+        (live.position !== original.position && live.position !== move.position) ||
+        (live.parent_id !== original.parent_id && (move.parent_id === undefined || live.parent_id !== move.parent_id))) {
+      throw new Error('The channel list changed. Check the order again.')
+    }
+  }
+  for (const { id, position } of moves) {
+    const live = listedChannel(id)!
+    if (live.position !== position) store.apply('CHANNEL_UPDATE', { ...live, position })
+  }
+  return replies.get(source.id) ?? current()
+}
+
+export function moveChannel(channel: Channel, guild: string, parent_id: string | null, order?: OrderChannels) {
+  const key = choiceKey(channelTarget(channel, guild))
+  channelWriter(channel, guild, key, order, 'sidebar')({ parent_id })
+}
+
+function useChannelChoice(channel: Channel, guild: string, target: string) {
+  const key = choiceKey(target)
+  const [shown, setShown] = useState(() => ({ key, pick: channelChoices.get(key)?.pick, error: undefined as string | undefined }))
+  useLayoutEffect(() => {
+    const show = (changed: string, reason?: string) => {
+      if (changed !== key) return
+      setShown({ key, pick: channelChoices.get(key)?.pick, error: reason })
+    }
+    show(key)
+    choiceListeners.add(show)
+    return () => { choiceListeners.delete(show) }
+  }, [key])
+
+  return { choose: channelWriter(channel, guild, key), pick: shown.key === key ? shown.pick : undefined, error: shown.key === key ? shown.error : undefined }
+}
+
+function channelWriter(channel: Channel, guild: string, key: string, order?: OrderChannels, origin: 'choice' | 'sidebar' | 'step' = 'choice') {
+  return (pick: ChannelChoice) => {
+    const viewer = store.viewerGuard()
+    const step = origin === 'step'
+    const tags = 'applied_tags' in pick
+    const parent = tags ? channel.parent_id : pick.parent_id
+    const previous = new Set<ChannelWrite>()
+    const preceding = channelChoices.get(key)
+    if (preceding) previous.add(preceding)
+    // A button moves positions only. It must not publish a pending parent
+    // or supersede a deliberate category selection waiting on this row.
+    const position = channelOrders.get(choiceKey(`position:${guild}:${channel.id}`))
+    if (position) previous.add(position)
+    // A second move can shift a sibling even when its source differs.
+    // Reserve the destination list and affected positions at gesture time,
+    // including a sibling dragged out to a different list. Only wait for
+    // earlier gestures, and recalculate the batch once those have settled.
+    const positions = new Map<string, Channel>()
+    const scopes: string[] = []
+    if (order) {
+      positions.set(channel.id, channel)
+      for (const move of order(channel) ?? []) {
+        const member = listedChannel(move.id)
+        if (member) positions.set(member.id, member)
+      }
+      scopes.push(choiceKey(`order:${guild}:${channel.type === 4 ? 'categories' : parent ?? 'root'}`))
+      for (const id of positions.keys()) scopes.push(choiceKey(`position:${guild}:${id}`))
+      for (const scope of scopes) {
+        const earlier = channelOrders.get(scope)
+        if (earlier) previous.add(earlier)
+      }
+    }
+    const current = () => !step && channelChoices.get(key) === entry
+    const pending = () => store.data.pendingAccess?.has(guild) || store.data.pendingAccess?.has('*')
+    let retired = false
+    const retire = () => {
+      if (retired) return
+      retired = true
+      if (current()) {
+        entry.pick = null
+        tellChoice(key, 'Channel access changed. Check this edit again.')
+      }
+    }
+    const sameGuild = (c: Channel) => (c.guild_id ?? store.data.state?.guild.id) === guild
+    const liveRow = () => {
+      const row = order ? listedChannel(channel.id) : store.channel(channel.id)
+      const destination = parent ? (order ? listedChannel(parent) : store.channel(parent)) : undefined
+      if (retired || !viewer() || pending() || !row || row.type !== channel.type || !sameGuild(row) ||
+          (parent && (!destination || !sameGuild(destination)))) throw new Error('Channel access changed. Check this edit again.')
+      if (tags) {
+        if (row.parent_id !== parent || !destination || !FORUM_TYPES.has(destination.type) ||
+            (!can(P.MANAGE_THREADS, row) && row.owner_id !== store.data.state?.me.id)) throw new Error('Check this post again.')
+        const available = destination.available_tags ?? []
+        const changed = available.filter(t => !!row.applied_tags?.includes(t.id) !== pick.applied_tags.includes(t.id))
+        if (pick.applied_tags.some(id => !available.some(t => t.id === id)) ||
+            (changed.some(t => t.moderated) && !can(P.MANAGE_THREADS, destination))) throw new Error('Check this post’s tags again.')
+      } else if (!can(P.MANAGE_CHANNELS, row) || (destination && (destination.type !== 4 || (!step && !can(P.MANAGE_CHANNELS, destination))))) {
+        throw new Error('Choose a current category in this server.')
+      }
+      for (const original of positions.values()) {
+        const live = listedChannel(original.id)
+        if (!live || !sameGuild(live) || live.type !== original.type || !can(P.MANAGE_CHANNELS, live)) {
+          throw new Error('Channel access changed. Check this edit again.')
+        }
+      }
+      return row
+    }
+    // A revoke and regrant may both happen while the panel is closed.
+    // Check every accepted snapshot, even without an access event.
+    const check = () => {
+      try { liveRow() } catch { retire() }
+    }
+    const snapshot = store.onSnapshot(check)
+    const event = store.onEvent((type, data) => {
+      if (type === 'RESYNC' || pending()) retire()
+      else if (data?.id === channel.id || data?.id === parent || positions.has(data?.id)) check()
+    })
+    const send = async () => {
+      for (const earlier of previous) await earlier.done
+      // An order can also move siblings. A subsequent parent choice must
+      // never discard that batch. Simple replacement choices may coalesce.
+      if (retired || !viewer()) return
+      if (!tags && [...previous].some(earlier => earlier.uncertain)) {
+        entry.uncertain = true
+        throw new Error('The previous move could not be confirmed. Check the channel and try again.')
+      }
+      if (!current() && !order) return
+      const before = liveRow()
+      const moves = order?.(before)
+      if (order && !moves) throw new Error('The channel list changed. Move the channel again.')
+      if (moves && !moves.length) return
+      let result: Channel
+      try {
+        result = moves ? await applyOrder(guild, moves, positions, liveRow) : await api.patchChannel(channel.id, pick)
+      } catch (e) {
+        // A lost response does not establish whether the move committed.
+        // Do not dispatch a waiting replacement on that assumption.
+        if (!tags && (!(e instanceof ApiError) || !e.status || e.status >= 500)) entry.uncertain = true
+        throw e
+      }
+      const live = liveRow()
+      if (step || (order && channel.type === 4)) return
+      const value = (row: Channel) => tags ? row.applied_tags ?? [] : row.parent_id ?? null
+      const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+      const wanted = tags ? pick.applied_tags : pick.parent_id
+      if (result.id !== channel.id || result.type !== channel.type || (result.guild_id ?? store.data.state?.guild.id) !== guild ||
+          (tags && result.parent_id !== parent) || !equal(tags ? result.applied_tags : result.parent_id, wanted) ||
+          (!equal(value(live), value(before)) && !equal(value(live), wanted))) throw new Error('This channel changed. Check this edit again.')
+      // Keep the previous accepted value underneath the pending choice in
+      // case its replacement is refused. Never copy unrelated receipt fields.
+      if (!equal(value(live), wanted)) store.apply(tags ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', { ...live, ...pick })
+    }
+    let error: string | undefined
+    const entry: ChannelWrite = {
+      pick,
+      done: Promise.resolve().then(send).catch(e => { error = message(e) }).finally(() => {
+        snapshot()
+        event()
+        for (const scope of scopes) if (channelOrders.get(scope) === entry) channelOrders.delete(scope)
+        if (!current()) return
+        channelChoices.delete(key)
+        if (!retired) {
+          tellChoice(key, error)
+          if (origin === 'sidebar' && error) store.notice(error)
+        }
+      }),
+    }
+    for (const scope of scopes) channelOrders.set(scope, entry)
+    if (step) return entry.done.then(() => {
+      if (error && !retired && viewer()) throw new Error(error)
+    })
+    channelChoices.set(key, entry)
+    tellChoice(key)
+    return entry.done
+  }
+}
 
 function ChannelOverview({ state, channel }: { state: HubState; channel: Channel }) {
   const thread = THREAD_TYPES.has(channel.type)
   const category = channel.type === 4
   const session = useStore((d) => d.sessions[channel.id])
-  const feedback = useFeedback({ latestOnly: true })
   const viewer = store.viewerGuard()
   const guild = channel.guild_id ?? state.guild.id
-  const target = `${guild}:${channel.type}:${channel.id}:${deletedDrafts.get(channel.id) ?? 0}`
+  const target = channelTarget(channel, guild)
+  const { choose, pick, error } = useChannelChoice(channel, guild, target)
   useLayoutEffect(() => {
     const off = store.onEvent((type, data) => {
       if ((type === 'CHANNEL_DELETE' || type === 'THREAD_DELETE') && data.id === channel.id) {
@@ -1934,34 +2156,22 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   }, [channel.id])
   const access = useStore(d => d.accessVersion)
   const checking = useStore(d => d.pendingAccess?.has(guild) || d.pendingAccess?.has('*'))
-  const categoryChange = useRef(0)
   const pending = () => store.data.pendingAccess?.has(guild) || store.data.pendingAccess?.has('*')
-  // A channel patch returns a snapshot, including permissions. It must never
-  // put an earlier audience or editing capability back after a refresh.
-  const apply = (c: Channel) => {
-    if (viewer() && c.id === channel.id && !pending() && store.channel(channel.id) === channel) store.apply(thread ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', c)
-  }
   // The thread starter may edit its role without permission to rename it.
   const mayEdit = (row: Channel, role = false) =>
     can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, row) || (role && thread && row.owner_id === state.me.id)
-  const saveField = async (field: 'name' | 'topic' | 'parent_id' | 'role_line', value: string | null) => {
-    const request = field === 'parent_id' ? ++categoryChange.current : null
+  const saveField = async (field: 'name' | 'topic' | 'role_line', value: string | null) => {
     const matches = (row: Channel) => row.id === channel.id && row.type === channel.type && (row.guild_id ?? state.guild.id) === guild
     const current = () => {
       const live = store.channel(channel.id)
       if (!viewer() || !live || !matches(live) || pending() || access !== store.data.accessVersion ||
           !mayEdit(live, field === 'role_line')) throw new Error('Channel access changed. Check this edit again.')
-      if (field === 'parent_id' && value) {
-        const destination = store.channel(value)
-        if (!destination || destination.type !== 4 || (destination.guild_id ?? state.guild.id) !== guild) throw new Error('Choose a current category in this server.')
-      }
       return live
     }
     const before = current()[field]
     const result = field === 'role_line'
       ? await api.patchThread(channel.id, { role_line: value })
-      : await api.patchChannel(channel.id, field === 'name' ? { name: value! } : field === 'topic' ? { topic: value } : { parent_id: value })
-    if (request !== null && request !== categoryChange.current) return
+      : await api.patchChannel(channel.id, field === 'name' ? { name: value! } : { topic: value })
     const live = current()
     // Thread roles come back as one line with spaces collapsed (ThreadNames.setRole).
     const confirmed = field === 'name' ? !!result.name
@@ -2029,8 +2239,8 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
               className="settings-input settings-select"
               aria-label="Category"
               disabled={!editable}
-              value={channel.parent_id ?? ''}
-              onChange={(e) => void feedback.run(() => saveField('parent_id', e.target.value || null))}
+              value={(pick && 'parent_id' in pick ? pick.parent_id : channel.parent_id) ?? ''}
+              onChange={(e) => choose({ parent_id: e.target.value || null })}
             >
               <option value="">No category</option>
               {categories.map((c) => (
@@ -2043,10 +2253,10 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
         )}
         {forumPost && (
           <Item label="Tags" note={`Up to ${MAX_POST_TAGS} of the forum's tags.`} stack>
-            <TagPicker forum={forumPost} picked={channel.applied_tags ?? []} disabled={!editable && channel.owner_id !== state.me.id} onChange={(ids) => void feedback.run(() => api.patchChannel(channel.id, { applied_tags: ids }).then(apply))} />
+            <TagPicker forum={forumPost} picked={pick && 'applied_tags' in pick ? pick.applied_tags : channel.applied_tags ?? []} disabled={checking || (!editable && channel.owner_id !== state.me.id)} onChange={(ids) => choose({ applied_tags: ids })} />
           </Item>
         )}
-        <Feedback text={feedback.text} />
+        <Feedback text={error ? { ok: false, text: error } : null} />
       </Group>
       {FORUM_TYPES.has(channel.type) && (
         <Group title="Tags" note={can(P.MANAGE_CHANNELS, channel) ? `Up to ${MAX_FORUM_TAGS} tags people add to their posts, to sort and filter them. Moderators only: just people with Manage threads can apply that tag.` : 'You need Manage channels to change the tags.'}>

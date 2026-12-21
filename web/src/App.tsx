@@ -27,7 +27,7 @@ import { keptTab } from './tab-memory.ts'
 import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
 import { useInboxAlerts } from './inbox-alerts.ts'
-import { SettingsHost } from './Settings.tsx'
+import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
 import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { ChatMentions, Empty, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelCoversChat, panelShut, type ServicesScope } from './Panels.tsx'
@@ -1249,13 +1249,18 @@ function moveToActions(channel: Channel, at: SheetAt, show: (spec: SheetSpec) =>
   const state = store.data.state
   if (!state) return []
   const guild = channel.guild_id ?? state.guild.id
-  const targets = () => state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild && c.id !== channel.parent_id).sort(byChannelOrder)
+  const parent = channelParent(channel, guild)
+  const targets = () => state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild && c.id !== parent).sort(byChannelOrder)
   if (!targets().length) return []
   const viewer = store.viewerGuard()
-  const move = (category: Channel) => void api.patchChannel(channel.id, { parent_id: category.id }).then((moved) => {
-    const live = store.channel(channel.id)
-    if (viewer() && live) store.apply('CHANNEL_UPDATE', { ...live, parent_id: moved.parent_id, position: moved.position })
-  }, (e: Error) => store.notice(e.message))
+  const access = store.data.accessVersion
+  const move = (category: Channel) => {
+    // A sheet can finish its callback after its rows or grant have changed.
+    if (!viewer() || access !== store.data.accessVersion) return
+    if (store.channel(channel.id) !== channel || store.channel(category.id) !== category ||
+        channelParent(channel, guild) !== parent) return store.notice('The channel list changed. Choose a category again.')
+    moveChannel(channel, guild, category.id)
+  }
   const list = (): SheetSpec => ({ at, plain: true, title: W.moveTo, groups: [targets().map((c) => ({ label: c.name ?? '', icon: 'menu' as const, run: () => move(c) }))] })
   return [{ label: W.moveTo, icon: 'forward', run: () => show(list()), more: list }]
 }
@@ -2239,7 +2244,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const [drag, setDrag] = useState<{ id: string; category: boolean } | null>(null)
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
   const ended = () => (setDrag(null), setDrop(null))
-  useLayoutEffect(() => { ended() }, [scope, arrange])
+  useLayoutEffect(() => { ended() }, [scope, arrange, menuAccess])
   const source = (c: Channel): React.HTMLAttributes<HTMLElement> => arrange ? {
     draggable: true,
     onDragStart: (e) => {
@@ -2266,25 +2271,26 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const dragged = moving && state.channels.find((c) => c.id === moving.id)
     ended()
     if (!arrange || !moving || !drop || !target || !dragged || target.id === dragged.id || !inGuild(target) || !inGuild(dragged)) return
-    const parent = moving.category ? undefined : target.type === 4 ? target.id : parentOf(target)
-    const list = moving.category
-      ? categories.filter((c) => c.id !== dragged.id)
-      : state.channels.filter((c) => c.id !== dragged.id && c.type !== 4 && !THREAD_TYPES.has(c.type) && !isDm(c) && inGuild(c) && parentOf(c) === parent).sort(byChannelOrder)
-    list.splice(target.type === 4 && !moving.category ? 0 : list.findIndex((c) => c.id === target.id) + (drop.after ? 1 : 0), 0, dragged)
-    const moves = list.flatMap((c, position) => {
-      const reparent = c.id === dragged.id && parent !== undefined && parentOf(c) !== parent
-      return c.position !== position || reparent ? [{ id: c.id, position, ...(reparent ? { parent_id: parent } : {}) }] : []
-    })
-    if (moves.length) void api.reorderChannels(guild, moves).then(({ channels }) => {
-      // The response predates edits and removals received while dragging.
-      // Only accept order fields, and only if the position is still ours.
-      for (const c of channels) {
-        const original = byId(state.channels, c.id), live = store.channel(c.id)
-        if (!live || !original || !inGuild(live) || !moves.some(m => m.id === c.id)) continue
-        if (live.position !== original.position || live.parent_id !== original.parent_id) continue
-        store.apply('CHANNEL_UPDATE', { ...live, position: c.position, parent_id: c.parent_id })
-      }
-    }, (err: Error) => store.notice(err.message))
+    const parent = moving.category ? null : target.type === 4 ? target.id : parentOf(target)
+    const order = (source: Channel) => {
+      // The preceding move can have changed the source's parent while
+      // this drop was waiting. Rebuild one complete batch at dispatch.
+      const rows = store.data.state?.channels.filter(inGuild) ?? []
+      const visibleParents = new Set(rows.filter(c => c.type === 4).map(c => c.id))
+      const currentParent = (c: Channel) => c.parent_id && visibleParents.has(c.parent_id) ? c.parent_id : null
+      const list = moving.category
+        ? rows.filter(c => c.id !== source.id && c.type === 4).sort(byChannelOrder)
+        : rows.filter(c => c.id !== source.id && c.type !== 4 && !THREAD_TYPES.has(c.type) && !isDm(c) && currentParent(c) === parent).sort(byChannelOrder)
+      const into = target.type === 4 && !moving.category
+      const index = list.findIndex(c => c.id === target.id)
+      if (!into && index < 0) return
+      list.splice(into ? 0 : index + (drop.after ? 1 : 0), 0, source)
+      return list.flatMap((c, position) => {
+        const reparent = c.id === source.id && !moving.category && currentParent(c) !== parent
+        return c.position !== position || reparent ? [{ id: c.id, position, ...(reparent ? { parent_id: parent } : {}) }] : []
+      })
+    }
+    moveChannel(dragged, guild, parent, order)
   }
   const line = (id: string) => (drop?.id === id ? (drop.after ? ' drop-after' : ' drop-before') : '')
   // Picked threads that left the hub leave the selection.
