@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
-import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
+import { onlineHome, offersProjects, visibleHome } from './home-machine.ts'
 import { ProjectDialogs } from './NewProject.tsx'
 import { Icon } from './icons.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
@@ -54,7 +54,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       {machine && !firstRun && <GeneralProjects key={`${viewer}:${channel.id}:${machine}`} machine={machine} />}
       {firstRun && !thread && (
         <div className="start-steps">
-          <AskInGeneral channelId={channel.id} />
+          <AskInGeneral />
           <FirstSteps />
         </div>
       )}
@@ -65,16 +65,19 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
 // Losing the connection removes the entry point, but the owner can still
 // cancel or retry an open form. Never transfer it to a different machine.
 function GeneralProjects({ machine }: { machine: string }) {
-  const available = useStore(d => liveFleet(d) && offersProjects(d.machines.find(m => m.name === machine)))
+  const connected = useStore(d => onlineHome(d)?.machine === machine)
+  const available = useStore(d => offersProjects(d.machines.find(m => m.name === machine)))
   const [project, setProject] = useState(false)
   return (
     <>
-      {available && (
+      {connected && (
         <div className="start-project">
-          <p>One-off tasks fit here; for lasting work, start a new project.</p>
-          <button className="button small" onClick={() => setProject(true)}>
-            <Icon name="plus" size={16} /> <span>New project</span>
-          </button>
+          <p>Ask your agent here for one-off tasks. For lasting work, {available ? 'start a new project.' : 'ask your agent to help you set up a project.'}</p>
+          {available && (
+            <button className="button small" onClick={() => setProject(true)}>
+              <Icon name="plus" size={16} /> <span>New project</span>
+            </button>
+          )}
         </div>
       )}
       {project && <ProjectDialogs machine={machine} onClose={() => setProject(false)} />}

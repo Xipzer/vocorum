@@ -5,7 +5,7 @@ import type { store } from './store.ts'
 // Only the hub can assign Home. A channel's display name is not an identity.
 export function visibleHome(state: HubState | null) {
   const home = state?.general_agent
-  if (!state?.hub_owner || !home) return null
+  if (!state?.hub_owner || !home || !state.machines.includes(home.machine)) return null
   const guild = state.input_guild_id ?? state.guild.id
   return state.channels.some(c => c.id === home.channel_id && c.type === 0 && (c.guild_id ?? state.guild.id) === guild) ? home : null
 }

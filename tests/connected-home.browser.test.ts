@@ -1,0 +1,58 @@
+import { expect, test } from 'vitest'
+import { initHub } from '../src/config.ts'
+import { behaviour, startFold } from './fold-kit.ts'
+
+for (const phone of [false, true]) {
+  test.skipIf(!behaviour)(`connected Home on ${phone ? 'phone' : 'desktop'}: one-off help with and without project support`, async () => {
+    const f = await startFold()
+    try {
+      const { hub, demo } = f
+      const { paths, config } = hub.options
+      const home = await hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: config.guildId, name: 'general', type: 0 } })
+      const garden = await hub.store.addGuild('Garden')
+      initHub(paths, { generalAgent: { channelId: home.id, machine: 'workstation' } })
+      await hub.reload()
+      // Leave the second disposable server empty. Keep Home and the machine intact.
+      const initial = await hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: garden.id, type: 0 } })
+      await hub.twin.prisma.channel.delete({ where: { id: initial.id } })
+      const p = await f.page(phone ? 'phone' : 'desktop', { theme: phone ? 'dark' : 'vocorum' }, phone ? { ios: true } : { windows: true })
+      const here = `#/c/${home.id}`
+      await f.go(p, here)
+      const box = p.locator('.composer textarea')
+      await box.fill('Still a draft')
+      const start = p.locator('.channel-start')
+      const help = start.locator('.start-project p')
+      const create = start.locator('.start-project button')
+      await start.waitFor()
+      expect(await start.locator('.welcome-step').count()).toBe(0)
+      await expect.poll(() => help.allTextContents()).toEqual([expect.stringMatching(/one-off.*project/i)])
+      expect(await create.count()).toBe(0)
+      if (!phone) {
+        expect(await hub.twin.prisma.channel.count({ where: { guildId: garden.id } })).toBe(0)
+        await p.locator('.rail button[aria-label^="Garden"]').click()
+        const link = p.locator('.welcome > p').getByRole('button', { name: '#general' })
+        await link.waitFor()
+        expect(await p.locator('.welcome > p').innerText()).toBe('Ask your agent in #general.')
+        await link.click()
+        await expect.poll(() => new URL(p.url()).hash).toBe(here)
+        await expect.poll(() => box.inputValue()).toBe('Still a draft')
+      }
+      const hello = await fetch(hub.localUrl + '/hub/hello', {
+        method: 'POST', headers: { authorization: `Bot ${demo.credential}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ features: ['projects'] }),
+      })
+      expect(hello.status).toBe(200)
+      const publish = async () => hub.events.send('MACHINES_UPDATE', await hub.sessions.machines(), { hubOwner: true })
+      await publish()
+      await create.waitFor()
+      expect(await help.allTextContents()).toEqual([expect.stringMatching(/one-off.*start a new project/i)])
+      await demo.bot.destroy()
+      await expect.poll(() => hub.machineProjects.available('workstation')).toBe(false)
+      await publish()
+      await create.waitFor({ state: 'detached' })
+      expect(await help.count()).toBe(0)
+      expect(await box.inputValue()).toBe('Still a draft')
+      expect(new URL(p.url()).hash).toBe(here)
+    } finally { await f.stop() }
+  }, 45_000)
+}

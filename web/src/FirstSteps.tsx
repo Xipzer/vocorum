@@ -18,15 +18,13 @@ import { sessionActions } from './Sheet.tsx'
 const MACHINE = 'On the computer running my Vocorum hub, check whether Kimaki is installed and already set up. If it is missing, offline or still starting, explain what to do next. Ask me before installing anything, registering a machine or changing a service. Only for a new machine, after I confirm its name, use vocorum kimaki setup in the Vocorum folder. Check the connection and the Home #general assignment before reporting success.'
 const DISCORD = 'Move my Discord history into my Vocorum hub. In the Vocorum folder, follow docs/migrate-from-discord.md step by step. Ask me before each step that reads or changes my Discord, and check each step with vocorum doctor. Leave the copy of conversations to Discord off unless I turn it on.'
 
-// Where to ask: Home #general, where the first machine's agent answers. In #general itself, "here",
-// and what goes there. #general opens from the words once the hub says which channel it is.
-export function AskInGeneral({ channelId }: { channelId?: string }) {
+// An empty server can still have a working Home in another server.
+export function AskInGeneral() {
   const general = useStore(d => onlineHome(d)?.channel_id)
-  if (channelId && channelId === general) return <p>Once a machine is connected, ask anything here. One-off tasks fit here; for lasting work, start a new project.</p>
+  if (!general) return <p>Once Home is set up, ask your agent in #general.</p>
   return (
     <p>
-      Once Home is set up, ask your agent in{' '}
-      {general ? <button className="link-button" onClick={() => goTo(`#/c/${general}`)}>#general</button> : '#general'}.
+      Ask your agent in <button className="link-button" onClick={() => goTo(`#/c/${general}`)}>#general</button>.
     </p>
   )
 }
