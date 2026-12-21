@@ -2163,8 +2163,13 @@ class Store {
     }
   }
 
+  // The view reached this message by itself (it was on the screen): a chat he marked unread stays so.
+  reached(channelId: string, messageId: string) {
+    if (!(channelId in this.data.held)) this.markSeen(channelId, messageId)
+  }
+
+  // He chose to have it read: that also ends a Mark Unread, in the open chat too.
   markSeen(channelId: string, messageId?: string) {
-    if (channelId in this.data.held) return
     const last = messageId ?? this.lasts[channelId]
     if (!last || !snowflakeGt(last, this.data.seen[channelId])) return
     const seen = { ...this.data.seen, [channelId]: last }
@@ -2173,6 +2178,7 @@ class Store {
     // (the sidebar among them) would be drawn again for nothing.
     const { [channelId]: cleared, ...mentions } = this.data.mentions
     this.set(cleared ? { seen, mentions } : { seen })
+    this.release(channelId)
     // A quick pass through threads costs one request. If a badge went away,
     // send that batch this turn, while the view is still alive. A bulk
     // mark-read finishes adding all its channels before the first flush.
@@ -2296,7 +2302,7 @@ class Store {
     let cleared = false
     for (const id of channelIds) {
       const last = listed ? listed.upTo[id] : this.lasts[id]
-      if (!last || id in this.data.held || !snowflakeGt(last, seen[id]) || !this.channel(id)) continue
+      if (!last || !snowflakeGt(last, seen[id]) || !this.channel(id)) continue
       seen[id] = last
       entries.push([id, last])
       if (mentions[id]) {
@@ -2310,6 +2316,7 @@ class Store {
     this.keepSeen()
     this.queueBulk(entries)
     this.set(cleared ? { seen, mentions } : { seen })
+    for (const [id] of entries) this.release(id)
     window.clearTimeout(this.readTimer)
     if (cleared) queueMicrotask(this.flushReads)
     else this.readTimer = window.setTimeout(this.flushReads, 400)
@@ -2872,7 +2879,7 @@ class Store {
           if (isDm(channel)) this.liveDmPreview(channel.id, preview)
           else this.previews.set(channel.id, preview)
         }
-        if (news && this.readers.get(message.channel_id)?.()) this.markSeen(message.channel_id, message.id)
+        if (news && this.readers.get(message.channel_id)?.()) this.reached(message.channel_id, message.id)
         const typing = this.data.typing[message.channel_id]
         if (typing?.[message.author.id]) {
           const { [message.author.id]: _, ...rest } = typing

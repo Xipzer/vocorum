@@ -2533,7 +2533,7 @@ export function Chat({
   }, [stale, hasDestination])
   const readVisibleEnd = useCallback(() => {
     const last = renderedTail.current
-    if (last?.channel_id === channel.id && atEnd()) store.markSeen(channel.id, last.id)
+    if (last?.channel_id === channel.id && atEnd()) store.reached(channel.id, last.id)
   }, [channel.id, atEnd])
   useEffect(() => store.follow(channel.id, atEnd), [channel.id, atEnd])
   useEffect(() => {
@@ -3077,7 +3077,6 @@ export function Chat({
   const moreNew = Boolean(unread?.length && ((entry?.hasMore && unread[0]!.id === entry.list.find((m) => m.channel_id === channel.id && !m.private_reply)?.id) || entry?.gaps?.some((g) => !snowflakeGt(firstNew, g.before))))
   const markRead = () => {
     setCaughtUp(true)
-    store.release(channel.id)
     store.markSeen(channel.id)
   }
   const firstNewAt = firstNew ? byId.get(firstNew)?.timestamp : undefined
