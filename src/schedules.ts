@@ -599,7 +599,9 @@ export class Schedules {
     if (!pathname.startsWith('/client/schedules')) return undefined
     const method = req.method ?? 'GET'
     if (pathname === '/client/schedules' && method === 'GET') {
-      const { rows, revision } = await this.listed(v.userId, "user_id = ? AND status NOT IN ('cancelled', 'dismissed') ORDER BY COALESCE(next_at, last_run_at)", [v.userId])
+      // A message that was sent leaves after a day: a screen that was just too late to cancel it still
+      // finds its receipt here.
+      const { rows, revision } = await this.listed(v.userId, "user_id = ? AND status NOT IN ('cancelled', 'dismissed') AND (kind = 'reminder' OR status != 'done' OR last_run_at > ?) ORDER BY COALESCE(next_at, last_run_at)", [v.userId, Date.now() - 86_400_000])
       return { schedules: await this.withMessages(v.userId, rows), ...revision }
     }
     if (pathname === '/client/schedules' && method === 'POST') return this.create(v, await readJson(req, TEXT_LIMIT))
