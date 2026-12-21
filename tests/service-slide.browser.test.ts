@@ -40,17 +40,28 @@ async function scene(timer: boolean, app: boolean, delayed = '') {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true,
     userAgent: IOS_USER_AGENT.phone, reducedMotion: 'no-preference', serviceWorkers: 'block' })
   let ws: WebSocketRoute, seq = 0, owner = true, job = 'original', label = 'Before', held = delayed
-  const writes: string[] = [], reads: string[] = []
+  const writes: string[] = [], reads: string[] = [], failures: string[] = []
+  let lists = 0
   const send = (t: string, d: unknown) => ws.send(JSON.stringify({ t, d, s: ++seq }))
-  await context.routeWebSocket('**/*', socket => { ws = socket; send('HELLO', {}) })
+  await context.routeWebSocket('**/*', socket => {
+    if (socket.url() !== origin.replace('http:', 'ws:') + '/client/events') {
+      errors.push('Unexpected socket')
+      return socket.close()
+    }
+    ws = socket
+    send('HELLO', {})
+  })
   await context.route('**/*', async r => {
     const request = r.request(), url = new URL(request.url()), key = url.pathname
     const reject = () => { errors.push(`${request.method()} ${key}`); return r.abort() }
-    if (url.origin !== origin) return reject()
+    if (url.origin !== origin || (key.startsWith('/client/services') && url.search)) return reject()
     const reply = (what: string, json: object) => {
       const wait = held === what || held === `${what}-error`
-      return r.fulfill({ headers: wait ? { 'x-held': what } : {}, ...(held === `${what}-error`
-        ? { status: 503, json: { error: 'Obsolete failure' } } : { json }) })
+      // Both halves of timer History are held. Only the job fails.
+      const fail = held === `${what}-error` && !key.endsWith('/sample.timer/events')
+      if (fail) failures.push(`${request.method()} ${key}`)
+      return r.fulfill({ headers: wait ? { 'x-held': what } : {}, ...(fail
+        ? { status: 503, json: { error: `Fixture ${what} failure` } } : { json }) })
     }
     if (request.method() !== 'GET') {
       if (request.method() !== 'POST' || !/^\/client\/services\/(alpha\.service\/stop|(original|current)\.service\/start|sample\.timer\/stop)$/.test(key)) return reject()
@@ -68,6 +79,7 @@ async function scene(timer: boolean, app: boolean, delayed = '') {
     if (key === '/client/state') return reply('state', { me, device, guild, guilds: [guild], bot: { id: '510004' },
       users: [me], hub_owner: owner, machines: [], channels: [], threads: [], read: {}, features: [], favourites: [], commands: [], roles: [], members: [] })
     if (key === '/client/services') {
+      lists++
       if (held === 'panel-error' && panelOpen) held = 'list-error'
       return reply('list', { available: true, services: list(job, label) })
     }
@@ -76,7 +88,7 @@ async function scene(timer: boolean, app: boolean, delayed = '') {
       reads.push(unit)
       return reply('events', { events: [{ unit, at: Date.now(), kind: 'started', detail: `${label} ${unit}` }] })
     }
-    if (key.startsWith('/client/services/') || key.includes('terminal')) return reject()
+    if (!/^\/client\/(overview|schedules|bookmarks|routines|requests|hub\/update|avatars\/510002)$/.test(key)) return reject()
     return r.fulfill({ json: { machines: [], sessions: [], requests: [], schedules: [], bookmarks: [], messages: [], items: [], links: [] } })
   })
   if (app) await iosApp(context, origin, 'phone')
@@ -107,6 +119,9 @@ async function scene(timer: boolean, app: boolean, delayed = '') {
   const button = detail.locator('.service-actions button', { hasText: timer ? 'Run now' : 'Stop' })
   const confirm = p.locator('.sheet-layer .sheet-item', { hasText: timer ? 'Run now' : 'Stop' })
   const history = detail.locator('.history')
+  // The original inline error and the shared ErrorNote (including ListFailure).
+  // Count even a hidden note when an old reply should have been discarded.
+  const failure = panel.locator('.error, .error-note, [role="alert"]')
   const open = async () => {
     if (!await panel.count()) await p.locator('.machines-button').first().evaluate(el => (el as HTMLElement).click())
     if (!await detail.count()) {
@@ -192,12 +207,89 @@ async function scene(timer: boolean, app: boolean, delayed = '') {
       await frames()
     }
   }
-  return { p, panel, detail, button, confirm, history, reads, writes, open, ask, act, waiting, release, slide, frames, state, send,
+  return { p, panel, detail, button, confirm, history, failure, failures, reads, writes, lists: () => lists, open, ask, act, waiting, release, slide, frames, state, send,
     hold: (what: string) => { held = what } }
 }
 
 for (const app of [false, true]) {
   const mode = app ? 'app' : 'browser'
+  check(`service slide: ${mode} live list failure`, async () => {
+    const s = await scene(true, app, 'panel-error')
+    const before = s.lists()
+    expect(await s.failure.count()).toBe(0)
+    await s.release('list')
+    await s.failure.waitFor()
+    expect(s.failures).toEqual(['GET /client/services'])
+    expect(s.lists()).toBe(before)
+    expect(await s.panel.locator('.service-row', { hasText: 'Alpha Before' }).count()).toBe(1)
+    expect(await s.panel.locator('.service-row', { hasText: 'Sample Before' }).count()).toBe(1)
+    expect(s.reads).toEqual([])
+    expect(s.writes).toEqual([])
+  })
+  check(`service slide: ${mode} live control failure on replacement`, async () => {
+    const s = await scene(true, app)
+    const finish = await s.slide('replace')
+    await finish()
+    await s.history.getByText(/After current\.service/).first().waitFor()
+    s.hold('action-error')
+    await s.act()
+    await s.waiting('action')
+    await s.release('action')
+    await s.failure.waitFor()
+    expect(s.writes).toEqual(['/client/services/current.service/start'])
+    expect(s.failures).toEqual(['POST /client/services/current.service/start'])
+    expect(await s.history.textContent()).toContain('After current.service')
+    expect(await s.button.isEnabled()).toBe(true)
+  })
+  check(`service slide: ${mode} stale service failure after removal and return`, async () => {
+    const s = await scene(false, app)
+    s.hold('action-error')
+    await s.act()
+    await s.waiting('action')
+    const finish = await s.slide('remove')
+    await s.release('action')
+    expect.soft(await s.failure.count()).toBe(0)
+    await finish()
+    expect(s.failures).toEqual(['POST /client/services/alpha.service/stop'])
+    expect(s.writes).toEqual(['/client/services/alpha.service/stop'])
+    expect(await s.failure.count()).toBe(0)
+    expect(await s.button.isEnabled()).toBe(true)
+  })
+  for (const timer of [true, false]) {
+    const target = timer ? 'original.service' : 'alpha.service'
+    const events = timer ? ['original.service', 'sample.timer'] : [target]
+    const action = `/client/services/${target}/${timer ? 'start' : 'stop'}`
+    check(`service slide: ${mode} live history failure ${target}`, async () => {
+      const s = await scene(timer, app, 'events-error')
+      const finish = timer ? null : await s.slide('sibling')
+      expect(await s.failure.count()).toBe(0)
+      await s.release('events')
+      await s.failure.waitFor()
+      await finish?.()
+      expect(await s.failure.isVisible()).toBe(true)
+      expect(s.failures).toEqual([`GET /client/services/${target}/events`])
+      expect(s.reads.slice().sort()).toEqual(events)
+      expect(s.writes).toEqual([])
+      expect(await s.button.isEnabled()).toBe(true)
+    })
+    check(`service slide: ${mode} live control failure ${target}`, async () => {
+      const s = await scene(timer, app)
+      s.hold('action-error')
+      await s.act()
+      await s.waiting('action')
+      const finish = timer ? null : await s.slide('sibling')
+      expect(await s.failure.count()).toBe(0)
+      await s.release('action')
+      await s.failure.waitFor()
+      await finish?.()
+      expect(await s.failure.isVisible()).toBe(true)
+      expect(s.failures).toEqual([`POST ${action}`])
+      expect(s.writes).toEqual([action])
+      expect(s.reads.slice().sort()).toEqual(events)
+      expect(await s.history.textContent()).toContain(`Before ${target}`)
+      expect(await s.button.isEnabled()).toBe(true)
+    })
+  }
   for (const change of ['owner', 'pending', 'remove'] as const) {
     check(`service slide: ${mode} interrupt service stop ${change}`, async () => {
       const s = await scene(false, app)
@@ -259,7 +351,8 @@ for (const app of [false, true]) {
       expect.soft(await s.button.isEnabled()).toBe(true)
       if (await s.button.isEnabled()) await s.ask()
       await s.release('action')
-      expect(await s.detail.locator('.error').count()).toBe(0)
+      expect(s.failures).toEqual(['POST /client/services/original.service/start'])
+      expect(await s.failure.count()).toBe(0)
       expect(await s.confirm.count()).toBe(1)
       await s.confirm.click()
       await s.confirm.waitFor({ state: 'detached' })
@@ -324,10 +417,13 @@ for (const app of [false, true]) {
       const s = await scene(true, app, 'events-error')
       const finish = await s.slide(change)
       await s.release('events')
-      expect.soft(await s.detail.locator('.error').count()).toBe(0)
+      expect(s.failures).toEqual(['GET /client/services/original.service/events'])
+      expect.soft(await s.failure.count()).toBe(0)
       await finish()
       await s.open()
-      expect(await s.detail.locator('.error').count()).toBe(0)
+      const target = change === 'replace' ? 'current.service' : 'original.service'
+      await s.history.getByText(`After ${target}`, { exact: false }).first().waitFor()
+      expect(await s.failure.count()).toBe(0)
       expect(s.writes).toEqual([])
     }, 15000)
   }
@@ -337,7 +433,9 @@ for (const app of [false, true]) {
     await s.release('list')
     await finish()
     await s.panel.locator('.service-row', { hasText: 'Sample After' }).waitFor()
-    expect(await s.panel.locator('.error').count()).toBe(0)
+    expect(s.failures).toEqual(['GET /client/services'])
+    expect(await s.failure.count()).toBe(0)
+    expect(await s.panel.locator('.service-row', { hasText: 'Alpha After' }).count()).toBe(1)
     expect(s.writes).toEqual([])
   })
   check(`service slide: ${mode} fresh history outranks old decoded events`, async () => {
