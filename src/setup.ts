@@ -261,7 +261,9 @@ function launchdPlist(paths: HubPaths, repo: string) {
 
 export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ steps: Step[]; checks: Check[]; network: Network; listener: PrivateListenerConfig | null; pairing: { code: string; ttlMinutes: number } | null; open: string | null; devices: string | null }> {
   const set = loadConfig(paths)
-  const options: SetupOptions = asked.again && set && set.localAccess !== 'open' && deviceListener(set) ? { ...asked, open: false } : asked
+  // Its devices come in over the listener, or at the address of a proxy in front of the hub.
+  const stays = Boolean(asked.again && set && set.localAccess !== 'open' && (deviceListener(set) || set.publicUrl))
+  const options: SetupOptions = stays ? { ...asked, open: false } : asked
   const steps: Step[] = []
   const log = (s: Step) => {
     steps.push(s)
@@ -290,7 +292,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   // A hub open on this computer alone listens for the app here on loopback, with its own CA;
   // that needs openssl too, but the hub works in the browser without it.
   const before = loadConfig(paths)?.privateListener
-  const localOnly = options.open === true && !options.address && (!before || before.localApp === true)
+  const localOnly = (stays || options.open === true) && !options.address && (!before || before.localApp === true)
   const openssl = Boolean(await out(tool('openssl'), ['version']))
   if (!localOnly && !openssl) throw new Error(`openssl is missing. Install it first (the hub makes its own certificates with it)${WINDOWS ? ': Git for Windows includes it (https://git-scm.com/download/win)' : process.platform === 'darwin' ? '' : ': sudo apt install openssl'}.`)
 
@@ -322,7 +324,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   // This computer alone (open on it, no private network found, or a loopback address given): the
   // Vocorum app here pairs over loopback, and nothing else can.
   const loopback = network.address === '127.0.0.1' || network.address === '::1' ? network.address : null
-  const here = !kept && (!network.address || loopback !== null) && openssl
+  const here = !kept && !stays && (!network.address || loopback !== null) && openssl
   const noNetwork = here && !localOnly && !network.address
   if (here) {
     const at = loopback ?? '127.0.0.1'
@@ -516,5 +518,5 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   } finally {
     store.close()
   }
-  return { steps, checks, network, listener, pairing, open: open ? `http://localhost:${config.port}` : null, devices: publicUrl }
+  return { steps, checks, network, listener, pairing, open: open ? `http://localhost:${config.port}` : null, devices: publicUrl ?? existing?.publicUrl ?? null }
 }

@@ -32,14 +32,18 @@ say() { printf '\n%s\n' "$*"; }
 fail() { printf '\n%s\nEvery step by hand: https://github.com/Xipzer/vocorum/blob/main/docs/install.md\n' "$*" >&2; exit 1; }
 
 # One install at a time: two would delete each other's download and start the hub twice. The lock names
-# the process that has it; one whose process is gone is taken over. A folder that takes no lock is no reason to stop.
+# the process that has it, and the start of the computer it belongs to; one whose process is gone is taken over,
+# also when its number went to another program after a power cut. A folder that takes no lock is no reason to stop.
 lock=$HOME_DIR.installing
+boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.bootsessionuuid 2>/dev/null || :)
 mkdir -p "$(dirname "$HOME_DIR")"
-if ! ln -s $$ "$lock" 2>/dev/null; then
+if ! ln -s "$$:$boot" "$lock" 2>/dev/null; then
   other=$(readlink "$lock" || :)
-  if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then fail "Vocorum is already being installed there (process $other). Wait until it is done, then open the address it names."; fi
+  since=${other#*:}
+  other=${other%%:*}
+  if [ -n "$other" ] && [ "$since" = "$boot" ] && kill -0 "$other" 2>/dev/null; then fail "Vocorum is already being installed there (process $other). Wait until it is done, then open the address it names."; fi
   rm -f "$lock"
-  ln -s $$ "$lock" 2>/dev/null || :
+  ln -s "$$:$boot" "$lock" 2>/dev/null || :
 fi
 trap 'rm -f "$lock"' EXIT
 trap 'exit 130' HUP INT TERM

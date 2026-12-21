@@ -118,9 +118,13 @@ test.skipIf(!unix)('a second install at the same time waits its turn, and one th
   expect((await ended)[0]).toBe(0)
   expect(fs.readdirSync(home)).toEqual(['vocorum'])
   const gone = spawnSync(process.execPath, ['-e', '']).pid
-  fs.symlinkSync(String(gone), path.join(home, 'vocorum.installing'))
-  expect(install().code).toBe(0)
-  expect(fs.readdirSync(home)).toEqual(['vocorum'])
+  const boot = spawnSync('sh', ['-c', 'cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.bootsessionuuid'], { encoding: 'utf8' }).stdout.trim()
+  // Its process is gone; or the computer started again since, and its number is another program's now.
+  for (const left of [`${gone}:${boot}`, `${process.pid}:before-the-power-cut`]) {
+    fs.symlinkSync(left, path.join(home, 'vocorum.installing'))
+    expect(install().code).toBe(0)
+    expect(fs.readdirSync(home)).toEqual(['vocorum'])
+  }
 })
 
 // A built checkout whose hub is this one line.
@@ -184,6 +188,15 @@ test('installing again keeps a hub whose devices sign in that way', async () => 
   // One open on this computer stays open, and --open alone still opens it: the person says so.
   expect((await setup(paths, { ...again, again: false })).open).toBe('http://localhost:47999')
   expect((await setup(paths, again)).open).toBe('http://localhost:47999')
+})
+
+test('installing again keeps the sign-in of a hub behind a proxy, and gives it no other way in', async () => {
+  const paths = hubPaths(path.join(root, 'state'))
+  initHub(paths, { port: 47999, publicUrl: 'https://hub.example.ts.net' })
+  const kept = await setup(paths, { ...built('process.exit(1)'), again: true })
+  expect(kept).toMatchObject({ open: null, listener: null, devices: 'https://hub.example.ts.net' })
+  const config = loadConfig(paths)!
+  expect([config.localAccess ?? null, config.privateListener ?? null]).toEqual([null, null])
 })
 
 test('setup says at once why the hub did not start', async () => {
