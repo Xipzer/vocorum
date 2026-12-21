@@ -7,7 +7,7 @@
 // A Briefing in a page (docs/briefing.md) keeps its draft here, since the page has no
 // storage, and its Send is checked and worded here with the model the kit draws it with.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, call } from './api.ts'
 import { store, useStore } from './store.ts'
 import { navigationViewer } from './navigation-viewer.ts'
@@ -141,11 +141,20 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
   const attachment = fileId(version)
   const identity = `${viewer ?? 'hidden'}:${thread}:${item.id}:${version.v}:${attachment ?? version.at}:${reloads}`
   const src = useMemo(() => pageSrc(version), [identity]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [asked, setAsked] = useState<{ url: URL; settle: (open: boolean) => void } | null>(null)
+  const [asked, setAsked] = useState<{ url: URL; identity: string; settle: (open: boolean) => void } | null>(null)
+  // A request belongs to the page that made it. Another version, a replacement or a reload is a
+  // different page: the request is refused for the one that went, never answered for the new one.
+  const gone = asked && asked.identity !== identity ? asked : null
+  useLayoutEffect(() => {
+    if (!gone) return
+    gone.settle(false)
+    // Its opener was the page that went: keep the keyboard in the Workspace.
+    if (document.activeElement === document.body) frame.current?.closest<HTMLElement>('.workspace-pop')?.focus({ preventScroll: true })
+  }, [gone])
   const text = useText(source ? version.url : null)
   const frame = useRef<HTMLIFrameElement>(null)
   // Bind both kinds of answer to the displayed file. The list can have holes.
-  const view = { display, onCompose, onV, thread, item: item.id, hub: item, title: item.title, v: version.v, attachment, newest: item.v, last: item.versions.length - 1 }
+  const view = { display, onCompose, onV, thread, item: item.id, hub: item, title: item.title, v: version.v, attachment, newest: item.v, last: item.versions.length - 1, identity }
   // A replacement page is a new action target, even under the same item ID.
   const lastAction = useRef<{ attachment?: string; at: number } | null>(null)
   // Times on the steady clock: a time sync stepping the wall clock must not open or shut these.
@@ -186,6 +195,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         state.asking = true
         return setAsked({
           url,
+          identity: state.identity,
           settle: (open) => {
             state.asking = false
             setAsked(null)
@@ -387,7 +397,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           <p>This version has no page to show.</p>
         </div>
       )}
-      {asked && (
+      {asked && !gone && (
         <Dialog
           title="Open this link?"
           onClose={() => asked.settle(false)}

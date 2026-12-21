@@ -272,7 +272,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   }, [phone, mode, item?.id, item?.output?.kind, menuAt, items])
   const close = () => {
     const now = opener && openerNow(opener)
-    const back = now?.getClientRects().length && !now.matches(':disabled')
+    // Opened by its address (a reload, a link, Back), nothing had focus: the page body is no opener.
+    const back = now && now !== document.body && now.getClientRects().length && !now.matches(':disabled')
       ? now : document.querySelector<HTMLElement>('.app > .chat .chat-history')
     focusBack(back, box.current)
     onClose()

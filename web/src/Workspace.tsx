@@ -253,6 +253,8 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
     const items = viewer.ids.map(id => files.get(id)).filter((a): a is Attachment => !!a)
     return items.length === viewer.ids.length ? items.map(a => ({ url: a.url, name: a.filename, size: a.size, width: a.width, height: a.height })) : null
   }, [viewer, output.versions])
+  // A picture that goes ends the view. Its return is not a request to show it again.
+  useLayoutEffect(() => { if (viewer && !pictures) setViewer(null) }, [viewer, pictures])
   const textKinds: Kind[] = ['markdown', 'table', 'code']
   const text = useText(textKinds.includes(output.kind) ? url : null)
   const ext = attachment.filename.split('.').pop()?.toLowerCase() ?? ''
