@@ -2,10 +2,14 @@ import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schedule } from './api.ts'
 import { store } from './store.ts'
 
+// Returning to a pending cancellation is distinct from a new scoped check.
+export function cancellingSchedule(row?: Schedule) {
+  return row ? busy(row) : [...pending.values()].some(current => current())
+}
+
 // Dashboard tabs and channel scopes remount Scheduled. A DELETE still belongs
 // to its viewer and schedule until it settles, even with no panel mounted.
 const pending = new Map<string, () => boolean>()
-const errors = new WeakMap<Schedule, string>()
 const listeners = new Set<() => void>()
 let revision = 0
 function changed() {
@@ -18,14 +22,56 @@ function subscribe(listener: () => void) {
 }
 const busy = (row: Schedule) => pending.get(row.id)?.() ?? false
 
-async function cancel(row: Schedule) {
+// A question and its refusal belong to the exact list row and the access
+// it showed. Even an identical replacement starts a new question.
+// A fresh question can still cancel an owned message in an inaccessible channel.
+type Target = { key: number; access: string; error?: string }
+let serial = 0
+let targets = new Map<Schedule, Target>()
+function destination(row: Schedule) {
+  const channel = store.channel(row.channel_id)
+  const { pendingAccess } = store.data
+  const guild = store.guildOf(row.channel_id)
+  if (pendingAccess?.has('*') || (channel && guild && pendingAccess?.has(guild))) return 'checking'
+  return channel ? `listed:${guild}` : 'missing'
+}
+function refresh() {
+  if (!targets.size && !store.data.scheduled.length) return
+  const next = new Map<Schedule, Target>()
+  let retired = targets.size !== store.data.scheduled.length
+  for (const row of store.data.scheduled) {
+    const old = targets.get(row)
+    const access = destination(row)
+    if (old?.access === access) next.set(row, old)
+    else {
+      next.set(row, { key: ++serial, access })
+      retired = true
+    }
+  }
+  targets = next
+  if (retired) changed()
+}
+if (typeof window !== 'undefined') {
+  refresh()
+  store.onScheduled(refresh)
+  store.onSnapshot(refresh) // Only after the snapshot and intervening events agree.
+  store.onEvent(type => {
+    if (type === 'CHANNEL_DELETE' || type === 'THREAD_DELETE' || type === 'CHANNEL_CREATE' || type === 'THREAD_CREATE' ||
+        type === 'CHANNEL_UPDATE' || type === 'THREAD_UPDATE') refresh()
+  })
+}
+
+async function cancel(row: Schedule, target: Target) {
   const viewer = store.viewerGuard()
   // The same id can already be showing a new occurrence or a failure. Only
   // the exact row the user acted on can be retired by this acknowledgement.
   const current = () => viewer() && store.data.scheduled.includes(row)
-  if (!current() || busy(row)) return
+  // Losing the question cannot undo a confirmed cancellation or a post.
+  // Only the original target may dispatch or show a refusal.
+  const attributable = () => targets.get(row) === target
+  if (!current() || !attributable() || busy(row)) return
   pending.set(row.id, viewer)
-  errors.delete(row)
+  delete target.error
   changed()
 
   // The pending list drops completed posts. Keep their receipt until the
@@ -38,7 +84,7 @@ async function cancel(row: Schedule) {
     const answer = await api.forget(row.id)
     if (!current()) return
     if (!answer || typeof answer !== 'object' || !('cancelled' in answer) || answer.cancelled !== row.id) {
-      errors.set(row, 'The hub did not confirm this cancellation.')
+      if (attributable()) target.error = 'The hub did not confirm this cancellation.'
       return
     }
     store.upsertScheduled({ ...row, status: 'cancelled' })
@@ -55,7 +101,7 @@ async function cancel(row: Schedule) {
         return
       }
     }
-    errors.set(row, error instanceof Error ? error.message : 'Could not cancel this message.')
+    if (attributable()) target.error = error instanceof Error ? error.message : 'Could not cancel this message.'
   } finally {
     stop()
     if (pending.get(row.id) === viewer) pending.delete(row.id)
@@ -70,5 +116,8 @@ async function cancel(row: Schedule) {
 
 export function useScheduledCancellation() {
   useSyncExternalStore(subscribe, () => revision)
-  return { busy, cancel, errors }
+  return (row: Schedule) => {
+    const target = targets.get(row)!
+    return { key: target.key, busy: busy(row), error: target.error, cancel: () => void cancel(row, target) }
+  }
 }

@@ -477,7 +477,8 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
 }
 
 type DashboardActions = { onClose: () => void; onOpen: Open; onJump: Jump; show: (view: DashboardView) => void }
-function AgentTabs({ tab = 'busy', channelId, onOpen, onJump, onClose, show }: DashboardActions & { tab?: AgentTab; channelId?: string }) {
+function AgentTabs({ view, onOpen, onJump, onClose, show }: DashboardActions & { view: Extract<DashboardView, { kind: 'agents' }> }) {
+  const { tab = 'busy', channelId } = view
   const waiting = useWaiting().length
   return <>
     <div className="panel-meta dashboard-tabs"><PanelTabs<AgentTab> instant label="Agents" value={tab} onChange={next => show({ kind: 'agents', tab: next })} tabs={[
@@ -485,7 +486,7 @@ function AgentTabs({ tab = 'busy', channelId, onOpen, onJump, onClose, show }: D
       { id: 'scheduled', label: 'Scheduled' },
     ]} /></div>
     {tab === 'scheduled' ? <EmbeddedPanels value>
-      <ScheduledPanel key={channelId ?? 'all'} channelId={channelId} onOpen={onOpen} onJump={onJump} onClose={onClose} />
+      <ScheduledPanel key={channelId ?? 'all'} opening={view} channelId={channelId} onOpen={onOpen} onJump={onJump} onClose={onClose} />
     </EmbeddedPanels> : <div key={tab} className="panel-body" {...liveRows}><OverviewBody only={tab} onOpen={onOpen} /></div>}
   </>
 }
@@ -498,7 +499,7 @@ export function DashboardPanel({ view, services, ...actions }: DashboardActions 
   useKeepTab(view.kind, view.tab ?? (agents ? 'busy' : 'stats'), !(agents && view.chosen === false), agents ? waits.map(waitKey) : undefined)
   return (
     <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'bolt'} kind={view.kind} anchor={`.${view.kind}-button, .user-panel-more`} onClose={actions.onClose}>
-      {view.kind === 'agents' ? <AgentTabs {...actions} tab={view.tab} channelId={view.channelId} />
+      {view.kind === 'agents' ? <AgentTabs {...actions} view={view} />
         : <MachineTabs tab={view.tab} setTab={tab => actions.show({ kind: 'machines', tab })} onOpen={actions.onOpen} services={services} />}
     </Panel>
   )

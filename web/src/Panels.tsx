@@ -9,7 +9,7 @@ import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
 import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { useScheduledCancellation } from './scheduled-cancel.ts'
+import { cancellingSchedule, useScheduledCancellation } from './scheduled-cancel.ts'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
 import { below, measured, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { drawerPull } from './gesture.ts'
@@ -1970,9 +1970,9 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
 }
 
 // A reminder: due ones lead with Done and Later; upcoming ones say when, and can go.
+const removingReminders = new WeakSet<Reminder>()
 function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { reminder: Reminder; due: boolean; onJump: Jump; onOpen: (id: string) => void; fullText?: boolean }) {
   const { row, current, sheet, setSheet, error, setError } = useSavedRow(r)
-  const removing = useRef<Reminder | null>(null)
   const channel = useStore(() => store.channel(r.channel_id))
   const where = channel ? (isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : `#${plain(channel.name ?? '')}`) : 'a channel you can no longer see'
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
@@ -1981,10 +1981,10 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   const go = () => current() && (r.message_id ? onJump(r.channel_id, r.message_id) : onOpen(r.channel_id))
   // Done dismisses a fired one on every device; the cross cancels an upcoming one.
   const done = () => {
-    if (!current() || removing.current === r) return
-    removing.current = r
+    if (!current() || removingReminders.has(r)) return
+    removingReminders.add(r)
     void api.forget(r.id).then(() => { if (current()) store.dropReminder(r.id) }, (e: Error) => { if (current()) setError(e.message) })
-      .finally(() => { if (removing.current === r) removing.current = null })
+      .finally(() => removingReminders.delete(r))
   }
   const cancel = !due && (
     <button className="icon-button reminder-cancel" onClick={done} aria-label="Cancel reminder" title="Cancel reminder">
@@ -2008,7 +2008,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
       </NotificationRow>
       {due && (
         <span className="reminder-actions">
-          <button className="button" onClick={(e) => current() && removing.current !== r && setSheet(remindSheet(below(e.currentTarget), { reminder: r, current }, setError))}>
+          <button className="button" onClick={(e) => current() && !removingReminders.has(r) && setSheet(remindSheet(below(e.currentTarget), { reminder: r, current }, setError))}>
             Later
           </button>
           <button className="button" onClick={done}>
@@ -2025,8 +2025,25 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
 // time, or its repeat), where, and what; a failed one says why. The cross cancels it.
 const USUAL_ROUTINE = new Set(['active', 'planned', 'pending'])
 
-export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channelId?: string; onClose: () => void; onOpen: (id: string) => void; onJump: Jump }) {
+export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: { channelId?: string; opening?: object; onClose: () => void; onOpen: (id: string) => void; onJump: Jump }) {
   const machineName = useMachineName()
+  // The viewer's messages and reminders come from one GET. Its store entry
+  // owns event replay, newer reads and viewer changes, including Inbox retry.
+  const read = useStore(d => d.inboxReads?.reminders)
+  const checkingAccess = useStore(d => !!d.pendingAccess)
+  const viewer = store.viewerGuard()
+  const refresh = () => {
+    if (!viewer() || !store.data.state || store.data.pendingAccess) return
+    void store.loadInboxList('reminders', row => 'kind' in row ? cancellingSchedule(row) : removingReminders.has(row)).catch(() => {})
+  }
+  const opened = useRef<object | null | undefined>(null)
+  useLayoutEffect(() => {
+    if (opened.current === opening) return
+    opened.current = opening
+    // A scoped Check Scheduled always reads. Returning to the all-channels
+    // tab during a DELETE keeps its original row and pending receipt.
+    if (channelId || !cancellingSchedule()) refresh()
+  }, [opening])
   const all = useStore((d) => d.scheduled)
   useStore(d => d.state?.channels)
   useStore(d => d.state?.threads)
@@ -2037,6 +2054,8 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
     .map((m) => ({ ...m, routines: m.routines.filter((r) => !channelId || r.channel_id === channelId || r.thread_id === channelId) }))
     .filter((m) => m.routines.length)
   const routineCount = routines.reduce((n, m) => n + m.routines.length, 0)
+  const cached = list.length + reminders.length > 0
+  const status = checkingAccess ? 'loading' : read
   const where = (id: string) => {
     const c = store.channel(id)
     return c ? (isDm(c) ? `@${dmName(c, store.data.state?.me.id ?? '')}` : `#${plain(c.name ?? '')}`) : 'a channel you can no longer see'
@@ -2045,19 +2064,26 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
     <Panel title="Scheduled" icon="clock" count={list.length + reminders.length + routineCount} onClose={onClose}>
       <div className="panel-body scheduled-list" {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
+        {status === 'failed' ? <InboxRead
+          error={`Could not load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
+          retry={() => { if (store.data.inboxReads?.reminders === 'failed') refresh() }}
+        /> : status !== 'ready' && <div role="status" className="panel-note">
+          {cached ? 'Updating scheduled messages and reminders…' : 'Loading scheduled messages and reminders…'}
+        </div>}
         {list.length > 0 && (
           <div className="panel-section">
             Messages <span className="num">{list.length}</span>
           </div>
         )}
-        {list.map((s) => (
-          <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-row-action="" data-edge={s.status === 'failed' ? 'failed' : undefined}>
-            <NotificationRow target={JSON.stringify([s.channel_id, s.next_at, s.cron, s.status, s.content])} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled Message" desk={
-              <button className="icon-button reminder-cancel" disabled={cancellation.busy(s)} onClick={() => void cancellation.cancel(s)} aria-label="Cancel scheduled message" title="Cancel">
+        {list.map((s) => {
+          const action = cancellation(s)
+          return <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-row-action="" data-edge={s.status === 'failed' ? 'failed' : undefined}>
+            <NotificationRow key={action.key} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled Message" desk={
+              <button className="icon-button reminder-cancel" disabled={action.busy} onClick={action.cancel} aria-label="Cancel scheduled message" title="Cancel">
                 <Icon name="close" size={16} />
               </button>
             } held={[
-              { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this message?', label: 'Cancel Message' }, disabled: cancellation.busy(s), run: () => void cancellation.cancel(s) },
+              { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this message?', label: 'Cancel Message' }, disabled: action.busy, run: action.cancel },
             ]}>
               <button className="reminder-main" disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
                 <span className="reminder-when num">
@@ -2067,11 +2093,11 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
                 </span>
                 <span className="reminder-text">{plain(s.content)}</span>
                 {s.status === 'failed' && s.last_result && <span className="reminder-error">{s.last_result}</span>}
-                {cancellation.errors.has(s) && <span className="reminder-error" role="alert">{cancellation.errors.get(s)}</span>}
+                {action.error && <span className="reminder-error" role="alert">{action.error}</span>}
               </button>
             </NotificationRow>
           </div>
-        ))}
+        })}
         {reminders.length > 0 && (
           <div className="panel-section">
             Reminders <span className="num">{reminders.length}</span>
@@ -2115,7 +2141,7 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
           </Fragment>
         ))}
         {routineCount > 0 && <p className="panel-note">Routines are edited in Kimaki.</p>}
-        {list.length === 0 && reminders.length === 0 && routineCount === 0 && (
+        {status === 'ready' && !cached && routineCount === 0 && (
           <Empty icon="clock" title="Nothing scheduled">
             Right-click Send, or hold it on a phone, to post a message later.
           </Empty>

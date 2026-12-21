@@ -441,9 +441,18 @@ class Store {
     return () => this.listeners.delete(listener)
   }
 
+  // List reads, directly opened destinations and the start of an access
+  // check can interrupt a question even while a slide holds subscribers.
+  private scheduleListeners = new Set<() => void>()
+  onScheduled(listener: () => void) {
+    this.scheduleListeners.add(listener)
+    return () => this.scheduleListeners.delete(listener)
+  }
+
   private set(patch: Partial<Data>) {
     const sessions = this.data.sessions
     this.data = { ...this.data, ...patch }
+    if (patch.scheduled || patch.opened || patch.pendingAccess) for (const check of this.scheduleListeners) check()
     if (patch.services !== undefined) for (const check of this.serviceListeners) check()
     if (patch.sessions && patch.sessions !== sessions) for (const [id, told] of this.sessionListeners) if (sessions[id] !== patch.sessions[id]) for (const listener of told) listener()
     if (this.applying) this.untold = true
@@ -822,7 +831,7 @@ class Store {
   // evidence that the list is empty. Retry only the list that failed.
   private inboxLoads = new Map<InboxList, symbol>()
   private scheduleChanges: Set<string> | null = null
-  async loadInboxList(list: InboxList) {
+  async loadInboxList(list: InboxList, cancelling?: (row: Schedule | Reminder) => boolean) {
     if (list === 'requests' && this.data.state?.hub_owner === false) return
     const key = Symbol()
     this.inboxLoads.set(list, key)
@@ -846,14 +855,22 @@ class Store {
         const changed = this.scheduleChanges = new Set<string>()
         try {
           const { schedules } = await api.schedules()
-          if (this.inboxLoads.get(list) !== key) return
+          // A pending access check will issue its own authorised read.
+          if (this.inboxLoads.get(list) !== key || this.data.pendingAccess) return
           const untouched = schedules.filter(s => !changed.has(s.id))
+          // A manual check can overlap a confirmed DELETE. Keep its exact
+          // target only if the hub still reports the very same occurrence.
+          const merge = <T extends Schedule | Reminder>(previous: T[], next: T[]) => {
+            const pending = new Map(previous.filter(s => cancelling?.(s)).map(s => [s.id, s]))
+            return [...next.map(s => {
+              const prior = pending.get(s.id)
+              return prior && sameFields(prior, s) ? prior : s
+            }), ...previous.filter(s => changed.has(s.id))]
+          }
+          const reminders = untouched.filter(s => s.kind === 'reminder' && s.status !== 'cancelled' && s.status !== 'dismissed')
           this.set({
-            reminders: sortReminders([
-              ...untouched.filter(s => s.kind === 'reminder' && s.status !== 'cancelled' && s.status !== 'dismissed').map(toReminder),
-              ...(this.data.reminders ?? []).filter(r => changed.has(r.id)),
-            ]),
-            scheduled: sortScheduled([...untouched.filter(waiting), ...this.data.scheduled.filter(s => changed.has(s.id))]),
+            reminders: sortReminders(merge(this.data.reminders ?? [], reminders.map(toReminder))),
+            scheduled: sortScheduled(merge(this.data.scheduled, untouched.filter(waiting))),
           })
         } finally {
           if (this.scheduleChanges === changed) this.scheduleChanges = null
@@ -2724,8 +2741,10 @@ class Store {
   }
 
   guildOf(channelId: string): string | undefined {
-    const state = this.data.state
-    return this.channel(channelId)?.guild_id ?? state?.guild.id
+    const channel = this.channel(channelId)
+    // The viewer may have no primary guild. Direct messages belong to @me
+    // even when a channel arrives without the snapshot's guild_id.
+    return isDm(channel) ? DM_GUILD : channel?.guild_id ?? this.data.state?.guild?.id
   }
 
   // Slash commands registered in the channel's guild.
