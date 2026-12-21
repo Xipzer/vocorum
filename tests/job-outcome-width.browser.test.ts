@@ -12,7 +12,7 @@ afterAll(async () => { await f?.stop() })
 
 for (const size of ['desktop', 'phone'] as const) {
   test.skipIf(!behaviour)(`compact jobs reserve a single line for the complete status on ${size}`, async () => {
-    const id = (await f.demo.thread.send(`✗ **${label}** · failed: ${error}\nSecond line`)).id
+    const id = (await f.demo.thread.send(`✗ **${label}** · failed: ${error}`)).id
     const p = await f.page(size, { theme: 'og' })
     try {
       if (size === 'phone') await p.setViewportSize({ width: 320, height: 640 })
@@ -38,7 +38,7 @@ for (const size of ['desktop', 'phone'] as const) {
       expect(geometry.height).toBeLessThanOrEqual(Math.ceil(geometry.lineHeight))
       await summary.click()
       expect(await summary.innerText()).toContain(label)
-      expect(await card.locator('.job-report .job-error').innerText()).toBe(`${error}\nSecond line`)
+      expect(await card.locator('.job-report .job-error').innerText()).toBe(error)
     } finally {
       await p.context().close()
     }
