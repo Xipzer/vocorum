@@ -9,6 +9,12 @@
 //
 // What a power cut may still take is what no flush has covered yet. So nobody is told of it first:
 // an answer to a write, and the news of a message, wait for settled().
+//
+// A flush the disk refused is the end of that log for this process. Linux may drop what it could not
+// write and let the next flush succeed, so a later success proves nothing of what came before: from
+// there on every write is answered as not saved, and the log is not folded into its database either.
+// The hub starts again (onRefused): SQLite then reads the log with its checksums, and start() writes
+// all of it into the database before anything new is called saved.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,6 +31,15 @@ const CLEAN_AFTER = 100
 const CLEAN_ITSELF_PAGES = 8000
 
 const logs = new Set<LogSync>()
+const listeners = new Set<(error: Error) => void>()
+// Databases whose log the disk refused: held, so that nothing closes them before the process ends.
+const unproven: DatabaseSync[] = []
+
+// Told once, when a disk refuses a log for the first time.
+export function onRefused(listener: (error: Error) => void) {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
 
 // Resolves when every commit made before the call is on the disk; rejects when the disk refused.
 export async function settled(): Promise<void> {
@@ -41,6 +56,7 @@ export class LogSync {
   private timer: ReturnType<typeof setTimeout> | null = null
   private cleaned = 0
   private cleaning = false
+  private refused: Error | null = null
 
   private constructor(
     private readonly db: DatabaseSync,
@@ -55,6 +71,10 @@ export class LogSync {
     if ((db.prepare('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined)?.journal_mode !== 'wal') return null
     let fd: number | null = null
     try {
+      // What an earlier run left in the log, read and checked by SQLite just now, goes into the
+      // database and onto the disk; the log begins again. Nothing at all after an ordinary stop.
+      const left = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }
+      if (left.busy) throw new Error('Another program is reading the database')
       // The first read makes the log. It stays the same file for as long as this connection is open.
       db.prepare('SELECT count(*) FROM sqlite_schema').get()
       fd = fs.openSync(`${file}-wal`, 'r+')
@@ -83,7 +103,7 @@ export class LogSync {
 
   // After a statement ran: outside a transaction what it wrote is committed; inside one, COMMIT says so.
   ran(sql: string) {
-    if (this.db.isTransaction || READS.test(sql)) return
+    if (this.refused || this.db.isTransaction || READS.test(sql)) return
     this.made++
     this.timer ??= setTimeout(() => {
       this.timer = null
@@ -94,7 +114,8 @@ export class LogSync {
   async settled(): Promise<void> {
     const upTo = this.made
     // A flush that was running when the commit was made may have missed it: the next one has it.
-    while (this.kept < upTo) await (this.round ??= this.flush())
+    while (this.kept < upTo && !this.refused) await (this.round ??= this.flush())
+    if (this.refused) throw this.refused
   }
 
   private async flush() {
@@ -103,9 +124,20 @@ export class LogSync {
       await datasync(this.fd)
       this.kept = upTo
       this.clean()
+    } catch (error) {
+      this.refuse(error as Error)
     } finally {
       this.round = null
     }
+  }
+
+  private refuse(cause: Error) {
+    this.refused = new Error(`The disk refused to keep ${path.basename(this.file)}: nothing is saved until the hub starts again`, { cause })
+    unproven.push(this.db)
+    // Nor does SQLite move this log into the database by itself.
+    if (this.db.isOpen) this.db.exec('PRAGMA wal_autocheckpoint = 0')
+    console.error('[sqlite]', this.refused)
+    for (const tell of listeners) tell(this.refused)
   }
 
   private clean() {
@@ -114,17 +146,25 @@ export class LogSync {
     this.cleaned = this.kept
     readAside(this.file, 'PRAGMA wal_checkpoint(PASSIVE)')
       // Without the thread SQLite cleans up inside a commit again, at the pages it does so by itself.
-      .catch(() => { if (this.db.isOpen) this.db.exec('PRAGMA wal_autocheckpoint = 1000') })
+      .catch(() => { if (this.db.isOpen && !this.refused) this.db.exec('PRAGMA wal_autocheckpoint = 1000') })
       .finally(() => { this.cleaning = false })
   }
 
-  // Before the database closes. A flush still running keeps the file until it is done.
-  close() {
+  // Before the database closes. A flush still running keeps the file until it is done. False when the
+  // disk refused: the last connection to close folds the log into the database, so it stays open.
+  close(): boolean {
     logs.delete(this)
     if (this.timer) clearTimeout(this.timer)
-    if (this.kept < this.made) fs.fdatasyncSync(this.fd)
-    this.kept = this.made
+    if (!this.refused && this.kept < this.made) {
+      try {
+        fs.fdatasyncSync(this.fd)
+        this.kept = this.made
+      } catch (error) {
+        this.refuse(error as Error)
+      }
+    }
     if (this.round) void this.round.catch(() => {}).then(() => fs.closeSync(this.fd))
     else fs.closeSync(this.fd)
+    return !this.refused
   }
 }

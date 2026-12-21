@@ -24,6 +24,7 @@
 //                 getting started and moving from Discord: see src/onboard-cli.ts (all take --json)
 
 import fs from 'node:fs'
+import path from 'node:path'
 import { botEnv, deviceListener, hubPaths, initHub, loadConfig, readSecret, saveConfig, snowflake, type HubConfig } from './config.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust } from './machine-trust.ts'
 import { HubStore, outsideStore } from './store.ts'
@@ -287,6 +288,17 @@ async function main() {
       // A bug in one request must not take every bot and device down with it.
       process.on('uncaughtException', (error) => console.error('[vocorum] uncaught', error))
       process.on('unhandledRejection', (error) => console.error('[vocorum] unhandled rejection', error))
+      // The disk refused what the hub wrote (log-sync.ts): what is there is found out by starting
+      // again. Every service manager does that after an exit like this one; a hub run in the
+      // background has none, and is restarted by a process of its own.
+      const { onRefused } = await import('discord-digital-twin/src/log-sync')
+      const { backgroundPid } = await import('./setup.ts')
+      onRefused(() => {
+        console.error('vocorum: starting again, because the disk refused what was written')
+        if (backgroundPid(paths) !== null) return void import('./discord/local.ts').then(({ detach }) => detach(paths, 'restart', ['restart'], { cli: path.resolve(import.meta.dirname, '../bin/vocorum.js'), unit: false }))
+        // Long enough for the answers that say it is not saved to leave.
+        setTimeout(() => process.exit(1), 500)
+      })
       await hub.start()
       console.log(`vocorum listening on ${hub.localUrl} (loopback only)`)
       let stopping = false

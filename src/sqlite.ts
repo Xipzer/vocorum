@@ -106,9 +106,9 @@ export class SqliteDb {
 
   close() {
     this.statements.clear()
-    this.log?.close()
+    const proven = this.log?.close() !== false
     this.log = null
-    if (this.db.isOpen) this.db.close()
+    if (proven && this.db.isOpen) this.db.close()
   }
 }
 

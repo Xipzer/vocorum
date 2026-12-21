@@ -154,7 +154,7 @@ class NodeSqliteClient {
     if (--this.entry.users > 0) return
     open.delete(this.key)
     this.entry.statements.clear()
-    this.entry.log?.close()
+    if (this.entry.log?.close() === false) return
     if (this.entry.db.isOpen) this.entry.db.close()
   }
 }

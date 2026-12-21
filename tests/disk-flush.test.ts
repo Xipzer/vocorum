@@ -5,7 +5,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
-import { LogSync, settled } from 'discord-digital-twin/src/log-sync'
+import { LogSync, onRefused, settled } from 'discord-digital-twin/src/log-sync'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -93,28 +93,146 @@ test('what was answered survives a power cut: only flushed bytes are left', asyn
   }
 })
 
-test('a disk that refuses is not answered as saved, and sending again makes one message', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {})
-  const refuse = vi.spyOn(fs, 'fdatasync').mockImplementation(((_fd: number, done: (error: Error | null) => void) => void setImmediate(() => done(Object.assign(new Error('EIO'), { code: 'EIO' })))) as typeof fs.fdatasync)
-  const before = heard.length
-  expect((await say('once', '7002')).status).toBeGreaterThanOrEqual(500)
-  expect((await post('once too', '7003')).status).toBeGreaterThanOrEqual(500)
-  expect(heard.length).toBe(before)
-  refuse.mockRestore()
-  expect((await say('once', '7002')).status).toBe(200)
-  expect((await post('once too', '7003')).status).toBe(200)
-  await waitFor(() => heard.length === before + 2)
-  expect([await written('once'), await written('once too')]).toEqual([1, 1])
+// A machine's bot is also what writes the copy on Discord.
+test('a burst is confirmed only from flushed bytes, and no app, bot or phone hears of a message before', async () => {
+  // Who hears, and what the last finished flush had left on the disk when they did.
+  const dir = fs.mkdtempSync(path.join(t.paths.root, 'burst-'))
+  const image = path.join(dir, 'twin.db')
+  let inFlight = 0
+  vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => {
+    const n = inFlight++
+    for (const end of ['', '-wal']) fs.copyFileSync(`${t.paths.twinDb}${end}`, `${image}.${n}${end}`)
+    setTimeout(() => real(fd, (error) => {
+      for (const end of ['', '-wal']) fs.renameSync(`${image}.${n}${end}`, `${image}${end}`)
+      done(error)
+    }), 20)
+  }) as typeof fs.fdatasync)
+  const kept = (content: string) => {
+    const left = path.join(dir, `seen-${Math.random()}.db`)
+    for (const end of ['', '-wal']) fs.copyFileSync(`${image}${end}`, `${left}${end}`)
+    const db = new DatabaseSync(left)
+    const row = db.prepare('SELECT 1 AS yes FROM Message WHERE content = ?').get(content)
+    db.close()
+    return Boolean(row)
+  }
+  const early: string[] = []
+  const told = new Set<string>()
+  const hears = (who: string, content: string) => {
+    if (!content.startsWith('burst')) return
+    told.add(who)
+    if (!kept(content)) early.push(`${who}: ${content}`)
+  }
+  const { Client, GatewayIntentBits } = await import('discord.js')
+  const other = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${t.hub.localUrl}/api` } })
+  await other.login(token)
+  await waitFor(() => other.isReady())
+  other.on('messageCreate', (m) => hears('bot', m.content))
+  socket.on('message', (raw) => {
+    const frame = JSON.parse(String(raw)) as { t: string; d: { content?: string } }
+    if (frame.t === 'MESSAGE_CREATE') hears('app', frame.d.content ?? '')
+  })
+  const alerts = vi.spyOn(t.hub.notifications as unknown as { onMessage(m: { content?: string }): Promise<void> }, 'onMessage').mockImplementation(async (m) => hears('phone', m.content ?? ''))
+  try {
+    await Promise.all(Array.from({ length: 30 }, async (_, i) => {
+      const content = `burst ${i}`
+      expect((await (i % 2 ? post(content) : say(content, String(7100 + i)))).status).toBe(200)
+      if (!kept(content)) early.push(`answer: ${content}`)
+    }))
+    await waitFor(() => told.size === 3)
+    expect(early).toEqual([])
+  } finally {
+    alerts.mockRestore()
+    await other.destroy()
+  }
 })
 
-test('a commit made during a flush waits for the next one, and one inside a transaction for its end', async () => {
-  const file = path.join(t.paths.root, 'apart.db')
+// One database of its own with its log, as the hub's two have.
+function apart(name: string) {
+  const file = path.join(t.paths.root, name)
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL')
   const opened = vi.spyOn(fs, 'openSync')
   const log = LogSync.start(db, file)!
   const own = opened.mock.results[0]!.value as number
-  const write = (sql: string) => (db.exec(sql), log.ran(sql))
+  opened.mockRestore()
+  return { file, db, log, own, write: (sql: string) => (db.exec(sql), log.ran(sql)) }
+}
+
+test('once a disk has refused, a flush that succeeds proves nothing: no write is called saved until the log was read again', async () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const { file, db, log, own, write } = apart('refused.db')
+  const refused: Error[] = []
+  const off = onRefused((error) => refused.push(error))
+  write('CREATE TABLE a (n)')
+  await log.settled()
+  // Refused once, and every flush after it succeeds, as Linux answers when it dropped the bytes.
+  let left = 1
+  vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => (fd === own && left-- > 0 ? void setImmediate(() => done(Object.assign(new Error('EIO'), { code: 'EIO' }))) : real(fd, done))) as typeof fs.fdatasync)
+  write('INSERT INTO a VALUES (1)')
+  const first = log.settled(), beside = log.settled()
+  await expect(first).rejects.toThrow('nothing is saved until the hub starts again')
+  await expect(beside).rejects.toThrow('nothing is saved')
+  write('INSERT INTO a VALUES (2)')
+  await expect(log.settled()).rejects.toThrow('nothing is saved')
+  expect(refused).toHaveLength(1)
+  expect(said).toHaveBeenCalledTimes(1)
+  // Its log is not folded into the database on the way out: that would trust it.
+  expect(log.close()).toBe(false)
+  expect(fs.statSync(`${file}-wal`).size).toBeGreaterThan(0)
+  off()
+
+  // The next start reads the log with its checksums. Here the disk lost the end of it.
+  const again = path.join(t.paths.root, 'again.db')
+  for (const end of ['', '-wal']) fs.copyFileSync(`${file}${end}`, `${again}${end}`)
+  const wal = fs.openSync(`${again}-wal`, 'r+')
+  fs.writeSync(wal, Buffer.alloc(100, 7), 0, 100, fs.statSync(`${again}-wal`).size - 100)
+  fs.closeSync(wal)
+  const next = new DatabaseSync(again)
+  const synced = vi.spyOn(fs, 'fdatasync')
+  const log2 = LogSync.start(next, again)!
+  // What is whole is in the database now, on the disk, and the log begins again.
+  expect(next.prepare('SELECT n FROM a').all()).toEqual([{ n: 1 }])
+  expect(fs.statSync(`${again}-wal`).size).toBe(0)
+  next.exec('INSERT INTO a VALUES (3)')
+  log2.ran('INSERT INTO a VALUES (3)')
+  await log2.settled()
+  expect(synced).toHaveBeenCalled()
+  expect(log2.close()).toBe(true)
+  next.close()
+})
+
+test('a hub whose disk refused answers no write as saved, tells nobody of it, and starts again with one of each message', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  let asked = 0
+  const off = onRefused(() => asked++)
+  const refuse = vi.spyOn(fs, 'fdatasync').mockImplementation(((_fd: number, done: (error: Error | null) => void) => void setImmediate(() => done(Object.assign(new Error('EIO'), { code: 'EIO' })))) as typeof fs.fdatasync)
+  const before = heard.length
+  expect((await say('once', '7002')).status).toBeGreaterThanOrEqual(500)
+  expect((await post('once too', '7003')).status).toBeGreaterThanOrEqual(500)
+  // The disk answers again: it does not say what became of the first writes.
+  refuse.mockRestore()
+  expect((await say('once', '7002')).status).toBeGreaterThanOrEqual(500)
+  expect((await post('once too', '7003')).status).toBeGreaterThanOrEqual(500)
+  expect((await say('a new one', '7004')).status).toBeGreaterThanOrEqual(500)
+  expect((await device.fetch('/client/overview')).status).toBe(200)
+  expect(heard.length).toBe(before)
+  expect(asked).toBeGreaterThan(0)
+  off()
+
+  // As its service manager does: stopped without closing the databases, and started on the same files.
+  const { port } = t.hub
+  await t.hub.stop()
+  const { Hub } = await import('../src/hub.ts')
+  t.hub = new Hub({ paths: t.paths, config: t.config, port })
+  await t.hub.start()
+  ;(device as unknown as { hub: typeof t.hub }).hub = t.hub
+  expect((await say('once', '7002')).status).toBe(200)
+  expect((await post('once too', '7003')).status).toBe(200)
+  expect([await written('once'), await written('once too')]).toEqual([1, 1])
+})
+
+test('a commit made during a flush waits for the next one, and one inside a transaction for its end', async () => {
+  const { db, log, own, write } = apart('apart.db')
   const flushes: Array<() => void> = []
   // This log's flushes alone: the hub beside it goes on with its own.
   vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => (fd === own ? void flushes.push(() => done(null)) : real(fd, done))) as typeof fs.fdatasync)
