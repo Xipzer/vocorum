@@ -139,7 +139,18 @@ async function scene(slide = false, phone?: 'browser' | 'app') {
   await p.goto(`${origin}/#/overview`)
   if (phone === 'app') await overlayOn(p)
   await shown(11)
-  return { p, page, panel, reads, meters, accounts, history, sampleBoth, release, state, shown, open, send, frames, all, machines, fresh }
+  return { p, page, panel, reads, meters, accounts, history, sampleBoth, release, state, shown, open, send, frames, all, machines, fresh, errors }
+}
+
+async function pauseBack({ p }: Awaited<ReturnType<typeof scene>>) {
+  await p.waitForFunction(() => !document.documentElement.hasAttribute('data-stack') && !document.querySelector('.sidebar.open'))
+  await p.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('.chat-header .menu')!.click()
+    const slide = document.querySelector('.app > .chat')!.getAnimations()
+    if (!slide.length || !document.documentElement.hasAttribute('data-stack')) throw new Error('Back did not start a slide')
+    for (const animation of slide) animation.pause()
+    window.addEventListener('finish-slide', () => slide.forEach(a => a.play()), { once: true })
+  })
 }
 
 // Both states land before Back releases the ordinary store subscribers. Keep
@@ -156,14 +167,7 @@ for (const phone of ['browser', 'app'] as const) {
       expect(await s.history()).toEqual([2, 2])
       await s.sampleBoth(77, code, true)
       const before = { ...reads }
-      await p.waitForFunction(() => !document.documentElement.hasAttribute('data-stack') && !document.querySelector('.sidebar.open'))
-      await p.evaluate(() => {
-        document.querySelector<HTMLButtonElement>('.chat-header .menu')!.click()
-        const slide = document.querySelector('.app > .chat')!.getAnimations()
-        if (!slide.length || !document.documentElement.hasAttribute('data-stack')) throw new Error('Back did not start a slide')
-        for (const animation of slide) animation.pause()
-        window.addEventListener('finish-slide', () => slide.forEach(a => a.play()), { once: true })
-      })
+      await pauseBack(s)
       const title = p.locator('.side-title')
       const removed = loss === 'machine' || loss === 'registration' || loss === 'overview' || loss === 'state'
       const next = loss === 'registration' ? s.machines.map((m, i) => i ? m : { ...m, registration_id: 'new' }) : s.machines
@@ -382,8 +386,9 @@ check('CPU history counts unique samples once and keeps the latest twelve', asyn
 
 // Keep ids across edits and handoffs. Every write, including a delayed reply,
 // ends here. The real sheets, Back entries and account controls run in the page.
-async function controls(usage: boolean) {
-  const s = await scene()
+async function controls(usage: boolean, phone?: 'browser' | 'app') {
+  const s = await scene(!!phone, phone)
+  s.fresh.resolve()
   const { p } = s
   const actions = [...features, 'plan-account']
   const rows = ['Current', 'Spare', 'Paid'].map((name, i) => ({
@@ -392,8 +397,15 @@ async function controls(usage: boolean) {
     status: 'ok', threads: [], limits: [{ id: 'week', label: 'Weekly', used: 12 }], read_at: 1,
   }))
   const writes: unknown[] = []
+  if (phone) rows.push(
+    { ...rows[0]!, id: 'Other', account: 'Other', name: 'Other', active_on: ['cedar'], machines: ['cedar'] },
+    { ...rows[2]!, id: 'Backup', account: 'Backup', name: 'Backup', machines: ['cedar'] },
+  )
   let hold = false
-  await p.route('**/client/usage/plans', r => r.fulfill({ json: { accounts: rows } }))
+  await p.route('**/client/usage/plans', r => {
+    s.reads.plans++
+    return r.fulfill({ json: { accounts: rows } })
+  })
   await p.route('**/client/usage/plans/**', r => {
     const req = r.request(), body = req.postDataJSON()
     writes.push([req.method(), new URL(req.url()).pathname, body])
@@ -423,6 +435,8 @@ async function controls(usage: boolean) {
     expect(writes).toEqual([])
   }
   await s.state('', actions)
+  // Mount Usage while leaving Overview in position for its Back animation.
+  if (phone && usage) await p.locator('.machines-button').first().evaluate(el => (el as HTMLElement).click())
   if (usage) await s.open('Usage')
   await row('Spare').waitFor()
   return { ...s, rows, writes, actions, refresh, view, row, more, pick, sheet, item, paid, pay, signOut, retired,
@@ -571,6 +585,177 @@ async function deferChoice(s: Awaited<ReturnType<typeof controls>>, choice: stri
   return async () => {
     await s.p.evaluate(() => window.dispatchEvent(new Event('resume-choice')))
     await s.frames()
+  }
+}
+
+type AccountScene = Awaited<ReturnType<typeof controls>>
+type Loss = 'plan-account' | 'plan-usage' | 'registration' | 'omission' | 'unchanged'
+async function accountSlide(s: AccountScene, loss: Loss) {
+  await pauseBack(s)
+  const { p, actions, machines } = s
+  const reads = s.reads.plans
+  const fleet = loss === 'registration' ? machines.map((m, i) => i ? m : { ...m, registration_id: 'replacement' }) : machines
+  const first = loss === 'omission' ? machines.slice(1) : fleet
+  await s.state('First snapshot', actions.filter(f => f !== loss), first, machines)
+  expect(await p.locator('html[data-stack]').count()).toBe(1)
+  await s.state('Second snapshot', actions, fleet)
+  expect(await p.locator('html[data-stack]').count()).toBe(1)
+  // Other React updates (including closing a retired sheet) may redraw
+  // the title. The report subscription itself must still be held.
+  expect(s.reads.plans).toBe(reads)
+  const readback = p.waitForResponse('**/client/usage/plans')
+  return async () => {
+    expect(await p.locator('html[data-stack]').count()).toBe(1)
+    await p.evaluate(() => window.dispatchEvent(new Event('finish-slide')))
+    await (await readback).finished()
+    await p.waitForFunction(() => !document.documentElement.hasAttribute('data-stack'))
+    await s.frames()
+    expect(await p.locator('.side-title').textContent()).toContain('Second snapshot')
+    expect(s.errors).toEqual([])
+  }
+}
+
+for (const usage of [false, true]) {
+  const where = usage ? 'Usage' : 'Dashboard'
+  const phone = usage ? 'app' : 'browser'
+  for (const loss of ['plan-account', 'plan-usage', 'registration', 'omission', 'unchanged'] as const) {
+    check(`account slide: ${where} queued selection after ${loss}`, async () => {
+      const s = await controls(usage, phone)
+      if (usage) await s.pick()
+      else await s.more('Spare')
+      const resume = await deferChoice(s, usage ? 'Spare' : 'Make active on maple')
+      const finish = await accountSlide(s, loss)
+      await resume()
+      await finish()
+      expect(s.writes).toEqual(loss === 'unchanged' ? [['POST', '/client/usage/plans/Spare/activate', { machines: ['maple'] }]] : [])
+    })
+    check(`account slide: ${where} confirmation after ${loss}`, async () => {
+      const s = await controls(usage, phone)
+      if (usage) await s.paid()
+      else await s.signOut()
+      const action = usage ? s.pay : s.item('Only on maple')
+      const old = await action.elementHandle()
+      const finish = await accountSlide(s, loss)
+      expect.soft(await old.evaluate(el => el.isConnected)).toBe(loss === 'unchanged')
+      await old.evaluate(el => (el as HTMLElement).click())
+      await finish()
+      const expected = usage ? ['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]
+        : ['DELETE', '/client/usage/plans/Spare', { machines: ['maple'] }]
+      expect(s.writes).toEqual(loss === 'unchanged' ? [expected] : [])
+    })
+    check(`account slide: ${where} delayed answer after ${loss}`, async () => {
+      const s = await controls(usage, phone)
+      s.hold()
+      if (usage) { await s.pick(); await s.item('Spare').click() }
+      else { await s.more('Spare'); await s.item('Make active on maple').click() }
+      await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+      const finish = await accountSlide(s, loss)
+      await s.release()
+      const answer = s.view.locator('.db-acct-said,.db-using-said')
+      expect.soft(await answer.count()).toBe(Number(loss === 'unchanged'))
+      await finish()
+      expect(await answer.count()).toBe(Number(loss === 'unchanged'))
+      expect(s.writes).toHaveLength(1)
+    })
+    check(`account slide: ${where} visible feedback and delayed readback after ${loss}`, async () => {
+      const s = await controls(usage, phone)
+      if (usage) { await s.pick(); await s.item('Spare').click() }
+      else { await s.more('Spare'); await s.item('Make active on maple').click() }
+      const answer = s.view.locator('.db-acct-said,.db-using-said')
+      await answer.filter({ hasText: 'Spare is now active on maple' }).waitFor()
+      const stale = s.rows.map(a => a.id === 'Spare' ? { ...a, active: true, active_on: ['maple'] }
+        : a.id === 'Current' ? { ...a, active: false, active_on: [] } : a)
+      await s.p.route('**/client/usage/plans', r => r.fulfill({ headers: { 'x-held': '1' }, json: { accounts: stale } }), { times: 1 })
+      await s.refresh()
+      await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+      const finish = await accountSlide(s, loss)
+      expect.soft(await answer.count()).toBe(Number(loss === 'unchanged'))
+      await finish()
+      await s.release()
+      expect(await answer.count()).toBe(Number(loss === 'unchanged'))
+      expect(await s.view.locator('.db-using-acct[aria-label*="on maple: Current"]').count()).toBe(1)
+      expect(await s.view.locator('.db-using-acct[aria-label*="on cedar: Other"]').count()).toBe(1)
+      expect(s.writes).toHaveLength(1)
+    })
+  }
+  for (const loss of ['registration', 'omission'] as const) {
+    check(`account slide: ${where} Cedar confirmation survives Maple ${loss}`, async () => {
+      const s = await controls(usage, usage ? 'browser' : 'app')
+      const sibling = await s.view.locator('.db-using-row[aria-label^="cedar:"]').elementHandle()
+      const account = await s.row('Other').elementHandle()
+      await s.more('Backup')
+      await s.item('Make active').click()
+      const button = s.item('Use this API key on cedar')
+      await button.waitFor()
+      const finish = await accountSlide(s, loss)
+      await finish()
+      expect(await sibling.evaluate(el => el.isConnected)).toBe(true)
+      expect(await account.evaluate(el => el.isConnected)).toBe(true)
+      expect(s.writes).toEqual([])
+      await button.click()
+      await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Backup/activate', { machines: ['cedar'], confirmed_paid: true }]])
+    })
+    check(`account slide: ${where} independent Cedar answer survives Maple ${loss}`, async () => {
+      const s = await controls(usage, phone)
+      s.hold()
+      await s.more('Backup'); await s.item('Make active').click()
+      await s.item('Use this API key on cedar').click()
+      await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+      const finish = await accountSlide(s, loss)
+      await s.release()
+      // Back leaves the Dashboard mounted behind the open sidebar.
+      const answer = s.row('Backup').locator('.db-acct-said')
+      await answer.filter({ hasText: 'Backup is now active on cedar' }).waitFor()
+      await finish()
+      expect(await answer.innerText()).toContain('Backup is now active on cedar')
+      expect(s.writes).toHaveLength(1)
+    })
+  }
+  for (const loss of ['plan-account', 'plan-usage', 'registration', 'omission'] as const) {
+    check(`account slide: ${where} old suggested switch after ${loss}`, async () => {
+      const s = await controls(usage, usage ? 'browser' : 'app')
+      s.rows[0]!.status = 'limited'
+      await s.refresh()
+      const old = await s.view.locator('.db-switch').elementHandle()
+      const finish = await accountSlide(s, loss)
+      await old.evaluate(el => (el as HTMLElement).click())
+      await finish()
+      expect(s.writes).toEqual([])
+      await s.view.locator('.db-switch').evaluate(el => (el as HTMLElement).click())
+      await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Spare/activate', { machines: ['maple'] }]])
+    })
+    check(`account slide: ${where} queued paid choice after restored report for ${loss}`, async () => {
+      const s = await controls(usage, phone)
+      await s.pick()
+      const resume = await deferChoice(s, 'Paid')
+      const finish = await accountSlide(s, loss)
+      await finish()
+      await resume()
+      expect(await s.sheet.count()).toBe(0)
+      expect(s.writes).toEqual([])
+    })
+    check(`account slide: ${where} old readback before fresh reply after ${loss}`, async () => {
+      const s = await controls(usage, phone)
+      const stale = s.rows.map(a => a.id === 'Current' ? { ...a, account: 'Outdated' } : a)
+      await s.p.route('**/client/usage/plans', r => r.fulfill({ headers: { 'x-held': '1' }, json: { accounts: stale } }), { times: 1 })
+      await s.refresh()
+      await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
+      const finish = await accountSlide(s, loss)
+      const fresh = Promise.withResolvers<void>()
+      await s.p.route('**/client/usage/plans', async r => {
+        await fresh.promise
+        await r.fulfill({ json: { accounts: s.rows } })
+      })
+      await s.release()
+      const done = finish()
+      await s.p.waitForFunction(() => !document.documentElement.hasAttribute('data-stack'))
+      await s.frames()
+      expect.soft(await s.row('Outdated').count()).toBe(0)
+      expect.soft(await s.row('Other').count()).toBe(Number(loss !== 'plan-usage'))
+      fresh.resolve()
+      await done
+      await s.row('Current').waitFor()
+    })
   }
 }
 

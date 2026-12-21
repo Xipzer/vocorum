@@ -6,11 +6,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { call } from './api.ts'
+import { actionAccounts, guardAccountAction } from './dashboard-reports.ts'
 import { activeOn, makerOfAccount, type PlanAccount, type Slot } from './plans.ts'
 import { store, useStore } from './store.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 
-export const PLAN_ACCOUNT_FEATURE = 'plan-account'
+export { PLAN_ACCOUNT_FEATURE } from './dashboard-reports.ts'
 
 type Result = { machine: string; ok: boolean; error?: string }
 type Action = 'activate' | 'remove'
@@ -76,10 +77,7 @@ type Controls = {
   ask: (spec: SheetSpec) => void
   run: (a: PlanAccount, action: Action, machines: string[], confirmedPaid?: boolean) => void
 }
-const allowed = () => {
-  const { state, pendingAccess } = store.data
-  return !pendingAccess && state?.hub_owner === true && !!state.features?.includes(PLAN_ACCOUNT_FEATURE) && state.features.includes('plan-usage')
-}
+const allowed = () => !!actionAccounts()
 
 // A row and a picker in another panel can both change the same machine.
 // Supersede feedback only once the next choice is actually submitted.
@@ -100,25 +98,14 @@ export function useAccountActions<T>(accounts: PlanAccount[]) {
   const acts = useStore(allowed)
   const [menu, setMenu] = useState<(SheetSpec & { signal: AbortSignal }) | null>(null)
   const [said, setSaid] = useState<T | null>(null)
-  const pending = useRef<{ controller: AbortController; matches: (rows: PlanAccount[]) => boolean } | null>(null)
-  const latest = useRef(accounts)
-  useLayoutEffect(() => () => pending.current?.controller.abort(), [])
-  useLayoutEffect(() => {
-    latest.current = accounts
-    const open = pending.current
-    if (open && (!acts || !open.matches(accounts))) {
-      open.controller.abort()
-      pending.current = null
-      setMenu(null)
-      setSaid(null)
-    }
-  }, [accounts, acts])
+  const pending = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => pending.current?.abort(), [])
   useEffect(() => {
     if (!said) return
     const open = pending.current
     const timer = window.setTimeout(() => {
       if (pending.current !== open) return
-      open?.controller.abort()
+      open?.abort()
       pending.current = null
       setSaid(null)
     }, 8000)
@@ -127,13 +114,25 @@ export function useAccountActions<T>(accounts: PlanAccount[]) {
 
   const viewer = store.viewerGuard()
   function begin(scope: Scope, message: (text: string) => T): Controls | null {
+    // The button can still show the previous report while Back holds renders.
+    const rows = actionAccounts()
     const key = scope(accounts)
-    if (!viewer() || !allowed() || !key || key !== scope(latest.current)) return null
-    pending.current?.controller.abort()
+    if (!viewer() || !rows || !key || key !== scope(rows)) return null
+    pending.current?.abort()
     setSaid(null)
     const controller = new AbortController()
-    const open = { controller, matches: (rows: PlanAccount[]) => scope(rows) === key }
-    pending.current = open
+    pending.current = controller
+    let matches = (rows: PlanAccount[]) => scope(rows) === key
+    const retire = () => {
+      controller.abort()
+      pending.current = null
+      setMenu(null)
+      setSaid(null)
+    }
+    guardAccountAction(() => {
+      const next = actionAccounts()
+      if (!viewer() || !next || !matches(next)) retire()
+    }, controller.signal)
     const current = () => !controller.signal.aborted && viewer() && allowed()
     const say = (text: string) => { if (current()) setSaid(message(text)) }
     return {
@@ -148,7 +147,7 @@ export function useAccountActions<T>(accounts: PlanAccount[]) {
         if (!target || !machines.length) return
         const who = JSON.stringify(identity(target))
         const seenActive = new Set<string>()
-        open.matches = rows => {
+        matches = rows => {
           const row = rows.find(r => r.id === a.id)
           if (!row || JSON.stringify(identity(row)) !== who || !machines.every(m => row.machines.includes(m))) return false
           // Once the report shows the switch, a subsequent switch away
@@ -160,12 +159,8 @@ export function useAccountActions<T>(accounts: PlanAccount[]) {
           }
           return true
         }
-        if (!open.matches(latest.current)) return
-        trackFeedback(a, action, machines, controller.signal, () => {
-          controller.abort()
-          pending.current = null
-          setSaid(null)
-        })
+        if (!matches(actionAccounts() ?? [])) return retire()
+        trackFeedback(a, action, machines, controller.signal, retire)
         void accountAction(a, action, machines, confirmedPaid).then(
           results => say(outcome(a, action, results)),
           (error: Error) => say(error.message),

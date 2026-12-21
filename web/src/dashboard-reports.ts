@@ -8,13 +8,18 @@ import { store } from './store.ts'
 // hubs which advertise their features to everyone.
 function ownerReport<Reply, Value>(feature: string, path: string, trigger: number | 'USAGE_PLANS',
   empty: Value, merge: (previous: Value, reply: Reply) => Value,
-  without: (value: Value, removed: ReadonlySet<string>) => Value) {
+  without: (value: Value, removed: ReadonlySet<string>) => Value,
+  canAct?: () => boolean) {
   const readers = new Set<() => void>()
+  const guards = new Set<() => void>()
   let value = empty
+  let actionable = false
   let disconnect: (() => void) | undefined
   const notify = () => { for (const tell of readers) tell() }
   const publish = (next: Value) => {
     value = next
+    // Retire queued choices and feedback before a slide can hide a change.
+    for (const check of guards) check()
     if (store.data.pendingAccess) notify()
     else store.whenTold(notify)
   }
@@ -25,6 +30,7 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
 
   function connect() {
     let features: string[] | undefined
+    let grant = canAct?.()
     let timer: number | undefined
     let request: AbortController | undefined
     const stop = (next = empty) => {
@@ -40,7 +46,10 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
       const { signal } = request
       try {
         const reply = await call<Reply>(path, { signal })
-        if (!signal.aborted && access()) publish(merge(value, reply))
+        if (!signal.aborted && access()) {
+          actionable = !!canAct?.()
+          publish(merge(value, reply))
+        }
       } catch (error) {
         // A transient failure leaves this viewer's last sample intact. A
         // refusal clears it and waits for a new authorised state snapshot.
@@ -61,11 +70,16 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     const off = store.subscribe(sync)
     const snapshots = store.onMachineSnapshot(removed => {
       const allowed = access()
-      if ((value === empty && !request) || (allowed && !removed.size)) return
+      const previous = grant
+      grant = canAct?.()
+      // Losing actions alone leaves the report readable. A reply from the
+      // previous grant must not supply the choices for a new one.
+      if (grant !== previous) actionable = false
+      if ((value === empty && !request) || (allowed && !removed.size && grant === previous)) return
       // A bulk reply can contain the previous registration. Retire the read
       // now and keep the other machines' samples until the next report.
       features = undefined
-      stop(allowed ? without(value, removed) : empty)
+      stop(!allowed ? empty : removed.size ? without(value, removed) : value)
     })
     const events = store.onEvent(type => {
       if (type === 'ACCESS_CHANGED' || type === 'CHANNEL_PERMISSIONS_UPDATE') sync()
@@ -94,21 +108,28 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
       }
     }
   }
-  return function useReport() {
-    return useSyncExternalStore(subscribe, () => access() ? value : empty)
+  return {
+    useReport() { return useSyncExternalStore(subscribe, () => access() ? value : empty) },
+    current: () => actionable && access() && canAct?.() ? value : empty,
+    guard(check: () => void, signal: AbortSignal) {
+      guards.add(check)
+      signal.addEventListener('abort', () => guards.delete(check), { once: true })
+    },
   }
 }
 
-export const usePlans = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
+export const PLAN_ACCOUNT_FEATURE = 'plan-account'
+export const { useReport: usePlans, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
   'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => reply.accounts,
-  (accounts, removed) => accounts?.filter(a => !a.machines.some(name => removed.has(name))) ?? null)
+  (accounts, removed) => accounts?.filter(a => !a.machines.some(name => removed.has(name))) ?? null,
+  () => store.data.state?.hub_owner === true && !!store.data.state.features?.includes(PLAN_ACCOUNT_FEATURE))
 
 export const MACHINE_LIVE_FEATURE = 'machine-stats'
 export type MachineLive = { name: string; cpu: number[]; mem: { used: number; total: number }; disk: { used: number; total: number }; at: number }
 export type Machine = MachineLive & { load: number[] }
 
 // Keep the last two minutes of distinct samples, in hub timestamp order.
-export const useMachineLive = ownerReport<{ machines: MachineLive[] }, Record<string, Machine>>(
+export const { useReport: useMachineLive } = ownerReport<{ machines: MachineLive[] }, Record<string, Machine>>(
   MACHINE_LIVE_FEATURE, '/client/machines/live', 10_000, {}, (previous, { machines }) =>
     Object.fromEntries(machines.map(m => {
       const before = previous[m.name]
