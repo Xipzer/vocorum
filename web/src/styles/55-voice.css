@@ -141,7 +141,7 @@
   height: 56px;
   border-radius: 16px;
   background: var(--ok);
-  color: var(--on-ok, #04130d);
+  color: var(--on-ok);
   font: 600 16px/20px var(--font);
 }
 .voice-join:disabled {

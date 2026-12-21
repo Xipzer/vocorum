@@ -140,4 +140,4 @@ html[data-desktop] .side-panel.inbox-panel.popout {
 }
 .notif-quote :is(p, ul, ol, pre, blockquote, h1, h2, h3) { margin: 0; }
 /* The markdown quote's bar (41-tables-block-rhythm.css), 3 wide as Discord's list draws it. */
-.notif-quote::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 3px; background: var(--quote-bar, #45454d); }
+.notif-quote::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 3px; background: var(--quote-bar); }

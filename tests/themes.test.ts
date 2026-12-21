@@ -16,10 +16,11 @@ const THEMES = [
 ]
 
 // The custom properties a theme's block sets, in the order written (a name set twice is listed twice).
-function declarations(file: string, id: string): [string, string][] {
+function declarations(file: string, id?: string): [string, string][] {
   const css = fs.readFileSync(path.join(dir, file), 'utf8')
-  const start = css.indexOf(`:root[data-theme='${id}'] {`)
-  if (start < 0) throw new Error(`${file}: no :root[data-theme='${id}'] block`)
+  const selector = id ? `:root[data-theme='${id}']` : ':root'
+  const start = css.indexOf(`${selector} {`)
+  if (start < 0) throw new Error(`${file}: no ${selector} block`)
   return [...css.slice(start, css.indexOf('\n}', start)).matchAll(/^\s*(--[a-z0-9-]+):\s*([^;]+);/gm)].map((m) => [m[1]!, m[2]!.trim()])
 }
 // The value each name ends with: the last one written wins.
@@ -42,6 +43,14 @@ function contrast(a: string, b: string): number | null {
 }
 
 const dark = declarations('theme-discord-dark.css', 'dark').map(([name]) => name)
+
+test('Vocorum supplies the shared quote, control and label colours', () => {
+  const base = new Map(declarations('styles/01-tokens-base.css'))
+  for (const token of ['--quote-bar', '--radio-ring', '--on-accent', '--on-ok']) {
+    expect(base.get(token), token).toBeTruthy()
+    expect(dark).toContain(token)
+  }
+})
 
 test('the stylesheet list ends with the themes, Dark first', () => {
   const listed = [...fs.readFileSync(path.join(dir, 'stylesheets.ts'), 'utf8').matchAll(/^import\s+'\.\/([\w/-]+\.css)'/gm)].map((m) => m[1]!)

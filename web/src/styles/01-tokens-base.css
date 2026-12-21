@@ -93,6 +93,7 @@
   --page-bg: var(--bg-1);
   --menu-rule: var(--line-raised);
   --message-text: var(--text);
+  --quote-bar: #45454d;
   /* How far in from the message box's edges a list docked above it stands (08-composer.css). */
   --box-dock-inset: 8px;
   --pink: #ff2e88;
@@ -101,10 +102,12 @@
   --vocorum-accent: var(--cyan);
   --accent-rgb: 0 210 255;
   --accent-ink: #0a0a0d;
+  --on-accent: #001018;
   --busy: var(--pink);
   --busy-rgb: 255 46 136;
   --link: #ff7ab8;
   --ok: #3fb68b;
+  --on-ok: #04130d;
   /* Words on an --ok fill (a count badge): dark, for contrast in every theme. */
   --ok-ink: #0a0a0d;
   --success-button: #028546;
@@ -126,6 +129,7 @@
      and pressed; the emoji picker's category icons at rest; the disc behind a letter avatar. */
   --switch-knob: #ffffff;
   --radio-well: rgb(0 0 0 / 0.15);
+  --radio-ring: #63636b;
   --button-fill-hover: rgb(255 255 255 / 0.14);
   --button-fill-press: rgb(255 255 255 / 0.18);
   --emoji-rail-filter: grayscale(1);

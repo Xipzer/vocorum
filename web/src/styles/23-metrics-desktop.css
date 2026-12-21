@@ -386,7 +386,7 @@
   padding: 0 5px;
   border-radius: var(--r-inline);
   background: var(--accent);
-  color: var(--on-accent, #001018);
+  color: var(--on-accent);
   font: 700 10px/16px var(--font);
   vertical-align: 2px;
 }
