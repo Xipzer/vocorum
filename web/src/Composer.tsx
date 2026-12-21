@@ -34,7 +34,7 @@ import { ApiError, api, onAnswered, type Attachment, type Command, type Interact
 import { Icon } from './icons.tsx'
 import { Lightbox } from './Media.tsx'
 import { SendMark } from './SendMark.tsx'
-import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
+import { customName, customTag, emojify, emojiNow, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
 import { FORK, SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, type Way } from './SendWay.tsx'
 import { DESK, HoldHint, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays } from './SendChoices.tsx'
@@ -2022,10 +2022,8 @@ export function Composer({
         attachments.push({ ...attachment, ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }) })
         if (u.description.trim()) descriptions[attachment.id] = u.description.trim()
       }
-      const expanded = await expandEmoji(body, guildId)
       // An upload can finish while its editor is open, or after another file
       // was changed. Never commit an older snapshot and clear the newer edit.
-      if (!current()) return
       const changed = () => !current() || attachmentsChanged(draftKey, files, attachments, reviewing.current)
       if (changed()) return onError(outbox.attachmentChanged)
       // Once: what is typed or replied to while the hub answers belongs to the next message.
@@ -2070,8 +2068,11 @@ export function Composer({
       }
       // Uploaded file ids belong to the same durable send as the text. Until
       // its commit succeeds the composer still owns the complete draft.
+      // The words are kept before their emoji are looked up: a slow list must not hold them in the box.
+      const named = emojiNow(body, guildId)
       const intent = {
-        channelId, content: expanded,
+        channelId, content: named ?? body,
+        ...(named === null && { emoji: guildId }),
         ...(attachments.length && { attachments, descriptions }),
         ...(flags && { flags }),
         ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }),

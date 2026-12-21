@@ -24,6 +24,7 @@
 import { ApiError, api, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, type Delivery } from './busy-contract.ts'
 import { writeDraft, readDraft, type DraftFile } from './draft.ts'
+import { withEmoji } from './emoji.tsx'
 import { FileGuardRefused, fileRevision, loadFiles, saveFiles } from './voiceDraft.ts'
 import { photoLibrary } from './photos.ts'
 import { bits, P } from './perms.ts'
@@ -39,6 +40,8 @@ export type Outgoing = {
   author: string
   channelId: string
   content: string
+  /** The server whose emoji its words may name (":party:"), when their list had not come at Send. */
+  emoji?: string
   flags?: number
   reply?: { id: string; ping: boolean }
   delivery?: Delivery
@@ -76,7 +79,7 @@ function stored(key: string) {
 function complete(o: Outgoing | null): o is Outgoing {
   const id = (v: unknown) => typeof v === 'string' && /^\d+$/.test(v)
   if (!o || o.owner !== sender() || !id(o.nonce) || !id(o.author) || !id(o.channelId) || typeof o.content !== 'string') return false
-  if (o.after !== undefined && !id(o.after)) return false
+  if ([o.after, o.emoji].some(v => v !== undefined && !id(v))) return false
   if (o.delivery !== undefined && o.delivery !== 'queue' && o.delivery !== 'fork') return false
   if (o.flags !== undefined && !Number.isSafeInteger(o.flags)) return false
   if (o.reply !== undefined && (!id(o.reply?.id) || typeof o.reply.ping !== 'boolean')) return false
@@ -707,6 +710,8 @@ async function sendAll() {
     const answer = answers.get(next.nonce)
     if (answer && sameIntent(answer.intent, next)) answer.intent = next
     try {
+      if (next.emoji) await spellOut(next)
+      if (!activeWriter(next.owner, generation)) return
       const had = next.tried && !keepsNonces() ? await already(next) : undefined
       if (!activeWriter(next.owner, generation)) return
       if (!inFlight) continue
@@ -776,6 +781,23 @@ const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { rec
   ...deliveryFields(o.delivery),
   ...(o.secretOk && { secret_ok: true }),
 }, signal), (asked = Date.now(), asking = new AbortController()))])
+
+// Words that may name one of the server's emoji (":party:") are kept and shown as typed until its list has come.
+// They wait only a moment for it: a list that does not come, or is refused, lets them go as they are.
+const EMOJI_WAIT = 5_000
+async function spellOut(o: Outgoing) {
+  const late = new AbortController()
+  const content = await within(EMOJI_WAIT, () => withEmoji(o.content, o.emoji!), late).catch((error) => {
+    // The hub cannot be reached at all, so nothing goes yet: the list may still come before the words do.
+    if (error instanceof ApiError && error.status === 0 && !late.signal.aborted) throw error
+    return o.content
+  })
+  if (!update(o.nonce, ({ emoji: _, ...row }) => (sameAttempt(row, o) ? { ...row, content } : undefined))) return
+  const changed = content !== o.content
+  o.content = content
+  delete o.emoji
+  if (changed) store.redrawNonce(o.channelId, o, () => true)
+}
 
 async function postWithRecovery(o: Outgoing, generation: number) {
   try { return await post(o) } catch (e) {

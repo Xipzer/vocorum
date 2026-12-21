@@ -4,7 +4,7 @@
 // Twemoji font in styles/01-tokens-base.css.
 
 import { useState, type ReactNode } from 'react'
-import { api, type CustomEmojiInfo } from './api.ts'
+import { api, within, type CustomEmojiInfo } from './api.ts'
 
 const DIR = '/emoji/twemoji-17'
 
@@ -84,32 +84,40 @@ export function customParts(tag: string) {
 }
 export const customName = (tag: string) => customParts(tag)?.name ?? null
 
-// A server's emoji, fetched once per server.
+// A server's emoji, fetched once per server. `known`: the lists that have come.
 const servers = new Map<string, Promise<CustomEmojiInfo[]>>()
-export function serverEmoji(guildId: string | undefined): Promise<CustomEmojiInfo[]> {
-  if (!guildId) return Promise.resolve([])
+const known = new Map<string, CustomEmojiInfo[]>()
+function fetchEmoji(guildId: string): Promise<CustomEmojiInfo[]> {
   let list = servers.get(guildId)
   if (!list) {
-    list = api.guildEmojis(guildId).catch(() => {
-      servers.delete(guildId)
-      return []
-    })
+    list = within(20_000, (signal) => api.guildEmojis(guildId, signal))
     servers.set(guildId, list)
+    list.then((all) => known.set(guildId, all), () => servers.delete(guildId))
   }
   return list
 }
+export const serverEmoji = (guildId: string | undefined): Promise<CustomEmojiInfo[]> => (guildId ? fetchEmoji(guildId).catch(() => []) : Promise.resolve([]))
 
 // ":name:" typed or picked in the composer becomes the server's emoji when sent, as on
-// Discord. Code spans and blocks are left alone.
-export async function expandEmoji(text: string, guildId: string | undefined) {
-  if (!/:\w+:/.test(text)) return text
-  const byName = new Map((await serverEmoji(guildId)).map((e) => [e.name, e]))
+// Discord. Code spans and blocks are left alone, and so is a time (12:30:45).
+const NAMED = /(?<![<\w]):(\w{2,64}):(?!\d)/g
+function named(text: string, list: CustomEmojiInfo[]) {
+  const byName = new Map(list.map((e) => [e.name, e]))
   if (!byName.size) return text
   return text
     .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-    .map((part, i) => (i % 2 ? part : part.replace(/(?<![<\w]):(\w{2,64}):(?!\d)/g, (m, name: string) => (byName.has(name) ? customTag(byName.get(name)!) : m))))
+    .map((part, i) => (i % 2 ? part : part.replace(NAMED, (m, name: string) => (byName.has(name) ? customTag(byName.get(name)!) : m))))
     .join('')
 }
+/** The words with their emoji, now: null when they may name one and the server's list has not come yet. */
+export function emojiNow(text: string, guildId: string | undefined): string | null {
+  if (!guildId || text.search(NAMED) < 0) return text
+  const list = known.get(guildId)
+  return list ? named(text, list) : null
+}
+/** The same once the list has come; rejects if it cannot be had. */
+export const withEmoji = async (text: string, guildId: string) => emojiNow(text, guildId) ?? named(text, await fetchEmoji(guildId))
+export const expandEmoji = async (text: string, guildId: string | undefined) => emojiNow(text, guildId) ?? withEmoji(text, guildId!).catch(() => text)
 
 // For names and labels: <E>{name}</E>.
 export function E({ children }: { children: string | null | undefined }) {
