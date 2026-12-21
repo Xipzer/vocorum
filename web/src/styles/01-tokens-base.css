@@ -124,6 +124,10 @@
   --button-ring: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --warn: #e5a50a;
   --danger: #ff4d5e;
+  /* Red as a glyph's ink, on the page or on its own tint: --danger is a fill, too dark for that in some themes. */
+  --danger-icon: var(--danger);
+  --danger-tint: color-mix(in srgb, var(--danger) 12%, transparent);
+  --danger-tint-hover: color-mix(in srgb, var(--danger) 20%, transparent);
   /* An overlay's colour over any surface, drawn at an alpha or mixed in: white lightens a dark theme. */
   --tint-rgb: 255 255 255;
   /* The rows shown while messages load: quieter than any message. */

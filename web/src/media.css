@@ -1275,7 +1275,7 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   color: var(--ok);
 }
 .message.system.bad > svg {
-  color: var(--danger);
+  color: var(--danger-icon);
 }
 .message.system.boost > svg {
   color: var(--accent);

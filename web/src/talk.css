@@ -95,7 +95,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .talk-screen-control.off {
-  color: var(--danger-text);
+  color: var(--danger-icon);
 }
 .talk-screen-control.holding {
   background: var(--ok);

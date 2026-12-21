@@ -5,7 +5,8 @@ const PATHS = {
   // The breadcrumb identifies a thread, rather than a direct-message bubble.
   threadCrumb: 'm10 3 11 8-2.4 3.2-11-8zM6.7 7.8l11 8-2.4 3.2-11-8zM4 13.3l9.6 7-2.4 2.3L2 16z',
   voiceChannel: 'M2 8h4.4l5-4.8c.6-.6 1.6-.2 1.6.7v16.2c0 .9-1 1.3-1.6.7l-5-4.8H2zM15.1 8.4l1.4-1.5a7.1 7.1 0 0 1 0 10.2l-1.4-1.5a5 5 0 0 0 0-7.2zM18.3 5.3l1.4-1.5a11.4 11.4 0 0 1 0 16.4l-1.4-1.5a9.4 9.4 0 0 0 0-13.4z',
-  mic: 'M12 3.5a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3ZM4.5 11.5a7.5 7.5 0 0 0 15 0M12 19v1.5',
+  // Solid, as Discord's; the off pair is cut clear of its slash, which rises to the right.
+  mic: 'M12 1.9a3.7 3.7 0 0 0-3.7 3.7v5.6a3.7 3.7 0 0 0 7.4 0V5.6A3.7 3.7 0 0 0 12 1.9ZM4.4 11.2a.9.9 0 0 1 1.8 0a5.8 5.8 0 0 0 11.6 0a.9.9 0 0 1 1.8 0a7.6 7.6 0 0 1-6.7 7.55V20.3h2.6a.9.9 0 0 1 0 1.8H8.5a.9.9 0 0 1 0-1.8h2.6v-1.55A7.6 7.6 0 0 1 4.4 11.2Z',
   send: 'M4 12 20 4.5 15.5 20 11.5 13 4 12ZM11.5 13 20 4.5',
   plus: 'M12 5v14M5 12h14',
   // The composer's plus, as long as Discord's attach glyph; other pluses stay small.
@@ -111,9 +112,9 @@ const PATHS = {
   apps: 'M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM17.5 2l4.5 4.5-4.5 4.5-4.5-4.5z',
   speaker: 'M4.5 9.5h3.5l4.5-4v13l-4.5-4H4.5zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11',
   'speaker-off': 'M4.5 9.5h3.5l4.5-4v13l-4.5-4H4.5zM16 9.5l5 5M21 9.5l-5 5',
-  'mic-off': 'M15 10.5v-4a3 3 0 0 0-5.7-1.3M9 9v2.5a3 3 0 0 0 4.7 2.5M5.5 11.5a6.5 6.5 0 0 0 10.8 4.9M18.4 12.6a6.5 6.5 0 0 0 .1-1.1M12 18v2.5M4.5 4.5l15 15',
-  headphones: 'M4.5 17v-4.5a7.5 7.5 0 0 1 15 0V17M4.5 14h3v5.5h-3zM16.5 14h3v5.5h-3z',
-  'headphones-off': 'M4.5 17v-4.5a7.4 7.4 0 0 1 1.6-4.6M8.6 5.9A7.5 7.5 0 0 1 19.5 12.5V17M4.5 14h3v5.5h-3zM16.5 14h3v5.5h-3zM4 4l16 16',
+  'mic-off': 'M8.57 12.6A3.7 3.7 0 0 1 8.3 11.2V5.6a3.7 3.7 0 0 1 7.4-.13ZM5.71 15.46A7.6 7.6 0 0 1 4.4 11.2a.9.9 0 0 1 1.8 0a5.8 5.8 0 0 0 .81 2.96ZM10.14 16.69A5.8 5.8 0 0 0 17.8 11.2a.9.9 0 0 1 1.8 0a7.6 7.6 0 0 1-6.7 7.55V20.3h2.6a.9.9 0 0 1 0 1.8H8.5a.9.9 0 0 1 0-1.8h2.6v-1.55A7.6 7.6 0 0 1 8.76 18.07ZM2.54 22.73a.9.9 0 0 1-1.27-1.27L21.46 1.27a.9.9 0 0 1 1.27 1.27Z',
+  headphones: 'M5.1 19.76A10.4 10.4 0 1 1 18.9 19.76C17.3 21.2 15.6 22.1 14.6 21.1C13.6 20 13.8 17.4 15.2 15.6C16.4 14 18.6 13.2 20.6 13.3V12A8.6 8.6 0 0 0 3.4 12V13.3C5.4 13.2 7.6 14 8.8 15.6C10.2 17.4 10.4 20 9.4 21.1C8.4 22.1 6.7 21.2 5.1 19.76Z',
+  'headphones-off': 'M3.37 17.8A10.4 10.4 0 0 1 17.8 3.37L16.5 4.67A8.6 8.6 0 0 0 3.4 12V13.3C4.63 13.24 5.95 13.52 7.05 14.12ZM9.66 17.17C10.22 18.68 10.13 20.29 9.4 21.1C8.63 21.87 7.43 21.51 6.19 20.64ZM19.33 7.5L20.63 6.2A10.4 10.4 0 0 1 18.9 19.76C17.3 21.2 15.6 22.1 14.6 21.1C13.6 20 13.8 17.4 15.2 15.6C16.4 14 18.6 13.2 20.6 13.3V12A8.6 8.6 0 0 0 19.33 7.5ZM2.54 22.73a.9.9 0 0 1-1.27-1.27L21.46 1.27a.9.9 0 0 1 1.27 1.27Z',
   // Ways to reach a working agent: break in, wait in line, a branch beside the run.
   bolt: 'M13 3.5 5.5 13.5H11l-1 7 7.5-10H12z',
   bulb: 'M9.5 17.5h5M10.5 20.5h3M12 3.5a5.5 5.5 0 0 0-3.2 10c.5.4.7.9.7 1.5v.5h5V15c0-.6.2-1.1.7-1.5A5.5 5.5 0 0 0 12 3.5Z',
@@ -135,7 +136,7 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS
 
-const FILLED = new Set<IconName>(['pin', 'smile', 'play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock', 'clear', 'copyId', 'markUnread'])
+const FILLED = new Set<IconName>(['pin', 'smile', 'play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock', 'clear', 'copyId', 'markUnread', 'mic', 'mic-off', 'headphones', 'headphones-off'])
 // Solid glyphs with shapes cut out of them, drawn even-odd.
 const CUT = new Set<IconName>(['copyId', 'markUnread'])
 

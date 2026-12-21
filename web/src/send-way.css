@@ -297,11 +297,11 @@
 .queue-top[data-hold] .queue-line > .queue-text { flex-basis: 100%; order: 5; }
 .queue-actions { flex: none; display: flex; gap: 2px; padding-top: 4px; }
 .queue-actions .icon-button { width: 28px; height: 28px; border-radius: 6px; }
-.queue-actions .icon-button.danger:not([aria-disabled]) { color: var(--danger); }
+.queue-actions .icon-button.danger:not([aria-disabled]) { color: var(--danger-icon); }
 .queue-actions .icon-button[aria-disabled] { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .queue-actions .icon-button[aria-disabled]:hover { background: none; color: var(--text-muted); }
 @media (hover: hover) {
-  .queue-actions .icon-button.danger:not([aria-disabled]):hover { background: rgb(255 77 94 / 0.14); color: var(--danger); }
+  .queue-actions .icon-button.danger:not([aria-disabled]):hover { background: rgb(255 77 94 / 0.14); color: var(--danger-icon); }
 }
 /* A pointer shows a row's actions on hover and on focus; its age gives them the room. */
 @media (hover: hover) and (pointer: fine) {

@@ -249,21 +249,25 @@ html[data-desktop] .sidebar.with-rail::before {
 }
 
 
+/* A split button: a press and the menu of its ways, one shape with a 1px gap where what is behind
+   shows through. Each half paints its own ground, so the gap needs no line drawn. */
+.split-button { display: flex; align-items: center; flex: none; gap: 1px; }
+.split-button > button:first-child { border-radius: var(--r-control) 0 0 var(--r-control); }
+.split-button > button:last-child { border-radius: 0 var(--r-control) var(--r-control) 0; }
 /* Desktop voice controls: two split buttons (32 for the action and 16 for its menu),
    then Settings. They stay in the bar whether a call is open or not. */
-.user-audio, .user-audio-pair { display: flex; align-items: center; flex: none; }
+.user-audio { display: flex; align-items: center; flex: none; }
 .user-audio { gap: 4px; margin-right: 4px; }
-.user-audio-pair { border-radius: var(--r-control); }
 .user-audio button {
   display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
-  border: 0; border-radius: var(--r-control); color: var(--text-muted); background: transparent; cursor: pointer;
+  border: 0; color: var(--text-muted); background: transparent; cursor: pointer;
 }
-.user-audio-pair > button:first-child { border-radius: var(--r-control) 0 0 var(--r-control); }
-.user-audio-pair > button:last-child { width: 16px; border-radius: 0 var(--r-control) var(--r-control) 0; }
-.user-audio-pair.off { background: color-mix(in srgb, var(--danger) 12%, transparent); }
-.user-audio-pair.off button { color: var(--danger); }
+.user-audio .you-settings { border-radius: var(--r-control); }
+.user-audio-pair > button:last-child { width: 16px; }
+.user-audio-pair.off button { color: var(--danger-icon); background: var(--danger-tint); }
 @media (hover: hover) {
   .user-audio button:hover { background: var(--fill-hover); }
+  .user-audio-pair.off button:hover { background: var(--danger-tint-hover); }
 }
 /* Settings' cog turns on hover as Discord's (its Lottie, measured 20 Dec: a half turn, clockwise,
    from 50 ms to 1050 ms of 1100 at 60 fps on cubic-bezier(.504, 0, .299, 1); leaving snaps it back;

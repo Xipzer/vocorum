@@ -19,7 +19,7 @@
   color: var(--text);
   font: 400 14px/20px var(--font);
 }
-.error-note-icon { flex: none; color: var(--danger); }
+.error-note-icon { flex: none; color: var(--danger-icon); }
 .error-note-text {
   flex: 1 1 0;
   min-width: 0;

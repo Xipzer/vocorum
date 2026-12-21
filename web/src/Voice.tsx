@@ -130,7 +130,7 @@ export function UserAudioControls() {
     const menu = input ? 'Microphone options' : 'Audio output options'
     // The tooltips say what Discord's say; the names a screen reader hears stay the fuller ones.
     const tip = input ? 'Input Options' : 'Output Options'
-    return <span className={`user-audio-pair${off ? ' off' : ''}`}>
+    return <span className={`split-button user-audio-pair${off ? ' off' : ''}`}>
       <button type="button" aria-label={label} title={label} aria-pressed={off} disabled={input && voice.listenOnly} onClick={() => input ? setMute(!voice.mute) : setDeaf(!voice.deaf)}>
         <Icon name={input ? off ? 'mic-off' : 'mic' : off ? 'headphones-off' : 'headphones'} />
       </button>

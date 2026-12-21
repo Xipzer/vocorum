@@ -87,7 +87,7 @@
 .voice-flag {
   flex: none;
   display: grid;
-  color: var(--danger);
+  color: var(--danger-icon);
 }
 .voice-error {
   margin: 0 16px 8px;
@@ -129,8 +129,8 @@
   }
 }
 .voice-button.off {
-  background: rgb(255 77 94 / 0.14);
-  color: var(--danger);
+  background: var(--danger-tint);
+  color: var(--danger-icon);
 }
 .voice-button.leave {
   background: var(--danger-fill);
@@ -232,10 +232,10 @@
   min-width: 0;
 }
 .voice-strip .icon-button.off {
-  color: var(--danger);
+  color: var(--danger-icon);
 }
 .voice-strip .icon-button.leave {
-  color: var(--danger);
+  color: var(--danger-icon);
 }
 html[data-voice='on'] .sidebar .rail,
 html[data-voice='on'] .side-main {

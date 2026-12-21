@@ -44,7 +44,7 @@
 .hold-row-quick > .icon-button > svg { position: relative; width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
 /* Quiet at rest, the destructive ones too, in the icon button's own colour (most are destructive, and a
    list of red marks shouts): red is for the moment one is pressed, and for its item in the menu. */
-.hold-row-quick > .icon-button.danger:not(:disabled):active { color: var(--danger); }
+.hold-row-quick > .icon-button.danger:not(:disabled):active { color: var(--danger-icon); }
 .hold-row-quick > .icon-button:disabled { opacity: 0.4; }
 /* The Actions button a keyboard reaches is drawn beside them, 8 px clear of the 44 px of the nearest. */
 .hold-row[data-quick='1'] > .hold-row-a11y:focus-visible { right: 52px; }

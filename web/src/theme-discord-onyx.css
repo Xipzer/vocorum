@@ -65,6 +65,7 @@
   --success-button: #008545;
   --success-ring: #0c8950;
   --danger: #d22d39;
+  --danger-icon: #da3e44;
   --danger-fill: #d22d39;
   --warn: #ffcb6e;
   /* Role colours Discord gives their own value (Vocorum derives these from the tokens above). */

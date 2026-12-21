@@ -440,7 +440,7 @@
   z-index: 250;
 }
 .snackbar > svg {
-  color: var(--danger);
+  color: var(--danger-icon);
   flex: none;
 }
 .snackbar span {

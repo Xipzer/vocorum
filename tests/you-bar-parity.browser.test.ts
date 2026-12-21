@@ -34,7 +34,7 @@ test.skipIf(!behaviour)('before any call the mic is muted, and red, until he unm
     expect(await button.getAttribute('aria-label')).toBe('Unmute')
     expect(await button.getAttribute('aria-pressed')).toBe('true')
     expect(await mic.getAttribute('class')).toContain('off')
-    const [glyph, danger] = await button.evaluate((b) => [getComputedStyle(b).color, getComputedStyle(document.documentElement).getPropertyValue('--danger')])
+    const [glyph, danger] = await button.evaluate((b) => [getComputedStyle(b).color, getComputedStyle(document.documentElement).getPropertyValue('--danger-icon')])
     const probe = await p.evaluate((c) => { const s = document.createElement('i'); s.style.color = c; document.body.append(s); const v = getComputedStyle(s).color; s.remove(); return v }, danger.trim())
     expect(glyph).toBe(probe)
     // His choice is kept: unmuted once, a new page starts unmuted.
