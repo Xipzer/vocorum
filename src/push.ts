@@ -9,6 +9,8 @@ import fs from 'node:fs'
 const b64u = (buf: Buffer | Uint8Array) => Buffer.from(buf).toString('base64url')
 
 export type VapidKeys = { publicKey: string; privateKey: string }
+// The keys a subscription locks to, as they should look.
+export const subscriptionKeys = (p256dh: string, auth: string) => /^[A-Za-z0-9_-]{86,88}$/.test(p256dh) && /^[A-Za-z0-9_-]{22,24}$/.test(auth)
 export type PushTarget = { endpoint: string; p256dh: string; auth: string }
 
 // The push services browsers use. Endpoints elsewhere are refused, so a device
@@ -43,8 +45,9 @@ export function vapidAuthorization(endpoint: string, keys: VapidKeys, subject: s
 
 const RECORD_SIZE = 4096
 
-// RFC 8291 section 3.4. salt and serverPrivateKey are only passed by tests.
-export function encryptPayload(plaintext: Buffer, target: { p256dh: string; auth: string }, fixed: { salt?: Buffer; serverPrivateKey?: Buffer } = {}): Buffer {
+// RFC 8291 section 3.4. size: fills the text up to that many bytes, so its length does not show (RFC 8188's
+// padding: zeros behind the closing 2). salt and serverPrivateKey are only passed by tests.
+export function encryptPayload(plaintext: Buffer, target: { p256dh: string; auth: string }, fixed: { size?: number; salt?: Buffer; serverPrivateKey?: Buffer } = {}): Buffer {
   const uaPublic = Buffer.from(target.p256dh, 'base64url')
   const authSecret = Buffer.from(target.auth, 'base64url')
   if (uaPublic.length !== 65 || uaPublic[0] !== 4 || authSecret.length !== 16) throw new Error('Bad push subscription keys')
@@ -59,9 +62,10 @@ export function encryptPayload(plaintext: Buffer, target: { p256dh: string; auth
   const salt = fixed.salt ?? crypto.randomBytes(16)
   const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16))
   const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12))
-  if (plaintext.length + 1 + 16 > RECORD_SIZE - 86) throw new Error('Push payload too large')
+  const fill = Math.max(0, (fixed.size ?? 0) - plaintext.length)
+  if (plaintext.length + fill + 1 + 16 > RECORD_SIZE - 86) throw new Error('Push payload too large')
   const cipher = crypto.createCipheriv('aes-128-gcm', cek, nonce)
-  const body = Buffer.concat([cipher.update(Buffer.concat([plaintext, Buffer.from([2])])), cipher.final(), cipher.getAuthTag()])
+  const body = Buffer.concat([cipher.update(Buffer.concat([plaintext, Buffer.from([2]), Buffer.alloc(fill)])), cipher.final(), cipher.getAuthTag()])
   const header = Buffer.alloc(21)
   salt.copy(header, 0)
   header.writeUInt32BE(RECORD_SIZE, 16)

@@ -7,6 +7,7 @@
 
 import os from 'node:os'
 import path from 'node:path'
+import type { AppleKeyState } from './apple-push.ts'
 import { HttpError } from './auth.ts'
 import type { HubPaths } from './config.ts'
 import type { ServerInventory, ServerRow, ServerState } from './discord-servers.ts'
@@ -178,6 +179,19 @@ export function tailnetRows(peers: TailnetPeer[], nodes: MachineNode[]): HealthR
     .filter((p) => COMPUTERS.has(p.os.toLowerCase()) && !known.has(bare(p.host_name)) && !known.has(bare(p.dns_name)))
     .map((p) => ({ id: `tailnet ${plain(p.host_name).replace(/\s+/g, '-')}`, group: 'machines', state: 'todo', title: plain(p.host_name), line: 'On your network, not connected to Vocorum.', ignorable: true }))
 }
+
+// Alerts to an iPhone or iPad whose app is asleep: only once such an app has asked for them.
+const APPLE_KEY: Record<AppleKeyState, Pick<HealthRow, 'state' | 'line'>> = {
+  ready: { state: 'done', line: 'They reach your iPhone and iPad when the app is asleep.' },
+  none: { state: 'todo', line: "Apple's key is not on the hub yet, so alerts stop when the app goes to sleep." },
+  'open to others': { state: 'problem', line: "Other users on this computer can read Apple's key, so the hub does not use it." },
+  unreadable: { state: 'problem', line: "Apple's key on the hub is not one it can use. Add it again." },
+  refused: { state: 'problem', line: 'Apple refused the key. Make a new one and add it again.' },
+}
+export function appleRows(states: AppleKeyState[]): HealthRow[] {
+  const worst = states.find((s) => s !== 'ready') ?? states[0]
+  return worst ? [{ id: 'apple-push', group: 'hub', title: 'Alerts on iPhone and iPad', ...APPLE_KEY[worst] }] : []
+}
 const IGNORABLE = /^(tailnet|discord-server) \S+$/
 
 // Each machine that makes projects (Rails from #general to projects): where new ones go, and the
@@ -265,6 +279,8 @@ export class SetupHealth {
     // His Discord accounts as the hub's config knows them; add keeps one he confirmed.
     // readBy: who read the list last, when, from which device of his.
     private readonly accounts: { ids: () => string[]; add: (id: string) => void; readBy: () => { id: string; at: string; device: string | null } | null } = { ids: () => [], add: () => {}, readBy: () => null },
+    // Which of Apple's services his iPhones and iPads are reached through, and how its key is.
+    private readonly apple: () => Promise<AppleKeyState[]> = async () => [],
     private readonly keepMs = 60_000,
   ) {
     this.local = { ...localDiscord(paths), ...machines }
@@ -277,9 +293,9 @@ export class SetupHealth {
   local: LocalDiscord
 
   async read(fresh = false): Promise<Health> {
-    const [checks, inventory, bot, importing, peers, nodes, projects, ignored] = await Promise.all([this.checks(fresh), this.inventory(), this.local.bot(), this.local.importing(), this.local.tailnet(), this.local.nodes(), this.local.projects(), this.ignoredIds()])
+    const [apple, checks, inventory, bot, importing, peers, nodes, projects, ignored] = await Promise.all([this.apple(), this.checks(fresh), this.inventory(), this.local.bot(), this.local.importing(), this.local.tailnet(), this.local.nodes(), this.local.projects(), this.ignoredIds()])
     const hidden = new Set(ignored)
-    const rows = [...discordServerRows(inventory, { bot, importing }), ...tailnetRows(peers, nodes), ...projectRows(projects), ...checks.rows]
+    const rows = [...discordServerRows(inventory, { bot, importing }), ...tailnetRows(peers, nodes), ...projectRows(projects), ...appleRows(apple), ...checks.rows]
     return { checked_at: checks.checked_at, servers_checked_at: inventory.checked_at, rows: rows.map((r) => (r.ignorable && hidden.has(r.id) ? { ...r, ignored: true } : r)) }
   }
 

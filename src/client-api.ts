@@ -43,6 +43,7 @@ import { RETRYING_FEATURE } from './sessions.ts'
 import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } from './discord-servers.ts'
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
+import { subscriptionKeys } from './push.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
 import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projects.ts'
 import type { KeptRows } from 'discord-digital-twin/src/kept-rows'
@@ -156,7 +157,7 @@ export class ClientApi {
         this.hub.options.config.ownerDiscordIds = initHub(paths, { ownerDiscordIds: ids }).ownerDiscordIds
       },
       readBy: () => this.hub.discordServers.readBy(),
-    }))
+    }, () => this.hub.notifications.appleHealth()))
   }
 
   constructor(
@@ -659,7 +660,7 @@ export class ClientApi {
       const endpoint = str(body['endpoint'], 'endpoint')
       if (!this.hub.notifications.allowEndpoint(endpoint)) throw new HttpError(400, 'Not a known push service')
       const target = { endpoint, p256dh: str(keys['p256dh'], 'keys.p256dh'), auth: str(keys['auth'], 'keys.auth') }
-      if (!/^[A-Za-z0-9_-]{86,88}$/.test(target.p256dh) || !/^[A-Za-z0-9_-]{22,24}$/.test(target.auth)) throw new HttpError(400, 'Bad subscription keys')
+      if (!subscriptionKeys(target.p256dh, target.auth)) throw new HttpError(400, 'Bad subscription keys')
       await this.hub.store.setPushSubscription(device.id, target)
       return send(204, undefined)
     }

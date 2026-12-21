@@ -29,14 +29,49 @@ const CHATS = 3
 // Questions and mentions kept per chat, more than are told: the number in the line is right after
 // some were answered elsewhere.
 const KEPT_PER_CHAT = 50
+// How long after a failed try Apple is asked again; three times as long after each, up to a quarter of an hour.
+const AGAIN_MS = 5_000
+const SLOWEST_MS = 15 * 60_000
 
 export type AppDevice = { id: string; userId: string }
 // about: what the words are made from again: a message (of a chat's ordinary ones the first that is
 // owed; '' for a question its bot reported without one), or a reminder's or a device's id.
 export type Owed = { id: string; key: string; userId: string; kind: PushKind; channelId: string; about: string; at: number }
 
+const owedOf = (r: Record<string, unknown>): Owed => ({ id: String(r['id']), key: String(r['key']), userId: String(r['user_id']), kind: String(r['kind']) as PushKind, channelId: String(r['channel_id']), about: String(r['about']), at: Number(r['at']) })
+
 export class OwedAlerts {
+  private readonly waits = new Set<NodeJS.Timeout>()
+
   constructor(private readonly hub: Hub) {}
+
+  stop() {
+    for (const timer of this.waits) clearTimeout(timer)
+    this.waits.clear()
+  }
+
+  // Through Apple, if the device is still owed the alert by then: it did not answer, or Apple could
+  // not be reached. Apple taking it is no answer: it keeps one alert at most for a phone that is off.
+  throughApple(deviceId: string, id: string, wait = AGAIN_MS) {
+    const timer = setTimeout(() => {
+      this.waits.delete(timer)
+      void this.toApple(deviceId, id, wait).catch((error) => console.error('[owed]', error))
+    }, wait)
+    timer.unref()
+    this.waits.add(timer)
+  }
+
+  private async toApple(deviceId: string, id: string, wait: number) {
+    const [row] = this.db.rowsNow('SELECT * FROM owed_alerts WHERE device_id = ? AND id = ?', [deviceId, id])
+    if (!row) return
+    const owed = owedOf(row)
+    const left = ALERT_LIFE_MS[owed.kind] - (Date.now() - owed.at)
+    if (left <= 0 || this.hub.presence.doNotDisturb(owed.userId)) return
+    const payload = await this.hub.notifications.again(owed)
+    if (payload === null) return
+    if (payload && (await this.hub.notifications.toApple(deviceId, { ...payload, alert_id: id }, left)) !== 'later') return
+    this.throughApple(deviceId, id, Math.min(wait * 3, SLOWEST_MS))
+  }
 
   private get db() {
     return this.hub.store.db
@@ -88,7 +123,7 @@ export class OwedAlerts {
     // They wait until a return without it, and still grow old.
     if (this.hub.presence.doNotDisturb(c.userId)) return
     const owed = (await this.db.execute({ sql: 'SELECT * FROM owed_alerts WHERE device_id = ? ORDER BY at DESC, rowid DESC', args: [c.deviceId] })).rows
-      .map((r): Owed => ({ id: String(r['id']), key: String(r['key']), userId: String(r['user_id']), kind: String(r['kind']) as PushKind, channelId: String(r['channel_id']), about: String(r['about']), at: Number(r['at']) }))
+      .map(owedOf)
       .sort((a, b) => RANK[b.kind] - RANK[a.kind])
     const over: string[] = []
     const chats = new Map<string, { told: number; rest: string[] }>()

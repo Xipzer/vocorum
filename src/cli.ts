@@ -17,6 +17,8 @@
 //   devices add <name> [--ttl 30m]                  one-time pairing code, valid 10 minutes unless --ttl
 //   devices list | devices revoke <id|name>
 //   apps publish <dir> | apps list | apps remove <version>   Vocorum app releases the hub serves to its devices
+//   apple-key add <AuthKey_….p8> --team <TEAM ID> [--key ID] [--service sandbox|production] | apple-key status | apple-key remove
+//                 the owner's key for alerts to a sleeping iPhone or iPad
 //   private setup --address IP [--name hub.home.arpa] [--port 47443] [--http-port 47080|off] [--allow CIDR,...]
 //                 HTTPS on one private address with the hub's own CA (restart the hub after)
 //   private status | private off | private retire-legacy   (stop serving the previous CA's certificate)
@@ -166,6 +168,7 @@ Servers and settings
   channels list            every channel, by server
   config get|set
   private setup|status|off|retire-legacy    HTTPS on one private address
+  apple-key add|status|remove    alerts to an iPhone or iPad whose app is asleep
 
 Add --help to a command for its options. Setup, doctor, pair, config and discord take --json.`
 
@@ -228,6 +231,15 @@ vocorum request channel <channel name|id> <username|role name> [--allow view,sen
 vocorum request raw <METHOD> <route> [json body]
 
 Asks the owner for a change. Nothing happens until they approve it in the app.`,
+  'apple-key': `vocorum apple-key add <AuthKey_....p8> --team <TEAM ID> [--key ID] [--service sandbox|production]
+vocorum apple-key status
+vocorum apple-key remove [--service sandbox|production]
+
+Your own key for Apple's push service: alerts then reach an iPhone or iPad whose app is asleep.
+add copies the file you downloaded from Apple into the hub's folder, where only the hub reads it, and
+the running hub uses it at once; delete the download after. The key id is read from the file's name.
+sandbox (the default) is for an app installed from this project, production for TestFlight or the
+App Store. The key is in no backup: add it again after a restore.`,
   private: `vocorum private setup --address IP [--name hub.home.arpa] [--port 47443] [--http-port 47080|off] [--allow CIDR,...]
 vocorum private status
 vocorum private off
@@ -258,6 +270,9 @@ async function main() {
   const guildFlag = flag('guild')
   const ttl = flag('ttl')
   const personLogin = tailscaleLogin
+  const team = flag('team')
+  const keyId = flag('key')
+  const service = flag('service') ?? 'sandbox'
   const [command, sub, name] = args
 
   switch (`${command ?? ''} ${sub ?? ''}`.trim()) {
@@ -575,6 +590,29 @@ async function main() {
       } else {
         console.log(`Open ${config.publicUrl ?? `http://localhost:${config.port}`} on the device, choose "Pair this device" and create a passkey.`)
       }
+      return
+    }
+    case 'apple-key add': {
+      requireConfig()
+      if (!name || !team || (service !== 'sandbox' && service !== 'production')) throw new Error('usage: apple-key add <AuthKey_....p8> --team <TEAM ID> [--key ID] [--service sandbox|production]')
+      const { keepAppleKey } = await import('./apple-push.ts')
+      keepAppleKey(paths.applePush, service, name, { id: keyId, team })
+      console.log(`Apple's ${service} key is in the hub's folder. Delete the file you downloaded.`)
+      return
+    }
+    case 'apple-key status': {
+      requireConfig()
+      const { ApplePush } = await import('./apple-push.ts')
+      const apple = new ApplePush(paths.applePush)
+      for (const which of ['sandbox', 'production'] as const) console.log(`${which}\t${{ none: 'not set', ready: 'set', 'open to others': 'set, but others on this computer can read it: not used', unreadable: 'set, but not a key the hub can use', refused: 'refused by Apple' }[apple.state(which)]}`)
+      return
+    }
+    case 'apple-key remove': {
+      requireConfig()
+      if (service !== 'sandbox' && service !== 'production') throw new Error('usage: apple-key remove [--service sandbox|production]')
+      const { dropAppleKey } = await import('./apple-push.ts')
+      dropAppleKey(paths.applePush, service)
+      console.log(`Apple's ${service} key is removed from the hub's folder.`)
       return
     }
     case 'private setup': {

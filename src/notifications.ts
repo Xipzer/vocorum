@@ -7,9 +7,11 @@
 import { getMessageVisibleText } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { P } from './access.ts'
+import type { DeviceConnection } from './events.ts'
 import type { Hub } from './hub.ts'
+import { appleAddress, ApplePush, APPLE_HOSTS, type AppleKeyState, type AppleResult, type AppleService } from './apple-push.ts'
 import { ALERT_LIFE_MS, OwedAlerts, RANK, type Owed } from './owed-alerts.ts'
-import { isPushEndpoint, loadVapidKeys, sendPush, type VapidKeys } from './push.ts'
+import { isPushEndpoint, loadVapidKeys, sendPush, subscriptionKeys, type VapidKeys } from './push.ts'
 import type { SessionSummary } from './sessions.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
@@ -17,6 +19,8 @@ import type { NotificationLevel, NotificationSetting, PushSubscription } from '.
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
 const DEFAULT_SUBJECT = 'mailto:hub@vocorum.invalid'
 const REPEAT_MS = 3000
+// An app that has not answered for an alert by then is asleep, whatever its connection looks like.
+const ANSWER_MS = 10_000
 // After a start the hub learns again who is waiting, as threads are read and bots say hello.
 const LEARNING_MS = 2 * 60_000
 // A chat's unread messages are counted up to this many for an alert.
@@ -56,6 +60,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 export class Notifications {
   readonly keys: VapidKeys
   readonly owed: OwedAlerts
+  readonly apple: ApplePush
   private unobserve: (() => void) | null = null
   // Who waits on the owner, and the newest question each has asked ('' when its bot named none).
   private waiting = new Map<string, string>()
@@ -69,10 +74,11 @@ export class Notifications {
   constructor(
     private readonly hub: Hub,
     vapidFile: string,
-    private readonly options: { subject?: string; allowEndpoint?: (url: URL) => boolean; thinkingTtlMs?: number } = {},
+    private readonly options: { subject?: string; allowEndpoint?: (url: URL) => boolean; thinkingTtlMs?: number; appleDir?: string; appleHosts?: Record<AppleService, string>; answerMs?: number } = {},
   ) {
     this.keys = loadVapidKeys(vapidFile)
     this.owed = new OwedAlerts(hub)
+    this.apple = new ApplePush(options.appleDir ?? '', options.appleHosts)
   }
 
   get owner() {
@@ -110,6 +116,8 @@ export class Notifications {
 
   stop() {
     this.unobserve?.()
+    this.owed.stop()
+    this.apple.close()
     for (const timer of this.thinking.values()) clearTimeout(timer)
     this.thinking.clear()
   }
@@ -362,18 +370,22 @@ export class Notifications {
     // own device, not another reader. Test alerts and reminders remain explicit.
     const quiet = only.userId && only.unlessReading ? this.hub.events.reading(only.userId, only.unlessReading) : new Set<string>()
     const owed = only.about === undefined ? null : this.owed.owe(payload, only.about, devices)
-    if (only.quietly) {
-      this.hub.events.notifyApps(null, only, quiet, owed)
-      return { sent: 0, failed: 0 }
-    }
-    const apps = this.hub.events.notifyApps(owed ? { ...payload, alert_id: owed } : payload, only, quiet, owed)
-    const targets = subscriptions.filter((t) =>
+    if (owed) payload = { ...payload, alert_id: owed }
+    // An app that is not in front is about to sleep, or asleep: Apple wakes it. One in front is told
+    // directly, and through Apple after all when it does not answer.
+    const mine = subscriptions.filter((t) => (!only.deviceId || t.deviceId === only.deviceId) && (!only.userId || (t.userId ?? this.owner) === only.userId))
+    const apple = mine.filter((t) => this.apple.serviceOf(t.endpoint)).map((t) => t.deviceId)
+    const viaApple = new Set(apple.filter((id) => !this.hub.events.inFront(id)))
+    const apps = this.hub.events.notifyApps(only.quietly ? null : payload, only, quiet, owed, viaApple)
+    if (only.quietly) return { sent: 0, failed: 0 }
+    if (owed) for (const id of apple) if (!viaApple.has(id)) this.owed.throughApple(id, owed, this.options.answerMs ?? ANSWER_MS)
+    const targets = mine.filter((t) =>
       !quiet.has(t.deviceId) && !apps.has(t.deviceId) &&
-      (!only.deviceId || t.deviceId === only.deviceId) && (!only.userId || (t.userId ?? this.owner) === only.userId) &&
       // The read above can be old by now: a revoked, re-paired or re-subscribed browser does not
       // inherit it. Checked with no await before the handoff.
       this.hub.store.currentSubscription(t))
     const results = await Promise.all(targets.map((t) => this.pushOne(t, payload)))
+    if (owed) targets.forEach((t, i) => { if (results[i] === 'later') this.owed.throughApple(t.deviceId, owed) })
     return { sent: results.filter((r) => r === 'sent').length + apps.size, failed: results.filter((r) => r !== 'sent').length }
   }
 
@@ -385,7 +397,47 @@ export class Notifications {
     return excerpt && !(granted & P.READ_MESSAGE_HISTORY) ? { ...payload, body: 'Reminder' } : payload
   }
 
+  // What an app says about its alerts. alerts.hello, before its first focus message, and
+  // alerts.shown: the ids it has shown, also those that came through Apple. alerts.address: where
+  // Apple reaches it and the key its alerts are locked to, or null to take that back.
+  async fromApp(c: DeviceConnection, op: string, d: unknown) {
+    const said = (d ?? {}) as { shown?: unknown; token?: unknown; service?: unknown; p256dh?: unknown; auth?: unknown }
+    if (op === 'alerts.hello' || op === 'alerts.shown') {
+      const ids = Array.isArray(said.shown) ? said.shown.filter((id): id is string => typeof id === 'string').slice(0, 200) : []
+      return this.owed.given(c.deviceId, ids)
+    }
+    if (op !== 'alerts.address') return
+    if (d === null) return this.hub.store.deletePushSubscription(c.deviceId)
+    const { token, service, p256dh, auth } = said
+    if ((service !== 'sandbox' && service !== 'production') || typeof token !== 'string' || !/^[0-9a-f]{64,200}$/i.test(token)
+      || typeof p256dh !== 'string' || typeof auth !== 'string' || !subscriptionKeys(p256dh, auth)) return
+    const endpoint = appleAddress(service, token.toLowerCase(), this.options.appleHosts ?? APPLE_HOSTS)
+    const known = (await this.hub.store.pushSubscriptions()).find((t) => t.deviceId === c.deviceId)
+    // An app says it each time it connects: written only when it is another.
+    if (known?.endpoint !== endpoint || known.p256dh !== p256dh || known.auth !== auth) await this.hub.store.setPushSubscription(c.deviceId, { endpoint, p256dh, auth })
+  }
+
+  // Of each of Apple's services that a device of the hub's owner is reached through: how its key is.
+  async appleHealth(): Promise<AppleKeyState[]> {
+    const used = new Set((await this.hub.store.pushSubscriptions()).filter((t) => (t.userId ?? this.owner) === this.owner).map((t) => this.apple.serviceOf(t.endpoint)))
+    return [...used].flatMap((service) => (service ? [this.apple.state(service)] : []))
+  }
+
+  // An alert that has waited, to one device's address at Apple.
+  async toApple(deviceId: string, payload: PushPayload, lifeMs: number): Promise<AppleResult> {
+    const target = (await this.hub.store.pushSubscriptions()).find((t) => t.deviceId === deviceId && this.apple.serviceOf(t.endpoint))
+    if (!target) return 'gone'
+    const result = await this.apple.send(target, payload, lifeMs)
+    if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
+    return result
+  }
+
   private async pushOne(target: PushSubscription, payload: PushPayload) {
+    if (this.apple.serviceOf(target.endpoint)) {
+      const result = await this.apple.send(target, payload, ALERT_LIFE_MS[payload.kind])
+      if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
+      return result
+    }
     if (!this.allowEndpoint(target.endpoint)) return 'failed' as const
     const result = await sendPush(target, payload, { keys: this.keys, subject: this.options.subject ?? DEFAULT_SUBJECT, topic: payload.tag, ttl: ALERT_LIFE_MS[payload.kind] / 1000 })
     // The browser dropped the subscription (uninstalled, permission revoked).

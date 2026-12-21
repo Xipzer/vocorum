@@ -388,13 +388,14 @@ export class ClientEvents {
 
   // A reconnect can briefly leave two sockets for one app: the newest is the one it reads. A
   // revoked socket can also be closing while it is still in this map. owed: the alert's id, which
-  // the app answers for; one that shows the chat, and every one when payload is null, only says that it is awake.
-  notifyApps(payload: object | null, only: { userId?: string; deviceId?: string }, quiet: ReadonlySet<string>, owed: string | null = null) {
+  // the app answers for; one that shows the chat, and every one when payload is null, only says that
+  // it is awake. viaApple: these get it from Apple.
+  notifyApps(payload: object | null, only: { userId?: string; deviceId?: string }, quiet: ReadonlySet<string>, owed: string | null = null, viaApple: ReadonlySet<string> = new Set()) {
     const notified = new Set<string>()
     const seen = new Set<string>()
     for (const [ws, c] of [...this.sockets].reverse()) {
       if (c.kind !== 'app' || (only.userId && c.userId !== only.userId) || (only.deviceId && c.deviceId !== only.deviceId)) continue
-      if (ws.readyState !== WebSocket.OPEN || seen.has(c.deviceId)) continue
+      if (ws.readyState !== WebSocket.OPEN || seen.has(c.deviceId) || viaApple.has(c.deviceId)) continue
       seen.add(c.deviceId)
       if (payload && !quiet.has(c.deviceId)) {
         ws.send(JSON.stringify({ t: 'NOTIFY', d: payload }))
@@ -403,6 +404,11 @@ export class ClientEvents {
       if (owed) this.ask(ws, [owed])
     }
     return notified
+  }
+
+  // Whether the device has the app open in front, as far as its newest connection says.
+  inFront(deviceId: string) {
+    return [...this.sockets].reverse().find(([ws, c]) => c.deviceId === deviceId && ws.readyState === WebSocket.OPEN)?.[1].visible ?? false
   }
 
   // Asks an app to answer for the alerts it was just sent. A ping behind them does that with every
@@ -778,6 +784,8 @@ export class ClientEvents {
           } catch {
             return
           }
+          // {op: 'alerts.hello' | 'alerts.shown' | 'alerts.address', d}: what an app says about its alerts.
+          if (typeof message?.op === 'string' && message.op.startsWith('alerts.') && connection.kind === 'app') return void this.hub.notifications.fromApp(connection, message.op, message.d).catch((error) => console.error('[owed]', error))
           if (message?.op !== 'focus' || !message.d) return
           this.noteApp(connection, message.d.app)
           if (Array.isArray(message.d.takes)) connection.takes = new Set(message.d.takes.filter((t): t is string => typeof t === 'string' && /^[a-z0-9-]{1,32}$/.test(t)).slice(0, 16))

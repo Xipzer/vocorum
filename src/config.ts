@@ -120,6 +120,8 @@ export function hubPaths(root = process.env['VOCORUM_DIR'] || workspaceHub() || 
     media: path.join(root, 'media'),
     // Web Push (VAPID) key pair, 0600.
     vapid: path.join(root, 'vapid.json'),
+    // The owner's key for Apple's push service (apple-push.ts), 0600 in 0700. In no backup.
+    applePush: path.join(root, 'apple-push'),
     // The hub's own CA and server certificate (keys 0600).
     ca: path.join(root, 'ca'),
     // The twin voice server's self-signed certificate (new each start, 0600), for bots on this machine to trust.

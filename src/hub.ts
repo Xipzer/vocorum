@@ -33,6 +33,7 @@ import { serveStatic } from './static.ts'
 import { PrivateListener } from './private-listener.ts'
 import { SearchIndex } from './search.ts'
 import { Presence } from './presence.ts'
+import type { AppleService } from './apple-push.ts'
 import { Notifications } from './notifications.ts'
 import { Settings } from './settings.ts'
 import { Access, P } from './access.ts'
@@ -130,7 +131,7 @@ export type HubOptions = {
   // Built-in extensions (src/extensions.ts by default; tests pass their own).
   extensions?: HubExtensionFactory[]
   // Web Push: VAPID contact and which endpoints may be called (tests use a local one).
-  push?: { subject?: string; allowEndpoint?: (url: URL) => boolean; thinkingTtlMs?: number }
+  push?: { subject?: string; allowEndpoint?: (url: URL) => boolean; thinkingTtlMs?: number; appleHosts?: Record<AppleService, string>; answerMs?: number }
   // How long a bot's gateway connection may take to identify. Default: the twin's (tests pass less).
   gatewayIdentifyTimeoutMs?: number
 }
@@ -337,7 +338,7 @@ export class Hub {
       this.notifications.hubEvent(event, data)
     })
     this.presence = new Presence(this)
-    this.notifications = new Notifications(this, paths.vapid, options.push)
+    this.notifications = new Notifications(this, paths.vapid, { ...options.push, appleDir: paths.applePush })
     this.settings = new Settings(this)
     this.access = new Access(this)
     this.members = new Members(this)

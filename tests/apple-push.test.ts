@@ -1,0 +1,335 @@
+// Alerts through Apple's push service. A stand-in on this machine takes Apple's place (http2, no
+// TLS) and answers as told; what it is given is opened with a device's keys, as the app's extension does.
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http2 from 'node:http2'
+import type net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { APPLE_HOSTS, ApplePush, dropAppleKey, keepAppleKey, lock } from '../src/apple-push.ts'
+import { backup } from '../src/backup.ts'
+import { appleRows } from '../src/setup-health.ts'
+import { appSocket, type AppSocket } from './app-socket.ts'
+import { startTestHub, waitFor } from './helpers.ts'
+
+type Taken = { path: string; headers: http2.IncomingHttpHeaders; text: string; body: { aps: object; w: string } }
+const taken: Taken[] = []
+let answers: Array<{ status: number; reason?: string }> = []
+let apple: http2.Http2Server
+let hosts = APPLE_HOSTS
+let t: Awaited<ReturnType<typeof startTestHub>>
+let phone = ''
+let chat = ''
+let writer = ''
+let keys = deviceKeys()
+const open: AppSocket[] = []
+const TEAM = 'TEAM123456', KEY = 'ABC123DEFG'
+const real = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+const pem = real.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
+const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-apple-'))
+const download = path.join(downloads, `AuthKey_${KEY}.p8`)
+
+function deviceKeys() {
+  const ecdh = crypto.createECDH('prime256v1')
+  ecdh.generateKeys()
+  return { ecdh, p256dh: ecdh.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') }
+}
+// What the extension does: RFC 8291 from the device's side, then the padding off.
+function unlock(locked: string, k = keys) {
+  const body = Buffer.from(locked, 'base64')
+  const asPublic = body.subarray(21, 21 + body.readUInt8(20))
+  const ikm = Buffer.from(crypto.hkdfSync('sha256', k.ecdh.computeSecret(asPublic), Buffer.from(k.auth, 'base64url'), Buffer.concat([Buffer.from('WebPush: info\0'), Buffer.from(k.p256dh, 'base64url'), asPublic]), 32))
+  const derive = (info: string, n: number) => Buffer.from(crypto.hkdfSync('sha256', ikm, body.subarray(0, 16), Buffer.from(info), n))
+  const record = body.subarray(21 + asPublic.length)
+  const decipher = crypto.createDecipheriv('aes-128-gcm', derive('Content-Encoding: aes128gcm\0', 16), derive('Content-Encoding: nonce\0', 12))
+  decipher.setAuthTag(record.subarray(-16))
+  const plain = Buffer.concat([decipher.update(record.subarray(0, -16)), decipher.final()])
+  return JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString()) as Record<string, unknown>
+}
+
+const token = (n = 1) => String(n).repeat(64).slice(0, 64)
+const settle = async () => {
+  await t.hub.events.flush()
+  await t.hub.notifications.flush()
+  await new Promise((r) => setTimeout(r, 80))
+}
+const say = async (content: string, channelId = chat) => {
+  const message = await t.hub.twin.simulateUserMessage({ channelId, userId: writer, content })
+  await settle()
+  return message.id
+}
+const you = () => `<@${t.config.ownerUserId}>`
+const owed = async () => (await t.hub.store.db.execute({ sql: 'SELECT id FROM owed_alerts WHERE device_id = ?', args: [phone] })).rows
+async function connect({ front = false, asleep = false, shown = [] as string[] } = {}) {
+  const app = await appSocket(t.hub, phone, { asleep })
+  open.push(app)
+  app.say('alerts.hello', { v: 1, shown })
+  app.focus(null, front)
+  await settle()
+  return app
+}
+const address = (n = 1, k = keys) => ({ token: token(n), service: 'sandbox', p256dh: k.p256dh, auth: k.auth })
+// The phone has asked for alerts and gone to sleep.
+async function asked() {
+  const app = await connect({ front: true })
+  app.say('alerts.address', address())
+  await waitFor(async () => (await t.hub.store.pushSubscriptions()).some((s) => s.deviceId === phone))
+  await app.end()
+}
+
+beforeAll(async () => {
+  apple = http2.createServer()
+  apple.on('stream', (stream, headers) => {
+    let text = ''
+    stream.on('error', () => {})
+    stream.setEncoding('utf8')
+    stream.on('data', (chunk: string) => { text += chunk })
+    stream.on('end', () => {
+      const { status, reason } = answers.shift() ?? { status: 200 }
+      if (status === 0) return stream.close(http2.constants.NGHTTP2_REFUSED_STREAM)
+      if (status === 200) taken.push({ path: String(headers[':path']), headers, text, body: JSON.parse(text) })
+      stream.respond({ ':status': status })
+      stream.end(reason ? JSON.stringify({ reason }) : '')
+    })
+  })
+  await new Promise<void>((resolve) => apple.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${(apple.address() as net.AddressInfo).port}`
+  hosts = { sandbox: base, production: `${base}0` }
+  fs.writeFileSync(download, pem)
+  t = await startTestHub({ extensions: [], push: { appleHosts: hosts, answerMs: 300 } })
+  keepAppleKey(t.paths.applePush, 'sandbox', download, { team: TEAM })
+  writer = await t.hub.twin.createUser({ username: 'writer' })
+  await t.hub.twin.addGuildMember({ guildId: t.config.guildId, userId: writer })
+})
+beforeEach(async () => {
+  for (const app of open.splice(0)) if (app.ws.readyState === app.ws.OPEN) await app.end()
+  if (phone) await t.hub.store.revokeDevice(phone)
+  phone = (await t.hub.store.createDevice('phone', null, 'app')).id
+  keys = deviceKeys()
+  chat = (await t.hub.twin.simulateChannelCreate({ name: 'secret-plans', guildId: t.config.guildId })).id
+  t.hub.access.invalidate()
+  taken.length = 0
+  answers = []
+})
+afterAll(async () => {
+  await t?.cleanup()
+  apple?.close()
+  fs.rmSync(downloads, { recursive: true, force: true })
+})
+
+test('a sleeping phone gets the alert through Apple, in words only it can read, and says so when it is back', async () => {
+  await asked()
+  const id = await say(`${you()} the gate code is 4711`)
+  const [one] = taken
+  expect(taken).toHaveLength(1)
+  expect(one!.path).toBe(`/3/device/${token()}`)
+  expect(one!.headers).toMatchObject({ 'apns-topic': 'dev.xipz.vocorum', 'apns-push-type': 'alert', 'apns-priority': '10' })
+  expect(Number(one!.headers['apns-expiration']) - Date.now() / 1000).toBeGreaterThan(23.9 * 3600)
+  expect(one!.headers['apns-collapse-id']).toBeUndefined()
+  expect(one!.body.aps).toEqual({ alert: 'New message', 'mutable-content': 1, sound: 'default' })
+  // Nothing Apple is given says who, where or what, not even an id.
+  const seen = one!.text + JSON.stringify(one!.headers)
+  for (const word of ['4711', 'gate', 'writer', 'secret-plans', id, chat, t.config.guildId, t.config.ownerUserId, phone]) expect(seen).not.toContain(word)
+  const words = unlock(one!.body.w)
+  expect(words).toMatchObject({ v: 1, kind: 'mention', title: 'writer in #secret-plans', body: '@you the gate code is 4711', channel_id: chat, message_id: id, alert_id: expect.any(String) })
+  expect(() => unlock(one!.body.w, deviceKeys())).toThrow()
+  // Apple took it; whether the phone has it, only the phone can say.
+  expect(await owed()).toHaveLength(1)
+  const app = await connect({ shown: [String(words['alert_id'])] })
+  expect(app.alerts).toEqual([])
+  expect(await owed()).toEqual([])
+})
+
+test('what Apple did not bring is told by the hub when the phone is back', async () => {
+  await asked()
+  await say(`${you()} first`)
+  const other = (await t.hub.twin.simulateChannelCreate({ name: 'other', guildId: t.config.guildId })).id
+  t.hub.access.invalidate()
+  await say(`${you()} second`, other)
+  // Apple kept only the newest for a phone that was off.
+  const app = await connect({ shown: [String(unlock(taken[1]!.body.w)['alert_id'])] })
+  expect(app.alerts.map((a) => a.body)).toEqual(['@you first'])
+  await waitFor(async () => (await owed()).length === 0)
+})
+
+test('an app in front is told directly; when it does not answer, Apple brings it after all; one behind another window goes to Apple', async () => {
+  await asked()
+  const awake = await connect({ front: true })
+  await say(`${you()} are you there?`)
+  await new Promise((r) => setTimeout(r, 400))
+  expect(awake.alerts).toHaveLength(1)
+  expect(taken).toEqual([])
+  await awake.end()
+
+  await new Promise((r) => setTimeout(r, 3000))
+  const asleep = await connect({ front: true, asleep: true })
+  await say(`${you()} hello?`)
+  expect(asleep.alerts).toHaveLength(1)
+  await waitFor(() => taken.length === 1)
+  // The same alert, so the phone can tell.
+  expect(unlock(taken[0]!.body.w)).toMatchObject({ body: '@you hello?', alert_id: asleep.alerts[0]!.alert_id })
+  await asleep.end()
+
+  await new Promise((r) => setTimeout(r, 3000))
+  const behind = await connect({ front: false })
+  behind.alerts.length = 0
+  await say(`${you()} and now?`)
+  expect(behind.alerts).toEqual([])
+  expect(taken).toHaveLength(2)
+}, 20_000)
+
+test('while Apple is busy or out of reach it is asked again, unless the alert is settled by then', async () => {
+  await asked()
+  const again = vi.spyOn(t.hub.notifications.owed, 'throughApple')
+  answers = [{ status: 503, reason: 'ServiceUnavailable' }]
+  await say(`${you()} later then`)
+  expect(taken).toEqual([])
+  expect(again).toHaveBeenCalledTimes(1)
+  // The hub words it afresh: the message was edited while it waited.
+  await waitFor(() => taken.length === 1, { timeout: 8000 })
+  expect(unlock(taken[0]!.body.w)['body']).toBe('@you later then')
+  expect(again).toHaveBeenCalledTimes(1)
+
+  await new Promise((r) => setTimeout(r, 3000))
+  answers = [{ status: 0 }]
+  const id = await say(`${you()} read on the desk`)
+  expect(again).toHaveBeenCalledTimes(2)
+  await t.hub.store.markRead(t.config.ownerUserId, [[chat, id]])
+  await new Promise((r) => setTimeout(r, 5500))
+  expect(taken).toHaveLength(1)
+  again.mockRestore()
+}, 30_000)
+
+test('an address Apple no longer knows is dropped; the other device still gets its alert', async () => {
+  await asked()
+  const tablet = (await t.hub.store.createDevice('tablet', null, 'app')).id
+  const theirs = deviceKeys()
+  await t.hub.store.setPushSubscription(tablet, { endpoint: `${hosts.sandbox}/3/device/${token(2)}`, p256dh: theirs.p256dh, auth: theirs.auth })
+  answers = [{ status: 410, reason: 'Unregistered' }]
+  await say(`${you()} to both`)
+  expect(taken.map((x) => x.path)).toEqual([`/3/device/${token(2)}`])
+  expect(unlock(taken[0]!.body.w, theirs)['body']).toBe('@you to both')
+  expect((await t.hub.store.pushSubscriptions()).map((s) => s.deviceId)).toEqual([tablet])
+  await t.hub.store.revokeDevice(tablet)
+})
+
+test('nothing goes to Apple when the settings, Do Not Disturb, @silent or access say no', async () => {
+  await asked()
+  await t.hub.store.setNotificationSetting(t.config.ownerUserId, chat, { level: 'nothing', muted_until: null })
+  await say(`${you()} silenced`)
+  await t.hub.store.setNotificationSetting(t.config.ownerUserId, chat, { level: null, muted_until: null })
+  await say('a plain line')
+  await t.hub.presence.choose(t.config.ownerUserId, { status: 'dnd' })
+  await say(`${you()} do not disturb`)
+  await t.hub.presence.choose(t.config.ownerUserId, { status: 'online' })
+  const listed = vi.spyOn(t.hub.access, 'listed').mockResolvedValue(false)
+  await say(`${you()} out of reach`)
+  listed.mockRestore()
+  expect(taken).toEqual([])
+  expect(await owed()).toEqual([])
+})
+
+test('an address is taken as Apple gives it, moves with the app and is taken back', async () => {
+  await asked()
+  const app = await connect({ front: true })
+  const at = async () => (await t.hub.store.pushSubscriptions()).find((s) => s.deviceId === phone)?.endpoint
+  for (const bad of [{ token: 'https://evil.example/x' }, { token: '../../x' }, { service: 'elsewhere' }, { p256dh: 'short' }, { auth: '' }, { token: 7 }]) app.say('alerts.address', { ...address(3), ...bad })
+  await settle()
+  expect(await at()).toBe(`${hosts.sandbox}/3/device/${token()}`)
+  app.say('alerts.address', { ...address(3), service: 'production' })
+  await waitFor(async () => (await at()) === `${hosts.production}/3/device/${token(3)}`)
+  app.say('alerts.address', null)
+  await waitFor(async () => (await at()) === undefined)
+  expect(APPLE_HOSTS).toEqual({ sandbox: 'https://api.sandbox.push.apple.com', production: 'https://api.push.apple.com' })
+})
+
+test('every alert is as long as any other, however much it says, and fits what Apple takes', () => {
+  const k = deviceKeys()
+  const long = lock({ kind: 'mention', title: '日'.repeat(400), body: '𝄞"\n'.repeat(400), channel_id: '1' }, k)
+  expect(lock({ body: '' }, k)).toHaveLength(long.length)
+  expect(JSON.stringify({ aps: { alert: 'New message', 'mutable-content': 1, sound: 'default' }, w: long.toString('base64') }).length).toBeLessThan(4096)
+  const words = unlock(long.toString('base64'), k)
+  expect(String(words['title'])).toMatch(/^日+$/)
+  expect(words['channel_id']).toBe('1')
+})
+
+test('signs in with the key as Apple asks, once for many alerts', async () => {
+  await asked()
+  await say(`${you()} one`)
+  const other = (await t.hub.twin.simulateChannelCreate({ name: 'other', guildId: t.config.guildId })).id
+  t.hub.access.invalidate()
+  await say(`${you()} two`, other)
+  const [scheme, jwt] = String(taken[0]!.headers['authorization']).split(' ')
+  const [header, claims, signature] = jwt!.split('.')
+  expect(scheme).toBe('bearer')
+  expect(JSON.parse(Buffer.from(header!, 'base64url').toString())).toEqual({ alg: 'ES256', kid: KEY })
+  expect(JSON.parse(Buffer.from(claims!, 'base64url').toString())).toEqual({ iss: TEAM, iat: expect.any(Number) })
+  expect(crypto.verify('sha256', Buffer.from(`${header}.${claims}`), { key: real.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature!, 'base64url'))).toBe(true)
+  expect(taken[1]!.headers['authorization']).toBe(taken[0]!.headers['authorization'])
+})
+
+test('a key Apple refuses stops the sending and is said in Setup and health; a new one works at once', async () => {
+  await asked()
+  const health = async () => (await t.hub.notifications.appleHealth()).join()
+  expect(await health()).toBe('ready')
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  answers = [{ status: 403, reason: 'InvalidProviderToken' }]
+  await say(`${you()} refused`)
+  expect(await health()).toBe('refused')
+  expect(appleRows(['refused'])).toEqual([{ id: 'apple-push', group: 'hub', state: 'problem', title: 'Alerts on iPhone and iPad', line: 'Apple refused the key. Make a new one and add it again.' }])
+  await say(`${you()} and not asked again`, (await t.hub.twin.simulateChannelCreate({ name: 'other', guildId: t.config.guildId })).id)
+  expect(taken).toEqual([])
+  expect(said.mock.calls.filter(([line]) => String(line).includes('[apple push]'))).toHaveLength(1)
+  said.mockRestore()
+  keepAppleKey(t.paths.applePush, 'sandbox', download, { team: TEAM })
+  expect(await health()).toBe('ready')
+})
+
+test('the key file: only the hub may read it, only a real one is used, and nothing of it is ever said', async () => {
+  const dir = path.join(downloads, 'hub')
+  const lines: string[] = []
+  const said = vi.spyOn(console, 'error').mockImplementation((...words) => { lines.push(words.join(' ')) })
+  const sender = new ApplePush(dir, hosts)
+  expect(sender.state('sandbox')).toBe('none')
+  expect(() => keepAppleKey(dir, 'sandbox', download, { team: 'short' })).toThrow('team id')
+  const wrong = path.join(downloads, 'AuthKey_WRONG12345.p8')
+  fs.writeFileSync(wrong, 'not a key')
+  expect(() => keepAppleKey(dir, 'sandbox', wrong, { team: TEAM })).toThrow("not Apple's key")
+  fs.writeFileSync(wrong, crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }))
+  expect(() => keepAppleKey(dir, 'sandbox', wrong, { team: TEAM })).toThrow('not one for push')
+  expect(fs.existsSync(dir)).toBe(false)
+
+  expect(keepAppleKey(dir, 'sandbox', download, { team: TEAM })).toBe(KEY)
+  const file = path.join(dir, 'sandbox.p8')
+  expect(sender.state('sandbox')).toBe('ready')
+  expect(sender.state('production')).toBe('none')
+  if (process.platform !== 'win32') {
+    expect([fs.statSync(dir).mode & 0o777, fs.statSync(file).mode & 0o777]).toEqual([0o700, 0o600])
+    fs.chmodSync(file, 0o640)
+    expect(sender.state('sandbox')).toBe('open to others')
+    fs.chmodSync(file, 0o600)
+  }
+  fs.writeFileSync(file, 'damaged')
+  expect(sender.state('sandbox')).toBe('unreadable')
+  dropAppleKey(dir, 'sandbox')
+  expect(sender.state('sandbox')).toBe('none')
+  said.mockRestore()
+  for (const part of pem.split('\n').filter((l) => l && !l.startsWith('---'))) expect(lines.join('\n')).not.toContain(part)
+  expect(lines.join('\n')).not.toContain('damaged')
+})
+
+test('no backup holds the key', async () => {
+  const to = path.join(downloads, 'backup')
+  await backup(t.paths, to)
+  expect(fs.existsSync(path.join(to, 'vapid.json'))).toBe(true)
+  const all = fs.readdirSync(to, { recursive: true }).map(String)
+  expect(all.filter((name) => /apple|\.p8/.test(name))).toEqual([])
+})
+
+test('the test alert of a phone with its app closed goes through Apple too', async () => {
+  await asked()
+  expect(await t.hub.notifications.pushAll({ kind: 'mention', title: 'Vocorum', body: 'Notifications work on phone.', tag: 'test', url: '/', channel_id: '', guild_id: null, message_id: null }, { deviceId: phone })).toEqual({ sent: 1, failed: 0 })
+  expect(unlock(taken[0]!.body.w)).toMatchObject({ v: 1, alert_id: expect.stringMatching(/./), kind: 'mention', body: 'Notifications work on phone.', sound: 'default' })
+  expect(await owed()).toEqual([])
+})
