@@ -431,6 +431,12 @@ export class PrivateListener {
     return this.mine.has(req)
   }
 
+  /** Of those, one from this computer itself: from the address it came to, loopback or its own. */
+  fromHere(req: http.IncomingMessage) {
+    const { remoteAddress, localAddress } = req.socket
+    return this.mine.has(req) && remoteAddress !== undefined && remoteAddress === localAddress
+  }
+
   private allowed(socket: net.Socket) {
     if (this.viaLoopback.has(socket)) return true
     const ip = socket.remoteAddress ?? ''

@@ -1,0 +1,263 @@
+// A new hub's owner gets an agent from the app: Connect an agent among the first steps, the Machines
+// row of Setup and health, and the line under a first message nobody can answer. It asks before it
+// starts, says how far it is, and on another device names the computer to go to.
+// FOLD_SHOTS=before|after takes stills of the three places instead.
+
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { Client, GatewayIntentBits } from 'discord.js'
+import { initHub } from '../src/config.ts'
+import { memberDevice, rewriteState } from './helpers.ts'
+import { behaviour, ready, shots, signedContext, stage, startEmptyFold, stills } from './fold-kit.ts'
+
+type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; here: boolean; machine: string | null; stage: string | null; failed: string | null }
+let f: Awaited<ReturnType<typeof startEmptyFold>>
+let home = ''
+let casey: Awaited<ReturnType<typeof memberDevice>> | undefined
+beforeAll(async () => {
+  if (!ready) return
+  f = await startEmptyFold()
+  home = (await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
+}, 90_000)
+afterAll(async () => { await f?.stop() })
+
+const machine = async (p: Page, first: Partial<Local>) => {
+  const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, ofMb: 190, here: true, machine: null, stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
+  await p.route('**/client/setup/machine', (r) => {
+    if (r.request().method() === 'POST') { s.posts++; s.local = { ...s.local, stage: 'install', machine: 'studio-pc' } }
+    if (r.request().method() === 'DELETE') { s.cancels++; s.local = { ...s.local, stage: null, machine: null, gotMb: null } }
+    return r.fulfill({ status: r.request().method() === 'POST' ? 202 : 200, json: s.local })
+  })
+  return s
+}
+
+test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be tried again', async () => {
+  const p = await f.page('desktop')
+  try {
+    const s = await machine(p, {})
+    await f.go(p, `#/c/${home}`)
+    const card = p.locator('.welcome-connect')
+    // First in the list; the rest of the row still opens Setup and health.
+    expect(await p.locator('.welcome-step b').first().innerText()).toBe('Connect an agent')
+    expect(await p.locator('.start-steps').innerText()).not.toContain('Once Home is set up')
+    // (The row's own button lies over its icon.)
+    await card.locator('.welcome-icon').click({ force: true })
+    await p.locator('[data-check="bots"]').waitFor()
+    expect(s.posts).toBe(0)
+    await p.keyboard.press('Escape')
+    await p.locator('[data-check="bots"]').waitFor({ state: 'detached' })
+    await card.getByRole('button', { name: 'Connect this computer' }).click()
+    const ask = p.getByRole('dialog', { name: 'Connect studio-pc?' })
+    expect(await ask.innerText()).toContain('It needs Kimaki, a free program: 190 MB to download, 600 MB on disk.')
+    await p.keyboard.press('Escape')
+    expect(s.posts).toBe(0)
+    await card.getByRole('button', { name: 'Connect this computer' }).click()
+    await p.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect.poll(() => card.innerText()).toContain('Downloading Kimaki')
+    expect(s.posts).toBe(1)
+    expect(await card.getByRole('button', { name: /Connect this|Try again/ }).count()).toBe(0)
+    s.local = { ...s.local, gotMb: 84 }
+    await expect.poll(() => card.innerText(), { timeout: 5_000 }).toContain('84 of 190 MB.')
+    const [bar, filled] = await Promise.all(['.connect-progress', '.connect-progress > i'].map((at) => card.locator(at).evaluate((el) => { const r = el.getBoundingClientRect(); return { width: r.width, height: r.height } })))
+    expect([bar!.height, filled!.height]).toEqual([4, 4])
+    expect(filled!.width / bar!.width).toBeCloseTo(84 / 190, 1)
+    // Cancelled, and as before; then again.
+    await card.getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(() => card.innerText()).toContain('No agent is connected yet.')
+    expect(s.cancels).toBe(1)
+    await card.getByRole('button', { name: 'Connect this computer' }).click()
+    await p.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click()
+    await card.getByRole('button', { name: 'Cancel' }).waitFor()
+    s.local = { ...s.local, stage: 'start' }
+    await expect.poll(() => card.innerText(), { timeout: 5_000 }).toContain('starting for the first time')
+    s.local = { ...s.local, stage: 'failed', failed: 'start' }
+    await expect.poll(() => card.innerText(), { timeout: 5_000 }).toContain('did not finish')
+    // Its bot is made by then, so the hub knows a machine: the way on stays, after a reload too.
+    await rewriteState(p, (state) => ({ ...state, machines: ['studio-pc'] }))
+    await p.reload()
+    await card.getByRole('button', { name: 'Try again' }).waitFor()
+    // Connected once and stopped since.
+    s.local = { ...s.local, stage: 'ready', failed: null }
+    await p.reload()
+    await card.getByRole('button', { name: 'Start it' }).waitFor()
+  } catch (error) { if (shots) await p.screenshot({ path: path.join(shots, 'fault.png') }); throw error
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('away from that computer it says where to go; a first message says why nothing answers', async () => {
+  const p = await f.page('phone')
+  try {
+    const s = await machine(p, { here: false })
+    await f.go(p, `#/c/${home}`)
+    const card = p.locator('.welcome-connect')
+    await expect.poll(() => card.innerText()).toContain('Open Vocorum on studio-pc')
+    expect(await card.getByRole('button', { name: 'Connect this computer' }).count()).toBe(0)
+    expect(await p.locator('.nobody-answers').count()).toBe(0)
+    await p.locator('.composer textarea').fill('Hello, can you help me?')
+    await p.locator('.composer textarea').press('Enter')
+    if (!await p.locator('.message', { hasText: 'Hello, can you help me?' }).count()) await p.getByRole('button', { name: 'Send' }).tap()
+    await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('Your message is answered once an agent is connected. Open Vocorum on studio-pc to connect it.')
+    // All of it stands above the message box.
+    await expect.poll(async () => (await p.locator('.nobody-answers').boundingBox())!.y + (await p.locator('.nobody-answers').boundingBox())!.height).toBeLessThanOrEqual((await p.locator('.composer').boundingBox())!.y)
+    s.local = { ...s.local, stage: 'failed', failed: 'install' }
+    await p.reload()
+    await expect.poll(() => card.innerText()).toContain('Kimaki could not be downloaded. Open Vocorum on studio-pc to try again.')
+  } finally { await p.context().close() }
+}, 60_000)
+
+// A window of someone who is not the owner.
+async function caseys(size: 'desktop' | 'phone', theme = 'vocorum') {
+  casey ??= await memberDevice(f.hub, 'casey')
+  const context = await f.browser.newContext({ ...(size === 'phone' ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1440, height: 900 } }), reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': 'casey@example.test' } })
+  await context.addInitScript((t) => localStorage.setItem('theme', t), theme)
+  await signedContext(context, casey.device.cookie!, f.origin, 'casey@example.test')
+  const p = await context.newPage()
+  await p.goto(`${f.origin}/#/c/${home}`)
+  await p.locator('.channel-start').waitFor()
+  return p
+}
+const cleared = async () => {
+  for (const m of await f.hub.twin.prisma.message.findMany({ where: { channelId: home } })) await f.hub.twin.prisma.message.delete({ where: { id: m.id } })
+}
+// A bot for the hub's computer, with a /login of its own, that says what `says` returns.
+async function agent(says: () => string) {
+  const minted = await f.hub.store.addBot('studio-pc')
+  await f.hub.reload()
+  const bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${f.hub.localUrl}/api`, retries: 0 } })
+  const threads: string[] = []
+  bot.on('messageCreate', async (m) => {
+    if (m.author.bot || !m.guild || m.channel.isThread()) return
+    const thread = await m.startThread({ name: 'Help with my project' })
+    await thread.send(says())
+    threads.push(thread.id)
+  })
+  let logins = 0
+  bot.on('interactionCreate', async (i) => {
+    if (!i.isChatInputCommand() || i.commandName !== 'login') return
+    logins++
+    await i.reply({ flags: 64, content: 'Connect a provider. Credentials are stored by OpenCode, not Kimaki.', components: [{ type: 1, components: [{ type: 3, custom_id: 'login_provider:1', placeholder: 'Provider', options: [{ label: 'Anthropic', value: 'anthropic' }, { label: 'OpenAI', value: 'openai' }] }] }] } as never)
+  })
+  const online = new Promise((resolve) => bot.once('clientReady', resolve))
+  await bot.login(`${minted.clientId}:${minted.secret}`)
+  await online
+  await bot.application!.commands.set([{ name: 'login', description: 'Connect an OpenCode provider', defaultMemberPermissions: '8' }], f.hub.options.config.guildId)
+  initHub(f.hub.options.paths, { generalAgent: { machine: 'studio-pc', channelId: home } })
+  await f.hub.reload()
+  return { bot, threads, logins: () => logins }
+}
+
+test.skipIf(!behaviour)('someone who is not the owner is told who can connect one, until there is one; the free model at its limit offers the sign-in', async () => {
+  await cleared()
+  const p = await caseys('desktop')
+  const mine = await f.page('desktop')
+  let a: Awaited<ReturnType<typeof agent>> | undefined
+  try {
+    expect(await p.locator('.nobody-answers').count()).toBe(0)
+    await p.locator('.composer textarea').fill('Can somebody help me?')
+    await p.locator('.composer textarea').press('Enter')
+    await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('No agent is connected yet. The owner can connect one.')
+    a = await agent(() => '-# ✗ Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.')
+    await p.locator('.nobody-answers').waitFor({ state: 'detached' })
+    await expect.poll(() => a!.threads.length).toBe(1)
+    // The owner signs in from the answer that failed.
+    await f.go(mine, `#/c/${a.threads[0]}`)
+    const row = mine.locator('.resume-row')
+    await expect.poll(() => row.innerText()).toContain('The free model has reached its limit for now.')
+    expect(await row.innerText()).not.toContain('OpenCode Go')
+    await row.getByRole('button', { name: 'Sign in to your AI plan' }).click()
+    await expect.poll(() => a!.logins()).toBe(1)
+    await mine.getByText('Connect a provider.').first().waitFor()
+    // Only there: the hub cannot tell who is signed in already, so the start of #general does not ask.
+    await f.go(mine, `#/c/${home}`)
+    await mine.locator('.start-project').waitFor()
+    expect(await mine.locator('.channel-start').innerText()).not.toMatch(/sign in|login/i)
+    // Someone who may not sign in is told who can.
+    await p.goto(`${f.origin}/#/c/${a.threads[0]}`)
+    await expect.poll(() => p.locator('.resume-row').innerText()).toContain('The owner can sign in to an AI plan')
+    expect(await p.locator('.resume-row button').count()).toBe(0)
+  } finally { await a?.bot.destroy(); await p.context().close(); await mine.context().close() }
+}, 90_000)
+
+test.skipIf(!stills)('stills: the three places', async () => {
+  for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum', 'dark'] as const) {
+    const p = await f.page(size, { theme })
+    try {
+      // A phone is never at that computer.
+      const s = await machine(p, { here: size === 'desktop' })
+      const shot = (name: string) => p.screenshot({ path: path.join(shots, `${name}-${size}-${theme}-${stage}.png`), animations: 'disabled' })
+      await f.go(p, `#/c/${home}`)
+      await p.locator('.welcome-step').first().waitFor()
+      await p.waitForTimeout(400)
+      await p.locator('.start-steps').scrollIntoViewIfNeeded()
+      await shot('1-first-steps')
+      if (stage === 'after') {
+        if (size === 'desktop') {
+          await p.locator('.welcome-connect .button').click()
+          await p.waitForTimeout(400)
+          await shot('2-asks-first')
+          await p.keyboard.press('Escape')
+        }
+        for (const [name, next] of [['2b-downloading', { stage: 'install', gotMb: 84 }], ['5-failed', { stage: 'failed', failed: 'install' }]] as const) {
+          s.local = { ...s.local, ...next }
+          await p.reload()
+          await p.locator('.welcome-connect').waitFor()
+          await p.waitForTimeout(600)
+          await shot(name)
+        }
+        s.local = { ...s.local, stage: 'start' }
+        await p.reload()
+        await p.locator('.welcome-connect').waitFor()
+        await p.waitForTimeout(600)
+        await shot('3-working')
+        s.local = { ...s.local, stage: null }
+        await p.reload()
+      }
+      await p.locator('.composer textarea').fill('Hello, can you help me with my project?')
+      await p.locator('.composer textarea').press('Enter')
+      if (size === 'phone') await p.getByRole('button', { name: 'Send' }).tap({ timeout: 2_000 }).catch(() => {})
+      await p.waitForTimeout(1200)
+      await shot('4-first-message')
+      for (const m of await f.hub.twin.prisma.message.findMany({ where: { channelId: home } })) await p.evaluate(([c, id]) => fetch(`/client/channels/${c}/messages/${id}`, { method: 'DELETE' }), [home, m.id])
+    } finally { await p.context().close() }
+  }
+}, 240_000)
+
+// A bot of the hub's own computer, connected for real: what was asked before it came is answered.
+test.skipIf(!stills || stage !== 'after')('stills: someone who is not the owner, once it is connected, and the free model at its limit', async () => {
+  await cleared()
+  const SIZES = (['desktop', 'phone'] as const).flatMap((size) => (['vocorum', 'dark'] as const).map((theme) => ({ size, theme })))
+  const shot = async (p: Page, name: string, { size, theme }: { size: string; theme: string }) => {
+    await p.waitForTimeout(1500)
+    await p.screenshot({ path: path.join(shots, `${name}-${size}-${theme}-${stage}.png`), animations: 'disabled' })
+    await p.context().close()
+  }
+  const first = await caseys('desktop')
+  await first.locator('.composer textarea').fill('Hello, can you help me with my project?')
+  await first.locator('.composer textarea').press('Enter')
+  await expect.poll(() => f.hub.twin.prisma.message.count({ where: { channelId: home } })).toBe(1)
+  await first.context().close()
+  for (const s of SIZES) await shot(await caseys(s.size, s.theme), '7-not-the-owner', s)
+  await cleared()
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${home}`)
+  await p.locator('.composer textarea').fill('Hello, can you help me with my project?')
+  await p.locator('.composer textarea').press('Enter')
+  // At the hub, not only on the page.
+  await expect.poll(() => f.hub.twin.prisma.message.count({ where: { channelId: home } })).toBe(1)
+  await p.context().close()
+  let words = 'Of course. What is the project, and where is it on this computer?'
+  const a = await agent(() => words)
+  try {
+    await expect.poll(() => a.threads.length).toBe(1)
+    const open = async (s: (typeof SIZES)[number], id: string) => { const p = await f.page(s.size, { theme: s.theme }); await f.go(p, `#/c/${id}`); return p }
+    for (const s of SIZES) await shot(await open(s, home), '6-connected', s)
+    words = '-# ✗ Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.'
+    const q = await open(SIZES[0]!, home)
+    await q.locator('.composer textarea').fill('What is in this folder?')
+    await q.locator('.composer textarea').press('Enter')
+    await expect.poll(() => a.threads.length).toBe(2)
+    await q.context().close()
+    for (const s of SIZES) await shot(await open(s, a.threads[1]!), '8-free-limit', s)
+  } finally { await a.bot.destroy() }
+}, 180_000)

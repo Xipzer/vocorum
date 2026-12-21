@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Message } from './api.ts'
 import { useDeleteState } from './deferred-delete.ts'
-import { Dialog } from './Dialog.tsx'
+import { Confirm } from './Confirm.tsx'
 import { Icon, Tick } from './icons.tsx'
 import { shownFileName } from './spoiler-file.ts'
 import { plain } from './text.ts'
@@ -114,15 +114,10 @@ export function PickRow({ message, allowed, selection, children }: { message: Me
   </div>
 }
 
-// The dialog shell, centred on phones too (a native <dialog> stretches to the full window
-// height in the Mac web view). Focus starts on Cancel, and the final action sits away from
-// the button that opened it (including a double click or tap).
+// The final action sits away from the button that opened it (including a double click or tap).
 function DeleteReview({ count, back, submit }: { count: number; back: () => void; submit: () => void }) {
   const title = `Delete ${count} ${count === 1 ? 'message' : 'messages'}?`
-  return <Dialog title={title} bare className="delete-review" layer="delete-layer" exit={120} onClose={back}>{(cancel) => <>
-    <h2>{title}</h2><p>This cannot be undone.</p>
-    <div><button className="button" onClick={cancel}>Cancel</button><button className="button danger" onClick={submit}>Delete</button></div>
-  </>}</Dialog>
+  return <Confirm title={title} action="Delete" danger onCancel={back} onConfirm={submit}><p>This cannot be undone.</p></Confirm>
 }
 
 export function SelectionDock({ selection: s }: { selection: Selection }) {

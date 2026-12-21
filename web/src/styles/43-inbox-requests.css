@@ -89,7 +89,7 @@
   pointer-events: none;
 }
 .sheet-layer[data-leaving] .sheet.confirm,
-.overlay.delete-layer[data-leaving] > * {
+.overlay.confirm-layer[data-leaving] > * {
   animation: confirm-out var(--confirm-out) var(--pop-ease) forwards;
 }
 @keyframes confirm-out {

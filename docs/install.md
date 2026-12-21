@@ -125,6 +125,30 @@ that port; the paired device's key is what keeps them out.
 The setup page shows a fingerprint. If you want to be sure the certificate is
 yours, compare it with `vocorum private status` on the hub.
 
+## 3. Connect an agent
+
+If the hub runs on Linux: on that computer, open Vocorum and choose **Connect this computer** in
+#general, or in **Settings, Setup and health**. It asks first, then:
+
+1. downloads [Kimaki](https://kimaki.dev), the program that runs your agent, and OpenCode, which
+   Kimaki uses, if this computer lacks either: about 190 MB, 600 MB on disk. They come from npm in
+   fixed versions, each file is checked against a list that ships with Vocorum
+   (`src/agent-programs`), and they go in the hub's own folder (`~/.vocorum/kimaki`),
+2. gives it its own bot and starts it as a service, so it comes back after a reboot,
+3. makes it answer in #general, also what you asked there before. The first start can take a few
+   minutes.
+
+Then, in #general, type `/login` to use your own AI plan and `/model` to pick a model. Until then
+it uses a free model with tight limits.
+
+The agent can use the files and programs of that computer, so only the hub's owner can start this,
+and only there: on a phone the same place says how far it is. In a terminal it is
+`vocorum kimaki connect`. If it stops half-way, press **Try again** or run the command again: it
+carries on and makes no second bot.
+
+On a Mac and on Windows the app does not offer this yet. There, install Kimaki
+(`npm install -g kimaki@latest`), then run `vocorum kimaki setup <a name for this computer>`.
+
 ## Check it works
 
 ```bash

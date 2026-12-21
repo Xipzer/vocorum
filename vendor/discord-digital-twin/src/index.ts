@@ -1143,6 +1143,12 @@ export class DigitalDiscord {
     return this.once.revise(this.server.gateway, messageId, machine)
   }
 
+  // A message as it was sent, again to one client token's live connections. Returns how many got it.
+  async giveMessage(messageId: string, token: string): Promise<number> {
+    if (!this.server) throw new Error('Server not started')
+    return this.once.give(this.server.gateway, messageId, token)
+  }
+
   // Receipts of sends kept in another store before: known here from now on.
   adoptReceipts(receipts: readonly Receipt[]): Promise<void> {
     return this.once.adopt(receipts)

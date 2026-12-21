@@ -142,6 +142,70 @@
     color: var(--text);
   }
 }
+/* A row like the others, with a button of its own on it: the row's reaches over the whole card. */
+.welcome-connect {
+  position: relative;
+}
+.welcome-connect > .welcome-text {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.welcome-connect > .welcome-text::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.welcome-connect > .button {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+.connect-progress {
+  flex: none;
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--line-raised);
+  overflow: hidden;
+}
+.connect-progress > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width calc(var(--fast) * 3) var(--ease-out);
+}
+/* Under a first message nobody can answer yet. */
+.nobody-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 16px 0 72px;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+}
+.nobody-answers > .connect-progress {
+  flex: 0 0 100%;
+}
+@media (max-width: 767px) {
+  .welcome-connect {
+    flex-wrap: wrap;
+  }
+  .welcome-connect > .button {
+    order: 1;
+    width: 100%;
+  }
+  .nobody-answers {
+    margin-left: 68px;
+  }
+}
 .welcome-icon {
   flex: none;
   display: grid;

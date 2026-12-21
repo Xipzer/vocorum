@@ -27,7 +27,7 @@ function botToken(paths: HubPaths, machine: string) {
 const defaultDirectory = (dataDir: string) => path.resolve(dataDir, 'projects', 'kimaki')
 
 // The text channel Kimaki made for its default project, once its first start wrote it.
-async function defaultRow(db: string, directory: string, waitMs: number) {
+async function defaultRow(db: string, directory: string, waitMs: number, stopped: () => boolean) {
   const until = Date.now() + waitMs
   for (;;) {
     if (fs.existsSync(db)) {
@@ -43,6 +43,7 @@ async function defaultRow(db: string, directory: string, waitMs: number) {
         conn.close()
       }
     }
+    if (stopped()) throw new Error('Kimaki stopped during its first start. Its log says why: kimaki.log in the hub\'s folder')
     if (Date.now() >= until) return null
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
@@ -68,7 +69,7 @@ async function onlyKimaki(bot: DiscordRest, guild: string, channel: string) {
   }
 }
 
-export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machine, waitMs = 300_000, hubUrl = `http://127.0.0.1:${config.port}` }: { machine: string; waitMs?: number; hubUrl?: string }): Promise<GeneralResult> {
+export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machine, waitMs = 300_000, hubUrl = `http://127.0.0.1:${config.port}`, stopped = () => false }: { machine: string; waitMs?: number; hubUrl?: string; /** Its process has ended, so there is nothing to wait for. */ stopped?: () => boolean }): Promise<GeneralResult> {
   const bot = new DiscordRest(botToken(paths, machine), `${hubUrl}/api/v10`)
   const guild = config.guildId
   const channels = await bot.get<Channel[]>(`/guilds/${guild}/channels`)
@@ -83,7 +84,7 @@ export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machin
 
   const dataDir = path.join(paths.root, 'kimaki-data')
   const db = path.join(dataDir, 'kimaki.db')
-  const own = await defaultRow(db, defaultDirectory(dataDir), waitMs)
+  const own = await defaultRow(db, defaultDirectory(dataDir), waitMs, stopped)
   if (!own) throw new Error(`Kimaki has not made its first channel yet (nothing in ${db} after ${Math.round(waitMs / 1000)} s). Start it, then run: vocorum kimaki general ${machine}`)
 
   const removed: string[] = []
@@ -97,7 +98,8 @@ export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machin
       conn.close()
     }
     // The extra channel goes only when nobody but Kimaki wrote in it or in any of its threads.
-    const extra = channels.find((c) => c.id === own)
+    // Asked now: on a first start it was made while this waited for it.
+    const extra = (await bot.get<Channel[]>(`/guilds/${guild}/channels`)).find((c) => c.id === own)
     if (extra) {
       if (await onlyKimaki(bot, guild, own)) {
         const gone = await bot.call('DELETE', `/channels/${own}`)

@@ -1,7 +1,7 @@
 // A run that died on an error, with Kimaki's Resume controls on its line: one failure row with
 // the error, what the controls will do for that cause, and the controls themselves.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Component, Message } from './api.ts'
 import { Button, Select, type Interact } from './components.tsx'
 import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
@@ -38,6 +38,24 @@ export function ResumeRow({ content, controls, ctx, interact }: { content: strin
       <span className="resume-why resume-act">{explain(cause, label)}</span>
       <Controls controls={controls} interact={interact} />
       {more && <Markdown text={more} ctx={ctx} />}
+    </div>
+  )
+}
+
+/** The bot's /login, run from here as if typed; absent where he may not run it. */
+export const LoginContext = createContext<(() => void) | undefined>(undefined)
+
+/** The free model takes no more: why, and the way on. */
+export function FreeLimitRow() {
+  const login = useContext(LoginContext)
+  return (
+    <div className="resume-row">
+      <div className="resume-error">
+        <Icon name="error" size={16} />
+        <span>The free model has reached its limit for now.</span>
+      </div>
+      <span className="resume-why resume-act">{login ? 'Sign in to your own AI plan, then ask again.' : 'The owner can sign in to an AI plan, then ask again.'}</span>
+      {login && <div className="resume-actions"><div className="resume-buttons"><button type="button" className="button primary" onClick={login}>Sign in to your AI plan</button></div></div>}
     </div>
   )
 }

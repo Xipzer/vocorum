@@ -6,6 +6,7 @@
 // enforce_nonce) finds the receipt and makes nothing new, and a message that was written and never
 // broadcast is broadcast when the twin is back. A receipt outlives its message: a send whose
 // message was deleted since is not made again.
+import { GatewayDispatchEvents } from 'discord-api-types/v10'
 import type { APIMessage } from 'discord-api-types/v10'
 import type { Message, Prisma, PrismaClient } from './generated/client.js'
 import type { DiscordGateway } from './gateway.js'
@@ -112,7 +113,7 @@ export class SendOnce {
   // answer gets its obligation beside it; nobody else does.
   announce(gateway: DiscordGateway, row: Message): Promise<APIMessage> {
     // The turn is taken in the moment the message is written: no change of it is told before it.
-    return this.news.turn(row.id, () => this.give(gateway, row))
+    return this.news.turn(row.id, () => this.broadcast(gateway, row))
   }
 
   // A message written before whose broadcast is still owed (it failed, or never happened) is
@@ -121,13 +122,13 @@ export class SendOnce {
     return this.news.turn(messageId, async () => {
       if (!(await this.owes(messageId))) return null
       const row = await this.prisma.message.findUnique({ where: { id: messageId } })
-      if (row) return this.give(gateway, row)
+      if (row) return this.broadcast(gateway, row)
       await this.prisma.$executeRawUnsafe('DELETE FROM "MessageDispatch" WHERE "messageId" = ?', messageId)
       return null
     })
   }
 
-  private async give(gateway: DiscordGateway, row: Message): Promise<APIMessage> {
+  private async broadcast(gateway: DiscordGateway, row: Message): Promise<APIMessage> {
     // Nobody hears of a message that a power cut could still take back.
     await settled()
     const { message, guildId } = await this.news.read(row)
@@ -136,6 +137,17 @@ export class SendOnce {
     await this.prisma.$executeRawUnsafe('DELETE FROM "MessageDispatch" WHERE "messageId" = ?', row.id)
     if (obligation) this.hooks?.given?.(obligation)
     return message
+  }
+
+  // As new to a client that saw it before it could take it: a library drops the create of a message
+  // it still holds, so that client is told it went first.
+  async give(gateway: DiscordGateway, messageId: string, token: string): Promise<number> {
+    let given = 0
+    await this.news.tell(messageId, (message, guildId) => {
+      gateway.sendToToken(token, GatewayDispatchEvents.MessageDelete, { id: messageId, channel_id: message.channel_id, guild_id: guildId })
+      given = gateway.sendToToken(token, GatewayDispatchEvents.MessageCreate, { ...message, guild_id: guildId, mentions: message.mentions ?? [] })
+    })
+    return given
   }
 
   private owed(obligation: Obligation) {

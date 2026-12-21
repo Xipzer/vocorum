@@ -125,6 +125,11 @@ export function isRetryOnly(m: Message) {
 
 export const isFailure = (m: Message) => m.author.bot && FAILURE.test(m.content)
 
+// OpenCode's words when its free model takes no more, which Kimaki passes on with no control of its own.
+// It is often the first answer a new hub gets, before he has signed in to anything.
+const FREE_LIMIT = /^\s*(?:-#\s+)?[×✗✕❌]\uFE0F?\s*Free usage limit reached\b/iu
+export const isFreeLimit = (m: Message) => m.author.bot && FREE_LIMIT.test(m.content)
+
 /** "retrying in 4s (attempt 11): ECONNREFUSED: …" says ECONNREFUSED: …; the old form says what is before " - retrying". */
 export function retryReason(line: string) {
   const l = line.replace(/^-#\s+/, '').trim()

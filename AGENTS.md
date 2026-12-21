@@ -167,6 +167,9 @@ vocorum bots add <machine> --out ~/.vocorum/<machine>.env
 The file holds the bot's token (shown once, stored hashed) and the hub's
 address.
 
+- **A first agent on the hub machine:** `vocorum kimaki connect` gets Kimaki and
+  OpenCode (fixed, checked versions) into `~/.vocorum/kimaki` if either is missing, then does what `kimaki setup` does and points it at
+  Home #general. Run it again after a failure. In the app it is **Connect this computer**.
 - **Kimaki on the hub machine:** `vocorum kimaki setup <machine>` does it all:
   mints the bot token into `~/.vocorum/<machine>.env`, makes the data folder
   `~/.vocorum/kimaki-data`, picks a free `KIMAKI_LOCK_PORT`, writes the

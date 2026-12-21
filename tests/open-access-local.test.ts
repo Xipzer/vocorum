@@ -2,6 +2,7 @@
 // would only sign it in again), and the device list marks the row it shares. A paired
 // device is told neither.
 
+import fs from 'node:fs'
 import http from 'node:http'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
@@ -42,6 +43,19 @@ test('a browser signed in by open access is told so, and its device row is marke
   expect((await call(open.hub, '/client/auth/status', { headers: { cookie: cookie! } })).body).toMatchObject({ signedIn: true, local: true })
   const { devices } = (await call(open.hub, '/client/devices', { headers: { cookie: cookie! } })).body
   expect(devices).toEqual([expect.objectContaining({ id: body.device.id, current: true, open: true })])
+})
+
+test('only a request that came straight from this computer may change it', async () => {
+  const origin = `http://localhost:${open.hub.port}`
+  const { cookie } = await call(open.hub, '/client/auth/local', { method: 'POST', headers: { origin } })
+  const at = async (headers = {}) => (await call(open.hub, '/client/setup/machine', { headers: { cookie: cookie!, ...headers } })).body?.here
+  expect(await at()).toBe(true)
+  const others: Record<string, string>[] = [{ 'x-forwarded-for': '100.64.0.9' }, { 'tailscale-user-login': 'a@b.c' }]
+  for (const headers of others) {
+    expect(await at(headers)).not.toBe(true)
+    expect((await call(open.hub, '/client/setup/machine', { method: 'POST', headers: { cookie: cookie!, origin, ...headers } })).status).toBeGreaterThanOrEqual(400)
+  }
+  expect(fs.existsSync(`${open.paths.root}/connect.json`)).toBe(false)
 })
 
 test('a paired device is told neither', async () => {

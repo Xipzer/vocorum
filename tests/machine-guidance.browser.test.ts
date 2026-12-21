@@ -3,6 +3,9 @@ import { healthRows } from '../src/setup-health.ts'
 import { behaviour, startEmptyFold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
+// A hub that cannot connect its own computer from the app (connect-computer.browser.test.ts has one that can).
+const older = (features: string[] | undefined) => (features ?? []).filter(x => x !== 'machine-setup')
+
 let f: Awaited<ReturnType<typeof startEmptyFold>>
 let home: string
 beforeAll(async () => {
@@ -66,7 +69,7 @@ for (const phone of [false, true]) {
       await p.route('**/client/overview', r => r.fulfill({ json: { machines, sessions: [] } }))
       let registered = false
       let assigned = false
-      await rewriteState(p, state => ({ ...state, machines: machines.map(m => m.name),
+      await rewriteState(p, state => ({ ...state, features: older(state.features), machines: machines.map(m => m.name),
         general_agent: assigned ? { channel_id: home, machine: 'desk' } : null,
       }))
       await p.route('**/client/setup/health*', r => r.fulfill({ json: {
@@ -127,6 +130,7 @@ for (const phone of [false, true]) {
   test.skipIf(!behaviour)(`${device}: a missing machine check cannot report a completed setup`, async () => {
     const p = await page()
     try {
+      await rewriteState(p, s => ({ ...s, features: older(s.features) }))
       await p.route('**/client/setup/health*', r => r.fulfill({ json: { checked_at: Date.now(), rows: [] } }))
       await f.go(p, `#/c/${home}`)
       await p.locator('.welcome-step', { hasText: 'Machine setup' }).click()
@@ -143,7 +147,7 @@ for (const phone of [false, true]) {
       const calls: string[] = []
       await p.route('**/client/setup/**', r => { calls.push(r.request().method()); return r.abort() })
       await rewriteState(p, s => ({ ...s, hub_owner: owner, channels: [], threads: [],
-        general_agent: { channel_id: home, machine: 'desk' }, features: s.features.filter(x => x !== 'setup-health') }))
+        general_agent: { channel_id: home, machine: 'desk' }, features: older(s.features).filter(x => x !== 'setup-health') }))
       await p.goto(f.origin)
       const welcome = p.locator('.welcome')
       await welcome.locator('.welcome-step').first().waitFor()

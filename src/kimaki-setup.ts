@@ -91,9 +91,68 @@ export function resolveKimaki(file: string): string {
   return exec[1]!.replace(/'/g, '')
 }
 
-/** This computer's Kimaki: the one on PATH. Null: none. */
-export async function findKimaki(): Promise<string | null> {
-  return (await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => '')) || null
+// What the hub gets for a computer that has no Kimaki or no OpenCode (which Kimaki runs): the
+// versions written in agent-programs/, every file checked against the lock there, no install script
+// run. They go into the hub's own folder, so no administrator is asked and nothing else on the
+// computer changes. Kimaki alone would fetch OpenCode with a script from the internet, and not at
+// all on Windows.
+const PROGRAMS = path.resolve(import.meta.dirname, '../src/agent-programs')
+const ownPrograms = (paths: HubPaths) => path.join(paths.root, 'kimaki')
+/** Measured on Linux; the other computers differ by a few MB. */
+export const PROGRAMS_SIZE = { downloadMb: 190, diskMb: 600 }
+
+/** This computer's Kimaki: the one on PATH, else the hub's own. Null: none. */
+export async function findKimaki(paths: HubPaths): Promise<string | null> {
+  const found = await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => '')
+  if (found) return found
+  const own = path.join(ownPrograms(paths), 'node_modules/kimaki/dist/cli.js')
+  return fs.existsSync(own) ? own : null
+}
+
+/** This computer's OpenCode: `own` when it is the hub's, else one Kimaki finds by itself. Null: none it can use. */
+async function findOpencode(paths: HubPaths): Promise<{ own: string | null } | null> {
+  const exe = WINDOWS ? 'opencode.exe' : 'opencode'
+  for (const file of ['opencode', path.join(os.homedir(), '.opencode', 'bin', exe)]) {
+    const version = await run(file, ['--version'], { timeout: 10_000, windowsHide: true }).then((r) => Number(/(\d+)\.\d+\.\d+/.exec(r.stdout)?.[1]), () => 0)
+    if (version >= 2) return { own: null }
+  }
+  const scope = path.join(ownPrograms(paths), 'node_modules/@opencode')
+  const own = fs.existsSync(scope) ? fs.readdirSync(scope).map((name) => path.join(scope, name, 'bin', exe)).find((file) => fs.existsSync(file)) : undefined
+  return own ? { own } : null
+}
+
+export const hasPrograms = async (paths: HubPaths) => (await findKimaki(paths)) !== null && (await findOpencode(paths)) !== null
+
+/** `got`: called as it downloads, with the megabytes so far. `cancelled`: asked meanwhile; it then stops and leaves nothing. */
+export async function installPrograms(paths: HubPaths, got: (mb: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<void> {
+  // Beside its place until it is whole: a computer turned off half-way leaves no Kimaki that cannot run.
+  const dir = `${ownPrograms(paths)}.part`
+  const cache = path.join(dir, 'download')
+  fs.mkdirSync(dir, { recursive: true })
+  for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(PROGRAMS, file), path.join(dir, file))
+  // One folder of its own holds what has come in, whole files and parts, so its size is how far it is.
+  const size = (at: string): number => fs.readdirSync(at, { withFileTypes: true }).reduce((sum, e) => {
+    try { return sum + (e.isDirectory() ? size(path.join(at, e.name)) : fs.statSync(path.join(at, e.name)).size) } catch { return sum }
+  }, 0)
+  const timer = setInterval(() => { try { got(Math.round(size(cache) / 1e6)) } catch {} }, 2_000)
+  const stop = new AbortController()
+  const asked = setInterval(() => { if (cancelled()) stop.abort() }, 300)
+  const beside = path.join(path.dirname(process.execPath), WINDOWS ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js')
+  const [cmd, pre] = fs.existsSync(beside) ? [process.execPath, [beside]] : ['npm', []]
+  try {
+    await run(cmd, [...pre, 'ci', '--ignore-scripts', '--no-fund', '--no-audit', '--cache', cache], { cwd: dir, timeout: 15 * 60_000, windowsHide: true, maxBuffer: 16 << 20, signal: stop.signal })
+    // Kept when it fails: the next try carries on with the files that have come in.
+    fs.rmSync(cache, { recursive: true, force: true })
+    fs.rmSync(ownPrograms(paths), { recursive: true, force: true })
+    fs.renameSync(dir, ownPrograms(paths))
+    if (!(await hasPrograms(paths))) throw new Error(`Kimaki was downloaded to ${ownPrograms(paths)}, but does not run on this computer.`)
+  } catch (error) {
+    if (stop.signal.aborted) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    throw error
+  } finally {
+    clearInterval(timer)
+    clearInterval(asked)
+  }
 }
 
 // A Kimaki given as its cli.js runs on this node.
@@ -112,7 +171,7 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   // (talk-post.ts), "admin" alone is in the Admin server (admin.ts). A Kimaki never takes them.
   if (options.machine === TALK_MACHINE) throw new Error(`"${TALK_MACHINE}" is reserved for the Talk bot (vocorum bots add ${TALK_MACHINE}, then vocorum bots user ${TALK_MACHINE} Talk); choose another machine name`)
   if (options.machine === ADMIN_MACHINE) throw new Error(`"${ADMIN_MACHINE}" is reserved for the Admin agent (vocorum admin setup); choose another machine name`)
-  const command = kimakiCommand(options.kimaki ?? (await findKimaki()) ?? '')
+  const command = kimakiCommand(options.kimaki ?? (await findKimaki(paths)) ?? '')
   const dataDir = path.join(paths.root, 'kimaki-data')
   const envFile = path.join(paths.root, `${options.machine}.env`)
   const { outsideStore } = await import('./store.ts')
@@ -134,7 +193,8 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
       // The command is kept so vocorum projects can run this same Kimaki later.
       // Where its new projects go: the same folder the hub uses (machine-projects.ts).
       const { projectsRootFor } = await import('./machine-projects.ts')
-      fs.writeFileSync(envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}\n# kimaki: ${command.join(' ')}\n`, { mode: 0o600 })
+      const opencode = (await findOpencode(paths))?.own
+      fs.writeFileSync(envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}\n${opencode ? `OPENCODE_PATH=${opencode}\n` : ''}# kimaki: ${command.join(' ')}\n`, { mode: 0o600 })
     }
   } finally {
     store.close()

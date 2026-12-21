@@ -1,0 +1,16 @@
+{
+  "name": "vocorum-agent",
+  "private": true,
+  "description": "What the hub gets for a computer that has no Kimaki or no OpenCode (src/kimaki-setup.ts installKimaki): these versions, each file checked against package-lock.json. To move on: change a version here, then `npm install --package-lock-only --ignore-scripts` in this folder.",
+  "dependencies": {
+    "kimaki": "1.13.0"
+  },
+  "optionalDependencies": {
+    "@opencode/cli-darwin-arm64": "2.5.1",
+    "@opencode/cli-darwin-x64-baseline": "2.5.1",
+    "@opencode/cli-linux-arm64": "2.5.1",
+    "@opencode/cli-linux-x64-baseline": "2.5.1",
+    "@opencode/cli-windows-arm64": "2.5.1",
+    "@opencode/cli-windows-x64-baseline": "2.5.1"
+  }
+}

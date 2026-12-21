@@ -12,6 +12,7 @@
 //   discord purge <guild id> [--channels IDS] [--older-than 7d] [--authors me,bot] [--keep ID,...] [--threads] [--kimaki-keep]
 //   discord purge --execute <plan id> [--detach]
 //   discord report
+//   kimaki connect [machine]     an agent on this computer in one go: gets Kimaki and OpenCode if needed, sets it up, points it at #general
 //   kimaki setup <machine> [--guild ID|NAME,...] [--kimaki PATH] [--lock-port N] [--peer-data-dir DIR] [--no-service] [-- kimaki args]
 //                 a Kimaki on this machine that lives on the hub, beside any Kimaki on Discord
 //   admin setup [--kimaki PATH] [--model M] [--no-service] | admin status     a private Admin server with your own admin agent
@@ -731,6 +732,12 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       if (!first) console.log('Then, in the hub, in its first channel: connect your AI plan with /login, then pick your usual model with /model. Until then a fresh Kimaki uses a free model with tight limits.')
     })
     if (first && result.unit) await kimakiGeneralCommand(config, machine, json)
+    return true
+  }
+  if (command === 'kimaki' && sub === 'connect') {
+    const { connectMachine } = await import('./connect-machine.ts')
+    const result = await connectMachine(requireConfig(), paths, { machine: rest[0], log: (line) => { if (!json) console.log(line) } })
+    await emit(result, () => console.log(`${result.machine} is connected. Open #general, connect your AI plan with /login, pick a model with /model, then ask it anything.`))
     return true
   }
   if (command === 'kimaki' && sub === 'general') {

@@ -137,6 +137,9 @@ export type HubOptions = {
   gatewayIdentifyTimeoutMs?: number
 }
 
+// Carries something a proxy or tunnel adds: it came from elsewhere, whatever its address says.
+const proxied = (req: http.IncomingMessage) => Object.keys(req.headers).some((name) => /^(tailscale-|x-forwarded-|x-real-ip$|forwarded$|via$|cf-|true-client-ip$)/.test(name))
+
 export class Hub {
   readonly twin: DigitalDiscord
   readonly store: HubStore
@@ -651,6 +654,22 @@ export class Hub {
     if (before?.channelId !== after?.channelId || before?.machine !== after?.machine) {
       this.events.send('GENERAL_AGENT_CHANGED', {}, { hubOwner: true })
     }
+    if (!before && after) this.events.send('HOME_ANSWERS', {}, { guildId: this.options.config.guildId })
+    if (!before && after) void this.giveUnanswered(after).catch((error) => console.error('[home] what was asked before the first agent came was not given to it:', error))
+  }
+
+  // Home #general got its first agent: what people asked there before is given to it as if it had
+  // been there, so nobody types it again. Only what nothing answered (no bot since, no thread on
+  // it), the last few, oldest first.
+  private async giveUnanswered({ channelId, machine }: { channelId: string; machine: string }) {
+    const db = this.twin.prisma
+    const last = await db.message.findMany({ where: { channelId }, orderBy: { timestamp: 'desc' }, take: 5 })
+    const bots = new Set((await db.user.findMany({ where: { id: { in: last.map((m) => m.authorId) }, bot: true }, select: { id: true } })).map((u) => u.id))
+    const answered = last.findIndex((m) => bots.has(m.authorId))
+    const asked = (answered < 0 ? last : last.slice(0, answered)).filter((m) => m.type === 0 || m.type === 19)
+    const threads = new Set((await db.channel.findMany({ where: { id: { in: asked.map((m) => m.id) } }, select: { id: true } })).map((c) => c.id))
+    const tokens = [...this.botTokens].filter(([, name]) => name.toLowerCase() === machine.toLowerCase()).map(([token]) => token)
+    for (const m of asked.reverse()) if (!threads.has(m.id)) for (const token of tokens) await this.twin.giveMessage(m.id, token)
   }
 
   // After a guild is renamed or gets an icon from the app.
@@ -938,7 +957,13 @@ export class Hub {
     if (this.options.config.localAccess !== 'open' || this.privateListener?.owns(req)) return false
     if ((req.headers.host ?? '').toLowerCase() !== `localhost:${this.port}`) return false
     if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) return false
-    return !Object.keys(req.headers).some((name) => /^(tailscale-|x-forwarded-|x-real-ip$|forwarded$|via$|cf-|true-client-ip$)/.test(name))
+    return !proxied(req)
+  }
+
+  // He is at the hub's own computer: its browser with open access, or the Vocorum app there. Asked
+  // before the hub changes that computer (connect-machine.ts); a phone or another computer never is.
+  atThisComputer(req: http.IncomingMessage) {
+    return this.localOpen(req) || (this.privateListener?.fromHere(req) === true && !proxied(req))
   }
 
   // First gate on human routes. On loopback the proxy's identity header must

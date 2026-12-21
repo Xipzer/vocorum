@@ -1,0 +1,161 @@
+// "Connect this computer": the hub's own computer gets an agent with one press. A stand-in Kimaki
+// does what a fresh one does (its channel and its database); nothing is installed and no service
+// manager is touched, so it runs in the background as on a computer without one.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { loadConfig } from '../src/config.ts'
+import { cancelConnect, connectMachine, localMachine, machineName, setsUpHere, startConnect } from '../src/connect-machine.ts'
+import { runningPid } from '../src/platform.ts'
+import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+const saved = { PATH: process.env['PATH'], HOME: process.env['HOME'], fetch: globalThis.fetch }
+let bin: string
+
+const STAND_IN = `
+import fs from 'node:fs'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+const data = process.argv[process.argv.indexOf('--data-dir') + 1]
+fs.appendFileSync(path.join(data, '..', 'starts'), process.env.KIMAKI_LOCK_PORT + (process.env.KIMAKI_DATA_DIR ? ' leaked' : '') + '\\n')
+if (fs.existsSync(path.join(data, '..', 'break'))) process.exit(1)
+const api = (method, url, body) => fetch(process.env.HUB_TEST_URL + '/api/v10' + url, { method, headers: { authorization: 'Bot ' + process.env.KIMAKI_BOT_TOKEN, 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) }).then((r) => r.json())
+const guild = { id: process.env.HUB_TEST_GUILD }
+const own = await api('POST', '/guilds/' + guild.id + '/channels', { name: 'kimaki', type: 0 })
+fs.mkdirSync(data, { recursive: true })
+const db = new DatabaseSync(path.join(data, 'kimaki.db'))
+db.exec('CREATE TABLE IF NOT EXISTS channel_directories (channel_id TEXT PRIMARY KEY NOT NULL, directory TEXT NOT NULL, channel_type TEXT NOT NULL, guild_id TEXT, created_at TEXT)')
+db.prepare("INSERT INTO channel_directories (channel_id, directory, channel_type, guild_id) VALUES (?, ?, 'text', ?)").run(own.id, path.join(data, 'projects', 'kimaki'), guild.id)
+db.close()
+setInterval(() => {}, 1000)
+`
+
+beforeAll(async () => {
+  t = await startTestHub()
+  bin = path.join(t.paths.root, 'bin')
+  fs.mkdirSync(bin)
+  fs.writeFileSync(path.join(bin, 'kimaki.mjs'), STAND_IN)
+  fs.writeFileSync(path.join(bin, 'kimaki'), `#!/bin/sh\nexec ${process.execPath} ${path.join(bin, 'kimaki.mjs')} "$@"\n`, { mode: 0o755 })
+  // No service manager here, whatever this computer has.
+  fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho "opencode v2.5.1"\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'launchctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  Object.assign(process.env, { PATH: `${bin}${path.delimiter}${saved.PATH}`, HOME: t.paths.root, HUB_TEST_URL: t.hub.localUrl, HUB_TEST_GUILD: t.config.guildId, KIMAKI_DATA_DIR: '/another/kimaki' })
+  fs.mkdirSync(path.join(t.paths.root, 'kimaki-data'))
+})
+afterAll(async () => {
+  const pid = runningPid(path.join(t.paths.root, 'kimaki.pid'))
+  if (pid) process.kill(pid)
+  Object.assign(process.env, { PATH: saved.PATH, HOME: saved.HOME })
+  delete process.env['HUB_TEST_URL']
+  delete process.env['HUB_TEST_GUILD']
+  delete process.env['KIMAKI_DATA_DIR']
+  await t?.cleanup()
+})
+
+const starts = () => fs.readFileSync(path.join(t.paths.root, 'starts'), 'utf8').trim().split('\n')
+const config = () => ({ ...loadConfig(t.paths)!, port: Number(new URL(t.hub.localUrl).port) })
+
+test('a computer\'s name becomes a machine name', () => {
+  expect(machineName("Sam's Laptop Pro.local")).toBe('sam-s-laptop-pro')
+  expect(machineName('DESKTOP_7F')).toBe('desktop-7f')
+  for (const taken of ['admin', 'talk', '...']) expect(machineName(taken)).toBe('my-computer')
+})
+
+test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki and Home #general; a failed try is carried on, not made twice', async () => {
+  expect(await localMachine(t.paths, true)).toMatchObject({ needs: null, here: true, machine: null, stage: null })
+  // It cannot be set up yet: the page says at which step.
+  fs.mkdirSync(path.join(t.paths.root, 'desk.env'))
+  await expect(connectMachine(config(), t.paths, { machine: 'desk' })).rejects.toThrow()
+  expect(await localMachine(t.paths, true)).toMatchObject({ machine: 'desk', stage: 'failed', failed: 'setup' })
+  fs.rmdirSync(path.join(t.paths.root, 'desk.env'))
+
+  // One that ends at its start is not waited for: he hears of it now, not in five minutes.
+  fs.writeFileSync(path.join(t.paths.root, 'break'), '')
+  const began = performance.now()
+  await expect(connectMachine(config(), t.paths, { machine: 'desk' })).rejects.toThrow(/stopped/)
+  expect(performance.now() - began).toBeLessThan(15_000)
+  expect(await localMachine(t.paths, true)).toMatchObject({ machine: 'desk', stage: 'failed', failed: 'start' })
+  fs.rmSync(path.join(t.paths.root, 'break'))
+
+  // What he asked in #general before it came is given to it, once it answers there.
+  const general = (await t.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
+  const owner = await pairedDevice(t.hub, 'laptop')
+  const asked = await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'Hello, can you help me?' } })
+  const given: string[] = []
+  const give = vi.spyOn(t.hub.twin, 'giveMessage').mockImplementation(async (id) => (given.push(id), 1))
+  await connectMachine(config(), t.paths, { machine: 'desk' })
+  await expect.poll(() => given).toEqual([asked.id])
+  give.mockRestore()
+  expect(await localMachine(t.paths, false)).toMatchObject({ machine: 'desk', stage: 'ready', failed: null, here: false })
+  const pid = runningPid(path.join(t.paths.root, 'kimaki.pid'))
+  expect(pid).toBeGreaterThan(0)
+  expect(starts()).toHaveLength(2)
+  expect(starts().join()).not.toContain('leaked')
+  // The second try used the bot of the first.
+  expect((await t.hub.store.listBots()).filter((b) => b.machine === 'desk')).toHaveLength(1)
+  expect(loadConfig(t.paths)!.generalAgent).toMatchObject({ machine: 'desk' })
+
+  // The channel it made for itself while it was waited for is gone: #general is the one.
+  expect(await t.hub.twin.prisma.channel.count({ where: { name: 'kimaki' } })).toBe(0)
+
+  // Again: the same machine, the same bot, the same process.
+  await connectMachine(config(), t.paths)
+  expect(runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBe(pid)
+  expect((await t.hub.store.listBots()).filter((b) => !b.revokedAt && b.machine !== 'talk')).toHaveLength(1)
+  await expect(connectMachine(config(), t.paths, { machine: 'other' })).rejects.toThrow(/already connected as desk/)
+  // Stopped: started again.
+  process.kill(pid!)
+  await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
+  await connectMachine(config(), t.paths)
+  await expect.poll(() => starts().length).toBe(3)
+}, 60_000)
+
+test('a try that is going on is not started twice; one whose process is gone has stopped', async () => {
+  const file = path.join(t.paths.root, 'connect.json')
+  const kept = fs.readFileSync(file, 'utf8')
+  const put = (p: object) => fs.writeFileSync(file, JSON.stringify({ machine: 'desk', stage: 'start', at: new Date().toISOString(), ...p }))
+  try {
+    put({ pid: process.ppid })
+    const during = fs.readFileSync(file, 'utf8')
+    expect(await localMachine(t.paths, true)).toMatchObject({ stage: 'start', failed: null })
+    await startConnect(t.paths, '/nowhere')
+    await expect(connectMachine(config(), t.paths)).rejects.toThrow(/being connected already/)
+    expect(fs.readFileSync(file, 'utf8')).toBe(during)
+    // Past the download there is nothing to take back: it goes on.
+    expect(await cancelConnect(t.paths)).toBe(false)
+    expect(fs.existsSync(path.join(t.paths.root, 'connect.cancel'))).toBe(false)
+    // The computer was turned off half-way: it says so, and offers to go on.
+    put({ pid: 2 ** 22 + 1 })
+    expect(await localMachine(t.paths, true)).toMatchObject({ stage: 'failed', failed: 'start' })
+    // A process id that something else got since.
+    put({ pid: process.ppid, at: new Date(Date.now() - 60 * 60_000).toISOString() })
+    expect(await localMachine(t.paths, true)).toMatchObject({ stage: 'failed', failed: 'start' })
+  } finally { fs.writeFileSync(file, kept) }
+})
+
+test('the app offers it only on a system where a real first start has worked', async () => {
+  expect((['linux', 'darwin', 'win32'] as const).filter((system) => setsUpHere(system))).toEqual(['linux'])
+  const owner = await pairedDevice(t.hub, 'laptop')
+  const features = async () => ((await owner.json('/client/state')) as { features: string[] }).features
+  const system = vi.spyOn(process, 'platform', 'get')
+  try {
+    for (const [name, yes] of [['linux', true], ['darwin', false], ['win32', false]] as const) {
+      system.mockReturnValue(name)
+      expect((await features()).includes('machine-setup')).toBe(yes)
+    }
+  } finally { system.mockRestore() }
+})
+
+test('only the hub\'s owner, at the hub\'s computer, can start it', async () => {
+  const owner = await pairedDevice(t.hub, 'phone')
+  // A paired device that is not at that computer sees how far it is, and may not start it.
+  expect(await owner.json('/client/setup/machine')).toMatchObject({ here: false })
+  await expect(owner.json('/client/setup/machine', { method: 'POST', json: {} })).rejects.toThrow(/403/)
+  const { device: friend } = await memberDevice(t.hub, 'robin')
+  await expect(friend.json('/client/setup/machine')).rejects.toThrow(/403/)
+  await expect(friend.json('/client/setup/machine', { method: 'POST', json: {} })).rejects.toThrow(/403/)
+  for (const device of [owner, friend]) await expect(device.json('/client/setup/machine', { method: 'DELETE' })).rejects.toThrow(/403/)
+})

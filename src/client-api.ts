@@ -45,6 +45,7 @@ import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } fr
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { subscriptionKeys } from './push.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
+import { cancelConnect, localMachine, MACHINE_SETUP_FEATURE, setsUpHere, startConnect } from './connect-machine.ts'
 import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projects.ts'
 import type { KeptRows } from 'discord-digital-twin/src/kept-rows'
 import { messagePreview } from './preview-text.ts'
@@ -572,6 +573,17 @@ export class ClientApi {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees setup and health')
       return send(200, await this.health.read(new URL(req.url ?? '/', 'http://x').searchParams.get('fresh') === '1'))
     }
+    // An agent on the hub's own computer (connect-machine.ts). It installs and starts something there,
+    // so only the owner, sitting at that computer, starts it; his other devices see how far it is.
+    if (pathname === '/client/setup/machine' && (method === 'GET' || method === 'POST' || method === 'DELETE')) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner connects its computer')
+      const here = this.hub.atThisComputer(req)
+      if (method !== 'GET' && !here) throw new HttpError(403, 'Open Vocorum on the hub computer to connect it')
+      if (method === 'POST' && !setsUpHere()) throw new HttpError(404, 'Not on this computer yet')
+      if (method === 'POST') await startConnect(this.hub.options.paths, path.resolve(import.meta.dirname, '..'))
+      if (method === 'DELETE') await cancelConnect(this.hub.options.paths)
+      return send(method === 'POST' ? 202 : 200, await localMachine(this.hub.options.paths, here))
+    }
     if (method === 'POST' && pathname === '/client/setup/health/ignore') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes setup and health')
       const body = await readJson<{ id?: unknown; ignored?: unknown }>(req)
@@ -860,10 +872,12 @@ export class ClientApi {
       me: { id: v.userId },
       // True for the person who runs the hub: services, bots and guild registration.
       hub_owner: this.hub.access.isHubOwner(v.userId),
+      // Nothing answers in Home yet: said to the people who write there. (The owner's page knows its machines.)
+      ...(!this.hub.access.isHubOwner(v.userId) && !general && !machines.some((m) => m.online && ![ADMIN_MACHINE, TALK_MACHINE].includes(m.name.toLowerCase())) && { no_agent: true }),
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE] : [])],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.

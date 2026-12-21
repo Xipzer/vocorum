@@ -6,6 +6,7 @@ import { Client, GatewayIntentBits } from 'discord.js'
 import type { Locator } from 'playwright-core'
 import { expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
+import { rewriteState } from './helpers.ts'
 import { healthRows, projectRows } from '../src/setup-health.ts'
 import { behaviour, startEmptyFold } from './fold-kit.ts'
 
@@ -50,6 +51,8 @@ for (const phone of [false, true]) {
           ...projectRows(online ? [{ machine, list }] : []),
         ],
       } }))
+      // A hub that cannot connect its own computer from the app: this is about what comes after.
+      await rewriteState(p, s => ({ ...s, features: s.features.filter(x => x !== 'machine-setup') }))
       await f.go(p, home)
       await box.fill(draft)
       await press(connect)

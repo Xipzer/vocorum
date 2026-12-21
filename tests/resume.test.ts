@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Component, Message } from '../web/src/api.ts'
-import { errorText, rowMore, explain, isFailure, isRetryOnly, isWaiting, resumeCause, resumeControl, resumeParts, retryReason, waitFor, waitLine } from '../web/src/resume.ts'
+import { errorText, rowMore, explain, isFailure, isFreeLimit, isRetryOnly, isWaiting, resumeCause, resumeControl, resumeParts, retryReason, waitFor, waitLine } from '../web/src/resume.ts'
 
 const button = (custom_id: string, label = 'Resume'): Component => ({ type: 2, style: 1, label, custom_id })
 const select = (custom_id: string): Component => ({ type: 3, custom_id, options: [{ label: 'GPT-5.2', value: 'openai/gpt-5.2' }] })
@@ -102,4 +102,14 @@ test('an account out of credit and a model that is not there: their own causes a
   const controls = [{ type: 2, custom_id: 'run-resume:a3:account', label: 'Resume' }, { type: 3, custom_id: 'run-resume:a3:account', options: [] }] as unknown as Component[]
   expect(resumeCause(controls)).toBe('account')
   expect(resumeCause([{ type: 3, custom_id: 'run-resume:a4:model', options: [] }] as unknown as Component[])).toBe('model')
+})
+
+test('the free model at its limit is known by OpenCode\'s own words, from a bot, as a failure', () => {
+  const said = (content: string, bot = true) => isFreeLimit({ content, author: { bot } } as never)
+  expect(said('-# ✗ Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.')).toBe(true)
+  expect(said('✗ Free usage limit reached')).toBe(true)
+  // His own plan at its limit, words in an answer, and a person's message are not it.
+  expect(said('-# ✗ Usage limit reached. Resets at 14:00.')).toBe(false)
+  expect(said('It said "Free usage limit reached" before.')).toBe(false)
+  expect(said('-# ✗ Free usage limit reached', false)).toBe(false)
 })

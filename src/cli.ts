@@ -148,6 +148,7 @@ Move from Discord
   discord servers          which of your Discord servers the hub does not hold
 
 Bots and machines
+  kimaki connect           an agent on this computer in one go, answering in #general
   kimaki setup <machine>   a Kimaki on this machine that lives on the hub
   bots add|list|revoke|guilds|trust|identity|services|user
   shared whisper <URL>|none   speech-to-text machines use through the hub
@@ -216,7 +217,10 @@ vocorum discord report     what moved, what was deleted, what Discord still keep
 vocorum discord servers    which of your Discord servers the hub does not hold
 
 Add --help to each for its options, for example: vocorum discord import --help`,
-  kimaki: `vocorum kimaki setup <machine> [--guild ID|NAME,...] [--kimaki PATH] [--lock-port N] [--peer-data-dir DIR] [--no-service] [-- kimaki args]
+  kimaki: `vocorum kimaki connect [machine] [--no-service]
+  Gives this computer an agent: finds Kimaki or installs it in the hub's folder, makes its bot, starts
+  it and points it at Home #general. Run it again after a failure: it carries on where it stopped.
+vocorum kimaki setup <machine> [--guild ID|NAME,...] [--kimaki PATH] [--lock-port N] [--peer-data-dir DIR] [--no-service] [-- kimaki args]
 
 Runs a Kimaki on this machine that lives on the hub, beside any Kimaki on Discord.`,
   requests: `vocorum requests [list]

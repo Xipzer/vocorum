@@ -96,7 +96,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834]) {
       if (!attempts.length) {
         await p.locator('.pick-delete').tap()
         await p.getByRole('dialog', { name: 'Delete 1 message?' }).getByRole('button', { name: 'Cancel' }).tap()
-        await p.locator('.delete-review').waitFor({ state: 'detached' })
+        await p.locator('.confirm-card').waitFor({ state: 'detached' })
       }
       await p.locator('.pick-cancel').tap()
       expect(await box.inputValue()).toBe(draft)

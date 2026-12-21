@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
+import { noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
 import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
@@ -144,7 +145,14 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
     return () => document.removeEventListener('visibilitychange', again)
   }, [check, servers, back])
   const [showHidden, setShowHidden] = useState(false)
-  const machine = useMachineCheck()
+  const connect = useConnectComputer()
+  const checked = useMachineCheck()
+  const none = useStore(noAgentYet)
+  const down = useStore(d => d.machines.some(m => m.name === connect?.machine && m.online === false))
+  // Nothing is connected, or this computer's own agent is down: what this page can do about it, in
+  // place of what to do elsewhere.
+  const mends = connect !== null && (none || down || connect.unfinished)
+  const machine = mends ? { ...checked, line: connect.line } : checked
   const available = useStore(d => liveFleet(d) ? d.machines : null)
   const offered = (action: NonNullable<SetupHealthRow['run']>) =>
     action.id === 'project-new' || action.id === 'project-folders'
@@ -191,7 +199,9 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
                     <div className="settings-item-text">
                       <div className="settings-label">{r.title}</div>
                       <div className="settings-item-note">{r.line}</div>
+                      {r === machine && mends && connect.bar}
                     </div>
+                    {r === machine && mends && connect.button}
                     {r.open && (
                       <button className="button small" onClick={() => onOpen(r.open!.section)}>
                         {r.open.label}
@@ -218,6 +228,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
             </Group>
           )
         })}
+      {connect?.question}
       {hidden > 0 && (
         <button className="settings-health-hidden" onClick={() => setShowHidden(!showHidden)}>
           {showHidden ? 'Hide ignored' : `${hidden} ignored · Show`}

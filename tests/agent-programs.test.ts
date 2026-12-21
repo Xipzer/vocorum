@@ -1,0 +1,100 @@
+// What the hub downloads for a computer without an agent: fixed versions, every file checked, no
+// script of a package run; and the hub's own OpenCode is used only where the computer has none.
+
+import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { expect, test } from 'vitest'
+import { hubPaths, loadConfig } from '../src/config.ts'
+import { findKimaki, hasPrograms, installPrograms, kimakiSetup } from '../src/kimaki-setup.ts'
+import { startTestHub } from './helpers.ts'
+
+const dir = path.resolve(import.meta.dirname, '../src/agent-programs')
+const read = (file: string) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))
+
+test('fixed versions from npm, each file with its checksum, none that runs a script to install', () => {
+  const { dependencies, optionalDependencies } = read('package.json')
+  const { packages } = read('package-lock.json') as { packages: Record<string, { version?: string; resolved?: string; integrity?: string; hasInstallScript?: boolean }> }
+  for (const [name, version] of Object.entries({ ...dependencies, ...optionalDependencies })) {
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(packages[`node_modules/${name}`]?.version).toBe(version)
+  }
+  for (const [name, p] of Object.entries(packages)) {
+    if (!name) continue
+    expect(p.integrity, name).toMatch(/^sha512-/)
+    expect(p.resolved, name).toMatch(/^https:\/\/registry\.npmjs\.org\//)
+    expect(p.hasInstallScript, name).toBeUndefined()
+  }
+  // One OpenCode for each kind of computer: npm takes the one that fits.
+  expect(Object.keys(optionalDependencies)).toHaveLength(6)
+})
+
+test('a download that breaks off is carried on by the next try; a cancelled one leaves nothing', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-programs-'))
+  const paths = hubPaths(root), own = path.join(root, 'kimaki.part')
+  // A registry that answers nothing, then one that has nothing: npm asks it, not the internet.
+  let answers = false
+  const registry = http.createServer((_req, res) => { if (answers) res.writeHead(404).end() }).listen(0, '127.0.0.1')
+  const saved = process.env['npm_config_registry'], computer = { PATH: process.env['PATH'], HOME: process.env['HOME'] }
+  try {
+    await new Promise((r) => registry.once('listening', r))
+    process.env['npm_config_registry'] = `http://127.0.0.1:${(registry.address() as AddressInfo).port}/`
+    let cancelled = false
+    const during = installPrograms(paths, () => {}, () => cancelled)
+    during.catch(() => {})
+    await expect.poll(() => fs.existsSync(path.join(own, 'download')), { timeout: 10_000 }).toBe(true)
+    cancelled = true
+    await expect(during).rejects.toThrow()
+    expect(fs.existsSync(own)).toBe(false)
+    answers = true
+    registry.closeAllConnections()
+    await expect(installPrograms(paths)).rejects.toThrow()
+    expect(fs.existsSync(path.join(own, 'download'))).toBe(true)
+    // Half of it, as a computer turned off leaves it, is not taken for a Kimaki.
+    fs.mkdirSync(path.join(own, 'node_modules/kimaki/dist'), { recursive: true })
+    fs.writeFileSync(path.join(own, 'node_modules/kimaki/dist/cli.js'), '')
+    // (Whatever this computer has of its own is not looked at.)
+    Object.assign(process.env, { PATH: root, HOME: root })
+    expect(await hasPrograms(paths)).toBe(false)
+    fs.renameSync(own, path.join(root, 'kimaki'))
+    expect(await findKimaki(paths)).toBe(path.join(root, 'kimaki/node_modules/kimaki/dist/cli.js'))
+  } finally {
+    Object.assign(process.env, computer)
+    if (saved === undefined) delete process.env['npm_config_registry']
+    else process.env['npm_config_registry'] = saved
+    registry.closeAllConnections()
+    registry.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 60_000)
+
+test.skipIf(process.platform !== 'linux')('Kimaki is told of the hub\'s own OpenCode only where the computer has none it can use', async () => {
+  const t = await startTestHub({ extensions: [] })
+  const saved = { PATH: process.env['PATH'], HOME: process.env['HOME'] }
+  try {
+    const bin = path.join(t.paths.root, 'bin')
+    const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text, { mode: 0o755 }) }
+    const opencode = (version: string) => put(path.join(bin, 'opencode'), `#!/bin/sh\necho "opencode v${version}"\n`)
+    const own = path.join(t.paths.root, 'kimaki/node_modules/@opencode/cli-linux-x64-baseline/bin/opencode')
+    fs.mkdirSync(bin)
+    for (const tool of ['sh', 'cat']) fs.symlinkSync(`/bin/${tool}`, path.join(bin, tool))
+    Object.assign(process.env, { PATH: bin, HOME: t.paths.root })
+    expect(await hasPrograms(t.paths)).toBe(false)
+    put(path.join(t.paths.root, 'kimaki/node_modules/kimaki/dist/cli.js'), '')
+    expect(await hasPrograms(t.paths)).toBe(false)
+    put(own, '#!/bin/sh\n')
+    expect(await hasPrograms(t.paths)).toBe(true)
+    const env = async (machine: string) => fs.readFileSync((await kimakiSetup(loadConfig(t.paths)!, t.paths, { machine, guilds: [], service: false, extraArgs: [] })).envFile, 'utf8')
+    expect(await env('none')).toContain(`\nOPENCODE_PATH=${own}\n`)
+    // OpenCode 1 cannot run Kimaki, and is left alone.
+    opencode('1.19.6')
+    expect(await env('old')).toContain('OPENCODE_PATH=')
+    opencode('2.6.6')
+    expect(await env('his')).not.toContain('OPENCODE_PATH')
+  } finally {
+    Object.assign(process.env, saved)
+    await t.cleanup()
+  }
+}, 60_000)

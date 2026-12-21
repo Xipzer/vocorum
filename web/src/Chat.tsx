@@ -79,9 +79,10 @@ import { drawn, handling, listen, mark, ownScroll, rendered, timed } from './per
 import { keptPage } from './message-cache.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from './steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
-import { isFailure, isRetryOnly, resumeParts, waitLine } from './resume.ts'
-import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
+import { isFailure, isFreeLimit, isRetryOnly, resumeParts, waitLine } from './resume.ts'
+import { FreeLimitRow, LoginContext, ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, PHONE, useMediaQuery } from './viewport.ts'
+import { noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayerOpen } from './layers.ts'
 import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, voiceClock, waveBars, waveformBytes } from './waveform.ts'
@@ -1455,7 +1456,7 @@ const MessageItem = memo(function MessageItem({
             {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
           </>} />
         ) : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (!foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (!foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) ? <FreeLimitRow /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
@@ -2310,7 +2311,8 @@ export function Chat({
   }, [startReply])
   const isThread = THREAD_TYPES.has(channel.type)
   // The hub's owner, before any machine has connected: the start of a channel shows what to do first.
-  const firstRun = useStore((d) => d.state?.hub_owner === true && d.state.machines.length === 0)
+  const firstRun = useStore(noAgentYet)
+  const unanswered = useStore(nobodyAnswers(channel.guild_id))
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
   const sendOk = canSend(channel)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
@@ -3065,7 +3067,9 @@ export function Chat({
   const latest = useRef({ jump, onPins, onResult, start: selection.start, runCommand })
   latest.current = { jump, onPins, onResult, start: selection.start, runCommand }
   const commandNames = useStore(() => store.commandsFor(channel.id).map((c) => c.name).join(' ')).split(' ')
-  const hasModel = commandNames.includes('model'), hasVariant = commandNames.includes('model-variant')
+  const hasModel = commandNames.includes('model'), hasVariant = commandNames.includes('model-variant'), hasLogin = commandNames.includes('login') && can(P.ADMINISTRATOR, channel)
+  // Kimaki takes a login from the server's owner or an administrator alone.
+  const login = useMemo(() => hasLogin ? () => void latest.current.runCommand('login') : undefined, [hasLogin])
   // A bot that takes a model by name: the thread's own sheets, at the chip; an older one: its commands.
   const direct = hasModel && switchesDirect(channel.id)
   const modelChange = useMemo<ModelChange>(() => {
@@ -3097,6 +3101,7 @@ export function Chat({
 
   return (
     <ModelChangeContext.Provider value={modelChange}>
+    <LoginContext.Provider value={login}>
     <ReplyPickerContext.Provider value={replyPicker}>
     <section ref={selection.pane} role={split ? undefined : 'main'} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
       // An open menu or dialog is the top layer and had Escape before this (layers.ts).
@@ -3394,6 +3399,7 @@ export function Chat({
             ]
           })}
         </div>
+        {unanswered && !dm && lastOwnerId && lastOwnerId === list.at(-1)?.id && <NobodyAnswers />}
         <JobHistory channelId={channel.id} follow={follow} />
         {entry && <MissingEdits key={`${state.me.id}:${channel.id}`} channel={channel} messages={entry.list} loading={!!entry.loading} />}
         {composing && <div className="status-room" aria-hidden="true" />}
@@ -3500,6 +3506,7 @@ export function Chat({
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>
     </ReplyPickerContext.Provider>
+    </LoginContext.Provider>
     </ModelChangeContext.Provider>
   )
 }

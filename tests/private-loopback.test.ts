@@ -75,6 +75,23 @@ test.skipIf(!linux)('loopback on the private listener is not open access: a devi
   expect((await get('127.0.0.1', '/client/state')).status).toBe(401)
 })
 
+test.skipIf(!linux)('the hub knows its own computer from another, on loopback and on its private address', async () => {
+  const seen: boolean[] = []
+  const check = hub.privateListener!.fromHere.bind(hub.privateListener!)
+  const front = hub.api.handle.bind(hub.api)
+  hub.api.handle = (req, ...rest) => { seen.push(check(req)); return front(req, ...rest) }
+  // Another device of the allowed network, as far as an address can stand in for one.
+  const allowed = hub.privateListener as unknown as { allowed: () => boolean }
+  const rule = allowed.allowed
+  allowed.allowed = () => true
+  try {
+    await get('127.0.0.1', '/client/auth/status')
+    await get('127.0.0.2', '/client/auth/status', { localAddress: '127.0.0.2' })
+    await get('127.0.0.2', '/client/auth/status', { localAddress: '127.0.0.3' })
+  } finally { hub.api.handle = front; allowed.allowed = rule }
+  expect(seen).toEqual([true, true, false])
+})
+
 test.skipIf(!linux)('the enrolment page answers on loopback too, for the app to fetch the CA', async () => {
   const port = hub.privateListener!.httpPort!
   const fetchCa = (host: string, localAddress?: string) =>

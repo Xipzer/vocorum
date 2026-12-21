@@ -1,0 +1,109 @@
+// Giving the hub's own computer an agent, from the app: the first step of a new hub, the Machines
+// row of Setup and health, and the line under a first message nobody can answer yet. The hub does
+// the work (src/connect-machine.ts) and says how far it is; only the owner, sitting at that
+// computer, starts it, and he is asked first.
+
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { api, type LocalMachine } from './api.ts'
+import { Confirm } from './Confirm.tsx'
+import { store, useStore } from './store.ts'
+
+const WORKING = new Set(['install', 'setup', 'start'])
+const LINE: Record<string, string> = {
+  install: 'Downloading Kimaki, the program that runs your agent.',
+  setup: 'Starting your agent.',
+  start: 'Your agent is starting for the first time. This can take a few minutes.',
+}
+const FAILED: Record<string, string> = {
+  install: 'Kimaki could not be downloaded.',
+  setup: 'Your agent could not be started.',
+  start: 'Your agent did not finish its first start.',
+}
+
+/** `machine`: what this computer already is on the hub. `unfinished`: a try is going on, or stopped. `under`: the line under a message sent before there was one. */
+export type Connecting = { line: string; machine: string | null; unfinished: boolean; under: string; bar: ReactNode; button: ReactNode; question: ReactNode }
+
+/** No agent has worked on this hub yet: nothing is connected, or the first one never got as far as Home. */
+export const noAgentYet = (d: typeof store.data) => d.state?.hub_owner === true && (d.state.machines.length === 0 ||
+  (d.sessionsRead && d.state.features?.includes('machine-setup') === true && !d.state.general_agent && !d.machines.some((m) => m.online !== false)))
+
+/** Why nobody answers is said under a first message in this channel: to the owner anywhere, to others in Home, where the agent will be. */
+export const nobodyAnswers = (guildId?: string) => (d: typeof store.data) => noAgentYet(d) || (d.state?.no_agent === true && guildId === d.state.input_guild_id)
+
+/** The app can connect the hub's computer: its owner, on a hub that has it. */
+export const connectOffered = (d: typeof store.data) => d.state?.hub_owner === true && d.state.features?.includes('machine-setup') === true
+
+/** Null: not offered (connectOffered). */
+export function useConnectComputer(): Connecting | null {
+  const offered = useStore(connectOffered)
+  const online = useStore((d) => d.online)
+  const [local, setLocal] = useState<LocalMachine | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const working = local?.stage != null && WORKING.has(local.stage)
+  const read = useCallback(() => {
+    const viewer = store.viewerGuard()
+    return api.localMachine().then((next) => { if (viewer()) setLocal(next) }, () => {})
+  }, [])
+  useEffect(() => { if (offered && online) void read() }, [offered, online, read])
+  useEffect(() => {
+    if (!working || !online) return
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void read() }, 2_000)
+    return () => clearInterval(timer)
+  }, [working, online, read])
+  if (!offered) return null
+  // Its place is kept while the hub is asked, so nothing under it moves.
+  if (!local) return { line: 'Checking the hub computer.', machine: null, unfinished: false, under: 'Your message is answered once an agent is connected.', bar: null, button: null, question: null }
+  const again = local.stage === 'failed'
+  // It was connected before and is not running: the same press starts it.
+  const stopped = !working && !again && local.machine !== null
+  const tell = (request: () => Promise<LocalMachine>) => {
+    const viewer = store.viewerGuard()
+    setFailed(false)
+    void request().then((next) => { if (viewer()) setLocal(next) }, () => { if (viewer()) setFailed(true) })
+  }
+  const there = local.here ? '' : ` Open Vocorum on ${local.machine ?? local.computer} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
+  const line = failed ? 'The hub could not start this. Try again.'
+      : working ? `${LINE[local.stage!]!}${local.stage === 'install' ? ` ${local.gotMb ?? 0} of ${local.ofMb} MB.` : ''}`
+      : again ? `${FAILED[local.failed ?? 'setup']!}${there || (local.failed === 'install' ? ' Check the internet connection, then try again.' : '')}`
+      : `${stopped ? `The agent on ${local.machine} is not running.` : 'No agent is connected yet.'}${there}`
+  return {
+    machine: local.machine,
+    unfinished: working || again,
+    line,
+    // The row above it says that there is none; here it is what becomes of the message.
+    under: working ? `${line} Then it answers your message.` : again || failed || stopped ? line : `Your message is answered once an agent is connected.${there}`,
+    // The line above it says the same in words.
+    bar: working && local.stage === 'install' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (local.gotMb ?? 0) / local.ofMb}%` }} /></span>,
+    // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
+    button: working && local.here && local.stage === 'install' ? (
+      <button type="button" className="button small" onClick={() => tell(api.cancelConnect)}>Cancel</button>
+    ) : working || !local.here ? null : (
+      <button type="button" className="button small primary" onClick={() => setAsking(true)}>
+        {again || failed ? 'Try again' : stopped ? 'Start it' : 'Connect this computer'}
+      </button>
+    ),
+    question: asking && (
+      <Confirm title={`${stopped ? 'Start' : 'Connect'} ${local.machine ?? local.computer}?`} action={stopped ? 'Start' : 'Connect'} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); tell(api.connectComputer) }}>
+        <p>Your agent runs on this computer and can use its files and programs. It starts with the computer.</p>
+        {local.needs && <p>It needs Kimaki, a free program: {local.needs.downloadMb} MB to download, {local.needs.diskMb} MB on disk.</p>}
+      </Confirm>
+    ),
+  }
+}
+
+/** Under a first message on a hub with no agent: why nothing answers, and the way on. */
+export function NobodyAnswers() {
+  const connect = useConnectComputer()
+  const told = useStore((d) => d.state?.no_agent === true)
+  if (told) return <div className="nobody-answers" role="status">No agent is connected yet. The owner can connect one.</div>
+  if (!connect) return null
+  return (
+    <div className="nobody-answers" role="status">
+      <span>{connect.under}</span>
+      {connect.button}
+      {connect.bar}
+      {connect.question}
+    </div>
+  )
+}

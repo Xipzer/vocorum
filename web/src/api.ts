@@ -167,6 +167,8 @@ export type InboxAlerts = { revision: number; keys: string[] }
 export type HubState = {
   // Home #general, where the first machine's agent answers (no channel of its own), and that machine.
   general_agent?: { channel_id: string; machine: string } | null
+  /** To someone who is not the hub's owner: no agent answers in Home yet. */
+  no_agent?: true
   inbox_alerts?: InboxAlerts
   input_guild_id?: string
   history?: { instance: string; versions: Record<string, number> }
@@ -447,6 +449,8 @@ export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines
 // What the app is installed from (app-releases.ts downloads): a public file (url), or one the hub
 // serves signed in.
 export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }
+// The hub's own computer as a machine (src/connect-machine.ts).
+export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; ofMb: number; here: boolean; machine: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; failed: 'install' | 'setup' | 'start' | null }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
 
 export const api = {
@@ -616,6 +620,9 @@ export const api = {
   approve: (id: string, challengeId: string, response: unknown) => call<{ result: unknown }>(`/client/requests/${id}/approve`, { method: 'POST', json: { challengeId, response } }),
   // Settings, Setup and health: the hub owner's checks in plain words (src/setup-health.ts).
   setupHealth: (fresh = false) => call<SetupHealth>(`/client/setup/health${fresh ? '?fresh=1' : ''}`),
+  localMachine: () => call<LocalMachine>('/client/setup/machine'),
+  connectComputer: () => call<LocalMachine>('/client/setup/machine', { method: 'POST', json: {} }),
+  cancelConnect: () => call<LocalMachine>('/client/setup/machine', { method: 'DELETE' }),
   // Where to send him to read his Discord server list (the hub's discord-servers.ts).
   // Bring one of his Discord servers over with the hub computer's bot (a background import).
   // Hide a row he does not want (a computer that is no machine, a Discord server), or show it again.
