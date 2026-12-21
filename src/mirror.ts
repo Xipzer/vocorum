@@ -145,8 +145,9 @@ export class Mirror {
     const existing = this.hub.guilds.find((g) => g.id === id)
     // A machine mirrors only a server new to the hub (then its own) or one it is already in; the
     // owner names who else is in a server (vocorum bots guilds). A semi-trusted machine adds none.
-    if (machine && machineTrust(this.hub.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine is only in the servers the owner names for it')
-    if (machine && existing && !(await this.hub.machineInGuild(machine, id))) throw new HttpError(403, 'That server is already on the hub and this machine is not in it: the owner adds it (vocorum bots guilds)')
+    const inIt = machine !== null && Boolean(existing) && await this.hub.machineInGuild(machine, id)
+    if (machine && !inIt && machineTrust(this.hub.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine is only in the servers the owner names for it')
+    if (machine && existing && !inIt) throw new HttpError(403, 'That server is already on the hub and this machine is not in it: the owner adds it (vocorum bots guilds)')
     if (!existing) {
       this.hub.mirroredGuilds.add(id)
       await this.hub.store.addGuild(name, { id })
@@ -277,9 +278,12 @@ export class Mirror {
 
   // --- messages
 
-  private async user(guildId: string, author: DiscordUser) {
+  // A semi-trusted machine brings people the hub has not met. Their names are the hub's in every
+  // server, so it changes none.
+  private async user(guildId: string, author: DiscordUser, machine: string | null = null) {
     const id = this.userId(author.id)
-    if (id === author.id) await this.hub.twin.mirrorUser({ id, username: author.username ?? 'unknown', globalName: author.global_name ?? null, avatar: author.avatar ?? null, bot: author.bot ?? false })
+    const known = machine !== null && machineTrust(this.hub.options.config, machine) === 'semi' && await this.prisma.user.findUnique({ where: { id }, select: { id: true } })
+    if (id === author.id && !known) await this.hub.twin.mirrorUser({ id, username: author.username ?? 'unknown', globalName: author.global_name ?? null, avatar: author.avatar ?? null, bot: author.bot ?? false })
     await this.hub.twin.mirrorMember({ guildId, userId: id })
     return id
   }
@@ -375,7 +379,7 @@ export class Mirror {
       attachments.push({ ...a, id: saved.id, url: saved.url, proxy_url: saved.url, size: saved.size })
     }
     if (voice && same && before.attachments === JSON.stringify(attachments) && before.extra === JSON.stringify(extra)) return { change: 'same' }
-    const authorId = await this.user(guildId, message.author)
+    const authorId = await this.user(guildId, message.author, machine)
     const mentions: unknown[] = older ? JSON.parse(before!.mentions) : []
     if (!older) for (const m of message.mentions ?? []) mentions.push({ ...m, id: this.userId(m.id) })
     // Recorded first: everything that reacts to the message can tell where it came from.

@@ -77,6 +77,23 @@ test('the servers named for it are all it reaches', async () => {
   expect(await t.hub.machineInGuild('kiosk', t.config.guildId)).toBe(false)
   const room = await t.hub.twin.prisma.channel.findFirst({ where: { guildId: own.id, type: 0 } })
   expect((await hubCall(semi, `/api/v10/channels/${room!.id}/messages`)).status).toBe(200)
+  // Its bot names its own server first of all when it connects, and brings its channels: it may, and is in no other for it.
+  expect((await hubCall(semi, `/hub/mirror/guilds/${own.id}`, { method: 'PUT', json: { name: 'Kiosk Hall' } })).status).toBe(200)
+  expect((await hubCall(semi, '/hub/mirror/channels/3234567890123', { method: 'PUT', json: { type: 0, name: 'notes', guild_id: own.id } })).status).toBe(200)
+  expect((await hubCall(semi, `/hub/mirror/guilds/${other.id}`, { method: 'PUT', json: { name: 'Taken' } })).status).toBe(403)
+  expect((await hubCall(semi, `/hub/mirror/guilds/${t.config.guildId}`, { method: 'PUT', json: { name: 'Taken' } })).status).toBe(403)
+  expect((await hubCall(semi, '/hub/mirror/guilds/1234567890123', { method: 'PUT', json: { name: 'New' } })).status).toBe(403)
+  expect(await t.hub.guildsOf('kiosk')).toEqual([own.id])
+  expect(t.hub.guilds.find((g) => g.id === own.id)?.name).toBe('Kiosk Hall')
+})
+
+test('a semi-trusted machine brings people of its server, and renames nobody the hub knows', async () => {
+  const say = (id: string, author: Record<string, unknown>) => hubCall(semi, `/hub/mirror/messages/${id}`, { method: 'PUT', json: { channel_id: '3234567890123', author, content: 'hello', timestamp: new Date().toISOString() } })
+  await t.hub.twin.mirrorUser({ id: '4234567890123', username: 'mira', globalName: 'Mira' })
+  expect((await say('5234567890123', { id: '4234567890123', username: 'xx', global_name: 'Somebody Else' })).status).toBe(200)
+  expect(await t.hub.twin.prisma.user.findUnique({ where: { id: '4234567890123' } })).toMatchObject({ username: 'mira', globalName: 'Mira' })
+  expect((await say('5234567890124', { id: '4234567890124', username: 'new', global_name: 'New Person' })).status).toBe(200)
+  expect(await t.hub.twin.prisma.user.findUnique({ where: { id: '4234567890124' } })).toMatchObject({ username: 'new', globalName: 'New Person' })
 })
 
 test('no machine joins or renames a server already on the hub by mirroring it', async () => {
