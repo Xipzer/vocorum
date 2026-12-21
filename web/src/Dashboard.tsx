@@ -21,11 +21,12 @@ import { CountBadge } from './CountBadge.tsx'
 import { accountMenu, activate as makeActive, PAID_KEY, PLAN_ACCOUNT_FEATURE } from './account-actions.ts'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { clockSeconds } from './text.ts'
+import { selectLog, useLogAccess, useMachineLog, type LogLine, type MachineLog } from './machine-log.ts'
+export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 
 // Hubs that send each machine's numbers and Kimaki log (docs/terminal.md) list these in
 // /client/state features. Until then those parts are not drawn at all.
 export const MACHINE_LIVE_FEATURE = 'machine-stats'
-export const MACHINE_LOG_FEATURE = 'machine-log'
 export const TERMINAL_FEATURE = 'terminal'
 const useFeature = (name: string) => useStore((d) => d.state?.features?.includes(name) === true)
 
@@ -35,7 +36,6 @@ export type MachineLive = { name: string; cpu: number[]; mem: { used: number; to
 /** What the page draws: the cores' mean, and the last two minutes of it (one sample each 10 s). */
 type Machine = MachineLive & { load: number[] }
 const KEPT = 12
-export type LogLine = { at: number; level: 'info' | 'warn' | 'error'; text: string }
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 
@@ -69,29 +69,6 @@ function useMachineLive(on: boolean) {
     }
   }, [on])
   return live
-}
-
-function useMachineLog(machine: string | null) {
-  const [lines, setLines] = useState<LogLine[] | null>(null)
-  const [quiet, setQuiet] = useState<string | null>(null)
-  useEffect(() => {
-    if (!machine) return
-    let stop = false
-    setLines(null)
-    setQuiet(null)
-    const read = () =>
-      call<{ lines: LogLine[] }>(`/client/machines/${encodeURIComponent(machine)}/log`)
-        .then((r) => !stop && (setLines(r.lines), setQuiet(null)))
-        // 409: offline, or its Kimaki does not send the log yet; 504: its bot did not answer in time.
-        .catch((e: { status?: number }) => !stop && setQuiet(e.status === 409 ? 'No log from this machine: it is offline, or its Kimaki does not send the log yet.' : 'The machine did not answer. Trying again.'))
-    read()
-    const id = window.setInterval(read, 10_000)
-    return () => {
-      stop = true
-      window.clearInterval(id)
-    }
-  }, [machine])
-  return { lines, quiet }
 }
 
 function usePlans() {
@@ -148,7 +125,7 @@ function Meter({ label, value, detail, children }: { label: string; value: numbe
 function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<string, Machine>; log: string | null; onLog: (name: string) => void; terminal: string | null; onTerminal: (name: string | null) => void }) {
   const machines = useStore((d) => d.machines)
   const liveOn = useFeature(MACHINE_LIVE_FEATURE)
-  const logOn = useFeature(MACHINE_LOG_FEATURE)
+  const logOn = useLogAccess()
   const terminalOn = useFeature(TERMINAL_FEATURE)
   const state = useStore((d) => d.state)
   const machineName = useMachineName()
@@ -463,13 +440,10 @@ export function foldLog(lines: LogLine[]) {
   return rows
 }
 
-function Log({ machine, onMachine }: { machine: string | null; onMachine: (m: string) => void }) {
+function Log({ machine, lines, quiet }: MachineLog) {
   const [expanded, setExpanded] = useState(false)
   const machines = useStore((d) => d.machines)
   const machineName = useMachineName()
-  const on = useFeature(MACHINE_LOG_FEATURE)
-  const { lines, quiet } = useMachineLog(on ? machine : null)
-  if (!machines.length || !on) return null
   return (
     <section className="db-side-block db-log" data-expanded={expanded} aria-label="Kimaki log">
       <h3 className="db-h">
@@ -480,7 +454,7 @@ function Log({ machine, onMachine }: { machine: string | null; onMachine: (m: st
       </h3>
       <div className="db-tabs" role="tablist">
         {machines.map((m) => (
-          <button key={m.name} role="tab" aria-selected={machine === m.name} className="db-tab" onClick={() => onMachine(m.name)}>
+          <button key={m.name} role="tab" aria-selected={machine === m.name} className="db-tab" onClick={() => selectLog(m.name)}>
             <i className={`dot${m.online === false ? ' off' : ''}`} />
             {machineName(m.name)}
           </button>
@@ -549,11 +523,8 @@ function Usage({ onOpen }: { onOpen: Open }) {
 
 function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {
   const counts = useServiceCounts()
-  const [log, setLog] = useState<string | null>(null)
-  const machines = useStore(d => d.machines)
-  const logs = useFeature(MACHINE_LOG_FEATURE)
+  const log = useMachineLog(tab === 'logs')
   const copies = useStore(d => Object.keys(d.replicas ?? {}).length)
-  const machine = machines.find(m => m.name === log)?.name ?? machines.find(m => m.online !== false)?.name ?? machines[0]?.name
   return <>
     <div className="panel-meta dashboard-tabs"><PanelTabs instant label="Machines" value={tab} onChange={setTab} tabs={[
       { id: 'stats', label: 'Stats' }, { id: 'logs', label: 'Logs' }, { id: 'services', label: 'Services' }, { id: 'copies', label: 'Copies' }, { id: 'usage', label: 'Usage' },
@@ -566,8 +537,8 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
       <EmbeddedPanels value>{services}</EmbeddedPanels>
     </> : (
       <div key={tab} className="panel-body db">
-        {tab === 'stats' && <Stats onLog={name => { setLog(name); setTab('logs') }} />}
-        {tab === 'logs' && (logs && machine ? <Log machine={machine} onMachine={setLog} /> : <Empty icon="feed" title="No machine logs available" />)}
+        {tab === 'stats' && <Stats onLog={name => { selectLog(name); setTab('logs') }} />}
+        {tab === 'logs' && (log ? <Log {...log} /> : <Empty icon="feed" title="No machine logs available" />)}
         {tab === 'copies' && (copies ? <Replicas details /> : <Empty icon="server" title="No hub copies reported" />)}
         {tab === 'usage' && <Usage onOpen={onOpen} />}
       </div>
@@ -619,9 +590,8 @@ function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   }, [])
   const live = useMachineLive(useFeature(MACHINE_LIVE_FEATURE))
   const accounts = usePlans()
-  const [log, setLog] = useState<string | null>(null)
+  const log = useMachineLog()
   const [terminal, setTerminal] = useState<string | null>(null)
-  const logOf = log ?? machines.find((m) => m.online !== false)?.name ?? machines[0]?.name ?? null
   const counts = useMemo(() => {
     const list = Object.values(sessions)
     return { waiting: list.filter((s) => s.state === 'waiting').length, failed: list.filter((s) => s.state === 'failed').length, busy: list.filter((s) => s.state === 'busy').length }
@@ -643,7 +613,7 @@ function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           {accounts && accounts.length > 0 && <Tile tone={accounts.some((a) => stateOf(a) === 'stopped' && a.active) ? 'warn' : 'ok'} value={accounts.filter((a) => stateOf(a) !== 'stopped').length} label={`of ${accounts.length} accounts with room`} />}
         </div>
       </header>
-      <Machines live={live} log={logOf} onLog={setLog} terminal={terminal} onTerminal={setTerminal} />
+      <Machines live={live} log={log?.machine ?? null} onLog={selectLog} terminal={terminal} onTerminal={setTerminal} />
       <Replicas />
       {terminal && <TerminalPanel key={terminal} machine={terminal} onClose={() => setTerminal(null)} />}
       <div className="db-columns">
@@ -654,7 +624,7 @@ function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           <Accounts accounts={accounts} now={now} onOpen={onOpen} />
         </aside>
       </div>
-      <Log machine={logOf} onMachine={setLog} />
+      {log && <Log {...log} />}
     </div>
   )
 }
