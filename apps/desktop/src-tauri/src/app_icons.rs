@@ -70,7 +70,7 @@ mod imp {
     });
   }
 
-  #[cfg(not(target_os = "macos"))]
+  #[cfg(target_os = "linux")]
   fn show(app: &AppHandle, id: &'static str) {
     let image = match crate::app_icons_list::image(id) {
       Some(bytes) => tauri::image::Image::from_bytes(bytes).ok(),
@@ -80,6 +80,60 @@ mod imp {
     for window in app.webview_windows().values() {
       let _ = window.set_icon(image.clone());
     }
+  }
+
+  // A window on Windows has two icons: the small one (its title bar) and the big one (its taskbar button
+  // and Alt+Tab). Tauri's set_icon sets only the small one (tauri-apps/tauri#15269), so the taskbar never
+  // showed the choice. Both are set here, each drawn at the size this screen asks for.
+  #[cfg(windows)]
+  fn show(app: &AppHandle, id: &'static str) {
+    let bytes = crate::app_icons_list::image(id).unwrap_or(include_bytes!("../icons/icon.png"));
+    let Ok(image) = image::load_from_memory(bytes) else { return };
+    let app = app.clone();
+    let _ = app.clone().run_on_main_thread(move || {
+      for (label, window) in app.webview_windows() {
+        if let Ok(hwnd) = window.hwnd() {
+          set_window_icons(&label, hwnd.0 as isize, &image);
+        }
+      }
+    });
+  }
+
+  #[cfg(windows)]
+  fn set_window_icons(label: &str, hwnd: isize, image: &image::DynamicImage) {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows::Win32::UI::WindowsAndMessaging::{
+      CreateIconFromResourceEx, DestroyIcon, SendMessageW, HICON, ICON_BIG, ICON_SMALL, LR_DEFAULTCOLOR, SM_CXICON, SM_CXSMICON, WM_SETICON,
+    };
+    // The window does not own the icons it is given: the last pair of each window is let go once replaced.
+    static SHOWN: Mutex<Option<HashMap<String, Vec<isize>>>> = Mutex::new(None);
+    let window = HWND(hwnd as *mut _);
+    let mut now = Vec::new();
+    for (slot, metric) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+      let size = unsafe { GetSystemMetricsForDpi(metric, GetDpiForWindow(window).max(96)) }.max(16);
+      let Some(png) = sized(image, size as u32) else { continue };
+      let Ok(icon) = (unsafe { CreateIconFromResourceEx(&png, true, 0x0003_0000, size, size, LR_DEFAULTCOLOR) }) else { continue };
+      unsafe { SendMessageW(window, WM_SETICON, Some(WPARAM(slot as usize)), Some(LPARAM(icon.0 as isize))) };
+      now.push(icon.0 as isize);
+    }
+    if now.len() < 2 {
+      return;
+    }
+    let before = SHOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(label.to_owned(), now);
+    for icon in before.into_iter().flatten() {
+      let _ = unsafe { DestroyIcon(HICON(icon as *mut _)) };
+    }
+  }
+
+  /// The picture at exactly this many pixels, as a PNG (what Windows takes for an icon).
+  #[cfg(any(windows, test))]
+  pub(super) fn sized(image: &image::DynamicImage, size: u32) -> Option<Vec<u8>> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.resize_exact(size, size, image::imageops::FilterType::Lanczos3).into_rgba8().write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(png.into_inner())
   }
 
   pub async fn set(app: &AppHandle, id: &'static str) -> Result<(), String> {
@@ -92,12 +146,14 @@ mod imp {
     Ok(())
   }
 
-  /// At start, and after a window is made: the kept choice is shown again.
+  /// At start, after a window is made, and on Windows when it moves to a screen of another sharpness: the
+  /// kept choice is shown again. Windows needs the default too, as nothing else fills the taskbar's icon.
   pub fn restore(app: &AppHandle) {
     if !supported() {
       return;
     }
-    if let Some(id) = std::fs::read_to_string(file(app)).ok().and_then(|id| known(id.trim()).ok()).filter(|id| *id != IDS[0]) {
+    let kept = std::fs::read_to_string(file(app)).ok().and_then(|id| known(id.trim()).ok()).filter(|id| *id != IDS[0]);
+    if let Some(id) = kept.or(cfg!(windows).then_some(IDS[0])) {
       show(app, id);
     }
   }
@@ -153,4 +209,26 @@ pub async fn set_app_icon(app: AppHandle, id: String) -> Result<Value, String> {
   let id = known(&id)?;
   imp::set(&app, id).await?;
   Ok(json!({ "current": imp::current(&app).await? }))
+}
+
+#[cfg(all(test, desktop, not(target_os = "macos")))]
+mod tests {
+  use super::*;
+
+  // Every choice, the default too, at the sizes Windows asks for at 100, 125, 150, 200 and 300 percent.
+  #[test]
+  fn each_choice_is_drawn_at_the_size_the_screen_asks_for() {
+    for id in IDS {
+      let bytes = crate::app_icons_list::image(id).unwrap_or(include_bytes!("../icons/icon.png"));
+      let image = image::load_from_memory(bytes).expect(id);
+      for size in [16, 20, 24, 32, 40, 48, 64, 96] {
+        let icon = image::load_from_memory(&imp::sized(&image, size).expect(id)).expect(id).into_rgba8();
+        assert_eq!(icon.dimensions(), (size, size), "{id}");
+        assert!(icon.get_pixel(0, 0)[3] < 16, "{id} at {size}: clear corner");
+        // The mark or its ground: a good part of the picture is solid.
+        let solid = icon.pixels().filter(|p| p[3] > 240).count() as u32;
+        assert!(solid * 10 > size * size, "{id} at {size}: {solid} solid pixels");
+      }
+    }
+  }
 }

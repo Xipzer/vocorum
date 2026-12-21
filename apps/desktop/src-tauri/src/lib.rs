@@ -1217,6 +1217,8 @@ pub fn run() {
         }
         page::front(app)
       }
+      #[cfg(windows)]
+      RunEvent::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => app_icons::restore(app),
       #[cfg(mobile)]
       RunEvent::WindowEvent { label, event: WindowEvent::Resumed, .. } if label == MAIN => page::front(app),
       RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
