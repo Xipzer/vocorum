@@ -48,6 +48,15 @@ beforeAll(async () => {
 }, 90_000)
 afterAll(async () => f?.stop())
 
+// The themes share the step text. Report the demo agent's work for each window:
+// by the second theme a step alone may have passed its 18-second activity window.
+function reportWork() {
+  const activity = f.hub.sessions.activity
+  const epoch = activity.hello('workstation')
+  const threads = ['running', 'was', 'continued', 'long'].map(key => ({ id: t[key]!.id, running: true, workers: false, waiting: false }))
+  activity.report('workstation', { epoch, seq: 1, threads })
+}
+
 const card = (p: Page) => p.locator('.thread-peek')
 async function hover(p: Page, key: string) {
   await p.mouse.move(900, 450)
@@ -63,6 +72,7 @@ async function hover(p: Page, key: string) {
 // The chip is the row's own mark: it takes the thread's state colours, as the row it describes,
 // so in every theme the two agree (not the card-edge map of jobs and blocks).
 for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`${theme}: the card: a clamped name, a state chip in its row's colour, one step line, a footer past a hairline, and no address anywhere`, async () => {
+  reportWork()
   const p = await f.page('desktop', { theme, 'column:side': JSON.stringify({ width: 480, collapsed: false }) }, { windows: true })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   const look = () => card(p).evaluate((el) => {
@@ -167,6 +177,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`${theme}: the 
 test.skipIf(!stills)('stills of the hover card, Windows app at 1440, in Vocorum and Dark', async () => {
   fs.mkdirSync(shots, { recursive: true })
   for (const theme of ['vocorum', 'dark']) {
+    reportWork()
     const p = await f.page('desktop', { theme }, { windows: true })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     for (const key of ['running', 'waiting', 'done', 'was', 'continued', 'long']) {
