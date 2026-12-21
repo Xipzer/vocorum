@@ -1438,6 +1438,8 @@ select.settings-input {
   animation: settings-rise 460ms cubic-bezier(.2, .8, .2, 1);
 }
 .menu-drawer .settings-push.list:not(.under, .back) { animation: none; }
+/* The section it opened on rises with it (Settings.tsx, `rooted`): one way in, not up and across. */
+.menu-drawer > .settings-push.root { animation: none; }
 .menu-drawer .settings-push.page { background: var(--sheet); }
 /* Move the section and the list beneath it on the same curve. The quick
    initial travel leaves a longer settle on entry than on the way back. */

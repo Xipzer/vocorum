@@ -325,6 +325,12 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   if (section !== null) pushed.current = true
   const [off, setOff] = useState<string | null>(null)
   const was = useRef(section)
+  // The section a drawer opens on (Updates from the bar's arrow, Invite) is the root of its stack: it
+  // rises with the drawer and is not pushed in from the right as well, which brought it in diagonally.
+  // Once he leaves it, any section he picks is pushed as usual.
+  const root = useRef(drawer ? section : null)
+  if (section !== root.current) root.current = null
+  const rooted = section !== null && section === root.current
   // A pushed section taken off by a finger from the screen's left edge, as iOS's stack and Discord's
   // settings (SET0088): it follows the finger, the list rising beneath it; let go past a third (or
   // flicked) it goes the rest of the way and Back is said, else it springs back.
@@ -460,7 +466,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     return createPortal(
       <div ref={layer} className={`settings-layer phone${sheet && !compactFrame ? ' as-sheet' : ''}${drawer ? ' menu-drawer' : ''}`} role="dialog" aria-modal="true" aria-label={label}>
         {compactFrame && <WindowFrame className="settings-window" />}
-        <div className={`settings-push list${section !== null ? ' under' : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
+        <div className={`settings-push list${section !== null ? ` under${rooted ? ' root' : ''}` : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
           <header className="settings-phone-head">
             {goesBack ? dismiss : <span />}
             <h1 tabIndex={-1}>{label}</h1>
@@ -492,7 +498,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           </div>
         </div>
         {top !== null && (
-          <div className={`settings-push page${going ? ' off' : ''}`} key={top} inert={going} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
+          <div className={`settings-push page${going ? ' off' : rooted ? ' root' : ''}`} key={top} inert={going} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
             <header className="settings-phone-head">
               <SheetDismiss mode="pushed" onClick={() => {
                 // A pending form (Invite, device rename or sign out) owns Back first.
