@@ -66,10 +66,12 @@ const SURFACES: Surface[] = [
   { name: 'Threads where he cannot start one', mode: 'drawer', host: '.threads-panel', open: threadsOf('notes'), at: () => bare },
   { name: 'Agents on an iPad', mode: 'drawer', host: '.agents-panel', tablet: true, open: p => tap(p, '.user-panel > .agents-button') },
   { name: 'Machines on an iPad', mode: 'drawer', host: '.machines-panel', tablet: true, open: p => tap(p, '.user-panel > .machines-button') },
-  // An iPad's form sheets (Panels.tsx panelForm) and popovers: no X, a tap outside puts them away.
-  { name: "a channel's page on an iPad", mode: 'drawer', host: '.app > .channel-panel', tablet: true, open: p => tap(p, '.chat-header .chat-title') },
+  // An iPad's whole pages (Panels.tsx panelForm `whole`): the phone page's arrow at the start.
+  { name: "a channel's page on an iPad", mode: 'pushed', host: '.app > .channel-panel', tablet: true, open: p => tap(p, '.chat-header .chat-title') },
+  { name: 'Notifications on an iPad', mode: 'pushed', host: '.side-panel.inbox-panel', tablet: true, open: p => tap(p, '.user-panel > .inbox-button') },
+  // An iPad's form sheets and popovers: no X, a tap outside puts them away.
   { name: 'Search on an iPad', mode: 'drawer', host: '.search-panel', tablet: true, open: p => btn(p, 'Search messages').tap() },
-  { name: 'user Settings on an iPad', mode: 'ring', host: '.settings-layer', tablet: true, open: async p => { await tap(p, '.user-panel-me'); await p.getByText('User Settings').filter({ visible: true }).first().tap() } },
+  { name: 'user Settings on an iPad', mode: 'ring', host: '.settings-layer', tablet: true, open: async p => { await tap(p, '.user-panel-me'); await tap(p, '.self-sheet .profile-dock button') } },
   { name: 'Server settings on an iPad', mode: 'ring', host: '.settings-layer', tablet: true, open: async p => { await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).tap() } },
 ]
 

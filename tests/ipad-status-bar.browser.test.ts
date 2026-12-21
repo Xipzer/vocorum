@@ -59,3 +59,29 @@ for (const [size, bar] of [[{ width: 1366, height: 1024 }, 32], [{ width: 834, h
     await p.context().close()
   }, 60_000)
 }
+
+// Settings, the whole screen on an iPad (his 13:19, 20 Dec: "the search bar almost touches the top"):
+// its search field, its page and its close keep the room they have in a window with no bar (26, 60 and
+// 60 px) under the bar, as Discord's iPad pages start under it. It stood 2 px under a 24 px bar.
+for (const [size, bar] of [[{ width: 820, height: 1180 }, 24], [{ width: 1180, height: 820 }, 24], [{ width: 1376, height: 1032 }, 32]] as const) {
+  test.skipIf(!behaviour || engine !== 'chromium')(`iPad ${size.width}x${size.height}, status bar ${bar}: Settings starts under the bar`, async () => {
+    const p = await f.page(size, {}, { touch: true })
+    await (await p.context().newCDPSession(p)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top: bar, topMax: bar } })
+    await f.go(p, `#/c/${thread}`)
+    await p.locator('.chat-header .chat-title').waitFor()
+    await p.locator('.user-panel-me').filter({ visible: true }).first().tap()
+    await p.locator('.sheet-layer').getByRole('button', { name: /settings/i }).filter({ visible: true }).first().tap()
+    const layer = p.locator('.settings-layer')
+    await layer.locator('.settings-search').waitFor()
+    await p.waitForFunction(() => document.querySelector('.settings-layer')!.getAnimations({ subtree: true }).every((a) => a.playState !== 'running'))
+    const at = await layer.evaluate((el) => {
+      const top = (s: string) => { const e = [...el.querySelectorAll(s)].find((x) => x.getClientRects().length); return e ? Math.round(e.getBoundingClientRect().top) : null }
+      return { layer: Math.round(el.getBoundingClientRect().top), search: top('.settings-search'), close: top('.settings-close'), title: top('.settings-content > *') }
+    })
+    expect(at.layer, 'the page is the whole screen, under the bar too').toBe(0)
+    expect(at).toMatchObject({ search: bar + 26 })
+    expect(at.close!, 'its close clears the bar').toBeGreaterThanOrEqual(bar + 16)
+    expect(at.title!, 'its page starts under the bar').toBeGreaterThanOrEqual(bar + 60)
+    await p.context().close()
+  }, 60_000)
+}

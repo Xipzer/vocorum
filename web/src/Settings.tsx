@@ -93,8 +93,9 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   // profile and its Back entry in place, out of reach until the stack leaves.
   const drawer = phone && !chrome && !sheet
   const themeLabel = useThemeLabel(drawer)
-  // A channel's settings opened from that stack takes its place over the same profile.
-  const overProfile = phone && !chrome
+  // A channel's settings opened from that stack takes its place over the same profile. An iPad's own
+  // profile (its form card) stays beneath Settings the same way, out of reach until Settings leaves.
+  const overProfile = !chrome
   useLayoutEffect(() => {
     if (!overProfile) return
     const profile = document.querySelector('.self-sheet')?.closest<HTMLElement>('.sheet-layer.phone')

@@ -39,7 +39,8 @@ test.skipIf(!behaviour)('tablet settings keep the wide Keybinds selection across
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.user-panel-me').tap()
-    await p.getByRole('button', { name: 'User settings' }).tap()
+    // An iPad's own profile is a form card: Settings at its foot.
+    await p.locator('.profile-dock button').tap()
     const keys = p.locator('.settings-nav-item', { hasText: 'Keybinds' })
     await keys.tap()
     await p.setViewportSize({ width: 704, height: 834 })
@@ -86,7 +87,8 @@ for (const theme of ['vocorum', 'dark']) {
       })
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       await p.locator('.user-panel-me').tap()
-      await p.getByRole('button', { name: 'User settings' }).tap()
+      // An iPad's own profile is a form card: Settings at its foot.
+      await p.locator('.profile-dock button').tap()
       const field = p.getByRole('textbox', { name: 'Device name' })
       await field.fill('Pending rename')
       await field.evaluate(el => (el as HTMLInputElement).setSelectionRange(2, 7))
@@ -121,8 +123,13 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'tablet'
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       const trigger = p.locator('.user-panel-me')
       await trigger.click()
-      await p.getByRole('button', { name: /^Status:/ }).click()
-      await p.getByRole('button', { name: 'Set Custom Status' }).click()
+      // A computer's card opens its status list from a row; an iPad's own profile (a form card) has the
+      // custom status at once.
+      if (tablet) await p.locator('.self-sheet .profile-bubble').click()
+      else {
+        await p.getByRole('button', { name: /^Status:/ }).click()
+        await p.getByRole('button', { name: 'Set Custom Status' }).click()
+      }
       const modal = p.getByRole('dialog', { name: 'Set a custom status' })
       const text = modal.getByRole('textbox')
       await text.fill('First status')

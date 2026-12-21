@@ -247,11 +247,11 @@ test.skipIf(!behaviour)('a computer keeps its Inbox: its tabs and cards', async 
   } finally { await p.context().close() }
 }, 60_000)
 
-// An iPad's is the same page in its popover from the bell (Navigation's iPad policy, 19 Dec): no X
-// on touch, a tap outside closes it and focus goes back to the bell; Bookmarks and Reminders push
-// inside it, with the back arrow at the start of their head.
+// An iPad's is the same page over the whole window, as Discord's iPad app (his report, 20 Dec; it was a
+// popover from the bell): Back at the start of its head gives focus back to the bell; Bookmarks and
+// Reminders push inside it, with their back arrow at the start of their head.
 for (const [width, height] of [[820, 1180], [1180, 820]] as const)
-  test.skipIf(!behaviour)(`an iPad at ${width}x${height}: Notifications in the bell's popover`, async () => {
+  test.skipIf(!behaviour)(`an iPad at ${width}x${height}: Notifications is the whole page`, async () => {
     const p = await f.page({ width, height }, { theme: 'dark' }, { ios: true, touch: true })
     try {
       await f.go(p, `#/c/${f.demo.website.id}`)
@@ -261,28 +261,59 @@ for (const [width, height] of [[820, 1180], [1180, 820]] as const)
       await page.locator('.notif').first().waitFor()
       await settle(p)
       if (process.env['SHOTS_TO']) await p.screenshot({ path: `${process.env['SHOTS_TO']}/${process.env['STAGE'] ?? 'after'}-ipad-${width}-${engine}.png` })
-      // The bell's popover: hung above the bell at the start of the window, not a page or a column.
-      const box = (await page.boundingBox())!, bellBox = (await bell.boundingBox())!
-      expect([box.x < bellBox.x, box.x + box.width > bellBox.x + bellBox.width, box.y + box.height <= bellBox.y, box.width < width - 200, box.height < height - 40]).toEqual([true, true, true, true, true])
-      expect(await page.evaluate((el) => el.classList.contains('popout'))).toBe(true)
+      // The whole window, as Discord's iPad app (his report, 20 Dec): no popover, no column.
+      const box = (await page.boundingBox())!
+      expect([Math.round(box.x), Math.round(box.y), Math.round(box.width), Math.round(box.height)]).toEqual([0, 0, width, height])
+      expect(await page.evaluate((el) => [el.classList.contains('whole-page'), el.classList.contains('popout')])).toEqual([true, false])
       expect(await page.locator('.panel-head .panel-title').innerText()).toBe('Notifications')
-      expect(await page.locator('.panel-head').getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Bookmarks', 'Reminders', 'More'])
+      expect(await page.locator('.panel-head').getByRole('button').filter({ visible: true }).evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Close panel', 'Bookmarks', 'Reminders', 'More'])
       expect(await page.getByRole('tablist').count()).toBe(0)
       expect(await page.locator('.notif', { hasText: 'the release notes are ready' }).locator('button:not(.hold-row-a11y)').count()).toBe(0)
-      // Bookmarks pushes inside the popover; its back arrow comes back to Notifications.
-      await page.getByRole('button', { name: 'Bookmarks' }).tap()
-      await expect.poll(() => page.locator('.panel-head .panel-title').innerText()).toBe('Bookmarks')
-      expect(Math.round((await page.boundingBox())!.x)).toBe(Math.round(box.x))
-      await page.locator('.panel-head .panel-back').tap()
-      await expect.poll(() => page.locator('.panel-head .panel-title').innerText()).toBe('Notifications')
-      // A tap outside closes it. (Focus back to the bell after that tap is Navigation's shared focus
-      // return, in their iPad policy patch; Escape from a keyboard gives it back here already.)
-      await p.mouse.click(width - 40, height / 2)
+      // Its Back closes it, and focus goes back to the bell; so does Escape from a keyboard.
+      await page.getByRole('button', { name: 'Close panel', exact: true }).tap()
       await expect.poll(() => page.count()).toBe(0)
+      expect(await bell.evaluate((el) => el === document.activeElement)).toBe(true)
       await bell.tap()
       await page.locator('.notif').first().waitFor()
       await p.keyboard.press('Escape')
       await expect.poll(() => page.count()).toBe(0)
       expect(await bell.evaluate((el) => el === document.activeElement)).toBe(true)
+      // Bookmarks pushes inside the page; its back arrow comes back to Notifications.
+      await bell.tap()
+      await page.locator('.notif').first().waitFor()
+      await page.getByRole('button', { name: 'Bookmarks' }).tap()
+      await expect.poll(() => page.locator('.panel-head .panel-title').innerText()).toBe('Bookmarks')
+      await page.locator('.panel-head .panel-back').filter({ visible: true }).first().tap()
+      await expect.poll(() => page.locator('.panel-head .panel-title').innerText()).toBe('Notifications')
+      expect(await page.evaluate((el) => el.classList.contains('whole-page'))).toBe(true)
     } finally { await p.context().close() }
   }, 60_000)
+
+// Back from Bookmarks or Reminders draws Notifications again as a new panel; it is the same page, so
+// leaving it gives focus to the bell that first opened it, not to the body (the panel drawn again took
+// the pushed page's control as its opener: Panels.tsx PanelFrame, a re-keyed panel keeps its first opener).
+for (const [device, size] of [['a phone', { width: 390, height: 844 }], ['an iPad', { width: 1180, height: 820 }]] as const)
+  for (const child of ['Bookmarks', 'Reminders'] as const)
+    for (const out of ['Back', 'Escape'] as const)
+      test.skipIf(!behaviour)(`${device}: after ${child} and back, ${out} from Notifications gives focus to the bell`, async () => {
+        const p = await f.page(size, { theme: 'dark' }, { ios: true, touch: true })
+        try {
+          await f.go(p, `#/c/${f.demo.website.id}`)
+          if (device === 'a phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+          const bell = p.locator('.user-panel .inbox-button').filter({ visible: true }).first()
+          await bell.tap()
+          const page = p.locator('.inbox-panel')
+          await page.locator('.notif, .mention-row').first().waitFor()
+          await settle(p)
+          await page.locator('.panel-head').getByRole('button', { name: child, exact: true }).tap()
+          await expect.poll(() => page.locator('.panel-head .panel-title').innerText()).toBe(child)
+          await settle(p)
+          await page.locator('.panel-head .panel-back').filter({ visible: true }).first().tap()
+          await expect.poll(() => page.locator('.panel-head .panel-title').innerText()).toBe('Notifications')
+          await settle(p)
+          if (out === 'Back') await page.getByRole('button', { name: 'Close panel', exact: true }).filter({ visible: true }).first().tap()
+          else await p.keyboard.press('Escape')
+          await expect.poll(() => page.count()).toBe(0)
+          await expect.poll(() => bell.evaluate((el) => el === document.activeElement)).toBe(true)
+        } finally { await p.context().close() }
+      }, 60_000)

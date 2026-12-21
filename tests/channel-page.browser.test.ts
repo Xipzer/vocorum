@@ -68,16 +68,12 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     const page = p.locator(at)
     await page.waitFor()
     await p.waitForTimeout(600)
-    // An iPad's is a form sheet in the middle of the screen (Panels.tsx panelForm); a phone's drawer is
-    // its width, from 16pt under the top (no status bar here) to the foot.
-    if (at === PAGE.ipad) {
-      const card = await box(p, at)
-      expect(Math.abs(card.left + card.width / 2 - size.width / 2)).toBeLessThanOrEqual(1)
-      expect(card.width).toBeLessThan(size.width)
-    } else expect(await box(p, '.sheet.panel-sheet')).toEqual({ left: 0, top: 16, width: size.width, height: size.height - 16 })
-    // Its head: on a phone Back first, then Search, Notifications, Edit and More; an iPad's form sheet
-    // has no Back and, on a touch screen, no X (a tap on the dim puts it away).
-    expect(await page.locator('.panel-head button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))).toEqual(at === PAGE.ipad ? ['Search', 'Notifications', 'Edit channel', 'More options'] : ['Close panel', 'Search', 'Notifications', 'Edit channel', 'More options'])
+    // An iPad's is the whole window, as Discord's iPad app (Panels.tsx panelForm `whole`); a phone's
+    // drawer is its width, from 16pt under the top (no status bar here) to the foot.
+    if (at === PAGE.ipad) expect(await box(p, at)).toEqual({ left: 0, top: 0, width: size.width, height: size.height })
+    else expect(await box(p, '.sheet.panel-sheet')).toEqual({ left: 0, top: 16, width: size.width, height: size.height - 16 })
+    // Its head, on a phone and an iPad alike: Back first, then Search, Notifications, Edit and More.
+    expect(await page.locator('.panel-head button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))).toEqual(['Close panel', 'Search', 'Notifications', 'Edit channel', 'More options'])
     // What it is.
     expect(await shownText(page.locator('.channel-page-name'))).toBe('kimaki')
     expect(await shownText(page.locator('.channel-page-kind'))).toBe('Text Channel')
@@ -149,13 +145,12 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     expect(await p.locator('.channel-panel').count()).toBe(0)
     for (const item of ['Workspace', 'Linked sessions']) expect(await sheet.getByRole('menuitem', { name: item }).count(), item).toBe(1)
     await p.keyboard.press('Escape')
-    // Back (on an iPad, a tap on the dim) leaves the page for the chat.
+    // Back leaves the page for the chat.
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
     await p.locator('.chat-header .chat-title').tap()
     await page.waitFor()
     await p.waitForTimeout(500)
-    if (at === PAGE.ipad) await p.touchscreen.tap(size.width - 8, 120)
-    else await page.getByRole('button', { name: 'Close panel', exact: true }).tap()
+    await page.getByRole('button', { name: 'Close panel', exact: true }).tap()
     await expect.poll(() => p.locator('.channel-panel').count()).toBe(0)
     await p.context().close()
   }, 90_000)

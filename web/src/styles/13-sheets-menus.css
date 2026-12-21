@@ -174,17 +174,59 @@
   animation-duration: var(--sheet-move);
   animation-timing-function: var(--sheet-ease);
 }
-/* On a touch tablet (an iPad), as Discord's there: the same sheet, centred, as wide as Discord's
-   (measured on his iPad: 36% of the screen's width in landscape). */
+/* On a touch tablet (an iPad), as Discord's there: the same sheet, centred, 500pt wide either way up
+   (a channel's and a message's long press in Discord's iPad stills of 12 Dec, 1376 and 1032 wide; the
+   36% of the width read before from one landscape capture was 420 upright, too narrow). */
 .sheet-layer.phone.tablet .sheet {
   left: 50%;
   right: auto;
-  width: min(100%, max(36vw, 420px));
-  margin-left: calc(-0.5 * min(100%, max(36vw, 420px)));
+  width: min(100%, 500px);
+  margin-left: calc(-0.5 * min(100%, 500px));
+}
+/* An iPad's form sheet (spec.form: his own profile from the user bar), as Discord's iPad app shows it:
+   a card 936pt wide in the middle of the dimmed app, 32pt from the top and the foot, its corners all
+   rounded, what it holds scrolling in it. (Narrower iPads: 48pt either side, as Discord's upright.) */
+.sheet-layer.phone.tablet.form-card .sheet {
+  top: max(32px, env(safe-area-inset-top));
+  bottom: 32px;
+  width: min(936px, calc(100% - 96px));
+  margin-left: calc(-0.5 * min(936px, calc(100% - 96px)));
+  height: auto;
+  max-height: none;
+  border-radius: var(--r-sheet-top);
+  padding-bottom: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .sheet-layer.phone :is(.grab, .sheet-head) {
   touch-action: none;
 }
+/* An iPad's whole page (spec.page: a page opened from a whole page, the channel page's Notification
+   Settings), as Discord's iPad app: the whole window under the status bar, its Back and its title in a
+   head the chat header's height, no dim around it (Panels.tsx panelForm `whole`). */
+.sheet-layer.phone.tablet.whole-page::before { background: none; }
+.sheet-layer.phone.tablet.whole-page .sheet {
+  inset: var(--window-top, 0px) 0 0;
+  width: auto;
+  margin: 0;
+  max-height: none;
+  border-radius: 0;
+  padding: 0 16px max(24px, env(safe-area-inset-bottom));
+  background: var(--bg-2);
+}
+.sheet-layer.phone.tablet.whole-page .sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(var(--header) + env(safe-area-inset-top));
+  margin: 0 -16px 8px;
+  padding: env(safe-area-inset-top) 16px 0 4px;
+  border-bottom: 1px solid var(--line-strong);
+  touch-action: auto;
+}
+.sheet-layer.phone.tablet.whole-page .sheet-head > .panel-back { display: inline-grid; }
+.sheet-layer.phone.tablet.whole-page .sheet-head { justify-content: flex-start; text-align: start; }
+.sheet-layer.phone.tablet.whole-page .sheet-titles { flex: 1; min-width: 0; text-align: start; }
 button.drawer-close {
   position: absolute;
   z-index: 1;

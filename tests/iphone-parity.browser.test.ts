@@ -195,14 +195,18 @@ test.skipIf(!ready)('phone: the new-messages bar is 45pt of medium 14 with a 12p
   }
 }, 60_000)
 
-test.skipIf(!ready)('tablet: the new-messages bar keeps its 58pt of semibold 16', async () => {
-  const page = await open(unread, { viewport: { width: 820, height: 1180 }, unfocused: true })
-  await scrollDown(page)
-  await page.locator('.new-bar').waitFor()
-  const b = await bar(page)
-  expect(b).toMatchObject({ height: 58, font: ['16px', '600', '20px'], x: [24, 24, 2.5], xButton: [54, 58] })
-  await page.context().close()
-}, 60_000)
+// Discord's iPad bar is its iPhone's (his iPad crop of 25 Nov, read at its own scale: 44 to 47pt with
+// 14pt type; read as 2x it gave the 58pt of semibold 16 this bar had, which he saw as too large).
+test.skipIf(!ready)("tablet: the new-messages bar is the phone's, 45pt of medium 14, either way up", async () => {
+  for (const viewport of [{ width: 834, height: 1194 }, { width: 1194, height: 834 }, { width: 1032, height: 1376 }, { width: 1376, height: 1032 }]) {
+    const page = await open(unread, { viewport, unfocused: true })
+    await scrollDown(page)
+    await page.locator('.new-bar').waitFor()
+    const b = await bar(page)
+    expect(b).toMatchObject({ top: 0, height: 45, font: ['14px', '500', '18px'], textLeft: 16, x: [18, 18, 3], xFromRight: 21, xButton: [42, 45] })
+    await page.context().close()
+  }
+}, 90_000)
 
 test.skipIf(!ready)('phone: the header\'s search glass is 19px in Discord\'s 32px box (a 44px target round it); desktop keeps 20px, and a narrow window on a computer its 22px', async () => {
   const glass = (page: Page) => page.evaluate(() => {

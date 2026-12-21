@@ -1415,16 +1415,21 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
 .new-bar-close {
   display: none;
 }
-/* Touch: Discord iPad's bar, edge to edge under the header, 57.5pt tall,
-   semibold 16 at 21.5pt in, and a 14pt X of 2.5 strokes centred 27pt from the right. */
+/* Touch: Discord's bar on an iPhone and on an iPad alike (a 440pt-wide iPhone capture at 3x; his
+   iPad crop of 25 Nov, read at its own scale from its status bar and header, not as 2x): edge to edge
+   under the header, 45pt tall, medium 14 starting 16pt in, and a 12pt X of 2.2pt strokes centred 21pt
+   from the right. */
 @media (pointer: coarse) {
-  .jump-dock.top { --new-bar-height: 58px; }
+  .jump-dock.top { --new-bar-height: 45px; }
   .new-bar {
     left: 0;
     right: 0;
     border-radius: 0;
     box-shadow: none;
-    font: 600 16px/20px var(--font);
+    font: 500 14px/18px var(--font);
+  }
+  .new-bar .new-bar-jump {
+    padding-left: 16px;
   }
   .new-bar .new-bar-read {
     display: none;
@@ -1432,25 +1437,8 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
   .new-bar .new-bar-close {
     display: grid;
     place-items: center;
-    width: 54px;
-    padding: 0;
-  }
-  .new-bar-close svg {
-    stroke-width: 2.5;
-  }
-}
-/* Phones: Discord iPhone's bar is smaller than its iPad's (a 440pt-wide capture at 3x): 45pt
-   tall, medium 14 starting 16pt in, and a 12pt X of 2.2pt strokes centred 21pt from the right. */
-@media (pointer: coarse) and (max-width: 767px), (pointer: coarse) and (pointer: coarse) and (max-height: 599px) {
-  .jump-dock.top { --new-bar-height: 45px; }
-  .new-bar {
-    font: 500 14px/18px var(--font);
-  }
-  .new-bar .new-bar-jump {
-    padding-left: 16px;
-  }
-  .new-bar .new-bar-close {
     width: 42px;
+    padding: 0;
   }
   .new-bar-close svg {
     width: 18px;

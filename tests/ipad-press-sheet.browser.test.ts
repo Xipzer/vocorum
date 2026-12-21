@@ -5,7 +5,7 @@
 
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let thread = ''
@@ -33,13 +33,15 @@ const card = (p: Page) => p.locator('.sheet-layer .sheet').evaluate((el) => {
   return { card: layer.matches('.phone.tablet'), width: Math.round(r.width), centre: Math.round(r.left + r.width / 2), bottom: Math.round(r.bottom), dim: getComputedStyle(layer, '::before').backgroundColor !== 'rgba(0, 0, 0, 0)' }
 })
 
-for (const size of [{ width: 1376, height: 1032 }, { width: 834, height: 1210 }]) {
-  test.skipIf(!behaviour)(`iPad ${size.width}x${size.height}: a long press on a channel, a thread and a message each opens a centred sheet card`, async () => {
+for (const size of [{ width: 1376, height: 1032 }, { width: 1032, height: 1376 }, { width: 834, height: 1210 }]) {
+  // Its long presses are touches sent through CDP, which only Chromium has.
+  test.skipIf(!behaviour || engine !== 'chromium')(`iPad ${size.width}x${size.height}: a long press on a channel, a thread and a message each opens a centred sheet card`, async () => {
     const p = await f.page(size, {}, { touch: true })
     const cdp = await p.context().newCDPSession(p)
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.messages .message').first().waitFor()
-    const wide = Math.max(Math.round(size.width * 0.36), 420)
+    // Discord's iPad sheet is 500pt wide either way up (its stills of 12 Dec, 1376 and 1032 wide).
+    const wide = 500
     const shape = { card: true, width: wide, centre: size.width / 2, bottom: size.height, dim: true }
     // A channel's row: the server's picture and the channel's name at its head, Threads among its rows.
     await hold(p, cdp, `.sidebar [data-nav="${f.demo.kimaki.id}"]`)

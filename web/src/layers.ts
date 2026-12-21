@@ -167,7 +167,10 @@ if (typeof window !== 'undefined') {
   }, true)
   window.addEventListener('keydown', (e) => {
     const layer = top()
-    if (e.key !== 'Escape' || e.defaultPrevented || !layer?.late) return
+    if (!layer?.late) return
+    // A late layer that covers the app (a page) keeps Tab inside it too, after the field had the key.
+    if (e.key !== 'Escape') return void (e.defaultPrevented || layer.key?.(e))
+    if (e.defaultPrevented) return
     e.preventDefault()
     layer.escape()
   })

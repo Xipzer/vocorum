@@ -80,8 +80,7 @@ for (const [name, size, keyboard] of SIZES)
 const customStatus = async (p: Page, size: Size) => {
   await channels(p, size)
   await p.locator('.user-panel-me').locator('visible=true').first().tap()
-  // An iPad's panel opens its status list from a row of its own; a phone's sheet lists it at once.
-  if (size !== 'phone') await p.getByRole('button', { name: /^Status:/ }).tap()
+  // A phone's and an iPad's own profile (the iPad's in a form card) has the custom status at once.
   await p.getByText(/Set Custom Status|Add Status|custom status/i).locator('visible=true').first().tap()
   const dialog = p.getByRole('dialog', { name: 'Set a custom status' })
   await dialog.locator('input').first().waitFor()

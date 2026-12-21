@@ -186,7 +186,8 @@ test.skipIf(!ready)('a touch tablet (an iPad), as Discord\'s: the thumbnail abov
     expect(await sheet.getByRole('menuitem').or(sheet.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Edit Image', 'Remove file'])
     const box = (await sheet.boundingBox())!
     expect(Math.abs(box.x + box.width / 2 - 590)).toBeLessThanOrEqual(1)
-    expect(box.width).toBeLessThan(500)
+    // Discord's iPad sheet card is 500pt wide either way up (ipad-press-sheet).
+    expect(Math.round(box.width)).toBe(500)
     expect(Math.round(box.y + box.height)).toBe(820)
     if (shots) await page.screenshot({ path: path.join(shots, 'file-sheet-tablet.png') })
     await sheet.getByRole('menuitem', { name: 'Edit Image' }).tap()

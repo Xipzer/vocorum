@@ -5,7 +5,8 @@ let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
 
-test.skipIf(!behaviour)('an outside tap on the tablet Inbox dismisses it without activating Search', async () => {
+// Agents: a popover on an iPad (Notifications is the whole page there, with nothing outside it).
+test.skipIf(!behaviour)('an outside tap on a tablet popover dismisses it without activating Search', async () => {
   const p = await f.page({ width: 1032, height: 1376 }, {}, { touch: true, ios: true })
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -14,8 +15,8 @@ test.skipIf(!behaviour)('an outside tap on the tablet Inbox dismisses it without
     await search.evaluate(el => {
       for (const key of ['pointerdown', 'touchstart', 'click']) el.addEventListener(key, () => el.setAttribute('data-hit', key), true)
     })
-    await p.locator('.user-panel > .inbox-button').tap()
-    const inbox = p.locator('.inbox-panel')
+    await p.locator('.user-panel > .agents-button').tap()
+    const inbox = p.locator('.agents-panel')
     await inbox.waitFor()
     const panel = (await inbox.boundingBox())!
     expect(button.x).toBeGreaterThan(panel.x + panel.width)

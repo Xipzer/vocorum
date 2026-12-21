@@ -445,6 +445,30 @@ mark {
   .side-panel.form-sheet > .panel-head > .panel-back {
     display: none;
   }
+  /* An iPad's whole page (panelForm `whole`: the channel and thread page, Notifications), as Discord's
+     iPad app: the whole window under the status bar, its Back at the start of its head. */
+  .side-panel.whole-page {
+    position: fixed;
+    inset: var(--window-top, 0px) 0 0;
+    z-index: 35;
+    width: auto;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  /* Its head is the chat header's row with the status bar's room above it (ipad-status-bar). */
+  .side-panel.whole-page > .panel-head {
+    height: calc(var(--header) + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+    padding-left: 4px;
+  }
+  .side-panel.whole-page > .panel-head > .panel-back {
+    display: inline-grid;
+  }
+  .side-panel.whole-page > .panel-head > .panel-close {
+    display: none;
+  }
 }
 /* A phone: the page, or the member list, in its drawer (Panels.tsx PanelDrawer, Discord's from his
    film): the panel lies in the sheet, which scrolls it whole, its head held at the sheet's top. The

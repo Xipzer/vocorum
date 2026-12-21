@@ -102,7 +102,7 @@ function byAuthor(rows: MemberRow[]): MemberRow[] {
 // What Search was showing when a result was opened, for Back to reopen it so (list-place.ts).
 type SearchReturn = { from: string; scope: SearchScope; q: string; tab: Tab; sort: SearchOrder; inChannel: string | null; at: ResultPlace }
 
-export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} }: { onClose: () => void; onJump: Jump; onOpen?: (id: string) => void; initial?: string; scope?: SearchScope }) {
+export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {}, whole }: { onClose: () => void; onJump: Jump; onOpen?: (id: string) => void; initial?: string; scope?: SearchScope; /** Opened from a whole page (an iPad's channel page): a whole page too (Panels.tsx panelForm). */ whole?: boolean }) {
   const [resume] = useState(() => {
     const r = takePlace<SearchReturn>('search')?.extra
     if (!initial && r && r.from === location.hash && r.scope.guildId === scope.guildId && r.scope.channelId === scope.channelId) return r
@@ -663,7 +663,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   }
 
   return (
-    <Panel title={field} extra={desktop ? null : options} kind="search" onClose={onClose}>
+    <Panel title={field} extra={desktop ? null : options} kind="search" whole={whole} onClose={onClose}>
       <div ref={strip} className="search-tabs" role="tablist" aria-label="Search in">
         {tabs.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} aria-label={desktop && t === 'messages' && messagesCount !== null ? `Messages (${messagesCount})` : undefined} className={`search-tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>

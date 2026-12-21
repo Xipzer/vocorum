@@ -1,6 +1,7 @@
-// batch510 N1, N2, N3 and N6. On an iPad a panel is a form sheet or a popover over the app
-// (ipad-forms holds where each is drawn). Each is a dialog to a keyboard and a screen reader as it is
-// to a finger: it has the dialog role and a name, the app behind takes no focus, focus comes in and
+// batch510 N1, N2, N3 and N6. On an iPad a panel is a whole page, a form sheet or a popover over the
+// app (ipad-forms holds where each is drawn). A form sheet and a popover are each a dialog to a keyboard
+// and a screen reader as to a finger; a whole page is no dialog (as a phone's page) but holds what is
+// under it all the same: it has the dialog role and a name, the app behind takes no focus, focus comes in and
 // Tab stays in, and it keeps a named way out where no X is drawn. Escape, the named way out and a tap
 // outside all give focus back to what opened it, and Back closes it alone, on the same page. A panel
 // opened while its button was off the screen hangs from that button once it is there.
@@ -20,11 +21,12 @@ afterAll(async () => { if (f) await f.stop() })
 
 const IPAD = { width: 1376, height: 1032 }
 const tap = (p: Page, sel: string) => p.locator(sel).filter({ visible: true }).first().tap()
-type Surface = { name: string; host: string; from: string; open: (p: Page) => Promise<void> }
+type Surface = { name: string; host: string; from: string; open: (p: Page) => Promise<void>; page?: boolean }
 const SURFACES: Surface[] = [
-  { name: "a channel's page (a form sheet)", host: '.side-panel.channel-panel', from: '.chat-header .chat-title', open: p => tap(p, '.chat-header .chat-title') },
+  { name: "a channel's page (a whole page)", host: '.side-panel.channel-panel', from: '.chat-header .chat-title', open: p => tap(p, '.chat-header .chat-title'), page: true },
   { name: 'Search (a form sheet)', host: '.side-panel.search-panel', from: '.chat-header [aria-label="Search messages"]', open: p => tap(p, '.chat-header [aria-label="Search messages"]') },
-  { name: 'the Inbox (a popover)', host: '.side-panel.inbox-panel', from: '.user-panel > .inbox-button', open: p => tap(p, '.user-panel > .inbox-button') },
+  { name: 'Notifications (a whole page)', host: '.side-panel.inbox-panel', from: '.user-panel > .inbox-button', open: p => tap(p, '.user-panel > .inbox-button'), page: true },
+  { name: 'Agents (a popover)', host: '.side-panel.agents-panel', from: '.user-panel > .agents-button', open: p => tap(p, '.user-panel > .agents-button') },
 ]
 
 // What a keyboard or a screen reader meets.
@@ -60,11 +62,11 @@ const opened = async (p: Page, s: Surface) => {
 const gone = (p: Page, s: Surface) => expect.poll(() => p.locator(s.host).filter({ visible: true }).count(), { timeout: 5000 }).toBe(0)
 
 for (const s of SURFACES) {
-  test.skipIf(!ready)(`an iPad: ${s.name} is a dialog: named, the app behind held, focus and Tab inside, a named way out`, async () => {
+  test.skipIf(!ready)(`an iPad: ${s.name} is ${s.page ? 'a page' : 'a dialog'}: named, the app behind held, focus and Tab inside, a named way out`, async () => {
     const p = await page()
     try {
       await opened(p, s)
-      expect(await met(p, s.host, s.from)).toMatchObject({ role: 'dialog', modal: 'true', named: true, behind: true, itself: false, inside: true, drawnX: 0 })
+      expect(await met(p, s.host, s.from)).toMatchObject({ ...(s.page ? { role: 'complementary', modal: null } : { role: 'dialog', modal: 'true' }), named: true, behind: true, itself: false, inside: true, drawnX: 0 })
       // Tab never walks out into the app behind.
       for (let i = 0; i < 25; i++) {
         await p.keyboard.press('Tab')
@@ -100,7 +102,7 @@ for (const s of SURFACES) {
   }, 60_000)
 }
 
-test.skipIf(!ready)('an iPad: the Inbox opened while its button is folded away is a form sheet, and hangs from the button once it is back', async () => {
+test.skipIf(!ready)('an iPad: Notifications opened while its button is folded away is the whole page, as with its button there', async () => {
   const p = await page()
   try {
     const fold = (on: boolean) => p.evaluate((on) => {
@@ -114,8 +116,9 @@ test.skipIf(!ready)('an iPad: the Inbox opened while its button is folded away i
     await p.evaluate(() => { location.hash = '#/inbox' })
     const inbox = p.locator('.side-panel.inbox-panel').filter({ visible: true }).first()
     await inbox.waitFor()
-    await expect.poll(() => inbox.evaluate(el => [el.classList.contains('form-sheet'), el.classList.contains('popout')])).toEqual([true, false])
+    await expect.poll(() => inbox.evaluate(el => [el.classList.contains('whole-page'), el.classList.contains('popout')])).toEqual([true, false])
     await fold(false)
-    await expect.poll(() => inbox.evaluate(el => [el.classList.contains('form-sheet'), el.classList.contains('popout')]), { timeout: 5000 }).toEqual([false, true])
+    await p.waitForTimeout(400)
+    expect(await inbox.evaluate(el => [el.classList.contains('whole-page'), el.classList.contains('popout')])).toEqual([true, false])
   } finally { await p.context().close() }
 }, 60_000)

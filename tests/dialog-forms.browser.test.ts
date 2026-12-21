@@ -34,8 +34,7 @@ const DIALOGS: Opened[] = [
   { name: 'Set a custom status', open: async (p, d) => {
     await list(p, d)
     await tap(p, p.locator('.user-panel-me'))
-    // An iPad's panel opens its status list from a row of its own; a phone's sheet lists it at once.
-    if (!d.phone) await p.getByRole('button', { name: /^Status:/ }).tap()
+    // A phone's and an iPad's own profile (the iPad's in a form card) has the custom status at once.
     await tap(p, p.getByText(/Set Custom Status|Add Status|custom status/i))
   } },
   { name: 'Create Channel', open: async (p, d) => {

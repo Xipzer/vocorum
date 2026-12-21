@@ -84,8 +84,8 @@ for (const [mode, app] of MODES) for (const phone of [true, false]) {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       if (phone) await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.user-panel-me').tap()
-      if (phone) await p.locator('.profile-dock button').tap()
-      else await p.getByRole('button', { name: 'User settings' }).tap()
+      // Settings at the foot of his own profile, a phone's sheet or an iPad's form card.
+      await p.locator('.profile-dock button').tap()
       await p.locator(phone ? '.settings-phone-row' : '.settings-nav-item', { hasText: /^Appearance$/ }).tap()
       const grid = p.getByRole('radiogroup', { name: 'Colour theme' })
       expect(await grid.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)

@@ -28,7 +28,7 @@ import { useInboxAlerts } from './inbox-alerts.ts'
 import { SettingsHost } from './Settings.tsx'
 import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
-import { ChatMentions, Empty, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
+import { ChatMentions, Empty, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelCoversChat, panelShut, type ServicesScope } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
 import { addShortcut, below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
@@ -449,13 +449,15 @@ function UserPanel({ state }: { state: HubState }) {
   return (
     <div className={`user-panel${desktop && !alerts ? ' with-global-controls' : ''}`} ref={panel}>
       <button ref={trigger} className="user-panel-me" {...statusPress} onClick={() => {
-        if (isPhone() && me) return setSelf(selfSheet(me, {
+        // A phone's own profile, and an iPad's in a form sheet as Discord's iPad app shows it (its stills
+        // of 12 Dec: a card 936pt wide, not a popover on the user bar).
+        if ((isPhone() || isTablet()) && me) return setSelf({ ...selfSheet(me, {
           onCustom: () => setCustomOpen(true),
           settings: () => sessionActions.settings?.(),
           addDevice: () => sessionActions.settings?.('devices'),
           signOut: signedIn.local ? undefined : () => void signOut(),
           accent: { value: savedAccent, pick },
-        }))
+        }), form: isTablet() })
         setOpen(!open)
         setAccent(savedAccent())
       }} aria-expanded={open || Boolean(self)} aria-label="Settings" title="Settings">
@@ -2822,7 +2824,7 @@ function Navigation() {
 
 // Lists a message is opened from that come back on Back (Main, leftList).
 const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel'])
-type PanelState = { kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView | null
+type PanelState = { kind: 'search'; q?: string; channelId?: string; everywhere?: boolean; /** Opened from the channel page, and back to it. */ page?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView | null
 type LeftList = { panel: NonNullable<PanelState>; route: string | null; entry: number; same: boolean }
 function Main() {
   drawn('app')
@@ -3460,11 +3462,11 @@ function Main() {
   const reveal = (channelId: string) => {
     setCurrent(channelId)
     setDrawer(false)
-    // A panel that covers the message goes as he jumps to it, so the message is what he sees: any
-    // panel on a phone, and on an iPad Search, whose form sheet lies over the middle of the chat.
-    // (Said here, not left to the sheet's Back entry noticing the page change under it.) A Search
-    // beside the chat, a computer's column, stays where it is.
-    setPanel((p) => (isPhone() || (p?.kind === 'search' && isTablet()) ? null : p))
+    // A panel that covers the message goes as he jumps to it, so the message is what he sees: by its
+    // form (Panels.tsx panelCoversChat), any panel on a phone, and on an iPad a whole page or a form
+    // sheet. (Said here, not left to the sheet's Back entry noticing the page change under it.) A
+    // computer's column beside the chat, and an iPad's popover, stay where they are.
+    setPanel((p) => (isPhone() || panelCoversChat() ? null : p))
   }
   useNotificationClicks((channelId, messageId) => (messageId ? jump(channelId, messageId) : reveal(channelId)))
   // A list he opened a message from (Search, the Inbox and a phone's Notifications, Bookmarks, Pins,
@@ -3771,7 +3773,7 @@ function Main() {
           )}
         </section>
       )}
-      {panel?.kind === 'search' && <SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={() => setPanel(null)} onJump={jump} onOpen={(id) => (setPanel(null), open(id))} />}
+      {panel?.kind === 'search' && <SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} whole={panel.page} onClose={() => setPanel(panel.page && panel.channelId ? { kind: 'channel', channelId: panel.channelId } : null)} onJump={jump} onOpen={(id) => (setPanel(null), open(id))} />}
       {linkSheet && <Sheet spec={linkSheet} onClose={() => setLinkSheet(null)} />}
       {selectedRole && roleSheet && holders && channel && <Sheet onClose={() => setRoleSheet(null)} spec={{
         title: `@${selectedRole.name}`, at: roleSheet.at,
@@ -3832,7 +3834,8 @@ function Main() {
           onJump={(c, m) => { jump(c, m); setPanel(null) }}
           onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }}
           onCreate={() => startThread(panel.channelId)}
-          onSearch={() => setPanel({ kind: 'search', channelId: panel.channelId })}
+          // An iPad's page opens its Search as a whole page too, and Search's way back is to the page.
+          onSearch={() => setPanel({ kind: 'search', channelId: panel.channelId, page: isTablet() })}
           // The page goes first: the options open over the chat they are about.
           onMore={() => { setPanel(null); requestAnimationFrame(() => sessionActions.options?.()) }}
         />

@@ -319,17 +319,18 @@ test.skipIf(!ready)('a phone: the settings sliders\' marks never run into each o
   }
 }, 60_000)
 
-test.skipIf(!ready)('an iPad: the user menu goes away on a tap outside it, and its button still toggles it', async () => {
+// An iPad's own profile is Discord's form card over the dimmed app (ipad-forms holds its place): a tap
+// outside it puts it away, and his name opens it again.
+test.skipIf(!ready)('an iPad: his own profile goes away on a tap outside it, and his name opens it again', async () => {
   const { page } = await phone({ width: 820, height: 1180 })
-  const menu = page.locator('.user-panel .menu-pop')
+  const card = page.locator('.sheet-layer.form-card .self-sheet')
   await page.locator('.user-panel-me').tap()
-  await menu.waitFor()
-  await page.touchscreen.tap(600, 300)
-  await menu.waitFor({ state: 'detached' })
+  await card.waitFor()
+  expect(await page.locator('.user-panel .menu-pop').count()).toBe(0)
+  await page.touchscreen.tap(10, 300)
+  await card.waitFor({ state: 'detached' })
   await page.locator('.user-panel-me').tap()
-  await menu.waitFor()
-  await page.locator('.user-panel-me').tap()
-  await menu.waitFor({ state: 'detached' })
+  await card.waitFor()
   await page.context().close()
 })
 

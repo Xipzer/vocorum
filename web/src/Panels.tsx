@@ -147,15 +147,17 @@ const useDesk = () => useMediaQuery(WIDE)
 
 // How a panel is presented, one rule for every panel (PanelFrame):
 // - a phone: a page pushed in from the side, or a sheet risen from the foot (`sheet`, Agents, Machines);
-// - an iPad, as iOS presents there: a popover hung from the button that opened it while that button is
-//   on the screen (the Inbox, Agents and Machines from the user bar), else a form sheet, a card in the
-//   middle of the dimmed app (the channel page, Search, Threads from a channel's menu). Settings keeps
-//   its own (Settings.tsx Shell: a user's the dialog, a server's or channel's the whole page with its
-//   ringed close). Only those and what the app navigates to (a chat, the Dashboard) are whole pages;
+// - an iPad, as Discord's iPad app presents there: a panel that is a whole page on it (`whole`: the
+//   channel and thread page, Notifications) is the phone's page over the whole window, with its Back;
+//   else a popover hung from the button that opened it while that button is on the screen (Agents and
+//   Machines from the user bar), else a form sheet, a card in the middle of the dimmed app (Search,
+//   Threads from a channel's menu). Settings keeps its own (Settings.tsx Shell: the whole page with its
+//   ringed close);
 // - a computer: a popout hung from its trigger, else a column beside the chat.
 export type PanelForm = 'page' | 'sheet' | 'popover' | 'form' | 'column'
-export function panelForm(at: { phone: boolean; tablet: boolean; hung: boolean; sheet: boolean }): PanelForm {
+export function panelForm(at: { phone: boolean; tablet: boolean; hung: boolean; sheet: boolean; whole?: boolean }): PanelForm {
   if (at.phone) return at.sheet ? 'sheet' : 'page'
+  if (at.tablet && at.whole) return 'page'
   if (at.hung) return 'popover'
   return at.tablet ? 'form' : 'column'
 }
@@ -260,6 +262,13 @@ function panelMotion(el: HTMLElement, modal: boolean, out: boolean): Promise<voi
 
 // How a swipe (App.tsx) shuts a panel it has already moved off screen: straight away, no motion.
 export const panelShut = new WeakMap<Element, () => void>()
+// What first opened a panel that is going in this moment, for its own kind drawn again in its place
+// (PanelFrame: a re-keyed panel keeps its first opener).
+let handing: { kind: string; origin: HTMLElement | null } | null = null
+// The panels open now that lie over the chat (a phone's page or sheet, an iPad's whole page or form
+// sheet), by their form: a jump to a message closes them, so the message is what he sees (App reveal).
+const covering = new Set<HTMLElement>()
+export const panelCoversChat = () => [...covering].some((el) => el.isConnected)
 
 // A panel's tabs, as Discord's: the words, and under the chosen one a line that slides to the next
 // (on the compositor; at once with reduced motion). Arrow keys, Home and End move between them.
@@ -367,17 +376,17 @@ function DrawerPanel({ title, icon, count, children, extra, kind, close }: Param
   )
 }
 
-function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor, pushed }: { /** A page pushed inside its popover (the Inbox's Bookmarks on an iPad): Back at the start of its head. */ pushed?: boolean; title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
+function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor, pushed, whole }: { /** A page pushed inside its popover (the Inbox's Bookmarks on an iPad): Back at the start of its head. */ pushed?: boolean; /** A whole page on an iPad, as Discord's iPad app shows it (panelForm). */ whole?: boolean; title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
-  const popout = usePopout(anchor, box, onClose)
+  const tablet = useTablet()
+  const popout = usePopout(tablet && whole ? undefined : anchor, box, onClose)
   const press = useLayerPress(kind)
   const dashboard = kind === 'agents' || kind === 'machines'
   const desktop = useDesktop()
   const phone = useMediaQuery(PHONE)
   // Its form (panelForm): the panel's own, never what the viewer may do in it (Threads without Create
   // Thread is still the same sheet).
-  const tablet = useTablet()
-  const form = panelForm({ phone, tablet, hung: Boolean(popout), sheet: dashboard || Boolean(sheet) })
+  const form = panelForm({ phone, tablet, hung: Boolean(popout), sheet: dashboard || Boolean(sheet), whole })
   // Closed by the X at its head's end (SheetDismiss), never Back: a sheet, and an iPad's form sheet.
   const modal = dashboard || Boolean(sheet) || form === 'form'
   // On a touch layout a sheet, an iPad's form sheet and a popover lie over the app, which is dimmed
@@ -391,7 +400,22 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   const leaving = useRef(false)
   // Remember the actual trigger before a field can autofocus. Switching
   // dashboard tabs can reuse this frame with a different trigger.
-  const opener = useMemo(() => focusNow(), [anchor])
+  const opened = useMemo(() => focusNow(), [anchor])
+  // A panel drawn again under a new key in the same moment (back from a page pushed inside it: the
+  // Inbox from its Bookmarks) is the same panel: it keeps what first opened it, not the pushed page's
+  // control that had the focus as it came back (focus then went to the page, not the bell). A pushed
+  // page keeps its own opener (its Back gives focus to what it was opened by) and passes the first on.
+  const handed = useRef<{ origin: HTMLElement | null } | null>(null)
+  const openerOf = () => (!pushed && handed.current ? handed.current.origin : opened)
+  useLayoutEffect(() => {
+    if (kind && handing?.kind === kind) handed.current = { origin: handing.origin }
+    return () => {
+      if (!kind) return
+      const passed = handing = { kind, origin: handed.current ? handed.current.origin : opened }
+      queueMicrotask(() => { if (handing === passed) handing = null })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // Every way out (its X, Escape, Back, a pull, a tap outside) gives focus back to what opened it
   // (focusBack: only when focus is still in the panel or nowhere). A jump owns its own focus.
   const held = useRef<(() => void) | null>(null)
@@ -406,7 +430,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   }
   const shut = () => {
     leave()
-    focusBack(opener, box.current)
+    focusBack(openerOf(), box.current)
     onClose()
   }
   // As a dialog starts to slide away (its close, or a pull that flings it down). Having let go of
@@ -418,7 +442,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   going.current = () => {
     if (!dialog) return
     leave()
-    focusBack(opener, box.current)
+    focusBack(openerOf(), box.current)
     setGone(true)
   }
   const close = () => {
@@ -435,24 +459,27 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   const kept = useFocusKept(box, ':scope > .panel-head', ':scope > .panel-head > .panel-close, :scope > .panel-head > .panel-back')
   // On a phone a side panel is a page over the chat: Back (the browser's, or the iOS edge swipe)
   // closes it before it changes the channel, as the nested layers do. A computer keeps it beside.
-  useBackEntry((phone && !popout) || dialog, close)
+  useBackEntry(((phone || form === 'page') && !popout) || dialog, close)
   // A dialog: the app beside it is held (its own dim is not, a tap there closes it), and focus comes
   // in, to what asked for it (Search's field) or else to the card, so no keyboard comes up by itself.
+  // A page (a phone's, an iPad's whole page) covers the app: what is under it is held too, so Tab and a
+  // screen reader stay on the page, though it is no dialog.
+  const covers = dialog || (form === 'page' && !popout)
   useLayoutEffect(() => {
     const el = box.current
-    if (!dialog || !el) return
+    if (!covers || !el) return
     const free = (held.current = holdAround(el, (beside) => beside.classList.contains('panel-shield')))
     return () => {
       free()
       if (held.current === free) held.current = null
     }
-  }, [dialog])
+  }, [covers])
   // (A popover is not shown until it is placed, and what is not shown takes no focus.)
   const placed = !popout || !('visibility' in popout)
   useEffect(() => {
     const el = box.current
-    if (dialog && placed && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
-  }, [dialog, placed])
+    if (covers && placed && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
+  }, [covers, placed])
   // Live lists (Services, Scheduled, the inbox, threads): rows that change by themselves keep
   // what he is looking at where it is, on every engine.
   // A body is held from when it appears until it goes, not redone on every draw.
@@ -469,9 +496,15 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     panelShut.set(el, onClose)
     return () => void panelShut.delete(el)
   }, [onClose])
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || form === 'column' || form === 'popover') return
+    covering.add(el)
+    return () => void covering.delete(el)
+  }, [form])
   // Escape reaches a panel last. A dialog is a layer like any other over the app: Escape is its own
   // before anything behind it hears the key, and Tab stays inside it.
-  offLayers.current = useLayer(true, close, { late: !dialog, key: dialog ? (e) => keepTab(e, box.current) : undefined }).drop
+  offLayers.current = useLayer(true, close, { late: !dialog, key: covers ? (e) => keepTab(e, box.current) : undefined }).drop
   const dismiss = useRef(shut)
   dismiss.current = shut
   // The Inbox is the one page that a pull also puts away (nested-drawer holds its side entrance).
@@ -517,7 +550,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // click, so the lift cannot activate the page underneath.
   return <>
     {!desktop && (form !== 'column') && <PanelShield dashboard={form === 'form' || (dashboard && form === 'sheet')} close={close} />}
-    <aside ref={box} onPointerDownCapture={press} onFocusCapture={kept} inert={gone || undefined} aria-hidden={gone || undefined} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary' })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
+    <aside ref={box} onPointerDownCapture={press} onFocusCapture={kept} inert={gone || undefined} aria-hidden={gone || undefined} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary', ...(covers && { 'aria-label': label, tabIndex: -1 }) })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${tablet && form === 'page' ? ' whole-page' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
       <header className="panel-head">
         {!modal && <PanelBack onClick={close} />}
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
@@ -1734,6 +1767,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       title={!page ? 'Inbox' : tab === 'bookmarks' ? 'Bookmarks' : tab === 'reminders' ? 'Reminders' : 'Notifications'}
       icon={page ? undefined : 'inbox'}
       kind="inbox"
+      whole
       count={page ? undefined : shownCount}
       onClose={child ? entry.back : onClose}
       pushed={child}

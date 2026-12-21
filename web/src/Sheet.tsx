@@ -1,6 +1,7 @@
 // Action sheet: a bottom sheet on phones (long press), a menu at the pointer on
 // desktop (right click). One history entry, so phone Back closes it; Esc too.
 
+import { SheetDismiss } from './SheetDismiss.tsx'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, Tick, type IconName } from './icons.tsx'
@@ -29,7 +30,7 @@ export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start
   /** Where the anchor is now, or null once it is gone: a window resized under an open sheet moves what it opened from. */
   measure?: () => DOMRect | null
 }
-export type SheetSpec = { messageActions?: boolean; /** What it shows once the rest has loaded: it opens at once on what is known and fills in place (a thread's Model, while its bot answers). Never rejects. */ later?: Promise<SheetSpec>; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
+export type SheetSpec = { messageActions?: boolean; /** What it shows once the rest has loaded: it opens at once on what is known and fills in place (a thread's Model, while its bot answers). Never rejects. */ later?: Promise<SheetSpec>; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; /** An iPad shows it as a whole page with its Back, as Discord's iPad app shows a page opened from a whole page (the channel page's Notification Settings: Panels.tsx panelForm). */ page?: boolean; /** An iPad shows it as a form sheet: a card in the middle of the dimmed app, Discord iPad's 936pt wide and 32pt from the top and the foot (his own profile, from the user bar: its stills of 12 Dec). */ form?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
 
 /** A menu that drops from the clicked control. */
 /** An anchor's live box, or null while it is gone or not laid out (an element hidden by a layout change). */
@@ -216,7 +217,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // one dropped from a control) is the phone's sheet, centred and of a fixed width, the page
   // dimmed behind it. So every long press has that shape there, a new one too.
   const pressed = Boolean(spec.at && 'x' in spec.at)
-  const isPhone = (narrow || ((Boolean(spec.tablet) || pressed) && touchWide)) && !spec.popover
+  const isPhone = (narrow || ((Boolean(spec.tablet) || Boolean(spec.page) || Boolean(spec.form) || pressed) && touchWide)) && !spec.popover
+  const formCard = Boolean(spec.form) && touchWide && !spec.popover
+  const whole = Boolean(spec.page) && touchWide && !spec.popover
   // Where the keyboard lies over the page, a sheet stands over it only while a field keeps it up. A
   // page or sidebar gave up keyboard space for its own field: an action menu taking over from it
   // takes the keyboard down. And every sheet that opens as the keyboard goes (the message box lets
@@ -320,7 +323,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const atHalf = half && isPhone
   useEffect(() => {
     const el = panel.current
-    if (!isPhone || !el) return
+    // A page or a card in the middle (an iPad's whole page or form sheet) is no sheet from the foot: no pull.
+    if (!isPhone || whole || formCard || !el) return
     return drawerPull(el, target => {
       if (closing.current || target.closest('.sheet-layer') !== layer.current) return null
       const canRise = atHalf && (!spec.half?.from || target.closest(`.grab, ${spec.half.from}`))
@@ -342,7 +346,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPhone, atHalf, spec.half?.from])
+  }, [isPhone, atHalf, spec.half?.from, whole, formCard])
 
   // At half height the sheet is laid out whole, once, and stands lower by what does not fit
   // (--half-down), its foot below the screen: drawn up it is slid, not laid out again at each frame.
@@ -568,7 +572,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     <div
       ref={layer}
       data-message-actions={isPhone && spec.messageActions || undefined}
-      className={`sheet-layer${isPhone ? ' phone' : ''}${isPhone && !narrow ? ' tablet' : ''}${spec.popover && (narrow || (touchWide && !spec.card)) ? ' pop' : ''}`}
+      className={`sheet-layer${isPhone ? ' phone' : ''}${isPhone && !narrow ? ' tablet' : ''}${whole ? ' whole-page' : ''}${formCard ? ' form-card' : ''}${spec.popover && (narrow || (touchWide && !spec.card)) ? ' pop' : ''}`}
       onPointerDown={(e) => {
         if (e.target !== e.currentTarget) return
         if (retarget && e.pointerType === 'mouse' && e.button === 2) return
@@ -604,7 +608,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         onPointerDownCapture={press}
         style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
         onPointerDown={(e) => {
-          if (!isPhone || e.pointerType === 'touch') return
+          if (!isPhone || whole || formCard || e.pointerType === 'touch') return
           const at = e.target as Element
           // A press in a sheet opened from this one (its events still pass through here) is that sheet's.
           if (at.closest('.sheet-layer') !== layer.current) return
@@ -658,9 +662,10 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         onPointerCancel={(e) => letGo(e.timeStamp)}
         onLostPointerCapture={(e) => letGo(e.timeStamp)}
       >
-        {isPhone && <div className="grab" />}
+        {isPhone && !whole && !formCard && <div className="grab" />}
         {spec.card && <HoldsLayers.Provider value={isPhone}>{spec.card(finish)}</HoldsLayers.Provider>}
-        {!spec.card && <div className="sheet-head" hidden={(spec.plain && !isPhone) || (spec.headless && isPhone)}>
+        {!spec.card && <div className="sheet-head" hidden={(spec.plain && !isPhone) || (spec.headless && isPhone && !whole)}>
+          {whole && <SheetDismiss mode="pushed" className="panel-back" onClick={close} label={`Close ${spec.title}`} />}
           {spec.badge && <div className="sheet-badge">{spec.badge}</div>}
           <div className="sheet-titles">
             <div className="sheet-title">{spec.title}</div>
