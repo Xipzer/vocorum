@@ -155,8 +155,11 @@ check('a long press on a reaction opens the list as a sheet on a phone', async (
   const p = await view(true)
   const pill = p.locator(`#m-${message} .reaction`, { has: p.locator('img[alt="👍"]') })
   // The first greeting retires pending presses. A visible pill can also still
-  // be below the viewport while history settles at the end of the chat.
-  await p.locator('.system-light.green').first().waitFor({ state: 'attached' })
+  // be below the viewport while history settles at the end of the chat. The light
+  // itself stays amber here: the hub lists the test's 'builder' bot as a machine
+  // that never connects (sessions.ts machines(), b96347ed), so wait for the hub's
+  // own connection and settled presence instead of green.
+  await p.locator('.system-light:not([aria-label^="Connected, refreshing"])', { has: p.locator('.sys-row', { hasText: 'Hub connected' }) }).first().waitFor({ state: 'attached' })
   const cdp = await p.context().newCDPSession(p)
   await pill.tap({ trial: true })
   const box = (await pill.boundingBox())!
