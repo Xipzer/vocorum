@@ -3,6 +3,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import type { Plugin } from 'vite'
+import { pointerHover } from './pointer-hover.ts'
 import { workspaceKit } from './workspace-kit/build.ts'
 
 // pdf.js's standard fonts and CJK character maps (pdf.ts), served from the app under /assets/ in a
@@ -30,6 +31,7 @@ const outDir = path.join(import.meta.dirname, 'dist')
 export default defineConfig({
   root: import.meta.dirname,
   plugins: [react(), workspaceKit(outDir), pdfAssets()],
+  css: { postcss: { plugins: [pointerHover()] } },
   resolve: profile ? { alias: { 'react-dom/client': 'react-dom/profiling' } } : undefined,
   build: { outDir, emptyOutDir: true, sourcemap: false, target: 'es2022' },
 })

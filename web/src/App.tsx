@@ -24,6 +24,7 @@ import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
 import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, waitKey, type DashboardView } from './Dashboard.tsx'
+import { hovers } from './hover.ts'
 import { keptTab } from './tab-memory.ts'
 import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
@@ -1632,7 +1633,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
   const enter = (e: React.MouseEvent) => {
     const on = e.target as Node
     if (!wrap.current?.contains(on) && !pop.current?.contains(on)) return
-    if (!threads.length || !window.matchMedia('(hover: hover)').matches) return
+    if (!threads.length || !hovers()) return
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setAt(wrap.current), at ? 0 : 300)
   }

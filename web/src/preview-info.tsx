@@ -5,6 +5,7 @@
 // fetched the page) or a picture that loads from outside the hub. Never on the hub's own files.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { hovers } from './hover.ts'
 import { Icon } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { useStore } from './store.ts'
@@ -74,10 +75,9 @@ export function PreviewInfo({ maker }: { maker: PreviewMaker }) {
     }
   }, [open])
   if (off) return null
-  const hover = typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches
   return (
-    <span ref={box} className={`preview-info${open ? ' open' : ''}${up ? ' up' : ''}${rightward ? ' rightward' : ''}`} onMouseLeave={hover ? () => setOpen(false) : undefined}>
-      <button type="button" className="preview-info-dot" aria-label="About this preview" aria-expanded={open} onMouseEnter={hover ? () => setOpen(true) : undefined} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
+    <span ref={box} className={`preview-info${open ? ' open' : ''}${up ? ' up' : ''}${rightward ? ' rightward' : ''}`} onMouseLeave={() => hovers() && setOpen(false)}>
+      <button type="button" className="preview-info-dot" aria-label="About this preview" aria-expanded={open} onMouseEnter={() => hovers() && setOpen(true)} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
         <Icon name="info" size={14} />
       </button>
       {open && (

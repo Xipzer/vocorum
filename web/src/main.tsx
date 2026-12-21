@@ -1,6 +1,7 @@
 import { Component, Profiler, StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './motion.ts'
+import './hover.ts'
 import './stylesheets.ts'
 import './own-press.ts'
 import { App } from './App.tsx'
