@@ -2,6 +2,7 @@
 
 import type http from 'node:http'
 import zlib from 'node:zlib'
+import { settled } from 'discord-digital-twin/src/log-sync'
 import { HttpError } from './auth.ts'
 
 export const JSON_LIMIT = 1024 * 1024
@@ -42,7 +43,19 @@ export function sendJson(res: http.ServerResponse, status: number, value: unknow
 
 // JSON bodies larger than one packet go out compressed when the client accepts it
 // (/client/state is hundreds of KB on a phone). Brotli first, then gzip.
+// An answer to a write says it is kept, so it goes out once it is on the disk (log-sync.ts).
 export function endJson(res: http.ServerResponse, status: number, body: string, headers: Record<string, string> = {}) {
+  if (status >= 400 || res.req?.method === 'GET' || res.req?.method === 'HEAD') return writeJson(res, status, body, headers)
+  settled().then(
+    () => writeJson(res, status, body, headers),
+    (error) => {
+      console.error('[http] a write is not on the disk:', error)
+      writeJson(res, 503, JSON.stringify({ error: 'The hub could not save this. Try again.' }), {})
+    },
+  )
+}
+
+function writeJson(res: http.ServerResponse, status: number, body: string, headers: Record<string, string>) {
   const base = { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }
   const accepts = String(res.req?.headers['accept-encoding'] ?? '')
   const encoding = body.length < 1400 ? null : /\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) ? 'gzip' : null

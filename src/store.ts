@@ -388,6 +388,7 @@ export class HubStore {
 
   async migrate() {
     await this.db.execute('PRAGMA journal_mode = WAL')
+    this.db.flushTogether()
     await this.db.execute('PRAGMA busy_timeout = 5000')
     // Bounded page cache (8 MB), as for the twin database.
     await this.db.execute('PRAGMA cache_size = -8000')

@@ -47,6 +47,7 @@ import type {
   RESTPostAPIInteractionCallbackJSONBody,
 } from 'discord-api-types/v10'
 import { DiscordGateway } from './gateway.js'
+import { settled } from './log-sync.js'
 import type { DigitalDiscord } from './index.js'
 import type { GatewayAuthorize, GatewayOfflineClients, GatewayState, UpgradeFallback } from './gateway.js'
 import type { DiscordVoiceServer } from './voice.js'
@@ -83,6 +84,8 @@ function commandFromRow(row: ApplicationCommandRow): APIApplicationCommand {
     version: row.version,
   }
 }
+
+const writes = (request: { method?: string }) => request.method !== 'GET' && request.method !== 'HEAD'
 
 async function createGuildCommand(
   prisma: PrismaClient,
@@ -798,6 +801,12 @@ export function createServer({
         },
         { status: 500 },
       )
+    })
+    // An answer to a write says it is kept, so it goes out once it is on the disk (log-sync.ts).
+    .use(async ({ request }, next) => {
+      const response = await next()
+      if (writes(request)) await settled()
+      return response
     })
 
     // --- Gateway ---
@@ -2488,6 +2497,7 @@ export function createServer({
           if (gatewayProxy && token && extension?.apiRoute) {
             const answer = await extension.apiRoute({ clientKey: tokenKey ? tokenKey(token) : token, authorId: own ?? botUserId, method: req.method ?? 'GET', pathname, body: (limit) => readLimited(req, limit) })
             if (answer) {
+              if (writes(req)) await settled()
               res.writeHead(answer.status, Object.fromEntries(answer.headers))
               res.end(Buffer.from(await answer.arrayBuffer()))
               return

@@ -9,6 +9,7 @@
 import type { APIMessage } from 'discord-api-types/v10'
 import type { Message, Prisma, PrismaClient } from './generated/client.js'
 import type { DiscordGateway } from './gateway.js'
+import { settled } from './log-sync.js'
 import { insertObligation, newObligationId, Obligations, type Obligation, type ObligationHooks } from './obligations.js'
 import { messageToAPI } from './serializers.js'
 import { compareSnowflakes } from './snowflake.js'
@@ -108,6 +109,8 @@ export class SendOnce {
   // Broadcasts a written message; after that nothing is owed for it. The bot that owes it an
   // answer gets its obligation beside it; nobody else does.
   async announce(gateway: DiscordGateway, row: Message): Promise<APIMessage> {
+    // Nobody hears of a message that a power cut could still take back.
+    await settled()
     const { message, guildId } = await this.apiMessage(row)
     const obligation = this.hooks ? ((await this.obligations.ofMessages([row.id])).get(row.id) ?? null) : null
     gateway.broadcastMessageCreate(message, guildId ?? '', obligation ? this.owed(obligation) : undefined)

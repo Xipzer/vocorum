@@ -4,6 +4,7 @@
 // (about 2 KB each, never freed), so a busy hub grew without bound.
 
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import { LogSync } from 'discord-digital-twin/src/log-sync'
 
 export type InValue = null | string | number | bigint | boolean | Uint8Array | ArrayBuffer | Date
 export type InStatement = string | { sql: string; args?: InValue[] }
@@ -22,9 +23,15 @@ function bind(value: InValue): null | string | number | bigint | Uint8Array {
 export class SqliteDb {
   private db: DatabaseSync
   private statements = new Map<string, StatementSync>()
+  private log: LogSync | null = null
 
-  constructor(file: string) {
+  constructor(private readonly file: string) {
     this.db = new DatabaseSync(file)
+  }
+
+  // From here a write does not wait for the disk itself: settled() does (log-sync.ts). WAL mode only.
+  flushTogether() {
+    this.log ??= LogSync.start(this.db, this.file)
   }
 
   private prepare(sql: string) {
@@ -45,8 +52,13 @@ export class SqliteDb {
     const { sql, args = [] } = typeof input === 'string' ? { sql: input, args: [] } : input
     const statement = this.prepare(sql)
     const values = args.map(bind)
-    if (statement.columns().length > 0) return { rows: statement.all(...values) as Row[], rowsAffected: 0, lastInsertRowid: undefined }
+    if (statement.columns().length > 0) {
+      const rows = statement.all(...values) as Row[]
+      this.log?.ran(sql)
+      return { rows, rowsAffected: 0, lastInsertRowid: undefined }
+    }
     const result = statement.run(...values)
+    this.log?.ran(sql)
     return { rows: [], rowsAffected: Number(result.changes), lastInsertRowid: BigInt(result.lastInsertRowid) }
   }
 
@@ -70,6 +82,7 @@ export class SqliteDb {
       }
       const results = statements.map((s) => this.run(s))
       this.db.exec('COMMIT')
+      this.log?.ran('COMMIT')
       return results
     } catch (error) {
       if (this.db.isTransaction) this.db.exec('ROLLBACK')
@@ -79,6 +92,8 @@ export class SqliteDb {
 
   close() {
     this.statements.clear()
+    this.log?.close()
+    this.log = null
     if (this.db.isOpen) this.db.close()
   }
 }

@@ -8,6 +8,7 @@
 
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { PrismaLibSql } from '@prisma/adapter-libsql'
+import { LogSync } from './log-sync.js'
 
 type Value = null | string | number | bigint | boolean | Uint8Array | ArrayBuffer | Date
 type Statement = string | { sql: string; args?: Value[] }
@@ -16,16 +17,28 @@ type Result = { columns: string[]; columnTypes: string[]; rows: unknown[][]; row
 // One connection per database within a process, shared by every client of it:
 // in-memory databases are shared like libsql's cache=shared, and two
 // connections never fight over locks.
-const open = new Map<string, { db: DatabaseSync; users: number; statements: Map<string, StatementSync> }>()
+type Entry = { db: DatabaseSync; users: number; statements: Map<string, StatementSync>; log: LogSync | null }
+const open = new Map<string, Entry>()
 const CACHE = 300
 
-function connection(url: string) {
+function named(url: string) {
   const memory = url.includes(':memory:')
   const file = memory ? ':memory:' : url.replace(/^file:/, '').replace(/\?.*$/, '')
-  const key = memory ? url : file
+  return { file, key: memory ? url : file }
+}
+
+// From here this database's writes do not wait for the disk themselves: settled() does (log-sync.ts).
+export function flushTogether(url: string) {
+  const { file, key } = named(url)
+  const entry = open.get(key)
+  if (entry) entry.log ??= LogSync.start(entry.db, file)
+}
+
+function connection(url: string) {
+  const { file, key } = named(url)
   let entry = open.get(key)
   if (!entry) {
-    entry = { db: new DatabaseSync(file), users: 0, statements: new Map() }
+    entry = { db: new DatabaseSync(file), users: 0, statements: new Map(), log: null }
     open.set(key, entry)
   }
   entry.users++
@@ -47,7 +60,7 @@ function unbind(value: unknown) {
 
 class NodeSqliteClient {
   private readonly key: string
-  private readonly entry: { db: DatabaseSync; users: number; statements: Map<string, StatementSync> }
+  private readonly entry: Entry
   private closed = false
 
   constructor(url: string) {
@@ -77,9 +90,11 @@ class NodeSqliteClient {
       const described = statement.columns()
       if (described.length > 0) {
         const rows = (statement.all(...values) as unknown as unknown[][]).map((row) => row.map(unbind))
+        this.entry.log?.ran(sql)
         return { columns: described.map((c) => c.name), columnTypes: described.map((c) => c.type ?? ''), rows, rowsAffected: 0, lastInsertRowid: undefined }
       }
       const done = statement.run(...values)
+      this.entry.log?.ran(sql)
       return { columns: [], columnTypes: [], rows: [], rowsAffected: Number(done.changes), lastInsertRowid: BigInt(done.lastInsertRowid) }
     } catch (error) {
       throw driverError(error)
@@ -93,6 +108,7 @@ class NodeSqliteClient {
   async executeMultiple(script: string) {
     try {
       this.entry.db.exec(script)
+      this.entry.log?.ran(script)
     } catch (error) {
       throw driverError(error)
     }
@@ -113,13 +129,15 @@ class NodeSqliteClient {
   // The adapter serialises everything on this client while a transaction is open.
   async transaction(mode: 'deferred' | 'write' | 'read' = 'deferred') {
     this.entry.db.exec(mode === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN DEFERRED')
-    const db = this.entry.db
+    const { db, log } = this.entry
     const run = (s: Statement) => this.run(s)
     return {
       run,
       execute: async (s: Statement) => run(s),
       commit: async () => {
-        if (db.isTransaction) db.exec('COMMIT')
+        if (!db.isTransaction) return
+        db.exec('COMMIT')
+        log?.ran('COMMIT')
       },
       rollback: async () => {
         if (db.isTransaction) db.exec('ROLLBACK')
@@ -136,6 +154,7 @@ class NodeSqliteClient {
     if (--this.entry.users > 0) return
     open.delete(this.key)
     this.entry.statements.clear()
+    this.entry.log?.close()
     if (this.entry.db.isOpen) this.entry.db.close()
   }
 }

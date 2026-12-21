@@ -33,6 +33,7 @@ import type {
   PresenceUpdateReceiveStatus,
 } from 'discord-api-types/v10'
 import { createPrismaClient, type PrismaClient } from './db.js'
+import { flushTogether } from './node-sqlite.js'
 import { generateSnowflake } from './snowflake.js'
 import { setRolePositions, type RoleCheck } from './role-order.js'
 import { SEND_ONCE_TABLES, SendOnce, type Receipt, type SendKey } from './send-once.js'
@@ -340,6 +341,7 @@ export class DigitalDiscord {
   async prepare(): Promise<void> {
     await this.prisma.$executeRawUnsafe('PRAGMA busy_timeout = 5000')
     await this.prisma.$executeRawUnsafe('PRAGMA journal_mode = WAL')
+    if (this.options.dbUrl) flushTogether(this.options.dbUrl)
     // A bounded page cache (8 MB): reads of a large history must not keep the whole database in memory.
     await this.prisma.$executeRawUnsafe('PRAGMA cache_size = -8000')
 
