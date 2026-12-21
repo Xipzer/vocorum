@@ -901,11 +901,42 @@ function pending(o: Outgoing) {
   const row = recoverEntry(stored(PREFIX + o.nonce))
   return row ? complete(row) && sameAttempt(row, o) : read().some(entry => sameAttempt(entry, o))
 }
+
+// One window sends for all. Words that go back to the person go to the window they were written in, if it is
+// still open: it has their message box, and what is typed there would be kept over them.
+const windows = typeof window !== 'undefined' && window.BroadcastChannel ? new BroadcastChannel('vocorum-outbox') : undefined
+const HAND_WAIT = 500
+const LET_GO_WAIT = 3_000
+type Handed = { refused: string; error: { status: number; message: string; reason?: string; body?: unknown }; denied: boolean } | { taken: string }
+const handedBack = (o: Outgoing, error: Error, denied: boolean) => new Promise<boolean>((resolve) => {
+  if (!windows || !(error instanceof ApiError)) return resolve(false)
+  const end = (taken: boolean) => {
+    window.clearTimeout(late)
+    windows.removeEventListener('message', heard)
+    resolve(taken)
+  }
+  const heard = (e: MessageEvent<Handed>) => { if ('taken' in e.data && e.data.taken === o.nonce) end(true) }
+  const late = window.setTimeout(() => end(false), HAND_WAIT)
+  windows.addEventListener('message', heard)
+  const { status, message, reason, body } = error
+  windows.postMessage({ refused: o.nonce, error: { status, message, reason, body }, denied } satisfies Handed)
+})
+windows?.addEventListener('message', (e: MessageEvent<Handed>) => {
+  if (!('refused' in e.data)) return
+  const { refused, error, denied } = e.data
+  const mine = answers.get(refused)?.intent
+  if (!mine || !pending(mine)) return
+  void refuse(mine, new ApiError(error.status, error.message, error.reason, error.body), denied).then(() => {
+    if (!pending(mine)) windows.postMessage({ taken: refused } satisfies Handed)
+  })
+})
+
 async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
   const generation = inputGeneration()
   // A held send needs its original files back before the guard can offer
   // Cancel. Without a receiving box, keep the recoverable row for Retry.
   const restore = confirmedDenial || heldSpans(error)
+  if (restore && !answers.has(o.nonce) && await handedBack(o, error, confirmedDenial)) return store.dropNonce(o.channelId, o.nonce)
   const files = restore && o.attachments?.length ? await recoverAttachments(o).catch(() => []) : []
   if (!activeWriter(o.owner, generation) || o.author !== store.data.state?.me.id) return
   settle(o, error)
@@ -999,6 +1030,32 @@ if (typeof window !== 'undefined') {
     // A row or an already open touch sheet may outlive this exact version.
     const generation = inputGeneration()
     return { ...(!m.local_final && !o.final && { retry: () => act(o, generation, true) }), discard: () => act(o, generation, false) }
+  })
+  // Another window has sent, marked or let go of one shown here. The hub's copy takes the place of one that
+  // was sent; a row still here a moment later was deleted there.
+  window.addEventListener('storage', (e) => {
+    if (!e.key?.startsWith(PREFIX) || !e.oldValue) return
+    const nonce = e.key.slice(PREFIX.length)
+    const row = (raw: string | null) => {
+      try {
+        const o = recoverEntry(JSON.parse(raw ?? 'null'))
+        return complete(o) ? o : undefined
+      } catch { /* a damaged entry shows nothing */ }
+    }
+    const was = row(e.oldValue), now = row(e.newValue)
+    if (!was) return
+    const answer = answers.get(nonce)
+    if (now) {
+      if (answer && sameIntent(answer.intent, was)) answer.intent = now
+      if (now.failed !== was.failed) store.failNonce(now.channelId, nonce, now.failed ?? null, now.final)
+      return
+    }
+    const gone = () => {
+      if (stored(e.key!)) return
+      if (!store.data.online) return void window.setTimeout(gone, LET_GO_WAIT)
+      store.dropNonce(was.channelId, nonce, (r) => !r.local_voice)
+    }
+    window.setTimeout(gone, LET_GO_WAIT)
   })
   // The connection is back (the page's own, or the hub's), or the store has just learnt who he is.
   window.addEventListener('online', back)

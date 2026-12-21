@@ -1,0 +1,105 @@
+// One window sends for every window of the app. What becomes of a message has to reach the window it was
+// written in: words held back as a likely secret, a refusal, and a Delete pressed elsewhere.
+import type { Page, Route } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  await f.hub.telemetry.set(false)
+}, 60_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const box = (p: Page) => p.locator('.composer textarea')
+const write = async (p: Page, text: string) => {
+  await box(p).fill(text)
+  await box(p).press('Enter')
+}
+const kept = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('outbox:send:')).length)
+const rows = (p: Page, mark: string) => p.locator('.messages .message').filter({ hasText: mark })
+const onHub = (p: Page, channel: string, mark: string) => p.evaluate(async ([channel, mark]) =>
+  ((await (await fetch(`/client/channels/${channel}/messages?limit=50`)).json()) as { messages: Array<{ content: string }> }).messages
+    .map(m => m.content).filter(c => c.includes(mark!)), [channel!, mark!])
+const secret = (r: Route) => r.fulfill({ status: 409, json: { error: 'This looks like a secret', reason: 'looks_secret', spans: [{ start: 4, end: 15, kind: 'api_key' }] } })
+
+/** Two windows: `here` on one chat, and `there` on another, whose first send is with the hub until `on` is called. */
+async function pair(answer: (r: Route) => Promise<void> | void) {
+  const here = await f.page('desktop'), site = f.demo.website.id, thread = f.demo.thread.id
+  await f.go(here, `#/c/${site}`)
+  const there = await here.context().newPage()
+  const gate = Promise.withResolvers<void>()
+  let busy = true
+  await there.route('**/client/channels/*/messages', async r => {
+    if (r.request().method() !== 'POST') return r.fallback()
+    if (!busy) return answer(r)
+    busy = false
+    await gate.promise
+    return r.fallback()
+  })
+  await there.goto(here.url().replace(site, thread))
+  await box(there).waitFor()
+  await write(there, 'zz-busy')
+  await expect.poll(() => kept(there)).toBe(1)
+  return { here, there, site, on: () => gate.resolve() }
+}
+
+test.skipIf(!behaviour)('words another window had held back as a secret come back to the box they were written in', async () => {
+  const { here, there, site, on } = await pair(secret)
+  try {
+    await write(here, 'key zz-secret-1 here')
+    await expect.poll(() => kept(here)).toBe(2)
+    on()
+    await here.getByText('Send anyway').waitFor({ timeout: 5_000 })
+    expect(await box(here).inputValue()).toBe('key zz-secret-1 here')
+    expect(await rows(here, 'zz-secret-1').count()).toBe(0)
+    expect(await kept(here)).toBe(0)
+    await box(here).press('End')
+    await box(here).pressSequentially(' next')
+    await here.reload()
+    await expect.poll(() => box(here).inputValue()).toBe('key zz-secret-1 here next')
+    expect(await box(there).inputValue()).toBe('')
+    expect(await onHub(here, site, 'zz-secret-1')).toEqual([])
+  } finally { await here.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('written in a window that has closed since: the words are kept where they were', async () => {
+  const { here, there, site, on } = await pair(secret)
+  try {
+    await write(here, 'key zz-secret-2 here')
+    await expect.poll(() => kept(here)).toBe(2)
+    await here.close()
+    on()
+    await expect.poll(() => kept(there)).toBe(0)
+    await there.evaluate(id => { location.hash = `#/c/${id}` }, site)
+    await expect.poll(() => box(there).inputValue()).toBe('key zz-secret-2 here')
+  } finally { await there.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a refusal met by another window marks the message here, and deleting it there takes it away here', async () => {
+  const { here, there, site, on } = await pair(r => r.fulfill({ status: 500, json: { error: 'The hub had a fault' } }))
+  try {
+    await write(here, 'zz-refused words')
+    on()
+    await expect.poll(() => rows(here, 'zz-refused').getByText('Retry').count(), { timeout: 5_000 }).toBe(1)
+    await there.evaluate(id => { location.hash = `#/c/${id}` }, site)
+    await rows(there, 'zz-refused').getByText('Delete').click()
+    await expect.poll(() => rows(there, 'zz-refused').count()).toBe(0)
+    await expect.poll(() => rows(here, 'zz-refused').count(), { timeout: 6_000 }).toBe(0)
+    expect(await kept(here)).toBe(0)
+  } finally { await here.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('sent by another window: one message here, and it stays', async () => {
+  const { here, site, on } = await pair(r => r.fallback())
+  try {
+    await write(here, 'zz-plain words')
+    on()
+    await expect.poll(() => kept(here)).toBe(0)
+    await here.waitForTimeout(3_500)
+    expect(await rows(here, 'zz-plain').count()).toBe(1)
+    expect(await rows(here, 'zz-plain').evaluateAll(all => all.filter(r => r.classList.contains('sending')).length)).toBe(0)
+    expect(await onHub(here, site, 'zz-plain')).toEqual(['zz-plain words'])
+  } finally { await here.context().close() }
+}, 60_000)
