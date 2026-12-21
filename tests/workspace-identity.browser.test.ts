@@ -4,7 +4,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../src/access.ts'
 import { snowflake } from '../src/config.ts'
 import type { FrameLocator } from 'playwright-core'
-import { behaviour, startFold, webDir, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, webDir, type Fold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 import { rewriteState, waitFor } from './helpers.ts'
 
 const enabled = behaviour && fs.existsSync(path.join(webDir, 'workspace-kit/manifest.json'))
@@ -25,6 +26,7 @@ async function fixture(size: 'desktop' | 'phone') {
     return (await r.json() as { v: number }).v
   }
   const p = await f.page(size, { theme: size === 'desktop' ? 'vocorum' : 'dark' })
+  if (engine === 'webkit') await pairedEvents(f, p)
   await p.route('**/kit/**', r => r.continue())
   const pop = p.locator('.workspace-pop')
   const page = p.frameLocator('.wsp-frame')
@@ -163,6 +165,99 @@ test.skipIf(!enabled)('access loss clears an open item menu and reopening retrie
     await p.locator('.sheet-item', { hasText: /^Workspace/ }).tap()
     await expect.poll(() => pop.locator('iframe').count()).toBe(1)
     await expect.poll(() => note.inputValue()).toBe('Recovered draft')
+  } finally { await p.context().close() }
+}, 30_000)
+
+for (const change of ['account', 'device', 'hub'] as const) for (const detached of [false, true]) {
+  test.skipIf(!enabled)(`retained Workspace: replacing the ${change} with the page ${detached ? 'detached' : 'expanded'} isolates unsent answers`, async () => {
+    const { p, pop, note, thread, open, publish, refresh } = await fixture(detached ? 'desktop' : 'phone')
+    // A field exists before the kit finishes restoring it. A ping sent after
+    // the state request gets its reply only after the frame took that state.
+    await p.addInitScript(() => addEventListener('message', event => {
+      if (event.data?.method !== 'vocorum/briefing/state') return
+      const frame = document.querySelector<HTMLIFrameElement>('.wsp-frame')
+      if (!frame || frame.contentWindow !== event.source) return
+      const id = `restore-${Math.random()}`
+      addEventListener('message', function back(reply) {
+        if (reply.source !== frame.contentWindow || reply.data?.id !== id) return
+        removeEventListener('message', back)
+        frame.dataset.restored = ''
+      })
+      requestAnimationFrame(() => frame.contentWindow?.postMessage({ jsonrpc: '2.0', id, method: 'ping' }, '*'))
+    }))
+    const next = snowflake()
+    let replaced = false
+    await rewriteState(p, s => {
+      if (replaced) s[change === 'account' ? 'me' : change === 'hub' ? 'bot' : 'device'].id = next
+      return s
+    })
+    const changeTo = async (value: boolean) => {
+      replaced = value
+      const response = p.waitForResponse('**/client/state')
+      refresh()
+      await (await response).finished()
+      await expect.poll(() => new URL(p.url()).hash.startsWith(`#/c/${thread.id}`)).toBe(false)
+      await pop.waitFor({ state: 'detached' })
+      await p.evaluate(id => { location.hash = `#/c/${id}?w=plan` }, thread.id)
+      await pop.locator('.wsp-frame[data-restored]').waitFor()
+    }
+    try {
+      await publish('Check the arrival time')
+      await open()
+      await pop.locator('.wsp-frame[data-restored]').waitFor()
+      await note.fill('Original window')
+      await expect.poll(() => p.evaluate(() => Object.values(localStorage).some(v => v.includes('Original window')))).toBe(true)
+      if (detached) {
+        await pop.getByRole('button', { name: 'Close', exact: true }).click()
+        await pop.waitFor({ state: 'detached' })
+      } else {
+        await pop.getByLabel('Full screen').tap()
+        await expect.poll(() => pop.getAttribute('data-mode')).toBe('full')
+      }
+      await changeTo(true)
+      expect.soft(await note.inputValue()).toBe('')
+      await note.fill('New window')
+      await expect.poll(() => p.evaluate(() => Object.values(localStorage).some(v => v.includes('New window')))).toBe(true)
+      await changeTo(false)
+      expect(await note.inputValue()).toBe('Original window')
+    } finally { await p.context().close() }
+  }, 30_000)
+}
+
+test.skipIf(!enabled)('retained Workspace: loss of history hides private answers even when the page list refresh fails', async () => {
+  const { p, pop, note, open, publish, thread, list, refresh } = await fixture('desktop')
+  let history = true
+  await rewriteState(p, s => ({ ...s, threads: s.threads.map(t => history || t.id !== thread.id ? t : { ...t, permissions: String(P.VIEW_CHANNEL) }) }))
+  const check = async () => {
+    const state = p.waitForResponse('**/client/state')
+    const items = p.waitForResponse(list)
+    refresh()
+    await (await state).finished()
+    await (await items).finished()
+    await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  }
+  try {
+    await publish('Private review')
+    await open()
+    await note.fill('Still here')
+    await expect.poll(() => p.evaluate(() => Object.values(localStorage).some(v => v.includes('Still here')))).toBe(true)
+    await pop.getByLabel('Full screen').click()
+    await check()
+    expect(await pop.getAttribute('data-mode')).toBe('full')
+    expect(await note.inputValue()).toBe('Still here')
+    await pop.locator('.wsp-title').click()
+    await p.route(list, r => r.fulfill({ status: 503 }), { times: 1 })
+    history = false
+    await check()
+    expect.soft(await p.locator('.sheet-item', { hasText: 'Review plan' }).count()).toBe(0)
+    // VIEW_CHANNEL still allows the page. Only its answers require history.
+    await note.waitFor()
+    expect(await note.inputValue()).toBe('')
+    expect(await pop.getAttribute('data-mode')).toBe('full')
+    history = true
+    await check()
+    await expect.poll(() => note.inputValue()).toBe('Still here')
+    expect(await pop.getAttribute('data-mode')).toBe('full')
   } finally { await p.context().close() }
 }, 30_000)
 

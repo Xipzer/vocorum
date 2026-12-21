@@ -540,8 +540,19 @@ function briefing(target, spec) {
   const version = () => (typeof context.workspace?.v === 'number' ? context.workspace.v : null)
   const sentHere = () => Boolean(sent && version() !== null && sent.v === version())
   const locked = () => sentHere() || older() || busy
+  // A field can receive input before the first state reply. Keep the
+  // changed fields, including clears, but wait for the rest before saving.
+  let restoring = Boolean(host)
+  const changed = new Map()
   let saveTimer = 0
-  const save = () => {
+  const save = (id, change) => {
+    if (restoring) {
+      const fields = changed.get(id) ?? new Set()
+      // Skip and Unskip replace the entire answer.
+      for (const key of change ? Object.keys(change) : ['skip']) fields.add(key)
+      changed.set(id, fields)
+      return
+    }
     clearTimeout(saveTimer)
     saveTimer = setTimeout(() => void connect().then(() => request('vocorum/briefing/draft', { id: b.id, picks })), 250)
   }
@@ -552,7 +563,7 @@ function briefing(target, spec) {
     for (const key of Object.keys(next)) if (next[key] === undefined || (Array.isArray(next[key]) && !next[key].length) || next[key] === '') delete next[key]
     if (answered(next)) picks[id] = next
     else delete picks[id]
-    save()
+    save(id, change)
     redraw()
   }
 
@@ -591,7 +602,7 @@ function briefing(target, spec) {
       editing.delete(item.id)
       if (picks[item.id] && 'skip' in picks[item.id]) delete picks[item.id]
       else picks[item.id] = { skip: true }
-      save()
+      save(item.id)
       redraw()
     } }, 'Skip')
     head.append(h('span', { class: 'vk-spacer' }), skip)
@@ -645,7 +656,7 @@ function briefing(target, spec) {
       : null)
   root.replaceChildren(page)
 
-  function redraw() {
+  function redraw(restored = false) {
     const here = sentHere()
     const off = locked()
     const shown = here ? sent.picks : picks
@@ -673,7 +684,7 @@ function briefing(target, spec) {
       if (note) {
         note.disabled = off
         const text = p && !('skip' in p) ? p.text ?? '' : ''
-        if (document.activeElement !== note && note.value.trim() !== text) note.value = text
+        if ((restored || document.activeElement !== note) && note.value.trim() !== text) note.value = text
       }
       skip.disabled = off
       skip.textContent = state === 'skipped' ? 'Unskip' : 'Skip'
@@ -687,7 +698,7 @@ function briefing(target, spec) {
     } }, a.title), `: ${a.state === 'skipped' ? 'skipped' : a.answer}`)]))
     summary.hidden = !summary.childElementCount
     const isOlder = older()
-    sendButton.disabled = off || n + skipped === 0
+    sendButton.disabled = restoring || off || n + skipped === 0
     sendButton.textContent = busy ? 'Sending…' : here ? 'Sent' : sent ? 'Send again' : b.send ?? 'Send all answers'
     newest.hidden = !isOlder
     hint.textContent = isOlder
@@ -704,7 +715,7 @@ function briefing(target, spec) {
   }
 
   async function submit() {
-    if (locked()) return
+    if (restoring || locked()) return
     busy = true
     status = ''
     redraw()
@@ -727,10 +738,28 @@ function briefing(target, spec) {
     redraw()
     // What he had picked before a reload, and what was already sent from this page.
     void connect().then(() => request('vocorum/briefing/state', { id: b.id })).then((reply) => {
-      if (!reply.ok) return
+      if (!reply.ok) {
+        if (host) { status = reply.error; redraw() }
+        return
+      }
+      restoring = false
       sent = reply.result.sent ?? null
-      picks = carryPicks(b, reply.result.draft ?? (sent ? sent.picks : {}))
-      redraw()
+      const loaded = carryPicks(b, reply.result.draft ?? (sent ? sent.picks : {}))
+      if (!locked() && changed.size) {
+        for (const [id, fields] of changed) {
+          const previous = loaded[id]
+          if (previous && !('skip' in previous) && !fields.has('skip')) {
+            for (const key of fields) delete previous[key]
+          } else delete loaded[id]
+          const next = { ...loaded[id], ...picks[id] }
+          if (answered(next)) loaded[id] = next
+          else delete loaded[id]
+        }
+      }
+      picks = loaded
+      if (!locked() && changed.size) save()
+      changed.clear()
+      redraw(true)
     })
   }
   return {

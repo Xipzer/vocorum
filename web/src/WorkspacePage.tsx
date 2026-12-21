@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, call } from './api.ts'
 import { store, useStore } from './store.ts'
+import { navigationViewer } from './navigation-viewer.ts'
 import { can, canSend, P } from './perms.ts'
 import { answersOf, answersText, carryPicks, checkBriefing, checkPicks, NEWEST_ONLY, type Picks, type Sent } from '../../src/briefing.ts'
 import { Dialog } from './Dialog.tsx'
@@ -66,7 +67,7 @@ const fileId = (version: ItemVersion) => /\/attachments\/(\d+)\//.exec(version.u
 // file, not the expiring signature. A tab's own edits outrank another's.
 function reader(thread: string) {
   const channel = store.channel(thread)
-  return channel?.permissions != null && can(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY,channel) ? store.data.state?.me.id : undefined
+  return channel?.permissions != null && can(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY, channel) ? navigationViewer(store.data.state) : undefined
 }
 function sendRefusal(thread: string, item: WorkspaceItem) {
   const channel = store.channel(thread)
@@ -93,8 +94,7 @@ function validDraft(value: unknown): value is Picks {
       k === 'ticked' ? Array.isArray(v) && v.every(x => typeof x === 'string') :
       (k === 'choice' || k === 'text') && typeof v === 'string'))
 }
-function readDraft(viewer: string, thread: string, item: WorkspaceItem, id: string): Picks | null {
-  const sent = lastSent(item, id, item.v, viewer)
+function readDraft(viewer: string, thread: string, item: WorkspaceItem, id: string, sent: Sent | null): Picks | null {
   if (sent?.v === item.v) return null
   // Unscoped legacy records have no evidence of authorship. Leave them in place.
   for (const {v} of [...item.versions].reverse()) {
@@ -220,15 +220,20 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       const id = typeof params.id === 'string' && BRIEFING_ID.test(params.id) ? params.id : null
       if (m.method.startsWith('vocorum/briefing/') && !id) return refuse('A Briefing needs its id.')
       // What he had picked before (this device), and what was sent from this page already.
-      const user = reader(state.thread)
-      if (!user || !state.hub.versions.some(x => x.v === 1 && fileId(x))) return refuse('This page cannot access answers.')
-      if (m.method === 'vocorum/briefing/state') return reply({ draft: state.v === state.newest ? readDraft(user, state.thread, state.hub, id!) : null, sent: lastSent(state.hub, id!, state.v, user) })
+      // Sent answers belong to the account. Unsent edits belong to this hub, device and account.
+      const owner = reader(state.thread)
+      const user = store.data.state?.me.id
+      if (!owner || !user || !state.hub.versions.some(x => x.v === 1 && fileId(x))) return refuse('This page cannot access answers.')
+      if (m.method === 'vocorum/briefing/state') {
+        const sent = lastSent(state.hub, id!, state.v, user)
+        return reply({ draft: state.v === state.newest ? readDraft(owner, state.thread, state.hub, id!, sent) : null, sent })
+      }
       if (m.method === 'vocorum/briefing/draft') {
         if (state.v !== state.newest) return refuse(`${NEWEST_ONLY}.`)
         const picks = params.picks && typeof params.picks === 'object' && !Array.isArray(params.picks) ? params.picks : {}
         try {
           if (!validDraft(picks)) return refuse('Invalid draft.')
-          saveDraft(draftKey(user, state.thread, state.hub, id!, state.v), picks)
+          saveDraft(draftKey(owner, state.thread, state.hub, id!, state.v), picks)
         } catch {
           return refuse('The draft could not be kept on this device.')
         }
@@ -247,7 +252,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         const data = { briefing: id, picks: picks.picks, answers: answersOf(checked.briefing, picks.picks), text }
         // Both immutable kits cancel their delayed save on Send. Persist the
         // exact validated submission here before handing anything to the hub.
-        const key = draftKey(user, state.thread, state.hub, id!, state.v)
+        const key = draftKey(owner, state.thread, state.hub, id!, state.v)
         const submittedVersion = state.v
         let saved: string
         try { saved = saveDraft(key, picks.picks) }
@@ -261,7 +266,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         return void call<{ result: 'done' | 'unanswered'; sent?: { v: number; at: string; picks: Picks; user_id: string } }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, attachment: state.attachment, name: 'briefing', data } }).then(
           (answer) => {
             if (answer.result !== 'done' || !answer.sent) return refuse('The agent did not answer. Your answers are kept: send again.')
-            if (answer.sent.v !== submittedVersion || answer.sent.user_id !== user || reader(thread) !== user || frame.current !== el) return refuse('The reply was for another viewer or version.')
+            if (answer.sent.v !== submittedVersion || answer.sent.user_id !== user || reader(thread) !== owner || frame.current !== el) return refuse('The reply was for another viewer or version.')
             try {
               if (sessionStorage.getItem(key) === saved) sessionStorage.removeItem(key)
               if (localStorage.getItem(key) === saved) localStorage.removeItem(key)

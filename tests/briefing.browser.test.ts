@@ -291,6 +291,74 @@ test.skipIf(!behaviour || !kit)('private recovery: account switch, corrupt tab, 
   } finally {await p.context().close()}
 },90_000)
 
+for (const version of [2, 3]) for (const prior of [false, true]) {
+  test.skipIf(!behaviour || !kit)(`early edit: kit v${version}, ${prior ? 'saved answers' : 'empty form'}`, async () => {
+    const { briefingPage, checkBriefing } = await import('../src/briefing.ts')
+    const checked = checkBriefing(await spec('early'))
+    if ('invalid' in checked) throw Error(checked.invalid)
+    // Type just before the kit consumes its real initial state reply. No
+    // network delay or assumptions about how quickly a device draws the form.
+    const edit = `<script>
+      addEventListener('message', e => {
+        const result = e.data?.result
+        if (e.source !== parent || !result || !('draft' in result) || Boolean(result.draft) !== ${prior}) return
+        const field = document.querySelector('[data-item="panels"] textarea')
+        field.focus()
+        field.value = 'Newer words'
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        document.body.dataset.blocked = String(document.querySelector('.vk-brief-send').disabled)
+      }, true)
+    </script>`
+    const html = briefingPage(checked.briefing, checked.briefing.title).replaceAll('/kit/v3/', `/kit/v${version}/`).replace('</head>', edit + '</head>')
+    const mine = await f.demo.kimaki.threads.create({ name: 'Briefing recovery' })
+    await mine.send('Your Briefing is in the Workspace.')
+    await waitFor(() => f.hub.sessions.summaryOf(mine.id)?.machine)
+    const res = await fetch(`${f.hub.localUrl}/hub/workspace/${mine.id}/items/status`, {
+      method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/html', 'x-ws-kind': 'html' }, body: html,
+    })
+    expect(res.status).toBe(200)
+    const p = await f.page('desktop', { theme: prior ? 'dark' : 'vocorum' })
+    const posts: unknown[] = []
+    try {
+      await countRestores(p)
+      await p.addInitScript(() => addEventListener('message', e => {
+        if (e.data?.method === 'vocorum/briefing/draft') document.body.dataset.lastDraft = JSON.stringify(e.data.params.picks)
+      }))
+      await p.route('**/kit/**', r => r.continue())
+      await p.route('**/workspace/status/actions', r => {
+        posts.push(r.request().postDataJSON().data.picks)
+        return r.fulfill({ status: 409, json: { error: 'Demo refusal' } })
+      })
+      await f.go(p, `#/c/${mine.id}?w=status`)
+      await restored(p)
+      const note = card(p, 'panels').locator('textarea')
+      if (prior) {
+        await card(p, 'accent').getByRole('button', { name: 'I want changes' }).click()
+        await card(p, 'panels').getByRole('checkbox', { name: 'Threads' }).check()
+        await note.fill('Earlier words')
+        await expect.poll(() => p.evaluate(() => Object.values(localStorage).some(s => s.includes('Earlier words')))).toBe(true)
+        await p.reload()
+        await restored(p)
+      }
+      const expected = prior
+        ? { accent: { choice: 'I want changes' }, panels: { ticked: ['Threads'], text: 'Newer words' } }
+        : { panels: { text: 'Newer words' } }
+      const blocked = await inPage(p).locator('body').getAttribute('data-blocked')
+      expect(await note.inputValue()).toBe('Newer words')
+      const saved = await p.locator('body[data-last-draft]').getAttribute('data-last-draft')
+      expect(posts).toEqual([])
+      const send = bar(p).getByRole('button', { name: 'Send all answers' })
+      if (await send.isEnabled()) {
+        await send.click()
+        await bar(p).getByText('Demo refusal').waitFor()
+      }
+      expect.soft(posts).toEqual([expected])
+      expect.soft(JSON.parse(saved!)).toEqual(expected)
+      expect(blocked).toBe('true')
+    } finally { await p.context().close() }
+  }, 30_000)
+}
+
 for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${version}: failed send, two tabs, stored reply and older page`,async()=>{
   const {briefingPage,checkBriefing}=await import('../src/briefing.ts')
   const checked=checkBriefing(await spec('cached'+version))
