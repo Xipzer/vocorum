@@ -118,12 +118,14 @@ const drop = (nonce: string) => {
 
 // The page that sent it has ended, or this is its next one: its files are read back and go on.
 async function adopt(nonce: string) {
-  const c = carried.get(nonce)
-  if (!c || !outbox.uploadingNow().some((o) => o.nonce === nonce)) return void carried.delete(nonce)
+  const c = carried.get(nonce), o = outbox.uploadingNow().find((o) => o.nonce === nonce)
+  if (!c || !o) return void carried.delete(nonce)
   await draftFiles.restore(c.fileKey)
   const there = draftFiles.list(c.fileKey)
   there.forEach(picture)
   c.here = true
+  // Refused in the page before: it goes up again now, and what he sends after it waits again (look).
+  c.stalled = o.stalled
   const lost = c.files.find((f) => !there.some((u) => u.key === f.key))
   if (lost) {
     cancelSend(nonce)

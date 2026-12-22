@@ -330,3 +330,26 @@ test.skipIf(!behaviour)('a reply taken back is a reply again', async () => {
     expect(await box(p).inputValue()).toBe('About that')
   } finally { await s.end() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a file that was refused goes up again after a reload: what he sends then waits behind it', async () => {
+  const s = await scene('Refused, then a reload')
+  const { p, gate } = s
+  try {
+    gate.refuse = () => true
+    await add(p, 'one.txt')
+    await say(p, 'With a file')
+    gate.open = true
+    await row(p, 'With a file').getByRole('button', { name: 'Retry' }).first().waitFor()
+    // From here the hub takes it, slowly.
+    gate.refuse = () => false
+    gate.open = false
+    await p.reload()
+    await expect.poll(() => s.uploads).toEqual(['one.txt', 'one.txt'])
+    await say(p, 'And the rest')
+    await p.waitForTimeout(1500)
+    expect(s.posts).toEqual([])
+    gate.open = true
+    await expect.poll(s.hub).toEqual([['With a file', 'one.txt'], ['And the rest']])
+  } finally { await s.end() }
+}, 60_000)
+
