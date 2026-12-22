@@ -12,6 +12,7 @@ import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 import { plainText } from './sessions.ts'
+import { hideSpoilers } from './spoiler-text.ts'
 
 export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
 // The last message between two sessions, as one line: where it was written, by whom, and when.
@@ -303,7 +304,7 @@ export class Links {
     for (const link of links) {
       const m = found.get(link.messageId)
       if (!m) continue
-      const named = m.content
+      const named = hideSpoilers(m.content)
         .replace(/https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/\d+\/(\d{17,20})(?:\/\d+)?/g, '<#$1>')
         .replace(SESSION, (id) => (this.sessionThread.get(id) ? `<#${this.sessionThread.get(id)}>` : 'another session'))
       const line = plainText(named.split('\n').find((l) => l.trim() && !/^-# /.test(l.trim())) ?? named)

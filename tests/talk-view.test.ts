@@ -39,6 +39,7 @@ test('the call state comes first: connecting, its voice, his voice; then muted, 
 
 test('the words are plain: no markdown marks or list bullets', () => {
   expect(agentWords('**Question:** pick `one`\n- first\n2. second').text).toBe('Question: pick one\nfirst\nsecond')
+  expect(agentWords('The pin is ||hunter2\nand more|| now.').text).toBe('The pin is Spoiler now.')
 })
 
 test('captions are this talk\'s: his turns from before it began are not heard again, and another bot is not the answer', () => {

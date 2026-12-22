@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Mention } from '../web/src/api.ts'
-import { actionable, asks, clearPlan, isError, isOld, firstLine, foldRepeats, groupByChat, needsYou, normalise, routine, showing, shown, splitNeeds } from '../web/src/mention-fold.ts'
+import { actionable, allLines, asks, clearPlan, isError, isOld, firstLine, foldRepeats, groupByChat, needsYou, normalise, routine, showing, shown, splitNeeds } from '../web/src/mention-fold.ts'
 
 let next = 1000
 const mention = (channel: string, author: string, content: string, extra: Partial<Mention['message']> = {}): Mention => ({
@@ -154,4 +154,5 @@ test('the first line hides a spoiler that runs over the line\'s end', () => {
   expect(firstLine('||hunter2 is the pin\nand more|| ok')).toBe('Spoiler ok')
   expect(firstLine('the code: ||hunter2\nis the pin||')).toBe('the code: Spoiler')
   expect(firstLine('`a || b`\n|| c')).toBe('a || b')
+  expect(allLines('**The code**\nis ||hunter2\n\nand more|| ok')).toBe('The code\nis Spoiler ok')
 })

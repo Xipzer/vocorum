@@ -42,10 +42,10 @@ const links = async (device: TestDevice, thread: string) => (await device.json<R
 test('no link and no line comes from a channel whose history a person may not read', async () => {
   await say(OPEN, `<#${SHUT}> a question from the open one`)
   await say(SHUT, `<#${OPEN}> an answer from the shut one`)
-  await say(OTHER, `<#${OPEN}> only said in the shut one`)
+  await say(OTHER, `<#${OPEN}> only said in the shut one, ||hunter2\nand more||`)
   expect((await links(owner, OPEN)).map((l) => [l.id, l.exchange?.text]).sort()).toEqual([
     [SHUT, expect.stringContaining('an answer from the shut one')],
-    [OTHER, expect.stringContaining('only said in the shut one')],
+    [OTHER, expect.stringMatching(/only said in the shut one, Spoiler$/)], // Hidden words stay hidden, over lines too.
   ])
   const seen = JSON.stringify(await links(member, OPEN))
   expect(seen).not.toContain('shut one')

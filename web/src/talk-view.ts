@@ -6,6 +6,7 @@ import type { Message } from './api.ts'
 import type { FigurePhase } from './VoiceFigure.tsx'
 import { isToolLine } from './steps.ts'
 import { plain } from './text.ts'
+import { hideSpoilers } from '../../src/spoiler-text.ts'
 
 export type TalkView = { phase: FigurePhase; label: string; sub: string | null; heard: string | null; said: string | null; ended: boolean; steps: number; agentId: string | null; agentName: string | null }
 
@@ -34,7 +35,7 @@ export function agentWords(content: string): { text: string; steps: number; ende
   let ended = false
   const out: string[] = []
   let fence = false
-  for (const line of content.split('\n')) {
+  for (const line of hideSpoilers(content).split('\n')) {
     if (/^\s*```/.test(line)) {
       if (!fence) out.push('Code omitted.')
       fence = !fence

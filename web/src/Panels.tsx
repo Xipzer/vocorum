@@ -57,7 +57,7 @@ import { useMessageAge, useRunAge } from './message-age.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useTablet, WIDE } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
-import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
+import { allLines, clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
@@ -913,7 +913,7 @@ export function ChatMentions({ channelId, onClose, onJump }: { channelId: string
 }
 
 // A mention opened on the Mentions page: its lines as plain text, the way they were written.
-const fullText = (m: Message) => m.content.split('\n').map((l) => plain(l)).filter(Boolean).join('\n') || summary(m)
+const fullText = (m: Message) => allLines(m.content) || summary(m)
 
 // One mention on the Mentions page, on one line: who, what it says first, when. Repeats of it
 // are counted on the line. Opened, it shows the whole text, and the repeats with their times.
