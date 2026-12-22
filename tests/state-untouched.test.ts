@@ -107,6 +107,26 @@ test('a return in which nothing changed reads again only the chat on screen; one
   } finally { hide(); store.data.messages = {} }
 })
 
+test('an answer asked for before the gap does not say that nothing came in it', async () => {
+  const given = { ...wire(), history: { instance: 'a', versions: { 81: 4, 82: 7 } } } as HubStateIn
+  const asked: Array<{ land: (state: HubStateIn) => void; fail: (error: Error) => void }> = []
+  store.setOnline(true)
+  vi.spyOn(api, 'state').mockResolvedValueOnce({ ...given })
+  await store.loadState()
+  vi.spyOn(api, 'state').mockImplementation(() => new Promise((land, fail) => asked.push({ land, fail })))
+  const read = vi.spyOn(store, 'loadMessages').mockResolvedValue(undefined as never)
+  const page = (version: number) => ({ list: [], hasMore: false, loading: false, staleFrom: '900', readAt: `31:a:${version}` })
+  store.data.messages = { 82: page(7) }
+  try {
+    const before = store.loadState(), back = store.resync()
+    asked[0]!.land({ ...given, history: { instance: 'a', versions: { 81: 4, 82: 7 } } } as HubStateIn)
+    await before
+    asked[1]!.fail(new Error('no hub'))
+    await back
+    expect(read.mock.calls.map(call => call[0])).toEqual(['82'])
+  } finally { store.data.messages = {} }
+})
+
 test('an answer that says the same leaves every row the object it was; a new message alone changes none', async () => {
   const seen: HubStateIn[] = []
   vi.spyOn(api, 'state').mockImplementation(async () => { const state = { ...wire(), history: { instance: 'a', versions: {} }, ...seen.pop() } as unknown as HubStateIn; return state })

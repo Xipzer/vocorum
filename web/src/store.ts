@@ -792,9 +792,6 @@ class Store {
     }
     // Direct messages live with the channels, under the "@me" server, as Discord routes them.
     if (state.private_channels) state.channels = [...state.channels, ...state.private_channels.map((c) => ({ ...c, guild_id: DM_GUILD }))]
-    // Parts the hub says are unchanged are the very objects of the last answer (StateReader). A return takes a chat as
-    // unchanged only by an answer that came since (resync), so each answer has a history of its own.
-    if (state.history) state.history = { ...state.history }
     // Each channel's newest message id is kept apart from the channel (see `lasts`).
     const lasts: Record<string, string> = {}
     const writers: Record<string, string> = {}
@@ -3723,7 +3720,7 @@ class Store {
     this.set({ accessVersion: (this.data.accessVersion ?? 0) + 1, opened: {}, privateReplies: {} })
     forgetMissingImages()
     this.emit('RESYNC', { focus })
-    const previous = this.data.state, answers = this.snapshots
+    const previous = this.data.state, answered = this.stateReadAfterNow()
     // A state load that fails is tried again, and does not hold back the messages.
     window.clearTimeout(this.stateRetry)
     const resuming = this.resuming = Symbol()
@@ -3734,8 +3731,9 @@ class Store {
     this.flushReads()
     const next = this.data.state
     const prior = previous?.history, current = next?.history
-    // Counted, not told by the object: an answer in which nothing changed brings the history it had (state-reader.ts).
-    const comparable = prior && current && this.snapshots !== answers && prior.instance === current.instance && previous?.me.id === next?.me.id
+    // By an answer asked for since, not by the object: one in which nothing changed brings the history it had
+    // (state-reader.ts), and one asked for before the gap knows nothing of what came in it.
+    const comparable = prior && current && answered() && prior.instance === current.instance && previous?.me.id === next?.me.id
     const first: string[] = [], rest: string[] = []
     for (const [id, page] of Object.entries(this.data.messages)) {
       if (this.shown.has(id)) first.push(id)
