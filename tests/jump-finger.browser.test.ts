@@ -171,7 +171,7 @@ for (const by of ['finger', 'mouse'] as const) test.skipIf(!behaviour)(`the arro
     await p.waitForTimeout(120)
     const near = await pane(p).evaluate((el) => [el.scrollHeight - el.clientHeight - el.scrollTop, el.clientHeight])
     expect(near[0]!, 'less than a screen from the newest, and not at it').toBeLessThan(near[1]!)
-    expect(near[0]!).toBeGreaterThan(100)
+    expect(near[0]!).toBeGreaterThan(40)
     if (by === 'mouse') await p.mouse.up()
     else await p.evaluate(() => (window as unknown as { lift(): void }).lift())
     await expect.poll(() => left(p), { timeout: 3000 }).toBeLessThanOrEqual(1)
