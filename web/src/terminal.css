@@ -13,7 +13,7 @@
 .tm-bar { flex: none; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px 4px 16px; background: var(--shell-red); color: #fff; font: 400 13px/18px var(--font); }
 .tm-bar > b { font-weight: 600; }
 .tm-left { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tm-bar.ended { background: var(--fill-control); color: var(--text); }
+.tm-bar.ended { background: var(--fill-control-hover); color: var(--text); }
 .tm-bar.ended > b { color: var(--text-strong); }
 :root { --shell-red: #d22d39; --shell-red-press: #96202a; }
 .tm-end { position: relative; flex: none; height: 28px; padding: 0 12px; border-radius: var(--r-control); background: var(--shell-red-press); color: #fff; font: 600 13px/18px var(--font); }
@@ -54,7 +54,7 @@
 
 /* Above a phone's keyboard, in one row that fits the narrowest. */
 .tm-keys { flex: none; display: flex; gap: 5px; padding: 6px; background: var(--bg-3); }
-.tm-keys > button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0; border-radius: 6px; background: var(--fill-control); color: var(--text-strong); font: 500 14px/20px var(--font); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.tm-keys > button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0; border-radius: 6px; background: var(--fill-control-hover); color: var(--text-strong); font: 500 14px/20px var(--font); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .tm-keys > button:is(:nth-child(-n + 3)) { flex-grow: 1.15; font-size: 13px; }
 .tm-keys > button:last-child { flex-grow: 1.5; font-size: 13px; }
 .tm-keys > button:active { background: var(--fill-press); }
