@@ -33,6 +33,7 @@ beforeAll(async () => {
       import { createRoot } from 'react-dom/client'
       import { useSlashCommand } from './SlashCommand.tsx'
       import { store } from './store.ts'
+      import { failureText } from './failure.ts'
       import { api } from './api.ts'
       import { bindInput } from './input-owner.ts'
       import { saveFiles, loadFiles } from './voiceDraft.ts'
@@ -57,7 +58,7 @@ beforeAll(async () => {
       function Editor() {
         const [command, setCommand] = useState(null), [text, setText] = useState(''), textarea = useRef(null)
         const actions = useSlashCommand({ command, setCommand, text, caret: text.length, textarea, channelId, channels: [], desktop: false,
-          app: null, replaceRange: (a,b,insert) => setText(text.slice(0,a) + insert + text.slice(b)), onResult: (r,n) => receipts.push(n), onError: e => errors.push(e) })
+          app: null, replaceRange: (a,b,insert) => setText(text.slice(0,a) + insert + text.slice(b)), onResult: (r,n) => receipts.push(n), onError: e => errors.push(failureText(e)) })
         run = command ? actions.run : null
         pick = () => actions.pick(spec)
         return <><textarea ref={textarea} onChange={e => setText(e.target.value)} onKeyDown={actions.keyDown} value={text} />{actions.header}{actions.send}</>
