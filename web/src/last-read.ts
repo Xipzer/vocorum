@@ -40,7 +40,8 @@ export function lastRead<T>(name: string, source?: () => T | null | undefined, e
     },
     /** `at`: when it was said, where that was not now. */
     set(value: T, at = Date.now()) {
-      if (!whose()) return
+      // An answer without it says nothing to begin with.
+      if (!whose() || value === undefined || value === null) return
       held.set(name, { at, value })
       fresh.add(name)
     },
@@ -52,6 +53,13 @@ function drop(name: string) {
   held.set(name, null)
   fresh.delete(name)
   try { localStorage.removeItem(PREFIX + name) } catch { /* nothing is kept there */ }
+}
+
+/** After a part could not be drawn: what was kept may be why, and would be so again at each opening. */
+export function forgetLastRead() {
+  try { for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) drop(key.slice(PREFIX.length)) } catch { /* nothing is kept there */ }
+  for (const name of held.keys()) held.set(name, null)
+  fresh.clear()
 }
 
 /** Written as the app is put away, not at each answer. */

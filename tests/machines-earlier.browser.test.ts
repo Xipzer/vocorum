@@ -160,6 +160,28 @@ test.skipIf(!ready)('an outline is quiet among messages, clear over a wallpaper 
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!ready)('what was kept and cannot be drawn is let go: one Reload, and the panel opens again', async () => {
+  const it = await app('desktop')
+  const { p } = it
+  try {
+    await it.start()
+    await it.show('Stats')
+    await panel(p).getByRole('meter', { name: 'CPU' }).first().waitFor()
+    await p.reload()
+    // As an app of another version may have left it.
+    await p.evaluate(() => {
+      const kept = JSON.parse(localStorage.getItem('lastRead:machines-live')!)
+      localStorage.setItem('lastRead:programs', JSON.stringify({ ...kept, value: { rows: 1 } }))
+    })
+    await it.show('Services').catch(() => {})
+    await p.getByText('Something went wrong').waitFor()
+    await p.getByRole('button', { name: 'Reload', exact: true }).click()
+    await p.locator('.chat-header').waitFor()
+    await it.show('Services')
+    await panel(p).getByText('shop-web').first().waitFor()
+  } finally { it.release(); await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('a device the hub signed out keeps none of it', async () => {
   const it = await app('desktop')
   const { p } = it

@@ -9,6 +9,7 @@ import { call } from './api.ts'
 import { applyDisplay, savedDisplay } from './display.ts'
 import { installEmojiCopy } from './emoji.tsx'
 import { keepFresh, uiMounted } from './fresh.ts'
+import { forgetLastRead } from './last-read.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
 import { installStill } from './still.ts'
@@ -59,6 +60,7 @@ class AppBoundary extends Component<{ children: ReactNode }> {
   componentDidCatch(error: unknown, info: ErrorInfo) {
     if (this.caught) return
     this.caught = true
+    forgetLastRead()
     this.setState({ why: fault('app', error, info.componentStack) })
   }
   render() {
