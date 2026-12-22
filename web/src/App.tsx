@@ -2825,7 +2825,8 @@ function Main() {
     setGuildPick(openGuild)
     localStorage.setItem(guildKey, openGuild)
     // Link-only chats do not replace the last selectable row on the rail.
-    if (linkOnly) return
+    // Nor does a chat opened from a rail entry's column: it was opened as that entry's place, not the server's.
+    if (linkOnly || railWanted) return
     localStorage.setItem(lastKey, JSON.stringify({ ...JSON.parse(localStorage.getItem(lastKey) ?? '{}'), [openGuild]: current }))
   }, [current, openGuild, linkOnly])
   // A server removed from the hub: if it was the one picked, or a chat of it is open, the home
@@ -3529,7 +3530,11 @@ function Main() {
     const belongs = (c: Channel) => (c.guild_id ?? state.guild.id) === id
     const available = (c: Channel) => !isDm(c) || !dmClosed(c.id, store.data.closedDms, store.lasts)
     const target = [...state.channels, ...state.threads].find((c) => c.id === last && belongs(c) && available(c)) ?? (id === DM_GUILD ? newest(state.channels.filter(c => isDm(c) && available(c))) : state.channels.find((c) => c.type === 0 && belongs(c)))
-    if (target) setCurrent(target.id)
+    // The server's own press: also a chat a rail entry owns is the server's now.
+    if (target) {
+      setRailLeft(target.id)
+      setCurrent(target.id)
+    }
     // No conversations yet: leave the open channel for the direct messages' own page.
     else if (id === DM_GUILD) goTo('#/dms')
     else {
