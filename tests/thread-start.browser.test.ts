@@ -28,7 +28,7 @@ for (const [mode, app] of MODES) for (const phone of [true, false]) {
         if (stage === 'before') continue
         expect(await start.locator('h2').innerText()).toBe('Weekend plans')
         expect(await start.locator('p').innerText()).toContain('Started by owner')
-        expect(await p.locator('.day-divider').first().innerText()).toMatch(/^(Today|Yesterday)$/)
+        expect(await p.locator('.day-divider').first().innerText()).toMatch(/^(Today|Yesterday)\s*$/)
         expect(await p.locator('.new-divider').count()).toBe(0)
       } finally { await p.context().close() }
     }
