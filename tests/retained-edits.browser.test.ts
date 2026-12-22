@@ -68,11 +68,12 @@ test.each(['deleted', 'edited'] as const)('a live change during a jump: %s', asy
   const s = thread()
   const gate = Promise.withResolvers<Awaited<ReturnType<typeof api.messagesAfter>>>()
   vi.spyOn(api, 'messagesAfter').mockReturnValueOnce(gate.promise)
-  vi.spyOn(api, 'messages').mockResolvedValueOnce({ messages: [row('9', 'Target')], hasMore: false })
+  vi.spyOn(api, 'messages').mockResolvedValueOnce({ messages: [], hasMore: false })
   const load = s.loadJumpWindow('8', '9', () => true, new Set(), () => {})
   if (kind === 'edited') s.apply('MESSAGE_UPDATE', row('10', 'Changed', 100))
   else s.apply('MESSAGE_DELETE', { channel_id: '8', id: '10' })
-  gate.resolve({ messages: [row('10', 'Original')], hasMore: false })
+  // The target comes with what follows it: both sides are asked for at once.
+  gate.resolve({ messages: [row('9', 'Target'), row('10', 'Original')], hasMore: false })
   await load
   expect(s.data.messages['8']!.list.find(m => m.id === '10')?.content).toBe(kind === 'edited' ? 'Changed' : undefined)
 })

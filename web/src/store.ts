@@ -786,6 +786,9 @@ class Store {
     }
     // Direct messages live with the channels, under the "@me" server, as Discord routes them.
     if (state.private_channels) state.channels = [...state.channels, ...state.private_channels.map((c) => ({ ...c, guild_id: DM_GUILD }))]
+    // Parts the hub says are unchanged are the very objects of the last answer (StateReader). A return takes a chat as
+    // unchanged only by an answer that came since (resync), so each answer has a history of its own.
+    if (state.history) state.history = { ...state.history }
     // Each channel's newest message id is kept apart from the channel (see `lasts`).
     const lasts: Record<string, string> = {}
     const writers: Record<string, string> = {}
