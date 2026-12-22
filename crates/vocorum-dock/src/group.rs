@@ -406,6 +406,8 @@ pub struct DockGroup {
     repair: u64,
     sent: u64,
     received: BTreeMap<DeviceId, u64>,
+    /// Numbers of each sender that were skipped and have not come yet: asked for again, cleared when they come.
+    missing: BTreeMap<DeviceId, BTreeSet<u64>>,
     pending: Option<(String, Vec<DeviceId>)>,
     pending_hash: Option<String>,
     history: Vec<Taken>,
@@ -419,6 +421,8 @@ struct GroupState {
     repair: u64,
     sent: u64,
     received: BTreeMap<DeviceId, u64>,
+    #[serde(default)]
+    missing: BTreeMap<DeviceId, BTreeSet<u64>>,
     pending: Option<(String, Vec<DeviceId>)>,
     #[serde(default)]
     pending_hash: Option<String>,
@@ -437,12 +441,13 @@ pub struct Taken {
 }
 
 const HISTORY_KEPT: usize = 256;
+const MISSING_KEPT: usize = 1024;
 
 impl DockGroup {
     /// A new group with this device alone in it.
     fn create_inner(me: &Identity, dock: &str, repair: u64) -> Result<Self, DockError> {
         let group = MlsGroup::new_with_group_id(&me.provider, &me.signer, &create_config(), group_id(dock, repair), me.credential.clone()).map_err(mls)?;
-        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), pending: None, pending_hash: None, history: vec![], candidate: false })
+        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), pending: None, pending_hash: None, history: vec![], candidate: false })
     }
 
     fn key(&self) -> String {
@@ -450,7 +455,7 @@ impl DockGroup {
     }
 
     fn save(&self, me: &Identity) -> Result<(), DockError> {
-        let state = GroupState { repair: self.repair, sent: self.sent, received: self.received.clone(), pending: self.pending.clone(), pending_hash: self.pending_hash.clone(), history: self.history.clone() };
+        let state = GroupState { repair: self.repair, sent: self.sent, received: self.received.clone(), missing: self.missing.clone(), pending: self.pending.clone(), pending_hash: self.pending_hash.clone(), history: self.history.clone() };
         me.provider.set_group_state(&self.key(), &serde_json::to_string(&state).map_err(|_| DockError::Malformed)?)?;
         Ok(())
     }
@@ -470,7 +475,12 @@ impl DockGroup {
         let Some(state) = me.provider.group_state(key)? else { return Ok(None) };
         let state: GroupState = serde_json::from_str(&state).map_err(|_| DockError::Malformed)?;
         let group = MlsGroup::load(me.provider.storage(), &group_id(dock, state.repair)).map_err(mls)?.ok_or(DockError::Store("group state missing".into()))?;
-        Ok(Some(Self { group, dock: dock.into(), repair: state.repair, sent: state.sent, received: state.received, pending: state.pending, pending_hash: state.pending_hash, history: state.history, candidate }))
+        Ok(Some(Self { group, dock: dock.into(), repair: state.repair, sent: state.sent, received: state.received, missing: state.missing, pending: state.pending, pending_hash: state.pending_hash, history: state.history, candidate }))
+    }
+
+    /// The numbers still missing from each sender, to ask for again (rule 6).
+    pub fn missing(&self) -> &BTreeMap<DeviceId, BTreeSet<u64>> {
+        &self.missing
     }
 
     pub fn has_pending(&self) -> bool {
@@ -709,7 +719,7 @@ impl DockGroup {
         let is_repair = matches!(how, JoinAs::Repair { .. });
         let group = staged.into_group(&me.provider).map_err(mls)?;
         trust.highest_repair.insert(dock.into(), repair);
-        let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), pending: None, pending_hash: None, history: vec![], candidate: false };
+        let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), pending: None, pending_hash: None, history: vec![], candidate: false };
         if is_repair {
             joined.record(-1, hash_b64url(welcome_bytes));
         }
@@ -829,6 +839,16 @@ impl DockGroup {
                 let last = self.received.get(&claimed).copied().unwrap_or(0);
                 let missing_before = payload.n.saturating_sub(last.saturating_add(1));
                 self.received.insert(claimed.clone(), last.max(payload.n));
+                let gaps = self.missing.entry(claimed.clone()).or_default();
+                if payload.n > last {
+                    // Kept bounded: a sender that skips thousands is out of step, not missing a few.
+                    gaps.extend((last + 1..payload.n).take(MISSING_KEPT));
+                } else {
+                    gaps.remove(&payload.n);
+                }
+                if gaps.is_empty() {
+                    self.missing.remove(&claimed);
+                }
                 if !payload.r.is_empty() {
                     let mine = trust.pins.get(me.id()).map(|p| &p.person);
                     let from_other_person = trust.pins.get(&claimed).map(|p| &p.person) != mine;

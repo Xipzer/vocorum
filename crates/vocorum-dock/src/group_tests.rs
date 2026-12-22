@@ -702,3 +702,17 @@ fn a_repair_number_far_ahead_is_refused_so_one_is_always_left() {
         assert_eq!(b1.trust.highest_repair.get(DOCK), Some(&0));
     }
 }
+
+#[test]
+fn rule_6_missing_numbers_are_kept_until_they_come() {
+    let (_, _, mut a1, mut b1) = docked();
+    let (one, two, three, four) = (a1.send("one"), a1.send("two"), a1.send("three"), a1.send("four"));
+    text(b1.receive(&one, None));
+    assert_eq!(text(b1.receive(&four, None)), ("four".into(), 2));
+    let from = a1.me.id().to_string();
+    assert_eq!(b1.g().missing().get(&from), Some(&[2u64, 3].into()));
+    assert_eq!(text(b1.receive(&three, None)).0, "three");
+    assert_eq!(b1.g().missing().get(&from), Some(&[2u64].into()));
+    assert_eq!(text(b1.receive(&two, None)).0, "two");
+    assert!(b1.g().missing().is_empty());
+}
