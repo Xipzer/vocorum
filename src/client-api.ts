@@ -1176,7 +1176,8 @@ export class ClientApi {
     const mentioned = (row: { content: string }) => [...new Set([...row.content.matchAll(/<@!?(\d{1,20})>/g)].map((m) => m[1]!))]
     const authorIds = [...new Set([...rows.map((row) => row.authorId), ...rows.flatMap(mentioned)])]
     const authors = new Map((await this.prisma.user.findMany({ where: { id: { in: authorIds } } })).map((user) => [user.id, user]))
-    const reactions = await this.prisma.reaction.findMany({ where: { messageId: { in: rows.map((row) => row.id) } } })
+    // In the order they were first added: the table's index would give them by user and emoji.
+    const reactions = (await this.prisma.reaction.findMany({ where: { messageId: { in: rows.map((row) => row.id) } } })).sort((a, b) => a.id - b.id)
     // origin: 'discord' for messages mirrored from Discord; discord_echo: the Discord copy of one typed here.
     const origins = await this.hub.mirror.origins(rows.map((row) => row.id))
     const ballots = await this.hub.store.pollCounts(rows.filter(row => row.extra?.includes('"poll"') && !origins.has(row.id)).map(row => row.id), v.userId)
