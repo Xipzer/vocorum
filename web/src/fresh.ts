@@ -1,6 +1,6 @@
 // An open page keeps running the build it loaded, so after the hub is updated a browser tab or
 // the Home Screen app would show the old interface until someone reloaded it. Each time the
-// connection to the hub comes back, the page asks which build the hub serves now, and moves to it
+// connection to the hub comes back, and when the hub says it serves another build, the page asks which build the hub serves now, and moves to it
 // when that costs the person nothing: at once if they are not looking (the page is hidden) or have
 // only just come back to it, otherwise the next time the page is hidden or has sat untouched for
 // five minutes. Never during a call, a recording, an upload or an open shell. Typed drafts survive a reload.
@@ -49,8 +49,8 @@ function typing() {
   return el instanceof HTMLElement && el.isContentEditable && (el.textContent ?? '').trim() !== ''
 }
 
-/** `onReconnect` calls back each time the connection to the hub has come back. */
-export function keepFresh(onReconnect: (check: () => void) => void) {
+/** `onMaybeNew` calls back each time the connection to the hub has come back, or the hub says it serves another build. */
+export function keepFresh(onMaybeNew: (check: () => void) => void) {
   const loaded = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/"]')?.getAttribute('src') ?? null
   // The dev server has no build.
   if (!loaded) return
@@ -101,7 +101,7 @@ export function keepFresh(onReconnect: (check: () => void) => void) {
     void check({ hiddenMs: typeof away === 'number' ? away : undefined })
   })
   window.setInterval(native ? () => void check() : () => move(), 60_000)
-  onReconnect(() => void check())
+  onMaybeNew(() => void check())
 }
 
 /** Runs `fn` once: at the next frame, or after a second when no frame comes (a window that is not shown gets none). */

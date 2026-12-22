@@ -1081,6 +1081,7 @@ export class Hub {
       await this.reload()
       return sendJson(res, 200, { ok: true })
     }
+    if (pathname === '/admin/app' && req.method === 'POST') return sendJson(res, 200, await this.updates.serveApp((await readJson(req))['version']))
     if (pathname === '/admin/last-call' && req.method === 'POST') {
       const { within_ms } = await readJson<{ within_ms?: unknown }>(req).catch(() => ({ within_ms: undefined }))
       return sendJson(res, 200, await this.lastCall(typeof within_ms === 'number' && Number.isFinite(within_ms) ? within_ms : undefined))

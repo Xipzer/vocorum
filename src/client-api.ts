@@ -164,7 +164,8 @@ export class ClientApi {
 
   constructor(
     private readonly hub: Hub,
-    readonly webDir: string,
+    // The built app. A version that changes the app alone moves it (updates.ts serveApp).
+    public webDir: string,
   ) {}
 
   private get prisma() {

@@ -14,7 +14,7 @@ import { appInfo, invoke, native } from './native.ts'
 import { changeHub, checkUpdates, desktopUpdates, holdsApp, hubAsks, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
 
 type Status = ReturnType<typeof useUpdates>
-const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub’s data', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
+const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub’s data', restart: 'Restarting the hub', app: 'Putting the new app in place', rollback: 'Putting the previous version back' }
 const ORDER = ['backup', 'download', 'build', 'check', 'restart']
 
 /** What the update arrow does, or null while nothing waits for him: Settings > Updates says when a hub that updates itself installs next. */
@@ -104,7 +104,8 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const run = hub?.run
   const failed = !running && run?.status === 'failed'
   const step = running ? run?.status === 'running' ? run.step : 'backup' : null
-  const progress = step ? Math.max(0, ORDER.indexOf(step)) + 1 : 0
+  // 'app' stands in for the restart when only the app is new.
+  const progress = step ? Math.max(0, ORDER.indexOf(step === 'app' ? 'restart' : step)) + 1 : 0
   const loading = owner && !hub && !hubError
   // A pending hub version is the action unless the hub installs it itself and this app has one ready.
   const first = pending(hub).length > 0 && (!app || holdsApp(status))
@@ -123,7 +124,7 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
     : manual && !desktopUpdates ? 'Updated by hand'
     : !canCheck ? 'Update checks are off'
     : checked?.supported || desktopUpdates ? 'Vocorum is up to date' : 'Not checked yet'
-  const note = step ? `${STEPS[step] ?? 'Updating'}. Vocorum reconnects automatically.`
+  const note = step ? `${STEPS[step] ?? 'Updating'}.${step === 'app' ? '' : ' Vocorum reconnects automatically.'}`
     : installing === 'app' ? 'The app will restart when the update is installed.'
     : checking || loading ? null
     : first && alone ? `Installs by itself after ${alone}, with everything new by then.`

@@ -267,11 +267,15 @@ export class Telemetry {
     this.on = row ? Number(row['value']) === 1 : this.byDefault
     const [gen] = (await this.hub.store.db.execute({ sql: 'SELECT value FROM hub_flags WHERE name = ?', args: [GENERATION] })).rows
     this.gen = gen ? Number(gen['value']) : 1
-    const webDir = this.hub.options.webDir ?? path.resolve(import.meta.dirname, '../web/dist')
-    this.classes = classVocabulary(webDir)
-    this.ours = servedScript(webDir)
+    this.readApp()
     this.pages = new Set(this.hub.extensions.map((x) => x.id))
     this.prune()
+  }
+
+  /** The names the app may send are those of the app this hub serves. */
+  readApp() {
+    this.classes = classVocabulary(this.hub.api.webDir)
+    this.ours = servedScript(this.hub.api.webDir)
   }
 
   async set(on: boolean) {

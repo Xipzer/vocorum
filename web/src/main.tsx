@@ -35,7 +35,7 @@ installTelemetry({
   subscribe: store.subscribe,
   send: (batch, keepalive) => call<{ on: boolean; gen?: number }>('/client/telemetry', { method: 'POST', json: batch, keepalive }),
 })
-keepFresh((check) => store.onEvent((type) => void (type === 'RESYNC' && check())))
+keepFresh((check) => store.onEvent((type) => void ((type === 'RESYNC' || type === 'APP_BUILD') && check())))
 
 // Committed with the rest of the tree, or not at all: the desktop and phone apps keep an interface
 // update only once it has said this (fresh.ts).

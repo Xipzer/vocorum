@@ -72,7 +72,12 @@ export type UpdateSource = {
   every?: number
   // A sentence saying why an install by itself should wait a little (the version installed a
   // moment ago is still being watched, say), or null. The owner's own Update does not ask.
-  holdOff?(repo: string): Promise<string | null>
+  // app: for a version in which only the app is new.
+  holdOff?(repo: string, app?: boolean): Promise<string | null>
+  // The folder in which `target` stands ready, when its hub is the very program that runs from `repo`
+  // and only the app is new; else null. It goes in with no restart (Updates.serveApp), and so with
+  // nothing to keep apart, no agent to wait for and nothing to try on a copy of the data.
+  appOf?(repo: string, target: string): Promise<string | null>
   // Its install backs the databases up itself before it changes anything, and goes back to that.
   // The whole-hub backup, which copies gigabytes of files, is then not repeated at each of many
   // installs a day: apply() takes one only when the last is older than WHOLE_BACKUP_EVERY.
@@ -462,6 +467,7 @@ export class UpdateRefused extends HttpError {
 // when the owner asks or by itself in auto mode (installsNow says when).
 export class Updates {
   private timer: NodeJS.Timeout | null = null
+  // The folder of the version that runs. A version that changes the app alone moves it (serveApp).
   private repo = path.resolve(import.meta.dirname, '..')
   private checking: Promise<Checked> | null = null
   private quiet: NodeJS.Timeout | null = null
@@ -546,9 +552,26 @@ export class Updates {
     return this.checking
   }
 
+  private async onlyApp(target: string) {
+    return Boolean(await source(this.repo).appOf?.(this.repo, target).catch(() => null))
+  }
+
   private async readKept(checked: Checked | undefined) {
     const hours = this.hub.options.config.updatesApart
-    this.kept = checked?.supported && checked.target ? await keptUntil(source(this.repo), this.repo, checked.target, hours == null ? AUTO_APART : hours * HOUR) : null
+    this.kept = checked?.supported && checked.target && !(await this.onlyApp(checked.target)) ? await keptUntil(source(this.repo), this.repo, checked.target, hours == null ? AUTO_APART : hours * HOUR) : null
+  }
+
+  // POST /admin/app { version }, from what installs a version in which only the app is new: this hub
+  // serves that app from now on, and its open pages hear of it (web fresh.ts). Nothing restarts.
+  async serveApp(version: unknown) {
+    const folder = typeof version === 'string' ? ((await source(this.repo).appOf?.(this.repo, version)) ?? null) : null
+    if (!folder) throw new HttpError(409, 'That version is not ready, or its hub is another program: it is installed with a restart')
+    this.repo = folder
+    this.hub.api.webDir = path.join(folder, 'web/dist')
+    this.hub.telemetry.readApp()
+    this.hub.events.send('APP_BUILD', {})
+    void this.check().catch(() => {})
+    return { ok: true }
   }
 
   // What the hub installs next by itself, if anything. A version that failed is not tried again by
@@ -566,7 +589,12 @@ export class Updates {
     this.quiet = null
     const checked = this.next(load(this.paths))
     if (!checked) return
-    void this.readKept(checked).then(() => waitsFor(this.hub.options.config, this.hub.sessions.list(), source(this.repo), this.repo, this.kept))
+    void this.readKept(checked)
+      .then(async () => {
+        const from = source(this.repo)
+        if (await this.onlyApp(checked.target!)) return (await from.holdOff?.(this.repo, true).catch(() => null)) ? 60_000 : 0
+        return waitsFor(this.hub.options.config, this.hub.sessions.list(), from, this.repo, this.kept)
+      })
       .then((ms) => {
         if (ms) this.quiet = setTimeout(() => this.installWhenQuiet(), ms).unref()
         // Looking takes a moment: he may have switched it off meanwhile.

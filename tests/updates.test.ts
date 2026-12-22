@@ -322,6 +322,65 @@ test('installs by itself are three hours apart; the owner\'s own Update and a ch
   }
 })
 
+test('a version in which only the app is new goes in at once and restarts nothing: open pages hear of it and get it', async () => {
+  const t = await startTestHub()
+  const next = path.join(work, 'next-app')
+  fs.mkdirSync(path.join(next, 'web/dist/assets'), { recursive: true })
+  fs.writeFileSync(path.join(next, 'web/dist/index.html'), '<!doctype html><title>the next app</title>')
+  fs.writeFileSync(path.join(next, 'web/dist/assets/index-next.css'), '.brand-new-part{}')
+  const old = 'a'.repeat(40), target = 'b'.repeat(40)
+  const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
+  const from: string[] = []
+  let ready = false, holds = false
+  updateSources.push({
+    runs: () => true, commit: async (repo) => (repo === next ? target : old), installedAt: async () => Date.now() - 60_000,
+    appOf: async (repo, version) => (ready && repo !== next && version === target ? next : null),
+    // The watch of the version that went in a minute ago is about its hub, not about the app.
+    holdOff: async (_repo, app) => (app && !holds ? null : 'Not now.'),
+    look: async (repo) => (from.push(repo), { current: release(repo === next ? target : old, 'Runs'), source: 'test', target: repo === next ? null : target, available: repo === next ? [] : [release(target, 'New')], blocked: null }),
+    install: async () => {},
+  })
+  const begin = vi.spyOn(t.hub.updates as unknown as { begin(): Promise<void> }, 'begin').mockResolvedValue()
+  const looked = async () => {
+    begin.mockClear()
+    await t.hub.updates.check()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    return begin.mock.calls.length
+  }
+  const admin = (version: unknown) => fetch(`${t.hub.localUrl}/admin/app`, { method: 'POST', headers: { authorization: `Bearer ${fs.readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify({ version }) })
+  try {
+    const owner = await pairedDevice(t.hub, 'owner-laptop')
+    const told = vi.spyOn(t.hub.events, 'send')
+    // An agent works, and the last install is a minute ago: a version with a new hub waits for both.
+    await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'auto' } })
+    vi.spyOn(t.hub.sessions, 'list').mockReturnValue([{ state: 'busy' }] as never)
+    expect(await looked()).toBe(0)
+    expect((await owner.json('/client/hub/update')).kept_until).toBeGreaterThan(Date.now())
+    // Not ready, or another hub: refused, and nothing has moved.
+    expect((await admin(target)).status).toBe(409)
+    expect((await admin(undefined)).status).toBe(409)
+    expect(await (await owner.fetch('/')).text()).toContain('<title>hub</title>')
+    ready = true
+    expect(await looked()).toBe(1)
+    expect((await owner.json('/client/hub/update')).kept_until).toBeNull()
+    holds = true
+    expect(await looked()).toBe(0)
+
+    expect((await admin(target)).status).toBe(200)
+    // To every open page, whoever's it is.
+    expect(told).toHaveBeenCalledWith('APP_BUILD', {})
+    expect(await (await owner.fetch('/')).text()).toContain('the next app')
+    // What is new is looked for from the version that runs now.
+    await waitFor(() => from.at(-1) === next)
+    expect(t.hub.telemetry.classes.has('brand-new-part')).toBe(true)
+    expect((await owner.json('/client/hub/update')).checked).toMatchObject({ target: null, current: { commit: target } })
+  } finally {
+    updateSources.pop()
+    vi.restoreAllMocks()
+    await t.cleanup()
+  }
+})
+
 test('only an install that will come by itself is announced, and switching it off stops one that is about to start', async () => {
   const t = await startTestHub()
   const HOUR = 3_600_000
