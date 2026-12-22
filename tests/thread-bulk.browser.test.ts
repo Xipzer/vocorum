@@ -276,7 +276,9 @@ check('Ctrl and Shift pick threads; one dialog moves them all, and Escape ends t
   await expect.poll(() => calls.length - before).toBe(3)
   expect(calls.slice(before).map((c) => [c.model, c.variant, c.scope])).toEqual(Array(3).fill(['anthropic/claude-fable-5-2', 'high', 'session']))
   expect(calls.slice(before).map((c) => c.channelId).sort()).toEqual(ids.slice(0, 3).sort())
-  // The cards follow the bot's receipts.
+  // The cards follow the bot's receipts. The dialog has gone first: Playwright scrolls to get at a row something covers,
+  // and a card the list scrolls under stays away until the pointer moves again.
+  await p.locator('.overlay').waitFor({ state: 'detached' })
   await row(p, ids[2]!).hover()
   await expect.poll(() => p.locator('.thread-peek-model-name').textContent()).toBe('Claude Fable 5.2')
   await p.keyboard.press('Escape')
