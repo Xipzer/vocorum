@@ -208,11 +208,16 @@ test.skipIf(!ready)("the screen's colours are the theme's tokens and follow a th
       probe.remove()
       return value
     }, name)
+  // With no theme saved the app is in Dark, which has a colour for code.
+  expect(await page.evaluate(() => document.documentElement.dataset['theme'])).toBe('dark')
+  const dark = await token('--code-bg')
+  await expect.poll(bg).toBe(dark)
   // Ours has no --code-bg: the screen is on --bg-3, as a code block is.
+  await page.evaluate(() => document.documentElement.removeAttribute('data-theme'))
+  expect(await token('--bg-3')).not.toBe(dark)
   await expect.poll(bg).toBe(await token('--bg-3'))
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-  await expect.poll(bg).toBe(await token('--code-bg'))
-  await page.evaluate(() => document.documentElement.removeAttribute('data-theme'))
+  await expect.poll(bg).toBe(dark)
 }, 30_000)
 
 test.skipIf(!ready)('what the hub itself lacks is said once, not on every machine', async () => {

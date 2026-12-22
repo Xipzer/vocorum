@@ -12,7 +12,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
-const TOKEN: Record<string, string> = { info: '--accent', running: '--accent', waiting: '--warn', stale: '--warn', done: '--ok', failed: '--danger', idle: '--line-raised' }
+const TOKEN: Record<string, string> = { info: '--accent-mark', running: '--accent-mark', waiting: '--warn', stale: '--warn', done: '--ok', failed: '--danger', idle: '--line-raised' }
 const JOBS = { running: 'stale-run', stalled: 'stale-stalled', done: 'stale-done', failed: 'stale-failed' } as const
 type JobState = keyof typeof JOBS
 
@@ -163,9 +163,10 @@ test('the Workspace kit carries the same edge formula and map, in its own tokens
   const kit = fs.readFileSync(path.resolve(import.meta.dirname, '../web/workspace-kit/v3/kit.css'), 'utf8')
   const app = fs.readFileSync(path.resolve(import.meta.dirname, '../web/src/card-edges.css'), 'utf8')
   for (const [state, name] of Object.entries(TOKEN)) {
-    const rule = (css: string, prefix: string) => new RegExp(`\\[data-edge='${state}'\\][^{]*\\{ --${prefix}edge: var\\(--${prefix}${name.slice(2)}\\); \\}`).test(css)
-    expect(rule(app, ''), `app ${state}`).toBe(true)
-    expect(rule(kit, 'vk-'), `kit ${state}`).toBe(true)
+    const rule = (css: string, name: string, prefix: string) => new RegExp(`\\[data-edge='${state}'\\][^{]*\\{ --${prefix}edge: var\\(--${prefix}${name.slice(2)}\\); \\}`).test(css)
+    expect(rule(app, name, ''), `app ${state}`).toBe(true)
+    // The app's accent as a mark keeps contrast with an accent he chose; a page only has its theme's own.
+    expect(rule(kit, name.replace('-mark', ''), 'vk-'), `kit ${state}`).toBe(true)
   }
   // The same shape in both: a layer the card's size with its radius, coloured for its first 4px.
   for (const css of [app, kit]) {
