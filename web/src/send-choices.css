@@ -52,7 +52,8 @@
 .hold-way[data-over] .hold-way-label { color: var(--accent-glyph); }
 .hold-way[data-over] .hold-way-sub { color: color-mix(in srgb, var(--accent-glyph) 80%, transparent); }
 .hold-way[data-over] .hold-way-icon { background: color-mix(in srgb, var(--accent-glyph) 18%, transparent); color: var(--accent-glyph); }
-.hold-way[aria-disabled='true'] { opacity: var(--disabled-opacity); }
+/* What it says is faint, its ground is not: the chat showed through the words. */
+.hold-way[aria-disabled='true'] :is(.hold-way-text, .hold-way-icon) { opacity: var(--disabled-opacity); }
 @keyframes hold-fade { from { opacity: 0; } }
 :where(html:not([data-motion='reduce'])) .composer .send[data-holding] { scale: 0.9; transition: scale 120ms; }
 /* Each springs out of Send in turn, a little past its place, and the one under the thumb swells: the first motion

@@ -2139,6 +2139,10 @@ test.skipIf(!after)('hold: on a phone the ways pop up from Send; slide and let g
     await page.waitForTimeout(100)
     expect(await menu.locator('[data-over]').count()).toBe(0)
     await still(page, 'hold-idle-phone')
+    // The way that is not to be had is faint, and still hides the chat behind its words.
+    const faint = (part: string) => menu.locator(`.hold-way[data-way=queue]${part}`).evaluate((el) => Number(getComputedStyle(el).opacity))
+    expect(await faint('')).toBe(1)
+    expect(await faint(' .hold-way-text')).toBeLessThan(1)
     await touch('touchEnd')
     await page.waitForTimeout(300)
     expect(posts()).toBe(before + 2)
