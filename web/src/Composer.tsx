@@ -79,11 +79,11 @@ const extension = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? ''
 // While a file waits for the hub, its timer's next try counted down: a file that only goes when
 // the connection returns has no time to show (draft.ts sets retryAt with the timer itself).
 function RetryIn({ at, short }: { at?: number; short?: boolean }) {
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(() => performance.now())
   useEffect(() => {
     if (!at) return
-    setNow(Date.now())
-    const tick = window.setInterval(() => setNow(Date.now()), 1000)
+    setNow(performance.now())
+    const tick = window.setInterval(() => setNow(performance.now()), 1000)
     return () => window.clearInterval(tick)
   }, [at])
   if (!at) return null
@@ -323,12 +323,12 @@ function FilePreview({ name, alt, image, video, from }: { name: string; alt: str
           retryAt = 0
           interrupted = false
           el.load()
-        }, Math.max(0, retryAt - Date.now()))
+        }, Math.max(0, retryAt - performance.now()))
       }
     }
     const unavailable = () => {
       if (!image || !interrupted) return setFailed(true)
-      retryAt = Date.now() + 1000
+      retryAt = performance.now() + 1000
       visibility()
     }
     if (image) document.addEventListener('visibilitychange', visibility)

@@ -92,6 +92,20 @@ test('the connection comes back: what went out on the old one goes again at once
   expect(waiting()).toBe(0)
 })
 
+test('the phone slept over a send: it goes again as he returns, though the page\'s own clock stood still', async () => {
+  await begin()
+  const post = vi.spyOn(api, 'send').mockImplementationOnce(never).mockImplementation(async (channel, body) => message(channel, body))
+  outbox.send({ channelId, content: 'one' })
+  await vi.advanceTimersByTimeAsync(0)
+  const page = performance.now()
+  vi.spyOn(performance, 'now').mockReturnValue(page)
+  vi.setSystemTime(Date.now() + 60_000)
+  events.dispatchEvent(new Event('online'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(said(post)).toEqual(['one', 'one'])
+  expect(waiting()).toBe(0)
+})
+
 test('the page connects just after a send has gone: it is not asked twice', async () => {
   await begin()
   const answer = Promise.withResolvers<Message>()

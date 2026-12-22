@@ -717,7 +717,8 @@ const ANSWER_WAIT = 20_000
 // The send now with the hub. `asking` ends its request; `received` only stops waiting for its answer: the
 // message is in the chat, and what waits behind it goes now.
 let asking: AbortController | undefined
-let asked = 0
+// When it went, by both clocks: the page's own stands still while a phone sleeps, and the device's may be set back.
+let asked = { page: 0, device: 0 }
 let received: (() => void) | undefined
 let again = false
 let timer: number | undefined
@@ -879,7 +880,7 @@ const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { rec
   ...(o.reply && { message_reference: { message_id: o.reply.id }, allowed_mentions: { replied_user: o.reply.ping } }),
   ...deliveryFields(o),
   ...(o.secretOk && { secret_ok: true }),
-}, signal), (asked = Date.now(), asking = new AbortController()))])
+}, signal), (asked = { page: performance.now(), device: Date.now() }, asking = new AbortController()))])
 
 // Words that may name one of the server's emoji (":party:") are kept and shown as typed until its list has come.
 // They wait only a moment for it: a list that does not come, or is refused, lets them go as they are.
@@ -1102,7 +1103,7 @@ const back = () => {
   void drain()
   // A send left unanswered went out on the connection that has just been lost: it goes again now. One
   // that has only just gone (the page's first connection comes right after it) is on its way.
-  if (keepsNonces() && Date.now() - asked > 3_000) asking?.abort()
+  if (keepsNonces() && Math.max(performance.now() - asked.page, Date.now() - asked.device) > 3_000) asking?.abort()
   for (const l of backs) l()
   remind()
 }

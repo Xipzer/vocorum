@@ -131,7 +131,7 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
  *  again under the new name; a library item is uploaded at Send, under the name it has by then.
  *  `progress`: the part of a library item sent so far, 0 to 1. `waiting`: its upload could not
  *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it.
- *  `retryAt`: while it waits, when its timer tries again by itself (ms since 1970). */
+ *  `retryAt`: while it waits, when its timer tries again by itself (performance.now(): a clock corrected meanwhile moves nothing). */
 export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean }
 /** What a reload finds of it. No bytes: no room to keep them, it comes back from the hub. */
 export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; attachment?: Attachment; library?: LibraryItem }
@@ -364,7 +364,7 @@ export function createDraftFiles(deps: {
           // it. Any other miss begins the timer's next wait.
           const tries = was?.early ? was.tries : (was?.tries ?? 0) + 1
           const wait = was?.early ? Math.max(AGAIN_MS[0]!, was.due - now) : AGAIN_MS[Math.min(tries - 1, AGAIN_MS.length - 1)]!
-          patch(home(draft, key), key, { waiting: true, retryAt: Date.now() + wait, progress: undefined })
+          patch(home(draft, key), key, { waiting: true, retryAt: performance.now() + wait, progress: undefined })
           timers.set(key, { tries, at: now, due: now + wait, hurried: Boolean(was?.early), early: false, timer: again(draft, key, wait) })
           return new Promise<Promise<Attachment | null>>((resolve) => later.set(key, resolve)).then((next) => next)
         }
@@ -578,7 +578,7 @@ export function createDraftFiles(deps: {
           const going = timers.get(u.key)
           if (going) going.early = true
         }, left)
-        patch(draft, u.key, { retryAt: Date.now() + left })
+        patch(draft, u.key, { retryAt: performance.now() + left })
       }
     },
     /** A send the hub refused: its files go back into the box they were sent from, already up. */

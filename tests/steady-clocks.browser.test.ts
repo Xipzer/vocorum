@@ -26,6 +26,7 @@ beforeAll(async () => {
         contents: fs.readFileSync(file, 'utf8') + `\nexport { Elapsed, Strip, Pill }`,
         loader: 'tsx',
       }))
+      b.onLoad({ filter: /\/Composer\.tsx$/ }, ({ path: file }) => ({ contents: fs.readFileSync(file, 'utf8') + `\nexport { RetryIn }`, loader: 'tsx' }))
       b.onLoad({ filter: /\/extensions\.tsx$/ }, () => ({ contents: 'export const extensions = []' }))
       b.onLoad({ filter: /pdf\.worker\.min\.mjs$/ }, () => ({ contents: 'export default ""' }))
       b.onResolve({ filter: /.*/ }, args => args.kind === 'url-token' ? { path: args.path, external: true } : undefined)
@@ -39,6 +40,8 @@ beforeAll(async () => {
       import { store } from './store.ts'
       import { useWork } from './working.ts'
       import { released, feltSince } from './perf.ts'
+      import { createDraftFiles } from './draft.ts'
+      import { RetryIn } from './Composer.tsx'
       import { Elapsed, Strip, Pill } from './Voice.tsx'
       import { join, leave, useVoice } from './voice.ts'
       const w = window
@@ -72,6 +75,14 @@ beforeAll(async () => {
         )
       }
       w.t = { installPinch, plainListen, followFork, forkToOpen, store, released, feltSince }
+      // A file whose try did not reach the hub, waiting for the next one.
+      w.waits = async () => {
+        const files = createDraftFiles({ upload: () => Promise.reject(new Error('unreached')), unreached: () => true, fetchBack: async () => null, keep: { load: async () => undefined, save: async () => undefined } })
+        files.add('box', [new File(['x'], 'a.txt', { type: 'text/plain' })])
+        files.begin('box')
+        while (!files.list('box')[0]?.retryAt) await new Promise(done => setTimeout(done, 10))
+        createRoot(document.body.appendChild(document.createElement('section'))).render(<RetryIn at={files.list('box')[0].retryAt} />)
+      }
       function Host() {
         const [hint, setHint] = useState(false)
         w.setHint = setHint
@@ -168,6 +179,16 @@ check('call time advances normally after a wall clock jump', async () => {
   await p.evaluate(() => (window as unknown as { step(ms: number): void }).step(120_000))
   await wait(1250)
   expect.soft(await call.textContent()).toMatch(/^1:0[1-9]$/)
+})
+
+check('a file that waits for the hub counts down its wait, the wall clock stepped in the middle of it', async () => {
+  await open()
+  await p.evaluate(() => (window as unknown as { waits(): Promise<void> }).waits())
+  const said = p.locator('.upload-retry-in')
+  await said.getByText('Trying again in 3s').waitFor()
+  await p.evaluate(() => (window as unknown as { step(ms: number): void }).step(-60_000))
+  await wait(1250)
+  expect(await said.textContent()).toMatch(/^Trying again in [12]s$/)
 })
 
 check('voice history keeps an epoch boundary while both timers survive clock corrections and a rejoin', async () => {
