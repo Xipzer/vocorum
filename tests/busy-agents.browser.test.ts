@@ -2503,6 +2503,114 @@ test.skipIf(!after)('add: a fourth way beside the others; the line under the mes
   }
 }, 120_000)
 
+// The hub joins a message to the one he sent seconds before (docs/agent-queues.md); the app says that it may, and how long ago that was.
+test.skipIf(!after)('join: a send with no way of its own may be joined, one with a way or with the setting off never', async () => {
+  fields.adding.add(ids.spoken)
+  fields.queues.delete(ids.spoken)
+  const { context, page } = await open('desktop')
+  try {
+    await go(page, 'spoken')
+    const input = page.locator('.composer textarea')
+    const send = async (text: string, how: () => Promise<void> = () => input.press('Enter')) => {
+      await input.fill(text)
+      const answer = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/messages'))
+      await how()
+      const { id } = (await (await answer).json()) as { id: string }
+      return { id, body: fields.sent.at(-1)! }
+    }
+    // Settings, Advanced. It starts off: every message goes as it always did.
+    const advanced = async () => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('button', { name: 'User Settings' }).click()
+      await page.getByRole('button', { name: 'Advanced', exact: true }).first().click()
+      return page.getByRole('switch', { name: 'Join messages sent within seconds' })
+    }
+    await send('zz-join apart')
+    expect((await send('zz-join apart too')).body).not.toHaveProperty('join')
+    const choice = await advanced()
+    expect(await choice.getAttribute('aria-checked')).toBe('false')
+    await page.getByText('Messages within 15 seconds of each other are read together', { exact: false }).waitFor()
+    await still(page, 'join-setting-desktop')
+    await choice.click()
+    expect(await choice.getAttribute('aria-checked')).toBe('true')
+    await page.keyboard.press('Escape')
+    // Another tab of the same chat, or the app opened again, has pressed nothing yet.
+    await page.reload()
+    await go(page, 'spoken')
+    const one = await send('zz-join the header is off')
+    expect(one.body).toMatchObject({ join: true })
+    expect(one.body['join_after']).toBeUndefined()
+    const two = await send('zz-join only on the iPad')
+    expect(two.body).toMatchObject({ join: true })
+    expect(two.body).not.toHaveProperty('delivery')
+    expect(Number(two.body['join_after'])).toBeGreaterThan(0)
+    expect(Number(two.body['join_after'])).toBeLessThan(15_000)
+    // Joined: it says so as an added one does. The one that began it says nothing.
+    await expect.poll(() => shownText(page.locator(`#m-${two.id} .send-waiting`))).toBe('Received by Studio, waits for this step to end')
+    expect(await page.locator(`#m-${one.id} .send-waiting`).count()).toBe(0)
+    // He picks Interrupt: it interrupts, however soon.
+    const cut = await send('zz-join stop', () => inline(page).getByRole('button', { name: 'Interrupt' }).click())
+    expect(cut.body).not.toHaveProperty('join')
+    expect(cut.body).not.toHaveProperty('delivery')
+    const queued = await send('zz-join later', () => input.press('Alt+Enter'))
+    expect(queued.body).toMatchObject({ delivery: 'queue' })
+    expect(queued.body).not.toHaveProperty('join')
+    // A photo pressed soon after its words, however long it takes to go up: the time is the press's.
+    await send('zz-join see this')
+    await page.route('**/client/uploads', async (r) => { await new Promise((done) => setTimeout(done, 2_500)); await r.fallback() })
+    await page.locator('.composer input[type=file]').setInputFiles({ name: 'zz-join.txt', mimeType: 'text/plain', buffer: Buffer.from('x') })
+    await page.locator('li.upload-tile').waitFor()
+    const photo = await send('zz-join file')
+    expect(photo.body['attachmentIds']).toHaveLength(1)
+    expect(Number(photo.body['join_after'])).toBeLessThan(2_400)
+    await page.unroute('**/client/uploads')
+
+    // A voice note as a typed one.
+    const spoke = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/messages'))
+    await page.getByRole('button', { name: 'Record a voice message' }).click()
+    await page.locator('.recording-label').waitFor()
+    await page.waitForTimeout(2_500)
+    await page.keyboard.press('Enter')
+    await spoke
+    expect(fields.sent.at(-1)).toMatchObject({ voice: true, join: true })
+    expect(Number(fields.sent.at(-1)!['join_after'])).toBeLessThan(15_000)
+    // A device that slept in between: its running clock stood still, the time of day did not.
+    await page.clock.setFixedTime(NOW + 10 * MIN)
+    expect(Number((await send('zz-join ten minutes on')).body['join_after'])).toBeGreaterThanOrEqual(10 * MIN)
+
+    // Pressed with the hub away and the app then opened again: each goes as it was pressed.
+    await page.route('**/client/channels/*/messages', (r) => (r.request().method() === 'POST' ? r.abort('internetdisconnected') : r.fallback()))
+    for (const [text, key] of [['zz-join kept, added', 'Alt+Shift+Enter'], ['zz-join kept, after it', 'Enter']] as const) {
+      await input.fill(text)
+      await input.press(key)
+      await expect.poll(() => input.inputValue()).toBe('')
+    }
+    await page.reload()
+    await page.locator('.composer textarea').waitFor()
+    await page.unroute('**/client/channels/*/messages')
+    const kept = (text: string) => fields.sent.filter((b) => b['content'] === text)
+    await expect.poll(() => kept('zz-join kept, after it').length, { timeout: 40_000 }).toBeGreaterThan(0)
+    expect(kept('zz-join kept, added').at(-1)).toMatchObject({ delivery: 'add' })
+    expect(kept('zz-join kept, after it').at(-1)).toMatchObject({ join: true })
+    expect(Number(kept('zz-join kept, after it').at(-1)!['join_after'])).toBeLessThan(5_000)
+
+    // Off again, every message goes as before.
+    await (await advanced()).click()
+    await page.keyboard.press('Escape')
+    expect((await send('zz-join off again')).body).not.toHaveProperty('join')
+    // A hub that cannot join is not asked to.
+    fields.adding.delete(ids.spoken)
+    await page.reload()
+    await go(page, 'spoken')
+    const older = await send('zz-join older hub')
+    expect(older.body).not.toHaveProperty('join')
+  } finally {
+    fields.adding.delete(ids.spoken)
+    await fields.report(ids.spoken, [])
+    await context.close()
+  }
+}, 120_000)
+
 for (const theme of ['vocorum', 'dark']) for (const view of ['phone', 'desktop'] as const) test.skipIf(!after || !shots)(`stills: adding, ${view}, ${theme}`, async () => {
   fields.adding.add(ids.spoken)
   fields.queues.delete(ids.spoken)

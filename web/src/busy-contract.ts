@@ -13,7 +13,8 @@ const FEATURES = 'features'
 const FEATURE = 'delivery'
 /** On a thread's session summary: that thread's bot, reached through the hub, takes it. */
 const ACCEPTS = 'sendChoice'
-/** The same for handing the agent a message without stopping it. */
+/** The same two for handing the agent a message without stopping it; a hub that has it also joins. */
+const ADD_FEATURE = 'delivery-add'
 const ADDS = 'sendAdd'
 const QUEUED = 'queued'
 const SLEEP = 'sleep'
@@ -33,8 +34,9 @@ const actionPath = (threadId: string) => `/client/threads/${threadId}/queue/acti
 /** add: read by the agent after the step it is on; nothing is stopped. */
 export type Delivery = 'add' | 'queue' | 'fork'
 export const isDelivery = (v: unknown): v is Delivery => v === 'add' || v === 'queue' || v === 'fork'
-/** How a send goes: the way he chose, or none. */
-export type Going = { delivery?: Delivery }
+/** How a send goes: the way he chose, or none, and then the hub may join it to his last message
+ *  there. joinAfter: the ms since he last pressed Send in this chat, on this device. */
+export type Going = { delivery?: Delivery; join?: true; joinAfter?: number }
 export type QueueOutcome = 'delivered' | 'removed' | 'dropped'
 /** id: the bot's own. messageId: when the item is a message in the hub, which then supplies
  *  its text and author; `from` and `text` (plain, at most 160) only when it is not. */
@@ -67,10 +69,13 @@ const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v
 const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' ? Date.parse(v) : NaN)
 
 /** The hub offers queued and fork sends at all. */
-export const deliveryOffered = (state: HubState | null | undefined) => {
+const offers = (state: HubState | null | undefined, feature: string) => {
   const list = raw(state)[FEATURES]
-  return Array.isArray(list) && list.includes(FEATURE)
+  return Array.isArray(list) && list.includes(feature)
 }
+export const deliveryOffered = (state: HubState | null | undefined) => offers(state, FEATURE)
+/** The hub can join a message to his last one: asked for with each send, and answered with the way it went. */
+export const joiningOffered = (state: HubState | null | undefined) => offers(state, ADD_FEATURE)
 /** This thread takes them: the hub offers them and the thread's bot said it understands them. */
 export const threadTakesDelivery = (state: HubState | null | undefined, session: SessionSummary | undefined) => deliveryOffered(state) && raw(session)[ACCEPTS] === true
 /** This thread's agent can be handed a message without being stopped. */
@@ -104,9 +109,10 @@ export const mergedOf = (m: Message): boolean => raw(m)[MERGED] === true
 export const withDelivery = (m: Message, delivery: Delivery | undefined): Message => (delivery ? ({ ...m, [DELIVERY]: delivery } as Message) : m)
 
 /** The fields a send or a scheduled message carries for a way other than interrupt. */
-export const deliveryFields = ({ delivery }: Going): Record<string, unknown> => (delivery ? { [DELIVERY]: delivery } : {})
+export const deliveryFields = ({ delivery, join, joinAfter }: Going): Record<string, unknown> =>
+  delivery ? { [DELIVERY]: delivery } : join ? { join: true, ...(joinAfter !== undefined && { join_after: joinAfter }) } : {}
 /** A kept send's own, read back from the device. */
-export const goingOk = (o: Going) => o.delivery === undefined || isDelivery(o.delivery)
+export const goingOk = (o: Going) => (o.delivery === undefined || isDelivery(o.delivery)) && (o.join === undefined || o.join === true) && (o.joinAfter === undefined || Number.isSafeInteger(o.joinAfter))
 
 function readItem(v: unknown): QueueItem | null {
   const o = raw(v)

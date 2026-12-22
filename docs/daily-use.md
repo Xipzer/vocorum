@@ -65,6 +65,8 @@ in the search box to clear the search.
 
   When the agent is not working, there are **Send** and **Fork**. Voice notes go the
   same way.
+- A message sent within 15 seconds of your last one adds to it, so a photo sent just
+  after its text does not stop the run. Settings > Advanced turns this off.
 - Messages that wait are listed on the line above the message box. Move one first, remove it, or retry one
   that could not be delivered.
 - A run that failed shows one row with the error and the agent's **Resume**

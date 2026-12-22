@@ -8,6 +8,8 @@ import { SecretsPage } from './SettingsSecrets.tsx'
 import { SetupHealthPage, takeSetupReturn } from './SettingsHealth.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
 import { useKept } from './kept.ts'
+import { joiningOffered } from './busy-contract.ts'
+import { joinsSends, setJoinsSends } from './join.ts'
 import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
@@ -1827,7 +1829,9 @@ function KeybindsPage() {
 function AdvancedPage() {
   const [on, setOn] = useState(developerMode)
   const [holds, setHolds] = useState(holdsUnsent)
+  const [joins, setJoins] = useState(joinsSends)
   const held = useHeldCount()
+  const joining = useStore((d) => joiningOffered(d.state))
   return (
     <Page title="Advanced">
       <Group note="Saved on this device.">
@@ -1836,6 +1840,9 @@ function AdvancedPage() {
         </Item>
         {held > 0 && <Item label={held === 1 ? '1 message is waiting to send' : `${held} messages are waiting to send`}>
           <button className="button" onClick={sendHeld}>{held === 1 ? 'Send' : 'Send all'}</button>
+        </Item>}
+        {joining && <Item label="Join messages sent within seconds" note="Messages within 15 seconds of each other are read together, after the agent’s current step. A quick “stop, not that” then no longer stops it; the Stop button always does.">
+          <Switch label="Join messages sent within seconds" checked={joins} onChange={(v) => { setJoinsSends(v); setJoins(v) }} />
         </Item>}
         <Item label="Developer Mode" note="Shows menu items for people writing bots, such as Copy Message ID.">
           <Switch label="Developer Mode" checked={on} onChange={(v) => { setDeveloperMode(v); setOn(v) }} />

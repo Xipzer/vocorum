@@ -40,8 +40,9 @@ import { FORK, SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, ty
 import { DESK, HoldHint, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays, wayOf } from './SendChoices.tsx'
 import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
+import { pressSend } from './join.ts'
 import { matchesSchedule, type ScheduleRequest } from './schedule-receipt.ts'
-import { deliveryFields, threadTakesAdd, threadTakesDelivery, type Delivery, type Going } from './busy-contract.ts'
+import { deliveryFields, joiningOffered, threadTakesAdd, threadTakesDelivery, type Delivery, type Going } from './busy-contract.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useHubRestarting } from './hub-away.ts'
 import { AttachSheet, warmPhotos, type AttachAction } from './AttachSheet.tsx'
@@ -999,10 +1000,12 @@ export function Composer({
     const id = window.setTimeout(() => setTip(''), 2000)
     return () => window.clearTimeout(id)
   }, [tip])
-  // As he presses Send.
+  // As he presses Send. With no way of its own the hub may join it to his last message (join.ts);
+  // Interrupt picked while the agent works is a way of its own.
   const goingNow = (way?: Way): Going => {
     const delivery = deliveryNow(way)
-    return delivery ? { delivery } : {}
+    const joined = pressSend(channelId, !delivery && !target && joiningOffered(store.data.state) && !(busy && way === 'interrupt'))
+    return delivery ? { delivery } : joined
   }
   // How the note being recorded goes, as it is sent: a key with Enter or one of the ways in the box.
   const sendNote = (way: Way) => recorder.send(goingNow(way))
