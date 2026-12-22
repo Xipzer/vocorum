@@ -17,9 +17,9 @@ export function CodeGrid({ codes }: { codes: Codes }) {
   </>
 }
 
-export function DeviceRow({ device, dock, children }: { device: Device; dock?: Dock; children?: React.ReactNode }) {
+export function DeviceRow({ device, dock, first, children }: { device: Device; dock?: Dock; first?: string | false; children?: React.ReactNode }) {
   const kind = KINDS[device.kind ?? 'unknown']
-  const facts = [kind, device.me && 'this device', device.since && `since ${dateTime(device.since)}`, dock && nameOf(dock, device.approvedBy) && `approved on ${nameOf(dock, device.approvedBy)}`]
+  const facts = [kind, device.me && 'this device', device.since && `since ${dateTime(device.since)}`, dock && nameOf(dock, device.approvedBy) && `approved on ${nameOf(dock, device.approvedBy)}`, first]
   return (
     <li className="dock-device">
       <Icon name={FACES[device.kind ?? ''] ?? 'monitor'} size={20} />

@@ -61,6 +61,7 @@ const WHY: Record<string, string> = {
   'bad-label': 'That name can’t be used.',
   'busy': 'Finish the change that is under way first.',
   'no-confirmer': 'None of your other devices may confirm for this one yet.',
+  'not-set-up': 'Set up docked chats on that device first.',
   'other-side-starts': 'The other person starts it.',
   'no-codes': 'Three codes with that device did not match. Sign it out and pair it again.',
 }

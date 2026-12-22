@@ -377,7 +377,7 @@ function OwnDevices() {
       </div>
     </div>
   )
-  if (compare) return <Step icon="monitor" title={compare.step === 'waits' ? 'Now press “They match” there, too' : 'Open docked chats on the other device'} />
+  if (compare) return <Step icon="monitor" title={compare.step === 'waits' ? 'Now press “They match” there, too' : 'Open docked chats on the other device'} foot={<button className="button" disabled={busy} onClick={() => void run('ownStop')}>Cancel</button>} />
   return (
     <div className="dock-own">
       {list.sameId && <FormError>Another of your devices says it is this one. Sign one of them out.</FormError>}
@@ -423,7 +423,7 @@ function OwnDevices() {
       </>}
       {outside.length > 0 && <>
         <h2>Not in them</h2>
-        <ul>{outside.map((d) => <DeviceRow key={d.device} device={{ id: d.device, me: d.me, mine: true, name: d.name, kind: d.kind in KINDS ? d.kind as Kind : null, missing: 0, since: null, approvedBy: null }}>{!d.me && <button className="button" disabled={busy || Boolean(job)} onClick={() => void run('approve', { device: d.device })}>Approve</button>}</DeviceRow>)}</ul>
+        <ul>{outside.map((d) => <DeviceRow key={d.device} device={{ id: d.device, me: d.me, mine: true, name: d.name, kind: d.kind in KINDS ? d.kind as Kind : null, missing: 0, since: null, approvedBy: null }} first={!d.me && !d.dockId && 'set up docked chats on it first'}>{!d.me && d.dockId && <button className="button" disabled={busy || Boolean(job)} onClick={() => void run('approve', { device: d.device })}>Approve</button>}</DeviceRow>)}</ul>
       </>}
       {inside.length === 0 && outside.length === 0 && <Empty icon="monitor" title="No devices yet">They come with your first docked chat.</Empty>}
     </div>

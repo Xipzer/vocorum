@@ -377,6 +377,39 @@ test.skipIf(!ready)('his devices: one to approve, the press that also gives the 
   await page.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('a device without docked chats says what to do there and is not approved; a code between his devices can be left', async () => {
+  const device = { device: 'hub-pad', name: 'iPad', kind: 'ipad', signedIn: at, in: false, me: false, dockId: null as string | null }
+  const own = { compare: null, job: null, large: [], absent: [], devices: [device] }
+  const group = dock({ id: 'self-1', own: true, devices: [mac] })
+  const page = await open(fake({ list: list([group], { own }) }))
+  await page.getByRole('button', { name: 'Docked chats menu' }).click()
+  await page.getByRole('menuitem', { name: 'Your devices' }).click()
+  await page.getByText('iPad · set up docked chats on it first').waitFor()
+  expect(await page.getByRole('button', { name: 'Approve' }).count()).toBe(0)
+  await shot(page, '25-not-set-up')
+  // Set up there: now it can be approved. The app may still know better.
+  const there = { ...own, devices: [{ ...device, dockId: 'my-pad' }] }
+  await change(page, { list: list([group], { own: there }) })
+  await refuse(page, 'not-set-up')
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await page.getByText('Set up docked chats on that device first.').waitFor()
+  expect(await page.getByText('set up docked chats on it first').count()).toBe(0)
+  await refuse(page, undefined)
+  for (const [step, title] of [['begins', 'Open docked chats on the other device'], ['waits', 'Now press “They match” there, too']] as const) {
+    await page.getByRole('button', { name: 'Approve' }).click()
+    await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['approve', { device: 'hub-pad' }])
+    await change(page, { list: list([group], { own: { ...there, compare: { device: 'my-pad', starts: true, step } } }) })
+    await page.getByText(title).waitFor()
+    if (step === 'begins') await shot(page, '26-own-begins')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['ownStop', {}])
+    await change(page, { list: list([group], { own: there }) })
+    await page.getByRole('button', { name: 'Approve' }).waitFor()
+  }
+  expect((await calls(page)).filter(([what]) => what === 'ownStop')).toHaveLength(2)
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('a phone: the list with who wrote last, and the chat', async () => {
   const page = await open(fake({ list: list([dock({ label: 'Sam', unread: 2, last: { text: 'Good. This is the place', at: at + 120_000, mine: false } })]), said: { 'dock-sam': SAID } }), { shape: PHONE, platform: 'ios', at: '#/dms' })
   await row(page, 'Sam').waitFor()

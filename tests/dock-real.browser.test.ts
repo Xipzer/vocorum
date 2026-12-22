@@ -176,12 +176,22 @@ test.skipIf(!on)('from set-up to undocked, all of it on the page', async () => {
 
   // A second device of his.
   const c = await appWindow(hubs[0]!, 'Home desktop')
+  await a.menu('Your devices')
+  await a.says('set up docked chats on it first')
+  expect(await a.page.getByRole('button', { name: 'Approve' }).count()).toBe(0)
   await c.press('Set up')
   await c.says('No docked chat open')
-  await a.menu('Your devices')
+  // Left half-way, on the one that had already said yes: both are free again.
   await a.press('Approve')
   await a.says('Does your other device show the same?')
   await c.menu('Your devices')
+  await c.press('They match')
+  await c.says('Now press “They match” there, too')
+  await c.press('Cancel')
+  await c.says('Not in them')
+  await a.press('OK')
+  await a.press('Approve')
+  await a.says('Does your other device show the same?')
   await c.says('Does your other device show the same?')
   expect(await codes(a.page)).toEqual(await codes(c.page))
   await shot(c.page, 'own-code')
