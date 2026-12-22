@@ -206,6 +206,10 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await new Promise((r) => setTimeout(r, REPEAT_GAP))
   await general.send(`<@${t.config.ownerUserId}> the gate code is ||hunter2\nfor tonight|| ok`)
   expect((await expectPush('mention')).payload.body).toBe('@you the gate code is Spoiler ok')
+  // Nor those of a box a bot sends as a spoiler, also when it is there that he is named.
+  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await general.send({ flags: 1 << 15, components: [{ type: 10, content: 'The gate' }, { type: 17, spoiler: true, components: [{ type: 10, content: `<@${t.config.ownerUserId}> hunter2` }] }] } as never)
+  expect((await expectPush('mention')).payload.body).toBe('The gate Spoiler')
 
   // A deferred reply notifies once, when the answer replaces "is thinking…".
   await bot.application!.commands.create({ name: 'slow', description: 'deferred' }, t.config.guildId)

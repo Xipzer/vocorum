@@ -75,6 +75,10 @@ test('search finds text, phrases, components and files, with filters, and follow
   expect((await search('footer in:#general')).total).toBe(2)
   expect((await search('footer before:2000-01-01')).total).toBe(0)
 
+  await general.send({ flags: 1 << 15, components: [{ type: 10, content: 'The gate' }, { type: 17, spoiler: true, components: [{ type: 10, content: 'opens with hunter2' }] }] } as never)
+  const covered = await search('hunter2')
+  expect(covered.results.map((r: { snippet: string }) => r.snippet)).toEqual(['The gate\nSpoiler'])
+
   await answer.edit('Rewritten answer about the reducer only.')
   expect((await search('"no text"')).total).toBe(0)
   expect((await search('rewritten')).total).toBe(1)

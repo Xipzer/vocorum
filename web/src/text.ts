@@ -2,7 +2,7 @@
 // previews, sheet headers. Mentions become names, markdown marks go away.
 
 import type { Component, Message } from './api.ts'
-import { cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
+import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { goes } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
@@ -156,7 +156,7 @@ export function linksOf(message: Pick<Message, 'content' | 'embeds' | 'component
 // One line for a message where only text fits (a reply, a mention, a bookmark): its text,
 // else the text inside its components, else what it carries.
 export function summary(message: Pick<Message, 'content' | 'attachments' | 'flags' | 'components'>, userName?: (id: string) => string | null, channelName?: (id: string) => string | null): string {
-  return plain(message.content, userName, channelName) || plain(componentText(message.components), userName, channelName) || carried(message)
+  return plain(message.content, userName, channelName) || plain(componentText(coverBoxes(message.components)), userName, channelName) || carried(message)
 }
 
 // A project's wallpaper hue, from a fixed set that keeps clear of the status colours.

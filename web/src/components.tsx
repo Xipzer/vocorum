@@ -10,7 +10,7 @@ import { tableShape } from './table-columns.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
-import { archiveLink, Attachments, Gallery, kindOf, unavailableFile, type GalleryItem } from './Media.tsx'
+import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, type GalleryItem } from './Media.tsx'
 
 export type Interact = (body: { type: 'button' | 'select'; customId: string; values?: string[] }, current?: () => boolean) => Promise<void | false>
 
@@ -371,15 +371,22 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
     case 11: {
       const a = fileOf(c['media'], files)
       if (a && unavailableFile(a)) return <Attachments attachments={[{ ...a, description: c['description'] ?? a.description }]} />
-      return <img className="thumbnail" src={a?.url ?? c['media']?.url} alt={c['description'] ?? ''} loading="lazy" />
+      return (
+        <SpoilerCover spoiler={Boolean(c['spoiler']) || Boolean(a && isSpoiler(a))} className="thumbnail">
+          <img className="thumbnail" src={a?.url ?? c['media']?.url} alt={c['description'] ?? ''} loading="lazy" />
+        </SpoilerCover>
+      )
     }
     case 12:
       return <Gallery items={(c['items'] ?? []).map((item: Parameters<typeof galleryItem>[0]) => galleryItem(item, files))} />
     case 13: {
       const url: string = c['file']?.url ?? ''
       const a = fileOf(c['file'], files)
-      if (a) return <Attachments attachments={[a]} ctx={ctx} />
-      return <FileCard url={url} name={c['name'] ?? decodeURIComponent(url.split('?')[0]!.split('/').pop() ?? 'file')} size={c['size']} />
+      return (
+        <SpoilerCover spoiler={Boolean(c['spoiler']) && !(a && isSpoiler(a))}>
+          {a ? <Attachments attachments={[a]} ctx={ctx} /> : <FileCard url={url} name={c['name'] ?? decodeURIComponent(url.split('?')[0]!.split('/').pop() ?? 'file')} size={c['size']} />}
+        </SpoilerCover>
+      )
     }
     case 14:
       return <div className={`separator${c['divider'] === false ? ' invisible' : ''}${c['spacing'] === 2 ? ' large' : ''}`} />
@@ -396,9 +403,11 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
       )
       if (drawn && !bar && !c['spoiler']) return drawn
       return (
-        <div className={`container${bar ? ' accented' : ''}${c['spoiler'] ? ' spoiler-container' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
-          {drawn || <ComponentList components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
-        </div>
+        <SpoilerCover key={c['spoiler'] ? 'covered' : 'open'} spoiler={Boolean(c['spoiler'])}>
+          <div className={`container${bar ? ' accented' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
+            {drawn || <ComponentList components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
+          </div>
+        </SpoilerCover>
       )
     }
     default:

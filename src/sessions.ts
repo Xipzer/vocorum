@@ -17,7 +17,7 @@ import { computers } from './computers.ts'
 import type { Hub } from './hub.ts'
 import { ownWords, speaksTo } from './own-words.ts'
 import { runWords } from './run-words.ts'
-import { cutText, hideSpoilers } from './spoiler-text.ts'
+import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
@@ -190,7 +190,7 @@ export function isToolOnly(m: LiteMessage) {
 }
 
 function text(m: LiteMessage) {
-  return [m.content, containerText(m.components)].filter(Boolean).join('\n')
+  return [m.content, containerText(coverBoxes(m.components))].filter(Boolean).join('\n')
 }
 
 function choicesOf(m: LiteMessage): Choice[] | undefined {

@@ -15,7 +15,7 @@ import { isPushEndpoint, loadVapidKeys, sendPush, subscriptionKeys, type VapidKe
 import { rehearsal } from './rehearsal.ts'
 import type { SessionSummary } from './sessions.ts'
 import { runWords } from './run-words.ts'
-import { hideSpoilers } from './spoiler-text.ts'
+import { coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
@@ -332,7 +332,7 @@ export class Notifications {
   private async news(message: MessageData, where: Where): Promise<(userId: string) => News | null> {
     const text = getMessageVisibleText({ content: message.content ?? '', components: message.components ?? [] })
     // Who is told goes by the message itself; what is told, for a run that stopped, by its cause.
-    const words = runWords(message.components, text)
+    const words = runWords(message.components, getMessageVisibleText({ content: message.content ?? '', components: coverBoxes(message.components ?? []) }))
     const author = message.author?.global_name ?? message.author?.username ?? 'someone'
     const direct = this.hub.dms.get(message.channel_id) !== null
     const byRole = new Set(await this.holders(message.channel_id, message.mention_roles ?? []))

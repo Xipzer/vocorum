@@ -4,8 +4,13 @@
 // and a text file was fetched and shown. Covered, nothing of the file is in the page: not its name, in
 // words or in an attribute, nor its address; a text file is not fetched. A tap shows it as any file.
 // A phone and a desktop.
+import fs from 'node:fs'
+import path from 'node:path'
+import { AttachmentBuilder } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+
+const PICTURE = fs.readFileSync(path.resolve(import.meta.dirname, '../docs/images', 'overview.png'))
 
 let f: Fold
 let message = ''
@@ -76,9 +81,44 @@ for (const size of ['phone', 'desktop'] as const) {
       await expect.poll(() => covers.count()).toBe(0)
       await files.getByRole('link', { name: `Download ${NAMES[0]}` }).waitFor()
       await files.locator('.text-file', { hasText: TEXT }).waitFor()
-      expect(await files.locator('audio').count()).toBe(AUDIO ? 1 : 0)
+      expect(await files.locator('.file-box.audio').count()).toBe(AUDIO ? 1 : 0)
       await files.locator('.missing-file', { hasText: NAMES[3]! }).waitFor()
       expect(fetched.filter((u) => u.includes('notes-on-robin')).length).toBe(1)
     } finally { await p.context().close() }
   }, 60_000)
 }
+
+// A bot's components have a spoiler of their own: a box, a section's thumbnail and a file. All were shown at once.
+test.skipIf(!behaviour)("a box, a thumbnail and a file a bot marks as a spoiler are covered, and a reply's line says only that", async () => {
+  const pond = (name: string) => new AttachmentBuilder(PICTURE, { name })
+  const say = (content: string) => ({ type: 10, content })
+  const { id } = await f.demo.kimaki.send({ flags: 1 << 15, files: [pond('pond-a.png'), pond('pond-b.png'), pond('pond-c.png')], components: [
+    { type: 17, spoiler: true, components: [say('The otter sleeps'), { type: 12, items: [{ media: { url: 'attachment://pond-a.png' } }] }] },
+    { type: 9, components: [say('Beside it')], accessory: { type: 11, spoiler: true, media: { url: 'attachment://pond-b.png' }, description: 'an otter' } },
+    { type: 13, spoiler: true, file: { url: 'attachment://pond-c.png' } },
+  ] } as never)
+  const box = await f.demo.kimaki.send({ flags: 1 << 15, components: [{ type: 17, spoiler: true, components: [say('Only the otter knows')] }] } as never)
+  const answer = await box.reply('Read it when you like')
+  const p = await f.page('desktop', { theme: 'dark' })
+  const asked: string[] = []
+  p.on('request', (r) => { if (/pond/.test(r.url())) asked.push(r.url()) })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const row = p.locator(`#m-${id}`), covers = row.getByRole('button', { name: 'Show spoiler' })
+    await expect.poll(() => covers.count()).toBe(3)
+    await p.locator(`#m-${answer.id}`).getByText('Spoiler').waitFor()
+    const html = await p.evaluate(() => document.documentElement.outerHTML)
+    expect(/otter|pond/i.exec(html)?.[0]).toBeUndefined()
+    expect(asked).toEqual([])
+    const thumb = (await covers.nth(1).boundingBox())!
+    expect([thumb.width, thumb.height]).toEqual([85, 85])
+    await covers.nth(1).click()
+    await row.locator('img.thumbnail[alt="an otter"]').waitFor()
+    await covers.last().click()
+    await expect.poll(() => covers.count()).toBe(1)
+    await covers.first().click()
+    await row.getByText('The otter sleeps').waitFor()
+    await expect.poll(() => row.getByRole('button', { name: /^Open .*pond-|^Open an/ }).count()).toBeGreaterThan(1)
+    expect(await covers.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

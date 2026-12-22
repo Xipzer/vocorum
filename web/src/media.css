@@ -419,6 +419,9 @@
   border-radius: 4px;
 }
 .spoiler-file:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
+/* A covered thumbnail of a bot's section: its own small square, with the word alone. */
+.spoiler-file.thumbnail { width: 85px; min-height: 85px; padding: 0; }
+.spoiler-file.thumbnail > :not(.spoiler-pill) { display: none; }
 @media (hover: hover) {
   .spoiler-file:hover .spoiler-pill { background: rgb(0 0 0 / 0.85); }
 }

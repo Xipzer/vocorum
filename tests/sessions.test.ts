@@ -56,6 +56,8 @@ describe('deriveState', () => {
     expect(deriveState([bot(`<@${OWNER}> can you check?`, { components: card() } as Partial<LiteMessage>)], OWNER, { now: NOW }).state).toBe('waiting')
     // A plain card (no accent) with a mention still asks.
     expect(deriveState([bot('', { components: [{ type: 17, components: [{ type: 10, content: `<@${OWNER}> which one?` }] }] })], OWNER, { now: NOW }).state).toBe('waiting')
+    // In a box sent as a spoiler it asks all the same; the line that says so shows none of its words.
+    expect(deriveState([bot('', { components: [{ type: 17, spoiler: true, components: [{ type: 10, content: `<@${OWNER}> is it hunter2?` }] }] })], OWNER, { now: NOW })).toMatchObject({ state: 'waiting', ask: { text: 'Spoiler' } })
   })
 
   test('a turn that ends with a footer is done', () => {

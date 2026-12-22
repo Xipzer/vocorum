@@ -5,7 +5,7 @@ import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 import { isVoice } from './mirror-voice.ts'
 import { displayText } from './secret-patterns.ts'
-import { SPOILER_WORD, hideSpoilers } from './spoiler-text.ts'
+import { SPOILER_WORD, coverBoxes, hideSpoilers } from './spoiler-text.ts'
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS message_index (
@@ -153,7 +153,7 @@ function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachment
   const texts = [visible, ...embeds.flatMap((e) => [e.title ?? '', e.description ?? ''])]
   const body = [...texts, ...attachments.map((a) => a.filename ?? '')].join('\n').trim()
 
-  const shown: SnippetPart[] = [...texts, ...attachments.map((a) => (spoilerFile(a) ? null : a.filename ?? ''))]
+  const shown: SnippetPart[] = [getMessageVisibleText({ content: row.content, components: coverBoxes(components) }), ...texts.slice(1), ...attachments.map((a) => (spoilerFile(a) ? null : a.filename ?? ''))]
   return { components, embeds, attachments, visible, body, shown }
 }
 

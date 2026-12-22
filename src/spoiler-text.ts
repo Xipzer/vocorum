@@ -195,3 +195,13 @@ function closingRun(text: string, start: number, length: number): number {
   }
   return -1
 }
+
+/** A message's components for a line's words: a box its bot sent as a spoiler (a container, `spoiler: true`) says only the word. */
+export function coverBoxes<T>(components: T): T {
+  if (!Array.isArray(components)) return components
+  return components.map((c) => {
+    if (!c || typeof c !== 'object') return c
+    if (c.type === 17 && c.spoiler) return { ...c, components: [{ type: 10, content: SPOILER_WORD }] }
+    return Array.isArray(c.components) ? { ...c, components: coverBoxes(c.components) } : c
+  }) as T
+}
