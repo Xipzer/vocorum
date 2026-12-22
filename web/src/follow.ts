@@ -394,11 +394,15 @@ export class Following {
     return drag
   }
 
+  // How many times the list has been sent somewhere: a place worked out before the last one is no longer his.
+  runs = 0
+
   // Discord's glide, to the end as it is on each frame or to a fixed place. It ends at the end
   // or free by where it was going, not by a later scroll event. `tap`: he pressed for it on the
   // screen, which on a touch screen has a pace of its own.
   glide(el: HTMLElement, to: 'end' | number | (() => number), tap = false, arrived?: () => void) {
     const end = to === 'end'
+    this.runs++
     this.still(el)
     this.leaving = false
     if (end && isEnd(el)) this.settle(el, 'end')

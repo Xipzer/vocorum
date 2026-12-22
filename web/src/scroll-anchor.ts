@@ -18,6 +18,8 @@ import { listen } from './perf.ts'
 // A scrollTop correction cancels a native smooth scroll, even if it only
 // adjusts for one inserted row. While travelling, remember instead of moving.
 const travelling = new WeakMap<Element, () => void>()
+// A list's own run (its top, a jump, the New line) is on its way: no other writer moves it meanwhile.
+export const travellingList = (el: Element) => travelling.has(el)
 export function scrollList(el: Element, run: () => void, target?: Element) {
   travelling.get(el)?.()
   const listeners = new AbortController()

@@ -90,6 +90,7 @@ import { dragKeyboardDown, isDesktop, isPhone, PHONE, useMediaQuery } from './vi
 import { noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayerOpen } from './layers.ts'
+import { travellingList } from './scroll-anchor.ts'
 import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { EditBox } from './EditBox.tsx'
@@ -2390,7 +2391,7 @@ export function Chat({
   const hasDestination = Boolean(jumpTo || /^#\/c\/(\d+)\/\d+/.exec(location.hash)?.[1] === channel.id)
   const place = useRef(hasDestination ? undefined : places.get(channel.id))
   const restoring = useRef({ pages: 0, oldest: '' })
-  const history = useMessageHistory(channel.id, entry, scroller, follow)
+  const history = useMessageHistory(channel.id, entry, scroller, follow, el => noteStood(el), el => takeShift(el))
   useEffect(() => ownScroll(scroller.current, 'list-scroll'), [])
   // Swipe to reply (swipe-reply.ts): one listener for every message row of the list.
   const replyable = useRef(entry?.list)
@@ -2877,8 +2878,10 @@ export function Chat({
     heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
     underLine(el)
     noteReader(el)
+    noteStood(el)
     const observer = new ResizeObserver(() => {
-      if (!rewrapped(el) && !resized(el)) follow.keep(el)
+      const was = stood.current
+      if (!rewrapped(el) && !resized(el) && !steady.current(el, was)) follow.keep(el)
       heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
       underLine(el)
     })
@@ -2922,6 +2925,130 @@ export function Chat({
     const box = row.getBoundingClientRect()
     reader.current = { id: row.id, at: box.top - line, share: box.top <= line && box.height ? (line - box.top) / box.height : null, width: el.clientWidth }
   }
+  // Rows that change height above what he reads (a message edited, an embed or a picture that comes
+  // late, a row removed, rows read again from the hub) must not move it. Chromium anchors scrolling
+  // by itself, by the top of the view; WebKit, so his iPhone and the Mac app, does not, and a reader
+  // who had scrolled up was moved by the difference. So the list does it, by the line the view keeps
+  // (readingLine: the message box's edge on a touch screen, as Discord's list keeps its foot; the top
+  // on a computer): the message across that line is put back where it stood, by its top; with that
+  // message gone, its neighbour. What changes past the line moves what is past it, as before. On a
+  // touch screen this hold alone keeps the view (the browser's own anchoring is off there, 53-...css,
+  // so Chromium and WebKit keep the same line). Only a view of his own, at rest, in a pane of the
+  // same size: at the end the end is kept (follow.keep), a hand on the list or a coast is his (a write
+  // of the offset during a coast loses to it on iOS; the change then shows in the motion and is not
+  // put back after it), a page landing above is the history hook's to hold (data-prepending), a pane
+  // that changed keeps its foot (resized) or its lines (rewrapped). An offset that moved since the
+  // note is a scroll, his or the list's (a jump, a list cut short or put in anew): nothing is put back
+  // over it. On a computer's Chromium the browser's own anchoring does it, by the top: left to it.
+  const stood = useRef<{ rows: Array<{ id: string; top: number }>; scroll: number; width: number; height: number } | null>(null)
+  // The message he last pressed (a button, a menu, the row itself) is the one kept for a while after, not
+  // the row at the line: what his press brings (words under a button, the answer drawn in) changes that
+  // message, and it is the one his eyes are on (reviewer, batch552 D1). Till his own scroll, or 10 s.
+  const pressedRow = useRef<{ id: string; until: number } | null>(null)
+  const noteStood = (el: HTMLElement) => {
+    const rows = el.getElementsByClassName('message')
+    const view = el.getBoundingClientRect().top, line = readingLine(el)
+    // The first message whose foot is past the line: the one across it, or else the next.
+    let lo = 0, hi = rows.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (rows[mid]!.getBoundingClientRect().bottom > line) hi = mid
+      else lo = mid + 1
+    }
+    // Only messages in view: one past the line (a loading gap's outline across it, the next message
+    // under it) moves with what lands above it, and keeping it would carry the view along.
+    // Nor one under the outline of messages still to come (a gap in view): it moves down by all of them
+    // when they land (the history hook holds what is on screen then); what is above the outline stays.
+    let bottom = el.getBoundingClientRect().bottom, outline = false
+    for (const gap of el.querySelectorAll<HTMLElement>('.history-gap')) {
+      const box = gap.getBoundingClientRect()
+      if (box.bottom > view && box.top < bottom) { bottom = box.top; outline = true; break }
+    }
+    const held: Array<{ id: string; top: number }> = []
+    for (const i of [lo, lo - 1, lo + 1, lo - 2]) {
+      const row = rows[i], box = row?.getBoundingClientRect()
+      if (row?.id.startsWith('m-') && box!.top < Math.min(line, bottom) && box!.bottom > view && (!outline || box!.bottom <= bottom + 1)) held.push({ id: row.id, top: box!.top - view })
+    }
+    const pressed = pressedRow.current
+    if (pressed && (follow.reading(el) || performance.now() > pressed.until)) pressedRow.current = null
+    else if (pressed) {
+      const box = el.ownerDocument.getElementById(pressed.id)?.getBoundingClientRect()
+      if (box && box.bottom > view && box.top < bottom) held.unshift({ id: pressed.id, top: box.top - view })
+    }
+    stood.current = { rows: held, scroll: el.scrollTop, width: el.clientWidth, height: el.clientHeight }
+  }
+  // Returns true when it moved the view to put his message back.
+  const steadied = (el: HTMLDivElement, was = stood.current) => {
+    if (!was || was.width !== el.clientWidth || was.height !== el.clientHeight || follow.state !== 'free' || el.dataset['prepending']) return false
+    // A scroll since the note is his or the list's, and nothing is put back over it; but under his hand
+    // (a trackpad sends a scroll every frame) a change can land in the same frame as his scroll: what
+    // moved beyond his scroll is the change's (reviewer 1d, M1).
+    const scrolled = el.scrollTop - was.scroll
+    if ((scrolled && !follow.handOn()) || (CSS.supports('overflow-anchor', 'auto') && !window.matchMedia('(pointer: coarse)').matches)) return false
+    // At the very top (he went there, or the status bar's tap took him) the top is what he keeps, as
+    // anywhere else a list is at its start: what grows in view runs on below it (reviewer, batch552 R1, R2).
+    if (was.scroll <= 0) return false
+    // A place the chat is still putting him in (a jump, the New line, a place put back, a catch-up whose
+    // missing messages are on their way) is that placement's to hold, as it is for reading the end.
+    // And a chat not shown (kept under the list on a phone, or the window hidden) is not being read.
+    if (place.current || travellingList(el) || hasDestination || waitingJump.current || catchingUp() || follow.holding(el) || el.closest('[aria-hidden="true"]') || document.visibilityState !== 'visible') return false
+    const view = el.getBoundingClientRect().top
+    for (const held of was.rows) {
+      const row = el.ownerDocument.getElementById(held.id)
+      if (!row || !el.contains(row)) continue
+      const shift = row.getBoundingClientRect().top - view - held.top + scrolled
+      if (Math.abs(shift) < 1) return false
+      // His wheel, trackpad or key within the moment: no write now (on iOS it would end his glide). What
+      // the change moved is owed, and put back once his hand has gone (reviewer 1d, M1).
+      if (follow.handOn()) {
+        owed.current = { px: (owed.current.runs === follow.runs ? owed.current.px : 0) + shift, runs: follow.runs }
+        payLater(el)
+        noteStood(el)
+        return false
+      }
+      follow.scroll(el, el.scrollTop + shift)
+      // Put back where he reads, even if that is now the end: it is not his arrival at the end.
+      follow.settle(el, 'free')
+      noteStood(el)
+      return true
+    }
+    return false
+  }
+  // What changes moved under his hand (follow.handOn), to put back when it has gone: checked again each
+  // moment until then. Only for a view still his at rest then: a placement, a jump, the end, his finger or
+  // a coast in the meantime (each takes the view as it is) lets the debt go.
+  const owed = useRef({ px: 0, runs: 0 })
+  const paying = useRef(0)
+  const payLater = (el: HTMLDivElement) => {
+    if (!paying.current) paying.current = window.setTimeout(() => { paying.current = 0; pay.current(el) }, 120)
+  }
+  // A wheel can cross the paging threshold after a row has grown.
+  // Either history takes the measured change or this timer does, once.
+  const takeShift = (el: HTMLDivElement) => {
+    const { px: debt, runs } = owed.current
+    owed.current = { px: 0, runs }
+    if (Math.abs(debt) < 1 || runs !== follow.runs || !el.isConnected || follow.state !== 'free' || place.current || travellingList(el) || hasDestination || waitingJump.current || catchingUp() || follow.holding(el) || el.closest('[aria-hidden="true"]') || document.visibilityState !== 'visible') return 0
+    return debt
+  }
+  const pay = useRef((_el: HTMLDivElement) => {})
+  pay.current = (el: HTMLDivElement) => {
+    if (!owed.current.px) return
+    if (follow.handOn() && !follow.holding(el)) return payLater(el)
+    const debt = takeShift(el)
+    if (!debt || el.dataset['prepending']) return
+    follow.scroll(el, el.scrollTop + debt)
+    follow.settle(el, 'free')
+    noteStood(el)
+  }
+  useEffect(() => () => { clearTimeout(paying.current); paying.current = 0; owed.current = { px: 0, runs: 0 } }, [channel.id])
+  // The list's observer is made once: it calls this render's hold, which knows this render's destination.
+  const steady = useRef(steadied)
+  steady.current = steadied
+  // A change of the list that leaves its height as it was (one row taller, another as much shorter)
+  // is not seen by the observer: the hold is tried on every change of the messages too.
+  useLayoutEffect(() => {
+    if (scroller.current) steadied(scroller.current)
+  }, [entry?.list])
   // Returns true when the view is the reader's to keep here: put back, or not to be touched now.
   const rewrapped = (el: HTMLElement) => {
     if (!el.clientWidth || !el.clientHeight) return true
@@ -2933,10 +3060,12 @@ export function Chat({
         follow.scroll(el, el.scrollTop + box.top - readingLine(el) - (was.share === null ? was.at : -was.share * box.height))
         follow.settle(el, 'free')
         noteReader(el)
+        noteStood(el)
         return true
       }
     }
     noteReader(el)
+    noteStood(el)
     return false
   }
   // How much of the chat runs on under the line above the message box, for the fade there
@@ -3421,7 +3550,13 @@ export function Chat({
         })}
         onTouchStartCapture={handling('touchstart', (e) => { hold(e); stopGlide(e.target) })}
         onTouchMoveCapture={handling('touchmove', (e) => dragged(e.currentTarget, follow.moved(e.currentTarget, e.nativeEvent)))}
-        onPointerDownCapture={(e) => { if (e.pointerType === 'mouse') hold(); if (e.pointerType !== 'touch') stopGlide(e.target) }}
+        onPointerDownCapture={(e) => {
+          if (e.pointerType === 'mouse') hold()
+          if (e.pointerType !== 'touch') stopGlide(e.target)
+          const row = (e.target as Element).closest?.('.message[id^="m-"]')
+          pressedRow.current = row ? { id: row.id, until: performance.now() + 10_000 } : null
+          if (row) noteStood(e.currentTarget)
+        }}
         onTouchStart={handling('touchstart', history.onTouchStart)}
         onTouchMove={handling('touchmove', history.onTouchMove)}
         onPointerDown={history.onPointerDown}
@@ -3447,7 +3582,9 @@ export function Chat({
         }}
         onScroll={handling('scroll', (e) => {
           const el = e.currentTarget
-          if (!rewrapped(el)) resized(el)
+          // Under his hand the hold is tried on the scroll too: a change in the same frame is seen only here.
+          const note = stood.current
+          if (!rewrapped(el) && !resized(el) && follow.handOn()) steadied(el, note)
           const was = follow.state
           dragged(el, follow.scrolled(el))
           heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }

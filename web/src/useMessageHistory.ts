@@ -35,7 +35,7 @@ const FILL_MARGIN = 0.5
 const FILL_PAGES = 7
 // It alone switches the browser's scroll anchoring off (data-prepending) while a page it asked
 // for is on its way: the list holds the view itself then.
-export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following) {
+export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following, anchored: (el: HTMLDivElement) => void, takeShift: (el: HTMLDivElement) => number) {
   const anchor = useRef<Anchor | null>(null)
   const [state, setState] = useState<'ready' | 'loading' | 'error'>('ready')
   const armed = useRef(0)
@@ -197,6 +197,9 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       // the page that replaces it ends up taller. Correct from the offset before the commit.
       const top = Math.max(el.scrollTop, a.scroll ?? 0)
       follow.scroll(el, top + delta)
+      // The row hold runs in this same commit. Its next comparison starts
+      // after this correction, even before the browser reports the scroll.
+      anchored(el)
     }
     if (loading) a.scroll = el.scrollTop
   }
@@ -208,6 +211,10 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // row. The next layout or a new destination takes over this work.
     const ready = entry.loading && follow.wheelMoved(el) && follow.beforePrepend(el)
     if (ready) {
+      // The rows were captured after any edits earlier in this wheel.
+      // Include that shift in the same comparison as later changes.
+      const shift = takeShift(el)
+      if (shift) for (const row of a.rows) row.y -= shift
       let current = true
       const viewer = store.viewerGuard()
       const settled = () => {
@@ -242,7 +249,10 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     fillPosition.current = null
     if (!saved || !el?.contains(saved.node)) return
     const delta = saved.node.getBoundingClientRect().top - saved.top
-    if (delta) follow.scroll(el, el.scrollTop + delta)
+    if (delta) {
+      follow.scroll(el, el.scrollTop + delta)
+      anchored(el)
+    }
   }, [filling, scroller, follow])
   const topUp = useRef(() => {})
   topUp.current = () => {

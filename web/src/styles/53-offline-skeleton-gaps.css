@@ -7,6 +7,8 @@
 .chat-history { display: flex; flex-direction: column; }
 .chat-history > * { flex-shrink: 0; }
 .chat-history > :first-child { margin-top: auto; }
+/* On a touch screen the list keeps the line by the message box itself (Chat.tsx noteStood), in every engine. */
+@media (pointer: coarse) { .chat-history { overflow-anchor: none; } }
 .history-edge { display: flex; justify-content: center; }
 .history-edge button { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control); color: var(--text-muted); font: 500 13px/18px var(--font); }
 .history-edge svg { transform: rotate(90deg); }
