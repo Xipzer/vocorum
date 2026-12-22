@@ -90,8 +90,8 @@ export type TargetDraft = { id: string; text: string; body: string; files: { key
 const targetFrom = (t: TargetDraft | undefined) => t && { ...t, files: t.files.map((f) => ({ ...f, bytes: unpack(f.bytes) as Blob })) }
 export async function targetDraft(box: string, action?: { keep: TargetDraft } | { release: string }) {
   const current = voiceOwner(box)
-  const db = await database()
   const keep = action && 'keep' in action ? action.keep : undefined
+  const db = await (keep ? forBytes() : database())
   return withBlobs(() => keep?.files.map((f) => f.bytes) ?? [], () => new Promise<TargetDraft | undefined>((resolve, reject) => {
     const tx = db.transaction('files', action ? 'readwrite' : 'readonly')
     const store = tx.objectStore('files')
@@ -129,18 +129,35 @@ export async function loadVoice(key: string) {
 // WebKit (the iPhone and Mac apps) gives back two, so there the bytes are known by size and type.
 const revisionOf = (d: VoiceDraft) => ({ id: crypto.randomUUID(), blob: d.blob, size: d.blob.size, type: d.blob.type })
 let blobIdentity: Promise<boolean> | undefined
-// Whether this engine's storage keeps a repeated Blob as one: asked once, in a transaction that leaves nothing.
-const keepsIdentity = (db: IDBDatabase) => blobIdentity ??= new Promise<boolean>((resolve) => {
+// Whether this engine's storage keeps a repeated Blob as one: asked once, before this window keeps any other.
+// Put and taken out in two transactions. WebKit leaves the file of a Blob put and taken out in one, gives its name
+// to the next Blob and does not write over it: whole until the app is ended, that Blob then had the bytes of the
+// question. Asked in two, it also clears away what a build that asked in one has left.
+const keepsIdentity = (db: IDBDatabase) => blobIdentity ??= (async () => {
+  const key = ['\u0000identity']
   let same = false
+  const step = (run: (table: IDBObjectStore) => void) => new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('bytes', 'readwrite')
+    run(tx.objectStore('bytes'))
+    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error)
+  })
   try {
-    const tx = db.transaction('drafts', 'readwrite'), table = tx.objectStore('drafts'), blob = new Blob(['?']), key = '\u0000identity'
-    table.put({ key, blob, revision: { blob } })
-    const r = table.get(key)
-    r.onsuccess = () => { same = r.result?.blob === r.result?.revision?.blob }
-    table.delete(key)
-    tx.oncomplete = () => resolve(same); tx.onabort = () => resolve(false)
-  } catch { resolve(false) }
-})
+    await step((table) => {
+      const blob = new Blob(['?'])
+      table.put({ blob, again: blob }, key)
+      const r = table.get(key)
+      r.onsuccess = () => { same = r.result?.blob === r.result?.again }
+    })
+    await step((table) => table.delete(key))
+  } catch { /* storage that takes no Blob at all */ }
+  return same
+})()
+/** The database, for one who is about to keep bytes in it. */
+const forBytes = async () => {
+  const db = await database()
+  await keepsIdentity(db)
+  return db
+}
 // The take's bytes are the ones its revision was stamped for.
 const stamped = (d: VoiceDraft, identity: boolean) => {
   const r = d.revision
@@ -182,8 +199,7 @@ export async function listVoice(prepare?: (d: VoiceDraft) => boolean): Promise<V
 export async function saveVoice(key: string, d?: VoiceDraft, from?: string, fragments?: string, expected?: { draft: VoiceDraft; current?: () => boolean }) {
   const before = expected?.draft
   const next = d && d.nonce && key === sentKey(voiceBox(key), d.nonce) ? { ...d, revision: revisionOf(d) } : d
-  const db = await database()
-  const identity = before ? await keepsIdentity(db) : true
+  const db = await forBytes(), identity = await keepsIdentity(db)
   let applied = false
   await withBlobs(() => [next?.blob, next?.revision?.blob], () => new Promise<void>((resolve,reject) => {
     applied = false
@@ -240,7 +256,7 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
   if (navigator.locks) void navigator.locks.request(name, () => closed).catch(failure)
   const write = async (chunk?: Blob) => {
     if (session !== generation) return
-    const db = await database()
+    const db = await forBytes()
     if (session !== generation) return
     const at = chunk && index++
     await withBlobs(() => [chunk], () => new Promise<void>((resolve, reject) => {
@@ -384,7 +400,7 @@ export class FileGuardRefused extends Error {
   constructor() { super('The saved files changed.') }
 }
 export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuard, mine?: (key: string) => boolean) {
-  const session = generation, db = await database()
+  const session = generation, db = await forBytes()
   let present = files.length > 0
   let original: StoredFile[] | undefined
   // `again`: the bytes were read after a refusal (idb-blobs.ts); the manifest must be the one first read.
