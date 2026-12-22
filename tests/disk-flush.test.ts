@@ -43,6 +43,8 @@ const post = (content: string, nonce?: string) => fetch(`${t.hub.localUrl}/api/v
   body: JSON.stringify({ content, ...(nonce && { nonce, enforce_nonce: true }) }),
 })
 const say = (content: string, nonce: string) => device.fetch(`/client/channels/${channel}/messages`, { method: 'POST', json: { content, nonce, enforce_nonce: true } })
+// The hub's own database is flushed at the same time: what counts here is the messages' log alone.
+const isMessages = (fd: number) => fs.fstatSync(fd).ino === fs.statSync(`${t.paths.twinDb}-wal`).ino
 const written = async (content: string) => (await t.hub.twin.prisma.message.count({ where: { channelId: channel, content } }))
 
 // A disk that takes as long as the test says.
@@ -80,6 +82,7 @@ test('what was answered survives a power cut: only flushed bytes are left', asyn
   const keep = () => { for (const end of ['', '-wal']) fs.copyFileSync(`${t.paths.twinDb}${end}`, `${image}.next${end}`) }
   const commit = () => { for (const end of ['', '-wal']) fs.renameSync(`${image}.next${end}`, `${image}${end}`) }
   vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => {
+    if (!isMessages(fd)) return real(fd, done)
     keep()
     real(fd, (error) => { commit(); done(error) })
   }) as typeof fs.fdatasync)
@@ -100,6 +103,7 @@ test('a burst is confirmed only from flushed bytes, and no app, bot or phone hea
   const image = path.join(dir, 'twin.db')
   let inFlight = 0
   vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => {
+    if (!isMessages(fd)) return real(fd, done)
     const n = inFlight++
     for (const end of ['', '-wal']) fs.copyFileSync(`${t.paths.twinDb}${end}`, `${image}.${n}${end}`)
     setTimeout(() => real(fd, (error) => {
