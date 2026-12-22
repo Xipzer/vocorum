@@ -15,16 +15,15 @@
 .db-tile.bad b { color: var(--danger-text); }
 .db-tile.idle b { color: var(--text-muted); }
 
-/* The machines: one panel, a cell each, hairlines between . */
+/* The machines: one panel, a cell each. A cell's line stands just left of it, so the first of every row has its own
+   outside the grid, where it is cut off, and every row starts where the page's words do. */
 .db-panel { container: fleet / inline-size; margin-top: 32px; padding-block: 20px; box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line); }
-.db-machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-.db-machine { --state: var(--ok); display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 24px; }
-.db-machine:first-child { padding-left: 0; }
-.db-machine + .db-machine { box-shadow: inset 1px 0 0 var(--line); }
+.db-machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); row-gap: 24px; margin-left: -24px; overflow-x: clip; }
+.db-machine { --state: var(--ok); display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 24px; box-shadow: -1px 0 0 var(--line); }
 /* Keep three machines together or stack them all. Only the bar yields space to
    the values, which retain a gutter even at the right edge of the panel. */
 @container fleet (width < 780px) {
-  .db-machines { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .db-machines { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-left: 0; overflow-x: visible; }
   .db-machines .db-machine { padding-inline: 0 var(--page-inset); box-shadow: none; }
 }
 @container fleet (600px <= width < 780px) {
@@ -176,7 +175,7 @@ button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible {
   /* Machines side by side, swiped. */
   .db-panel { margin-top: 24px; padding-block: 0; box-shadow: none; }
   .db-machines { display: flex; flex-direction: column; }
-  .db-machine, .db-machine:first-child { padding: 16px 0; }
+  .db-machine { padding: 16px 0; }
   .db-machine + .db-machine { box-shadow: inset 0 1px 0 var(--line); }
   .db-tile { padding-left: 10px; }
   .button.db-small { height: 36px; }
