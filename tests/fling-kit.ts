@@ -38,7 +38,8 @@ export const fling = (list: Locator, far = 1400, ms = 900) => list.evaluate(asyn
   const main = far - way * slow.length
   let last = from
   const step = (now: number) => {
-    const t = Math.min(1, (now - t0) / ms), late = slow.filter((at) => now - t0 - ms >= at).length
+    // A frame held up by a busy machine carries a time from before the let-go: the coast has not begun yet.
+    const t = Math.min(1, Math.max(0, (now - t0) / ms)), late = slow.filter((at) => now - t0 - ms >= at).length
     const off = getComputedStyle(el).overflowY === 'hidden'
     if (!off) {
       const to = from + main * (1 - (1 - t) * (1 - t)) + way * late
