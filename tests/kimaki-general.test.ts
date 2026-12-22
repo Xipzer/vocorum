@@ -116,3 +116,11 @@ test('an extra channel with more messages than one read returns is kept', async 
   expect(done.kept).toEqual([k.own.id])
   expect(await t.hub.twin.prisma.channel.findUnique({ where: { id: k.own.id } })).not.toBeNull()
 })
+
+test('of two channels called general in the same place, the older is home\'s, in whatever order they are read', async () => {
+  const { generalOf } = await import('../src/kimaki-general.ts')
+  const older = { id: '900', type: 0, name: 'general', position: 0 }, newer = { id: '1000', type: 0, name: 'general', position: 0 }
+  expect(generalOf([newer, older])).toBe(older)
+  expect(generalOf([older, newer])).toBe(older)
+  expect(generalOf([older, { ...newer, position: -1 }])?.id).toBe('1000')
+})

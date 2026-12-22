@@ -7,14 +7,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { initHub, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { DiscordRest } from './discord/rest.ts'
 
 type Channel = { id: string; name: string; type: number; parent_id?: string | null; position?: number }
 type Message = { author?: { id?: string } }
 
-/** Home #general among a server's channels: the first text channel of that name. */
-export const generalOf = <C extends { type: number; name?: string | null; position?: number }>(channels: C[]): C | undefined => channels.filter((c) => c.type === 0 && c.name === 'general').sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0]
+/** Home #general among a server's channels: the first text channel of that name, the older of two in one place. */
+export const generalOf = <C extends { id: string; type: number; name?: string | null; position?: number }>(channels: C[]): C | undefined => channels.filter((c) => c.type === 0 && c.name === 'general').sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || compareSnowflakes(a.id, b.id))[0]
 
 export type GeneralResult = { channelId: string; created: boolean; removed: string[]; kept: string[] }
 

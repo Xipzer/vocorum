@@ -695,7 +695,7 @@ export class Hub {
 
   /** Home #general: where the first agent answers, or will. */
   async homeGeneral(): Promise<string | null> {
-    return this.options.config.generalAgent?.channelId ?? generalOf(await this.twin.prisma.channel.findMany({ where: { guildId: this.options.config.guildId, type: 0, name: 'general' } }))?.id ?? null
+    return this.options.config.generalAgent?.channelId ?? generalOf((await this.twin.channels.all()).filter((c) => c.guildId === this.options.config.guildId))?.id ?? null
   }
 
   // Home #general got its first agent: what the app promised an answer to is given to it as if it
