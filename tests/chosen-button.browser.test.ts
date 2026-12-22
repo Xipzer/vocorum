@@ -113,6 +113,12 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
   }, 90_000)
 }
 
+/** How far the three dots stand from the middle of the button they are for. */
+const dotsOff = (b: Locator) => b.evaluate((el) => {
+  const r = el.getBoundingClientRect(), d = el.querySelector('.button-dots')!.getBoundingClientRect()
+  return Math.max(Math.abs(r.left + r.width / 2 - d.left - d.width / 2), Math.abs(r.top + r.height / 2 - d.top - d.height / 2))
+})
+
 for (const [width, height] of [[1440, 900], [440, 956]] as const) {
   check(`a press waits with three dots in the same button, and a bot that does not answer gets Discord's red line, at ${width}px`, async () => {
     const go = await channel.send({ content: '', components: [{ type: 1, components: [button('go:1', 'Phone ready, go', 3), button('go:2', 'Not yet')] }] } as never)
@@ -132,6 +138,7 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     await line.locator('.button-dots').waitFor()
     expect(await b.locator('.button-label').evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden')
     expect((await b.boundingBox())!.width).toBe(wide)
+    expect(await dotsOff(b)).toBeLessThanOrEqual(1)
     // The other button: disabled at once, and dimmed; the pressed one keeps its colour.
     const other = line.getByRole('button', { name: 'Not yet' })
     expect(await other.isDisabled()).toBe(true)

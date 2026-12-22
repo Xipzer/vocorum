@@ -321,6 +321,7 @@
 .button[aria-busy] .button-label {
   visibility: hidden;
 }
+.button[aria-busy] { position: relative; }
 .button .button-dots {
   position: absolute;
   inset: 0;
