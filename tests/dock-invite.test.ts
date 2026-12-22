@@ -55,8 +55,12 @@ async function docked(a: Hub, b: Hub) {
 
 test('a link docks two hubs once; the dock waits for the code and lets only safety-code steps through', async () => {
   const [a, b] = [await hub('a'), await hub('b')]
+  let news = 0
+  a.store.onNews = () => void news++
   const { dock, read, dockKey } = await docked(a, b)
   expect(dockKey).toBe(a.tls.dockKey)
+  // The app that invited is told that the link was opened: it looks by itself only once a minute.
+  expect(news).toBe(1)
   expect(await a.store.list()).toEqual([{ id: dock, role: 'sequencer', state: 'waiting for the code', fault: null }])
   expect(await b.store.list()).toEqual([{ id: dock, role: 'follower', state: 'waiting for the code', fault: null }])
   expect(await a.store.invites()).toEqual([])

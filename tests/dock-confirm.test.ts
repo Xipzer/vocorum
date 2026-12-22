@@ -266,7 +266,13 @@ test('adding and repairing: the page names each device as the hub knows it, and 
   const [l, f, w] = [crateId(), crateId(), crateId()]
   // Not known yet: nothing to show, so nothing to ask.
   expect((await post(linux, '/client/docks/ask', { for: 'act', docks: [own], action: 'add', devices: [f] })).status).toBe(409)
+  // Told once each: his other devices show one that was just set up.
+  let news = 0
+  const tell = t.hub.dock!.onNews
+  t.hub.dock!.onNews = () => (news++, tell())
   for (const [d, id] of [[linux, l], [fresh, f], [away, w]] as const) expect((await post(d, '/client/docks/me', { id })).status).toBe(200)
+  for (const [d, id] of [[linux, l], [fresh, f], [away, w]] as const) expect((await post(d, '/client/docks/me', { id })).status).toBe(200)
+  expect(news).toBe(3)
   // It cannot take another one's id, and does not add itself under an id of its choice.
   expect((await post(linux, '/client/docks/me', { id: f })).status).toBe(409)
   expect((await post(linux, '/client/docks/ask', { for: 'act', docks: [own], action: 'add', devices: [f] })).status).toBe(409)
