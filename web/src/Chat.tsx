@@ -1905,6 +1905,8 @@ function SystemTime({ timestamp }: { timestamp: string }) {
 function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: ReactNode; ctx: MarkdownContext; lit: boolean }) {
   const id = message.message_reference?.channel_id
   const thread = useStore((d) => (id && d.state ? byId(d.state.threads, id) : undefined))
+  // The state lists every thread he can open, closed ones too: one it does not know was deleted, or is not his to see.
+  const known = useStore((d) => Boolean(d.state))
   const threadName = plain(thread?.name ?? message.content, ctx.userName, ctx.channelName)
   return (
     <div id={`m-${message.id}`} className={`message system thread-created${lit ? ' highlight' : ''}`}>
@@ -1916,7 +1918,7 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
           <button className="all-threads" onClick={() => sessionActions.threads?.(message.channel_id)}>See all <strong>threads</strong></button>.
         </span>
         <SystemTime timestamp={message.timestamp} />
-        {id && <ThreadCard id={id} name={threadName} thread={thread} ctx={ctx} />}
+        {id && (thread || !known) && <ThreadCard id={id} name={threadName} thread={thread} ctx={ctx} />}
       </div>
     </div>
   )

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-let started = '', sibling = '', other = ''
+let started = '', sibling = '', other = '', closed = '', gone = ''
 const notices: string[] = []
 const yesterday = new Date()
 yesterday.setDate(yesterday.getDate() - 1)
@@ -24,6 +24,14 @@ beforeAll(async () => {
     id: started, channelId: parent.id, authorId: f.owner, content: thread.name, type: 18,
     timestamp: yesterday, messageReference: JSON.stringify({ channel_id: started, guild_id: parent.guildId }),
   } })
+  // One closed since, and one that is not here (deleted on Discord before it was copied).
+  closed = (await parent.threads.create({ name: 'Closed since' })).id
+  gone = (await parent.send('Deleted since')).id
+  for (const [id, content] of [[closed, 'Closed since'], [gone, 'Deleted since']] as const) {
+    const data = { content, type: 18, messageReference: JSON.stringify({ channel_id: id === gone ? '1234567890123456789' : id, guild_id: parent.guildId }) }
+    await f.hub.twin.prisma.message.upsert({ where: { id }, create: { ...data, id, channelId: parent.id, authorId: f.owner }, update: data })
+  }
+  await f.hub.twin.simulateThreadArchive({ channelId: closed, archived: true })
   for (const type of [6, 7, 4]) {
     const id = (await parent.send('Notice')).id
     notices.push(id)
@@ -31,6 +39,19 @@ beforeAll(async () => {
   }
 }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
+
+test.skipIf(!behaviour)('a thread that is not here has its line and no card; a closed one still opens from its card', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const row = p.locator(`#m-${gone}.thread-created`)
+    await row.waitFor()
+    expect(await row.locator('.clip > span').first().innerText()).toContain('started a thread: Deleted since')
+    expect(await row.locator('.thread-card, .thread-spine').count()).toBe(0)
+    await p.locator(`#m-${closed} .thread-card`).click()
+    await expect.poll(() => p.locator('.chat-title').allInnerTexts()).toContainEqual(expect.stringContaining('Closed since'))
+  } finally { await p.context().close() }
+}, 30_000)
 
 const shots = process.env['SYSTEM_LINE_PAIRS']
 for (const theme of shots ? ['vocorum', 'dark'] : ['dark']) {
