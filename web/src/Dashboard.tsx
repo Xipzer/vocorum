@@ -8,13 +8,13 @@ import { EmbeddedPanels, Empty, Panel, PanelTabs, ScheduledPanel, type Jump } fr
 import { useKeepTab } from './tab-memory.ts'
 import { extensions } from './extensions.tsx'
 import { Icon } from './icons.tsx'
-import { OverviewBody, useWaiting } from './Overview.tsx'
+import { OverviewBody, useNeedsYou, useWaiting } from './Overview.tsx'
 import { liveRows } from './live-rows.ts'
 import { TerminalPanel } from './Terminal.tsx'
 import { Replicas } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
-import { useMachineName, useStore } from './store.ts'
+import { sessionCounts, useMachineName, useStore } from './store.ts'
 import { activeOn, activeText, byUse, hasRoom, kindLine, makerTitle, named, share, shortName, slots, stateOf, stateText, moment, tightest, title, usable, usedLeft, resets, type PlanAccount, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { CountBadge } from './CountBadge.tsx'
@@ -72,6 +72,7 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
   const terminalOn = useFeature(TERMINAL_FEATURE)
   const state = useStore((d) => d.state)
   const machineName = useMachineName()
+  const { dismissed } = useNeedsYou()
   if (!machines.length) return null
   return (
     <section className="db-panel" aria-label="Machines">
@@ -82,8 +83,11 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
           const bot = state && machineBotId(state, m.name)
           const picture = machinePicture(state, m.name)
           const off = m.online === false
-          const cls = off ? 'idle' : m.failed ? 'bad' : m.waiting ? 'warn' : 'ok'
-          const words = off ? 'Offline' : m.running ? `${m.running} running` : m.waiting ? `${m.waiting} waiting` : 'Idle'
+          // The hub counts every wait and failure on the machine; what he dismissed is his own.
+          const left = (state: 'waiting' | 'failed') => Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
+          const waiting = left('waiting'), failed = left('failed')
+          const cls = off ? 'idle' : failed ? 'bad' : waiting ? 'warn' : 'ok'
+          const words = off ? 'Offline' : m.running ? `${m.running} running` : waiting ? `${waiting} waiting` : 'Idle'
           const cpu = s ? Math.round(s.load.at(-1) ?? 0) : null
           return (
             <div key={m.name} className={`db-machine ${cls}`} aria-selected={log === m.name}>
@@ -101,7 +105,7 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
                   </b>
                   <span className="db-machine-state">
                     {words}
-                    {m.failed > 0 && !off && <span className="db-failed"> · {m.failed} failed</span>}
+                    {failed > 0 && !off && <span className="db-failed"> · {failed} failed</span>}
                   </span>
                 </span>
               </div>
@@ -527,10 +531,8 @@ function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const accounts = usePlans()
   const log = useMachineLog()
   const [terminal, setTerminal] = useState<string | null>(null)
-  const counts = useMemo(() => {
-    const list = Object.values(sessions)
-    return { waiting: list.filter((s) => s.state === 'waiting').length, failed: list.filter((s) => s.state === 'failed').length, busy: list.filter((s) => s.state === 'busy').length }
-  }, [sessions])
+  const needs = useNeedsYou()
+  const counts = { waiting: needs.waiting.length, failed: needs.failed.length, busy: sessionCounts(sessions).busy }
   const online = machines.filter((m) => m.online !== false).length
   const asks = counts.waiting ? `${counts.waiting} ${counts.waiting === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you'
   const sentence = counts.failed ? `${asks}, ${counts.failed} ${counts.failed === 1 ? 'run' : 'runs'} failed.` : `${asks}.`

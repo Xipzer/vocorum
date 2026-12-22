@@ -66,12 +66,21 @@ function undismiss(done: Dismissal) {
   if (done.seen) store.restoreSeen(done.id, done.seen.at)
 }
 
-export function useWaiting() {
+// What needs him: waits and failed runs, and those of them he dismissed. Every count of them is one of these,
+// so a number never says more than the rows under it.
+export function useNeedsYou() {
   const needs = useNeeds()
   const hidden = useSyncExternalStore(subscribe, () => dismissed)
-  return useMemo(() => needs.filter(s => s.state === 'waiting' && visible(s))
-    .sort((a, b) => a.since.localeCompare(b.since)), [needs, hidden])
+  return useMemo(() => {
+    const shown = needs.filter(visible)
+    return {
+      waiting: shown.filter(s => s.state === 'waiting').sort((a, b) => a.since.localeCompare(b.since)),
+      failed: shown.filter(s => s.state === 'failed'),
+      dismissed: needs.filter(s => !visible(s)),
+    }
+  }, [needs, hidden])
 }
+export const useWaiting = () => useNeedsYou().waiting
 
 // Memoised: the Overview is drawn again for every message anywhere, and a row changes only with
 // its own session. So its props must keep their identity (see OverviewBody).
