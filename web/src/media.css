@@ -1789,3 +1789,7 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   font: 600 16px/20px var(--font);
   color: var(--on-media);
 }
+/* A file of a message still going up (UploadMark): the box's own ring on its tile; failed, the mark. */
+.file-row > .tile-upload { position: static; flex: none; margin: 0; }
+.media-cell.upload-failed::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--danger); border-radius: inherit; pointer-events: none; }
+.media-cell > .failed-mark { position: absolute; right: 8px; bottom: 8px; }

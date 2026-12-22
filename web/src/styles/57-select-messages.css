@@ -109,3 +109,15 @@
 }
 /* A voice note on its way plays from the recording on this device. */
 .message.sending .voice-message { pointer-events: auto; }
+/* A message whose files are still going up (UploadingState): dimmed as one on its way, its line live. */
+.message.uploading { pointer-events: none; }
+.message.uploading :is(.upload-state, .upload-failed-note) { pointer-events: auto; }
+.message.uploading :is(.markdown, .media-open, .file-glyph, .file-meta) { opacity: 0.5; }
+.upload-state { min-width: 0; }
+.upload-failed-note { margin: 4px 0 2px; }
+.upload-failed-note .error-note-text { white-space: normal; overflow-wrap: anywhere; }
+.upload-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload-line-act { position: relative; flex: none; margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
+@media (pointer: coarse) { .upload-line-act::after { content: ''; position: absolute; inset: calc((16px - var(--hit)) / 2) -8px; } }
+.upload-bar { position: relative; flex: 1 0 48px; max-width: 160px; height: 4px; border-radius: 2px; background: var(--line-raised); overflow: hidden; }
+.upload-bar > span { position: absolute; inset: 0 auto 0 0; background: var(--accent); }

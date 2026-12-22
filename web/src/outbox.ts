@@ -18,9 +18,10 @@
 // take) is marked so too, and is not offered Retry. A send held back as
 // a secret is the exception: its words go back into the box, where the bar asks what to do.
 //
-// A message with files goes the same way once its files are up: they are the hub's already, so
-// the message names them by id, shows them in its row while it waits, and a resend with the same
-// nonce never posts them twice.
+// A message with files is on the list, and in the chat, from Send on (`files`), and its box is free.
+// Its files go up from there (uploads.ts); once all are the hub's the message names them by id
+// (`attachments`) and goes the same way as any other, and a resend with the same nonce never posts
+// them twice. What he sends after it in that chat waits behind it, unless one of its files failed.
 import { ApiError, api, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
 import { writeDraft, readDraft, type DraftFile } from './draft.ts'
@@ -31,6 +32,7 @@ import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
 import { matchesLegacySend, snowflakeGt, store } from './store.ts'
 import { sendFeedback } from './haptics.ts'
+import { keptPicture, pictureIs, uploadId } from './sent-files.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { UnreadableFile } from './unreadable-file.ts'
 import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
@@ -62,7 +64,21 @@ export type Outgoing = Going & {
   final?: boolean
   /** The hub was not reached, and he chose to send such messages himself (unsent.ts). */
   held?: boolean
+  /** The files it was sent with, in order, kept under `fileKey`. Until all are at the hub (`attachments`) it
+   *  goes nowhere, and its row says how far they are. */
+  files?: SentFile[]
+  /** One of them failed and waits for his Retry: what he sent after it goes meanwhile. */
+  stalled?: boolean
+  /** He took it back: its words are in the box again, its files on their way there. */
+  back?: boolean
+  /** The words as he typed them, where `content` differs. */
+  typed?: string
 }
+export type SentFile = { key: string; filename: string; size: number; content_type?: string; description?: string; spoiler?: boolean; width?: number; height?: number }
+const goingUp = (o: Outgoing) => Boolean(o.files && !o.attachments && !o.back)
+/** Its files as its row shows them: the hub's, or until then its own (sent-files.ts). */
+const shownFiles = (o: Pick<Outgoing, 'attachments' | 'files'>): Attachment[] | undefined => o.attachments ?? o.files?.map(({ key, ...f }) => ({ id: uploadId(key), url: keptPicture(uploadId(key)) ?? '', ...f }))
+const shownRow = (o: Outgoing) => ({ ...o, attachments: shownFiles(o) })
 
 const LEGACY = 'outbox'
 const PREFIX = 'outbox:send:'
@@ -85,13 +101,16 @@ function complete(o: Outgoing | null): o is Outgoing {
   if (!goingOk(o)) return false
   if (o.flags !== undefined && !Number.isSafeInteger(o.flags)) return false
   if (o.reply !== undefined && (!id(o.reply?.id) || typeof o.reply.ping !== 'boolean')) return false
-  if ([o.final, o.secretOk, o.tried, o.held].some(v => v !== undefined && typeof v !== 'boolean')) return false
+  if ([o.final, o.secretOk, o.tried, o.held, o.stalled, o.back].some(v => v !== undefined && typeof v !== 'boolean')) return false
   if (o.final && !o.failed || o.failed !== undefined && (typeof o.failed !== 'string' || !o.failed)) return false
   const files = o.attachments
   if (files !== undefined && (!Array.isArray(files) || files.some(a => !id(a?.id) || typeof a.filename !== 'string' || !a.filename || !Number.isFinite(a.size) || typeof a.url !== 'string'))) return false
-  if (o.fileKey !== undefined && (!files?.length || (o.fileKey !== `send:${sender()}:${o.nonce}` && !installedFile(o)))) return false
+  const sent = o.files
+  if (sent !== undefined && (!o.fileKey || !Array.isArray(sent) || !sent.length || (files && files.length !== sent.length) || sent.some(f => typeof f?.key !== 'string' || typeof f.filename !== 'string' || !f.filename || !Number.isFinite(f.size)))) return false
+  if (o.typed !== undefined && typeof o.typed !== 'string') return false
+  if (o.fileKey !== undefined && (!(files ?? sent)?.length || (o.fileKey !== `send:${sender()}:${o.nonce}` && !installedFile(o)))) return false
   if (o.descriptions !== undefined && (!o.descriptions || typeof o.descriptions !== 'object' || Array.isArray(o.descriptions) || Object.entries(o.descriptions).some(([key, value]) => typeof value !== 'string' || !files?.some(a => a.id === key)))) return false
-  return Boolean(o.content || files?.length)
+  return Boolean(o.content || (files ?? sent)?.length)
 }
 
 // Only split a successfully parsed legacy array, at its top-level commas.
@@ -535,8 +554,9 @@ function settle(o: Outgoing, result: Message | Error) {
   if (result instanceof Error) answer.refused(result)
   else answer.sent(result)
 }
-// A chat's message box, told when a send from it is refused: its words are in its draft again.
-type Refusal = (content: string, error: string, cause: Error, sent: Outgoing, files: DraftFile[]) => void
+// A chat's message box, told when a send from it is refused, or taken back by him (no `cause`): its words
+// are in its draft again.
+type Refusal = (content: string, error: string, cause: Error | null, sent: Outgoing, files: DraftFile[]) => void
 const boxes = new Map<string, Set<Refusal>>()
 
 /** The message box of a chat hears its refused sends: the words, the hub's reason, the error
@@ -563,15 +583,20 @@ export function send(o: Intent, replyTo?: Message, nonce = nonceNow()): Commit {
   } catch {
     return { saved: false, error: 'Could not save this message on this device. Free some space and try again.' }
   }
-  store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce, o.attachments)
+  store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce, shownFiles(o))
   const answer = new Promise<Message>((sent, refused) => answers.set(entry.nonce, { intent: entry, sent, refused }))
   sendFeedback(entry.nonce, 'sending')
   void drain()
   return { saved: true, answer }
 }
 
+/** Who sends the files up (uploads.ts): it lets go of a message's files before their copies here go. */
+let releases: (key: string) => Promise<void> | undefined = () => undefined
+export const onRelease = (release: typeof releases) => void (releases = release)
 function forgetFiles(key?: string) {
-  if (key) void saveFiles(key, []).catch(() => store.fail('Could not clear the saved attachments on this device.'))
+  if (!key) return
+  const clear = () => saveFiles(key, [])
+  void (releases(key)?.then(clear) ?? clear()).catch(() => store.fail('Could not clear the saved attachments on this device.'))
 }
 
 // The restored draft is the owner again. Release the old staging copy only
@@ -608,8 +633,64 @@ export async function sendWithFiles(o: Intent, files: DraftFile[], replyTo?: Mes
   return result
 }
 
+/** The messages of his whose files are still going up. */
+export const uploadingNow = () => read().filter((o) => goingUp(o) && o.author === store.data.state?.me.id)
+/** Those of a draft that the page may have ended before they were moved: sent with a message, or taken back. */
+export const strayFiles = (draft: string) => read().filter((o) => o.files && !o.attachments && (o.fileKey === draft || draftOf(o.channelId) === draft)).map((o) => {
+  const box = draftOf(o.channelId), keys = o.files!.map((f) => f.key)
+  return o.back ? { from: o.fileKey!, to: box, keys } : { from: box, to: o.fileKey!, keys }
+})
+/** A message whose files are all at the hub now: it takes its turn. */
+export function filesUp(nonce: string, attachments: Attachment[]) {
+  let up: Outgoing | undefined
+  update(nonce, ({ stalled: _, ...o }) => {
+    if (!goingUp(o) || attachments.length !== o.files!.length) return
+    const about = attachments.map((a, i) => ({ ...a, ...(o.files![i]!.description && { description: o.files![i]!.description }), ...(o.files![i]!.spoiler && { spoiler: true }) }))
+    return up = { ...o, attachments: about, descriptions: Object.fromEntries(about.flatMap((a) => (a.description ? [[a.id, a.description]] : []))) }
+  })
+  if (!up) return
+  const answer = answers.get(nonce)
+  if (answer) answer.intent = up
+  up.files!.forEach((f, i) => pictureIs(uploadId(f.key), attachments[i]!.id))
+  store.redrawNonce(up.channelId, up, () => true)
+  void drain()
+}
+/** A file of it failed (`on`), or goes up again: what he sent after it need not wait for his Retry. */
+export function filesStall(nonce: string, on: boolean) {
+  if (update(nonce, ({ stalled, ...o }) => (goingUp(o) && Boolean(stalled) !== on ? { ...o, ...(on && { stalled: true }) } : undefined)) && on) void drain()
+}
+/** Its files as they are here now: a reload has them again a moment after its row. */
+export function redrawFiles(nonce: string) {
+  const o = selected(nonce)
+  if (o && goingUp(o)) store.redrawNonce(o.channelId, shownRow(o), () => true)
+}
+/** Not sent after all, while its files were going up: its row goes and its words are in the box again, ahead of
+ *  what is typed there. `files` takes the files back to that box; the record stays until they are there. */
+export function takeBack(nonce: string, files: (o: Outgoing, box: string) => Promise<unknown>) {
+  let o: Outgoing | undefined
+  update(nonce, (row) => (goingUp(row) ? o = { ...row, back: true } : undefined))
+  if (!o) return
+  const was = o, box = draftOf(was.channelId), words = was.typed ?? was.content
+  settle(was, new Gone('This send was cancelled.'))
+  sendFeedback(nonce, 'cancel')
+  store.dropNonce(was.channelId, nonce)
+  const listening = boxes.get(was.channelId)
+  if (listening?.size) for (const l of listening) l(words, '', null, was, [])
+  else if (words) {
+    const typed = readDraft(box)
+    writeDraft(box, typed ? `${words}\n${typed}` : words)
+  }
+  returned(was, files)
+  void drain()
+}
+const returned = (o: Outgoing, files: (o: Outgoing, box: string) => Promise<unknown>) => void files(o, draftOf(o.channelId)).then(() => update(o.nonce, (row) => (row.back ? null : undefined)), () => { /* the next start brings them */ })
+/** After a restart: what was taken back and had not reached its box yet. */
+export function finishTakingBack(files: (o: Outgoing, box: string) => Promise<unknown>) {
+  for (const o of read()) if (o.back) returned(o, files)
+}
+
 /** The messages of a chat still to go, to show after a reload. */
-export const waitingIn = (channelId: string) => read().filter((o) => o.channelId === channelId && o.author === store.data.state?.me.id).map((o) => (isHeld(o) ? { ...o, waiting: true } : o))
+export const waitingIn = (channelId: string) => read().filter((o) => o.channelId === channelId && !o.back && o.author === store.data.state?.me.id).map((o) => (isHeld(o) ? { ...shownRow(o), waiting: true } : shownRow(o)))
 
 /** The hub's copy of a message shown sending has come (live, or in a page). */
 export function arrived(nonce: string, m: Message) {
@@ -659,7 +740,14 @@ const retryLater = () => {
 }
 
 const isHeld = (o: Outgoing) => Boolean(o.held) && !o.failed && holdsUnsent()
-const mine = () => read().filter((o) => o.author === store.data.state?.me.id && !o.failed)
+const mine = () => read().filter((o) => o.author === store.data.state?.me.id && !o.failed && !o.back && !goingUp(o))
+// What he sends behind a message whose files are going up waits for it, in that chat.
+const behind = (o: Outgoing, rows: Outgoing[]) => rows.slice(0, rows.indexOf(o)).some((r) => r.channelId === o.channelId && r.author === o.author && goingUp(r) && !r.failed && !r.stalled)
+/** Whether this one of his does. */
+export function waitsBehind(nonce: string) {
+  const rows = read(), o = rows.find((r) => r.nonce === nonce)
+  return Boolean(o && !goingUp(o) && behind(o, rows))
+}
 /** Everything still to go waits for him now. */
 function hold() {
   for (const o of mine()) if (!o.held && update(o.nonce, (x) => (sameAttempt(x, o) ? { ...x, held: true } : undefined))) store.waitNonce(o.channelId, o.nonce, true)
@@ -720,7 +808,8 @@ async function sendAll() {
     const me = store.data.state?.me.id
     if (!me) return
     const generation = inputGeneration()
-    const next = read().find((o) => o.author === me && !o.failed && !isHeld(o))
+    const rows = read()
+    const next = rows.find((o) => o.author === me && !o.failed && !o.back && !isHeld(o) && !goingUp(o) && !behind(o, rows))
     if (!next) {
       failures = 0
       return
@@ -1076,12 +1165,14 @@ if (typeof window !== 'undefined') {
     }
     const was = row(e.oldValue), now = row(e.newValue)
     if (!was) {
-      if (now && now.author === store.data.state?.me.id) store.showNonce(now.channelId, now)
+      if (now && !now.back && now.author === store.data.state?.me.id) store.showNonce(now.channelId, shownRow(now))
       return
     }
     const answer = answers.get(nonce)
+    if (now?.back) return store.dropNonce(now.channelId, nonce, (r) => !r.local_voice)
     if (now) {
       if (answer && sameIntent(answer.intent, was)) answer.intent = now
+      if (goingUp(was) !== goingUp(now)) store.redrawNonce(now.channelId, shownRow(now), (r) => !r.local_voice)
       if (now.failed !== was.failed) store.failNonce(now.channelId, nonce, now.failed ?? null, now.final)
       if (now.held !== was.held) store.waitNonce(now.channelId, nonce, isHeld(now))
       return heldChanged()

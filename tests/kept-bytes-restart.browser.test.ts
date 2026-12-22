@@ -29,6 +29,7 @@ beforeAll(async () => {
       import * as outbox from './outbox.ts'
       import { deliverVoice } from './voice-outbox.ts'
       import { createDraftFiles } from './draft.ts'
+      import { draftFiles, sendFiles } from './uploads.ts'
       import { bindInput, draftOf, inputHub } from './input-owner.ts'
       import { heldKey, listVoice, loadFiles, loadVoice, recordVoice, recoverVoice, saveFiles, saveVoice, sentKey, targetDraft, voiceKey } from './voiceDraft.ts'
       const me = { id: '31', username: 'Reader' }, channel = '71'
@@ -114,6 +115,27 @@ beforeAll(async () => {
               files.resume()
               await pause(300); await files.flushed()
               return [...heard, files.list(draft)[0].attachment?.id, !!files.list(draft)[0].unsaved]
+            },
+          },
+          // A message sent while its file was still going up: its first try after the restart does not reach the
+          // hub, the second does, and the message goes.
+          goingUp: {
+            keep: async () => {
+              api.upload = () => new Promise(() => {})
+              draftFiles.add(draft, [new File(['a file waiting'], 'shot.txt', { type: 'text/plain' })])
+              const { saved } = sendFiles({ channelId: channel, content: 'words' }, draftFiles.list(draft), draft, 'words')
+              await pause(500)
+              if (!saved || (await loadFiles(draft))?.length) throw new Error('Not taken from the box')
+            },
+            use: async () => {
+              const heard = []
+              api.upload = async (file, filename) => { heard.push(await text(file)); if (heard.length === 1) throw new ApiError(503, 'away'); return { id: '9', filename, size: file.size, url: '/attachments/9/shot.txt' } }
+              api.send = async (_, b) => { heard.push(b.content, b.attachmentIds.join()); return { id: '1001', channel_id: channel, nonce: b.nonce, content: b.content, author: me, attachments: [{ id: '9' }], timestamp: new Date().toISOString() } }
+              window.dispatchEvent(new Event('online')); while (!heard.length) await pause(50)
+              await pause(300)
+              window.dispatchEvent(new Event('online')); while (heard.length < 4) await pause(50)
+              await pause(300)
+              return [...heard, Object.keys(localStorage).filter((k) => k.startsWith('outbox:send:')).length]
             },
           },
           // A message with a file that waited for the hub, which then holds it back as a likely key: words and
@@ -217,6 +239,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
   const whole = {
     held: ['cut short', true, '9', 'cut short'], waiting: [true, 'older', true, 'newer'],
     recovered: ['first piece, second piece', 'first piece, second piece'], file: ['a file waiting', 'a file waiting', '9', false],
+    goingUp: ['a file waiting', 'a file waiting', 'words', '9', 0],
     heldBack: ['shot.txt', 'a file waiting', true], command: ['a plan', 'a plan'],
   }
   for (const [kind, heard] of Object.entries(whole)) test.skipIf(!engines[engine])(`${kind}: used after a restart, it can be read at every step: ${engine}`, async () => {

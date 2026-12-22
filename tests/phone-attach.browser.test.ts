@@ -72,7 +72,7 @@ const rect = (page: Page, selector: string, nth = 0) => page.locator(selector).n
 const still = async (page: Page, name: string) => { if (shots) { await page.waitForTimeout(150); await page.screenshot({ path: path.join(shots, `${name}.png`), animations: 'disabled' }) } }
 
 for (const theme of ['vocorum', 'dark']) for (const width of [390, 1280]) {
-  for (const stage of ['upload', 'storage']) test.skipIf(!ready)(`attachment changed before pending send ${theme} ${width} ${stage}`, async () => {
+  for (const stage of ['upload', 'storage']) test.skipIf(!ready)(`a message taken back while its file goes up: the file can be changed and goes once ${theme} ${width} ${stage}`, async () => {
     const name = `Pending ${width} ${theme}`, id = await thread(name)
     const p = await open({ width, height: 844 }, id, name, theme)
     const phone = width < 768
@@ -95,7 +95,6 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 1280]) {
       })
       const box = p.locator('.composer textarea')
       if (stage === 'storage') {
-        resume()
         await p.evaluate(() => {
           const put = IDBObjectStore.prototype.put
           IDBObjectStore.prototype.put = function (value, key) {
@@ -115,6 +114,9 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 1280]) {
       await send()
       if (stage === 'storage') await p.waitForFunction(() => 'finishWrite' in window)
       await box.fill('still typing')
+      await p.locator('.message.uploading').getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect.poll(() => box.inputValue()).toBe('first\nstill typing')
+      await box.fill('still typing')
       if (phone) {
         await p.locator('.upload-thumb-open').tap()
         await p.getByRole('menuitem', { name: 'Image Description' }).tap()
@@ -125,7 +127,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 1280]) {
       resume()
       const tile = p.locator(phone ? '.upload-thumb' : '.upload-tile')
       await expect.poll(async () => posts.length || await tile.locator('img[alt="new caption"]').count()).toBe(1)
-      await expect.poll(async () => await tile.count() === 0 || await p.getByText(/attachment changed/i).count() > 0, { timeout: 3000 }).toBe(true)
+      await expect.poll(() => p.locator('.message:is(.uploading, .sending)').count()).toBe(0)
       expect(posts).toEqual([])
       expect(await box.inputValue()).toBe('still typing')
       expect(await tile.count()).toBe(1)

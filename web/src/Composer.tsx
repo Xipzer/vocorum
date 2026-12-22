@@ -16,11 +16,11 @@ import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, filesIn, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
-import { heldKey, loadFiles, onFilesGone, recordVoice, saveFiles, targetDraft, tellFilesGone, voiceFile, voiceKey as voiceKeyOf, voiceOwner, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
+import { heldKey, recordVoice, targetDraft, voiceFile, voiceKey as voiceKeyOf, voiceOwner, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
 import { confirmedSend, setTargetSending, targetSending, useTargetSending, type SendTarget } from './target-send.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
-import { clearScheduledDraft, createDraftFiles, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
+import { clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
 import { motionAt, popSheetMotion, reducedMotion, sheetMotion } from './motion.ts'
@@ -30,7 +30,7 @@ import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { below, sessionActions, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, timesSheet } from './remind.ts'
-import { ApiError, api, onAnswered, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
+import { ApiError, api, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { Lightbox } from './Media.tsx'
 import { SendMark } from './SendMark.tsx'
@@ -40,6 +40,7 @@ import { FORK, SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, ty
 import { DESK, HoldHint, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays, wayOf } from './SendChoices.tsx'
 import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
+import { draftFiles, sendFiles } from './uploads.ts'
 import { pressSend } from './join.ts'
 import { matchesSchedule, type ScheduleRequest } from './schedule-receipt.ts'
 import { deliveryFields, joiningOffered, threadTakesAdd, threadTakesDelivery, type Delivery, type Going } from './busy-contract.ts'
@@ -606,59 +607,8 @@ function Padlock({ open }: { open: boolean }) {
   )
 }
 
-
-
-// Every chat's files, for the page's life and across reloads: shared by every message box
-// (two panes on one chat show the same files); an upload carries on whichever chat is on screen.
-// File uploads outlive a mounted composer. A return to the draft must share
-// the same send and can only consume the caption that went with it.
-const fileSends = new Map<string, { generation: number; caption: string; edited: boolean; clear: () => void; stop: AbortController }>()
-store.onViewerChange(() => {
-  // A viewer change can reuse the same account and draft key. Retire its
-  // send intent, even if the native upload never reports a result.
-  for (const send of fileSends.values()) send.stop.abort()
-  fileSends.clear()
-})
-const draftFiles = createDraftFiles({
-  uploaded: () => haptic('soft'),
-  upload: (file, filename, progress, stop) => api.upload(file, filename, undefined, progress, stop),
-  fetchBack: async (a, bytes): Promise<Fetched> => {
-    try {
-      const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { method: bytes ? 'GET' : 'HEAD', credentials: 'same-origin' })
-      if (r.status === 404) return null
-      if (!r.ok) return undefined
-      return bytes ? await r.blob() : new Blob()
-    } catch {
-      return undefined
-    }
-  },
-  keep: { load: loadFiles, save: (draft, files, mine) => saveFiles(draft, files, undefined, mine) },
-  gone: tellFilesGone,
-  // Half of what the browser still gives this site: a picked file survives a reload whatever its size.
-  room: async () => {
-    const e = await navigator.storage?.estimate?.()
-    return e?.quota ? Math.max(0, (e.quota - (e.usage ?? 0)) / 2) : undefined
-  },
-  // A file on its way up would be lost by a restart for an update or a move to a new build.
-  hold: () => hold('upload'),
-  onLost: (_draft, name) => store.fail(`${name} could not be restored to your draft.`),
-  // No connection, or the hub restarting: the file waits and goes again, as a typed message does.
-  unreached: outbox.unreached,
-  library: async () => {
-    const library = await photoLibrary()
-    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: library.upload }
-  },
-})
-
-onFilesGone((draft, keys) => draftFiles.remove(draft, keys, true))
-
-// The hub can be reached again: files that waited for it go up now.
-if (typeof window !== 'undefined') outbox.onBack(() => draftFiles.resume())
-// The hub never left, and has just answered something else: a waiting file goes without its long wait.
-if (typeof window !== 'undefined') onAnswered(() => draftFiles.answered())
-
-// Both a fresh send and a restored one must still own each tile and its
-// uploaded bytes at commit. Later picks belong to the next message.
+// A send held back and approved must still own each tile and its uploaded bytes.
+// Later picks belong to the next message.
 function attachmentsChanged(draft: string, files: DraftFile[], receipts: Attachment[] | undefined, reviewing: string | null) {
   const live = draftFiles.list(draft)
   return files.some((file, i) => {
@@ -671,26 +621,22 @@ function attachmentsChanged(draft: string, files: DraftFile[], receipts: Attachm
 
 // Watch the whole selection. Waiting in order could leave a failed or removed
 // second item behind a stalled first one, then take a later retry as its own.
-function uploadedBatch(draft: string, files: DraftFile[], signal?: AbortSignal) {
+function uploadedBatch(draft: string, files: DraftFile[]) {
   const keys = new Set(files.map(f => f.key))
   return new Promise<Attachment[] | null>(resolve => {
     const finish = (result: Attachment[] | null) => {
       unsubscribe()
-      signal?.removeEventListener('abort', cancel)
       resolve(result)
     }
-    const cancel = () => finish(null)
     const check = () => {
       const selected = draftFiles.list(draft).filter(f => keys.has(f.key))
-      if (selected.length !== files.length || selected.some(f => f.error || (!f.attachment && !f.waiting && !uploading(f)))) return cancel()
+      if (selected.length !== files.length || selected.some(f => f.error || (!f.attachment && !f.waiting && !uploading(f)))) return finish(null)
       if (selected.every(f => f.attachment)) {
         const byKey = new Map(selected.map(f => [f.key, f.attachment!]))
         finish(files.map(f => byKey.get(f.key)!))
       }
     }
     const unsubscribe = draftFiles.subscribe(check)
-    if (signal?.aborted) return cancel()
-    signal?.addEventListener('abort', cancel)
     check()
   })
 }
@@ -729,6 +675,7 @@ export function Composer({
   onCancelReply,
   drawing,
   onDrawn,
+  onReplyAgain,
   onResult,
   onError,
   target,
@@ -745,6 +692,8 @@ export function Composer({
   /** A picture from the chat being drawn on; Done attaches the drawing here. */
   drawing?: { url: string; name: string } | null
   onDrawn?: (done: boolean) => void
+  /** A send taken back was a reply: it is one again, unless he has started another. */
+  onReplyAgain?: (id: string, ping: boolean) => void
   onResult: (result: InteractionResult, name: string) => void
   onError: (message: string) => void
 }) {
@@ -765,12 +714,6 @@ export function Composer({
       return { key: draftKey, text, revision: previous.revision + 1 }
     })
   }, [draftKey])
-  useLayoutEffect(() => {
-    const pending = fileSends.get(draftKey)
-    if (!pending || pending.generation !== generation) return
-    if (draft !== pending.caption) pending.edited = true
-    pending.clear = () => setText(t => t === pending.caption ? '' : t)
-  }, [draftKey, generation, draft])
   const [inviteInput, setInviteInput] = useState<string | null>(null)
   const text = inviteInput ?? draft
   const underInvite = useRef<string | null>(null)
@@ -1268,6 +1211,12 @@ export function Composer({
   // A send held back as a likely secret (outbox.ts; any other refusal stays in the chat, failed):
   // its words come back into the box, ahead of what is typed since.
   useEffect(() => outbox.onRefused(channelId, (content, error, cause, sent, files) => {
+    // He took it back himself (Cancel, uploads.ts, which brings its files).
+    if (!cause) {
+      if (content) recoverText(content, 'before')
+      if (sent.reply) onReplyAgain?.(sent.reply.id, sent.reply.ping)
+      return
+    }
     if (files.length && sent.fileKey) {
       const key = sent.fileKey
       draftFiles.putBack(draftKey, files)
@@ -1288,7 +1237,7 @@ export function Composer({
       text: content,
       spans,
       resend: async (body, secretOk) => {
-        if (!current() || sending.current || fileSends.has(draftKey)) return
+        if (!current() || sending.current) return
         if (files.length && changed()) {
           setGuard(null)
           return onError(outbox.attachmentChanged)
@@ -1310,7 +1259,7 @@ export function Composer({
         } finally { sending.current = false }
       },
     })
-  }), [channelId])
+  }), [channelId, onReplyAgain])
   // Words put in the box from elsewhere: it is written in from their end as soon as it holds them.
   const toEnd = useRef(false)
   useLayoutEffect(() => {
@@ -2053,21 +2002,36 @@ export function Composer({
     const { body, flags } = quiet(text)
     if (!body.trim() && files.length === 0) return
     if (target && targetGoing) return setNextWaits(true)
-    if (sending.current || fileSends.get(draftKey)?.generation === generation) return
+    if (sending.current) return
     if (checkingPhotos.current && files.some(u => u.library)) return onError('Checking photo access. Try sending again.')
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
     // A new thread on a picked model starts with it, as /new-session; never a message and a switch after.
     const startModel = startsHere && !target && !files.length && !replyTo && takesModel(channelId) ? choiceFor(channelId) : null
     if (startModel) return startThread(body, startModel)
     if (writer) stopWriting(channelId)
-    sending.current = true
     const going = goingNow(way)
     photoRequest.current = null
     const content = text
     const sentText = textRevision.current, sentReply = replyRevision.current
-    const batch = files.length && !target ? { generation, caption: content, edited: false, clear: () => setText(t => t === content ? '' : t), stop: new AbortController() } : null
-    if (batch) fileSends.set(draftKey, batch)
-    const current = () => sameViewer() && (!batch || fileSends.get(draftKey) === batch)
+    if (!target) {
+      // The words are kept before their emoji are looked up: a slow list must not hold them in the box.
+      const named = emojiNow(body, guildId)
+      const intent = {
+        channelId, content: named ?? body,
+        ...(named === null && { emoji: guildId }),
+        ...(flags && { flags }),
+        ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }),
+        ...going,
+      }
+      // With files too it is the outbox's from here, and in the chat: its box is free, however long they take.
+      const result = files.length ? sendFiles(intent, files, draftKey, content, replyTo ?? undefined) : outbox.send(intent, replyTo ?? undefined)
+      if (!result.saved) return onError(result.error)
+      setText((t) => (t === content ? '' : t))
+      if (replyTo) onCancelReply()
+      void result.answer.then((posted) => { if (going.delivery === 'fork') followFork(channelId, posted.id) }, () => {})
+      return
+    }
+    sending.current = true
     try {
       // Photos ticked in the library go up now, and the message goes when they are all there; so
       // does a file waiting for the connection to come back.
@@ -2076,91 +2040,58 @@ export function Composer({
       }
       draftFiles.begin(draftKey)
       // Wait for uploads still in flight (a rename or spoiler toggle just before sending).
-      const attachments: Attachment[] = []
-      const descriptions: Record<string, string> = {}
-      const uploaded = files.length ? await uploadedBatch(draftKey, files, batch?.stop.signal) : []
-      if (!uploaded || !current()) return
-      for (const [i, u] of files.entries()) {
-        const attachment = uploaded[i]!
-        attachments.push({ ...attachment, ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }) })
-        if (u.description.trim()) descriptions[attachment.id] = u.description.trim()
-      }
+      const uploaded = files.length ? await uploadedBatch(draftKey, files) : []
+      if (!uploaded || !sameViewer()) return
+      const attachments = uploaded.map((attachment, i) => ({ ...attachment, ...(files[i]!.description.trim() && { description: files[i]!.description.trim() }), ...(files[i]!.spoiler && { spoiler: true }) }))
       // An upload can finish while its editor is open, or after another file
       // was changed. Never commit an older snapshot and clear the newer edit.
-      const changed = () => !current() || attachmentsChanged(draftKey, files, attachments, reviewing.current)
+      const changed = () => !sameViewer() || attachmentsChanged(draftKey, files, attachments, reviewing.current)
       if (changed()) return onError(outbox.attachmentChanged)
       // Once: what is typed or replied to while the hub answers belongs to the next message.
       const clear = () => {
-        if (batch) {
-          if (!batch.edited && generation === inputGeneration() && readDraft(draftKey) === content) {
-            writeDraft(draftKey, '')
-            batch.clear()
-          }
-        } else if (textRevision.current === sentText) setText((t) => (t === content ? '' : t))
+        if (textRevision.current === sentText) setText((t) => (t === content ? '' : t))
         if (replyTo && replyRevision.current === sentReply) onCancelReply()
       }
       // A target must confirm a durable delivery before the device lets go of its copy. A reload
       // offers the original explicitly; it never dispatches the saved input on its own.
-      if (target) {
-        try {
-          if (!targetCurrent()) return
-          // The words and files of a failed send, untouched since they came back: sending them is its Retry.
-          if (heldTarget && heldTarget.revision === sentText && heldTarget.text === content && heldTarget.files.length === files.length && files.every(u => heldTarget.files.some(f => sameUpload(f, u)))) return void await goTarget(heldTarget, sentText, false)
-          if (heldTarget) throw new Error('Retry or discard the earlier message first.')
-          const saved = await Promise.all(files.map(async (file, i) => {
-            const a = attachments[i]!
-            let bytes: Blob | undefined = file.file
-            if (!bytes) {
-              const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { credentials: 'same-origin' })
-              if (!r.ok) throw new Error('Could not save this file on your device. Try again.')
-              bytes = await r.blob()
-            }
-            return { key: file.key, name: a.filename, bytes, upload: a.id, description: file.description }
-          }))
-          if (!targetCurrent()) return
-          if (changed()) return onError(outbox.attachmentChanged)
-          const id = crypto.randomUUID()
-          const d = await targetDraft(voiceKey, { keep: { id, body, text: content, files: saved } })
-          if (!targetCurrent()) return
-          if (!d) throw new Error('Could not save your message on this device.')
-          setHeldTarget({ ...d, revision: -1 })
-          if (d.id !== id) throw new Error('Retry or discard the earlier message first.')
-          // Kept: it leaves the box, as every message does at Send. One that fails comes back to it,
-          // unless something newer is there.
-          clear()
-          if (readDraft(draftKey) === content) writeDraft(draftKey, '')
-          if (files.length) draftFiles.remove(draftKey, files.map(u => u.key))
-          if (await goTarget(d, -1, true) || !targetCurrent()) return
-          if (textarea.current?.value || readDraft(draftKey) || draftFiles.list(draftKey).length) return
-          writeDraft(draftKey, content)
-          setText(content)
-          if (files.length) draftFiles.putBack(draftKey, files)
-          setHeldTarget(held => held?.id === id ? { ...held, revision: PUT_BACK } : held)
-        } catch (e) {
-          if (targetCurrent()) onError(e instanceof Error ? e.message : String(e))
-        }
-        return
+      try {
+        if (!targetCurrent()) return
+        // The words and files of a failed send, untouched since they came back: sending them is its Retry.
+        if (heldTarget && heldTarget.revision === sentText && heldTarget.text === content && heldTarget.files.length === files.length && files.every(u => heldTarget.files.some(f => sameUpload(f, u)))) return void await goTarget(heldTarget, sentText, false)
+        if (heldTarget) throw new Error('Retry or discard the earlier message first.')
+        const saved = await Promise.all(files.map(async (file, i) => {
+          const a = attachments[i]!
+          let bytes: Blob | undefined = file.file
+          if (!bytes) {
+            const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { credentials: 'same-origin' })
+            if (!r.ok) throw new Error('Could not save this file on your device. Try again.')
+            bytes = await r.blob()
+          }
+          return { key: file.key, name: a.filename, bytes, upload: a.id, description: file.description }
+        }))
+        if (!targetCurrent()) return
+        if (changed()) return onError(outbox.attachmentChanged)
+        const id = crypto.randomUUID()
+        const d = await targetDraft(voiceKey, { keep: { id, body, text: content, files: saved } })
+        if (!targetCurrent()) return
+        if (!d) throw new Error('Could not save your message on this device.')
+        setHeldTarget({ ...d, revision: -1 })
+        if (d.id !== id) throw new Error('Retry or discard the earlier message first.')
+        // Kept: it leaves the box, as every message does at Send. One that fails comes back to it,
+        // unless something newer is there.
+        clear()
+        if (readDraft(draftKey) === content) writeDraft(draftKey, '')
+        if (files.length) draftFiles.remove(draftKey, files.map(u => u.key))
+        if (await goTarget(d, -1, true) || !targetCurrent()) return
+        if (textarea.current?.value || readDraft(draftKey) || draftFiles.list(draftKey).length) return
+        writeDraft(draftKey, content)
+        setText(content)
+        if (files.length) draftFiles.putBack(draftKey, files)
+        setHeldTarget(held => held?.id === id ? { ...held, revision: PUT_BACK } : held)
+      } catch (e) {
+        if (targetCurrent()) onError(e instanceof Error ? e.message : String(e))
       }
-      // Uploaded file ids belong to the same durable send as the text. Until
-      // its commit succeeds the composer still owns the complete draft.
-      // The words are kept before their emoji are looked up: a slow list must not hold them in the box.
-      const named = emojiNow(body, guildId)
-      const intent = {
-        channelId, content: named ?? body,
-        ...(named === null && { emoji: guildId }),
-        ...(attachments.length && { attachments, descriptions }),
-        ...(flags && { flags }),
-        ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }),
-        ...going,
-      }
-      const result = files.length ? await outbox.sendWithFiles(intent, files, replyTo ?? undefined, changed) : outbox.send(intent, replyTo ?? undefined)
-      if (!current()) return
-      if (!result.saved) return onError(result.error)
-      clear()
-      if (files.length) draftFiles.remove(draftKey, files.map((u) => u.key))
-      void result.answer.then((posted) => { if (going.delivery === 'fork') followFork(channelId, posted.id) }, () => {})
     } finally {
-      if (batch && fileSends.get(draftKey) === batch) fileSends.delete(draftKey)
       sending.current = false
       setPosting(null)
     }

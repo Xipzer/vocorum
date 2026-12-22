@@ -1866,8 +1866,13 @@ for (const theme of ['vocorum', 'dark']) for (const way of ['Queue', 'Interrupt'
     await pick.setInputFiles({name:'report.txt', mimeType:'text/plain',buffer:Buffer.from('initial bytes')})
     await expect.poll(() => uploads.size).toBe(1)
     await inline(page).getByRole('button',{name:way,exact:true}).click()
+    // Words, file and reply are the message's; the box is free for the next, here the same words and a reply too.
+    await expect.poll(() => page.locator('.reply-ping').count()).toBe(0)
+    expect(await box.inputValue()).toBe('')
     await box.fill('new draft')
     await box.fill(text)
+    await message.locator('.markdown').first().click({ button: 'right' })
+    await page.getByRole('menuitem',{name:'Reply',exact:true}).click()
     await page.locator('.reply-ping').click()
     await pick.setInputFiles({name:'next.txt',mimeType:'text/plain',buffer:Buffer.from('next bytes')})
     await expect.poll(() => uploads.size).toBe(2)

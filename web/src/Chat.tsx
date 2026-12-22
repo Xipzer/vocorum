@@ -23,6 +23,9 @@ import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
+import { goingUp } from './sent-files.ts'
+import { shownFileName } from './spoiler-file.ts'
+import { cancelSend, retryFile, useSendingFiles } from './uploads.ts'
 import { useWork, type Work } from './working.ts'
 import { AddedState, QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
@@ -44,7 +47,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { SendMark } from './SendMark.tsx'
 import { voiceJustSent } from './voice-outbox.ts'
 import { TalkButton } from './Talk.tsx'
-import { editDraft, editIds, reactionDrafts, sameEdit, type EditProposal } from './outbox.ts'
+import { editDraft, editIds, reactionDrafts, sameEdit, waitsBehind, type EditProposal } from './outbox.ts'
 import { currentInput } from './input-owner.ts'
 import { speaksTo } from '../../src/own-words.ts'
 import { displayText } from '../../src/secret-patterns.ts'
@@ -96,7 +99,7 @@ import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
-import { useFailed, orNotDone } from './hub-away.ts'
+import { useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
 import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
@@ -689,6 +692,42 @@ function InboxState({ message, inbox }: { message: Message; inbox: NonNullable<M
       <span>{received ? 'Received by' : 'Waiting for'} {machine}{received && deliveryOf(message) === 'add' && <AddedState message={message} />}</span>
     </div>
   )
+}
+
+const sizes = (sent: number, all: number) => (all < 1_048_576 ? `${Math.floor(sent / 1024)} of ${Math.ceil(all / 1024)} KB` : `${(sent / 1_048_576).toFixed(1)} of ${(all / 1_048_576).toFixed(1)} MB`)
+
+// A message whose files are still going up (uploads.ts), as Discord's: how far they are with a bar, and Cancel,
+// which puts it all back in the box. Files that failed are the shared error: Retry sends them alone.
+function UploadingState({ message }: { message: Message }) {
+  const up = useSendingFiles(message)
+  const restarting = useHubRestarting()
+  const total = message.attachments.length, files = total === 1 ? 'file' : 'files'
+  // Another window sends them.
+  if (!up) return <div className="send-waiting upload-state" role="status"><span className="upload-line-text">Uploading {total} {files}</span></div>
+  const cancel = () => cancelSend(message.nonce!)
+  if (up.failed.length) {
+    const again = up.failed.filter((u) => !u.final), first = up.failed[0]!
+    return (
+      <ErrorNote className="upload-failed-note" retry={again.length ? () => again.forEach(retryFile) : undefined} actions={[{ label: 'Cancel', run: cancel }]} detail={up.failed.map((u) => (u.spoiler ? u.error : `${u.name}: ${u.error}`)).join('\n')}>
+        {up.failed.length === 1 ? `${shownFileName({ filename: first.name, spoiler: first.spoiler })} was not uploaded. ${(first.final ? first.error : reasonFor(first.error)) ?? ''}`.trim() : `${up.failed.length} files were not uploaded.`}
+      </ErrorNote>
+    )
+  }
+  return (
+    <div className="send-waiting upload-state" role="status">
+      {up.waiting && <Icon name="clock" size={14} />}
+      <span className="upload-line-text">{up.waiting ? (restarting ? 'The hub is restarting' : 'Waiting for connection') : `Uploading ${up.done} of ${up.total} ${files} · ${up.size ? sizes(up.sent, up.size) : `${Math.round(up.part * 100)}%`}`}{up.unsaved && '. Keep this window open.'}</span>
+      {!up.waiting && <span className="upload-bar" role="progressbar" aria-label="Upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(up.part * 100)}><span style={{ width: `${up.part * 100}%` }} /></span>}
+      {up.waiting && <button className="link-button upload-line-act" onClick={() => up.files.forEach(retryFile)}>Retry</button>}
+      <button className="link-button upload-line-act" onClick={cancel}>Cancel</button>
+    </div>
+  )
+}
+
+// Sent while the files of the message above were still going up: it goes after that one.
+function BehindState({ message }: { message: Message }) {
+  const behind = useStore(() => Boolean(message.nonce && waitsBehind(message.nonce)))
+  return behind ? <div className="send-waiting" role="status"><Icon name="clock" size={14} /><span className="send-waiting-text">Sends after the message above</span></div> : null
 }
 
 function SendState({ message, onSheet }: { message: Message; onSheet: (spec: SheetSpec) => void }) {
@@ -1441,7 +1480,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -1529,6 +1568,8 @@ const MessageItem = memo(function MessageItem({
           </div>
         ))}
         {message.local && (message.local_failed !== undefined || message.local_waiting) && <SendState message={message} onSheet={onSheet} />}
+        {goingUp(message) && <UploadingState message={message} />}
+        {message.local && !message.local_voice && message.local_failed === undefined && !message.local_waiting && !goingUp(message) && <BehindState message={message} />}
         {mine && !message.local && message.inbox && <InboxState message={message} inbox={message.inbox} />}
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {pressFailed && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
@@ -2355,6 +2396,11 @@ export function Chat({
   const [drawing, setDrawing] = useState<{ message: Message; url: string; name: string } | null>(null)
   const setDrawingOn = useCallback((message: Message, picture: { url: string; name: string }) => setDrawing({ message, url: picture.url, name: picture.name }), [])
   const startReply = useCallback((m: Message, ping = true) => { setReplyTo(m); setReplyPing(ping) }, [])
+  const replying = Boolean(replyTo)
+  const replyAgain = useCallback((id: string, ping: boolean) => {
+    const m = store.data.messages[channel.id]?.list.find((m) => m.id === id)
+    if (m && !replying) startReply(m, ping)
+  }, [channel.id, replying, startReply])
   const [receipts, setReceipts] = useState<Array<{ id: string; name: string; channelId: string }>>([])
   const [said, setSaid] = useState('')
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
@@ -3815,6 +3861,7 @@ export function Chat({
                 onCancelReply={() => setReplyTo(null)}
                 drawing={drawing}
                 onDrawn={(done) => { if (done && drawing) startReply(drawing.message); setDrawing(null) }}
+                onReplyAgain={replyAgain}
                 onResult={commandResult}
                 onError={fail}
               />

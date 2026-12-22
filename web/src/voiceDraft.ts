@@ -395,7 +395,8 @@ export async function recoverVoice(box: string) {
 }
 // The manifest changes with captions and upload status. Immutable file bytes
 // are written once, with a new identity when a picture is actually edited.
-type StoredFile = KeptFile & { ref?: string }
+// `at`: the row whose bytes these are, when another holds them (moveFiles).
+type StoredFile = KeptFile & { ref?: string; at?: string }
 const refs = new WeakMap<Blob, string>()
 const chatDraft = (key: unknown): key is string => typeof key === 'string' && /^draft:(?:\d+\.\d*:\d+:)?\d+$/.test(key)
 
@@ -442,7 +443,7 @@ export async function loadFiles(key: string) {
       for (const file of files ?? []) {
         if (!file.ref) continue // original inline bytes, a library id, or a hub upload
         const id = file.ref
-        const read = tx.objectStore('bytes').get([key, id])
+        const read = tx.objectStore('bytes').get([file.at ?? key, id])
         read.onsuccess = () => {
           const blob = unpack(read.result)
           if (blob) { file.blob = blob; refs.set(blob, id) }
@@ -510,17 +511,17 @@ export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuar
         tx.abort()
         return
       }
-      const old = new Set<string>()
+      const old = new Map<string, string | undefined>()
       const others = mine ? ((before.result?.files ?? []) as StoredFile[]).filter((f) => !mine(f.key)) : []
-      for (const f of (before.result?.files ?? []) as StoredFile[]) if (f.ref && !others.includes(f)) old.add(f.ref)
-      const manifest: StoredFile[] = files.map(({ blob, ...meta }) => {
+      for (const f of (before.result?.files ?? []) as StoredFile[]) if (f.ref && !others.includes(f)) old.set(f.ref, f.at)
+      const manifest: StoredFile[] = files.map(({ blob, at: _at, ...meta }: StoredFile) => {
         if (!blob) return meta
-        const ref = refs.get(blob) ?? crypto.randomUUID()
+        const ref = refs.get(blob) ?? crypto.randomUUID(), at = old.get(ref)
         refs.set(blob, ref)
         if (!old.delete(ref)) bytes.put(storable(blob), [key, ref])
-        return { ...meta, ref }
+        return { ...meta, ref, ...(at && { at }) }
       })
-      for (const ref of old) bytes.delete([key, ref])
+      for (const [ref, at] of old) bytes.delete([at ?? key, ref])
       manifest.unshift(...others)
       present = manifest.length > 0
       if (manifest.length) store.put({ key, files: manifest, ...(guard?.revision && { revision: guard.revision }) }); else store.delete(key)
@@ -532,6 +533,34 @@ export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuar
   // Manifest and bytes stay atomic; only a refusal of Blobs is retried, as bytes.
   const changed = await withBlobs(() => files.map((f) => f.blob), write)
   if (changed && chatDraft(key)) fileChanges?.postMessage({ key, present })
+}
+/**
+ * Files that leave a draft for the message they are sent with, or come back from it: in one row or in the other,
+ * never in both or in none, however the page ends. Their bytes stay where they lie: a big file needs no room
+ * twice, and one that is on its way up stays readable (WebKit's Blob from storage dies with its row).
+ */
+export async function moveFiles(from: string, to: string, keys: readonly string[]) {
+  const db = await database()
+  let emptied = false, moved = false
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('files', 'readwrite'), store = tx.objectStore('files')
+    const source = store.get(from), target = store.get(to)
+    target.onsuccess = () => {
+      const files = (source.result?.files ?? []) as StoredFile[]
+      // Bytes inside the row itself (an older build's) are not moved: the page writes them anew.
+      const going = files.filter((f) => keys.includes(f.key) && !f.blob)
+      if (!going.length) return
+      const left = files.filter((f) => !going.includes(f))
+      const there = ((target.result?.files ?? []) as StoredFile[]).filter((f) => !keys.includes(f.key))
+      store.put({ ...target.result, key: to, files: [...going.map((f) => (f.ref ? { ...f, at: f.at ?? from } : f)), ...there] })
+      if (left.length) store.put({ ...source.result, files: left }); else store.delete(from)
+      emptied = !left.length
+      moved = true
+    }
+    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error)
+  })
+  if (emptied && chatDraft(from)) fileChanges?.postMessage({ key: from, present: false })
+  if (moved && chatDraft(to)) fileChanges?.postMessage({ key: to, present: true })
 }
 /** Sign out: every kept recording goes, with its database. */
 export async function forgetVoice() {

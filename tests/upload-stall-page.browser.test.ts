@@ -27,13 +27,14 @@ test.skipIf(!behaviour)('a message sent while its upload is never answered goes 
     // second, on a clock that stands still in between: else it has gone again before the test has looked.
     await p.clock.pauseAt(await p.evaluate(() => Date.now()) + 1_000)
     await p.clock.runFor(100_000)
-    expect(await p.locator('.upload-thumb.busy').count()).toBe(1)
-    await expect.poll(async () => { await p.clock.runFor(1_000); return p.locator('.upload-thumb.waiting').count() }).toBe(1)
+    const row = p.locator('.messages .message', { hasText: 'zz-stuck caption' }), state = row.locator('.upload-state')
+    expect(await state.textContent()).toContain('Uploading 0 of 1 file')
+    await expect.poll(async () => { await p.clock.runFor(1_000); return state.textContent() }).toContain('Waiting for connection')
     expect(uploads).toBe(1)
     await p.clock.runFor(6_000)
     await expect.poll(() => box.inputValue()).toBe('')
-    const row = p.locator('.messages .message', { hasText: 'zz-stuck caption' })
-    await expect.poll(() => row.count()).toBe(1)
+    await expect.poll(() => state.count()).toBe(0)
+    expect(await row.count()).toBe(1)
     expect(await row.locator('text=stuck.txt').count()).toBeGreaterThan(0)
     expect(uploads).toBe(2)
   } finally { await p.context().close() }

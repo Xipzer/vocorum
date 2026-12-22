@@ -13,6 +13,9 @@
 // original to the hub when the message is sent, as Discord does. Until then removing it costs
 // nothing; on its way up, removing it stops the upload. It is kept by its id, and comes back
 // after a relaunch if the library still has it.
+//
+// A message sent with files is a draft of its own from then on (`send:<its nonce>`, outbox.ts): `move`
+// takes them there with their uploads as they stand, and brings them back when he cancels it.
 import { useCallback, useSyncExternalStore } from 'react'
 import type { Attachment } from './api.ts'
 import { fileDraftKeys, onFileDraftChange } from './voiceDraft.ts'
@@ -136,7 +139,11 @@ export type KeptFile = { key: string; name: string; description: string; spoiler
  *  still there, and the upload of one, with a way to stop it. */
 export type DraftLibrary = { thumb: (id: string) => string; still: (ids: string[]) => Promise<string[]>; upload: (id: string, filename: string, progress: (part: number) => void) => { done: Promise<Attachment>; cancel: () => void } }
 /** `mine`: whether this page has had that file in the draft. One it never had is another window's, and stays. */
-export type FileKeep = { load: (draft: string) => Promise<KeptFile[] | undefined>; save: (draft: string, files: KeptFile[], mine: (key: string) => boolean) => Promise<void> }
+export type FileKeep = {
+  load: (draft: string) => Promise<KeptFile[] | undefined>
+  save: (draft: string, files: KeptFile[], mine: (key: string) => boolean) => Promise<void>
+  move?: (from: string, to: string, keys: readonly string[]) => Promise<void>
+}
 /** Back from the hub: its bytes, `null` when the hub no longer has it, `undefined` when it can't be reached. */
 export type Fetched = Blob | null | undefined
 
@@ -151,6 +158,8 @@ export const fileKind = (u: DraftFile) => u.library?.kind ?? u.file?.type.split(
 export const awaitsSend = (u: DraftFile) => Boolean(u.library) && !u.attachment && !u.error && !u.waiting && u.progress === undefined
 /** On its way to the hub. */
 export const uploading = (u: DraftFile) => !u.attachment && !u.error && !u.waiting && !awaitsSend(u)
+/** Another account's: nothing of it goes up under this one. */
+const foreign = (draft: string) => Boolean(writer()) && /^(draft|send):/.test(draft) && !draft.startsWith(`draft:${writer()}:`) && !draft.startsWith(`send:${writer()}:`)
 const visual = (type: string) => /^(image|video)\//.test(type)
 const NONE: DraftFile[] = []
 const bytesOf = (files: KeptFile[]) => files.reduce((sum, k) => sum + (k.blob?.size ?? 0), 0)
@@ -187,8 +196,11 @@ export function createDraftFiles(deps: {
   const copies = new Map<string, Blob>()
   const copy = (draft: string, { key, file }: DraftFile) => {
     if (!file || file.size > FILE_KEPT_MAX || copies.has(key)) return
-    void file.arrayBuffer().then((bytes) => { if (list(draft).some((u) => u.key === key && u.file === file && !u.attachment)) copies.set(key, new Blob([bytes], { type: file.type })) }, () => {})
+    void file.arrayBuffer().then((bytes) => { if (list(home(draft, key)).some((u) => u.key === key && u.file === file && !u.attachment)) copies.set(key, new Blob([bytes], { type: file.type })) }, () => {})
   }
+  // The draft each file is in now: one that moves takes its upload along, which is told of there.
+  const homes = new Map<string, string>()
+  const home = (draft: string, key: string) => homes.get(key) ?? draft
   const restored = new Map<string, Promise<void>>()
   const listeners = new Set<() => void>()
   const writes = new Map<string, Promise<void>>()
@@ -202,7 +214,10 @@ export function createDraftFiles(deps: {
   // had its early try (set, on its way or failed); `early`: the try on its way is that one.
   const timers = new Map<string, { timer: ReturnType<typeof setTimeout>; tries: number; at: number; due: number; hurried: boolean; early: boolean }>()
   const AGAIN_MS = [3_000, 10_000, 30_000]
-  const again = (draft: string, key: string, wait: number) => setTimeout(() => { if (list(draft).find((x) => x.key === key)?.waiting) start(draft, key) }, wait)
+  const again = (draft: string, key: string, wait: number) => setTimeout(() => {
+    const at = home(draft, key)
+    if (list(at).find((x) => x.key === key)?.waiting) start(at, key)
+  }, wait)
   const settle = (key: string) => {
     later.get(key)?.(Promise.resolve(null))
     later.delete(key)
@@ -263,7 +278,7 @@ export function createDraftFiles(deps: {
   const set = (draft: string, files: DraftFile[], save = true) => {
     if (files.length) drafts.set(draft, files)
     else drafts.delete(draft)
-    for (const u of files) had.add(u.key)
+    for (const u of files) { had.add(u.key); homes.set(u.key, draft) }
     if (save) localFileChanges.add(draft)
     // A restore or progress update must not overwrite a newer list change.
     if (save || !filesPresent.has(draft)) notePresence(draft, filesPresent, files.length > 0)
@@ -289,8 +304,8 @@ export function createDraftFiles(deps: {
 
   // How far an upload has gone, shown on its file (by the whole percent) and not kept, while
   // `still` says it is the file's upload (a retry or a rename starts another).
-  const reporter = (draft: string, key: string, still: () => boolean) => (part: number) => {
-    const files = list(draft)
+  const reporter = (from: string, key: string, still: () => boolean) => (part: number) => {
+    const draft = home(from, key), files = list(draft)
     const u = files.find((x) => x.key === key)
     if (still() && u && !u.attachment && !u.error && !u.waiting && part <= 1 && Math.floor(part * 100) > Math.floor((u.progress ?? 0) * 100)) set(draft, files.map((x) => (x.key === key ? { ...x, progress: part } : x)), false)
   }
@@ -304,7 +319,7 @@ export function createDraftFiles(deps: {
     const sent = reporter(draft, key, () => stops.get(key) === cancel)
     return (async () => {
       const library = await deps.library?.()
-      if (writer() && !draft.startsWith(`draft:${writer()}:`)) throw new Error('The active account changed.')
+      if (foreign(draft)) throw new Error('The active account changed.')
       if (!library) throw new Error('The photo library is not available.')
       if (stopped) throw new Error('cancelled')
       const up = library.upload(item.id, filename, sent)
@@ -313,7 +328,7 @@ export function createDraftFiles(deps: {
     })()
   }
   const start = (draft: string, key: string, quiet = false) => {
-    if (draft.startsWith('draft:') && writer() && !draft.startsWith(`draft:${writer()}:`)) return
+    if (foreign(draft)) return
     const u = list(draft).find((x) => x.key === key)
     if (!u) return
     halt(key)
@@ -330,8 +345,9 @@ export function createDraftFiles(deps: {
         if (jobs.get(key) !== job) return null
         timers.delete(key)
         copies.delete(key)
-        patch(draft, key, { attachment, progress: undefined })
-        if (!quiet && list(draft).every((f) => f.attachment || awaitsSend(f))) deps.uploaded?.()
+        const at = home(draft, key)
+        patch(at, key, { attachment, progress: undefined })
+        if (!quiet && list(at).every((f) => f.attachment || awaitsSend(f))) deps.uploaded?.()
         return attachment
       },
       (e: unknown): Attachment | null | Promise<Attachment | null> => {
@@ -348,12 +364,12 @@ export function createDraftFiles(deps: {
           // it. Any other miss begins the timer's next wait.
           const tries = was?.early ? was.tries : (was?.tries ?? 0) + 1
           const wait = was?.early ? Math.max(AGAIN_MS[0]!, was.due - now) : AGAIN_MS[Math.min(tries - 1, AGAIN_MS.length - 1)]!
-          patch(draft, key, { waiting: true, retryAt: Date.now() + wait, progress: undefined })
+          patch(home(draft, key), key, { waiting: true, retryAt: Date.now() + wait, progress: undefined })
           timers.set(key, { tries, at: now, due: now + wait, hurried: Boolean(was?.early), early: false, timer: again(draft, key, wait) })
           return new Promise<Promise<Attachment | null>>((resolve) => later.set(key, resolve)).then((next) => next)
         }
         timers.delete(key)
-        patch(draft, key, { error: (e instanceof Error && e.message) || 'Upload failed', final: e instanceof UnreadableFile, progress: undefined })
+        patch(home(draft, key), key, { error: (e instanceof Error && e.message) || 'Upload failed', final: e instanceof UnreadableFile, progress: undefined })
         return null
       },
     ).finally(() => {
@@ -395,6 +411,7 @@ export function createDraftFiles(deps: {
 
   const api = {
     list,
+    find: (key: string) => list(homes.get(key) ?? '').find((u) => u.key === key),
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => void listeners.delete(listener)
@@ -470,6 +487,48 @@ export function createDraftFiles(deps: {
     begin(draft: string) {
       for (const u of list(draft)) if (awaitsSend(u) && !jobs.has(u.key)) start(draft, u.key)
     },
+    /** Sent, or cancelled: files go from one draft to another, ahead of what is there, their uploads going on. */
+    move(from: string, to: string, files: readonly DraftFile[]) {
+      const keys = files.map((u) => u.key), had = new Set(keys)
+      // As they are now: an upload may have gone on since `files` were read.
+      const going = files.map((u) => list(from).find((x) => x.key === u.key) ?? u)
+      // A message's own files begin here; a box may have some of its own still to be read back.
+      if (!restored.has(to)) to.startsWith('send:') ? restored.set(to, Promise.resolve()) : void api.restore(to)
+      const bytes = going.reduce((sum, u) => sum + (u.file && !u.unsaved ? u.file.size : 0), 0)
+      // After what each had to write before, and before what each has to write now.
+      const next = Promise.all([from, to].flatMap((d) => [writes.get(d), restored.get(d)])).then(() => deps.keep.move?.(from, to, keys)).then(() => {
+        held.set(from, Math.max(0, (held.get(from) ?? 0) - bytes))
+        held.set(to, (held.get(to) ?? 0) + bytes)
+      }).catch(() => {})
+      writes.set(from, next)
+      writes.set(to, next)
+      set(to, [...going, ...list(to).filter((u) => !had.has(u.key))])
+      set(from, list(from).filter((u) => !had.has(u.key)))
+      deps.gone?.(from, keys)
+      return next
+    },
+    /** The message they were sent with holds them by itself now (outbox.ts): this page lets go of them, once
+     *  every write of them has ended. What is kept on the device stays. */
+    async release(draft: string) {
+      for (let last; (last = writes.get(draft));) {
+        await last
+        if (writes.get(draft) === last) break
+      }
+      const files = list(draft)
+      for (const u of files) { settle(u.key); homes.delete(u.key) }
+      forget(files)
+      set(draft, [], false)
+      for (const kept of [writes, restored, held, filesPresent]) kept.delete(draft)
+    },
+    /** Not sent after all: a library item goes up only at Send, so one on its way stops. */
+    unbegin(draft: string, keys: readonly string[]) {
+      for (const u of list(draft)) {
+        if (!keys.includes(u.key) || !u.library || u.attachment || u.error) continue
+        settle(u.key)
+        halt(u.key)
+        patch(draft, u.key, { progress: undefined, waiting: undefined, retryAt: undefined })
+      }
+    },
     change(draft: string, key: string, change: Pick<Partial<DraftFile>, 'name' | 'description' | 'spoiler'>) {
       const u = list(draft).find((x) => x.key === key)
       if (!u) return
@@ -491,8 +550,8 @@ export function createDraftFiles(deps: {
     retry(draft: string, key: string) {
       // A retry action can outlive its failed tile. Do not replace a live
       // attempt or discard its receipt when the same action arrives again.
-      const u = list(draft).find((x) => x.key === key)
-      if (u && !u.attachment && !uploading(u)) start(draft, key)
+      const at = home(draft, key), u = list(at).find((x) => x.key === key)
+      if (u && !u.attachment && !uploading(u)) start(at, key)
     },
     /** The hub can be reached again: every file waiting for it goes now. */
     resume() {
@@ -513,8 +572,9 @@ export function createDraftFiles(deps: {
         wait.hurried = true
         clearTimeout(wait.timer)
         wait.timer = setTimeout(() => {
-          if (!list(draft).find((x) => x.key === u.key)?.waiting) return
-          start(draft, u.key)
+          const at = home(draft, u.key)
+          if (!list(at).find((x) => x.key === u.key)?.waiting) return
+          start(at, u.key)
           const going = timers.get(u.key)
           if (going) going.early = true
         }, left)

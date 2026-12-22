@@ -430,8 +430,8 @@ test.skipIf(!ready)('live handoff keeps volatile inputs and never carries the ro
     await box.press('ArrowUp')
     await row.locator('.edit-box textarea').fill('memory edit')
     await box.fill('memory only')
-    let posts = 0
-    await sends(page, route => { posts++; return route.abort() })
+    const posts: Array<{ content: string; attachmentIds?: string[] }> = []
+    await sends(page, route => { posts.push(route.request().postDataJSON()); return route.abort() })
     await page.route('**/client/uploads', async route => {
       const response = await route.fetch()
       await held
@@ -458,12 +458,17 @@ test.skipIf(!ready)('live handoff keeps volatile inputs and never carries the ro
     expect(await row.getByText('Review edit').count()).toBe(0)
     expect(await page.locator('.upload-tile').count()).toBe(0)
     await box.fill('other memory')
+    // The message he sent is his: the other account neither sees nor sends it, and it goes when he is back.
+    expect(await page.locator('.message', {hasText:'memory only'}).count()).toBe(0)
+    expect(posts).toEqual([])
     await change()
-    expect(await box.inputValue()).toBe('memory only')
-    expect(await page.locator('.upload-tile').getAttribute('aria-label')).toBe('keep.txt')
+    expect(await box.inputValue()).toBe('')
+    expect(await page.locator('.upload-tile').count()).toBe(0)
+    const sent = page.locator('.message', {hasText:'memory only'})
+    await sent.getByText('keep.txt', {exact:true}).waitFor()
+    await expect.poll(() => posts[0]).toMatchObject({content:'memory only',attachmentIds:[expect.any(String)]})
     await row.getByText('Review edit').click({timeout:3000})
     expect(await row.locator('.edit-box textarea').inputValue()).toBe('memory edit')
-    expect(posts).toBe(0)
   } finally { release(); await ctx.close() }
 })
 

@@ -19,6 +19,7 @@ import { rendered } from './perf.ts'
 import { store } from './store.ts'
 import { fault, installTelemetry } from './telemetry.ts'
 import './outbox.ts'
+import './uploads.ts'
 import { TitleBar } from './TitleBar.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
 

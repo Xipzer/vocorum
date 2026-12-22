@@ -1,0 +1,215 @@
+// The files of every message box and of every message still going up (outbox.ts), for the page's life and
+// across reloads: two panes on one chat show the same ones, and an upload carries on whichever chat is on screen.
+//
+// A message sent with files is one of outbox.ts's from Send on; its files move to a draft of its own here
+// (`fileKey`), go up, and the message goes once all are the hub's. One window sends a message's files up: it
+// holds a lock on it for as long, and a window opened later, or left when that one closes, takes over.
+import { useSyncExternalStore } from 'react'
+import { api, onAnswered, type Message } from './api.ts'
+import { hold } from './busy.ts'
+import { createDraftFiles, uploadName, type DraftFile, type Fetched } from './draft.ts'
+import { haptic } from './haptics.ts'
+import * as outbox from './outbox.ts'
+import { photoLibrary, THUMB } from './photos.ts'
+import { forgetSent, keepPicture, letGo, uploadId, uploadKey } from './sent-files.ts'
+import { store } from './store.ts'
+import { snowflakeTime } from './thread-list.ts'
+import { loadFiles, moveFiles, onFilesGone, saveFiles, tellFilesGone } from './voiceDraft.ts'
+
+export const draftFiles = createDraftFiles({
+  uploaded: () => haptic('soft'),
+  upload: (file, filename, progress, stop) => api.upload(file, filename, undefined, progress, stop),
+  fetchBack: async (a, bytes): Promise<Fetched> => {
+    try {
+      const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { method: bytes ? 'GET' : 'HEAD', credentials: 'same-origin' })
+      if (r.status === 404) return null
+      if (!r.ok) return undefined
+      return bytes ? await r.blob() : new Blob()
+    } catch {
+      return undefined
+    }
+  },
+  keep: {
+    load: async (draft) => {
+      // The page went between a message's place in the outbox and its files: they are its own, not the box's.
+      for (const { from, to, keys } of outbox.strayFiles(draft)) await moveFiles(from, to, keys)
+      return loadFiles(draft)
+    },
+    save: (draft, files, mine) => saveFiles(draft, files, undefined, mine),
+    move: moveFiles,
+  },
+  gone: tellFilesGone,
+  // Half of what the browser still gives this site: a picked file survives a reload whatever its size.
+  room: async () => {
+    const e = await navigator.storage?.estimate?.()
+    return e?.quota ? Math.max(0, (e.quota - (e.usage ?? 0)) / 2) : undefined
+  },
+  // A file on its way up would be lost by a restart for an update or a move to a new build.
+  hold: () => hold('upload'),
+  // A message's own are said with it (adopt).
+  onLost: (draft, name) => { if (draft.startsWith('draft:')) store.fail(`${name} could not be restored to your draft.`) },
+  // No connection, or the hub restarting: the file waits and goes again, as a typed message does.
+  unreached: outbox.unreached,
+  library: async () => {
+    const library = await photoLibrary()
+    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: library.upload }
+  },
+})
+
+onFilesGone((draft, keys) => draftFiles.remove(draft, keys, true))
+store.onViewerChange(forgetSent)
+outbox.onRelease((key) => draftFiles.release(key))
+
+const sent = (u: DraftFile): outbox.SentFile => ({
+  key: u.key, filename: uploadName(u), size: u.file?.size ?? 0,
+  ...((u.file?.type || u.library) && { content_type: u.file?.type || (u.library!.kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
+  ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }),
+  ...(u.library && { width: u.library.width, height: u.library.height }),
+})
+const picture = (u: DraftFile) => {
+  const from = u.file ?? u.preview
+  if (from) keepPicture(uploadId(u.key), from)
+}
+
+/** Sends a message with files out of the box `draft`, where he typed `typed`: it is in the chat from now on, and
+ *  the box is free. Not kept: everything is still in the box. */
+export function sendFiles(o: Parameters<typeof outbox.send>[0], files: DraftFile[], draft: string, typed: string, replyTo?: Message) {
+  const owner = outbox.sender(), nonce = outbox.nonceNow(), fileKey = `send:${owner}:${nonce}`
+  files.forEach(picture)
+  carry({ nonce, fileKey, files: files.map(sent) }, true)
+  const result = outbox.send({ ...o, fileKey, files: files.map(sent), ...(typed !== o.content && { typed }) }, replyTo, nonce)
+  if (!result.saved) {
+    drop(nonce)
+    for (const u of files) letGo(uploadId(u.key))
+    return result
+  }
+  const going = carried.get(nonce)!, left = () => { going.leaving = false; look(nonce) }
+  going.leaving = true
+  void draftFiles.move(draft, fileKey, files).then(left)
+  window.setTimeout(left, LEAVE_WAIT)
+  draftFiles.begin(fileKey)
+  return result
+}
+
+type Going = { nonce: string; fileKey?: string; files?: outbox.SentFile[] }
+// The messages whose files this window sends up, or would if the window that does were gone (`here`: it does).
+// `leaving`: on the device its files are still in the box. It does not go before they have left it: a page ended in
+// between would find them there again, sent already. Storage that does not answer holds it no longer than LEAVE_WAIT.
+const carried = new Map<string, { fileKey: string; files: outbox.SentFile[]; here: boolean; leaving?: boolean; stalled?: boolean; done: () => void }>()
+const LEAVE_WAIT = 5_000
+
+function carry({ nonce, fileKey, files }: Going, here = false) {
+  if (carried.has(nonce) || !fileKey || !files) return
+  let done!: () => void
+  const held = new Promise<void>((resolve) => { done = resolve })
+  carried.set(nonce, { fileKey, files, here, done })
+  const run = () => (here ? held : adopt(nonce).then((mine) => (mine ? held : undefined)))
+  const ask = () => void (navigator.locks ? navigator.locks.request(`vocorum-files:${nonce}`, run) : run()).catch(() => {})
+  if (here) return ask()
+  // Another window can hear of a message sent just now before its sender's request for the lock is in: the
+  // sender's comes first.
+  window.setTimeout(ask, Math.min(SENDER_FIRST, Math.max(0, SENDER_FIRST - (Date.now() - snowflakeTime(nonce)))))
+}
+const SENDER_FIRST = 2_000
+const drop = (nonce: string) => {
+  carried.get(nonce)?.done()
+  carried.delete(nonce)
+}
+
+// The page that sent it has ended, or this is its next one: its files are read back and go on.
+async function adopt(nonce: string) {
+  const c = carried.get(nonce)
+  if (!c || !outbox.uploadingNow().some((o) => o.nonce === nonce)) return void carried.delete(nonce)
+  await draftFiles.restore(c.fileKey)
+  const there = draftFiles.list(c.fileKey)
+  there.forEach(picture)
+  c.here = true
+  const lost = c.files.find((f) => !there.some((u) => u.key === f.key))
+  if (lost) {
+    cancelSend(nonce)
+    store.fail(`${lost.spoiler ? 'A file' : lost.filename} was not kept on this device. Your message is back in the box.`)
+    return
+  }
+  draftFiles.begin(c.fileKey)
+  outbox.redrawFiles(nonce)
+  look(nonce)
+  return true
+}
+
+// How the files of a message stand: all there, and it goes; one failed, and what is behind it goes.
+function look(nonce: string) {
+  const c = carried.get(nonce)
+  // Another account is signed in here: his goes when he is back (scan).
+  if (!c?.here || !c.fileKey.startsWith(`send:${outbox.sender()}:`)) return
+  const now = draftFiles.list(c.fileKey)
+  const up = c.files.flatMap((f) => now.find((u) => u.key === f.key)?.attachment ?? [])
+  if (up.length === c.files.length) {
+    if (c.leaving) return
+    drop(nonce)
+    outbox.filesUp(nonce, up)
+    void draftFiles.release(c.fileKey)
+    return
+  }
+  const stalled = now.some((u) => u.error)
+  if (Boolean(c.stalled) === stalled) return
+  c.stalled = stalled
+  outbox.filesStall(nonce, stalled)
+}
+draftFiles.subscribe(() => { for (const nonce of carried.keys()) look(nonce) })
+
+const goBack = async ({ fileKey, files }: { fileKey?: string; files?: outbox.SentFile[] }, box: string) => {
+  const keys = files!.map((f) => f.key), here = draftFiles.list(fileKey!)
+  for (const key of keys) letGo(uploadId(key))
+  if (!here.length) return moveFiles(fileKey!, box, keys)
+  draftFiles.unbegin(fileKey!, keys)
+  draftFiles.move(fileKey!, box, draftFiles.list(fileKey!))
+  return draftFiles.flushed()
+}
+/** Cancel, while its files are going up: words and files are in the box again. */
+export function cancelSend(nonce: string) {
+  drop(nonce)
+  outbox.takeBack(nonce, goBack)
+}
+
+const scan = () => {
+  outbox.finishTakingBack(goBack)
+  for (const o of outbox.uploadingNow()) carry(o)
+  for (const nonce of carried.keys()) look(nonce)
+}
+if (typeof window !== 'undefined') {
+  // The hub can be reached again, or the store has just learnt who he is: what waited goes, and what an
+  // earlier page left goes on.
+  outbox.onBack(() => { draftFiles.resume(); scan() })
+  window.addEventListener('storage', (e) => { if (e.newValue && e.key?.startsWith('outbox:send:')) scan() })
+  // The hub never left, and has just answered something else: a waiting file goes without its long wait.
+  onAnswered(() => draftFiles.answered())
+}
+
+export type SendingFiles = { files: DraftFile[]; done: number; total: number; sent: number; size: number; part: number; failed: DraftFile[]; waiting: boolean; unsaved: boolean }
+const states = new WeakMap<object, SendingFiles>()
+const progressOf = (u: DraftFile) => (u.attachment ? 1 : u.progress ?? 0)
+function stateOf(m: Message): SendingFiles | null {
+  const files = m.attachments.flatMap((a) => draftFiles.find(uploadKey(a.id) ?? '') ?? [])
+  if (!files.length) return null
+  const was = states.get(m.attachments)
+  if (was && was.files.length === files.length && was.files.every((u, i) => u === files[i])) return was
+  // A photo of the phone's library says how far it is, not how big.
+  const size = files.every((u) => u.file) ? files.reduce((n, u) => n + u.file!.size, 0) : 0
+  const sent = files.reduce((n, u) => n + (u.file?.size ?? 0) * progressOf(u), 0)
+  const left = files.filter((u) => !u.attachment)
+  const state = {
+    files, size, sent, total: files.length, done: files.length - left.length,
+    part: size ? sent / size : files.reduce((n, u) => n + progressOf(u), 0) / files.length,
+    failed: files.filter((u) => u.error),
+    waiting: left.length > 0 && left.every((u) => u.waiting),
+    unsaved: left.some((u) => u.unsaved),
+  }
+  states.set(m.attachments, state)
+  return state
+}
+/** How the files of a message still going up stand; null where another window sends them. */
+export const useSendingFiles = (m: Message) => useSyncExternalStore(draftFiles.subscribe, () => stateOf(m))
+export const retryFile = (u: DraftFile) => draftFiles.retry('', u.key)
+const still = () => () => {}
+/** One of them, by its id in the row. */
+export const useSendingFile = (id: string | undefined) => useSyncExternalStore(id ? draftFiles.subscribe : still, () => (id ? draftFiles.find(uploadKey(id) ?? '') : undefined))

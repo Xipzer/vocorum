@@ -2,7 +2,7 @@
 // lightbox, video and audio players, text-file previews, file cards, embeds (rich cards, link
 // previews, video and gif embeds), forwards, stickers and polls.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type VideoHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type VideoHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
 import { playOnOpen } from './display.ts'
@@ -14,7 +14,11 @@ import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-
 import { Icon } from './icons.tsx'
 import { useFocusKept, useModal } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { isSpoiler } from './spoiler-file.ts'
+import { isSpoiler, shownFileName } from './spoiler-file.ts'
+import type { DraftFile } from './draft.ts'
+import { hubShown, pictureLost, sentPicture, uploadKey } from './sent-files.ts'
+import { useSendingFile } from './uploads.ts'
+import { SendMark } from './SendMark.tsx'
 import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
@@ -69,7 +73,7 @@ export { isSpoiler }
 
 /** `alt`: the description the sender gave the picture (Discord's alt text). `file`: what Download
  *  saves when the picture is a view of a file (a PDF's page): the file itself, not the picture. */
-export type Viewable = { url: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string } }
+export type Viewable = { url: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
 export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void; /** Draw on a picture of it and answer with that. */ draw?: (picture: { url: string; name: string }) => void }
 
@@ -763,8 +767,27 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
   const ref = useRef<HTMLImageElement>(null)
   useLayoutEffect(() => {
     const img = ref.current!
+    // A picture this device has just sent shows from its file until the hub's copy is there, never grey.
+    let asked = ''
+    const show = (src: string) => {
+      const file = sentPicture(url)
+      if (!file) return void (img.src = src)
+      if (!img.hasAttribute('src')) img.src = file
+      if (asked === src) return
+      asked = src
+      const hub = new Image()
+      hub.src = src
+      void hub.decode().then(() => {
+        if (asked !== src) return
+        img.src = src
+        hubShown(url)
+      }, () => { /* the file's stays */ })
+    }
     fadeIn(img)
-    if (intrinsic) return
+    if (intrinsic) {
+      if (sentPicture(url)) show(previewUrl(url, width, 550))
+      return () => { asked = '' }
+    }
     const resize = new ResizeObserver(() => {
       const w = img.clientWidth
       if (!w) return
@@ -775,20 +798,30 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
       const had = now && !(img.complete && !img.naturalWidth) ? previewOf(now) : null
       // The same picture, drawn smaller: the copy it has does. Drawn larger: that copy stays until the sharper one is there.
       if (had?.file === next.file && had!.width >= next.width) return
-      img.src = src
+      show(src)
       if (had?.file !== next.file) fadeIn(img)
     })
     const unwatch = watch(img, visible => {
       if (visible) resize.observe(img)
       else {
+        asked = ''
         resize.disconnect()
         img.removeAttribute('src')
       }
     }, true)
-    return () => { resize.disconnect(); unwatch() }
+    return () => { asked = ''; resize.disconnect(); unwatch() }
   }, [url, width, intrinsic])
-  // Unknown single-image sizes need an intrinsic size before they have a box to observe.
-  return <img ref={ref} src={intrinsic ? previewUrl(url, width, 550) : undefined} alt={alt} style={style} decoding="async" loading={intrinsic ? 'lazy' : undefined} draggable={draggable} onLoad={onLoad} onError={onError} />
+  const failed = () => {
+    // Its file cannot be read any more, or not drawn here: the hub's copy.
+    const img = ref.current
+    if (!img || !sentPicture(url) || img.getAttribute('src') !== sentPicture(url)) return onError?.()
+    pictureLost(url)
+    img.src = previewUrl(url, width, img.clientWidth || 550)
+  }
+  // Unknown single-image sizes need an intrinsic size before they have a box to observe. The first address for
+  // as long as `url` is the same: what it shows from then on is set above.
+  const first = useMemo(() => (url.startsWith('blob:') ? url : sentPicture(url) ?? (intrinsic ? previewUrl(url, width, 550) : undefined)), [url, intrinsic])
+  return <img ref={ref} src={first} alt={alt} style={style} decoding="async" loading={intrinsic ? 'lazy' : undefined} draggable={draggable} onLoad={onLoad} onError={failed} />
 }
 
 function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDraw?: Posted['draw']; item: Viewable; onReveal?: () => void; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
@@ -807,7 +840,8 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
   const [loaded, setLoaded] = useState<{ width: number; height: number } | null>(null)
   const own = item.width && item.height ? { width: item.width, height: item.height } : loaded
   const cap: CSSProperties | undefined = !fit && own ? { maxWidth: own.width, maxHeight: own.height } : undefined
-  const image = useImageMenu(shown && !item.video ? item : null, { show: onWorkspace, draw: onDraw && (() => onDraw(item)) })
+  const upload = useSendingFile(item.upload)
+  const image = useImageMenu(shown && !item.video && !item.upload ? item : null, { show: onWorkspace, draw: onDraw && (() => onDraw(item)) })
   const description = shown && !item.video ? item.alt?.trim() || undefined : undefined
   const actions = image.open && <button type="button" className="image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={18} /></button>
   if (failed && shown)
@@ -817,13 +851,14 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
           <Icon name="image" size={28} />
           <span>{item.name}</span>
         </a>
+        {upload && <UploadMark file={upload} name={item.name} />}
         {description && <ImageDescription text={description} />}
         {actions}
         {image.menu}
       </div>
     )
   return (
-    <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}`} style={style} data-picture={shown && !item.video ? item.url : undefined}>
+    <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}`} style={style} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
       <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
         {item.tint && shown && !item.video && (!fit || style) && <span className="media-tint" aria-hidden="true" style={{ ...cap, backgroundImage: `url("data:image/webp;base64,${item.tint}")` }} />}
         {item.video ? shown ? <InlineVideo src={item.url} firstFrame muted playsInline preload="metadata" /> : <CoveredStill url={item.url} /> : !shown && blank ? <span className="covered-still" /> : <Thumbnail url={shown ? item.url : coveredUrl(item.url)} draggable={shown ? undefined : false} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => (shown ? setFailed : setBlank)(true)} />}
@@ -833,11 +868,42 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
           </span>
         )}
       </button>
+      {upload && <UploadMark file={upload} name={shownFileName({ filename: item.name, spoiler: !shown })} />}
       {!shown && <span className="spoiler-pill">Spoiler</span>}
       {shown && !item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
       {shown && onWorkspace && <WorkspaceButton run={onWorkspace} />}
       {actions}
       {image.menu}
+    </div>
+  )
+}
+
+// How one file of a message still going up stands: a ring filling, or the mark of a failed one. The message's
+// line has the words, Retry and Cancel.
+function UploadMark({ file, name }: { file: DraftFile; name: string }) {
+  if (file.attachment) return null
+  if (file.error) return <i className="failed-mark" aria-label={`${name} was not uploaded`} role="img">!</i>
+  if (file.waiting) return null
+  const part = file.progress ?? 0
+  return (
+    <span className="upload-progress known tile-upload" role="progressbar" aria-label={`Uploading ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)}>
+      <SendMark size={22} progress={part} done={false} />
+    </span>
+  )
+}
+// A file of such a message that is no picture, or whose picture this window does not have.
+function UploadRow({ a }: { a: Attachment }) {
+  const file = useSendingFile(a.id), name = shownFileName(a)
+  return (
+    <div className="file-box">
+      <div className="file-row">
+        <FileGlyph kind={kindOf(a) === 'audio' ? 'audio' : 'file'} />
+        <div className="file-meta">
+          <span className="file-link" title={name}>{name}</span>
+          {a.size > 0 && <span className="file-bytes num">{bytes(a.size)}</span>}
+        </div>
+        {file && <UploadMark file={file} name={name} />}
+      </div>
     </div>
   )
 }
@@ -1162,7 +1228,7 @@ type AttachmentProps = { attachments: Attachment[]; flags?: number; voice?: (a: 
 export function Attachments(props: AttachmentProps) {
   if (!props.attachments.length) return null
   const attachments: Attachment[] = [], gone: Attachment[] = []
-  for (const a of props.attachments) (unavailableFile(a) ? gone : attachments).push(a)
+  for (const a of props.attachments) (unavailableFile(a) && !uploadKey(a.id) ? gone : attachments).push(a)
   const missing = gone.map(a => <SpoilerCover key={a.id} spoiler={isSpoiler(a)}><MissingFile a={a} /></SpoilerCover>)
   if (!attachments.length) return <div className="attachments">{missing}</div>
   return <AttachmentScope {...props} attachments={attachments} missing={missing} />
@@ -1179,20 +1245,22 @@ function AttachmentScope(props: AttachmentProps & { missing: ReactNode }) {
   return <AttachmentSet key={key} {...props} />
 }
 
+const PICTURED = new Set<string>(['image', 'video'])
 function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, missing }: AttachmentProps & { missing: ReactNode }) {
   const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
   const tiles = useRef<HTMLDivElement>(null)
   const voice = ((flags ?? 0) & IS_VOICE) !== 0
-  const kinds = attachments.map(kindOf)
+  const kinds = attachments.map((a) => (uploadKey(a.id) && (!a.url || !PICTURED.has(kindOf(a))) ? 'upload' : kindOf(a)))
   // Pictures and videos share Discord's mosaic in upload order; a lone video keeps its player.
   const media = attachments.filter((_, i) => kinds[i] === 'image' || kinds[i] === 'video')
-  const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, tint: a.tint, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video' }))
-  const lone = media.length === 1 && gallery[0]!.video ? media[0]! : null
+  const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, tint: a.tint, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video', ...(uploadKey(a.id) && { upload: a.id }) }))
+  const lone = media.length === 1 && gallery[0]!.video && !gallery[0]!.upload ? media[0]! : null
   return (
     <div className="attachments" ref={tiles}>
-      {lone ? <VideoAttachment a={lone} onOpen={inline => setView({ items: [{ ...gallery[0]!, inline }], index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index, items) => setView({ items, index })} onWorkspace={(index) => workspaceRun(media[index]!)} onDraw={posted?.draw} {...(single && { single })} />}
+      {lone ? <VideoAttachment a={lone} onOpen={inline => setView({ items: [{ ...gallery[0]!, inline }], index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index, items) => setView({ items, index })} onWorkspace={(index) => (gallery[index]!.upload ? undefined : workspaceRun(media[index]!))} onDraw={posted?.draw} {...(single && { single })} />}
       {attachments.map((a, i) => {
         const kind = kinds[i]
+        if (kind === 'upload') return <UploadRow key={a.id} a={a} />
         if (kind === 'audio' && voice && Voice) return <div key={a.id}>{Voice(a)}</div>
         const file = kind === 'audio' ? <AudioAttachment a={a} /> : kind === 'text' ? <TextAttachment key={a.size} a={a} ctx={ctx} /> : kind === 'file' ? (
           <div className="file-box">

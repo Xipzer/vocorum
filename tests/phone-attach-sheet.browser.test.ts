@@ -191,6 +191,9 @@ const pull = (page: Page, at: [number, number], dy: number, slow = false) => pag
 const plus = (page: Page) => page.getByRole('button', { name: 'Add to message' })
 const sheet = (page: Page) => page.getByRole('region', { name: 'Add to message' })
 const bar = (page: Page) => page.getByRole('toolbar', { name: 'Add to message' })
+// A message whose files are still going up: in the chat from Send on, with a ring on each tile (uploads.ts).
+const goingUp = (page: Page) => page.locator('.message.uploading')
+const rings = (page: Page) => goingUp(page).locator('.tile-upload').evaluateAll((all) => all.map((el) => el.getAttribute('aria-valuenow')))
 const focused = (page: Page) => page.evaluate(() => document.activeElement === document.querySelector('.composer textarea'))
 const shellState = <T,>(page: Page, read: (s: Shell) => T) => page.evaluate(`(${read.toString()})(window.__shell)`) as Promise<T>
 
@@ -338,7 +341,6 @@ for (const theme of ['vocorum', 'dark']) {
       await box.fill('Caption stays')
       await p.locator('.composer input[type=file]').first().setInputFiles({ name: 'keep.txt', mimeType: 'text/plain', buffer: file })
       await p.locator('.upload-thumb.waiting').waitFor({ timeout: 3000 })
-      await send.tap()
       await p.locator('.upload-thumb-open').tap()
       await expect.poll(() => writes.length).toBe(2)
       await p.locator('.upload-thumb-open').tap()
@@ -663,22 +665,20 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await expect.poll(() => shellState(page, (s) => s.listed)).toBe(listed + 1)
       expect(await photos.evaluateAll((all) => all.slice(0, 3).map((el) => el.getAttribute('aria-pressed')))).toEqual(['true', 'true', 'false'])
 
-      // Send: both go up from the app, their progress on the thumbnails and on Send; the message
-      // goes out when both are at the hub.
+      // Send: the message is in the chat and the box is free; both go up from the app, their progress on
+      // its tiles and its line, and the hub has it when both are there.
       await page.evaluate(() => { window.__shell.held = true })
       await page.locator('.composer textarea').fill('two from today')
       await sheet(page).waitFor({ state: 'detached' })
       await page.locator('.composer .send').tap()
-      await expect.poll(() => page.locator('.upload-thumb.busy .upload-progress.known').count()).toBe(2)
-      await expect.poll(() => page.locator('.upload-thumb .upload-progress').evaluateAll((all) => all.map((el) => el.getAttribute('aria-valuenow')))).toEqual(['50', '50'])
-      const going = page.locator('.composer .send.posting')
-      expect([await going.getAttribute('aria-label'), await going.getAttribute('aria-busy'), await going.getByRole('progressbar').getAttribute('aria-valuenow')]).toEqual(['Sending, 50%', 'true', '50'])
+      await expect.poll(() => rings(page)).toEqual(['50', '50'])
+      expect(await goingUp(page).locator('.upload-line-text').innerText()).toBe('Uploading 0 of 2 files · 50%')
+      expect(await goingUp(page).locator('.media-cell img').evaluateAll((all) => all.map((el) => new URL((el as HTMLImageElement).src).pathname))).toEqual(['/app/photos/thumb/P000-L0-001', '/app/photos/thumb/P001-L0-001'])
+      expect([await thumbs.count(), await page.locator('.composer textarea').inputValue()]).toEqual([0, ''])
       await still(page, `sheet-${at}-sending`)
       expect(await owner.json(`/client/channels/${id}/messages?limit=1`).then((r: { messages: Array<{ content: string }> }) => r.messages[0]!.content)).not.toBe('two from today')
       await page.evaluate(() => window.__shell.release())
-      await expect.poll(() => thumbs.count()).toBe(0)
-      expect(await page.locator('.composer .send.posting').count()).toBe(0)
-      // The box clears at once (the outbox has it); the hub has it a moment later.
+      await expect.poll(() => goingUp(page).count()).toBe(0)
       await expect.poll(async () => ((await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ content: string }> }).messages[0]!.content).toBe('two from today')
       const { messages } = (await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ content: string; attachments: Array<{ filename: string; description?: string; content_type?: string }> }> }
       expect([messages[0]!.content, messages[0]!.attachments.map((x) => [x.filename, x.description])]).toEqual(['two from today', [['IMG_4150.jpg', undefined], ['harbour.jpg', 'the harbour at dusk']]])
@@ -689,12 +689,12 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
   }, 120_000)
 }
 
-for (const stop of ['failed', 'removed'] as const) test.skipIf(!ready)(`interrupted pair: ${stop} second photo releases Send before the first finishes`, async () => {
+for (const stop of ['failed', 'removed'] as const) test.skipIf(!ready)(`interrupted pair: ${stop} second photo leaves the box free before the first finishes`, async () => {
   const id = await thread('Interrupted pair'), context = await overlayPhone('dark')
   try {
     const p = await open(context, id, 'Interrupted pair')
     const box = p.locator('.composer textarea').first()
-    const posts: Array<{ content: string; message_reference?: { message_id: string } }> = []
+    const posts: Array<{ content: string; attachmentIds?: string[]; message_reference?: { message_id: string } }> = []
     p.on('request', r => { if (r.method() === 'POST' && r.url().endsWith(`/channels/${id}/messages`)) posts.push(r.postDataJSON()) })
     const reply = async (line: string) => {
       const row = p.locator('.message[id]', { hasText: line }).first()
@@ -702,7 +702,7 @@ for (const stop of ['failed', 'removed'] as const) test.skipIf(!ready)(`interrup
       await p.getByRole('button', { name: 'Cancel reply' }).waitFor({ timeout: 1500 })
       return (await row.getAttribute('id'))!.slice(2)
     }
-    await reply('First of three lines')
+    const first = await reply('First of three lines')
     await box.fill('First attempt')
     await plus(p).tap()
     const photos = p.locator('.attach-tile[aria-pressed]')
@@ -717,28 +717,39 @@ for (const stop of ['failed', 'removed'] as const) test.skipIf(!ready)(`interrup
     const send = p.locator('.composer .send')
     await send.tap()
     await expect.poll(() => shellState(p, s => s.uploads.length)).toBe(2)
-    if (stop === 'failed') await p.getByRole('button', { name: 'Retry uploading IMG_4149.jpg' }).waitFor()
-    else await p.getByRole('button', { name: 'Remove IMG_4149.jpg' }).tap()
-    expect(await box.inputValue()).toBe('First attempt')
-    expect(await p.getByRole('button', { name: 'Cancel reply' }).count()).toBe(1)
-    await expect.poll(() => p.locator('.send.posting').count(), { timeout: 1500 }).toBe(0)
+    // Sent: words, photos and reply are the message's, and the box is free.
+    await expect.poll(() => box.inputValue()).toBe('')
+    expect(await p.getByRole('button', { name: 'Cancel reply' }).count()).toBe(0)
+    expect(await p.locator('.upload-thumb').count()).toBe(0)
     if (stop === 'failed') {
+      const note = goingUp(p).getByRole('alert')
+      await note.waitFor()
+      expect(await note.locator('.error-note-text').innerText()).toBe('IMG_4149.jpg was not uploaded.')
       await p.evaluate(() => { delete window.__shell.fail['P001-L0-001'] })
-      await p.getByRole('button', { name: 'Retry uploading IMG_4149.jpg' }).tap()
+      await goingUp(p).getByRole('button', { name: 'Retry', exact: true }).tap()
+      await note.waitFor({ state: 'detached' })
+    } else {
+      // Taken back: all of it is in the box again, the reply too.
+      await goingUp(p).getByRole('button', { name: 'Cancel', exact: true }).tap()
+      await expect.poll(() => box.inputValue()).toBe('First attempt')
+      expect(await p.getByRole('button', { name: 'Cancel reply' }).count()).toBe(1)
+      await expect.poll(() => p.locator('.upload-thumb').count()).toBe(2)
+      await p.getByRole('button', { name: 'Remove IMG_4149.jpg' }).tap()
+      await p.getByRole('button', { name: 'Cancel reply' }).tap()
     }
-    await p.getByRole('button', { name: 'Cancel reply' }).tap()
     const target = await reply('The second line')
     await box.fill('New attempt')
     await box.press('Enter')
-    await p.evaluate(() => window.__shell.release())
-    await expect.poll(() => posts.length, { timeout: 2500 }).toBe(1)
-    expect(posts[0]).toMatchObject({ content: 'New attempt', message_reference: { message_id: target } })
     await expect.poll(() => box.inputValue()).toBe('')
+    expect(posts).toEqual([])
+    await p.evaluate(() => window.__shell.release())
+    const sent = () => posts.map(m => [m.content, m.attachmentIds?.length ?? 0, m.message_reference?.message_id])
+    await expect.poll(sent, { timeout: 4000 }).toEqual(stop === 'failed' ? [['First attempt', 2, first], ['New attempt', 0, target]] : [['New attempt', 1, target]])
     expect(await p.getByRole('button', { name: 'Cancel reply' }).count()).toBe(0)
   } finally { await context.close() }
 })
 
-test.skipIf(!ready)('reset boundary: removing a stalled ordinary file releases Send before its late response', async () => {
+test.skipIf(!ready)('reset boundary: a stalled ordinary file taken back and removed is out of the message before its late response', async () => {
   const id = await thread('Interrupted file'), context = await overlayPhone('vocorum')
   let release!: () => void
   const held = new Promise<void>(done => { release = done })
@@ -758,6 +769,7 @@ test.skipIf(!ready)('reset boundary: removing a stalled ordinary file releases S
     await p.locator('.composer > input[type=file]').first().setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes') })
     await expect.poll(() => started).toBe(true)
     await box.press('Enter')
+    await goingUp(p).getByRole('button', { name: 'Cancel', exact: true }).tap()
     const ended = p.waitForEvent('requestfailed', r => r.url().endsWith('/client/uploads'))
     await p.getByRole('button', { name: 'Remove notes.txt' }).tap()
     await ended
@@ -819,10 +831,12 @@ for (const edge of ['picker', 'upload', 'viewer'] as const) test.skipIf(!ready)(
     await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
     expect(await p.getByText('Photos not added.', { exact: false }).count()).toBe(0)
     expect(await box.inputValue()).toBe('Identical caption')
-    expect(posts).toEqual([])
-    if (edge !== 'viewer') expect(await p.locator('.upload-thumb').count()).toBe(0)
+    // Another account's message stays where it is; the same person's, signed in as another device, goes once.
+    const sent = edge === 'viewer' ? ['Identical caption'] : []
+    await expect.poll(() => posts).toEqual(sent)
+    expect(await p.locator('.upload-thumb').count()).toBe(0)
     await box.press('Enter')
-    await expect.poll(() => posts, { timeout: 2500 }).toEqual(['Identical caption'])
+    await expect.poll(() => posts, { timeout: 2500 }).toEqual([...sent, 'Identical caption'])
   } finally { await context.close() }
 })
 
@@ -892,7 +906,8 @@ for (const back of ['away', 'returned', 'edited'] as const) test.skipIf(!ready)(
     }
     if (back !== 'away') {
       await goBack()
-      await expect.poll(() => box.inputValue()).toBe('One caption')
+      expect(await goingUp(p).filter({ hasText: 'One caption' }).count()).toBe(1)
+      expect(await box.inputValue()).toBe('')
       if (back === 'edited') {
         await box.fill('Changed')
         await box.fill('One caption')
@@ -926,10 +941,10 @@ test.skipIf(!ready)('two library files: only retry the failed item, then post bo
     await p.evaluate(() => { window.__shell.fail['P001-L0-001'] = 'Try again' })
     const send = p.locator('.composer .send')
     await send.tap()
-    const retry = p.getByRole('button', { name: 'Retry uploading IMG_4149.jpg' })
+    const retry = goingUp(p).getByRole('button', { name: 'Retry', exact: true })
     await retry.waitFor()
     await expect.poll(() => shellState(p, s => s.uploads.map(u => u.state))).toEqual(['done', 'failed'])
-    expect(await box.inputValue()).toBe('Pair caption')
+    expect(await box.inputValue()).toBe('')
     const matches = async () => (await owner.json(`/client/channels/${id}/messages`)).messages.filter((m: { content: string }) => m.content === 'Pair caption')
     expect(await matches()).toHaveLength(0)
     await p.evaluate(() => { delete window.__shell.fail['P001-L0-001']; window.__shell.held = true })
@@ -938,7 +953,6 @@ test.skipIf(!ready)('two library files: only retry the failed item, then post bo
     const attempts = await shellState(p, s => s.uploads)
     expect(attempts.map(a => a.id)).toEqual(['P000-L0-001', 'P001-L0-001', 'P001-L0-001'])
     expect(new Set(attempts.map(a => a.token)).size).toBe(3)
-    await send.tap()
     await p.evaluate(() => window.__shell.release())
     await expect.poll(async () => (await matches()).length).toBe(1)
     expect((await matches())[0].attachments.map((a: { filename: string }) => a.filename)).toEqual(['IMG_4150.jpg', 'IMG_4149.jpg'])
@@ -990,9 +1004,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`full photo drawer:
     expect(await shellState(page, s => s.uploads.length)).toBe(0)
     await page.evaluate(() => { window.__shell.held = true })
     await quick.tap()
-    const progress = drawer.getByRole('progressbar')
-    await expect.poll(() => progress.getAttribute('aria-valuenow')).toBe('50')
-    await page.touchscreen.tap(hit.x + hit.width / 2, hit.y + hit.height / 2)
+    await expect.poll(() => rings(page)).toEqual(['50', '50'])
     await photos.nth(2).tap()
     expect(await shellState(page, s => s.uploads.length)).toBe(2)
     await page.evaluate(() => window.__shell.release())
@@ -1169,7 +1181,7 @@ for (const way of ['queue', 'interrupt', 'fork'] as const) test.skipIf(!ready)(`
   } finally { await context.close(); await client?.destroy() }
 }, 35_000)
 
-for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`the Send ring belongs only to the picked batch, not later draft photos ${theme}`, async () => {
+for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`a message going up keeps to its own photos, not later draft photos ${theme}`, async () => {
   const id = await thread('Two batches')
   const context = await phone({ width: 390, height: 844 }, true, ['keyboard', 'keyboard-overlay', 'keyboard-moving', 'viewport', 'photos'])
   await context.addInitScript(theme => localStorage.setItem('theme', theme), theme)
@@ -1182,15 +1194,14 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`the Send ring belo
     await photos.first().tap()
     await page.evaluate(() => { window.__shell.held = true })
     await page.locator('.composer .send').tap()
-    const progress = () => page.locator('.composer .send-ring').getAttribute('aria-valuenow')
-    await expect.poll(progress).toBe('50')
+    await expect.poll(() => rings(page)).toEqual(['50'])
     await photos.nth(1).tap()
     await still(page, `batch-${theme}`)
-    expect.soft(await progress()).toBe('50')
+    expect.soft(await rings(page)).toEqual(['50'])
     expect(await shellState(page, s => s.uploads.length)).toBe(1)
     await box.fill('Next caption')
     await page.evaluate(() => window.__shell.release())
-    await page.locator('.composer .send.posting').waitFor({state: 'detached'})
+    await expect.poll(() => goingUp(page).count()).toBe(0)
     await expect.poll(() => page.locator('.upload-thumb').count()).toBe(1)
     expect(await page.locator('.upload-thumb').getAttribute('aria-label')).toBe('IMG_4149.jpg')
     expect(await box.inputValue()).toBe('Next caption')
@@ -1210,7 +1221,8 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`a cancelled librar
     await page.locator('.attach-tile[aria-pressed]').first().tap()
     await page.evaluate(() => { window.__shell.held = true })
     await page.locator('.composer .send').tap()
-    await page.locator('.send-ring[aria-valuenow="50"]').waitFor()
+    await expect.poll(() => rings(page)).toEqual(['50'])
+    await goingUp(page).getByRole('button', { name: 'Cancel', exact: true }).tap()
     await page.locator('.upload-thumb-open').tap()
     await page.emulateMedia({reducedMotion: 'no-preference'})
     await page.getByRole('menuitemcheckbox', { name: 'Mark as spoiler' }).tap()
@@ -1220,16 +1232,15 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`a cancelled librar
     await still(page, `cancelled-upload-${theme}`)
     await page.evaluate(() => window.__shell.release())
     expect(await page.locator('.upload-thumb').getAttribute('aria-label')).toBe('SPOILER_IMG_4150.jpg')
-    expect(await page.locator('.composer .send.posting').count()).toBe(0)
+    expect(await goingUp(page).count()).toBe(0)
   } finally { await context.close() }
 })
 
 // His 65 s screen recording, 19 Dec 13:12: the hub restarted for an update with the file on its way.
 // The app's shell gives that as words ("Can't reach the hub…"), and the page took any words from the shell
-// for a refusal: a red Retry, nothing more by itself, and the Send waiting on it let go. A file the app
-// could not get to the hub waits, as a page's own upload does: it goes again by itself, the Send that
-// waits on it waits on, and the message goes with it. A reason of the hub's own is still a refusal.
-test.skipIf(!ready)('the iPhone app: a photo that could not reach the hub waits and goes again by itself, and the Send waiting on it sends', async () => {
+// for a refusal: a red Retry, nothing more by itself, and the message never went. A file the app could
+// not get to the hub waits, as a page's own upload does: it goes again by itself, and its message with it. A reason of the hub's own is still a refusal.
+test.skipIf(!ready)('the iPhone app: a photo that could not reach the hub waits and goes again by itself, and its message with it', async () => {
   const id = await thread('Restart')
   const context = await phone({ width: 390, height: 844 }, true)
   const page = await open(context, id, 'Restart')
@@ -1242,24 +1253,28 @@ test.skipIf(!ready)('the iPhone app: a photo that could not reach the hub waits 
     await expect.poll(() => thumbs.count()).toBe(1)
     // The fourth and fifth are the shell's other ways of saying a status in words (lib.rs, hub.rs): no
     // full stop, and the status with its name. The last two are a shell that says it in fields.
+    let sent = 0
+    const withPhotos = () => owner.json(`/client/channels/${id}/messages`).then((r: { messages: Array<{ attachments: unknown[] }> }) => r.messages.filter((m) => m.attachments.length === 1).length)
+    const line = goingUp(page).locator('.upload-state')
     for (const refusal of ["Can't reach the hub. Check the connection and try again.", 'The hub closed the connection.', 'The hub answered 503.', 'The hub answered 503', 'The hub answered 503 Service Unavailable',
       { status: 503, message: 'The hub is busy.' }, { status: 0, message: 'No way to the hub.' }]) {
       const said = typeof refusal === 'string' ? refusal : JSON.stringify(refusal)
+      const before = await shellState(page, (s) => s.uploads.length)
       await page.evaluate((refusal) => { window.__shell.fail['P000-L0-001'] = refusal }, refusal)
       await page.locator('.composer .send').tap()
-      // Waiting, not failed: no reason under the row, no red Retry, and the Send still waits on it.
-      await expect.poll(() => thumbs.first().getAttribute('class'), { message: said, timeout: 4000 }).toContain('waiting')
-      expect.soft(await thumbs.first().getAttribute('class'), said).not.toContain('failed')
-      expect.soft(await page.locator('.upload-reasons li').count(), said).toBe(0)
-      expect.soft(await page.getByRole('button', { name: 'IMG_4150.jpg is waiting for connection. Retry now' }).count(), said).toBe(1)
+      // Waiting, not failed: no error on the message, and Retry for who will not wait.
+      await expect.poll(() => line.locator('.upload-line-text').allInnerTexts(), { message: said, timeout: 4000 }).toEqual(['Waiting for connection'])
+      expect.soft(await goingUp(page).getByRole('alert').count(), said).toBe(0)
+      expect.soft(await line.getByRole('button').allInnerTexts(), said).toEqual(['Retry', 'Cancel'])
+      expect(await thumbs.count()).toBe(0)
       // The hub is back: it goes again by itself (3 s at the latest), and the message is sent with it.
       await page.evaluate(() => { delete window.__shell.fail['P000-L0-001'] })
-      await expect.poll(() => owner.json(`/client/channels/${id}/messages?limit=1`).then((r: { messages: Array<{ attachments: unknown[] }> }) => r.messages[0]!.attachments.length), { message: `${said}: sent by itself`, timeout: 8000 }).toBe(1)
-      await expect.poll(() => thumbs.count()).toBe(0)
+      await expect.poll(withPhotos, { message: `${said}: sent by itself`, timeout: 8000 }).toBe(++sent)
+      await expect.poll(() => goingUp(page).count()).toBe(0)
       // It went up twice: the one that could not reach the hub, and the one the page sent after it by itself.
       const tries = await shellState(page, (s) => s.uploads.filter((u) => u.id === 'P000-L0-001').map((u) => u.state))
       expect(tries.at(-1)).toBe('done')
-      expect(tries.length).toBeGreaterThanOrEqual(2)
+      expect(tries.length - before).toBeGreaterThanOrEqual(2)
       // The next photo, for the next way of saying it.
       await plus(page).tap().catch(() => {})
       if (!(await photos.count())) await plus(page).tap()
@@ -1269,8 +1284,9 @@ test.skipIf(!ready)('the iPhone app: a photo that could not reach the hub waits 
     // A reason of the hub's own is a refusal, as before.
     await page.evaluate(() => { window.__shell.fail['P000-L0-001'] = 'The hub answered 500.' })
     await page.locator('.composer .send').tap()
-    await expect.poll(() => page.locator('.upload-reasons li').allInnerTexts()).toEqual(['IMG_4150.jpg: The hub answered 500.'])
-    expect(await thumbs.first().getAttribute('class')).toContain('failed')
+    await expect.poll(() => goingUp(page).locator('.upload-failed-note .error-note-text').allInnerTexts()).toEqual(['IMG_4150.jpg was not uploaded.'])
+    expect(await goingUp(page).locator('.upload-failed-note').getAttribute('title')).toContain('The hub answered 500.')
+    expect(await goingUp(page).locator('.media-cell.upload-failed').count()).toBe(1)
   } finally { await context.close() }
 }, 120_000)
 
@@ -1308,7 +1324,7 @@ test.skipIf(!ready)('the iPhone app: a waiting photo goes when the hub next answ
     const tries = () => shellState(page, (s) => s.uploads.filter((u) => u.id === 'P000-L0-001').map((u) => u.state))
     // Two misses: the first try, and the one its 3 s timer made. The next is 10 s away.
     await expect.poll(async () => (await times()).second > 0, { timeout: 8000 }).toBe(true)
-    await expect.poll(() => thumbs.first().getAttribute('class')).toContain('waiting')
+    await goingUp(page).getByText('Waiting for connection').waitFor()
     // The hub answers the page something else: another chat is opened.
     await page.evaluate((id) => { location.hash = `#/c/${id}` }, elsewhere)
     await page.getByRole('textbox', { name: /^Message "?Elsewhere/ }).waitFor()
@@ -1337,33 +1353,44 @@ test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one re
     // Send with the second refused by the hub and the uploads held half way.
     await page.evaluate(() => { window.__shell.held = true; window.__shell.fail['P001-L0-001'] = 'The hub has no room left for this file.' })
     await page.locator('.composer .send').tap()
-    await expect.poll(() => page.locator('.upload-thumb.busy').count()).toBe(3)
-    // The third is removed on its way: its upload is cancelled by its token.
+    await expect.poll(() => goingUp(page).locator('.tile-upload').count()).toBe(3)
+    // Taken back: their uploads are cancelled by their tokens, and all three are picked again, as before Send.
+    await goingUp(page).getByRole('button', { name: 'Cancel', exact: true }).tap()
+    await expect.poll(() => thumbs.evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), el.classList.contains('busy')]))).toEqual([['IMG_4150.jpg', false], ['IMG_4149.jpg', false], ['IMG_4148.jpg', false]])
+    await expect.poll(() => shellState(page, (s) => [s.uploads.map((u) => u.state), [...s.cancelled].sort().join() === s.uploads.map((u) => u.token).sort().join()])).toEqual([['cancelled', 'cancelled', 'cancelled'], true])
     await page.getByRole('button', { name: 'Remove IMG_4148.jpg' }).tap()
-    await expect.poll(() => shellState(page, (s) => [s.cancelled.length, s.uploads.find((u) => u.id === 'P002-L0-001')!.state, s.cancelled[0] === s.uploads.find((u) => u.id === 'P002-L0-001')!.token])).toEqual([1, 'cancelled', true])
-    expect(await photos.nth(2).getAttribute('aria-pressed')).toBe('false')
+    await expect.poll(() => thumbs.count()).toBe(2)
+    await page.locator('.composer .send').tap()
+    await expect.poll(() => goingUp(page).locator('.tile-upload').count()).toBe(2)
     await page.evaluate(() => window.__shell.release())
-    // The refused one says why, in the hub's words, under the row; nothing was sent.
-    await expect.poll(() => page.locator('.upload-reasons li').allInnerTexts()).toEqual(['IMG_4149.jpg: The hub has no room left for this file.'])
-    await expect.poll(() => thumbs.evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), el.classList.contains('failed'), el.classList.contains('busy')]))).toEqual([['IMG_4150.jpg', false, false], ['IMG_4149.jpg', true, false]])
-    expect(await page.locator('.composer .send.posting').count()).toBe(0)
+    // The refused one says why, in the hub's words, on the message; nothing was sent.
+    const note = goingUp(page).locator('.upload-failed-note')
+    const why = () => note.evaluateAll((all) => all.map((el) => [el.querySelector('.error-note-text')!.textContent, el.getAttribute('title')]))
+    await expect.poll(why).toEqual([['IMG_4149.jpg was not uploaded.', 'IMG_4149.jpg: The hub has no room left for this file.']])
+    expect(await goingUp(page).locator('.media-cell').evaluateAll((all) => all.map((el) => el.classList.contains('upload-failed')))).toEqual([false, true])
     expect(await owner.json(`/client/channels/${id}/messages?limit=1`).then((r: { messages: Array<{ attachments: unknown[] }> }) => r.messages[0]!.attachments.length)).toBe(0)
     await still(page, 'sheet-390x844-refused')
     // A reason the shell does not give is the plain one.
+    const retry = note.getByRole('button', { name: 'Retry', exact: true })
     await page.evaluate(() => { window.__shell.fail['P001-L0-001'] = '' })
-    await page.getByRole('button', { name: 'Retry uploading IMG_4149.jpg' }).tap()
-    await expect.poll(() => page.locator('.upload-reasons li').allInnerTexts()).toEqual(['IMG_4149.jpg: Upload failed'])
+    await retry.tap()
+    await expect.poll(why).toEqual([['IMG_4149.jpg was not uploaded.', 'IMG_4149.jpg: Upload failed']])
     // A shell that says it in fields: a status that will not pass by itself, and no status at all, are
     // refusals too, with its words.
-    for (const refusal of [{ status: 413, message: 'Too large for this hub.' }, { message: 'This photo is not on this device.' }]) {
+    for (const [refusal, reason] of [[{ status: 413, message: 'Too large for this hub.' }, ' The file is too large.'], [{ message: 'This photo is not on this device.' }, '']] as const) {
       await page.evaluate((refusal) => { window.__shell.fail['P001-L0-001'] = refusal }, refusal)
-      await page.getByRole('button', { name: 'Retry uploading IMG_4149.jpg' }).tap()
-      await expect.poll(() => page.locator('.upload-reasons li').allInnerTexts(), { message: refusal.message }).toEqual([`IMG_4149.jpg: ${refusal.message}`])
+      await retry.tap()
+      await expect.poll(why, { message: refusal.message }).toEqual([[`IMG_4149.jpg was not uploaded.${reason}`, `IMG_4149.jpg: ${refusal.message}`]])
     }
+    // Taken back into the box it says so there.
+    await note.getByRole('button', { name: 'Cancel', exact: true }).tap()
+    await expect.poll(() => page.locator('.upload-reasons li').allInnerTexts()).toEqual(['IMG_4149.jpg: This photo is not on this device.'])
     await page.getByRole('button', { name: 'Remove IMG_4149.jpg' }).tap()
     await expect.poll(() => thumbs.count()).toBe(1)
 
     // Left as a draft with two photos, then the app is closed. One is deleted from the library meanwhile.
+    await plus(page).tap()
+    await expect.poll(() => photos.count()).toBe(60)
     await photos.nth(7).tap()
     await expect.poll(() => thumbs.count()).toBe(2)
     await page.waitForTimeout(300)
@@ -1375,7 +1402,7 @@ test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one re
     await expect.poll(() => page.locator('.footer > .upload-row > .upload-thumb').count()).toBe(1)
     expect(await page.locator('.upload-thumb').evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), new URL(el.querySelector('img')!.src).pathname]))).toEqual([['IMG_4150.jpg', '/app/photos/thumb/P000-L0-001']])
     await page.getByText('IMG_4143.jpg could not be restored to your draft.').waitFor()
-    // It was already at the hub from the send that failed, so it does not go up twice.
+    // It was already at the hub from the send he took back, so it does not go up twice.
     await page.locator('.composer .send').tap()
     await expect.poll(() => page.locator('.upload-thumb').count()).toBe(0)
     expect(await shellState(page, (s) => s.uploads.length)).toBe(0)
@@ -1657,10 +1684,9 @@ test.skipIf(!ready)('the iPhone app: Photos opens iOS\'s own picker; 173 picked 
     expect(await page.getByText('could not be restored', { exact: false }).count()).toBe(0)
     // Send: every one goes up, two at a time, and the message carries them all.
     await page.locator('.composer .send').tap()
-    await expect.poll(() => thumbs.count(), { timeout: 60_000 }).toBe(0)
+    await expect.poll(() => thumbs.count()).toBe(0)
+    await expect.poll(async () => ((await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: unknown[] }> }).messages[0]!.attachments.length, { timeout: 60_000 }).toBe(kept)
     expect(await shellState(page, (s) => [s.uploads.filter((u) => u.state === 'done').length, s.most])).toEqual([kept, 2])
-    // The box clears at once (the outbox has it); the hub has it a moment later.
-    await expect.poll(async () => ((await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: unknown[] }> }).messages[0]!.attachments.length).toBe(kept)
   } finally { await context.close() }
 }, 120_000)
 
