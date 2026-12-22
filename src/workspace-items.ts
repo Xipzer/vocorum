@@ -239,6 +239,38 @@ export class WorkspaceItems {
     await fs.promises.rm(path.join(this.hub.options.paths.attachments, attachment), { recursive: true, force: true })
   }
 
+  // A document the hub itself keeps for a thread (a Board as text), as its machine's own item. Dated
+  // when it was written, not now; the devices in `seen` had read it. `after`: the file of the hub's own
+  // version before this one. An item the machine published under the same id is the machine's: null.
+  async keep(doc: { thread: string; id: string; title: string; machine: string; text: string; at: number; seen: string[]; after: string | null }): Promise<string | null> {
+    const { thread, id, title, machine, at } = doc
+    const before = (await this.db.execute({ sql: 'SELECT v, attachment FROM workspace_items JOIN workspace_versions USING(thread,id,v) WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+    if (before && String(before['attachment']) !== doc.after) return null
+    const file = await this.hub.attachments.save({ id: generateSnowflake(), filename: `${id}.md`, contentType: 'text/markdown', data: Buffer.from(doc.text), uploadedBy: `workspace:${thread}` })
+    const v = Number(before?.['v'] ?? 0) + 1
+    await this.db.batch([
+      { sql: "INSERT INTO workspace_items (thread, id, kind, title, machine, v, updated_at) VALUES (?, ?, 'doc', ?, ?, ?, ?) ON CONFLICT(thread, id) DO UPDATE SET title = excluded.title, v = excluded.v, updated_at = excluded.updated_at", args: [thread, id, title, machine, v, at] },
+      { sql: 'INSERT INTO workspace_versions (thread, id, v, attachment, at) VALUES (?, ?, ?, ?, ?)', args: [thread, id, v, file.id, at] },
+      ...doc.seen.map((device) => ({ sql: 'INSERT INTO workspace_seen (device, thread, id, v) VALUES (?, ?, ?, ?) ON CONFLICT(device, thread, id) DO UPDATE SET v = excluded.v', args: [device, thread, id, v] })),
+    ], 'write')
+    await this.announce({ thread, id, kind: 'doc', title, v, machine, at, show: false })
+    return file.id
+  }
+
+  // The hub's own document goes with what it was made from; an item the machine put in its place stays.
+  async unkeep(thread: string, id: string, attachment: string) {
+    const now = (await this.db.execute({ sql: 'SELECT attachment FROM workspace_items JOIN workspace_versions USING(thread,id,v) WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+    if (now && String(now['attachment']) === attachment) await this.close(thread, id)
+  }
+
+  private async close(thread: string, id: string) {
+    const files = (await this.db.execute({ sql: 'SELECT attachment FROM workspace_versions WHERE thread = ? AND id = ?', args: [thread, id] })).rows.map((r) => String(r['attachment']))
+    for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen', 'workspace_briefing_answers']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ? AND id = ?`, args: [thread, id] })
+    for (const file of files) await this.drop(file)
+    await this.sites.close(thread, id)
+    this.hub.events.send('WORKSPACE_ITEM_CLOSED', { thread_id: thread, id }, { channelId: thread, history: true })
+  }
+
   // A machine's hub bot: PUT /hub/workspace/:thread/items/:id with the file as the body publishes a
   // version; DELETE closes the item. Only for a thread in its servers, and never another machine's
   // session.
@@ -299,11 +331,7 @@ export class WorkspaceItems {
 
     if (req.method === 'DELETE') {
       if (!before) throw new HttpError(404, 'Unknown item')
-      const files = (await this.db.execute({ sql: 'SELECT attachment FROM workspace_versions WHERE thread = ? AND id = ?', args: [thread, id] })).rows.map((r) => String(r['attachment']))
-      for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen', 'workspace_briefing_answers']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ? AND id = ?`, args: [thread, id] })
-      for (const file of files) await this.drop(file)
-      await this.sites.close(thread, id)
-      this.hub.events.send('WORKSPACE_ITEM_CLOSED', { thread_id: thread, id }, { channelId: thread, history: true })
+      await this.close(thread, id)
       return { id, closed: true }
     }
 

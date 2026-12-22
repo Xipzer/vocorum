@@ -526,6 +526,7 @@ export class Hub {
     await timed('file index', () => this.files.init())
     void this.files.fill()
     await timed('direct messages', () => this.dms.start())
+    await timed('boards as documents', () => this.boards.documents())
     // Before the port opens: no list is sent before the hub knows what to leave out of it.
     await timed('test fixtures', () => this.fixtures.start())
     await this.routines.start()

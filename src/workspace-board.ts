@@ -6,12 +6,15 @@ import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import type { ChannelMessageWrite } from 'discord-digital-twin/src/server'
 import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
+import { boardText } from './board-text.ts'
 import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, BOARD_VERSIONS, LIVE_KINDS, actionCustomId, blockFiles, blockMessages, blockOf, blockText, checkBlock, fenceOf, findBlock, isBlockId, parseBlock, readBlock, readBoard, splitBoard, type ActionForm, type Block, type ChoiceRefusal, type Parsed } from './board-blocks.ts'
 import type { Hub } from './hub.ts'
 import { PEM, REDACTED, TooDeep, mask, maskJson } from './mask-secrets.ts'
 
 export const BOARD_FILE = 'board.panel.md'
 export const BOARD_UPLOAD = 'panel:board'
+// The Workspace item a Board is kept as: `?w=board`, and the old link `?p=board`.
+export const BOARD_ITEM = 'board'
 const BYTES = BOARD_BYTES
 const LIMIT = `Board exceeds ${BYTES / 1024} KiB`
 const isBoard = (a: APIAttachment) => a.filename === BOARD_FILE
@@ -138,7 +141,40 @@ export class WorkspaceBoards {
       `CREATE TABLE IF NOT EXISTS panel_choices(thread TEXT NOT NULL,v INTEGER NOT NULL,block TEXT NOT NULL,option TEXT NOT NULL,user TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(thread,v,block))`,
       // Versions published with `actions: 2` in their header: their clicks carry the version.
       `CREATE TABLE IF NOT EXISTS panel_actions(thread TEXT NOT NULL,v INTEGER NOT NULL,form INTEGER NOT NULL,PRIMARY KEY(thread,v))`,
+      // The version of a Board its document in the Workspace was made from (document()). Kept when the
+      // document is closed there, so it is not made again.
+      `CREATE TABLE IF NOT EXISTS panel_documents(thread TEXT PRIMARY KEY,v INTEGER NOT NULL,attachment TEXT NOT NULL)`,
     ])
+  }
+
+  // Boards from before they were documents, and any whose document could not be made at the time.
+  async documents() {
+    const { rows } = await this.db.execute('SELECT p.thread FROM panels p LEFT JOIN panel_documents d ON d.thread=p.thread WHERE d.v IS NULL OR d.v<p.v')
+    for (const r of rows) await this.serial(String(r.thread), () => this.document(String(r.thread)))
+  }
+
+  // A Board is also an ordinary document of its thread's Workspace, under the address Board links
+  // always had: its newest text, read only. Never a reason for a Board to be refused.
+  private async document(thread: string) {
+    try {
+      const [head, live, choices, seen, made] = await this.db.batch([
+        { sql: 'SELECT p.machine,p.v,v.title,v.markdown,v.updated_at FROM panels p JOIN panel_versions v ON v.thread=p.thread AND v.v=p.v WHERE p.thread=?', args: [thread] },
+        { sql: 'SELECT b.id,b.text FROM panel_blocks b JOIN panels p ON p.thread=b.thread AND p.v=b.v WHERE b.thread=?', args: [thread] },
+        { sql: 'SELECT c.block,c.option FROM panel_choices c JOIN panels p ON p.thread=c.thread AND p.v=c.v WHERE c.thread=?', args: [thread] },
+        { sql: 'SELECT s.device FROM panel_seen s JOIN panels p ON p.thread=s.thread AND p.v=s.v WHERE s.thread=?', args: [thread] },
+        { sql: 'SELECT v,attachment FROM panel_documents WHERE thread=?', args: [thread] },
+      ], 'read')
+      const row = head!.rows[0]
+      if (!row || Number(made!.rows[0]?.v ?? 0) >= Number(row.v)) return
+      const replaced = new Map(live!.rows.map(r => [String(r.id), String(r.text)]))
+      const markdown = readBoard(String(row.markdown)).map(part => replaced.get(blockOf(part)?.id ?? '') ?? part.text).join('\n')
+      const attachment = await this.hub.workspace.keep({
+        thread, id: BOARD_ITEM, title: String(row.title), machine: String(row.machine), at: Date.parse(String(row.updated_at)),
+        text: boardText(markdown, Object.fromEntries(choices!.rows.map(r => [String(r.block), String(r.option)]))),
+        seen: seen!.rows.map(r => String(r.device)), after: made!.rows[0] ? String(made!.rows[0].attachment) : null,
+      })
+      await this.db.execute({ sql: 'INSERT INTO panel_documents VALUES(?,?,?) ON CONFLICT(thread) DO UPDATE SET v=excluded.v,attachment=excluded.attachment', args: [thread, Number(row.v), attachment ?? ''] })
+    } catch (error) { console.error('[board] document', thread, error) }
   }
 
   // A choice waits in this process only. After a restart nobody waits for it, so every click on
@@ -327,7 +363,9 @@ export class WorkspaceBoards {
   private async clear(thread: string) {
     const old = await this.db.execute({ sql: 'SELECT attachment FROM panel_versions WHERE thread=?', args: [thread] })
     const carrier = (await this.db.execute({ sql: 'SELECT message FROM panels WHERE thread=?', args: [thread] })).rows[0]
-    await this.db.batch(['panels', 'panel_versions', 'panel_seen', 'panel_blocks', 'panel_open', 'panel_choices', 'panel_actions'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [thread] })))
+    const made = (await this.db.execute({ sql: 'SELECT attachment FROM panel_documents WHERE thread=?', args: [thread] })).rows[0]
+    if (made) await this.hub.workspace.unkeep(thread, BOARD_ITEM, String(made.attachment))
+    await this.db.batch(['panel_documents', 'panels', 'panel_versions', 'panel_seen', 'panel_blocks', 'panel_open', 'panel_choices', 'panel_actions'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [thread] })))
     if (carrier) await this.carrierChanged(thread, String(carrier.message))
     for (const r of old.rows) await this.discard(String(r.attachment))
   }
@@ -480,6 +518,7 @@ export class WorkspaceBoards {
       // Also a message edited into a carrier: hidden either way, so the thread keeps its last chat message.
       await this.unlisted(id, msg.id)
       if (!head) await this.carrierChanged(id, m.messageId)
+      await this.document(id)
       this.changed(id, doc.v, doc.open)
       for (const r of stale) await this.discard(String(r.attachment))
       return msg

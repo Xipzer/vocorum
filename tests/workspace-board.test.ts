@@ -780,6 +780,51 @@ test('open: true in the header marks the version and its update for the desktop 
   expect((await publish(id, liveBoard(3).replace('v: 3\n', 'v: 3\nopen: yes\n'), msg.id)).status).toBe(400)
 })
 
+test('a Board is also a document of its Workspace: newest text, its date and who read it; it goes with the Board and stays closed when its agent closed it', async () => {
+  const th = await parent.threads.create({ name: 'board-document' }), id = th.id
+  const items = async (device = owner) => (await device.json(`/client/threads/${id}/workspace`)).items as Array<{ id: string; kind: string; title: string; v: number; machine: string; updated_at: string; seen_v: number | null; versions: Array<{ v: number; content_type: string; url: string }> }>
+  const text = async (url: string) => (await owner.fetch(url)).text()
+  const block = '```board:status\n' + JSON.stringify({ items: [{ label: 'Tests', value: 'green' }] }) + '\n```'
+  const carrier = await th.send({ content: 'Board', files: [file(document(1, block))] })
+  let [item, ...rest] = await items()
+  expect(rest).toEqual([])
+  expect(item).toMatchObject({ id: 'board', kind: 'doc', title: 'Field notes', v: 1, machine, seen_v: null, versions: [{ v: 1, content_type: 'text/markdown' }] })
+  expect(await text(item!.versions[0]!.url)).toBe('- **Tests**: green')
+  expect(item!.updated_at).toBe((await view(id)).board.versions[0].updated_at)
+  const edited = await carrier.edit({ attachments: [], files: [file(document(2, 'Second.', 'Later'))] })
+  ;[item] = await items()
+  expect(item).toMatchObject({ title: 'Later', v: 2, updated_at: edited.editedAt!.toISOString() })
+  expect(await text(item!.versions[1]!.url)).toBe('Second.')
+
+  // A Board from before: no document yet. The start of the hub makes it, read where the Board was read.
+  await seen(id, 2)
+  const forget = async () => { for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen', 'panel_documents']) await t.hub.store.db.execute({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [id] }) }
+  await forget(); await t.hub.boards.documents()
+  expect((await items())[0]).toMatchObject({ title: 'Later', v: 1, seen_v: 1, updated_at: edited.editedAt!.toISOString() })
+  expect((await items(tablet))[0]!.seen_v).toBeNull()
+
+  // Closed by its agent: the next start does not bring it back, a newer Board does.
+  const close = () => fetch(`${t.hub.localUrl}/hub/workspace/${id}/items/board`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+  expect((await close()).status).toBe(200)
+  await t.hub.boards.documents()
+  expect(await items()).toEqual([])
+  await carrier.edit({ attachments: [], files: [file(document(3, 'Third.'))] })
+  expect((await items())[0]).toMatchObject({ id: 'board', v: 1 })
+
+  await carrier.delete()
+  await waitFor(async () => (await items()).length === 0)
+  expect((await view(id)).board).toBeNull()
+
+  // An item its agent published under the same name is the agent's: a Board neither replaces nor removes it.
+  const put = await fetch(`${t.hub.localUrl}/hub/workspace/${id}/items/board`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': 'Mine' }, body: 'Mine.' })
+  expect(put.status).toBe(200)
+  const again = await th.send({ content: 'Board', files: [file(document(1, 'Other.'))] })
+  expect((await items()).map((i) => [i.title, i.v])).toEqual([['Mine', 1]])
+  await again.delete()
+  await waitFor(async () => (await view(id)).board === null)
+  expect((await items()).map((i) => i.title)).toEqual(['Mine'])
+})
+
 test('a restarted hub returns the retained snapshot and per-device cursor, and expires a choice that was waiting for the bot', async () => {
   const th = await parent.threads.create({ name: 'restart-proof' }), id = th.id; await th.send('Publisher present.')
   await th.send({ files: [file(liveBoard(1))] }); await seen(id, 1); const before = await view(id), cookie = owner.cookie

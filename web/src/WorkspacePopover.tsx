@@ -172,7 +172,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const items = useMemo<Item[]>(
     () => [
       ...published.filter((i) => i.versions.length || i.site).map((i) => ({ id: i.id, title: i.title, hub: i, ...(i.kind === 'doc' && { output: hubOutput(i) }) })),
-      ...outputs.filter(shown).map((o) => ({ id: itemId(o), title: o.name === BOARD ? 'Board' : o.label, output: o })),
+      // The hub keeps a board as a document of the same address; the board itself is then drawn no more.
+      ...outputs.filter((o) => shown(o) && !(o.name === BOARD && published.some((i) => i.id === 'board'))).map((o) => ({ id: itemId(o), title: o.name === BOARD ? 'Board' : o.label, output: o })),
     ],
     [outputs, published],
   )
