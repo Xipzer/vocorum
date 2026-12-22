@@ -1,4 +1,4 @@
-// Session state for the Overview and the sidebar dots: what each thread is
+// Session state for Agents and the sidebar dots: what each thread is
 // doing (waiting for the owner, failed, busy, done, idle), derived from the
 // messages agent bots already send. Deterministic and event-driven: it runs
 // only when a message, edit, typing event or thread change arrives.

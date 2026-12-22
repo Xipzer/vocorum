@@ -34,7 +34,7 @@
 .message-body .markdown > :first-child {
   margin-top: 0;
 }
-/* Overview items can be dismissed. */
+/* The rows of Agents can be dismissed. */
 .ov-item {
   position: relative;
 }

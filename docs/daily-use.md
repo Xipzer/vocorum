@@ -3,14 +3,17 @@
 Vocorum works like Discord. This page covers what is different, and the
 commands you will use on the hub.
 
-## Overview, Mentions and Scheduled
+## Agents, Machines and the Inbox
 
-These cover every server, so they sit at the top of the server list on the left.
+These cover every server and open over what you are reading: from the title bar on
+a computer, from the bar under the channel list on a phone.
 
-- **Overview** shows each machine and its sessions. **Needs you** lists sessions
-  waiting for an answer, such as a question with buttons. Tap one to answer it.
-- **Mentions** lists the messages that mention you.
-- **Scheduled** lists your reminders and scheduled messages.
+- **Agents** lists the sessions that run, wait, failed or finished. **Waiting** has
+  those that need an answer, such as a question with buttons, and you can answer them
+  there. **Scheduled** lists your reminders and scheduled messages.
+- **Machines** shows each machine with its load, services and log, and the accounts
+  and keys the agents run on.
+- **Inbox** lists what is for you, what is unread and the messages that mention you.
 
 ## Preview an image and check delivery
 

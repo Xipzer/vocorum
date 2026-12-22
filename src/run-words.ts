@@ -1,4 +1,4 @@
-// A run that stopped, or waits to try again, as a line elsewhere says it: a list, an alert, a reminder, the Dashboard.
+// A run that stopped, or waits to try again, as a line elsewhere says it: a list, an alert, a reminder, Agents.
 // The chat keeps the provider's own words. Read from Kimaki's Resume controls alone, ordinary components whose
 // custom_id is `run-resume:<attempt>:<cause>`, a model button adding `:<providerID/modelID>`; never from the error text.
 

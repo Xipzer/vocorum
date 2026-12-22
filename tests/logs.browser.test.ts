@@ -215,12 +215,5 @@ for (const theme of ['vocorum', 'dark', 'light'] as const) for (const size of ['
       await press(row(p, 'ECONNREFUSED'))
       await press(row(p, 'gave up'))
       await still(p, `logs-picked-${size}-${theme}`)
-      if (size === 'desktop') {
-        await panel(p).getByRole('button', { name: 'Close', exact: true }).click()
-        await f.go(p, '#/overview')
-        const log = p.locator('.chat.overview .db-log')
-        await log.scrollIntoViewIfNeeded()
-        await still(p, `logs-dashboard-${size}-${theme}`)
-      }
     } finally { await p.context().close() }
   }, 60_000)

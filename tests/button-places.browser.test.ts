@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, ready, shots, stage, startFold, stills, type Fold } from './fold-kit.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
 
 let f: Fold
 let failed: ThreadChannel
@@ -192,10 +193,10 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and t
   }
 }, 300_000)
 
-test.skipIf(!behaviour)('a phone: the Overview\'s "Open to answer" is one line of text to see and 44pt to touch', async () => {
+test.skipIf(!behaviour)('a phone: a waiting row\'s "Open to answer" is one line of text to see and 44pt to touch', async () => {
   const p = await f.page('phone')
-  await f.go(p, '#/overview')
-  const link = p.locator('.ov-open').first()
+  await f.go(p, '#/channels')
+  const link = (await openDashboardTab(p, 'Waiting', true)).locator('.ov-open').first()
   await link.waitFor()
   const b = (await boxes(link))[0]!
   // Measure the line of text, not the touch padding around it. The row draws

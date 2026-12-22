@@ -109,25 +109,11 @@ for (const width of [390, 320]) {
 // has Inbox tabs now (Discord Notifications, 19 Dec; an iPad's in the bell's popover, Navigation's iPad
 // policy), and its one head (Bookmarks, Reminders, More) is phone-notifications.browser.test.ts's.
 
-// Chat Touch's button audit (19 Dec): a machine's Log and Terminal (.db-machine-acts) were 36 tall on a phone's
-// Overview and 32 in the Machines panel, and answered only there. Each now answers 44 round its middle and
-// looks the same.
-test.skipIf(!ready)('phone: a machine\'s Log and Terminal answer 44pt on the Overview and in the Machines panel', async () => {
+// Chat Touch's button audit (19 Dec): a machine's Log and Terminal (.db-machine-acts) were 32 tall in a phone's
+// Machines panel, and answered only there. Each now answers 44 round its middle and looks the same.
+test.skipIf(!ready)('phone: a machine\'s Log and Terminal answer 44pt in the Machines panel', async () => {
   const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })
   try {
-    await p.route('**/client/overview', (r) => r.fulfill({ json: { machines: [{ name: 'Studio', online: true, running: 1, waiting: 0, failed: 0 }], sessions: [] } }))
-    await f.go(p, '#/overview')
-    const acts = p.locator('.db-machine-acts button')
-    await acts.first().waitFor()
-    expect(await acts.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(['Log of Studio', 'Terminal on Studio'])
-    const drawn = await acts.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
-    every44(await reach(p, '.db-machine-acts button'))
-    expect(await acts.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))).toEqual(drawn)
-
-  } finally { await p.context().close() }
-  const q = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })
-  try {
-    const p = q
     await p.route('**/client/overview', (r) => r.fulfill({ json: { machines: [{ name: 'Studio', online: true, running: 1, waiting: 0, failed: 0 }], sessions: [] } }))
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.chat-header .menu').first().tap()
@@ -135,6 +121,10 @@ test.skipIf(!ready)('phone: a machine\'s Log and Terminal answer 44pt on the Ove
     const panel = p.locator('.machines-panel')
     await panel.locator('.db-machine-acts button').first().waitFor()
     await panel.evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0)).map((a) => a.finished)))
+    const acts = panel.locator('.db-machine-acts button')
+    expect(await acts.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(['Log of Studio', 'Terminal on Studio'])
+    const drawn = await acts.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
     every44(await reach(p, '.machines-panel .db-machine-acts button'))
-  } finally { await q.context().close() }
+    expect(await acts.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))).toEqual(drawn)
+  } finally { await p.context().close() }
 }, 60_000)

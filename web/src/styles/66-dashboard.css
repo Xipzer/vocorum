@@ -1,51 +1,25 @@
-/* The Dashboard (Dashboard.tsx). One sentence on top, the machines side by side, and below them
-   plain rows with hairlines, no box per section. Colour only in small marks, no tinted backdrops.
-   One type scale: 24 / 16 / 14 / 12. Colours only from the theme's role tokens. */
-.db { --gap: 24px; padding: 24px 32px 48px; min-width: 0; }
+/* What Machines and its Usage show (Dashboard.tsx, Accounts.tsx): plain rows and cards. Colour only in small marks,
+   no tinted backdrops. Colours only from the theme's role tokens. The panel's own rules: dashboard-panels.css. */
 
-/* One sentence and the numbers that matter. */
-.db-hero { display: flex; align-items: flex-end; gap: 48px; flex-wrap: wrap; }
-.db-sentence { margin: 0; max-width: 40ch; font: 600 24px/30px var(--font); letter-spacing: -0.01em; color: var(--text-strong); }
-.db-sentence-sub { display: block; margin-top: 4px; font: 400 16px/22px var(--font); letter-spacing: 0; color: var(--text-muted); }
-.db-tiles { display: flex; gap: 24px; }
-.db-tile { --state: var(--text-strong); display: flex; flex-direction: column; justify-content: center; min-width: 72px; padding: 0 0 0 16px; box-shadow: inset 1px 0 0 var(--line); }
-.db-tile b { font: 600 30px/34px var(--font); color: var(--text-strong); }
-.db-tile > span { font: 500 12px/16px var(--font); color: var(--text-muted); white-space: nowrap; }
-/* Colour only where something is wrong: a failed count is red; everything else stays plain. */
-.db-tile.bad b { color: var(--danger-text); }
-.db-tile.idle b { color: var(--text-muted); }
-
-/* The machines: one panel, a cell each. A cell's line stands just left of it, so the first of every row has its own
-   outside the grid, where it is cut off, and every row starts where the page's words do. */
-.db-panel { container: fleet / inline-size; margin-top: 32px; padding-block: 20px; box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line); }
-.db-machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); row-gap: 24px; margin-left: -24px; overflow-x: clip; }
-.db-machine { --state: var(--ok); display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 24px; box-shadow: -1px 0 0 var(--line); }
-/* Keep three machines together or stack them all. Only the bar yields space to
-   the values, which retain a gutter even at the right edge of the panel. */
-@container fleet (width < 780px) {
-  .db-machines { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-left: 0; overflow-x: visible; }
-  .db-machines .db-machine { padding-inline: 0 var(--page-inset); box-shadow: none; }
-}
-@container fleet (600px <= width < 780px) {
-  .db-machines { grid-template-columns: repeat(auto-fit, minmax(192px, 1fr)); gap: 12px; }
-  .db-machines .db-machine { padding-right: 8px; }
-  .db-machines .db-meter { grid-template-columns: 46px 32px minmax(0, 1fr) auto; gap: 4px; }
-}
+/* The machines, a card each. */
+.db-panel { margin: 8px 0; }
+.db-machines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.db-machine { --state: var(--ok); display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 12px; background: var(--dashboard-card); border: 1px solid var(--line-raised); border-radius: var(--r-group); }
 .db-machine.warn { --state: var(--warn-text); }
 .db-machine.bad { --state: var(--danger-text); }
 .db-machine.idle { --state: var(--text-faint); }
 
 .db-machine-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .db-machine-icon { position: relative; display: grid; flex: none; }
-.db-machine-icon::after { content: ''; position: absolute; right: 0; bottom: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--state); box-shadow: 0 0 0 2px var(--dashboard-card, var(--bg-3)); }
+.db-machine-icon::after { content: ''; position: absolute; right: 0; bottom: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--state); box-shadow: 0 0 0 2px var(--dashboard-card); }
 .db-machine-words { display: flex; flex-direction: column; min-width: 0; }
 .db-machine-name { font: 600 16px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .db-machine-state { font: 400 13px/18px var(--font); color: var(--text-muted); }
 /* A line breaks between two counts, never inside one. */
 .db-machine-state > span { white-space: nowrap; }
 .db-machine.bad .db-failed, .db-machine.bad .db-machine-state { color: var(--danger-text); }
-.db-meters { display: grid; gap: 8px; }
-.db-meter { --state: var(--text-muted); display: grid; grid-template-columns: 56px 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; font: 400 12px/16px var(--font); color: var(--text-muted); }
+.db-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.db-meter { --state: var(--text-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font: 400 12px/16px var(--font); color: var(--text-muted); }
 .db-meter.warn { --state: var(--warn-text); }
 .db-meter.bad { --state: var(--danger-text); }
 .db-meter-value { color: var(--text-strong); font-weight: 600; text-align: right; }
@@ -54,28 +28,17 @@
 .usage-bar.close { --state: var(--warn-text); }
 .usage-bar.stopped { --state: var(--danger-text); }
 .db-meter-track i, .usage-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--state); }
+.db-meter-track, .db-meter-detail { flex-basis: 100%; }
 .db-meter-detail { white-space: nowrap; color: var(--text-faint); }
 .db-spark { width: 100%; height: 20px; overflow: visible; }
 .db-spark-line { fill: none; stroke: var(--state); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .db-spark-fill { fill: none; stroke: none; }
-.db-machine-acts { display: flex; flex: none; gap: 4px; margin-left: auto; }
+.db-machine-acts { display: flex; flex: none; gap: 4px; margin: 0 -4px 0 auto; }
 .button.db-small { height: 32px; min-height: 0; padding: 0 12px; font: 500 13px/18px var(--font); }
 .button.db-small[aria-pressed='true'] { color: var(--text-strong); }
-/* Under a finger: 44pt tall round the same control. Expand log. */
-@media (pointer: coarse) {
-  .db-log .db-h .link-button { position: relative; }
-  .db-log .db-h .link-button::before { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; }
-}
 .db-quiet { margin: 0; font: 400 12px/16px var(--font); color: var(--text-faint); }
 
-/* Two columns: agents, and the accounts and the log. */
-.db-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 36%); gap: 48px; margin-top: 32px; }
-.db-h { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: 600 14px/20px var(--font); color: var(--text-strong); }
-.db-h > svg { color: var(--text-muted); }
-.db-h .num { color: var(--text-muted); font-weight: 400; }
-
-/* The right column. */
-.db-side { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+.db-h { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; font: 600 14px/20px var(--font); color: var(--text-strong); }
 /* A list on a card, its rows divided by hairlines, under a quiet heading with a word at its right end. */
 .db-list-head { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 0 2px; font: 600 13px/18px var(--font); color: var(--text-muted); }
 .db-list-head > .num { font-weight: 400; }
@@ -91,8 +54,7 @@
 .db-faces { display: inline-flex; }
 .db-faces .db-face + .db-face { margin-left: -3px; box-shadow: 0 0 0 2px var(--dashboard-card, var(--group)); }
 /* The accounts (Accounts.tsx): a machine, then a line for each account it runs on. */
-.db-accounts { container-type: inline-size; }
-.machines-panel .db-accounts { padding-top: 8px; }
+.db-accounts { container-type: inline-size; padding-top: 8px; }
 .db-runs { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
 .db-runs ul { list-style: none; margin: 0; padding: 0; min-width: 0; }
 .db-runs > .db-face { width: 24px; height: 24px; margin: 10px 0 0 12px; }
@@ -133,31 +95,6 @@ button.db-account[data-pressing] { background: var(--fill-press); }
 .db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .db-side-foot .link-button { display: inline-flex; align-items: center; gap: 2px; padding: 0; }
 
-/* The log (Logs.tsx, logs.css): the lines in the chat's code block surface. */
-.db-live { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font: 500 12px/16px var(--font); color: var(--text-muted); }
-.db-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
-.db-log { margin-top: var(--gap); }
-.db-log-body { height: clamp(240px, 30dvh, 480px); overflow-y: auto; padding: 8px 0; border-radius: var(--r-control); background: var(--bg-1); box-shadow: inset 0 0 0 1px var(--line); font: 400 13px/20px var(--mono); color: var(--text); }
-.db-log[data-expanded=true] .db-log-body { height: 70dvh; }
-
-@media (max-width: 1100px) {
-  .db-columns { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-}
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .db-hero { gap: 12px; }
-  .db { --gap: 16px; padding: 16px 16px 32px; }
-  .db-sentence { font: 600 20px/26px var(--font); }
-  .db-sentence-sub { font-size: 14px; line-height: 20px; }
-  .db-tiles { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
-  .db-tile { min-width: 0; padding: 8px 10px; }
-  .db-tile b { font-size: 20px; line-height: 24px; }
-  .db-tile > span { white-space: normal; font-size: 11px; line-height: 14px; }
-  /* Machines side by side, swiped. */
-  .db-panel { margin-top: 24px; padding-block: 0; box-shadow: none; }
-  .db-machines { display: flex; flex-direction: column; }
-  .db-machine { padding: 16px 0; }
-  .db-machine + .db-machine { box-shadow: inset 0 1px 0 var(--line); }
-  .db-tile { padding-left: 10px; }
   .button.db-small { height: 36px; }
 }
-

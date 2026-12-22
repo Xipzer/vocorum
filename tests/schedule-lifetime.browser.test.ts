@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { behaviour, engine, signedContext, startFold, type Fold } from './fold-kit.ts'
-import { LOGIN, pairedDevice, rewriteState, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, rewriteState, type TestDevice, NO_CHAT } from './helpers.ts'
 
 let f: Fold, owner: TestDevice
 let posted = 0
@@ -204,7 +204,7 @@ for (const name of paths) test.skipIf(!behaviour)(`draft lifetime: ${name}`, asy
         f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId })
         await p.locator('.archived-bar').waitFor()
       } else {
-        await p.evaluate(route => { location.hash = route }, path === 'overview' ? '#/overview' : `#/c/${other}`)
+        await p.evaluate(route => { location.hash = route }, path === 'overview' ? NO_CHAT : `#/c/${other}`)
         if (path !== 'overview') await p.getByPlaceholder('Message #website').waitFor()
       }
       await same.waitForElementState('hidden')

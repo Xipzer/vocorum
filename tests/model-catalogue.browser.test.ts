@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { kimakiModel, seedThreads } from './kimaki-model-bot.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
 
 let f: Fold, id: string
 const runnable = behaviour && engine === 'chromium'
@@ -44,7 +45,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
           : q === 'late' ? [{ name: 'Third · Obsolete', value: 'third/old', access: 'plan' }] : sources()
         return r.fulfill({ json: { choices } }).catch(() => {})
       })
-      await f.go(p, mode.startsWith('run') ? '#/overview' : `#/c/${f.demo.kimaki.id}`)
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
       const picks = ['alpha/twin', 'beta/twin', 'alpha/twin', 'absent/ghost']
       await p.evaluate(values => localStorage.setItem(`model-picks:${localStorage.getItem('input:active')}`, JSON.stringify(values)), picks)
       const revoke = async () => {
@@ -73,7 +74,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
         return
       }
       if (mode.startsWith('run')) {
-        const run = p.locator('.run-row').filter({ hasText: session.title }).first()
+        const run = (await openDashboardTab(p, 'Running')).locator('.run-row').filter({ hasText: session.title }).first()
         await run.hover()
         await run.getByRole('button', { name: /^Change model/ }).click()
         if (mode === 'runs') {

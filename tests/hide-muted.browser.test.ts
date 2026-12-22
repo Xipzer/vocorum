@@ -7,7 +7,7 @@ import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit, NO_CHAT } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -92,7 +92,7 @@ test.skipIf(!ready)('with muted channels hidden: a collapsed category keeps its 
   // Nothing unread and nothing open inside: collapsed, the category shows only its header.
   await p.locator('.side-title').click()
   await p.getByRole('menuitem', { name: 'Mark As Read' }).click()
-  await visit(p, `${owner.origin}/#/overview`)
+  await visit(p, `${owner.origin}/${NO_CHAT}`)
   await row(/^kimaki$/).waitFor()
   await header.click()
   await row(/^kimaki$/).waitFor({ state: 'detached' })

@@ -562,7 +562,7 @@
   --highlight-time: 2000ms;
   --highlight-motion: highlight-jump;
   --image-in: 200ms;
-  /* A row that arrives on a live list (the Dashboard) fades in where it lands. */
+  /* A row that arrives on a live list (Agents) fades in where it lands. */
   --row-in: 200ms;
   --pill-grow: 200ms;
   /* The message box coming back when a voice note is sent or dropped: Discord's iPhone app crossfades

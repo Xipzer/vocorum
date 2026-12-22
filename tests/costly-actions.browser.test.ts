@@ -10,6 +10,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, shots, startFold, type Fold } from './fold-kit.ts'
 import { seedUsage } from './usage-fixture.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -53,7 +54,7 @@ test.skipIf(!ready)('Usage: a held Enter on a line presses nothing in its menu, 
       asked.push(`${r.request().method()} ${decodeURIComponent(new URL(r.request().url()).pathname)} ${body.machines.join(',')}`)
       await r.fulfill({ json: { results: body.machines.map((machine) => ({ machine, ok: true })) } })
     })
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
     // A Claude login in use on alpha and only saved on beta: its menu starts with what alpha can run on.

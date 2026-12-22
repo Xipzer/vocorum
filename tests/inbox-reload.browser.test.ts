@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page, WebSocketRoute } from 'playwright-core'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -13,7 +14,7 @@ beforeAll(async () => {
   // A device's first window reads everything there is: what is sent after it is unread.
   for (const size of ['desktop', 'phone'] as const) {
     const first = await f.page(size)
-    await f.go(first, '#/overview')
+    await f.go(first, NO_CHAT)
     await first.context().close()
   }
   await f.demo.website.send(`<@${f.owner}> the tide tables are ready.`)
@@ -28,7 +29,7 @@ async function open(size: 'desktop' | 'phone') {
   await p.routeWebSocket('**/client/events', (ws) => { ws.connectToServer(); sockets.push(ws) })
   let reads = 0
   p.on('response', (r) => { if (new URL(r.url()).pathname === '/client/inbox') reads++ })
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.user-panel > .inbox-button').click()
   if (size === 'desktop') await p.locator('.inbox-panel').getByRole('tab', { name: 'Mentions' }).click()

@@ -21,7 +21,7 @@ function ServerMark({ image, initials }: { image: string | null; initials: strin
   const [src, failed] = usePicture(image)
   return src ? <img className="titlebar-mark" src={src} alt="" onError={failed} /> : <i className="titlebar-mark">{initials}</i>
 }
-// Where you are (the server, Direct messages, Overview), set by the app as you move, with its
+// Where you are (the server, Direct messages, a page), set by the app as you move, with its
 // mark beside it as Discord shows the server's icon: a glyph, the server's image or its initials.
 export type PlaceMark = { glyph: IconName } | { image: string | null; initials: string }
 let place: { text: string; mark: PlaceMark | null } = { text: '', mark: null }

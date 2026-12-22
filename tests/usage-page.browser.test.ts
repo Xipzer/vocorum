@@ -62,11 +62,5 @@ for (const theme of ['vocorum', 'dark', 'light'] as const) for (const size of ['
       await p.waitForTimeout(500)
       await still(p, `usage-facts-${size}-${theme}`)
     }
-    if (size === 'desktop') {
-      await p.keyboard.press('Escape')
-      await f.go(p, '#/overview')
-      await p.locator('.chat.overview .db-account').first().waitFor()
-      await still(p, `usage-dashboard-${size}-${theme}`)
-    }
     await p.context().close()
   }, 60_000)

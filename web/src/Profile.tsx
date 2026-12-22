@@ -110,7 +110,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   // His own is the accent he picked, wherever his card is opened.
   const hue = me ? 'var(--accent)' : user.color != null && !machine ? `#${user.color.toString(16).padStart(6, '0')}` : `rgb(${wallHue(machine ?? user.username)})`
   const where = (id: string | null) => {
-    if (!id) return 'Overview'
+    if (!id) return ''
     if (id === channelId) return 'here'
     const c = [...state.channels, ...state.threads].find((x) => x.id === id)
     return c ? (state.threads.some((t) => t.id === id) ? plain(c.name ?? '') : `#${c.name}`) : 'elsewhere'
@@ -122,7 +122,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         ...(machine ? [{ dot: status, text: machine }] : []),
         { dot: working || running?.activity || p?.activity ? 'busy' : 'none', text: working ? 'Working here' : (running?.activity ?? (machine ? null : p?.activity) ?? (status === 'offline' ? 'Offline' : 'Idle')) },
       ]
-    : (p?.devices ?? []).map((d) => ({ id: d.id, dot: d.visible ? 'online' : 'idle', text: `${d.name}${d.visible ? '' : ' (away)'} · ${where(d.channel_id)}` }))
+    : (p?.devices ?? []).map((d) => ({ id: d.id, dot: d.visible ? 'online' : 'idle', text: [`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)].filter(Boolean).join(' · ') }))
   const statusText = pending ? 'Status unavailable' : STATUS_TEXT[status]
   const onDiscord = user.discord ? p?.discord_status : undefined
   const presence = user.discord ? `${onDiscord ? `${STATUS_TEXT[onDiscord]} on` : 'On'} Discord, not yet on Vocorum` : user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText

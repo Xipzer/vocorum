@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { engine, ready, startFold, still, stills, behaviour, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -39,7 +40,7 @@ async function edit(p: Page, text: string, size: 'desktop' | 'phone') {
 
 test.skipIf(!behaviour)('new words are saved with Enter and shown; Escape leaves them as they were', async () => {
   const p = await f.page('desktop', {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   const s = await make(p, { content: 'Meet at five', at: inAnHour() })
   await scheduled(p, 'desktop')
   await edit(p, 'Meet at five', 'desktop')
@@ -67,7 +68,7 @@ test.skipIf(!behaviour)('new words are saved with Enter and shown; Escape leaves
 
 test.skipIf(!behaviour || engine === 'webkit')('a phone has Cancel and Save under the words, not the names of keys', async () => {
   const p = await f.page('phone', {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   const s = await make(p, { content: 'Call the studio', at: inAnHour() })
   await scheduled(p, 'phone')
   await edit(p, 'Call the studio', 'phone')
@@ -82,7 +83,7 @@ test.skipIf(!behaviour || engine === 'webkit')('a phone has Cancel and Save unde
 
 test.skipIf(!behaviour)('what he typed is kept while the list is away, after another device\'s change and after the message went', async () => {
   const p = await f.page('desktop', {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   const s = await make(p, { content: 'Lunch today', at: inAnHour() })
   await scheduled(p, 'desktop')
   await edit(p, 'Lunch today', 'desktop')
@@ -110,7 +111,7 @@ test.skipIf(!behaviour)('a hub that cannot change the words is not offered them'
     const res = await r.fetch(), state = await res.json()
     await r.fulfill({ response: res, json: { ...state, features: state.features?.filter((x: string) => x !== 'schedule-edit') } })
   })
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   await make(p, { content: 'Older hub', at: inAnHour() })
   await scheduled(p, 'desktop')
   await row(p, 'Older hub').hover()
@@ -122,7 +123,7 @@ test.skipIf(!behaviour)('a hub that cannot change the words is not offered them'
 for (const theme of ['vocorum', 'dark'] as const) for (const size of ['desktop', 'phone'] as const)
   test.skipIf(!stills)(`stills: editing a scheduled message, ${size}, ${theme}`, async () => {
     const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     if (theme === 'vocorum' && size === 'desktop') {
       await make(p, { content: 'Morning all. The build from last night is on the test phones, please try the new list before lunch and say what feels slow', at: inAnHour() })
       await make(p, { content: 'Weekly numbers', cron: '0 9 * * 1' })

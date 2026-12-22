@@ -1,4 +1,4 @@
-// The Dashboard's running threads. A selection belongs to this list, never the sidebar.
+// The running threads (Agents, Running). A selection belongs to this list, never the sidebar.
 import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import type { SessionSummary } from './api.ts'
 import { FormError } from './ErrorNote.tsx'

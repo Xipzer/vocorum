@@ -1,13 +1,12 @@
 // Built-in client extensions an edition compiles into the app. Each may add a
-// page (#/x/<id>), an entry on the rail, a row in the sidebar, a section, a note per
-// row and a footer to the Overview, and a section and a count to the Inbox. Hub events reach them through
-// store.onEvent. Public Vocorum ships none.
+// page (#/x/<id>), an entry on the rail, a row in the sidebar, a note per row of
+// Agents, and a section and a count to the Inbox. Hub events reach them through store.onEvent. Public Vocorum ships none.
 
 import type { ReactNode } from 'react'
 import type { Channel, HubState, SessionSummary } from './api.ts'
 import type { IconName } from './icons.tsx'
 
-// An entry on the server rail, under Overview, Mentions and Scheduled. `image` is a round face
+// An entry on the server rail, above the servers. `image` is a round face
 // (a data URL); `presence` a dot on it; `count` a red badge, hidden while `working`; `status`
 // follows the label in its tooltip and accessible name.
 export type RailEntry = { label: string; image: string; presence?: 'down' | 'call' | null; count?: number; working?: boolean; status?: string }
@@ -49,11 +48,9 @@ export type ClientExtension = {
   useAgent?: () => string | null
   SidebarRow?: (props: { active: boolean; onOpen: () => void }) => ReactNode
   BeforeChannels?: (props: { current: string | null; onOpen: (id: string) => void }) => ReactNode
-  OverviewSection?: (props: { onOpen: (id: string) => void }) => ReactNode
   OverviewNote?: (props: { session: SessionSummary }) => ReactNode
-  OverviewFooter?: (props: { onOpen: (id: string) => void }) => ReactNode
   InboxSection?: (props: { onOpen: (id: string) => void }) => ReactNode
-  // A hook: items in InboxSection, added to the bell's count; the Overview is not empty while any.
+  // A hook: items in InboxSection, added to the bell's count.
   useInboxCount?: () => number
   // The hub owner's rail entry: clicking it opens #/x/<id>, and while it is picked `Column` takes
   // the channel list's place, as the direct messages do. `owns` keeps it picked for a channel

@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 const BOT = '960000000000000078'
 const RED = 'rgb(255, 0, 0)'
@@ -24,7 +25,7 @@ beforeAll(async () => {
   // A device's first window reads everything there is: what is sent after it is unread.
   for (const size of ['desktop', 'phone'] as const) {
     const first = await f.page(size)
-    await f.go(first, '#/overview')
+    await f.go(first, NO_CHAT)
     await first.context().close()
   }
   await f.demo.kimaki.send(`<@${f.owner}> the lighthouse build finished.`)
@@ -35,7 +36,7 @@ afterAll(async () => { if (f) await f.stop() })
 const colour = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color)
 
 async function inbox(p: Page) {
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   await p.locator('.user-panel > .inbox-button').click()
 }
 

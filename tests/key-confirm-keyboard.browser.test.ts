@@ -6,6 +6,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { seedUsage, usageAccounts, type Seeded } from './usage-fixture.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold, seeded: Seeded
 beforeAll(async () => {
@@ -40,7 +41,7 @@ test.skipIf(!ready)('an iPad with a keyboard: the key question opens on its card
   const p = await f.page({ width: 1024, height: 1366 }, { theme: 'dark' }, { touch: true, ios: true })
   try {
     const asked = await machinesAnswer(p)
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
     const chip = p.locator('.machines-panel .db-runs[aria-label="Beta"]').getByRole('button', { name: 'Anthropic on Beta: avery@example.test' })
@@ -77,7 +78,7 @@ test.skipIf(!ready)('an iPad with a keyboard: Escape leaves the key question, an
   const p = await f.page({ width: 1024, height: 1366 }, { theme: 'dark' }, { touch: true, ios: true })
   try {
     const asked = await machinesAnswer(p)
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
     const chip = p.locator('.machines-panel .db-runs[aria-label="Beta"]').getByRole('button', { name: 'Anthropic on Beta: avery@example.test' })

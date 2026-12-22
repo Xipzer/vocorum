@@ -141,7 +141,6 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'settings.css: .settings-slider-mark > span',
   ]],
   ['the app\'s own short words or a number, in a grid track sized to it or alone on its line: no flex row to give way in', [
-    'styles/66-dashboard.css: .db-tile > span',
     'styles/66-dashboard.css: .db-meter-detail',
     'hub-update.css: .changelog-date',
   ]],

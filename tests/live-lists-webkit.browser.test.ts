@@ -12,7 +12,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { webkit, type Browser, type Locator, type Page } from 'playwright-webkit'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { startTestHub, visit, waitFor } from './helpers.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
+import { startTestHub, visit, waitFor, NO_CHAT } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['LIVE_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -77,19 +78,20 @@ async function steady(p: Page, scroller: Locator, row: Locator, arrive: () => Pr
   expect(Math.abs((await row.boundingBox())!.y - before)).toBeLessThan(1)
 }
 
-test.skipIf(!ready)('WebKit: the Dashboard keeps its place when a question arrives above', async () => {
+test.skipIf(!ready)('WebKit: Agents keeps its place when a question arrives above', async () => {
   const p = await page()
-  await visit(p, `http://localhost:${hub.port}/#/overview`)
+  await visit(p, `http://localhost:${hub.port}/${NO_CHAT}`)
+  await openDashboardTab(p as never, 'Waiting')
   await steady(
     p,
-    p.locator('.overview .messages'),
-    p.locator('.overview .ov-item', { hasText: 'Task 03' }),
+    p.locator('.agents-panel .panel-body'),
+    p.locator('.agents-panel .ov-item', { hasText: 'Task 03' }),
     async () => {
       const starter = await say(demo.kimaki.id, 'One more question, please')
       const asked = await demo.kimaki.threads.create({ name: 'Arrived question', startMessage: starter.id })
       await asked.send('**Question:** Left or right?')
     },
-    p.locator('.overview .ov-item', { hasText: 'Arrived question' }),
+    p.locator('.agents-panel .ov-item', { hasText: 'Arrived question' }),
   )
   await p.context().close()
 }, 60_000)

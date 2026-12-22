@@ -86,13 +86,6 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       await tab(/^Running/)
       expect(await times(panel.locator('.run-row'), '.ov-title', '.ov-age')).toEqual([beside('Fix the flaky gateway test')])
     } finally { await p.context().close() }
-    // The Dashboard page: the same rows.
-    p = await open('#/overview')
-    try {
-      await rest(p, p.locator('.ov-item'))
-      expect(await times(p.locator('.ov-item:not(.run-row)'), '.ov-title', '.ov-age')).toEqual([beside('Fix'), beside('Move site to static hosting'), beside('Release notes for 2.4'), beside('Tidy the changelog')])
-      expect(await times(p.locator('.run-row'), '.ov-title', '.ov-age')).toEqual([beside('Fix the flaky gateway test')])
-    } finally { await p.context().close() }
     // A queued message: after who it is from, and that one's label.
     p = await open(`#/c/${thread}`, false)
     try {

@@ -1,4 +1,4 @@
-// Real Dashboard, store and phone slide, with all traffic answered here. Delay
+// Real Machines menu, store and phone slide, with all traffic answered here. Delay
 // decoded bodies so aborting a fetch alone cannot make a stale read test pass.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -7,10 +7,13 @@ import { chromium, type Browser, type WebSocketRoute } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 const check = test.skipIf(!behaviour)
 const origin = 'http://127.0.0.1:9876'
 const guild = { id: '510001', name: 'Example' }
+const channels = [{ id: '510005', guild_id: guild.id, name: 'notes', type: 0, permissions: '68608', position: 0 }]
+const CHAT = '#/c/510005'
 const features = ['machine-stats', 'plan-usage']
 const fleet = ['maple', 'cedar'].map((name, i) => ({ name, online: !i, running: i ? 0 : 2, failed: 0, waiting: 0 }))
 let browser: Browser
@@ -25,7 +28,11 @@ beforeAll(async () => {
 afterEach(async () => { for (const c of browser?.contexts() ?? []) await c.close() })
 afterAll(async () => { await browser?.close() })
 
-async function scene(slide = false, phone?: 'browser' | 'app', colours = false) {
+// Each tab reads one feed; what is not shown is not asked for.
+type Tab = 'Stats' | 'Usage' | 'Logs'
+const TABS = ['Stats', 'Usage', 'Logs'] as const
+const PATHS = { Stats: '/client/machines/live', Usage: '/client/usage/plans', Logs: '/client/machines/maple/log' }
+async function scene(tab: Tab | null, slide = false, phone?: 'browser' | 'app', colours = false) {
   const p = await browser.newPage({ viewport: slide ? { width: 390, height: 844 } : { width: 1440, height: 900 },
     ...(phone && { hasTouch: true, userAgent: IOS_USER_AGENT.phone }),
     reducedMotion: slide ? 'no-preference' : 'reduce', serviceWorkers: 'block' })
@@ -70,7 +77,7 @@ async function scene(slide = false, phone?: 'browser' | 'app', colours = false) 
     if (key === '/client/state') return r.fulfill({ json: {
       me, device, guild: server, guilds: [server], bot: { id: '510004' }, users: [me], hub_owner: change !== 'member',
       ...(colours && { machine_bots: colourBots }),
-      machines: listed.map(m => m.name), channels: [], threads: [], read: {}, features: offered, favourites: [], commands: [], roles: [], members: [],
+      machines: listed.map(m => m.name), channels, threads: [], read: {}, features: offered, favourites: [], commands: [], roles: [], members: [],
     } })
     if (key === '/client/machines/maple/log') {
       reads.log++
@@ -94,22 +101,23 @@ async function scene(slide = false, phone?: 'browser' | 'app', colours = false) 
     }
     return r.fulfill({ json: { machines: current, sessions: [], requests: [], schedules: [], bookmarks: [], messages: [], items: [], links: [] } })
   })
-  const page = p.locator('.chat.overview'), panel = p.locator('.machines-panel')
+  const panel = p.locator('.machines-panel')
   const meters = p.locator('.db-meter'), accounts = p.locator('.db-account-name')
   const history = () => p.locator('.db-spark-line').evaluateAll(rows => rows.map(el => el.getAttribute('points')!.split(' ').length))
   const shown = async (value: number) => {
-    await page.locator(`.db-meter[aria-label="CPU"][aria-valuenow="${value}"]`).waitFor()
-    await page.locator('.db-account-name').filter({ hasText: `Report${value}` }).waitFor()
+    if (tab === 'Stats') await panel.locator(`.db-meter[aria-label="CPU"][aria-valuenow="${value}"]`).waitFor()
+    if (tab === 'Usage') await panel.locator('.db-account-name').filter({ hasText: `Report${value}` }).waitFor()
+    if (tab === 'Logs') await panel.getByText(`Log${value}`, { exact: true }).waitFor()
     await frames()
     expect(errors).toEqual([])
   }
-  const sampleBoth = async (value: number, code = 200, held = false) => {
+  const poll = async (value: number, code = 200, held = false) => {
     sample = value; status = code; hold = held
-    const live = p.waitForResponse('**/client/machines/live'), plans = p.waitForResponse('**/client/usage/plans')
+    const reply = p.waitForResponse(`**${PATHS[tab!]}`)
     send('USAGE_PLANS', { at: value })
     await p.clock.fastForward(10_100)
-    await Promise.all([live, plans].map(async reply => (await reply).finished()))
-    if (held) await p.locator(`body[data-held="${phone ? 3 : 2}"]`).waitFor({ state: 'attached' })
+    await (await reply).finished()
+    if (held) await p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
     await frames()
     hold = false; status = 200
   }
@@ -117,6 +125,13 @@ async function scene(slide = false, phone?: 'browser' | 'app', colours = false) 
     await p.evaluate(() => window.dispatchEvent(new Event('release')))
     await frames()
     expect(errors).toEqual([])
+  }
+  const open = async (next: Tab) => {
+    // On a phone the button is in the list beside the page.
+    if (!await panel.count()) await p.locator('.machines-button').first().evaluate(el => (el as HTMLElement).click())
+    await panel.getByRole('tab', { name: next, exact: true }).click()
+    tab = next
+    await frames()
   }
   const state = async (who = '', list = all, rows = machines, names = rows) => {
     sample = 44; change = who; offered = list; current = rows; listed = names
@@ -127,20 +142,16 @@ async function scene(slide = false, phone?: 'browser' | 'app', colours = false) 
     await (await overview).finished()
     if (who === 'owner' || who === 'device') {
       await p.waitForFunction(() => location.hash === '#/channels')
-      await p.evaluate(() => { location.hash = '#/overview' })
-      await page.locator('.db-machine').first().waitFor()
+      await p.evaluate((page) => { location.hash = page }, NO_CHAT)
+      if (tab) await open(tab)
     }
     await frames()
   }
-  const open = async (tab: string) => {
-    if (!await panel.count()) await p.locator('.machines-button').first().click()
-    await panel.getByRole('tab', { name: tab, exact: true }).click()
-    await frames()
-  }
-  await p.goto(`${origin}/#/overview`)
+  await p.goto(`${origin}/${NO_CHAT}`)
   if (phone === 'app') await overlayOn(p)
+  if (tab) await open(tab)
   await shown(11)
-  return { p, page, panel, reads, meters, accounts, history, sampleBoth, release, state, shown, open, send, frames, all, machines, fresh, errors }
+  return { p, panel, reads, meters, accounts, history, poll, release, state, shown, open, send, frames, all, machines, fresh, errors }
 }
 
 async function pauseBack({ p }: Awaited<ReturnType<typeof scene>>) {
@@ -161,7 +172,7 @@ const colourBots = {
 
 for (const loss of ['registration', 'disappearance'] as const) {
   for (const status of [200, 403]) check(`machine colour during Back: ${loss}, late ${status}`, async () => {
-    const s = await scene(true, 'browser', true)
+    const s = await scene(null, true, 'browser', true)
     const { p } = s
     const writes = { maple: [] as number[], cedar: [] as number[] }
     const title = p.locator('.side-title')
@@ -197,11 +208,11 @@ for (const loss of ['registration', 'disappearance'] as const) {
       await p.locator('.settings-push.page').waitFor({ state: 'detached' })
       await p.evaluate(() => history.back())
       await p.locator('.settings-layer').waitFor({ state: 'detached' })
-      await p.evaluate(() => {
+      await p.evaluate((page) => {
         history.replaceState(history.state, '', '#/channels')
-        location.hash = '#/overview'
-      })
-      await p.locator('.app > .chat.overview .chat-header .menu').waitFor()
+        location.hash = page
+      }, CHAT)
+      await p.locator('.app > .chat .chat-header .menu').waitFor()
       await pauseBack(s)
       const next = loss === 'registration' ? s.machines.map(m => m.name === 'maple' ? { ...m, registration_id: 'new' } : m) : s.machines
       await s.state('First snapshot', s.all, loss === 'disappearance' ? next.slice(1) : next)
@@ -230,17 +241,20 @@ for (const loss of ['registration', 'disappearance'] as const) {
 
 // Both states land before Back releases the ordinary store subscribers. Keep
 // the previous poll decoded until the replacement has had a chance to load.
-for (const phone of ['browser', 'app'] as const) {
-  for (const loss of ['machine', 'registration', 'state', 'overview', 'sibling', 'machine-log', 'machine-stats', 'plan-usage', 'unchanged'] as const) {
-    for (const code of loss === 'machine' ? [200, 403] : [200]) check(`machine slide: ${phone}, ${loss} ${code}`, async () => {
-      const s = await scene(true, phone)
-      const { p, page, reads } = s
-      await page.getByText('Log11', { exact: true }).waitFor()
-      await s.sampleBoth(22)
+const LOSSES = {
+  Stats: ['machine', 'registration', 'state', 'overview', 'sibling', 'machine-stats', 'unchanged'],
+  Usage: ['machine', 'registration', 'state', 'overview', 'plan-usage', 'unchanged'],
+  Logs: ['machine', 'registration', 'state', 'overview', 'sibling', 'machine-log', 'unchanged'],
+} as const
+for (const phone of ['browser', 'app'] as const) for (const tab of TABS) {
+  for (const loss of LOSSES[tab]) {
+    for (const code of loss === 'machine' ? [200, 403] : [200]) check(`machine slide: ${phone}, ${tab}, ${loss} ${code}`, async () => {
+      const s = await scene(tab, true, phone)
+      const { p, panel, reads } = s
+      await s.poll(22)
       await s.shown(22)
-      await page.getByText('Log22', { exact: true }).waitFor()
-      expect(await s.history()).toEqual([2, 2])
-      await s.sampleBoth(77, code, true)
+      if (tab === 'Stats') expect(await s.history()).toEqual([2, 2])
+      await s.poll(77, code, true)
       const before = { ...reads }
       await pauseBack(s)
       const title = p.locator('.side-title')
@@ -270,34 +284,40 @@ for (const phone of ['browser', 'app'] as const) {
         requestAnimationFrame(frame)
       }))
       expect(await title.textContent()).toContain('Second snapshot')
-      const log = removed || loss === 'machine-log'
-      const cpu = removed || loss === 'machine-stats' || loss === 'sibling'
-      const plan = removed || loss === 'plan-usage'
+      const again = removed || loss === { Stats: 'machine-stats', Usage: 'plan-usage', Logs: 'machine-log' }[tab] || (tab === 'Stats' && loss === 'sibling')
       expect.soft(first).toEqual({
-        log: !log, plan: !plan, cpu: !removed && loss !== 'machine-stats',
-        cedar: loss !== 'machine-stats' && loss !== 'sibling',
+        log: tab === 'Logs' && !again, plan: tab === 'Usage' && !again,
+        cpu: tab === 'Stats' && (!again || loss === 'sibling'),
+        cedar: tab === 'Stats' && loss !== 'machine-stats' && loss !== 'sibling',
       })
       s.fresh.resolve()
-      await page.getByText('Report44', { exact: true }).first().waitFor()
+      if (tab === 'Usage') await panel.getByText('Report44', { exact: true }).first().waitFor()
       await s.frames()
       await s.release()
-      expect.soft(await page.locator('.db-log-body').textContent()).toContain(log ? 'Log44' : 'Log77')
-      expect.soft(await s.accounts.allTextContents()).toEqual(['Report44'])
-      expect.soft(await page.locator('[aria-label="CPU"]').evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-valuenow'))))
-        .toEqual(cpu ? ['44', '45'] : ['77', '78'])
-      expect.soft(await s.history()).toEqual(loss === 'machine-stats' ? [] : cpu ? [3] : [3, 3])
-      expect(reads).toEqual({ live: before.live + Number(cpu), log: before.log + Number(log), plans: before.plans + 1 })
-      await s.sampleBoth(88)
+      if (tab === 'Logs') {
+        expect.soft(await panel.locator('.db-log-body').textContent()).toContain(again ? 'Log44' : 'Log77')
+        expect(reads).toEqual({ ...before, log: before.log + Number(again) })
+      }
+      if (tab === 'Usage') {
+        expect.soft(await s.accounts.allTextContents()).toEqual(['Report44'])
+        expect(reads).toEqual({ ...before, plans: before.plans + 1 })
+      }
+      if (tab === 'Stats') {
+        expect.soft(await panel.locator('[aria-label="CPU"]').evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-valuenow'))))
+          .toEqual(again ? ['44', '45'] : ['77', '78'])
+        expect.soft(await s.history()).toEqual(loss === 'machine-stats' ? [] : again ? [3] : [3, 3])
+        expect(reads).toEqual({ ...before, live: before.live + Number(again) })
+      }
+      await s.poll(88)
       await s.shown(88)
-      await page.getByText('Log88', { exact: true }).waitFor()
-      expect(await s.history()).toEqual(removed ? [2, 4] : loss === 'sibling' ? [4, 2] : cpu ? [2, 2] : [4, 4])
+      if (tab === 'Stats') expect(await s.history()).toEqual(removed ? [2, 4] : loss === 'sibling' ? [4, 2] : again ? [2, 2] : [4, 4])
     }, 15000)
   }
 }
 
-for (const who of ['owner', 'device']) check(`a new ${who} during Back clears both reports before the first frame`, async () => {
-  const s = await scene(true)
-  await s.sampleBoth(22, 200, true)
+for (const who of ['owner', 'device']) for (const tab of ['Stats', 'Usage'] as const) check(`a new ${who} during Back clears ${tab} before the first frame`, async () => {
+  const s = await scene(tab, true)
+  await s.poll(22, 200, true)
   await s.p.evaluate(() => {
     const fetch = window.fetch
     window.fetch = (...args) => {
@@ -326,8 +346,8 @@ for (const who of ['owner', 'device']) check(`a new ${who} during Back clears bo
   await s.shown(44)
   await s.release()
   expect(await s.history()).toEqual([])
-  await s.sampleBoth(55); await s.shown(55)
-  expect(await s.history()).toEqual([2])
+  await s.poll(55); await s.shown(55)
+  if (tab === 'Stats') expect(await s.history()).toEqual([2])
   const result = await s.p.evaluate(() => { document.body.dataset.done = 'yes'; return { ...document.body.dataset } })
   expect(result.started).toBe('true')
   expect(Number(result.frames)).toBeGreaterThan(1)
@@ -335,21 +355,23 @@ for (const who of ['owner', 'device']) check(`a new ${who} during Back clears bo
   expect.soft(result.oldPlan).toBeUndefined()
 })
 
-for (const status of [200, 403]) check(`newer samples win over a delayed ${status} in both feeds`, async () => {
-  const s = await scene()
-  await s.sampleBoth(22, status, true)
-  await s.sampleBoth(33); await s.shown(33)
+for (const status of [200, 403]) for (const tab of ['Stats', 'Usage'] as const) check(`newer samples win over a delayed ${status} in ${tab}`, async () => {
+  const s = await scene(tab)
+  await s.poll(22, status, true)
+  await s.poll(33); await s.shown(33)
   await s.release()
-  expect.soft(await s.accounts.allTextContents()).toEqual(['Report33'])
-  expect.soft(await s.meters.evaluateAll(rows => rows.map(el => el.getAttribute('aria-valuenow')))).toEqual(['33', '33', '33'])
-  expect.soft(await s.history()).toEqual([2])
-  await s.sampleBoth(55); await s.shown(55)
-  expect(await s.history()).toEqual([3])
+  if (tab === 'Usage') expect.soft(await s.accounts.allTextContents()).toEqual(['Report33'])
+  else {
+    expect.soft(await s.meters.evaluateAll(rows => rows.map(el => el.getAttribute('aria-valuenow')))).toEqual(['33', '33', '33'])
+    expect.soft(await s.history()).toEqual([2])
+  }
+  await s.poll(55); await s.shown(55)
+  if (tab === 'Stats') expect(await s.history()).toEqual([3])
 })
 
-check('removing both features retires held reports and restores only fresh data', async () => {
-  const s = await scene()
-  await s.sampleBoth(22, 200, true)
+for (const tab of ['Stats', 'Usage'] as const) check(`removing the feature retires a held report and restores only fresh data: ${tab}`, async () => {
+  const s = await scene(tab)
+  await s.poll(22, 200, true)
   await s.state('', [])
   expect.soft(await s.meters.count()).toBe(0)
   expect.soft(await s.accounts.count()).toBe(0)
@@ -358,12 +380,13 @@ check('removing both features retires held reports and restores only fresh data'
   expect(s.reads).toEqual(before)
   await s.state(); await s.shown(44)
   await s.release()
-  expect(await s.history()).toEqual([])
-  expect(await s.accounts.allTextContents()).toEqual(['Report44'])
+  await s.shown(44)
+  if (tab === 'Stats') expect(await s.history()).toEqual([])
+  else expect(await s.accounts.allTextContents()).toEqual(['Report44'])
 })
 
 check('a member sees fleet counts without requesting advertised owner reports', async () => {
-  const s = await scene()
+  const s = await scene('Stats')
   const before = { ...s.reads }
   await s.state('member')
   await s.open('Stats')
@@ -374,95 +397,93 @@ check('a member sees fleet counts without requesting advertised owner reports', 
   expect(s.reads).toEqual(before)
 })
 
-check('forbidden reads clear both reports until the next authorised snapshot', async () => {
-  const s = await scene()
-  await s.sampleBoth(22, 403)
+for (const tab of ['Stats', 'Usage'] as const) check(`a forbidden read clears ${tab} until the next authorised snapshot`, async () => {
+  const s = await scene(tab)
+  await s.poll(22, 403)
   expect.soft(await s.meters.count()).toBe(0)
   expect.soft(await s.accounts.count()).toBe(0)
   const denied = { ...s.reads }
   await s.p.clock.fastForward(10_100); s.send('USAGE_PLANS', {}); await s.frames()
   expect.soft(s.reads).toEqual(denied)
   await s.state()
-  await s.sampleBoth(44); await s.shown(44)
-  expect(await s.history()).toEqual([])
+  await s.poll(44); await s.shown(44)
+  if (tab === 'Stats') expect(await s.history()).toEqual([])
 })
 
 for (const [who, tab] of [['owner', 'Usage'], ['device', 'Stats']] as const) {
-  check(`a delayed reply after the ${who} changes cannot replace the reopened ${tab} or Overview`, async () => {
-    const s = await scene()
-    await s.sampleBoth(22, 200, true)
-    await s.open(tab)
+  check(`a delayed reply after the ${who} changes cannot replace the reopened ${tab}`, async () => {
+    const s = await scene(tab)
+    await s.poll(22, 200, true)
     await s.state(who)
-    await s.shown(44); await s.open(tab)
+    await s.shown(44)
     await s.release()
     await s.shown(44)
-    expect(await s.history()).toEqual([])
-    await s.sampleBoth(55); await s.shown(55)
-    if (tab === 'Stats') expect(await s.history()).toEqual([2, 2])
-    else expect(await s.accounts.allTextContents()).toEqual(['Report55', 'Report55'])
+    if (tab === 'Stats') expect(await s.history()).toEqual([])
+    await s.poll(55); await s.shown(55)
+    if (tab === 'Stats') expect(await s.history()).toEqual([2])
+    else expect(await s.accounts.allTextContents()).toEqual(['Report55'])
   })
 }
 
-check('the last reader leaving stops both sources and discards unfinished reads', async () => {
-  const s = await scene()
-  await s.sampleBoth(22, 200, true)
-  await s.p.evaluate(() => { location.hash = '#/channels' })
-  await s.page.waitFor({ state: 'detached' })
+for (const tab of ['Stats', 'Usage'] as const) check(`closing ${tab} stops its reads and discards an unfinished one`, async () => {
+  const s = await scene(tab)
+  await s.poll(22, 200, true)
+  await s.panel.getByRole('button', { name: 'Close', exact: true }).click()
+  await s.panel.waitFor({ state: 'detached' })
   const before = { ...s.reads }
   await s.p.clock.fastForward(10_100); s.send('USAGE_PLANS', {}); await s.frames()
   expect(s.reads).toEqual(before)
   await s.state()
-  await s.p.evaluate(() => { location.hash = '#/overview' })
+  await s.open(tab)
   await s.shown(44); await s.release()
   await s.shown(44)
-  expect(await s.history()).toEqual([])
+  if (tab === 'Stats') expect(await s.history()).toEqual([])
 })
 
 check('withdrawing one feature leaves the other report intact', async () => {
-  const s = await scene()
-  await s.sampleBoth(22); await s.shown(22)
+  const s = await scene('Stats')
+  await s.poll(22); await s.shown(22)
   await s.state('', ['machine-stats'])
-  expect.soft(await s.accounts.count()).toBe(0)
   expect(await s.history()).toEqual([2])
+  await s.open('Usage')
+  expect.soft(await s.accounts.count()).toBe(0)
   await s.state('', ['plan-usage'])
-  await s.page.locator('.db-account-name').filter({ hasText: 'Report44' }).waitFor()
+  await s.shown(44)
+  await s.open('Stats')
   expect(await s.meters.count()).toBe(0)
 })
 
-check('Overview, Stats and Usage share samples and preserve counts through a transient failure', async () => {
-  const s = await scene()
-  await s.sampleBoth(22); await s.shown(22)
-  await s.open('Stats')
-  await s.panel.locator('.db-meter').first().waitFor()
-  expect.soft(await s.history()).toEqual([2, 2])
-  const before = { ...s.reads }
-  await s.sampleBoth(33, 504)
-  expect.soft(s.reads.live - before.live).toBe(1)
+check('Stats and Usage keep what they show through a transient failure', async () => {
+  const s = await scene('Stats')
+  await s.poll(22); await s.shown(22)
+  await s.poll(33, 504)
+  await s.shown(22)
   expect(await s.panel.locator('.db-machine-state').allTextContents()).toEqual(['2 running', 'Offline'])
   await s.open('Usage')
-  await s.panel.locator('.db-account-name').waitFor()
-  expect.soft(await s.accounts.allTextContents()).toEqual(['Report22', 'Report22'])
-  await s.sampleBoth(44); await s.shown(44)
-  expect(s.reads.plans - before.plans).toBe(2)
-  expect(await s.accounts.allTextContents()).toEqual(['Report44', 'Report44'])
-  expect(await s.page.locator('[aria-label="Accounts"] .db-list-head').innerText()).toContain('1 with room')
-  expect(await s.history()).toEqual([3])
+  await s.shown(33)
+  await s.poll(35, 504)
+  expect.soft(await s.accounts.allTextContents()).toEqual(['Report33'])
+  const before = s.reads.plans
+  await s.poll(44); await s.shown(44)
+  expect(s.reads.plans - before).toBe(1)
+  expect(await s.accounts.allTextContents()).toEqual(['Report44'])
+  expect(await s.panel.locator('[aria-label="Accounts"] .db-list-head').innerText()).toContain('1 with room')
 })
 
 check('CPU history counts unique samples once and keeps the latest twelve', async () => {
-  const s = await scene()
-  await s.sampleBoth(11)
+  const s = await scene('Stats')
+  await s.poll(11)
   expect(await s.history()).toEqual([])
-  for (let i = 12; i <= 24; i++) { await s.sampleBoth(i); await s.shown(i) }
+  for (let i = 12; i <= 24; i++) { await s.poll(i); await s.shown(i) }
   expect(await s.history()).toEqual([12])
-  await s.sampleBoth(21)
-  expect(await s.page.locator('.db-meter').first().getAttribute('aria-valuenow')).toBe('24')
+  await s.poll(21)
+  expect(await s.panel.locator('.db-meter').first().getAttribute('aria-valuenow')).toBe('24')
 })
 
 // Keep ids across edits and handoffs. Every write, including a delayed reply,
 // ends here. The real sheets, Back entries and account controls run in the page.
-async function controls(usage: boolean, phone?: 'browser' | 'app') {
-  const s = await scene(!!phone, phone)
+async function controls(phone?: 'browser' | 'app') {
+  const s = await scene('Usage', !!phone, phone)
   s.fresh.resolve()
   const { p } = s
   const actions = [...features, 'plan-account']
@@ -493,7 +514,7 @@ async function controls(usage: boolean, phone?: 'browser' | 'app') {
     await (await pending).finished()
     await s.frames()
   }
-  const view = usage ? s.panel : s.page
+  const view = s.panel
   const row = (name: string) => view.locator('.db-account-row').filter({ has: p.locator('.db-account-name', { hasText: name }) })
   const more = (name: string) => row(name).locator('button').click()
   const pick = () => view.locator('button.db-account[aria-label*="on Maple:"]').click()
@@ -510,18 +531,15 @@ async function controls(usage: boolean, phone?: 'browser' | 'app') {
     expect(writes).toEqual([])
   }
   await s.state('', actions)
-  // Mount Usage while leaving Overview in position for its Back animation.
-  if (phone && usage) await p.locator('.machines-button').first().evaluate(el => (el as HTMLElement).click())
-  if (usage) await s.open('Usage')
   await row('Spare').waitFor()
   return { ...s, rows, writes, actions, refresh, view, row, more, pick, sheet, item, paid, pay, signOut, retired,
     hold: () => { hold = true } }
 }
 
-for (const usage of [false, true]) {
-  const where = usage ? 'Usage' : 'Dashboard'
+for (const picker of [false, true]) {
+  const where = picker ? 'the machine' : 'the account'
   check(`account controls: ${where} retires the menu and sign-out question when actions go away`, async () => {
-    const s = await controls(usage)
+    const s = await controls()
     await s.more('Spare')
     await s.item('Sign out').waitFor()
     await s.state()
@@ -534,7 +552,7 @@ for (const usage of [false, true]) {
     await s.retired()
   })
   check(`account controls: ${where} sign-out cannot retain a machine no longer on the row`, async () => {
-    const s = await controls(usage)
+    const s = await controls()
     await s.signOut()
     s.rows[1]!.machines = ['cedar']
     await s.refresh()
@@ -542,7 +560,7 @@ for (const usage of [false, true]) {
     await s.retired()
   })
   check(`account controls: ${where} drops a removed choice from the machine picker`, async () => {
-    const s = await controls(usage)
+    const s = await controls()
     await s.pick(); await s.item('Spare').waitFor()
     s.rows.splice(1, 1)
     await s.refresh()
@@ -550,14 +568,14 @@ for (const usage of [false, true]) {
     await s.retired('Spare')
   })
   check(`account controls: ${where} binds paid confirmation to this machine and account`, async () => {
-    const s = await controls(usage)
+    const s = await controls()
     await s.paid()
     s.rows[2]!.machines = ['cedar']
     await s.refresh()
     await s.retired()
   })
   check(`account controls: ${where} preserves a valid question across ordinary samples`, async () => {
-    const s = await controls(usage)
+    const s = await controls()
     await s.paid()
     s.rows[2]!.read_at++
     s.rows[2]!.limits[0]!.used++
@@ -569,9 +587,9 @@ for (const usage of [false, true]) {
     await s.view.locator('.db-account-said', { hasText: 'Paid is now active on Maple' }).waitFor()
   })
   check(`account controls: ${where} keeps a valid activation result when the report arrives first`, async () => {
-    const s = await controls(usage)
+    const s = await controls()
     s.hold()
-    if (usage) { await s.pick(); await s.item('Spare').click() }
+    if (picker) { await s.pick(); await s.item('Spare').click() }
     else { await s.more('Spare'); await s.item('Make active on Maple').click() }
     await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
     s.rows[0]!.active_on = []
@@ -586,22 +604,22 @@ for (const usage of [false, true]) {
 }
 
 for (const who of ['owner', 'device']) check(`account controls: ${who} handoff retires a question with identical accounts`, async () => {
-  const s = await controls(who === 'device')
+  const s = await controls()
   await s.paid()
   await s.state(who, s.actions)
-  await s.page.locator('button.db-account').first().waitFor()
+  await s.view.locator('button.db-account').first().waitFor()
   await s.retired()
 })
 
 check('account controls: losing the report feature retires the key question even with actions enabled', async () => {
-  const s = await controls(true)
+  const s = await controls()
   await s.paid()
   await s.state('', ['machine-stats', 'plan-account'])
   await s.retired()
 })
 
 check('account controls: losing the last active machine cannot hide and later revive a paid question', async () => {
-  const s = await controls(true)
+  const s = await controls()
   await s.paid()
   s.rows[0]!.active_on = []
   s.rows[0]!.active = false
@@ -614,7 +632,7 @@ check('account controls: losing the last active machine cannot hide and later re
 })
 
 check('account controls: changing the saved key under the same id retires its row confirmation', async () => {
-  const s = await controls(false)
+  const s = await controls()
   await s.more('Paid')
   await s.item('Make active on Maple').click()
   await s.pay.waitFor()
@@ -625,7 +643,7 @@ check('account controls: changing the saved key under the same id retires its ro
 })
 
 check('account controls: a picker reflects changed active machines when reopened', async () => {
-  const s = await controls(true)
+  const s = await controls()
   await s.pick(); await s.item('Spare').waitFor()
   s.rows[0]!.active_on = []
   s.rows[0]!.active = false
@@ -690,38 +708,38 @@ async function accountSlide(s: AccountScene, loss: Loss) {
   }
 }
 
-for (const usage of [false, true]) {
-  const where = usage ? 'Usage' : 'Dashboard'
-  const phone = usage ? 'app' : 'browser'
+for (const picker of [false, true]) {
+  const where = picker ? 'the machine' : 'the account'
+  const phone = picker ? 'app' : 'browser'
   for (const loss of ['plan-account', 'plan-usage', 'registration', 'omission', 'unchanged'] as const) {
     check(`account slide: ${where} queued selection after ${loss}`, async () => {
-      const s = await controls(usage, phone)
-      if (usage) await s.pick()
+      const s = await controls(phone)
+      if (picker) await s.pick()
       else await s.more('Spare')
-      const resume = await deferChoice(s, usage ? 'Spare' : 'Make active on Maple')
+      const resume = await deferChoice(s, picker ? 'Spare' : 'Make active on Maple')
       const finish = await accountSlide(s, loss)
       await resume()
       await finish()
       expect(s.writes).toEqual(loss === 'unchanged' ? [['POST', '/client/usage/plans/Spare/activate', { machines: ['maple'] }]] : [])
     })
     check(`account slide: ${where} confirmation after ${loss}`, async () => {
-      const s = await controls(usage, phone)
-      if (usage) await s.paid()
+      const s = await controls(phone)
+      if (picker) await s.paid()
       else await s.signOut()
-      const action = usage ? s.pay : s.item('Only on Maple')
+      const action = picker ? s.pay : s.item('Only on Maple')
       const old = await action.elementHandle()
       const finish = await accountSlide(s, loss)
       expect.soft(await old.evaluate(el => el.isConnected)).toBe(loss === 'unchanged')
       await old.evaluate(el => (el as HTMLElement).click())
       await finish()
-      const expected = usage ? ['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]
+      const expected = picker ? ['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]
         : ['DELETE', '/client/usage/plans/Spare', { machines: ['maple'] }]
       expect(s.writes).toEqual(loss === 'unchanged' ? [expected] : [])
     })
     check(`account slide: ${where} delayed answer after ${loss}`, async () => {
-      const s = await controls(usage, phone)
+      const s = await controls(phone)
       s.hold()
-      if (usage) { await s.pick(); await s.item('Spare').click() }
+      if (picker) { await s.pick(); await s.item('Spare').click() }
       else { await s.more('Spare'); await s.item('Make active on Maple').click() }
       await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
       const finish = await accountSlide(s, loss)
@@ -733,8 +751,8 @@ for (const usage of [false, true]) {
       expect(s.writes).toHaveLength(1)
     })
     check(`account slide: ${where} visible feedback and delayed readback after ${loss}`, async () => {
-      const s = await controls(usage, phone)
-      if (usage) { await s.pick(); await s.item('Spare').click() }
+      const s = await controls(phone)
+      if (picker) { await s.pick(); await s.item('Spare').click() }
       else { await s.more('Spare'); await s.item('Make active on Maple').click() }
       const answer = s.view.locator('.db-account-said')
       await answer.filter({ hasText: 'Spare is now active on Maple' }).waitFor()
@@ -755,7 +773,7 @@ for (const usage of [false, true]) {
   }
   for (const loss of ['registration', 'omission'] as const) {
     check(`account slide: ${where} Cedar confirmation survives Maple ${loss}`, async () => {
-      const s = await controls(usage, usage ? 'browser' : 'app')
+      const s = await controls(picker ? 'browser' : 'app')
       const sibling = await s.view.locator('.db-runs[aria-label="Cedar"]').elementHandle()
       const account = await s.row('Other').elementHandle()
       await s.more('Backup')
@@ -771,14 +789,13 @@ for (const usage of [false, true]) {
       await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Backup/activate', { machines: ['cedar'], confirmed_paid: true }]])
     })
     check(`account slide: ${where} independent Cedar answer survives Maple ${loss}`, async () => {
-      const s = await controls(usage, phone)
+      const s = await controls(phone)
       s.hold()
       await s.more('Backup'); await s.item('Make active').click()
       await s.item('Use this API key on Cedar').click()
       await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
       const finish = await accountSlide(s, loss)
       await s.release()
-      // Back leaves the Dashboard mounted behind the open sidebar.
       const answer = s.row('Backup').locator('.db-account-said')
       await answer.filter({ hasText: 'Backup is now active on Cedar' }).waitFor()
       await finish()
@@ -788,7 +805,7 @@ for (const usage of [false, true]) {
   }
   for (const loss of ['plan-account', 'plan-usage', 'registration', 'omission'] as const) {
     check(`account slide: ${where} old suggested switch after ${loss}`, async () => {
-      const s = await controls(usage, usage ? 'browser' : 'app')
+      const s = await controls(picker ? 'browser' : 'app')
       s.rows[0]!.status = 'limited'
       await s.refresh()
       const old = await s.view.locator('.db-switch').elementHandle()
@@ -800,7 +817,7 @@ for (const usage of [false, true]) {
       await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Spare/activate', { machines: ['maple'] }]])
     })
     check(`account slide: ${where} queued paid choice after restored report for ${loss}`, async () => {
-      const s = await controls(usage, phone)
+      const s = await controls(phone)
       await s.pick()
       const resume = await deferChoice(s, 'Paid')
       const finish = await accountSlide(s, loss)
@@ -810,7 +827,7 @@ for (const usage of [false, true]) {
       expect(s.writes).toEqual([])
     })
     check(`account slide: ${where} old readback before fresh reply after ${loss}`, async () => {
-      const s = await controls(usage, phone)
+      const s = await controls(phone)
       const stale = s.rows.map(a => a.id === 'Current' ? { ...a, account: 'Outdated' } : a)
       await s.p.route('**/client/usage/plans', r => r.fulfill({ headers: { 'x-held': '1' }, json: { accounts: stale } }), { times: 1 })
       await s.refresh()
@@ -835,7 +852,7 @@ for (const usage of [false, true]) {
 }
 
 for (const change of ['owner', 'device', 'scope', 'removal', 'refresh']) check(`account controls: queued login choice after ${change}`, async () => {
-  const s = await controls(change === 'device' || change === 'scope')
+  const s = await controls()
   await s.more('Spare')
   const resume = await deferChoice(s, 'Make active on Maple')
   if (change === 'scope') s.rows[1]!.machines = ['cedar']
@@ -848,7 +865,7 @@ for (const change of ['owner', 'device', 'scope', 'removal', 'refresh']) check(`
 })
 
 check('account controls: a queued picker choice cannot open a new question after feature loss', async () => {
-  const s = await controls(false)
+  const s = await controls()
   await s.pick()
   const resume = await deferChoice(s, 'Paid')
   await s.state()
@@ -857,7 +874,7 @@ check('account controls: a queued picker choice cannot open a new question after
 })
 
 check('account controls: a newer answer on the same row wins over a delayed one', async () => {
-  const s = await controls(false)
+  const s = await controls()
   s.hold()
   await s.more('Spare'); await s.item('Make active on Maple').click()
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
@@ -869,10 +886,10 @@ check('account controls: a newer answer on the same row wins over a delayed one'
   expect(await answer.innerText()).toContain('Cedar is offline')
 })
 
-for (const usage of [false, true]) check(`account controls: late ${usage ? 'picker' : 'row'} feedback cannot follow a removed target`, async () => {
-  const s = await controls(usage)
+for (const picker of [false, true]) check(`account controls: late ${picker ? 'picker' : 'row'} feedback cannot follow a removed target`, async () => {
+  const s = await controls()
   s.hold()
-  if (usage) { await s.pick(); await s.item('Spare').click() }
+  if (picker) { await s.pick(); await s.item('Spare').click() }
   else { await s.more('Spare'); await s.item('Make active on Maple').click() }
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   s.rows[1]!.machines = ['cedar']
@@ -910,7 +927,7 @@ for (const [label, action, reply, expected] of [
   ['all refused', 'remove', { results: [{ ...maple, ok: false, error: 'timeout' }, offline] }, 'Not done: Maple did not answer, Cedar is offline'],
 ] as const) check(`action feedback: ${label}`, async () => {
   const remove = action === 'remove'
-  const s = await controls(remove)
+  const s = await controls()
   const sent: unknown[] = []
   await s.p.route('**/client/usage/plans/**', r => {
     const req = r.request()
@@ -934,7 +951,7 @@ for (const [label, action, reply, expected] of [
 })
 
 for (const remove of [false, true]) check(`action feedback: an empty reply cannot confirm key ${remove ? 'removal' : 'activation'}`, async () => {
-  const s = await controls(true)
+  const s = await controls()
   const sent: unknown[] = []
   await s.p.route('**/client/usage/plans/**', r => {
     const req = r.request()
@@ -955,8 +972,8 @@ for (const remove of [false, true]) check(`action feedback: an empty reply canno
   expect(await status.innerText()).toMatch(/^Could not confirm/)
 })
 
-for (const via of ['Usage', 'report']) check(`action feedback: a delayed success cannot contradict a later switch via ${via}`, async () => {
-  const s = await controls(false)
+for (const via of ['the machine', 'report']) check(`action feedback: a delayed success cannot contradict a later switch via ${via}`, async () => {
+  const s = await controls()
   s.hold()
   await s.more('Spare'); await s.item('Make active on Maple').click()
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
@@ -966,34 +983,18 @@ for (const via of ['Usage', 'report']) check(`action feedback: a delayed success
     await s.refresh()
   }
   await active(1)
-  if (via === 'Usage') {
-    await s.open('Usage')
+  if (via === 'the machine') {
     await s.p.route('**/client/usage/plans/Current/activate', r => r.fulfill({ json: { results: [maple] } }))
     await s.panel.locator('button.db-account[aria-label*="on Maple: Spare"]').click()
     await s.item('Current').click()
     await s.panel.locator('.db-account-said', { hasText: 'Current is now active on Maple' }).waitFor()
   } else await active(0)
   await s.release()
-  expect(await s.row('Spare').locator('.db-account-said').count()).toBe(0)
-  if (via === 'Usage') expect(await s.panel.locator('.db-account-said').innerText()).toBe('Current is now active on Maple')
-})
-
-check('action feedback: a switch on another machine leaves the first answer alone', async () => {
-  const s = await controls(false)
-  s.hold()
-  await s.more('Spare'); await s.item('Make active on Maple').click()
-  await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
-  await s.open('Usage')
-  await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ json: { results: [cedar] } }))
-  await s.panel.locator('.db-account-row', { hasText: 'Spare' }).locator('button').click()
-  await s.item('Make active on Cedar').click()
-  await s.panel.locator('.db-account-said', { hasText: 'Spare is now active on Cedar' }).waitFor()
-  await s.release()
-  expect(await s.row('Spare').locator('.db-account-said').textContent()).toBe('Spare is now active on Maple')
+  expect(await s.panel.locator('.db-account-said').allTextContents()).toEqual(via === 'the machine' ? ['Current is now active on Maple'] : [])
 })
 
 check('action feedback: a later report clears a visible activation without reviving it', async () => {
-  const s = await controls(true)
+  const s = await controls()
   await s.pick(); await s.item('Spare').click()
   const said = s.panel.locator('.db-account-said')
   await said.filter({ hasText: 'Spare is now active on Maple' }).waitFor()
@@ -1007,14 +1008,14 @@ check('action feedback: a later report clears a visible activation without reviv
 })
 
 check('action feedback: a refusal from the Hub is still shown as a refusal', async () => {
-  const s = await controls(false)
+  const s = await controls()
   await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ status: 400, json: { error: 'maple does not have this account' } }))
   await s.more('Spare'); await s.item('Make active on Maple').click()
   await s.row('Spare').getByRole('status').filter({ hasText: 'maple does not have this account' }).waitFor()
 })
 
 check('phone Back: a complete access check during the slide retires only the queued server name', async () => {
-  const s = await scene(true)
+  const s = await scene(null, true)
   const { p } = s
   const me = { id: '510002', username: 'Reader' }
   const server: string[] = [], profile: string[] = []
@@ -1054,18 +1055,18 @@ check('phone Back: a complete access check during the slide retires only the que
   await p.evaluate(() => history.back())
   await p.locator('.settings-layer').waitFor({ state: 'detached' })
   await p.locator('body[data-held="2"]').waitFor({ state: 'attached' })
-  await p.evaluate(() => {
+  await p.evaluate((page) => {
     history.replaceState(history.state, '', '#/channels')
-    location.hash = '#/overview'
-  })
-  await p.locator('.app > .chat.overview .chat-header .menu').waitFor()
+    location.hash = page
+  }, CHAT)
+  await p.locator('.app > .chat .chat-header .menu').waitFor()
   await p.waitForFunction(() => !document.documentElement.hasAttribute('data-stack') && !document.querySelector('.sidebar.open'))
   let restored = false
   await p.route('**/client/state', r => {
     const server = { ...guild, name: restored ? 'Restored' : 'Revoked', permissions: restored ? '32' : '0' }
     return r.fulfill({ json: {
       me, device: { id: 'local', name: 'Fixture' }, guild: server, guilds: [server], bot: { id: '510004' }, users: [me], hub_owner: true,
-      machines: fleet.map(m => m.name), channels: [], threads: [], read: {}, features, favourites: [], commands: [], roles: [], members: [],
+      machines: fleet.map(m => m.name), channels, threads: [], read: {}, features, favourites: [], commands: [], roles: [], members: [],
     } })
   })
   // loadState requests Overview after clearing pendingAccess. Both the

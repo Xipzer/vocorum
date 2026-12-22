@@ -12,7 +12,7 @@ export type Apply = (run: SessionSummary) => Promise<void>
 export const runKey = (s: SessionSummary) => `${s.id}:${s.runStartedAt ?? s.since}`
 export const levelName = (value?: string) => !value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1)
 
-// Overview freezes its list under the pointer. Never send a stale selection to a replacement run.
+// Agents freezes its list under the pointer. Never send a stale selection to a replacement run.
 function current(s: SessionSummary) {
   const live = store.data.sessions[s.id]
   if (!live || live.state !== 'busy' || runKey(s) !== runKey(live)) throw new Error('This run has ended.')

@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, shots, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 let marked: string
@@ -13,7 +14,7 @@ beforeAll(async () => {
   f = await startFold()
   // A device's first window reads everything there is: what is sent after it is unread.
   const first = await f.page('desktop')
-  await f.go(first, '#/overview')
+  await f.go(first, NO_CHAT)
   await first.context().close()
   marked = (await f.demo.website.send('The ferry timetable for the islands.')).id
   await f.demo.kimaki.send(`<@${f.owner}> the lighthouse survey is ready.`)
@@ -22,7 +23,7 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 async function inbox(p: Page) {
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   await p.locator('.user-panel > .inbox-button').click()
   await p.locator('.inbox-panel').waitFor()
 }
@@ -61,7 +62,7 @@ test.skipIf(!behaviour)('Ctrl+Shift+E in the open Inbox marks its top entry read
 test.skipIf(!behaviour)('a bookmark in the Inbox has Remind me, which sets a reminder about that message', async () => {
   const p = await f.page('desktop')
   try {
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     expect(await bookmark(p)).toBeLessThan(300)
     await p.reload()
     await inbox(p)
@@ -415,7 +416,7 @@ for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: the bookmark row and the members search, ${theme} theme`, async () => {
     const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})
     try {
-      await f.go(p, '#/overview')
+      await f.go(p, NO_CHAT)
       await bookmark(p)
       await p.reload()
       await inbox(p)

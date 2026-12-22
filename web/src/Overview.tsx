@@ -1,28 +1,23 @@
-// The Overview: every session across machines that needs the owner, failed,
-// is running, or finished since he last looked. Derived on the hub with no
-// model; buttons are mirrored only when it is safe to answer from a summary.
+// The rows of Agents: every session across machines that needs the owner, failed, is running, or finished since he
+// last looked. Derived on the hub with no model; buttons are mirrored only when it is safe to answer from a summary.
 
-import { isMac } from './columns.ts'
 import { Running } from './Running.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { runKey } from './run-actions.tsx'
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useOffer } from './offer.ts'
 import { api, type SessionSummary } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { ChannelsButton } from './ChannelsButton.tsx'
 import { Empty } from './Empty.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
-import { nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
+import { nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
 import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
 import { useMessageAge } from './message-age.ts'
 import { keepRunClock } from './run-clock.ts'
 import { drawn } from './perf.ts'
-import { DashboardBody } from './Dashboard.tsx'
-import { useScrollAnchor } from './scroll-anchor.ts'
 import { plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 import { pressControl } from './press.ts'
@@ -85,10 +80,7 @@ export function useNeedsYou() {
   }, [needs, hidden])
 }
 export const useWaiting = () => useNeedsYou().waiting
-/** What the extensions hold for him beside the agents: their own rows on the page, in no session here. */
-export const useExtensionNeeds = () => extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
-
-// Memoised: the Overview is drawn again for every message anywhere, and a row changes only with
+// Memoised: the list is drawn again for every message anywhere, and a row changes only with
 // its own session. So its props must keep their identity (see OverviewBody).
 const Row = memo(function Row({ session, onOpen, names, onDismiss, arriving }: { session: SessionSummary; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (session: SessionSummary, undo?: boolean) => void; arriving?: boolean }) {
   drawn('overview-row')
@@ -159,18 +151,18 @@ const Row = memo(function Row({ session, onOpen, names, onDismiss, arriving }: {
   </div>
 })
 
-const SECTIONS: Array<{ state: SessionSummary['state']; title: string; icon: IconName }> = [
-  { state: 'waiting', title: 'Needs you', icon: 'bell' },
-  { state: 'failed', title: 'Failed', icon: 'warn' },
-  { state: 'busy', title: 'Running', icon: 'bolt' },
-  { state: 'done', title: 'Done since you looked', icon: 'check' },
-]
+type List = Exclude<SessionSummary['state'], 'idle'>
+const LISTS: Record<List, { title: string; icon: IconName; none: string }> = {
+  waiting: { title: 'Needs you', icon: 'bell', none: 'Nothing waiting for you' },
+  failed: { title: 'Failed', icon: 'warn', none: 'No failed runs' },
+  busy: { title: 'Running', icon: 'bolt', none: 'No agents running' },
+  done: { title: 'Done since you looked', icon: 'check', none: 'No new completed runs' },
+}
 // Finished work is the least urgent: the newest few, the rest one click away.
 const DONE_SHOWN = 4
 
-// What needs you across the hub, as rows: the Dashboard's sessions (it draws the machines itself). Memoised: the
-// Dashboard is drawn again for every reading of the machines and by its own clock, and none of that is in these rows.
-export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string) => void; only?: Exclude<SessionSummary['state'], 'idle'> }) {
+// One list of Agents. Memoised: the panel around it is drawn again for its tabs and counts, and none of that is in these rows.
+export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string) => void; only: List }) {
   drawn('overview')
   const sessions = useStore((d) => d.sessions)
   const seen = useStore((d) => d.seen)
@@ -193,115 +185,65 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onl
     if (offer) setUndo((was) => [...was, done])
   } })
   const waiting = useWaiting()
-  const list = Object.values(sessions)
-  const sorted = SECTIONS.map((section) => ({
-    ...section,
-    items: section.state === 'waiting' ? waiting : list
-      .filter((s) => s.state === section.state && visible(s) && (section.state !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
-      .sort((a, b) => b.since.localeCompare(a.since)),
-  }))
+  const now = only === 'waiting' ? waiting : Object.values(sessions)
+    .filter((s) => s.state === only && visible(s) && (only !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
+    .sort((a, b) => b.since.localeCompare(a.since))
   // While the pointer rests on the list it stays as it was: a session that changes state or
   // arrives does not move or grow the row he is about to click. What changed lands when the
-  // pointer leaves; meanwhile the sidebar's "need you" count and the bell already say it.
+  // pointer leaves; meanwhile the button's count and the bell already say it.
   const [holding, setHolding] = useState(false)
-  const kept = useRef<SessionSummary[][] | null>(null)
-  // The dedicated Waiting tab always reflects its badge, even with a pointer over an answered row.
+  const kept = useRef<SessionSummary[] | null>(null)
+  // Waiting always reflects its badge, even with a pointer over an answered row.
   if (!holding || only === 'waiting') kept.current = null
-  else kept.current ??= sorted.map((g) => g.items)
+  else kept.current ??= now
   // Hold positions, not the current run's model, reasoning or step. A different
   // run must never inherit a selection under the pointer.
-  const groups = kept.current ? sorted.map((g, i) => {
-    const items = kept.current![i]!.filter(visible)
-    if (g.state !== 'busy') return { ...g, items }
-    return { ...g, items: items.map(s => {
-      const live = sessions[s.id]
-      if (live?.state !== 'busy' || runKey(live) !== runKey(s)) return s
-      return live === s ? s : keepRunClock({ ...s, model: live.model, lastStep: live.lastStep }, live)
-    }) }
-  }) : sorted
+  const items = !kept.current ? now : kept.current.filter(visible).map((s) => {
+    const live = sessions[s.id]
+    if (only !== 'busy' || live?.state !== 'busy' || runKey(live) !== runKey(s)) return s
+    return live === s ? s : keepRunClock({ ...s, model: live.model, lastStep: live.lastStep }, live)
+  })
   const hold = {
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(true),
     onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(false),
   }
-  const running = groups[2]!.items.length
-  // Items an extension holds for the person (its Inbox count): the Overview is not empty while there are any.
-  const more = useExtensionNeeds()
   const [allDone, setAllDone] = useState(false)
-  // A row that was not on the page when it was opened fades in where it lands (its room is taken
+  // A row that was not in the list when it was opened fades in where it lands (its room is taken
   // at once, so nothing under it moves twice). Rows there from the start just show.
   const read = useStore((d) => d.sessionsRead)
   const known = useRef<Set<string> | null>(null)
-  const shown = groups.flatMap((g) => g.items.map((s) => `${g.state}:${s.id}`))
+  const shown = items.map((s) => `${only}:${s.id}`)
   if (read) known.current ??= new Set(shown)
   useEffect(() => {
     for (const key of shown) known.current?.add(key)
   })
+  const { title, icon, none } = LISTS[only]
   return (
     <div className="ov" {...hold}>
       {undo.length > 0 && <div className="panel-meta inbox-feedback ov-feedback" role="status" {...offer}>
         {undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`}
         <button className="link-button" onClick={() => { for (const done of [...undo].reverse()) undismiss(done); setUndo([]) }}>Undo</button>
       </div>}
-      {only ? !groups.find(g => g.state === only)?.items.length && <Empty done icon="check" title={{busy: 'No agents running', waiting: 'Nothing waiting for you', failed: 'No failed runs', done: 'No new completed runs'}[only]} /> : groups.every((g) => g.items.length === 0) && more === 0 && <Empty done icon="check" title="Nothing needs you">{running ? `${running} running.` : undefined}</Empty>}
-      {groups.filter(g => !only || g.state === only).map((group) => (
-        <Fragment key={group.state}>
-          {group.items.length > 0 && (
-            <div className={`ov-section ${group.state}`}>
-              {group.state === 'busy' ? (
-                <Running items={group.items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} known={known.current} />
-              ) : <>
-                <h3>
-                  <Icon name={group.icon} size={16} className="ov-section-icon" />
-                  {group.title} · <span className="num">{group.items.length}</span>
-                </h3>
-                {(group.state === 'done' && !allDone ? group.items.slice(0, DONE_SHOWN) : group.items).map((session) => (
-                  <Row key={session.state === 'waiting' ? `${session.id}:${requestKey(session)}` : session.id} session={session} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${group.state}:${session.id}`)} />
-                ))}
-              </>}
-              {group.state === 'done' && group.items.length > DONE_SHOWN && (
-                <button className="link-button ov-more" onClick={() => setAllDone(!allDone)}>
-                  {allDone ? 'Show fewer' : `Show ${group.items.length - DONE_SHOWN} more`}
-                </button>
-              )}
-            </div>
+      {!items.length ? <Empty done icon="check" title={none} /> : (
+        <div className={`ov-section ${only}`}>
+          {only === 'busy' ? (
+            <Running items={items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} known={known.current} />
+          ) : <>
+            <h3>
+              <Icon name={icon} size={16} className="ov-section-icon" />
+              {title} · <span className="num">{items.length}</span>
+            </h3>
+            {(only === 'done' && !allDone ? items.slice(0, DONE_SHOWN) : items).map((session) => (
+              <Row key={only === 'waiting' ? `${session.id}:${requestKey(session)}` : session.id} session={session} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${only}:${session.id}`)} />
+            ))}
+          </>}
+          {only === 'done' && items.length > DONE_SHOWN && (
+            <button className="link-button ov-more" onClick={() => setAllDone(!allDone)}>
+              {allDone ? 'Show fewer' : `Show ${items.length - DONE_SHOWN} more`}
+            </button>
           )}
-          {!only && group.state === 'waiting' && extensions.map((e) => e.OverviewSection && <e.OverviewSection key={e.id} onOpen={onOpen} />)}
-        </Fragment>
-      ))}
-      {!only && extensions.map((e) => e.OverviewFooter && <e.OverviewFooter key={e.id} onOpen={onOpen} />)}
+        </div>
+      )}
     </div>
   )
 })
-
-export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
-  const sessions = useStore((d) => d.sessions)
-  const machines = useStore((d) => d.machines)
-  const { busy } = sessionCounts(sessions)
-  // Rows arrive and leave by themselves: what he is looking at stays where it is.
-  const scroller = useRef<HTMLDivElement>(null)
-  useScrollAnchor(scroller)
-  return (
-    <section className="chat overview">
-      <header className="chat-header">
-        <ChannelsButton onMenu={onMenu} />
-        <div className="chat-titles">
-          <span className="chat-title">
-            <Icon name="eye" size={20} className="title-icon" />
-            Dashboard
-          </span>
-          <span className="chat-sub">
-            {machines.length} {machines.length === 1 ? 'machine' : 'machines'}{busy > 0 && ` · ${busy} running`}
-          </span>
-        </div>
-        <span className="chat-actions">
-          <button className="icon-button" onClick={onSearch} aria-label="Search messages" title={`Search (${isMac ? "⌘F" : "Ctrl+F"})`}>
-            <Icon name="search" />
-          </button>
-        </span>
-      </header>
-      <div className="messages" ref={scroller}>
-        <DashboardBody onOpen={onOpen} />
-      </div>
-    </section>
-  )
-}

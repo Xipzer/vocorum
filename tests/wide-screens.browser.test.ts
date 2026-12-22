@@ -68,9 +68,6 @@ test.skipIf(!ready)('at 2560px the conversation keeps its own layout: no wide mo
     expect(await p.locator('.chat-header').getByRole('button', { name: 'Activity', exact: true }).count()).toBe(0)
     expect(await p.getByRole('complementary', { name: 'Workspace' }).count()).toBe(0)
     expect(await p.locator('.message > .message-body').first().evaluate((el) => getComputedStyle(el).maxWidth)).toBe('none')
-    await visit(p, `${origin}/#/overview`)
-    await p.locator('.db .ov-item', { hasText: 'Pick the release train' }).waitFor()
-    expect(await p.locator('.ovg').count()).toBe(0)
   } finally {
     await p.context().close()
   }
@@ -84,20 +81,6 @@ test.skipIf(!ready)('at 3440px a session opens with no column beside it, even wi
     await p.locator('.composer textarea').waitFor()
     await p.waitForTimeout(300)
     expect(await p.getByRole('complementary').count()).toBe(0)
-  } finally {
-    await p.context().close()
-  }
-}, 60_000)
-
-test.skipIf(!ready)('at 1280px the Dashboard keeps its rows', async () => {
-  const p = await open(1280, 800)
-  try {
-    await visit(p, `${origin}/#/c/${ask.id}`)
-    await p.locator('.composer textarea').waitFor()
-    expect(await p.locator('.activity-pane').count()).toBe(0)
-    await visit(p, `${origin}/#/overview`)
-    await p.locator('.ov .ov-item', { hasText: 'Pick the release train' }).waitFor()
-    expect(await p.locator('.ovg').count()).toBe(0)
   } finally {
     await p.context().close()
   }

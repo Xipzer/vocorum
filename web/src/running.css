@@ -1,4 +1,4 @@
-/* The Dashboard keeps one column of work. A channel heading selects its rows. */
+/* Agents, Running (Running.tsx). A channel heading selects its rows. */
 .ov-section.busy { container: runs / inline-size; margin-top: 24px; }
 .run-head, .run-group, .run-bar, .run-model, .run-tools, .run-model button { display: flex; align-items: center; }
 .run-head { gap: 12px; min-height: 36px; }
@@ -17,11 +17,6 @@
 .run-group:hover b { color: var(--text-strong); }
 .run-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, min(38%, 248px)) 60px; column-gap: 8px; align-items: center; padding-block: 7px; }
 .run-row[data-selected=true] { background: var(--fill-selected); }
-/* On the page, chosen rows that touch are one block, rounded at its ends only, also under the pointer. */
-.overview .run-row[data-selected=true] { border-radius: var(--r-control); box-shadow: none; }
-.overview .run-row[data-selected=true] + .run-row { box-shadow: none; }
-.overview .run-row[data-selected=true] + .run-row[data-selected=true] { border-top-left-radius: 0; border-top-right-radius: 0; }
-.overview .run-row[data-selected=true]:has(+ .run-row[data-selected=true]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* What was not done, under the run it is about, from its title's edge. */
 .run-failed { margin: 2px 8px 8px 28px; }
 .run-row .ov-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -107,8 +102,8 @@
 .run-touch .run-tools button { min-width: 44px; min-height: 44px; font-weight: 600; }
 /* On touch a row's time stands straight after its header's words, on the same line, never at the row's
    far edge or beside its buttons (Xipz, 19 Dec 20:08: the Inbox's age after its title of 6 Dec and a
-   phone's Waiting rows of 13 Dec, now every row of ours with a header and a time): an Agents or
-   Dashboard row (Waiting, Failed, Done, Running) here, a queued message in send-way.css. The header
+   phone's Waiting rows of 13 Dec, now every row of ours with a header and a time): an Agents
+   row (Waiting, Failed, Done, Running) here, a queued message in send-way.css. The header
    takes the room its words need, the time its own width, and what is left stays empty after it; the
    place (project, machine) is a line of its own under them, so a short title is not held apart from
    its time by a longer place. */

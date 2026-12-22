@@ -1,8 +1,8 @@
-/* Overview */
+/* The rows of Agents (Overview.tsx), and an edition's pages, which are no chat (.overview) but take their room. */
 .overview .messages {
   background: var(--bg-2);
 }
-/* The rows take the padding of what holds them (the Dashboard's page). */
+/* The rows take the padding of what holds them. */
 .ov {
   min-width: 0;
 }
@@ -54,9 +54,9 @@
     box-shadow: none;
   }
 }
-/* Under the rows' words: their mark's column and its gap. */
+/* Under the rows' words: a card's outline and inset, their mark's column and its gap. */
 .link-button.ov-more {
-  margin: 8px 0 0 28px;
+  margin: 8px 0 0 41px;
   padding: 0;
 }
 .ov-item.arriving {

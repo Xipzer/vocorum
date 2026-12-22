@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -25,7 +26,7 @@ test.skipIf(!behaviour)('one line on the machine that holds it; old or unproven 
   const p = await f.page('desktop', { theme: 'dark' })
   try {
     await machines(p, () => ({ laptop: copy(4, { verify: passed() }) }))
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await button(p).click()
     expect((await p.locator('.machines-panel [role=tab]').allInnerTexts()).map((t) => t.trim())).toEqual(['Stats', 'Services', 'Logs', 'Usage'])
     await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup \d+ seconds? old, test restore passed yesterday$/)
@@ -75,7 +76,7 @@ test.skipIf(!behaviour)('a machine that is off has a day before its copy is call
   const p = await f.page('desktop', { theme: 'dark' })
   try {
     await machines(p, () => ({ laptop: copy(20 * 3600, { verify: passed() }) }), false)
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await button(p).click()
     await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup 20 hours old, test restore passed yesterday')
     expect(await button(p).locator('.count-badge').count()).toBe(0)
@@ -90,7 +91,7 @@ test.skipIf(!behaviour)('only a later restore can clear a failure, independently
     const at = Date.now() - 600_000
     const made = (cutAt: number, ok: boolean, proofAt: number) => ({ laptop: { cutAt, ageSeconds: 1, level: ok ? 'green' : 'red', verify: { ok, at: proofAt, seconds: 12 } } })
     await machines(p, () => made(at, false, at))
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await button(p).click()
     await expect.poll(() => line(p, 'Laptop').innerText()).toContain('failed its test restore')
     changed({ laptop: { ...made(at + 1000, true, at - 1).laptop, ageSeconds: 75 } })
@@ -114,7 +115,7 @@ test.skipIf(!behaviour)('its age grows on by itself, whatever the clock says; wh
     const replicas = { laptop: { ...copy(15), verify: passed() } }
     await machines(p, () => replicas)
     await p.route('**/client/services', (r) => offline ? r.abort() : r.fulfill({ json: { available: true, services: [], replicas } }))
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await button(p).click()
     await line(p, 'Laptop').waitFor()
     await p.clock.setSystemTime(new Date('2044-01-01T00:00:00Z'))
@@ -137,7 +138,7 @@ test.skipIf(!ready)('Ask agent opens a filled-in message to the thread that look
       await r.continue()
     })
     await machines(p, () => ({ laptop: copy(9 * 86_400 + 60, { unit: 'hub-copy@laptop.service', stopped: { why: 'limit', bytes: 11_500_000_000 } }) }))
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await button(p).click()
     const ask = line(p, 'Laptop').getByRole('button', { name: 'Ask agent' })
     await ask.click()
@@ -171,9 +172,7 @@ for (const theme of ['dark', 'vocorum'] as const) for (const size of ['desktop',
     const p = await f.page(size, theme === 'dark' ? { theme } : {})
     try {
       await machines(p, () => ({ studio: copy(4, { verify: passed() }), laptop: copy(9 * 86_400 + 60, { unit: 'hub-copy@laptop.service', stopped: { why: 'limit', bytes: 11_500_000_000 } }) }))
-      await f.go(p, '#/overview')
-      await p.locator('.db-machine .db-copy').first().waitFor()
-      await still(p, `copies-dashboard-${size}-${theme}`)
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
       if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
       await (size === 'phone' ? button(p).first().tap() : button(p).first().click())
       await line(p, 'Laptop').waitFor()

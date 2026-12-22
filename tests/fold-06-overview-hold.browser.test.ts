@@ -1,11 +1,13 @@
-// Row 6 of the fold defaults: while the pointer rests on the Overview
-// its rows keep their places. A session that starts waiting on him moves up to "Needs you" when
-// the pointer leaves, not under it. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
+// Row 6 of the fold defaults: while the pointer rests on Agents
+// its rows keep their places. A session that starts waiting on him leaves Running when the
+// pointer leaves, not under it; the count on Waiting says it at once. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, places, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 const FOOTER = '-# *kimaki ⋅ main ⋅ 1m 2s ⋅ 9% ⋅ claude-opus-5-5*'
@@ -26,8 +28,8 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
-const row = (p: Page, title: string) => p.locator('.ov-item', { hasText: title })
-const rows = (p: Page) => places(p, '.overview .ov-item').then((all) => all.map((place) => place.replace(/^.* @ /, '')))
+const row = (p: Page, title: string) => p.locator('.agents-panel .run-row', { hasText: title })
+const rows = (p: Page) => places(p, '.agents-panel .run-row').then((all) => all.map((place) => place.replace(/^.* @ /, '')))
 let asked = 0
 async function ask(title: string) {
   asked++
@@ -36,27 +38,31 @@ async function ask(title: string) {
   await f.hub.events.flush()
 }
 
-test.skipIf(!behaviour)('a session that starts waiting moves up only when the pointer leaves the Overview', async () => {
+test.skipIf(!behaviour)('a session that starts waiting leaves the running rows only when the pointer does', async () => {
   const p = await f.page()
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
+  await openDashboardTab(p, 'Running')
   const target = row(p, 'Split the router')
   await target.waitFor()
   const box = (await target.boundingBox())!
   await p.mouse.move(box.x + 60, box.y + 12)
   await p.waitForTimeout(200)
   const before = await rows(p)
+  const waits = async () => Number(await p.locator('.agents-panel [role=tab] .count-badge').innerText().catch(() => 0)), waiting = await waits()
   await ask('Pin the test runner')
   await p.waitForTimeout(1500)
   expect(await rows(p)).toEqual(before)
-  expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.ov-item')?.textContent, [box.x + 60, box.y + 12])).toContain('Split the router')
+  expect(await waits()).toBe(waiting + 1)
+  expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.run-row')?.textContent, [box.x + 60, box.y + 12])).toContain('Split the router')
   await p.mouse.move(box.x + 60, 5)
-  await expect.poll(() => p.locator('.ov-section', { hasText: 'Needs you' }).locator('.ov-item', { hasText: 'Pin the test runner' }).count()).toBe(1)
+  await row(p, 'Pin the test runner').waitFor({ state: 'detached' })
   await p.context().close()
 }, 60_000)
 
 test.skipIf(!stills)('stills: a session starts waiting while his pointer rests on a row', async () => {
   const p = await f.page()
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
+  await openDashboardTab(p, 'Running')
   const target = row(p, 'Split the router')
   await target.waitFor()
   await p.waitForTimeout(500)

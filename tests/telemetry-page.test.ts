@@ -30,7 +30,6 @@ test('a view is a kind of place, never which one', () => {
   expect(viewOf('#/c/1400000000000000123', (id) => kinds[id])).toBe('thread')
   expect(viewOf('#/c/1400000000000000456', (id) => kinds[id])).toBe('chat')
   expect(viewOf('#/c/1400000000000000123?board=1', (id) => kinds[id])).toBe('thread:board')
-  expect(viewOf('#/overview')).toBe('overview')
   expect(viewOf('#/inbox')).toBe('mentions')
   expect(viewOf('#/x/dashboard')).toBe('page:dashboard')
   expect(viewOf('#pair=ABCDEFGHJK')).toBe('other')

@@ -29,7 +29,7 @@ import { closeFolders, openFolders } from './open-folders.ts'
 import { isFolder, type ServerFolder } from '../../src/server-order.ts'
 import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
-import { Overview, useWaiting } from './Overview.tsx'
+import { useWaiting } from './Overview.tsx'
 import { ServicesPanel, type ServicesScope } from './Services.tsx'
 import { useCopyTrouble } from './Replicas.tsx'
 import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, waitKey, type DashboardView } from './Dashboard.tsx'
@@ -244,7 +244,7 @@ const takeRoute: { current: (() => void) | null } = { current: null }
 // this reads as the tap not taken.
 const OPEN_WAIT_MS = 250
 function navigate(next: string) {
-  goTo(next === 'overview' || next === 'inbox' ? `#/${next}` : next.startsWith('x:') ? `#/x/${next.slice(2)}` : `#/c/${next}`, () => takeRoute.current?.())
+  goTo(next === 'inbox' ? `#/${next}` : next.startsWith('x:') ? `#/x/${next.slice(2)}` : `#/c/${next}`, () => takeRoute.current?.())
 }
 
 // Runs as the route changes, before anything renders for the new one (the chat stack's copy).
@@ -264,9 +264,19 @@ function stampEntry() {
   history.replaceState({ ...history.state, vocorumRoute: entries.at }, '')
 }
 
+// The Dashboard was a page of its own at this address (Xipz took it out, 22 Dec: Agents and Machines hold what it had).
+// An old link, a bookmark, a restored window or an entry of before the update leads to his last chat.
+const OLD_DASHBOARD = '#/overview'
+const lastChat: { current: () => string | null } = { current: () => null }
+function leaveOldDashboard() {
+  if (location.hash !== OLD_DASHBOARD) return
+  const id = lastChat.current()
+  history.replaceState(history.state, '', id ? `#/c/${id}` : '#/')
+}
+
 function useRoute(): [string | null, (id: string) => void] {
-  const read = () => (location.hash === '#/overview' ? 'overview' : /^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
-  const [id, setId] = useState(read)
+  const read = () => (/^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
+  const [id, setId] = useState(() => (leaveOldDashboard(), read()))
   useEffect(() => {
     let taken = read()
     if (typeof history.state?.vocorumRoute !== 'number') {
@@ -277,20 +287,26 @@ function useRoute(): [string | null, (id: string) => void] {
     const onHash = () => {
       // Inbox links open a panel over the current route. Keep the chat and its draft mounted.
       if (location.hash === '#/inbox' || location.hash.startsWith('#/requests/')) return
-      const next = read()
+      const old = location.hash === OLD_DASHBOARD
       const at = history.state?.vocorumRoute
+      // Followed from the chat it would lead to: no entry of its own, or the next Back would do nothing.
+      if (old && typeof at !== 'number' && taken && taken === lastChat.current()) return void history.back()
+      const next = old ? lastChat.current() : read()
       if (typeof at !== 'number') stampEntry()
       else {
         const back = at < entries.at
         entries.at = at
         entryRoutes.set(at, next)
-        if (next && next !== taken && withdrawn(next) && (back ? at > entries.first : at < entries.last)) {
+        // An old Dashboard entry is stepped over also from before a reload: the entry under it is this window's too.
+        const gone = Boolean(next && next !== taken && withdrawn(next))
+        if (back ? at > (old ? 1 : entries.first) && (old || gone) : at < entries.last && (old || gone)) {
           if (back) history.back()
           else history.forward()
           return
         }
       }
       entryRoutes.set(entries.at, next)
+      leaveOldDashboard()
       // An entry history only passes through (layers.ts) is not drawn: the route is taken where the
       // steps end, which may have the same address and then no event of its own.
       if (passingEntry()) return void afterLanding(ended)
@@ -2177,8 +2193,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     <nav ref={sidebar} className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
       {guilds.length > 0 && (
         // A rail entry above the line is open: no server shows as the open one.
-        <ServerRail current={guild} open={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} onPress={serverPress} onFolder={folderPress} onLift={() => setSheet(null)} onAdd={state.features?.includes('make-server') ? () => setAdding(true) : undefined}>
-          {state.private_channels && <DmRail current={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} />}
+        <ServerRail current={guild} open={current === 'inbox' || railPick ? null : guild} onGuild={onGuild} onPress={serverPress} onFolder={folderPress} onLift={() => setSheet(null)} onAdd={state.features?.includes('make-server') ? () => setAdding(true) : undefined}>
+          {state.private_channels && <DmRail current={current === 'inbox' || railPick ? null : guild} onGuild={onGuild} />}
           <GlobalRail railPick={railPick} onOpen={onOpen} />
         </ServerRail>
       )}
@@ -2785,7 +2801,7 @@ function Main() {
   // shows that channel rather than leaving the list over it.
   useEffect(() => {
     const onHash = () => {
-      if (isPhone() && /^#\/(c\/|overview$|inbox$)/.test(location.hash)) {
+      if (isPhone() && /^#\/(c\/|inbox$)/.test(location.hash)) {
         // A link to a message in the current chat skips beforeRoute.
         opening.current++
         navTurn(0)
@@ -2808,6 +2824,10 @@ function Main() {
   const showChannels = () => (isPhone() ? backRef.current() : toggleColumn('side', false))
   const viewer = navigationViewer(state)
   const guildKey = `guild:${viewer}`, lastKey = `lastByGuild:${viewer}`
+  lastChat.current = () => {
+    const id = (JSON.parse(localStorage.getItem(lastKey) ?? '{}') as Record<string, string>)[localStorage.getItem(guildKey) ?? '']
+    return id && store.channel(id) ? id : null
+  }
   const [guildPick, setGuildPick] = useState(() => localStorage.getItem(guildKey) ?? '')
   // Each server's last chat as this start found it: with no address the app opens where it was closed, as Discord
   // does. Read once, so the first entry stays that chat when Back returns to it.
@@ -2819,7 +2839,7 @@ function Main() {
   const openGuild = destination && (destination.guild_id ?? state?.guild.id)
   const linkOnly = Boolean(current && destination && opened[current] === destination)
   useEffect(() => {
-    if (!openGuild || !current || current === 'overview' || current === 'inbox') return
+    if (!openGuild || !current || current === 'inbox') return
     setGuildPick(openGuild)
     localStorage.setItem(guildKey, openGuild)
     // Link-only chats do not replace the last selectable row on the rail.
@@ -2854,7 +2874,7 @@ function Main() {
     if (isPhone()) navSlide(drawer ? 0 : 1, drawer ? 1 : 0)
   }, [drawer])
   // Phones: from one chat straight to another (a thread from its channel, a session from
-  // Overview or Mentions, a notification, a link) the new one pushes over the old, and Back pops
+  // Agents or the Inbox, a notification, a link) the new one pushes over the old, and Back pops
   // back to it; with nothing left on the stack Back shows the list (chat-stack.ts).
   const route = useRef(current)
   const listed = useRef(drawer)
@@ -2893,10 +2913,10 @@ function Main() {
   useLayoutEffect(() => {
     if (current && store.channel(current)) visitedRoutes.add(current)
   }, [current, state])
-  // A route Back can still go to: a chat he can see, Overview, an extension's page he may open.
-  const reachable = (id: string) => id === 'overview' || (id.startsWith('x:')
+  // A route Back can still go to: a chat he can see, an extension's page he may open.
+  const reachable = (id: string) => id.startsWith('x:')
     ? Boolean(pageAt(id, state?.hub_owner === true))
-    : Boolean(store.channel(id)))
+    : Boolean(store.channel(id))
   useLayoutEffect(() => {
     if (!state) return
     chatStack.retain(reachable)
@@ -3104,7 +3124,7 @@ function Main() {
   useEffect(() => {
     setPanel((p) => {
       if (!p || !('channelId' in p) || p.kind === 'threads' || p.kind === 'workspace' || p.kind === 'search') return p
-      if (!current || current === 'overview' || current === 'inbox') return null
+      if (!current || current === 'inbox') return null
       return p.kind === 'split' ? (p.channelId === current ? null : p) : { ...p, channelId: current }
     })
   }, [current])
@@ -3147,7 +3167,7 @@ function Main() {
     const onHash = (followed: boolean) => {
       const mentions = location.hash === '#/inbox'
       if (!mentions && !/^#\/requests\/[0-9a-f]{12}$/.test(location.hash)) return
-      const back = current?.startsWith('x:') ? `#/x/${current.slice(2)}` : current === 'overview' ? '#/overview' : current ? `#/c/${current}` : '#'
+      const back = current?.startsWith('x:') ? `#/x/${current.slice(2)}` : current ? `#/c/${current}` : '#'
       history.replaceState(history.state, '', back)
       // A link followed in the app added an entry: not a Back step of its own (layers.ts).
       if (followed) linkEntry()
@@ -3201,7 +3221,7 @@ function Main() {
   // A chat no list shows (a test fixture) is not a recent visit either: it opens by its link alone.
   const routeListed = Boolean(current && state && (byId(state.channels, current) || byId(state.threads, current)))
   useEffect(() => {
-    if (current && current !== 'overview' && current !== 'inbox' && routeListed) rememberVisit(current)
+    if (current && current !== 'inbox' && routeListed) rememberVisit(current)
   }, [current, routeListed])
   // A link to a chat no list shows opens it by id rather than another channel.
   const lookupAccess = useStore(d => d.accessVersion)
@@ -3364,7 +3384,7 @@ function Main() {
   }, [])
 
   useEffect(() => connectEvents((t, d) => store.apply(t, d), (focus) => void store.resync(focus), (online) => store.setOnline(online)), [])
-  useFocusReporting(current && current !== 'overview' && current !== 'inbox' ? current : null)
+  useFocusReporting(current && current !== 'inbox' ? current : null)
   // A chat opened from outside the list. The chat a phone keeps under its list is already the
   // route, so no hashchange comes to close the list over it.
   const reveal = (channelId: string) => {
@@ -3490,7 +3510,6 @@ function Main() {
         <LoadingMark />
       </div>
     )
-  const overview = current === 'overview'
   const page = pageAt(current, state.hub_owner === true)
   const jump = (channelId: string, messageId: string) => {
     if (panel && RETURNING.has(panel.kind)) leaving.current = { panel, route: current, entry: entries.at, same: channelId === current }
@@ -3504,13 +3523,13 @@ function Main() {
   const jumpNow = kept && jumpTo?.link && !store.data.messages[jumpTo.channelId]?.list.some((m) => m.id === jumpTo.messageId) ? null : jumpTo
   // Direct messages picked with none open: their own empty page, not some server's channel.
   const unresolved = Boolean(current && /^\d+$/.test(current) && !routed)
-  const dmHome = !overview && !page && guildPick === DM_GUILD && !routed && !unresolved
+  const dmHome = !page && guildPick === DM_GUILD && !routed && !unresolved
   // A link to a chat no list has: nothing in its place until the hub says what it is.
   const asking = unresolved && current && current.length <= 20 && opened[current] === undefined
   const guildIds = [...store.guilds().map((g) => g.id), ...(state.private_channels ? [DM_GUILD] : [])]
   // An empty server must not inherit another server's chat or search target.
   const chooseChannel = !current && location.hash === '#/channels'
-  const channel = overview || page || dmHome || unresolved || chooseChannel ? undefined : routed || state.channels.find((c) => c.type === 0 && (!guildIds.includes(guildPick) || (c.guild_id ?? state.guild.id) === guildPick))
+  const channel = page || dmHome || unresolved || chooseChannel ? undefined : routed || state.channels.find((c) => c.type === 0 && (!guildIds.includes(guildPick) || (c.guild_id ?? state.guild.id) === guildPick))
   searchHere.current = channel?.id ?? null
   // The server shown in the sidebar: the open channel's, else the one picked last.
   const activeGuild = guildIds.includes(guildPick) ? guildPick : channel?.guild_id && guildIds.includes(channel.guild_id) ? channel.guild_id : state.guild.id
@@ -3575,14 +3594,14 @@ function Main() {
 
   // Where you are, for the desktop app's title bar and the browser tab (Discord's "#general | Server").
   // A chat opened from a rail entry's own column is still that entry's place, not its server's.
-  const placeEntry = page ?? (!overview && railPick ? extensions.find((e) => e.id === railPick) : undefined)
-  const placeName = overview ? 'Dashboard' : placeEntry ? (placeEntry.title ?? placeEntry.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
-  const here = overview || page || !channel ? null : isDm(channel) ? `@${dmName(channel, state.me.id)}` : THREAD_TYPES.has(channel.type) ? plain(channel.name ?? '') : `#${channel.name ?? ''}`
+  const placeEntry = page ?? (railPick ? extensions.find((e) => e.id === railPick) : undefined)
+  const placeName = placeEntry ? (placeEntry.title ?? placeEntry.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
+  const here = page || !channel ? null : isDm(channel) ? `@${dmName(channel, state.me.id)}` : THREAD_TYPES.has(channel.type) ? plain(channel.name ?? '') : `#${channel.name ?? ''}`
   const selectedRole = roleSheet && channel?.id === roleSheet.channelId && here ? rolesIn(state, channel).find(r => r.id === roleSheet.id) : null
   if (roleSheet && !selectedRole) setRoleSheet(null)
   const holders = selectedRole && channel ? new Set(state.members?.[channel.guild_id ?? state.guild.id]?.filter(m => m.roles.includes(selectedRole.id)).map(m => m.user_id)) : null
-  const placeGuild = overview || placeEntry || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
-  const placeMark: PlaceMark | null = overview ? { glyph: 'eye' } : placeEntry ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : { image: guildPicture(placeGuild), initials: initials(placeName) }
+  const placeGuild = placeEntry || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
+  const placeMark: PlaceMark | null = placeEntry ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : { image: guildPicture(placeGuild), initials: initials(placeName) }
   const placeKey = JSON.stringify(placeMark)
   useEffect(() => {
     setPlace(placeName, placeMark)
@@ -3605,12 +3624,10 @@ function Main() {
       <BulkModelHost />
       <OpenDashboard.Provider value={showDashboard}>
         <Profiler id="sidebar" onRender={rendered}>
-          <Sidebar state={state} current={overview ? 'overview' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onSwitch={() => setSwitcher('switcher')} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
+          <Sidebar state={state} current={page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onSwitch={() => setSwitcher('switcher')} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
         </Profiler>
       </OpenDashboard.Provider>
-      {overview ? (
-        <Overview onMenu={showChannels} onOpen={open} onSearch={() => setPanel({ kind: 'search' })} />
-      ) : page?.Page ? (
+      {page?.Page ? (
         <page.Page key={`x${page.id}`} onMenu={showChannels} onOpen={open} />
       ) : channel && channel.type === 2 ? (
         <VoiceView

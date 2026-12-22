@@ -1,5 +1,5 @@
 // Phones: the chats gone through one from another (a thread from its channel, a session from
-// Overview or Mentions, a notification, a link), so Back returns to the one before, as Discord's
+// Agents or the Inbox, a notification, a link), so Back returns to the one before, as Discord's
 // app does. Opening a chat from the list starts again; going back to a chat already on the stack
 // drops what was above it (A, B, A is just A); the stack keeps the last few; it lives for the
 // tab, so a reload keeps it. When it is empty, Back shows the list.

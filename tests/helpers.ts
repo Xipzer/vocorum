@@ -151,18 +151,10 @@ export async function rewriteState(target: Page | BrowserContext, edit: (state: 
   })
 }
 
-// To a page of the app by its address. A freshly paired app with a session waiting takes itself
-// to the Overview once its sessions load, and a navigation sent from outside at that moment is
-// dropped in favour of the page's own. A page found on the Overview when it was sent elsewhere
-// is sent again from inside, which cannot be dropped.
-export async function visit(page: { goto(url: string): Promise<unknown>; evaluate<T>(fn: (arg: string) => T, arg: string): Promise<T> }, url: string) {
-  await page.goto(url)
-  const hash = new URL(url).hash
-  if (hash && hash !== '#/overview') await page.evaluate((hash) => {
-    const { location } = globalThis as unknown as { location: { hash: string } }
-    if (location.hash === '#/overview') location.hash = hash
-  }, hash)
-}
+/** A page of the app that is no chat, for the hub's owner. */
+export const NO_CHAT = '#/x/terminal'
+
+export const visit = (page: { goto(url: string): Promise<unknown> }, url: string) => page.goto(url)
 
 // Browser tests never reach the internet. Chromium starts with no way out: names other than this
 // computer's do not resolve and everything else goes to a proxy nobody answers. A page asking for

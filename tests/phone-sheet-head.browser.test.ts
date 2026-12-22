@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 let bare = ''
@@ -61,8 +62,8 @@ const SURFACES: Surface[] = [
   // (Settings.tsx): no arrow, and no X on a touch screen.
   { name: 'Server Settings', mode: 'drawer', host: '.settings-push:not([data-away])', open: async p => { await list(p); await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).tap() } },
   { name: 'a Settings page', mode: 'pushed', host: '.settings-push.page', open: async p => { await list(p); await tap(p, '.user-panel-me'); await tap(p, '.profile-dock button'); await p.locator('.settings-phone-row').filter({ hasText: /^Appearance/ }).first().tap() } },
-  // The Dashboard is a page in the chat's place: its way to the channels is the chat's own.
-  { name: 'the Dashboard', mode: 'pushed', host: '.chat.overview .chat-header', open: p => f.go(p, '#/overview'), chat: true },
+  // The Terminal is a page in the chat's place: its way to the channels is the chat's own.
+  { name: 'the Terminal', mode: 'pushed', host: '.chat.terminal-page .chat-header', open: p => f.go(p, NO_CHAT), chat: true },
   { name: 'Settings', mode: 'drawer', host: '.settings-push.list', open: async p => { await list(p); await tap(p, '.user-panel-me'); await tap(p, '.profile-dock button') } },
   { name: 'Agents', mode: 'drawer', host: '.agents-panel', open: async p => { await list(p); await tap(p, '.user-panel > .agents-button') } },
   { name: 'Machines', mode: 'drawer', host: '.machines-panel', open: async p => { await list(p); await tap(p, '.user-panel > .machines-button') } },

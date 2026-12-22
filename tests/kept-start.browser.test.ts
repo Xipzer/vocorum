@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
-import { pairedDevice } from './helpers.ts'
+import { pairedDevice, NO_CHAT } from './helpers.ts'
 
 let f: Fold
 const shots = process.env['HUB_SCREENSHOTS']
@@ -233,7 +233,7 @@ test.skipIf(!behaviour)('what he read after the last save is still read, and is 
   await p.unroute('**/client/**'); await lose()
   await start(p, before)
   await p.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...a) { if (this.name === 'start') throw new Error('off'); return put.apply(this, a as [any, any]) } })
-  await p.goto('about:blank'); await p.goto(`${f.origin}/#/overview`)
+  await p.goto('about:blank'); await p.goto(`${f.origin}/${NO_CHAT}`)
   await note(p).filter({ hasText: 'Last updated' }).waitFor({ timeout: 9000 })
   await back()
   await expect.poll(async () => (await f.hub.store.readState(f.owner))[id], { timeout: 15_000 }).toBe(two.id)

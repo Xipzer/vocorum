@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit, NO_CHAT } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -129,7 +129,7 @@ test.skipIf(!ready)('phone: Back to the list, the stack pushed and popped, and a
   expect(await field(page), 'a chat popped').toBe(null)
   // Any other route: the overview.
   await type(page)
-  await page.evaluate(() => { location.hash = '#/overview' })
+  await page.evaluate((page) => { location.hash = page }, NO_CHAT)
   await settled(page)
   await after(page)
   expect(await field(page), 'to the overview').toBe(null)

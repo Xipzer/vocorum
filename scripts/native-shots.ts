@@ -29,8 +29,10 @@ await demo.hub.twin.simulateUserUpdate({ userId: demo.owner, globalName: 'Sam' }
 
 // The phone's channel list is a sheet over the open conversation, opened by its Channels button.
 const openChannels = `[...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent ?? '').trim() === 'Channels')?.click()`
+// What needs you: Agents on its Waiting tab. Its button is under the channel list on a phone, in the bar on an iPad.
+const openWaiting = `document.querySelector('.agents-button')?.click(); setTimeout(() => [...document.querySelectorAll('.agents-panel [role=tab]')].find((t) => t.textContent.startsWith('Waiting'))?.click(), 500)`
 const shots: Array<[string, string, string, string?]> = [
-  ['overview', '#/overview', 'Needs you'],
+  ['overview', `#/c/${demo.t1.id}`, 'Pushed, and added', openWaiting],
   ['thread', `#/c/${demo.t1.id}`, 'Pushed, and added'],
   ['question', `#/c/${demo.t2.id}`, 'How should old blog links'],
   ['admin', `#/c/${demo.adminChannel.id}`, 'Revoking it signs it out'],

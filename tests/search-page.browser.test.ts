@@ -11,7 +11,7 @@ import { AttachmentBuilder, ChannelType, type TextChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { appKeyboard, behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold, type Size } from './fold-kit.ts'
-import { rewriteState, shownText, shownTexts } from './helpers.ts'
+import { rewriteState, shownText, shownTexts, NO_CHAT } from './helpers.ts'
 import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
@@ -37,14 +37,15 @@ const tabs = (p: Page) => p.locator('.search-tab').allInnerTexts()
 // keyboard lies over the page and the message box carries a transform (what his devices run).
 const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<void>, timeout = 90_000) => { for (const [mode, app] of MODES) test.skipIf(!behaviour)(`${title} (as ${mode})`, () => body(app, mode), timeout) }
 
-// From the server (the Overview's search) or, on a phone, from a channel's header.
+// From a channel's header; the server is that search with its channel taken off.
 const IPAD = { width: 1376, height: 1032 }
 async function open(from: 'server' | 'channel', { app = {}, theme = 'vocorum', recent = [], size = 'phone', id = f.demo.kimaki.id }: { app?: AppMode; theme?: 'vocorum' | 'dark'; recent?: string[]; size?: Size; id?: string } = {}) {
   const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true, ...app })
-  await f.go(p, from === 'server' ? '#/overview' : `#/c/${id}`)
+  await f.go(p, `#/c/${id}`)
   if (recent.length) await p.evaluate(({ key, list }) => localStorage.setItem(key, JSON.stringify(list)), { key: await historyKey(p), list: recent })
   await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
   await field(p).waitFor()
+  if (from === 'server') await p.getByRole('button', { name: 'Search the whole server' }).tap()
   return p
 }
 
@@ -334,7 +335,7 @@ inBoth('an iPad: search opens as a whole page with its field in it, focused, and
 
 test.skipIf(!behaviour)('a direct message: its header search is "Search in @name", scoped to that conversation', async () => {
   const p = await f.page('desktop')
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   const dm = await p.evaluate(() => fetch('/client/dms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'workstation' }) }).then((r) => r.json() as Promise<{ id: string }>))
   const asked: URLSearchParams[] = []
   p.on('request', (r) => { if (r.url().includes('/client/search?')) asked.push(new URL(r.url()).searchParams) })

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -20,7 +21,7 @@ const offer = (p: Page) => p.locator('.open-here')
 test.skipIf(!behaviour)('a chat goes from the phone to the computer, and opens there when he presses it', async () => {
   const phone = await f.page('phone', { theme: 'dark' }), desk = await f.page('desktop', { theme: 'light' })
   await f.go(phone, '#/channels')
-  await f.go(desk, '#/overview')
+  await f.go(desk, NO_CHAT)
   await phone.locator('.sidebar .channel', { hasText: 'website' }).click({ button: 'right' })
   await item(phone, LABEL).click()
   await item(phone, 'desktop').waitFor()
@@ -32,7 +33,7 @@ test.skipIf(!behaviour)('a chat goes from the phone to the computer, and opens t
   if (process.env['LOOK']) { await desk.waitForTimeout(400); await desk.screenshot({ path: `${process.env['LOOK']}/offer-1440.png` }) }
   // It takes nothing over, and it stays longer than a message's notice would.
   await desk.waitForTimeout(5500)
-  expect(await desk.evaluate(() => location.hash)).toBe('#/overview')
+  expect(await desk.evaluate(() => location.hash)).toBe(NO_CHAT)
   await offer(desk).getByRole('button', { name: /Open website/ }).click()
   await desk.locator('.message', { hasText: 'The plan' }).waitFor()
   expect(await offer(desk).count()).toBe(0)

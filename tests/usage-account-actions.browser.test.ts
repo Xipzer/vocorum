@@ -6,7 +6,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { hold } from './usage-fixture.ts'
-import { shownText } from './helpers.ts'
+import { shownText, NO_CHAT } from './helpers.ts'
 
 let f: Fold
 const max = { id: 'claude:someone@example.test', provider: 'Claude', kind: 'plan', name: 'Max', account: 'someone@example.test', hint: 'someone@example.test', status: 'ok', active: false, limits: [{ id: '5h', label: '5-hour limit', used: 42 }], threads: [], read_at: 1000 }
@@ -41,7 +41,7 @@ async function hub(p: Page) {
 }
 
 async function usage(p: Page) {
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   await p.locator('.machines-button').first().click()
   await p.getByRole('tab', { name: 'Usage' }).click()
   await p.locator('.machines-panel .db-account-row', { hasText: 'Agents key' }).waitFor()

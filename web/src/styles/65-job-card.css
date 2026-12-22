@@ -1,7 +1,7 @@
 /* A long job's live card and its line above the message box (JobCard.tsx), in the theme's tokens. */
 .job-bar-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; line-height: 18px; color: var(--text); }
 .job-bar-head .num { color: var(--text-muted); }
-/* Every bar that fills: 4 high (6 on a job's card), on the ground the Dashboard's meters have, in the accent's mark. */
+/* Every bar that fills: 4 high (6 on a job's card), on the ground a machine's meters have, in the accent's mark. */
 .job-track, .update-progress, .connect-progress { display: block; height: 4px; border-radius: 3px; background: var(--fill-control-hover); overflow: hidden; }
 :is(.job-track, .update-progress, .connect-progress) > i { display: block; height: 100%; border-radius: inherit; background: var(--accent-mark); transition: width calc(var(--fast) * 3) var(--ease-out); }
 .job-track { height: 6px; margin-top: 4px; }

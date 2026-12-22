@@ -6,6 +6,7 @@ import type { Locator } from 'playwright-core'
 import sharp from 'sharp'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
+import { searchServer } from './whole-server-search.ts'
 
 let f: Fold, png: Buffer
 beforeAll(async () => {
@@ -49,11 +50,11 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 834, 1366]) {
           requested.push(new URL(r.request().url()).pathname)
           return r.fulfill({ contentType: 'image/png', body: png })
         })
-        await f.go(p, page ? `#/c/${dest}` : touch ? '#/overview' : `#/c/${f.demo.kimaki.id}`)
+        await f.go(p, page ? `#/c/${dest}` : `#/c/${f.demo.kimaki.id}`)
         const field = p.locator('.search-page-field input')
         if (page) await p.locator('.chat-header .chat-title').tap()
         else {
-          if (touch) await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+          if (touch) await searchServer(p)
           else await p.keyboard.press('Control+Shift+f')
           await field.fill('boats')
         }
@@ -175,10 +176,11 @@ for (const theme of ['vocorum', 'dark']) for (const scope of ['channel', 'server
         if (u.search && ['sample-24.png', 'sample-26.png'].includes(name)) await hold.promise
         await r.fulfill({ body: png, contentType: 'image/png' }).catch(() => {})
       })
-      await f.go(p, scope === 'server' ? '#/overview' : `#/c/${channel}`)
+      await f.go(p, `#/c/${channel}`)
       if (scope === 'page') await p.locator('.chat-header .chat-title').tap()
       else {
-        await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+        if (scope === 'server') await searchServer(p)
+        else await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
         await field.fill('boats')
       }
       const media = p.getByRole('tab', { name: 'Media', exact: true })

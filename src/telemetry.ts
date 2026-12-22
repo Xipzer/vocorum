@@ -102,7 +102,7 @@ export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: st
 // felt: the batch is a "felt wrong" mark (FELT).
 export type TelemetryBatch = { at: number; sent: number; session: string; size: [number, number]; app: string; ui?: string; dropped: number; felt?: 'wrong'; events: TelemetryEvent[] }
 
-export const VIEWS = new Set(['home', 'other', 'overview', 'mentions', 'chat', 'channel', 'thread', 'dm', 'voice', 'forum'])
+export const VIEWS = new Set(['home', 'other', 'mentions', 'chat', 'channel', 'thread', 'dm', 'voice', 'forum'])
 export const STATES = new Set(['left', 'right', 'up', 'down', 'front', 'back', 'hidden', 'shown', 'resumed', 'online', 'offline', 'changed', 'open', 'none'])
 const TAGS = new Set('a article aside audio blockquote body button canvas code dd details dialog div dl dt em fieldset figure footer form h1 h2 h3 h4 h5 h6 header hr html i iframe img input label legend li main mark menu nav ol option p path picture pre progress section select small span strong summary svg table tbody td textarea tfoot th thead time tr ul video x'.split(' '))
 const ROLES = new Set('alert alertdialog application article banner button cell checkbox columnheader combobox complementary contentinfo dialog document feed figure form grid gridcell group heading img link list listbox listitem log main menu menubar menuitem menuitemcheckbox menuitemradio navigation none note option presentation progressbar radio radiogroup region row rowgroup rowheader scrollbar search searchbox separator slider spinbutton status switch tab table tablist tabpanel textbox timer toolbar tooltip tree treegrid treeitem'.split(' '))

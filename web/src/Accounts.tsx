@@ -1,4 +1,4 @@
-// The logins and keys agents run on (Machines > Usage and the Dashboard), by machine, as Xipz chose on 22 Dec:
+// The logins and keys agents run on (Machines > Usage), by machine, as Xipz chose on 22 Dec:
 // each machine by its picture with what it runs on, then what is saved and not in use. One line each: its maker's
 // mark, a short name, how much of its nearest limit is used and when that is back. A press opens the rest of it and
 // what can be done; on a machine's line that begins with what else that machine can run on.
@@ -167,7 +167,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: numb
   }
   const room = accounts.filter(hasRoom).length
   return (
-    <section className="db-side-block db-accounts" aria-label="Accounts">
+    <section className="db-accounts" aria-label="Accounts">
       <AccountsHead name="Accounts" count={accounts.length}>{room} with room</AccountsHead>
       {machines.length > 0 && <div className="db-card">
         {machines.map(({ machine, slots }) => (

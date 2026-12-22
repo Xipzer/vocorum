@@ -260,28 +260,3 @@ test.skipIf(!behaviour)('a run that ends beside a count of what waits is ticked 
     expect(await p.locator('.strip-count').isVisible()).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)
-
-test.skipIf(!behaviour)('a figure on the dashboard rolls up for more and down for less, and stands still as it is first drawn', async () => {
-  const thread = await talk('Counted')
-  const p = await look('#/overview')
-  try {
-    const tile = p.locator('.db-tile', { hasText: 'need you' }).locator('b')
-    // A dash until the hub has answered.
-    await expect.poll(() => tile.innerText()).toMatch(/^\d+$/)
-    const before = Number(await tile.innerText()), size = await tile.boundingBox()
-    await tile.evaluate((el) => {
-      const rolls: string[] = []
-      Object.assign(window, { rolls })
-      new MutationObserver((records) => { for (const r of records) for (const n of r.addedNodes) if (n instanceof Element && n.classList.contains('roll-old')) rolls.push(`${n.textContent} ${String((el.querySelector('.roll > span')!.getAnimations()[0]!.effect as KeyframeEffect).getKeyframes()[0]!['transform'])}`) }).observe(el, { childList: true, subtree: true })
-    })
-    const rolls = () => p.evaluate(() => (window as unknown as { rolls: string[] }).rolls)
-    await p.waitForTimeout(500)
-    expect(await rolls()).toEqual([])
-    await thread.send(question('Ship it?'))
-    await expect.poll(rolls).toEqual([`${before} translateY(100%)`])
-    await expect.poll(() => tile.textContent()).toBe(String(before + 1))
-    expect((await tile.boundingBox())!.height).toBe(size!.height)
-    await f.hub.twin.simulateUserMessage({ channelId: thread.id, userId: f.owner, content: 'Yes.' })
-    await expect.poll(rolls).toEqual([`${before} translateY(100%)`, `${before + 1} translateY(-100%)`])
-  } finally { await p.context().close() }
-}, 60_000)

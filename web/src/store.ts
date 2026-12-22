@@ -449,7 +449,7 @@ class Store {
     return () => this.snapshotListeners.delete(listener)
   }
 
-  // State lists names. Overview and MACHINES_UPDATE carry registrations
+  // State lists names. loadOverview and MACHINES_UPDATE carry registrations
   // independently, so either can retire a machine before the next render.
   private fleetListeners = new Set<(removed: ReadonlySet<string>) => void>()
   onMachineSnapshot(listener: (removed: ReadonlySet<string>) => void) {

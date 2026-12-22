@@ -8,6 +8,7 @@ import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 let friendsGeneral = ''
@@ -31,7 +32,7 @@ beforeAll(async () => {
   }
   // Sent once he has been here: a hub he first opens starts with everything read.
   const first = await f.page()
-  await f.go(first, '#/overview')
+  await f.go(first, NO_CHAT)
   await first.context().close()
   await f.demo.website.send(`<@${f.owner}> the deploy needs your login`)
   await f.hub.twin.simulateUserMessage({ channelId: friendsGeneral, userId: f.demo.bot.user!.id, content: `<@${f.owner}> are you around tonight?` })
@@ -193,9 +194,6 @@ test.skipIf(!stills)('stills at 1440', async () => {
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.waitForTimeout(800)
   await still(p, '01-channel')
-  await f.go(p, '#/overview')
-  await p.locator('.ov-item').first().waitFor()
-  await still(p, '02-overview')
   await f.go(p, '#/inbox')
   await p.locator('.mentions-page :is(.cm-row, .mention-row)').first().waitFor()
   await still(p, '03-mentions')

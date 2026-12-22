@@ -7,6 +7,7 @@ import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 let other = ''
@@ -139,7 +140,7 @@ test.skipIf(!behaviour)('a thread header has no Services button; Machines opens 
     await expect.poll(() => rows(p)).toBe(0)
     expect(await tab(p, 'This thread').getAttribute('aria-selected')).toBe('true')
     // A page with no thread: no tabs, all of them.
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await expect.poll(() => rows(p)).toBe(3)
     expect(await panel(p).locator('.services-tabs').getByRole('tab').count()).toBe(0)
     // Back in a thread: This thread again.
@@ -244,7 +245,7 @@ test.skipIf(!behaviour)('the hub records a service\'s agents; a machine\'s direc
 
   const p = await f.page('desktop')
   try {
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     const dm = await p.evaluate(async () => (await (await fetch('/client/dms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'workstation' }) })).json()) as { id: string })
     await f.go(p, `#/c/${dm.id}`)
     await openDashboardTab(p, 'Services')
@@ -253,7 +254,7 @@ test.skipIf(!behaviour)('the hub records a service\'s agents; a machine\'s direc
     await tab(p, 'This agent').click()
     await expect.poll(() => panel(p).locator('.service-row').allInnerTexts()).toEqual([expect.stringContaining('footer-preview'), expect.stringContaining('site-preview')])
     // A page with no agent: no tabs, all of them.
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await expect.poll(() => panel(p).locator('.services-tabs').getByRole('tab').count()).toBe(0)
     await expect.poll(() => rows(p)).toBe(3)
   } finally {

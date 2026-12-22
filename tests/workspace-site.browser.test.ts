@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
-import { shownText, shownTexts } from './helpers.ts'
+import { shownText, shownTexts, NO_CHAT } from './helpers.ts'
 
 let f: Fold
 let work: ThreadChannel
@@ -185,7 +185,7 @@ test.skipIf(!behaviour && !stills)('Services lists every site an agent launched,
   ]
   await p.route('**/client/workspace', (r) => r.fulfill({ json: { items: launched } }))
   await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`), site('docs', 'Docs site', 'stopped', 4321, `${SITE}/`)], 'importer')
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   await openDashboardTab(p, 'Services')
   const panel = p.locator('.side-panel')
   await panel.locator('.service-head', { hasText: 'Sites' }).waitFor()
@@ -212,7 +212,7 @@ test.skipIf(!behaviour)('Services removes only the closed site when the next ref
       connected.resolve(() => client.send(JSON.stringify({ t: 'WORKSPACE_ITEM_CLOSED', d: { thread_id: work.id, id: 'docs' } })))
     })
     await p.route('**/client/workspace', (r) => r.fulfill({ json: { items } }))
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await openDashboardTab(p, 'Services')
     const rows = p.locator('.side-panel .service-row .result-where', { hasText: 'Project' })
     await rows.nth(1).waitFor()

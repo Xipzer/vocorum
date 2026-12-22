@@ -23,18 +23,10 @@
   & .ov-item[data-selected=true] { background: var(--fill-selected); }
   & .ov-line { margin-block: 6px 2px; color: var(--text); font-size: 14px; line-height: 20px; }
   & .ov-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-  & .ov-where, & .ov-age, & .db-machine-state { color: var(--text-muted); }
+  & .ov-where, & .ov-age { color: var(--text-muted); }
   & .ov-open { font-weight: 600; }
   & .ov-main { min-width: 0; }
   & .ov-age { align-self: start; }
-  & .db-panel { margin: 8px 0; padding: 0; box-shadow: none; }
-  & .db-machines { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
-  & .db-machine { background: var(--dashboard-card); border: 1px solid var(--line-raised); border-radius: var(--r-group); padding: 12px; box-shadow: none; }
-  & .db-meters { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
-  & .db-meter { display: flex; flex-wrap: wrap; gap: 4px 6px; }
-  & .db-meter-track, & .db-meter-detail { flex-basis: 100%; }
-  & .db-machine-acts { margin-right: -4px; }
-  & .db-h { margin: 8px 0 12px; }
 }
 @media (hover: hover) {
   .dashboard-panel .ov-item:hover { background: var(--fill-hover); }

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type TextChannel } from 'discord.js'
 import { behaviour, ready, shots, stage, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 let friendsGeneral = ''
@@ -59,7 +60,7 @@ beforeAll(async () => {
   // starved machine), the hub may already have closed the idle keep-alive socket fetch reuses:
   // the pairing is tried once more on a reset, which says nothing about the page.
   const first = await f.page().catch((e: Error & { cause?: { code?: string } }) => (e.cause?.code === 'ECONNRESET' ? f.page() : Promise.reject(e)))
-  await f.go(first, '#/overview')
+  await f.go(first, NO_CHAT)
   await first.context().close()
   for (const [c, m] of read) await f.hub.store.setRead(f.owner, [[c, m]])
   // Old and never read: two FYIs in one chat; in another, a question with an FYI after it.

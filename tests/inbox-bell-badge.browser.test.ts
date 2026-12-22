@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import { readSecret } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice, NO_CHAT } from './helpers.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -49,7 +49,7 @@ check('the bell\'s count overlaps the bell\'s lower-right and moves nothing, on 
     await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
     const p = await context.newPage()
     p.setDefaultTimeout(8000)
-    await p.goto(`${owner.origin}/#/overview`)
+    await p.goto(`${owner.origin}/${NO_CHAT}`)
     // On a phone the user panel is in the channel drawer.
     if (name === 'phone') await p.getByRole('button', { name: 'Channels' }).first().click()
     const bell = p.locator('.user-panel > .inbox-button')
@@ -105,7 +105,7 @@ check('the bell swells once when something new needs him: not for what was there
         return animate.call(this, frames, options)
       }
     })
-    await p.goto(`${owner.origin}/#/overview`)
+    await p.goto(`${owner.origin}/${NO_CHAT}`)
     const count = p.locator('.user-panel > .inbox-button .num')
     return { context, count, swells: () => p.evaluate(() => (window as unknown as { swells: unknown[] }).swells) }
   }

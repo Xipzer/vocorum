@@ -28,6 +28,7 @@ const IN_PLACE: Array<[string, string, string]> = [
   ['App.tsx', "'', back)", "an Inbox link's address made the page's under the Inbox"],
   ['App.tsx', "'', `#/c/${m[1]}`)", "a message link's address made its chat's"],
   ['App.tsx', "'', `#/c/${to}`)", 'a chat taken away: its entry becomes the chat it went to'],
+  ['App.tsx', "'', id ? `#/c/${id}` : '#/')", "the old Dashboard page's address made his last chat's"],
   ['notify.ts', 'location.pathname + location.hash)', "a start's notification query, read and dropped"],
 ]
 test('only layers.ts writes a new address into history, but for the rewrites in place named here', () => {

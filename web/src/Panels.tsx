@@ -2453,7 +2453,7 @@ function useStarter(card: React.RefObject<HTMLElement | null>, threadId: string,
   return loaded ?? fetched ?? undefined
 }
 
-// The buttons of a mirrored question, as on the Overview: the answer goes without opening.
+// The buttons of a mirrored question, as in Agents: the answer goes without opening.
 function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (id: string) => void }) {
   const [chose, setChose] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -2842,7 +2842,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   })
   const all = [...state.channels, ...state.threads]
   const where = (id: string | null) => {
-    if (!id) return 'Overview'
+    if (!id) return ''
     if (id === channelId) return 'here'
     const c = all.find((x) => x.id === id)
     return c ? (state.threads.some((t) => t.id === id) ? plain(c.name ?? '') : `#${c.name}`) : 'elsewhere'
@@ -2863,7 +2863,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     // machine's passive activity belongs in the expanded profile there.
     if (compact) return notes
     if (u.bot && p?.activity && !p.machines?.length) notes.push(p.activity)
-    for (const d of p?.devices ?? []) notes.push(`${d.name}${d.visible ? '' : ' (away)'} · ${where(d.channel_id)}`)
+    for (const d of p?.devices ?? []) notes.push([`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)].filter(Boolean).join(' · '))
     if (u.bot && p?.machines?.length) notes.push(p.machines.map((m) => `${machineName(m.machine)}${m.online ? '' : ' (offline)'}`).join(', '))
     return notes
   }

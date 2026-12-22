@@ -7,7 +7,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
-import { listedThread, rewriteState } from './helpers.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
+import { listedThread, rewriteState, NO_CHAT } from './helpers.ts'
 
 let f: Fold
 let retrying: ThreadChannel
@@ -58,26 +59,28 @@ async function open(feature: boolean, theme: 'vocorum' | 'dark' = 'vocorum') {
       ws.send(JSON.stringify(frame))
     })
   })
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   // Failed threads are behind their channel's "N older" (LIST-009: only working, waiting or unread
   // ones are listed; the older row is marked failed). Unfolded, their own rows say how each failed.
   await listedThread(p, 'Nightly import', { channel: 'kimaki' })
   return p
 }
 const row = (p: Page, name: string) => p.locator('.sidebar .channel', { hasText: name })
-const overviewLine = (p: Page, name: string) => p.locator('.chat.overview').locator('.ov-item, .ovg-row', { hasText: name }).first()
+const agentLine = (p: Page, name: string) => p.locator('.agents-panel .ov-item', { hasText: name }).first()
 
-test.skipIf(!behaviour)('a run waiting to retry says so in the list, the Overview and the threads list, in the failure colour; a plain failure as before', async () => {
+test.skipIf(!behaviour)('a run waiting to retry says so in the list, Agents and the threads list, in the failure colour; a plain failure as before', async () => {
   const p = await open(true)
   // The channel list: the failure's edge for both, the words for each.
   await expect.poll(() => row(p, 'Nightly import').getAttribute('aria-description')).toBe('waiting to retry')
   expect(await row(p, 'Deploy the docs').getAttribute('aria-description')).toBe('failed')
   expect(await row(p, 'Nightly import').getAttribute('data-thread-activity')).toBe('failed')
-  // The Overview: under the failed ones, the retrying one says it waits to retry, before why.
-  await expect.poll(() => overviewLine(p, 'Nightly import').innerText()).toContain(`Waiting to retry: ${ERROR}`)
-  expect(await overviewLine(p, 'Deploy the docs').innerText()).not.toContain('Waiting to retry')
-  expect(await overviewLine(p, 'Deploy the docs').innerText()).toContain(ERROR)
+  // Agents: under the failed ones, the retrying one says it waits to retry, before why.
+  await openDashboardTab(p, 'Failed')
+  await expect.poll(() => agentLine(p, 'Nightly import').innerText()).toContain(`Waiting to retry: ${ERROR}`)
+  expect(await agentLine(p, 'Deploy the docs').innerText()).not.toContain('Waiting to retry')
+  expect(await agentLine(p, 'Deploy the docs').innerText()).toContain(ERROR)
   // The threads list of the channel: its line and its mark.
+  await p.keyboard.press('Escape')
   await row(p, 'Nightly import').click()
   await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Threads', exact: true }).click()
   const card = p.locator('.panel-thread', { hasText: 'Nightly import' })
@@ -92,16 +95,19 @@ test.skipIf(!behaviour)('a run waiting to retry says so in the list, the Overvie
 test.skipIf(!behaviour)('a hub that does not mark retrying runs: every failed run reads as failed', async () => {
   const p = await open(false)
   await expect.poll(() => row(p, 'Nightly import').getAttribute('aria-description')).toBe('failed')
-  await expect.poll(() => overviewLine(p, 'Nightly import').innerText()).toContain(ERROR)
-  expect(await overviewLine(p, 'Nightly import').innerText()).not.toContain('Waiting to retry')
+  await openDashboardTab(p, 'Failed')
+  await expect.poll(() => agentLine(p, 'Nightly import').innerText()).toContain(ERROR)
+  expect(await agentLine(p, 'Nightly import').innerText()).not.toContain('Waiting to retry')
   await p.context().close()
 }, 90_000)
 
 for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: the ${theme} theme`, async () => {
     const p = await open(true, theme)
-    await expect.poll(() => overviewLine(p, 'Nightly import').innerText()).toContain('Waiting to retry')
-    await still(p, `retrying-overview-${theme}`)
+    await openDashboardTab(p, 'Failed')
+    await expect.poll(() => agentLine(p, 'Nightly import').innerText()).toContain('Waiting to retry')
+    await still(p, `retrying-agents-${theme}`)
+    await p.keyboard.press('Escape')
     await row(p, 'Nightly import').click()
     await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Threads', exact: true }).click()
     await p.locator('.panel-thread', { hasText: 'Nightly import' }).waitFor()

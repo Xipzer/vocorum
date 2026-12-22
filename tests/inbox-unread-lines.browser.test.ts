@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -13,7 +14,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 async function open() {
   const p = await f.page('desktop', {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   await p.locator('.user-panel > .inbox-button').click()
   await p.getByRole('tab', { name: /Unreads/ }).click()
   return p

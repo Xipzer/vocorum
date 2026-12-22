@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { behaviour, engine, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
-import { shownText } from './helpers.ts'
+import { shownText, NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -15,7 +15,7 @@ beforeAll(async () => {
   // A device's first window reads everything there is: what is sent after it is unread.
   for (const size of ['desktop', 'phone'] as const) {
     const first = await f.page(size)
-    await f.go(first, '#/overview')
+    await f.go(first, NO_CHAT)
     await first.context().close()
   }
   await f.demo.website.send(`<@${f.owner}> the harbour survey is ready for review.`)
@@ -31,7 +31,7 @@ const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<voi
 const TABLET = { width: 820, height: 1180 }
 async function inbox(size: 'desktop' | 'phone' | typeof TABLET, theme: 'vocorum' | 'dark' = 'vocorum', app: AppMode = {}) {
   const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, size === TABLET ? { ...app, touch: true } : app)
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.user-panel > .inbox-button').click()
   return p

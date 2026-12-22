@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { ChannelType, type TextChannel } from 'discord.js'
-import { LOGIN, listedThread, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { LOGIN, listedThread, pairedDevice, startTestHub, visit, NO_CHAT } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
@@ -117,7 +117,7 @@ test.skipIf(!ready)('a sidebar thread card opens beside the row, not over the ro
 })
 
 test.skipIf(!ready)('two voice channels with one name show once in the sidebar', async () => {
-  await visit(page, `${origin}/#/overview`)
+  await visit(page, `${origin}/${NO_CHAT}`)
   const voice = page.locator('.sidebar .channel[data-voice-channel]', { hasText: 'Kimaki voice laptop' })
   await voice.first().waitFor()
   await page.locator('.sidebar').screenshot({ path: path.join(shots, 'defect2-voice-1584.png'), animations: 'disabled' })

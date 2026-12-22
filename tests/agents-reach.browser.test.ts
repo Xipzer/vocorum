@@ -114,7 +114,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       expect(['running row words', await covered(running.locator('.ov-main').first())]).toEqual(['running row words', []])
       expect(['running rows, walked', await short(running.locator('.ov-main, .run-select'))]).toEqual(['running rows, walked', []])
     } finally { await p.context().close() }
-    // The Dashboard page: a row with no place line is lower than 44px (40), one under the other with nothing between.
+    // Every list: a row with no place line is lower than 44px (40), one under the other with nothing between.
     // A row line's reach stays in its own row: the 4px at a row's lower and upper edge are that row's, never the
     // line of the row under or over it (a tap on the edge of one would open the other).
     p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
@@ -131,63 +131,67 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
         { id: '8009', title: 'Run the nightly build', machine: 'Studio', state: 'busy', since: NOW, runStartedAt: Date.now() - 5000, model: { id: 'gpt-5', provider: 'openai', effort: 'high' }, lastStep: 'Checking the latest build' },
       ]
       await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines, sessions: [...bare, ...roomy] } }))
-      await f.go(p, '#/overview')
-      const rows = p.locator('.ov-item:not(.run-row)')
-      await rows.nth(2).waitFor()
-      await p.waitForTimeout(300)
-      const taken = await rows.evaluateAll((all) => all.flatMap((row) => {
-        row.scrollIntoView({ block: 'center' })
-        const r = row.getBoundingClientRect(), found = new Set<string>()
-        for (let x = r.left + 2; x < r.right - 1; x += 6) for (const y of [r.top + 1, r.top + 3, r.bottom - 3, r.bottom - 1]) {
-          const hit = document.elementFromPoint(x, y), other = hit && all.find((o) => o !== row && o.contains(hit))
-          if (other) found.add(`${y < r.top + r.height / 2 ? 'top' : 'bottom'} of "${row.querySelector('.ov-title')?.textContent}" is "${other.querySelector('.ov-title')?.textContent}"`)
-        }
-        return [...found]
-      }))
-      expect(taken).toEqual([])
-      // And each line still has its whole row: its middle is its own up and down to the row's edges.
-      const whole = await rows.evaluateAll((all) => all.map((row) => {
-        row.scrollIntoView({ block: 'center' })
-        const line = row.querySelector('.ov-main')!, r = line.getBoundingClientRect(), edge = row.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
-        const up = Math.min(20, Math.floor(y - edge.top) - 1), down = Math.min(20, Math.floor(edge.bottom - y) - 1)
-        const own = (dy: number) => { const hit = document.elementFromPoint(x, y + dy); return line.contains(hit) || Boolean(hit?.closest('.ov-open')) }
-        return own(-up) && own(0) && own(down)
-      }))
-      expect(whole.length).toBeGreaterThanOrEqual(3)
-      expect(whole.every(Boolean)).toBe(true)
-      // Staying in its row costs a reach nothing where the row has room: every line and every "Open to answer"
-      // on the page, walked. (A row's edge is the row's to keep, not a distance counted from the control.)
-      expect(await p.locator('.ov-open').count()).toBeGreaterThanOrEqual(3)
-      expect(['Dashboard rows, walked', await short(p.locator('.ov-item .ov-main, .ov-open'))]).toEqual(['Dashboard rows, walked', []])
-      // And a reach stops at another control: no control of a row (a running row's model and Stop, the answer
-      // buttons) loses a px of its own to another's reach. Each px is read with the reaches and again with every
-      // reach out of the way (no ::before, ::after or .reach takes a finger): one it has without them and not
-      // with them is taken by a reach. The row line and "Open to answer" open the same thread, so the one's reach
-      // on the other is the same tap (as above, "either may take the point").
-      expect(await p.locator('.ov-item.run-row .run-model button').count()).toBeGreaterThanOrEqual(1)
-      // Per px of each control: whether it is the control's own, and which other control has it if not.
-      const owners = () => p.locator('.ov-item').evaluateAll((all) => all.flatMap((row) => {
-        row.scrollIntoView({ block: 'center' })
-        const name = (e: Element) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 24)
-        return [...row.querySelectorAll<HTMLElement>('button, a[href]')].filter((c) => !c.matches('.hold-row-a11y') && c.offsetWidth > 0).flatMap((c) => {
-          const r = c.getBoundingClientRect(), opens = c.matches('.ov-main, .ov-open'), px: Array<{ c: string; own: boolean; by: string }> = []
-          for (let y = Math.ceil(r.top); y < r.bottom; y++) for (let x = Math.ceil(r.left); x < r.right; x += 2) {
-            const hit = document.elementFromPoint(x, y), own = Boolean(hit && c.contains(hit)), other = own ? null : hit?.closest('button, a[href]')
-            px.push({ c: name(c), own, by: !other || (opens && other.matches('.ov-main, .ov-open')) ? '' : name(other) })
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      if (size.width < 768) await p.getByRole('button', { name: 'Channels' }).first().tap()
+      for (const [tab, least] of [['Waiting', 3], ['Failed', 1], ['Running', 1]] as const) {
+        const list = await agents(p, new RegExp(`^${tab}`))
+        const rows = list.locator('.ov-item:not(.run-row)')
+        await list.locator('.ov-item').nth(least - 1).waitFor()
+        await p.waitForTimeout(300)
+        const taken = await rows.evaluateAll((all) => all.flatMap((row) => {
+          row.scrollIntoView({ block: 'center' })
+          const r = row.getBoundingClientRect(), found = new Set<string>()
+          for (let x = r.left + 2; x < r.right - 1; x += 6) for (const y of [r.top + 1, r.top + 3, r.bottom - 3, r.bottom - 1]) {
+            const hit = document.elementFromPoint(x, y), other = hit && all.find((o) => o !== row && o.contains(hit))
+            if (other) found.add(`${y < r.top + r.height / 2 ? 'top' : 'bottom'} of "${row.querySelector('.ov-title')?.textContent}" is "${other.querySelector('.ov-title')?.textContent}"`)
           }
-          return px
-        })
-      }))
-      const withReach = await owners()
-      const off = await p.addStyleTag({ content: '.reach, *::before, *::after { pointer-events: none !important }' })
-      const without = await owners()
-      await off.evaluate((el) => (el as Element).remove())
-      expect(without.length).toBe(withReach.length)
-      // (A px a control has only without the reaches; one outside its round corners is nobody's own.)
-      const underReach = new Set(withReach.flatMap((w, i) => w.by && without[i]!.own ? [`"${w.c}" under the reach of "${w.by}"`] : []))
-      expect(['controls, taken by a reach', [...underReach]]).toEqual(['controls, taken by a reach', []])
+          return [...found]
+        }))
+        expect(taken).toEqual([])
+        // And each line still has its whole row: its middle is its own up and down to the row's edges.
+        const whole = await rows.evaluateAll((all) => all.map((row) => {
+          row.scrollIntoView({ block: 'center' })
+          const line = row.querySelector('.ov-main')!, r = line.getBoundingClientRect(), edge = row.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
+          const up = Math.min(20, Math.floor(y - edge.top) - 1), down = Math.min(20, Math.floor(edge.bottom - y) - 1)
+          const own = (dy: number) => { const hit = document.elementFromPoint(x, y + dy); return line.contains(hit) || Boolean(hit?.closest('.ov-open')) }
+          return own(-up) && own(0) && own(down)
+        }))
+        expect(whole.length).toBeGreaterThanOrEqual(tab === 'Running' ? 0 : least)
+        expect(whole.every(Boolean)).toBe(true)
+        // Staying in its row costs a reach nothing where the row has room: every line and every "Open to answer"
+        // in the list, walked. (A row's edge is the row's to keep, not a distance counted from the control.)
+        if (tab === 'Waiting') expect(await list.locator('.ov-open').count()).toBeGreaterThanOrEqual(3)
+        expect([`${tab} rows, walked`, await short(list.locator('.ov-item .ov-main, .ov-open'))]).toEqual([`${tab} rows, walked`, []])
+        // And a reach stops at another control: no control of a row (a running row's model and Stop, the answer
+        // buttons) loses a px of its own to another's reach. Each px is read with the reaches and again with every
+        // reach out of the way (no ::before, ::after or .reach takes a finger): one it has without them and not
+        // with them is taken by a reach. The row line and "Open to answer" open the same thread, so the one's reach
+        // on the other is the same tap (as above, "either may take the point").
+        if (tab === 'Running') expect(await list.locator('.ov-item.run-row .run-model button').count()).toBeGreaterThanOrEqual(1)
+        // Per px of each control: whether it is the control's own, and which other control has it if not.
+        const owners = () => list.locator('.ov-item').evaluateAll((all) => all.flatMap((row) => {
+          row.scrollIntoView({ block: 'center' })
+          const name = (e: Element) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 24)
+          return [...row.querySelectorAll<HTMLElement>('button, a[href]')].filter((c) => !c.matches('.hold-row-a11y') && c.offsetWidth > 0).flatMap((c) => {
+            const r = c.getBoundingClientRect(), opens = c.matches('.ov-main, .ov-open'), px: Array<{ c: string; own: boolean; by: string }> = []
+            for (let y = Math.ceil(r.top); y < r.bottom; y++) for (let x = Math.ceil(r.left); x < r.right; x += 2) {
+              const hit = document.elementFromPoint(x, y), own = Boolean(hit && c.contains(hit)), other = own ? null : hit?.closest('button, a[href]')
+              px.push({ c: name(c), own, by: !other || (opens && other.matches('.ov-main, .ov-open')) ? '' : name(other) })
+            }
+            return px
+          })
+        }))
+        const withReach = await owners()
+        const off = await p.addStyleTag({ content: '.reach, *::before, *::after { pointer-events: none !important }' })
+        const without = await owners()
+        await off.evaluate((el) => (el as Element).remove())
+        expect(without.length).toBe(withReach.length)
+        // (A px a control has only without the reaches; one outside its round corners is nobody's own.)
+        const underReach = new Set(withReach.flatMap((w, i) => w.by && without[i]!.own ? [`"${w.c}" under the reach of "${w.by}"`] : []))
+        expect(['controls, taken by a reach', [...underReach]]).toEqual(['controls, taken by a reach', []])
+      }
       // A key's Actions box on a row lower than it is drawn whole: the row does not clip it while a keyboard has it.
-      const low = rows.filter({ hasText: 'Move site to static hosting' })
+      const low = (await agents(p, /^Failed/)).locator('.ov-item').filter({ hasText: 'Move site to static hosting' })
       await low.locator('.hold-row-a11y').evaluate((el) => (el as HTMLElement).focus({ focusVisible: true } as FocusOptions))
       expect(['Actions box, cut by its row', await low.evaluate((row) => {
         const box = row.querySelector('.hold-row-a11y')!.getBoundingClientRect(), r = row.getBoundingClientRect()

@@ -1,4 +1,4 @@
-// The Dashboard's live numbers per machine (CPU per core, memory, disk) and the tail of its Kimaki
+// Machines' live numbers per machine (CPU per core, memory, disk) and the tail of its Kimaki
 // log, both from the machine's bot (docs/terminal.md).
 // Numbers are sampled only while someone looks: the first GET /client/machines/live asks the bots
 // to send every 10 s (MACHINE_STATS {every_s: 10} over the gateway), and they are told to stop
@@ -69,7 +69,7 @@ export class MachineLive {
     return this.hub.queues.dispatch(machine, t, d, feature)
   }
 
-  // A look at the Dashboard: sampling on, and off again 30 s after the last one (the looks are
+  // A look at Machines: sampling on, and off again 30 s after the last one (the looks are
   // timed on the monotonic clock).
   private watched() {
     this.lastLook = performance.now()
@@ -99,7 +99,7 @@ export class MachineLive {
     this.dispatch(null, 'MACHINE_STATS', { every_s: 0 }, STATS_FEATURE)
   }
 
-  // A bot that says hello while the Dashboard is watched starts sending at once.
+  // A bot that says hello while Machines is watched starts sending at once.
   helloed(machine: string) {
     if (this.on) this.start(machine.toLowerCase())
   }

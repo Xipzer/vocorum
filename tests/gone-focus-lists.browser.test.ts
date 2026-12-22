@@ -45,18 +45,15 @@ test.skipIf(!ready)('Agents, Running: a run dismissed by the keyboard gives the 
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!ready)('the Dashboard: a run dismissed, and a request dismissed, by the keyboard give the focus to its list', async () => {
+test.skipIf(!ready)('Agents, Waiting: a request dismissed by the keyboard gives the focus to the list', async () => {
   const p = await desktop()
   try {
-    await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: [], sessions: [...runs(), ...asks().map((s, i) => ({ ...s, id: `${s.id}${i}` }))], server_time_ms: Date.now() } }))
-    await f.go(p, '#/overview')
-    const run = p.locator('.db-main .run-row')
-    await run.first().waitFor()
-    await run.first().hover()
-    expect(await goneBy(p, run.first().getByRole('button', { name: 'Dismiss' }), run, 1)).toBe('list db-main')
-    const ask = p.locator('.db-main .ov-item:not(.run-row)')
-    await ask.first().hover()
-    expect(await goneBy(p, ask.first().getByRole('button', { name: 'Dismiss' }), ask, 1)).toBe('list db-main')
+    await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: [], sessions: asks(), server_time_ms: Date.now() } }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await openDashboardTab(p, 'Waiting')
+    const asked = p.locator('.agents-panel .ov-item')
+    await asked.first().hover()
+    expect(await goneBy(p, asked.first().getByRole('button', { name: 'Dismiss' }), asked, 1)).toBe('list panel-body')
   } finally { await p.context().close() }
 }, 60_000)
 

@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore, type RefObject } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { call } from './api.ts'
 import { joinLines, type LogLine } from './log-lines.ts'
 import { store, useStore } from './store.ts'
@@ -15,14 +15,11 @@ export const useLogAccess = () => useStore(allowed)
 
 const EVERY = 10_000
 
-// Overview and the Machines panel can both be open. They follow one choice of machines and one poll of each, but
-// each keeps its own expansion, search and scroll position. Until he chooses, every machine that is on is read.
+// One choice of machines and one poll of each. Until he chooses, every machine that is on is read.
 const listeners = new Set<() => void>()
 const readers = new Set<symbol>()
-// The readers whose lines are on the screen. On the Dashboard the log is the last thing of a long page.
-const watching = new Set<symbol>()
 let choice: string[] | undefined
-const reading = new Map<string, { log: MachineLog; seen: () => void; stop: () => void }>()
+const reading = new Map<string, { log: MachineLog; stop: () => void }>()
 // In the order of the machines, the same array until one of them changed.
 let logs: MachineLog[] | null = null
 
@@ -45,10 +42,7 @@ function read(machine: string) {
     mine.log = { machine, ...log }
     publish()
   }
-  let asked = -Infinity
   const look = async () => {
-    if (!watching.size) return
-    asked = performance.now()
     request?.abort()
     request = new AbortController()
     const { signal } = request
@@ -66,12 +60,12 @@ function read(machine: string) {
       say({ lines: mine.log.lines, quiet: status === 409 ? 'No log: offline, or its Kimaki does not send one yet.' : 'No answer. Trying again.' })
     }
   }
-  const mine = { log: { machine, lines: null, quiet: null } as MachineLog, seen: () => { if (performance.now() - asked >= EVERY) void look() }, stop: () => { unwatch(); request?.abort() } }
+  const mine = { log: { machine, lines: null, quiet: null } as MachineLog, stop: () => { unwatch(); request?.abort() } }
   reading.set(machine, mine)
   const unwatch = whileSeen(look, EVERY)
 }
 
-// While the follow-up Overview is in flight the old fleet may still include
+// While the follow-up read of the machines is in flight the old fleet may still include
 // a withdrawn machine. A newer fleet can also introduce new machines.
 let beforeOverview: typeof store.data.machines | undefined
 store.onSnapshot(() => { beforeOverview = store.data.machines })
@@ -95,7 +89,6 @@ function sync() {
 // register their own readers when they mount.
 store.onViewerChange(() => {
   readers.clear()
-  watching.clear()
   choice = undefined
   sync()
   notify()
@@ -136,27 +129,16 @@ function subscribe(tell: () => void) {
   }
 }
 
-/** The logs read now. With `at` they are asked for only while that element is on the screen, or nearly. */
-export function useMachineLogs(open = true, at?: RefObject<HTMLElement | null>) {
+/** The logs read now. */
+export function useMachineLogs(open: boolean) {
   // The panel keeps a valid choice while looking at Stats, without polling.
   const shown = useSyncExternalStore(subscribe, () => open ? logs : null)
   useEffect(() => {
     if (!open) return
     const reader = Symbol()
     readers.add(reader)
-    const see = (seen: boolean) => {
-      if (seen === watching.has(reader)) return
-      if (!seen) return void watching.delete(reader)
-      watching.add(reader)
-      if (watching.size === 1) for (const r of reading.values()) r.seen()
-    }
-    const el = at?.current
-    // Read a little before it comes into view.
-    const eye = el ? new IntersectionObserver((entries) => see(entries.at(-1)!.isIntersecting), { scrollMargin: '300px 0px' } as IntersectionObserverInit) : null
-    if (eye) eye.observe(el!)
-    else watching.add(reader)
     sync()
-    return () => { eye?.disconnect(); readers.delete(reader); watching.delete(reader); sync() }
+    return () => { readers.delete(reader); sync() }
   }, [open])
   return shown
 }

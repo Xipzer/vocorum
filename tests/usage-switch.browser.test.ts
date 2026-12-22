@@ -6,7 +6,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { hold, seedUsage, usageAccounts, type Seeded } from './usage-fixture.ts'
-import { shownTexts } from './helpers.ts'
+import { shownTexts, NO_CHAT } from './helpers.ts'
 
 let f: Fold, seeded: Seeded
 beforeAll(async () => {
@@ -187,7 +187,7 @@ test.skipIf(!ready)('desktop keyboard: Enter twice, or held, never makes an API 
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {
     const asked = await machinesAnswer(p)
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
     const chip = on(p, 'Beta').getByRole('button', { name: 'Anthropic on Beta: avery@example.test' })

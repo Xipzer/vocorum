@@ -44,12 +44,7 @@ if (forward.exitCode !== null) throw new Error('the SSH forward to the Mac did n
 
 const textarea = `document.querySelector('.composer textarea')`
 const type = (text: string) => `(() => { const t = ${textarea}; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true })); return true })()`
-// A freshly signed-in page may take itself to the Overview once its sessions load (tests/helpers.ts visit).
-const reach = (channel: string) => [
-  { until: `${textarea} || location.hash === '#/overview'`, wait: 500 },
-  { js: `location.hash === '#/overview' ? (location.hash = '#/c/${channel}', 'moved') : 'there'` },
-  { until: textarea, wait: 800 },
-]
+const REACH = [{ until: textarea, wait: 800 }]
 
 type Step = { js?: string; wait?: number; shot?: string; until?: string }
 async function probeRun(channel: string, steps: Step[]): Promise<unknown[]> {
@@ -74,7 +69,7 @@ try {
     const setTheme = { js: theme === 'vocorum' ? `(delete document.documentElement.dataset.theme, 'vocorum')` : `(document.documentElement.dataset.theme = 'dark')`, wait: 300 }
     const shot = (name: string) => `${theme}-${name}.png`
     const plain = await probeRun(scene.plain, [
-      ...reach(scene.plain),
+      ...REACH,
       setTheme,
       { shot: shot('empty'), js: COMPOSER_INSETS },
       { js: type('Next step'), wait: 300 },
@@ -85,7 +80,7 @@ try {
       { shot: shot('recording'), js: COMPOSER_INSETS },
     ])
     const busy = await probeRun(scene.busy, [
-      ...reach(scene.busy),
+      ...REACH,
       setTheme,
       { until: `document.querySelector('.composer .inline-ways')`, wait: 500 },
       { shot: shot('busy'), js: COMPOSER_INSETS },

@@ -484,7 +484,7 @@ const SCENES: Scene[] = [
   { name: 'workspace-page', run: (st) => workspace(st) },
   { name: 'workspace-files', run: async (st) => { await workspace(st); await press(st, st.p.locator('.workspace-pop .wsp-title')); await st.p.locator('.sheet-layer').getByText('Rollout notes').waitFor() } },
   { name: 'workspace-doc', run: async (st) => { await workspace(st); await press(st, st.p.locator('.workspace-pop .wsp-title')); await press(st, st.p.locator('.sheet-layer').getByText('Rollout notes')); await st.p.locator('.workspace-pop table').first().waitFor() } },
-  { name: 'dashboard', run: async (st) => { await open(st, '#/overview'); await st.p.locator('.ov-item').first().waitFor() } },
+  { name: 'agents-waiting', run: async (st) => { await list(st); await press(st, st.p.locator('.agents-button')); await press(st, st.p.locator('.agents-panel').getByRole('tab', { name: /^Waiting/ })); await st.p.locator('.agents-panel .ov-item').first().waitFor() } },
   { name: 'voice-room', run: async (st) => { await st.p.routeWebSocket(/\/client\/voice/, () => {}); await open(st, `#/c/${st.s.lounge.id}`); await st.p.getByRole('button', { name: 'Join voice' }).waitFor() } },
   // Settings.
   { name: 'settings', run: (st) => settings(st) },

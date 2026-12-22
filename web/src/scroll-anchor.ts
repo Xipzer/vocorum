@@ -1,4 +1,4 @@
-// Every live list (the Dashboard, Mentions, the side panels, the channel list) keeps what the
+// Every live list (Mentions, the side panels, the channel list) keeps what the
 // reader looks at where it is when rows change by themselves. Chromium anchors scrolling by
 // itself; WebKit (the Mac and iPhone apps) does not, so this does it the same way on both:
 // - The anchors are the first rows at least partly in view, and where their tops sat. When

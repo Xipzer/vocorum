@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
-import { LOGIN, startTestHub, visit } from './helpers.ts'
+import { LOGIN, startTestHub, visit, NO_CHAT } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -72,7 +72,7 @@ test.skipIf(!ready)('pair, chat, modal, slash command, phone layout, passkey sig
   await page.getByText('Pair this device').click()
   // Pairing keeps the chat in place. Waiting sessions open inside Agents.
   await page.locator('.sidebar .channel').first().waitFor()
-  expect(await page.evaluate(() => location.hash)).not.toBe('#/overview')
+  expect(await page.evaluate(() => location.hash)).not.toBe(NO_CHAT)
   await page.getByRole('button', { name: /^Agents\b/ }).click()
   const agents = page.locator('.agents-panel')
   await agents.getByRole('tab', { name: 'Waiting' }).click()

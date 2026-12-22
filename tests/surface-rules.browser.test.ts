@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 // Classic bars take room, as on Windows: the platform where a needless one is seen.
 const classic = behaviour && engine === 'chromium'
@@ -221,7 +222,7 @@ for (const kind of ['computer', 'phone'] as const) {
     const found: Record<string, string[]> = {}
     const look = async (where: string) => { await p.waitForTimeout(150); const large = await tooLarge(p, LARGEST[kind]); if (large.length) found[where] = large }
     try {
-      for (const [name, at] of [['channel', `#/c/${f.demo.website.id}`], ['agent channel', `#/c/${f.demo.kimaki.id}`], ['thread', `#/c/${f.demo.thread.id}`], ['dashboard', '#/overview']] as const) {
+      for (const [name, at] of [['channel', `#/c/${f.demo.website.id}`], ['agent channel', `#/c/${f.demo.kimaki.id}`], ['thread', `#/c/${f.demo.thread.id}`], ['dashboard', NO_CHAT]] as const) {
         await f.go(p, at)
         await look(name)
       }

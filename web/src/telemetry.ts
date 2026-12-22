@@ -2,7 +2,7 @@
 // his hub only (src/telemetry.ts keeps it and checks every event again). On unless he turned it off
 // for the hub; a device signed in as anyone else never records.
 //
-// What is recorded: the kind of view he is on (a channel, a thread, Overview ... never which), and
+// What is recorded: the kind of view he is on (a channel, a thread, the Inbox ... never which), and
 // taps, long presses, swipes, scrolls, focus, key presses as counts, layers opening (menus, sheets,
 // dialogs), the app going to the back and coming to the front, the keyboard, the network and the
 // window's size, and what could not be drawn (its error's name and where in the app's code). A control is named by what the source calls it: tags, class names and roles of
@@ -65,7 +65,6 @@ export function nameOf(target: Named | null): string | undefined {
 
 /** The kind of place a page address is: never which channel, thread or person. */
 export function viewOf(hash: string, kindOf: (id: string) => string | undefined = () => undefined): string {
-  if (hash === '#/overview') return 'overview'
   if (hash === '#/inbox') return 'mentions'
   const page = /^#\/x\/([\w-]+)$/.exec(hash)?.[1]
   if (page) return `page:${token(page) ?? 'other'}`

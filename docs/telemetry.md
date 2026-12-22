@@ -6,7 +6,7 @@ and is never sent anywhere else.
 
 - **Who:** only devices signed in as the hub's owner record, and only until he turns it off.
   Nobody else's device records, sends or is even told the setting exists.
-- **What is recorded:** the kind of view (a channel, a thread, a direct message, Overview, a page:
+- **What is recorded:** the kind of view (a channel, a thread, a direct message, a page:
   never which one), taps, long presses, swipes (direction, distance), scrolls (which list, how far,
   how long), focus, key presses as a count per burst, layers that open (menus, sheets, dialogs),
   the app going to the back and coming to the front, the keyboard, the network, the window's size.
@@ -17,7 +17,7 @@ and is never sent anywhere else.
   the ids of channels, threads, messages and people. The page does not collect them, and the hub
   does not trust the page: it rebuilds every event from a fixed list of kinds and fields, and keeps
   a word only when it is in a fixed vocabulary. A view is one of a short list (`channel`, `thread`,
-  `dm`, `overview` ...) or a page this hub has. A state word is one of a short list. A control's
+  `dm`, `mentions` ...) or a page this hub has. A state word is one of a short list. A control's
   name must be a path of at most four parts, each an HTML tag (an unknown one is kept as `x`),
   class names that the web app's own stylesheets define, an ARIA role and an input type. A word
   outside its list is left out; a name of any other shape (a label such as "Save draft", a

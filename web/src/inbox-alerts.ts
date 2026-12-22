@@ -36,7 +36,7 @@ function inboxSessions(sessions: Record<string, SessionSummary>) {
 export const useNeeds = () => useStore(d => inboxSessions(d.sessions), (a, b) => a.length === b.length && a.every((s, i) => s === b[i]))
 
 // The bell, phone back badge and panel must all use the same filtered rows.
-// Agent state, the Overview and unresolved requests still describe live work.
+// Agent state, Agents and unresolved requests still describe live work.
 export function useInboxAlerts() {
   const sessions = useNeeds()
   const snapshot = useStore(d => d.state?.inbox_alerts)

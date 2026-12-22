@@ -4,7 +4,7 @@ import { asOf, changesAt, type PlanAccount } from './plans.ts'
 import { store } from './store.ts'
 import { whileSeen } from './while-seen.ts'
 
-// Overview and a Machines tab may be open together. Share one report and its
+// A Machines tab, the Usage page and a menu may be open together. Share one report and its
 // refreshes until the last reader leaves. Both routes are owner-only even on
 // hubs which advertise their features to everyone.
 function ownerReport<Reply, Value>(feature: string, path: string, trigger: number | 'USAGE_PLANS',

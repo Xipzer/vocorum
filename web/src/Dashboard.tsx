@@ -1,28 +1,25 @@
-// The Dashboard (was the Overview page): one command centre for the owner's machines and agents.
-// One sentence of where things stand; each machine with what it is doing and, while the page is
-// open, its CPU, memory and disk; the sessions (OverviewBody) on the page's own ground; the owner's accounts and keys on the right; and the machines' Kimaki logs (Logs.tsx), read only.
+// Agents and Machines, the two lists the bar opens over whatever he has open: the sessions by their state
+// (OverviewBody) and what is scheduled; and each machine with its CPU, memory and disk while it is looked at, the
+// services, the Kimaki logs (Logs.tsx, read only) and the accounts and keys agents run on.
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { motion } from './text.ts'
 import type { SessionSummary } from './api.ts'
 import { Empty } from './Empty.tsx'
 import { EmbeddedPanels, InboxRead, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
 import { useKeepTab } from './tab-memory.ts'
 import { Icon } from './icons.tsx'
-import { useStable } from './stable.ts'
-import { OverviewBody, useExtensionNeeds, useNeedsYou, useWaiting } from './Overview.tsx'
+import { OverviewBody, useNeedsYou, useWaiting } from './Overview.tsx'
 import { liveRows } from './live-rows.ts'
+import { useScrollAnchor } from './scroll-anchor.ts'
 import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './terminal-live.ts'
 import { HubCopies } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
-import { sessionCounts, useMachineName, useStore } from './store.ts'
-import { hasRoom, stateOf } from './plans.ts'
+import { useMachineName, useStore } from './store.ts'
 import { Accounts, UsageLink } from './Accounts.tsx'
 import { CountBadge } from './CountBadge.tsx'
-import { Roll } from './Roll.tsx'
 import { Logs } from './Logs.tsx'
-import { selectLogs, useLogAccess, useMachineLogs, type MachineLog } from './machine-log.ts'
+import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, usePlans, usePlansAsked, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
@@ -74,7 +71,7 @@ function Meter({ label, value, detail, children }: { label: string; value: numbe
 }
 
 // ---- machines ----
-function Machines({ live, log, onLog, onOpen }: { live: Record<string, Machine>; log: string | null; onLog: (name: string) => void; onOpen: Open }) {
+function Machines({ live, onLog, onOpen }: { live: Record<string, Machine>; onLog: Open; onOpen: Open }) {
   const machines = useStore((d) => d.machines)
   const liveOn = useFeature(MACHINE_LIVE_FEATURE)
   const logOn = useLogAccess()
@@ -102,7 +99,7 @@ function Machines({ live, log, onLog, onOpen }: { live: Record<string, Machine>;
           if (!words.length) words.push('Idle')
           const cpu = s ? Math.round(s.load.at(-1) ?? 0) : null
           return (
-            <div key={m.name} className={`db-machine ${cls}`} aria-selected={log === m.name}>
+            <div key={m.name} className={`db-machine ${cls}`}>
               <div className="db-machine-head">
                 <span className="db-machine-icon" aria-hidden="true">
                   {bot || picture ? (
@@ -122,7 +119,7 @@ function Machines({ live, log, onLog, onOpen }: { live: Record<string, Machine>;
                 </span>
                 {(logOn || terminalOn) && (
                   <span className="db-machine-acts">
-                    {logOn && <button type="button" className="icon-button" onClick={() => onLog(m.name)} aria-pressed={log === m.name} aria-label={`Log of ${name}`} title="Log"><Icon name="feed" size={18} /></button>}
+                    {logOn && <button type="button" className="icon-button" onClick={() => onLog(m.name)} aria-label={`Log of ${name}`} title="Log"><Icon name="feed" size={18} /></button>}
                     {terminalOn && <button type="button" className="icon-button" data-live={shells.some((x) => x.machine === m.name && !x.ended) || undefined} onClick={() => { pickShell(m.name); onOpen(TERMINAL_ROUTE) }} aria-label={`Terminal on ${name}`} title="Terminal"><Icon name="code" size={18} /></button>}
                   </span>
                 )}
@@ -150,22 +147,6 @@ function Machines({ live, log, onLog, onOpen }: { live: Record<string, Machine>;
         })}
       </div>
       <HubCopies />
-    </section>
-  )
-}
-
-// ---- log ----
-function Log({ logs }: { logs: MachineLog[] }) {
-  const [expanded, setExpanded] = useState(false)
-  return (
-    <section className="db-side-block db-log" data-expanded={expanded} aria-label="Kimaki log">
-      <h3 className="db-h">
-        <Icon name="feed" size={16} />
-        Kimaki log
-        <span className="db-live">{logs.some((l) => l.lines && !l.quiet) && <><i /> live</>}</span>
-        <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Collapse log' : 'Expand log'}</button>
-      </h3>
-      <Logs logs={logs} />
     </section>
   )
 }
@@ -202,7 +183,7 @@ function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   const online = machines.filter(m => m.online !== false).length
   return <>
     <h3 className="db-h">{online} of {machines.length} online</h3>
-    <Machines live={live} log={null} onLog={onLog} onOpen={onOpen} />
+    <Machines live={live} onLog={onLog} onOpen={onOpen} />
   </>
 }
 
@@ -227,7 +208,7 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
       { id: 'stats', label: 'Stats' }, { id: 'services', label: 'Services' }, { id: 'logs', label: 'Logs' }, { id: 'usage', label: 'Usage' },
     ]} /></div>
     {tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
-      <div key={tab} className={`panel-body db${tab === 'logs' ? ' logs-tab' : ''}`}>
+      <div key={tab} className={`panel-body${tab === 'logs' ? ' logs-tab' : ''}`}>
         {tab === 'stats' && <Stats onOpen={onOpen} onLog={name => { selectLogs([name]); setTab('logs') }} />}
         {tab === 'logs' && (logs ? <Logs logs={logs} /> : <Empty icon="feed" title="No machine logs available" />)}
         {tab === 'usage' && <Usage onOpen={onOpen} />}
@@ -237,6 +218,13 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
 }
 
 type DashboardActions = { onClose: () => void; onOpen: Open; onJump: Jump; show: (view: DashboardView) => void }
+// What arrives or leaves by itself does not move the rows he is reading.
+function AgentList({ list, onOpen }: { list: Exclude<AgentTab, 'scheduled'>; onOpen: Open }) {
+  const body = useRef<HTMLDivElement>(null)
+  useScrollAnchor(body)
+  return <div ref={body} className="panel-body" {...liveRows}><OverviewBody only={list} onOpen={onOpen} /></div>
+}
+
 function AgentTabs({ view, onOpen, onJump, onClose, show }: DashboardActions & { view: Extract<DashboardView, { kind: 'agents' }> }) {
   const { tab = 'busy', scheduledChannelId: channelId } = view
   const waiting = useWaiting().length
@@ -247,7 +235,7 @@ function AgentTabs({ view, onOpen, onJump, onClose, show }: DashboardActions & {
     ]} /></div>
     {tab === 'scheduled' ? <EmbeddedPanels value>
       <ScheduledPanel key={channelId ?? 'all'} opening={view} channelId={channelId} onOpen={onOpen} onJump={onJump} onClose={onClose} />
-    </EmbeddedPanels> : <div key={tab} className="panel-body" {...liveRows}><OverviewBody only={tab} onOpen={onOpen} /></div>}
+    </EmbeddedPanels> : <AgentList key={tab} list={tab} onOpen={onOpen} />}
   </>
 }
 
@@ -262,69 +250,5 @@ export function DashboardPanel({ view, services, ...actions }: DashboardActions 
       {view.kind === 'agents' ? <AgentTabs {...actions} view={view} />
         : <MachineTabs tab={view.tab} setTab={tab => actions.show({ kind: 'machines', tab })} onOpen={actions.onOpen} services={services} />}
     </Panel>
-  )
-}
-
-// ---- page ----
-export function DashboardBody({ onOpen }: { onOpen: (id: string) => void }) {
-  const viewer = useStore(d => d.viewerVersion ?? 0)
-  return <ViewerDashboard key={viewer} onOpen={onOpen} />
-}
-
-function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
-  const { onOpen } = useStable({ onOpen: open })
-  const machines = useStore((d) => d.machines)
-  const sessions = useStore((d) => d.sessions)
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(id)
-  }, [])
-  const live = useMachineLive()
-  const accounts = usePlans()
-  const foot = useRef<HTMLDivElement>(null)
-  const logs = useMachineLogs(true, foot)
-  const needs = useNeedsYou()
-  const counts = { waiting: needs.waiting.length + useExtensionNeeds(), failed: needs.failed.length, busy: sessionCounts(sessions).busy }
-  const online = machines.filter((m) => m.online !== false).length
-  const asks = counts.waiting ? `${counts.waiting} ${counts.waiting === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you'
-  const sentence = counts.failed ? `${asks}, ${counts.failed} ${counts.failed === 1 ? 'run' : 'runs'} failed.` : `${asks}.`
-  const agents = counts.busy ? `${counts.busy} ${counts.busy === 1 ? 'agent' : 'agents'} running` : 'No agents running'
-  const total = machines.length
-  const fleet = !total ? 'No machines connected' : total === 1 ? (online ? '1 machine online' : 'Your machine is offline') : online === total ? `${total === 2 ? 'Both' : `All ${total}`} machines online` : `${online} of ${total} machines online`
-  const sub = `${agents}. ${fleet}.`
-  return (
-    <div className="db">
-      <header className="db-hero">
-        <h2 className="db-sentence">
-          {sentence} <span className="db-sentence-sub">{sub}</span>
-        </h2>
-        <div className="db-tiles">
-          <Tile tone={counts.waiting ? 'accent' : 'idle'} value={counts.waiting} label="need you" />
-          <Tile tone={counts.failed ? 'bad' : 'idle'} value={counts.failed} label="failed" />
-          <Tile tone="busy" value={counts.busy} label="running" />
-          {accounts && accounts.length > 0 && <Tile tone={accounts.some((a) => stateOf(a) === 'stopped' && a.active) ? 'warn' : 'ok'} value={accounts.filter(hasRoom).length} label={`of ${accounts.length} accounts with room`} />}
-        </div>
-      </header>
-      <Machines live={live} log={logs?.length === 1 ? logs[0]!.machine : null} onLog={(name) => { selectLogs([name]); document.querySelector('.chat.overview .db-log')?.scrollIntoView({ block: 'nearest', behavior: motion() }) }} onOpen={onOpen} />
-      <div className="db-columns">
-        <div className="db-main" {...liveRows}>
-          <OverviewBody onOpen={onOpen} />
-        </div>
-        <aside className="db-side">
-          {accounts?.length === 0 ? <UsageLink onOpen={onOpen} /> : <Accounts accounts={accounts} now={now} onOpen={onOpen} />}
-        </aside>
-      </div>
-      <div ref={foot} className="db-foot">{logs && <Log logs={logs} />}</div>
-    </div>
-  )
-}
-
-function Tile({ value, label, tone }: { value: number; label: string; tone: string }) {
-  return (
-    <div className={`db-tile ${tone}`}>
-      <b className="num"><Roll value={value} /></b>
-      <span>{label}</span>
-    </div>
   )
 }

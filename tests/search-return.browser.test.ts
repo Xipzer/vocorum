@@ -2,13 +2,14 @@ import { expect, test } from 'vitest'
 import { engine, ready, startFold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
 import { holdRow } from './hold-in-view.ts'
+import { searchServer } from './whole-server-search.ts'
 
 test.skipIf(!ready)('recall is editable immediately; removing one recent or clearing all leaves the field usable', async () => {
   const f = await startFold()
   try {
     const p = await f.page('phone', {}, { ios: true })
-    await f.go(p, '#/overview')
-    await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await searchServer(p)
     const field = p.locator('.search-page-field input')
     const focused = () => field.evaluate(el => el === document.activeElement)
     const rows = p.locator('.search-recent-text')

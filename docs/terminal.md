@@ -1,7 +1,7 @@
 # Terminal, machine numbers and Kimaki log
 
-A shell on each of the hub owner's machines, inside the app, and the Dashboard's live numbers and log
-per machine. All of it is for the hub's owner only.
+A shell on each of the hub owner's machines, inside the app, and the live numbers and log
+per machine in Machines. All of it is for the hub's owner only.
 
 ## The page
 
@@ -48,10 +48,10 @@ features it has.
 - The bot also ends a session by itself after 15 min with no input or 2 h in all (the hub does too).
 
 ### Machine numbers
-- When someone opens the Dashboard the hub dispatches `MACHINE_STATS {every_s: 1}`, so the first numbers
+- When someone opens Machines the hub dispatches `MACHINE_STATS {every_s: 1}`, so the first numbers
   come after a second, and `{every_s: 10}` to each machine once they have. It gives out no sample older
   than 30 s.
-- The hub dispatches `MACHINE_STATS {every_s: 10}` while someone watches the Dashboard and
+- The hub dispatches `MACHINE_STATS {every_s: 10}` while someone watches Machines and
   `MACHINE_STATS {every_s: 0}` about 30 s after the last look.
 - While watched the hub says `MACHINE_STATS {every_s: 10}` again every 30 s; a bot that hears nothing
   for 60 s stops by itself, so a hub that stopped never leaves a machine sampling.

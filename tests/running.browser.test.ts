@@ -3,8 +3,9 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-kit.ts'
-import { shownText, shownTexts } from './helpers.ts'
+import { shownText, shownTexts, NO_CHAT } from './helpers.ts'
 import { kimakiModel, MODELS, seedThreads } from './kimaki-model-bot.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
 import { threadModel } from '../src/thread-model.ts'
 
 const check = test.skipIf(!ready)
@@ -44,8 +45,8 @@ async function dashboard(phone = false) {
     calls.push({ channelId, name, ...Object.fromEntries(options.map((o: {name: string; value: string}) => [o.name, o.value])) })
     return r.fulfill({ json: { acknowledged: true } })
   })
-  await f.go(p, '#/overview')
-  const list = p.locator('.ov-section.busy')
+  await f.go(p, phone ? '#/channels' : NO_CHAT)
+  const list = (await openDashboardTab(p, 'Running', phone)).locator('.ov-section.busy')
   await list.waitFor()
   return { p, list, calls, sessions }
 }
@@ -83,6 +84,7 @@ check('a held Running row and its choices follow the same run through a switch, 
     expect(lookups).toEqual([run.id])
     await p.keyboard.press('Escape')
     await p.reload()
+    await openDashboardTab(p, 'Running')
     await row.waitFor()
     expect(await shownText(model)).toBe('GPT-6.3 Astra')
     expect(calls).toHaveLength(0)
@@ -187,17 +189,5 @@ check('in the phone app a hold opens a run\'s menu, Select starts a selection wi
     await list.getByRole('button', { name: 'Cancel', exact: true }).tap()
     await list.getByText(/\d+ selected/).waitFor({ state: 'detached' })
     expect(calls).toHaveLength(2)
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('chosen runs that touch are one block with round ends, with or without the pointer on them', async () => {
-  const { p, list } = await dashboard()
-  try {
-    const rows = list.locator('.run-row')
-    const corners = () => rows.evaluateAll((all) => all.map((r) => { const c = getComputedStyle(r); return [c.borderTopLeftRadius, c.borderBottomLeftRadius].map((x) => x !== '0px') }))
-    for (const n of [0, 1]) await rows.nth(n).locator('.run-pick').click()
-    expect((await corners()).slice(0, 2)).toEqual([[true, false], [false, true]])
-    await p.mouse.move(2, 2)
-    expect(await corners()).toEqual([[true, false], [false, true], [false, false]])
   } finally { await p.context().close() }
 }, 60_000)

@@ -32,14 +32,14 @@ for (const [mode, app] of MODES) {
         // Leave a cold start alone through the first session refresh as well.
         await p.waitForTimeout(1500)
         expect(await p.evaluate(() => location.hash)).toBe('')
-        expect(await p.locator('.overview').count()).toBe(0)
+        expect(await list.isVisible()).toBe(true)
         await row.tap()
         const message = p.locator('.chat-history .message', { hasText: 'Should the docs move too?' })
         await message.waitFor()
         // The reported failure returned to the list about a second after opening.
         await p.waitForTimeout(1500)
         expect(await p.evaluate(() => location.hash)).toBe(`#/c/${waiting}`)
-        expect(await p.locator('.overview, .sidebar.open').count()).toBe(0)
+        expect(await p.locator('.sidebar.open').count()).toBe(0)
         expect(await p.locator('.chat-header:visible').count()).toBe(1)
         expect(await message.evaluate(el => {
           const r = el.getBoundingClientRect()

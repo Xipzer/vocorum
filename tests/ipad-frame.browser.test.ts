@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ChannelType } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { appKeyboard, behaviour, ready, screenBars, startFold, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 let thread = '', room = '', forum = ''
@@ -129,7 +130,7 @@ test.skipIf(!behaviour)('dark: the Dashboard, a voice room and a forum stand on 
   const p = await f.page(LAND, { theme: 'dark' }, { touch: true, ios: true })
   try {
     await screenBars(p, { top: 32, bottom: 20 })
-    for (const at of ['#/overview', `#/c/${room}`, `#/c/${forum}`]) {
+    for (const at of [NO_CHAT, `#/c/${room}`, `#/c/${forum}`]) {
       await f.go(p, at)
       await p.locator('.app > .chat > .chat-header').waitFor()
       await edges(p, 32)

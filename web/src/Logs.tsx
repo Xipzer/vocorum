@@ -1,4 +1,4 @@
-// Kimaki's own log of one or more machines as one list, on the Dashboard and in Machines. What a machine keeps saying
+// Kimaki's own log of one or more machines as one list, in Machines. What a machine keeps saying
 // is one row that opens; a search steps through its hits and leaves the lines around them; lines he picks can be
 // copied or handed to an agent. It follows the newest line until he scrolls up, and then keeps its place.
 

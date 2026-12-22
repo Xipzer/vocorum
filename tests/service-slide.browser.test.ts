@@ -6,6 +6,7 @@ import { chromium, type Browser, type WebSocketRoute } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 const check = test.skipIf(!behaviour)
 const origin = 'http://127.0.0.1:9876'
@@ -132,9 +133,9 @@ async function scene(timer: boolean, app: boolean, delayed = '') {
     }
     await button.waitFor()
   }
-  await p.goto(`${origin}/#/overview`)
+  await p.goto(`${origin}/${NO_CHAT}`)
   if (app) await overlayOn(p)
-  await p.locator('.chat.overview').waitFor()
+  await p.locator('.chat.terminal-page').waitFor()
   await open()
   if (delayed === 'panel-error') await waiting('list')
   else if (delayed.startsWith('events')) await waiting('events')

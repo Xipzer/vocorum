@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -138,7 +139,7 @@ async function drawerFilled(fill: number) {
   await p.route(`**/channels/${thread}/messages*`, async () => {})
   await holdBack(p)
   await f.go(p, behind)
-  for (let i = 0; i < fill; i++) await p.evaluate((h) => { location.hash = h }, i % 2 ? behind : '#/overview')
+  for (let i = 0; i < fill; i++) await p.evaluate((h) => { location.hash = h }, i % 2 ? behind : NO_CHAT)
   await p.evaluate((h) => { location.hash = h }, behind)
   await settle(p)
   await p.getByRole('button', { name: 'Channels' }).first().tap()

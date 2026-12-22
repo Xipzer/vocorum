@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
-import { shownText } from './helpers.ts'
+import { shownText, NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -16,7 +16,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 async function unreads(size: 'desktop' | 'phone', theme: 'vocorum' | 'dark' = 'vocorum') {
   const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.user-panel > .inbox-button').click()
   await p.getByRole('tab', { name: /Unreads/ }).click()

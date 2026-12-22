@@ -1,14 +1,15 @@
-// The Dashboard's numbers say what its rows say: what he dismissed is in neither, and a machine's card names
-// everything that goes on there.
+// The numbers of Agents and Machines say what the rows say: what he dismissed is in neither, and a machine's card
+// names everything that goes on there.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
+import { openDashboardTab } from './dashboard-tab.ts'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-async function dashboard(size: 'desktop' | 'phone' = 'desktop', theme = 'vocorum') {
+async function page(size: 'desktop' | 'phone' = 'desktop', theme = 'vocorum') {
   const p = await f.page(size, theme === 'dark' ? { theme } : {}, { ios: size === 'phone' })
   const since = new Date(Date.now() - 180_000).toISOString()
   const sessions = [
@@ -18,44 +19,50 @@ async function dashboard(size: 'desktop' | 'phone' = 'desktop', theme = 'vocorum
   ]
   const machines = [{ name: 'studio', online: true, waiting: 1, running: 1, failed: 1 }, { name: 'laptop', online: true, waiting: 0, running: 0, failed: 0 }]
   await p.route('**/client/overview', r => r.fulfill({ json: { machines, sessions } }))
-  await f.go(p, '#/overview')
-  await p.locator('.db-machine').first().waitFor()
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
   return p
 }
-const read = async (p: Page) => ({
-  sentence: (await p.locator('.db-sentence').innerText()).split(/\.\s/)[0],
-  tiles: (await p.locator('.db-tile').allInnerTexts()).slice(0, 3).map(t => t.replace(/\s+/g, ' ')),
-  studio: (await p.locator('.db-machine-state').first().innerText()),
-})
+const state = (p: Page) => p.locator('.machines-panel .db-machine-state')
 
-test.skipIf(!behaviour)('a dismissed question or failure leaves the numbers with its row, and Undo brings both back', async () => {
-  const p = await dashboard()
-  const all = { sentence: '1 thing needs you, 1 run failed', tiles: ['1 need you', '1 failed', '1 running'] }
+test.skipIf(!behaviour)('a dismissed question or failure leaves the numbers with its row, and Undo brings it back', async () => {
+  const p = await page()
+  const dismiss = async (title: string) => {
+    const row = p.locator('.agents-panel .ov-item', { hasText: title })
+    await row.hover()
+    await row.getByRole('button', { name: 'Dismiss' }).click()
+    await row.waitFor({ state: 'detached' })
+  }
+  const badge = p.locator('.agents-button .count-badge')
   try {
-    await expect.poll(() => read(p)).toMatchObject(all)
-    for (const title of ['Review the cover', 'Publish the preview']) {
-      const row = p.locator('.ov-item', { hasText: title })
-      await row.hover()
-      await row.getByRole('button', { name: 'Dismiss' }).click()
-      await row.waitFor({ state: 'detached' })
-    }
-    await expect.poll(() => read(p)).toEqual({ sentence: 'Nothing needs you', tiles: ['0 need you', '0 failed', '1 running'], studio: '1 running' })
-    expect(await p.locator('.db-machine').first().getAttribute('class')).toBe('db-machine ok')
+    await expect.poll(() => badge.innerText()).toBe('1')
+    await openDashboardTab(p, 'Failed')
+    await dismiss('Publish the preview')
+    await openDashboardTab(p, 'Waiting')
+    expect(await p.locator('.agents-panel h3').innerText()).toMatch(/^Needs you · 1$/i)
+    await dismiss('Review the cover')
+    await badge.waitFor({ state: 'detached' })
     await p.getByRole('button', { name: 'Undo' }).click()
-    await expect.poll(() => read(p)).toMatchObject(all)
+    await expect.poll(() => badge.innerText()).toBe('1')
+    await dismiss('Review the cover')
+    await openDashboardTab(p, 'Stats')
+    expect(await state(p).first().innerText()).toBe('1 running')
+    expect(await p.locator('.machines-panel .db-machine').first().getAttribute('class')).toBe('db-machine ok')
   } finally { await p.context().close() }
 }, 60_000)
 
 test.skipIf(!behaviour)('a machine with something running still says what waits on it', async () => {
-  const p = await dashboard()
+  const p = await page()
   try {
-    await expect.poll(async () => (await read(p)).studio).toBe('1 running · 1 waiting · 1 failed')
-    expect(await p.locator('.db-machine-state').nth(1).innerText()).toBe('Idle')
+    await openDashboardTab(p, 'Stats')
+    await expect.poll(() => state(p).first().innerText()).toBe('1 running · 1 waiting · 1 failed')
+    expect(await state(p).nth(1).innerText()).toBe('Idle')
   } finally { await p.context().close() }
 }, 60_000)
 
 for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum', 'dark'] as const) test.skipIf(!stills)(`stills: the numbers, ${size}, ${theme}`, async () => {
-  const p = await dashboard(size, theme)
-  await still(p, `dashboard-counts-${size}-${theme}`)
+  const p = await page(size, theme)
+  await openDashboardTab(p, 'Stats', size === 'phone')
+  await still(p, `machine-counts-${size}-${theme}`)
   await p.context().close()
 }, 60_000)

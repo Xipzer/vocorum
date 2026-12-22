@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { TextChannel } from 'discord.js'
 import { behaviour, engine, ready, stage, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
-import { rewriteState, shownText } from './helpers.ts'
+import { rewriteState, shownText, NO_CHAT } from './helpers.ts'
 
 let f: Fold
 const DAY = 86_400_000
@@ -38,7 +38,7 @@ beforeAll(async () => {
   // A device's first window reads everything there is: what is seeded after it is unread.
   for (const size of ['desktop', 'phone'] as const) {
     const first = await f.page(size)
-    await f.go(first, '#/overview')
+    await f.go(first, NO_CHAT)
     await first.context().close()
   }
   // The same alert on four days, a watcher's two lines, and a question: all unread.

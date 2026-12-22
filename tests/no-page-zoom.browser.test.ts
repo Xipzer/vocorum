@@ -15,7 +15,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { CDPSession, Page } from 'playwright-core'
 import { behaviour, ready, startFold, webDir, type Fold, engine } from './fold-kit.ts'
-import { waitFor } from './helpers.ts'
+import { waitFor, NO_CHAT } from './helpers.ts'
 import { measure } from './page-fit.ts'
 
 const kit = fs.existsSync(path.join(webDir, 'workspace-kit/manifest.json')) && fs.existsSync(path.join(webDir, 'workspace-kit/v2/briefing.js'))
@@ -216,7 +216,7 @@ const PAGES: Array<[name: string, open: (p: Page, mode: Mode) => Promise<unknown
   ['a chat', async (p) => { await f.go(p, `#/c/${wide.id}`); await p.locator('.message pre').first().waitFor() }],
   ['a channel', async (p) => { await f.go(p, `#/c/${f.demo.kimaki.id}`); await p.locator('.app > .chat .composer textarea').waitFor() }],
   ['the channel list', async (p) => { await f.go(p, `#/c/${f.demo.kimaki.id}`); await p.locator('.chat-header .chat-title').waitFor(); await list(p) }],
-  ['the Dashboard', async (p) => { await f.go(p, '#/overview'); await p.locator('.db').waitFor() }],
+  ['the Terminal', async (p) => { await f.go(p, NO_CHAT); await p.locator('.chat.terminal-page .chat-title').waitFor() }],
   // A phone's Inbox is Discord's Notifications page (19 Dec): the Mentions address opens it too.
   ['Mentions', async (p) => { await f.go(p, '#/inbox'); await p.locator('.inbox-panel .notif').first().waitFor() }],
   ['the inbox', drawer('.inbox-button', 'Notifications')],
@@ -322,11 +322,12 @@ for (const mode of MODES) test.skipIf(!behaviour || engine !== 'chromium')(`${mo
   await expect.poll(top).toBeLessThan(from - 50)
   // One finger along a strip that scrolls sideways (as a wide table or a row of tabs does) scrolls
   // the strip, not the page.
-  await f.go(p, '#/overview')
-  await p.locator('.db').waitFor()
+  await f.go(p, NO_CHAT)
+  const page = p.locator('.chat.terminal-page')
+  await page.waitFor()
   await settled(p, mode)
   await zoomable(p)
-  await p.locator('.db').evaluate((el) => {
+  await page.evaluate((el) => {
     const strip = document.createElement('div')
     strip.className = 'strip'
     strip.style.cssText = 'overflow-x:auto;height:60px'
@@ -334,7 +335,7 @@ for (const mode of MODES) test.skipIf(!behaviour || engine !== 'chromium')(`${mo
     el.prepend(strip)
   })
   await painted(p)
-  const strip = p.locator('.db > .strip')
+  const strip = page.locator('> .strip')
   const box = (await strip.boundingBox())!
   const y = box.y + box.height / 2
   await touch(p, 'touchStart', [[box.x + box.width - 30, y]])

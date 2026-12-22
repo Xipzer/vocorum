@@ -12,6 +12,7 @@ import { Empty } from './Empty.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { canConfirm, confirmed } from './step-up.ts'
 import { store, useMachineName, useStore } from './store.ts'
+import { goTo } from './layers.ts'
 import { endShell, openShell, pickShell, pressKey, shellLeft, shellText, showShell, TERMINAL_FEATURE, TERMINAL_ROUTE, terminalUrl, usePicked, useShells, type Shell, type ShellKey } from './terminal-live.ts'
 import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
@@ -226,7 +227,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
           {live && !phone && !record && tool('robot', 'Ask an agent about this', ask)}
           {red && <End shell={shell} />}
           {phone && shell?.ended && !record && <button type="button" className="button medium" onClick={() => endShell(shell.machine)}>Close</button>}
-          {!phone && tool('close', 'Close', () => { if (history.length > 1) history.back(); else onOpen('overview') })}
+          {!phone && tool('close', 'Close', () => { if (history.state?.vocorumRoute > 1) history.back(); else goTo('#/') })}
         </span>
       </header>
       {!phone && shell && !record && (

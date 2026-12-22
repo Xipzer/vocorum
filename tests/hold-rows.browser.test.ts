@@ -15,8 +15,10 @@ import path from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
 import { waitFor } from './helpers.ts'
 import { dragRow, holdRow } from './hold-kit.ts'
+import { searchServer } from './whole-server-search.ts'
 
 const SHOTS = process.env['HOLD_SHOTS']
 const DIR = process.env['HOLD_SHOTS_DIR'] ?? path.join(process.env['TMPDIR'] ?? '/tmp', 'hold-shots')
@@ -51,7 +53,7 @@ afterAll(async () => { if (f) await f.stop() })
 // order, exactly: the actions he named for that row, and nothing on a row he did not name.
 type Surface = { name: string; menu: string[]; never: RegExp; quick?: string[]; open: (p: Page, phone: boolean) => Promise<Locator> }
 
-const overview = async (p: Page) => {
+const agentsList = async (p: Page, phone: boolean, tab: 'Running' | 'Waiting') => {
   const now = Date.now()
   const sessions = [
     { id: f.demo.kimaki.id, title: 'Check tabs', state: 'busy', projectId: 'library', project: 'library', machine: 'desktop', since: new Date(now).toISOString(), runStartedAt: now,
@@ -59,7 +61,8 @@ const overview = async (p: Page) => {
     { id: f.demo.thread.id, title: 'Review the cover', state: 'waiting', since: new Date(now - 180_000).toISOString(), ask: { text: 'Which cover should we use?', messageId: '101' } },
   ]
   await p.route('**/client/overview*', r => r.fulfill({ json: { machines: [], sessions, server_time_ms: now } }))
-  await f.go(p, '#/overview')
+  await f.go(p, phone ? '#/channels' : `#/c/${f.demo.kimaki.id}`)
+  return openDashboardTab(p, tab, true)
 }
 const strip = async (p: Page, hash: string, panel: string) => {
   await f.go(p, hash)
@@ -69,8 +72,8 @@ const strip = async (p: Page, hash: string, panel: string) => {
 }
 
 const SURFACES: Surface[] = [
-  { name: 'running', menu: ['Select', 'Dismiss'], never: /^(Dismiss|Actions for|More)\b/, open: async (p) => { await overview(p); return p.locator('.run-row', { hasText: 'Check tabs' }) } },
-  { name: 'waiting', menu: ['Dismiss'], never: /^(Dismiss|Actions for|More)\b/, quick: ['Dismiss'], open: async (p) => { await overview(p); return p.locator('.ov-item:not(.run-row)', { hasText: 'Review the cover' }) } },
+  { name: 'running', menu: ['Select', 'Dismiss'], never: /^(Dismiss|Actions for|More)\b/, open: async (p, phone) => (await agentsList(p, phone, 'Running')).locator('.run-row', { hasText: 'Check tabs' }) },
+  { name: 'waiting', menu: ['Dismiss'], never: /^(Dismiss|Actions for|More)\b/, quick: ['Dismiss'], open: async (p, phone) => (await agentsList(p, phone, 'Waiting')).locator('.ov-item', { hasText: 'Review the cover' }) },
   // A phone's and an iPad's Inbox is Discord's Notifications page: a mention is a notification row.
   { name: 'mention', menu: ['Remove Notification'], never: /^(Remove|Mark|Dismiss|Jump|Actions for|More)\b/, open: async (p, phone) => {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -79,12 +82,10 @@ const SURFACES: Surface[] = [
     return p.locator('.inbox-panel .notif', { hasText: 'Planting tray 1' }).first()
   } },
   { name: 'search', menu: ['Remove From Recent'], never: /^(Remove|Actions for|More)\b/, quick: ['Remove flamingo feathers'], open: async (p, phone) => {
-    await f.go(p, phone ? '#/overview' : `#/c/${f.demo.kimaki.id}`)
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
     const key = await p.evaluate(async () => { const s = await (await fetch('/client/state')).json(); return `recent-searches:${s.bot.id}:${s.device.id}:${s.me.id}` })
     await p.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify(['flamingo feathers', 'heron'])), { key })
-    await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
-    // An iPad opens a chat's Search on its people; the whole server's has Recent.
-    if (!phone) await p.getByRole('button', { name: 'Search the whole server', exact: true }).filter({ visible: true }).first().tap()
+    await searchServer(p)
     return p.locator('.search-recent', { hasText: 'flamingo feathers' })
   } },
   { name: 'queue', menu: ['Move First', 'Delete'], never: /^(Delete|Remove|Move first|Actions for|More)\b/i, quick: ['Delete'], open: async (p) => { await strip(p, `#/c/${queueThread}`, '.wait-panel[data-open] .queue-row'); return p.locator('.wait-panel[data-open] .queue-row').nth(1) } },

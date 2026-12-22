@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { TextChannel } from 'discord.js'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 let board = ''
@@ -36,7 +37,7 @@ beforeAll(async () => {
     ],
   }
   const p = await open()
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   await p.evaluate(async ([thread, soon]) => {
     const post = async (body: object) => {
       const r = await fetch('/client/schedules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })

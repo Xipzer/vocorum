@@ -16,7 +16,7 @@ export function cancellingSchedule(row?: Schedule) {
   return row ? busy(row) : [...pending.values()].some(current => current())
 }
 
-// Dashboard tabs and channel scopes remount Scheduled. A DELETE still belongs
+// The tabs of Agents and channel scopes remount Scheduled. A DELETE still belongs
 // to its viewer and schedule until it settles, even with no panel mounted.
 const pending = new Map<string, () => boolean>()
 const listeners = new Set<() => void>()
@@ -91,7 +91,7 @@ async function cancel(row: Schedule, target: Target) {
   changed()
 
   // The pending list drops completed posts. Keep their receipt until the
-  // response arrives, including while another Dashboard tab is selected.
+  // response arrives, including while another tab of Agents is selected.
   let receipt: Schedule | undefined
   const stop = store.onEvent((type, data: Schedule) => {
     if (type === 'SCHEDULE_UPDATE' && data.id === row.id && viewer()) receipt = data

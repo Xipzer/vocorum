@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ready, startFold, still, stills, behaviour, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -26,7 +27,7 @@ const row = (p: Page, text: string) => p.locator('.reminder-row.scheduled').filt
 
 test.skipIf(!behaviour)('the cross puts a failed message away, and a hub that keeps it is said on the row', async () => {
   const p = await f.page('desktop', {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   const s = await make(p, { content: 'Send the invoice', at: Date.now() + 3_600_000 })
   await run(s.next_at, false)
   await scheduled(p)
@@ -46,7 +47,7 @@ test.skipIf(!behaviour)('the cross puts a failed message away, and a hub that ke
 
 test.skipIf(!behaviour)('a repeat that missed its last time says when and why until the next one is sent', async () => {
   const p = await f.page('desktop', {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   const s = await make(p, { content: 'Weekly numbers', cron: '0 9 * * 1' })
   await scheduled(p)
   const it = row(p, 'Weekly numbers'), why = it.locator('.reminder-error')
@@ -70,7 +71,7 @@ async function failed(p: Page, content: string) {
 
 test.skipIf(!behaviour)('Send now posts a failed message once and its row goes; Send later puts it back among the waiting', async () => {
   const p = await f.page('desktop', {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   await failed(p, 'Send me now')
   await row(p, 'Send me now').getByRole('button', { name: 'Send now' }).dblclick()
   await expect.poll(() => row(p, 'Send me now').count()).toBe(0)
@@ -88,7 +89,7 @@ test.skipIf(!behaviour)('Send now posts a failed message once and its row goes; 
 
 test.skipIf(!behaviour)('one that may have been sent opens its chat first, and goes only when he presses again', async () => {
   const p = await f.page('desktop', {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   const s = await failed(p, 'Was it sent')
   await f.hub.store.db.execute({ sql: 'UPDATE schedules SET due_at = NULL WHERE id = ?', args: [s.id] })
   await row(p, 'Was it sent').getByRole('button', { name: 'Send now' }).click()
@@ -106,7 +107,7 @@ test.skipIf(!behaviour)('one that may have been sent opens its chat first, and g
 
 test.skipIf(!behaviour)('a press whose answer is lost is not repeated by itself', async () => {
   const p = await f.page('desktop', {})
-  await f.go(p, '#/overview')
+  await f.go(p, NO_CHAT)
   await failed(p, 'Lost answer')
   let asked = 0
   await p.route('**/client/schedules/*', (r) => { asked++; return r.abort() })
@@ -121,7 +122,7 @@ test.skipIf(!behaviour)('a press whose answer is lost is not repeated by itself'
 for (const theme of ['vocorum', 'dark'] as const) for (const size of ['desktop', 'phone'] as const)
   test.skipIf(!stills)(`stills: a failed message and a repeat that missed, ${size}, ${theme}`, async () => {
     const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     if (!await row(p, 'x').count() && theme === 'vocorum' && size === 'desktop') {
       const a = await make(p, { content: 'Send the invoice to the studio', at: Date.now() + 3_600_000 }), b = await make(p, { content: 'Weekly numbers', cron: '0 9 * * 1' })
       await run(a.next_at, false)

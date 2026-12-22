@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright-core'
-import { LOGIN, startTestHub } from './helpers.ts'
+import { LOGIN, startTestHub, NO_CHAT } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { STEPS, seedVoiceRoom } from './voice-room-seed.ts'
 import { Hub } from '../src/hub.ts'
@@ -226,9 +226,9 @@ test.skipIf(!ready)('phone: the dock opens the chat as a full-height panel, and 
     await pill.getByRole('button', { name: 'Mute' }).tap()
     await pill.getByRole('button', { name: 'Unmute' }).tap()
     await pill.getByRole('button', { name: 'Mute' }).waitFor()
-    // On the overview too.
-    await go(p, `#/overview`)
-    await p.locator('.chat.overview').waitFor()
+    // On a page too.
+    await go(p, NO_CHAT)
+    await p.locator('.chat.terminal-page').waitFor()
     expect(await pill.isVisible()).toBe(true)
 
     // A tap on it returns to the room.

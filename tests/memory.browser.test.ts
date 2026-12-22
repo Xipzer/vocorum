@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, startTestHub, visit } from './helpers.ts'
+import { LOGIN, startTestHub, visit, NO_CHAT } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -207,7 +207,7 @@ test.skipIf(!ready)('history read far back is let go when the channel is left', 
   const y = await offset()
   expect(Math.abs(y)).toBeLessThan(1)
   // Same page, so the store stays: only the route changes.
-  await page.evaluate(() => (location.hash = '#/overview'))
+  await page.evaluate((page) => (location.hash = page), NO_CHAT)
   await history.waitFor({ state: 'detached' })
   // A fast hub can restore the saved row before the test sees the retained page.
   const gate = Promise.withResolvers<void>()
@@ -243,7 +243,7 @@ test.skipIf(!ready)('a chat that is not shown keeps only its newest messages whi
   await visit(page, `${origin}/#/c/${demo.website.id}`)
   await page.locator('.composer textarea').waitFor()
   // Same page, so the store stays: only the route changes.
-  await page.evaluate(() => (location.hash = '#/overview'))
+  await page.evaluate((page) => (location.hash = page), NO_CHAT)
   await page.waitForTimeout(300)
   let last = ''
   for (let i = 0; i < 130; i += 10) last = (await Promise.all(Array.from({ length: 10 }, (_, k) => demo.website.send(`arriving while away ${i + k}`)))).at(-1)!.id

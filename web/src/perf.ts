@@ -155,7 +155,7 @@ export function scene(): Scene {
     if (drawn > 0 && full > drawn * 4) over++
   }
   const hash = location.hash
-  const view = hash === '#/overview' ? 'overview' : hash === '#/inbox' ? 'mentions' : hash.startsWith('#/x/') ? 'page' : hash.startsWith('#/c/') ? 'chat' : 'other'
+  const view = hash === '#/inbox' ? 'mentions' : hash.startsWith('#/x/') ? 'page' : hash.startsWith('#/c/') ? 'chat' : 'other'
   const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize
   const mb = (bytes: number) => Math.round(bytes / 104857.6) / 10
   return {

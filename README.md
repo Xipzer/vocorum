@@ -21,8 +21,8 @@ or any other company.
 - Agents you can watch and steer: their reasoning and tools live as they work,
   and a message to a busy agent can interrupt it, wait in its queue, or start a
   fork. A run that failed shows why and can be resumed.
-- One overview of every machine and every session, and which ones need you, with
-  your mentions and scheduled messages beside it.
+- Every machine and every session one click away, and which ones need you, with
+  your mentions and scheduled messages beside them.
 - A Workspace beside a session, where an agent shows its steps, tables, charts and
   choices for you to click.
 - Direct messages, reminders and scheduled messages.
@@ -53,7 +53,7 @@ or any other company.
   <img src="docs/images/voice.gif" width="49%" alt="A voice message to an agent: spoken into the desktop app, written out in the session, and work starts">
 </p>
 <p>
-  <img src="docs/images/overview.png" width="49%" alt="Overview: what needs you">
+  <img src="docs/images/overview.png" width="49%" alt="The Agents panel: what needs you">
   <img src="docs/images/question.png" width="49%" alt="A bot asks a question with buttons">
 </p>
 <p>

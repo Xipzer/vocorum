@@ -14,6 +14,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
 import { startTestHub, waitFor } from './helpers.ts'
 
 const NAME = 'hub.home.arpa'
@@ -33,6 +34,8 @@ let bot: Client<true>
 let relay: WebSocket | null = null
 let browser: Browser
 let page: Page
+// A chat, for when he looks elsewhere.
+let elsewhere = ''
 let phone: Page
 const typed = new Map<number, string>()
 
@@ -75,9 +78,10 @@ beforeAll(async () => {
   const up = once(bot, 'clientReady')
   await bot.login(botToken)
   await up
-  // The machine's category, as Kimaki makes one: the Dashboard lists the machines that have one.
+  // The machine's category, as Kimaki makes one: Machines lists those that have one.
   const guild = await bot.guilds.fetch(hub.options.config.guildId)
-  await guild.channels.create({ name: MACHINE, type: ChannelType.GuildCategory })
+  const own = await guild.channels.create({ name: MACHINE, type: ChannelType.GuildCategory })
+  elsewhere = `#/c/${(await guild.channels.create({ name: 'notes', type: ChannelType.GuildText, parent: own.id })).id}`
   await hub.store.addBot('attic')
   await guild.channels.create({ name: 'attic', type: ChannelType.GuildCategory })
 
@@ -129,8 +133,8 @@ afterAll(async () => {
 })
 
 test.skipIf(!ready)('each machine says its one next step, and a session opens with a passkey', async () => {
-  await go(page, '#/overview')
-  await page.locator('.db-machine').getByRole('button', { name: /^Terminal on desk$/i }).click()
+  await openDashboardTab(page, 'Stats')
+  await page.locator('.machines-panel .db-machine').getByRole('button', { name: /^Terminal on desk$/i }).click()
   await at(page).waitFor()
   await expect.poll(() => words(card(page, /attic/i))).toMatch(/Offline/)
   expect(await card(page, /attic/i).getByRole('button').count()).toBe(0)
@@ -166,7 +170,7 @@ test.skipIf(!ready)("the shell's keys are the shell's: Ctrl+F, Ctrl+K, Escape an
 test.skipIf(!ready)('it goes on while he looks elsewhere: a red mark in the list with the way back and End', async () => {
   const mark = page.locator('.sidebar').getByRole('group', { name: 'Terminal' })
   expect(await mark.count()).toBe(0)
-  await go(page, '#/overview')
+  await go(page, elsewhere)
   await mark.waitFor()
   expect(await words(mark)).toMatch(/^Live shell on desk 2 h left End$/i)
   // The channel list ends above it, and it stands clear of his own bar.
@@ -184,7 +188,7 @@ test.skipIf(!ready)('it goes on while he looks elsewhere: a red mark in the list
   await waitFor(() => said().includes('pwd\r'))
   await shot(page, 'live-desktop')
   // The list folded away: the mark is still in sight, with its End.
-  await go(page, '#/overview')
+  await go(page, elsewhere)
   await mark.waitFor()
   await page.keyboard.press('Control+b')
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset['sideCollapsed'])).toBe('true')
@@ -309,10 +313,10 @@ test.skipIf(!ready)('phone: the header is the red bar, the row of keys types wha
   const [s, k] = [(await at(phone).locator('.tm-screen').boundingBox())!, (await keys.boundingBox())!]
   expect(s.y + s.height).toBeLessThanOrEqual(k.y + 1)
   await shot(phone, 'live-phone')
-  await go(phone, '#/overview')
+  await go(phone, elsewhere)
   const mark = phone.locator('.app > .shell-mark')
   await mark.waitFor()
-  const [m, h, body] = [(await mark.boundingBox())!, (await phone.locator('.app > .chat > .chat-header').boundingBox())!, (await phone.locator('.app > .chat > .messages').boundingBox())!]
+  const [m, h, body] = [(await mark.boundingBox())!, (await phone.locator('.app > .chat > .chat-header').boundingBox())!, (await phone.locator('.app > .chat .messages').boundingBox())!]
   expect(m.y).toBeGreaterThanOrEqual(h.y + h.height)
   expect(body.y).toBeGreaterThanOrEqual(m.y + m.height)
   await shot(phone, 'elsewhere-phone')
@@ -324,7 +328,7 @@ test.skipIf(!ready)('a shell that ends by itself says why wherever he is, and it
   await go(page, '#/x/terminal')
   await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
   await at(page).locator('.xterm-rows', { hasText: '$' }).waitFor()
-  await go(page, '#/overview')
+  await go(page, elsewhere)
   await page.locator('.sidebar > .shell-mark').waitFor()
   await hub.terminal.sweep(performance.now() + 16 * 60_000)
   await page.getByText(/^The shell on desk ended\. Ended after 15 minutes without input\.$/i).waitFor()

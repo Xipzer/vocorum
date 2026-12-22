@@ -8,6 +8,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { searchServer } from './whole-server-search.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -169,8 +170,8 @@ test.skipIf(!behaviour || !shots)('stills: the three surfaces with the keyboard 
     await still(p, `12-kb-room-${tag}-custom-status-${look}`, 336)
     await p.context().close()
     p = await f.page('phone', theme ? { theme } : {}, { touch: true, ios: true })
-    await f.go(p, '#/overview')
-    await p.locator('.chat-header [aria-label="Search messages"]:visible, .search-field:visible').first().tap()
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await searchServer(p)
     const field = p.getByRole('textbox', { name: 'Search messages' })
     await field.fill('osprey')
     await p.waitForTimeout(800)

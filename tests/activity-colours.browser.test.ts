@@ -3,6 +3,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -32,7 +33,7 @@ test.skipIf(!behaviour)('each pair is drawn in every theme and under a pink acce
   ] as const) {
     const p = await f.page('desktop', { theme, ...(accentColour && { accentColour }), ...(activityColours && { activityColours }) })
     try {
-      await f.go(p, '#/overview')
+      await f.go(p, NO_CHAT)
       const [b, w] = await drawn(p)
       near(b, busy)
       near(w, waiting)
@@ -71,7 +72,7 @@ test.skipIf(!behaviour)('a pair is picked in Appearance, and the default again',
 test.skipIf(!behaviour)('in our own look a message that waits, its light and the list of what needs him take the pair too', async () => {
   const p = await f.page('desktop', { theme: 'vocorum', activityColours: 'blurple-pink' })
   try {
-    await f.go(p, '#/overview')
+    await f.go(p, NO_CHAT)
     const marks = await p.evaluate(() => {
       const box = document.createElement('div')
       box.innerHTML = '<div class="message needs"><i class="needs-light"></i></div><div class="cm-section needs"><div class="cm-section-head"></div><div class="cm-group"></div></div>'

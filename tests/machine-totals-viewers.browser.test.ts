@@ -3,7 +3,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../src/access.ts'
 import { ready, startFold, type Fold, watchSockets, signedContext } from './fold-kit.ts'
-import { pairedDevice, TestDevice } from './helpers.ts'
+import { pairedDevice, TestDevice, NO_CHAT } from './helpers.ts'
 
 // Two real viewers of one machine: the owner sees both sessions, the member one.
 // Changing only the hidden session must leave every member count, label and detail alone.
@@ -36,15 +36,12 @@ async function memberPage() {
   return { p, frames }
 }
 
-// Everything a viewer reads about counts: rail labels, the Dashboard and the open Machines panel.
+// Everything a viewer reads about counts: rail labels and the open Machines panel.
 const read = (p: Page) => p.evaluate(() => {
   const q = (s: string) => [...document.querySelectorAll(s)]
   const text = (n: Element | null | undefined) => n?.textContent?.replace(/\s+/g, ' ').trim() ?? null
   return {
     marks: q('.agents-button, .machines-button').map(n => [n.getAttribute('aria-label'), n.getAttribute('title'), text(n.querySelector('.count-badge'))]),
-    sub: q('.chat.overview .chat-sub').map(text),
-    sentence: q('.db-sentence').map(text),
-    tiles: q('.db-tile').map(n => `${n.className}: ${text(n)}`),
     machines: q('.db-machine').map(n => `${n.className}: ${text(n.querySelector('.db-machine-state'))}`),
     heads: q('.db-h').map(text),
     tabs: q('[role=tab]').map(text).filter(t => /Waiting|Running/.test(t ?? '')),
@@ -76,7 +73,7 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
   await expect.poll(hiddenState).toBe('waiting')
   const ownerPage = await f.page('desktop')
   const { p, frames } = await memberPage()
-  const ownerMachine = ownerPage.locator('.chat.overview .db-machine-state')
+  const ownerMachine = ownerPage.locator('.machines-panel .db-machine-state')
   let barrier = 0, revokedAt = 0
   // Events reach one socket in order: once the member draws this name, earlier frames are drawn too.
   const settle = async () => {
@@ -86,7 +83,7 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
     await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   }
   const open = async (page: Page) => {
-    await f.go(page, '#/overview')
+    await f.go(page, NO_CHAT)
     await page.locator('.machines-button').first().click()
     await page.locator('.machines-panel .db-machine').first().waitFor()
   }
@@ -102,7 +99,7 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
     await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['1 waiting'])
     await open(p)
     // Before revocation the member can read both, and the hidden-to-be session counts.
-    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine warn: 1 waiting', 'db-machine warn: 1 waiting'])
+    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine warn: 1 waiting'])
     const shared0 = await read(p)
     records.push({ step: 'both visible', member: shared0, owner: await ownerMachine.allInnerTexts() })
 
@@ -110,7 +107,7 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
     await owner.json(`/client/channels/${kimaki.id}/permissions/${user}`, { method: 'PUT', json: { type: 1, deny: String(P.VIEW_CHANNEL), allow: '0' } })
     // Late: the hidden session changes while the member is still re-reading its lists.
     await prompt('Late change during revocation')
-    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine ok: Idle', 'db-machine ok: Idle'])
+    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine ok: Idle'])
     const restricted = await read(p)
     records.push({ step: 'revoked', member: restricted, owner: await ownerMachine.allInnerTexts() })
     expect(restricted.marks.map(([label, , badge]) => [label, badge])).toEqual([['Agents', null], ['Machines', null]])
@@ -156,7 +153,7 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
       content: '**Question:** Keep the shared change?',
       components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('commit').setLabel('Keep').setStyle(ButtonStyle.Success))],
     })
-    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine warn: 1 waiting', 'db-machine warn: 1 waiting'])
+    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine warn: 1 waiting'])
     const live = await read(p)
     records.push({ step: 'visible waiting', member: live, owner: await ownerMachine.allInnerTexts() })
     await prompt('Hidden running beside a visible ask')

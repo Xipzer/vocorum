@@ -11,7 +11,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, listedThread, rewriteState, startTestHub, visit, vocorumLook } from './helpers.ts'
+import { LOGIN, listedThread, rewriteState, startTestHub, visit, vocorumLook, NO_CHAT } from './helpers.ts'
 import { readSecret } from '../src/config.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { snowflakeAt } from './journeys-kit.ts'
@@ -387,7 +387,7 @@ test.skipIf(!ready)("the image viewer on a computer says who posted the picture 
 }, 60_000)
 
 test.skipIf(!ready)('mentions: a ping shows a badge, the inbox lists it, a click jumps and clears it', async () => {
-  await visit(page, `${origin}/#/overview`)
+  await visit(page, `${origin}/${NO_CHAT}`)
   const { ownerUserId } = hub.options.config
   const ping = await demo.website.send(`<@${ownerUserId}> the deploy needs your login`)
   const badge = page.locator('.sidebar .channel', { hasText: 'website' }).locator('.badge')
@@ -517,7 +517,7 @@ test.skipIf(!ready)('services: Machines flags a failure, the panel groups units,
       delivered()
     })
     const answered = page.waitForResponse((r) => list(new URL(r.url())) && r.request().method() === 'GET', { timeout: 30_000 })
-    await visit(page, `${origin}/#/overview`)
+    await visit(page, `${origin}/${NO_CHAT}`)
     await page.locator('.machines-button .count-badge').waitFor()
     await openDashboardTab(page, 'Services')
     await panel.locator('.service-broken', { hasText: 'crashy' }).waitFor()
@@ -2255,14 +2255,15 @@ test.skipIf(!ready)('thread cards: the meta line starts under the name, in the c
   await page.keyboard.press('Escape')
 }, 30_000)
 
-test.skipIf(!ready)('overview on a phone: the row\'s Actions menu offers Dismiss and leaves the age visible and readable', async () => {
+test.skipIf(!ready)('Agents on a phone: the row\'s Actions menu offers Dismiss and leaves the age visible and readable', async () => {
   const { ownerUserId } = hub.options.config
   const ask = await demo.kimaki.threads.create({ name: 'Pick the release train' })
   await ask.send(`<@${ownerUserId}> **Question:** Beta first, or straight to stable?`)
   const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   try {
     const p = await ctx.newPage()
-    await visit(p, `${origin}/#/overview`)
+    await visit(p, `${origin}/#/channels`)
+    await openDashboardTab(p as never, 'Waiting', true)
     const item = p.locator('.ov-item', { hasText: 'Pick the release train' })
     const age = item.locator('.ov-age')
     const actions = item.getByRole('button', { name: 'Actions for Pick the release train' })

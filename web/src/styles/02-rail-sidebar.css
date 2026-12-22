@@ -664,7 +664,7 @@ button img,
   }
 }
 
-/* Overview, Mentions, Scheduled and an edition's own entry: rail icons above the line. A
+/* An edition's own entry: rail icons above the line. A
    count that is not asking for you (Scheduled) is the quiet badge. An entry's face is round, with
    a presence dot on its top-right corner: red when it is down, the accent while in a call. */
 .rail-guild.rail-face {
