@@ -194,6 +194,44 @@ test.skipIf(!behaviour)('no room to keep the message: it stays in the box, whole
   } finally { await s.end() }
 }, 60_000)
 
+// What the page may keep as text, filled to the last letter under `key`.
+const fill = (p: Page, key: string) => p.evaluate((key) => {
+  let kept = localStorage.getItem(key) ?? ''
+  for (let n = 1 << 22; n >= 1; n >>= 1) for (;;) try { localStorage.setItem(key, kept + 'x'.repeat(n)); kept += 'x'.repeat(n) } catch { break }
+}, key)
+
+test.skipIf(!behaviour)('no room because of the page\'s own timings: they go, and the message is kept and sent', async () => {
+  const s = await scene('Timings make room')
+  const { p } = s
+  try {
+    s.gate.open = true
+    await fill(p, 'perf')
+    await say(p, 'In their place')
+    await expect.poll(s.hub).toEqual([['In their place']])
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('the device is full before its files are up: it goes all the same, once, and a refusal after that is said', async () => {
+  const s = await scene('Full on the way')
+  const { p } = s
+  try {
+    await add(p, 'one.txt', 'two.txt')
+    await say(p, 'Through a full device')
+    await row(p, 'Through a full device').locator('.upload-state').waitFor()
+    await say(p, 'Refused behind it')
+    await p.context().route('**/client/channels/*/messages', async (r) => {
+      if (r.request().method() !== 'POST' || !r.request().postData()!.includes('Refused behind it')) return r.fallback()
+      await r.fulfill({ status: 403, json: { error: 'You cannot send messages here' } })
+    })
+    await fill(p, 'zz-full')
+    s.gate.open = true
+    await expect.poll(s.hub, { timeout: 15_000 }).toEqual([['Through a full device', 'one.txt', 'two.txt']])
+    await row(p, 'Refused behind it').getByText('You can’t post here').waitFor()
+    expect(s.posts.filter((x) => x.content === 'Through a full device')).toEqual([{ content: 'Through a full device', files: 2 }])
+    await expect.poll(() => rowsKept(p)).toBe(1)
+  } finally { await s.end() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the hub cannot be reached: the message says so, and its files and it go when it can', async () => {
   const s = await scene('Hub away')
   const { p } = s

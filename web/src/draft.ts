@@ -20,6 +20,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 import type { Attachment } from './api.ts'
 import { fileDraftKeys, onFileDraftChange } from './voiceDraft.ts'
 import { draftOf, storedInput, writer } from './input-owner.ts'
+import { keepText } from './keep-text.ts'
 import { damaged, UnreadableFile } from './unreadable-file.ts'
 
 // The list observes presence, not the draft itself. Only the affected rows
@@ -99,7 +100,7 @@ export function readDraft(key: string): string {
 }
 export function writeDraft(key: string, text: string) {
   try {
-    if (text) localStorage.setItem(key, text)
+    if (text) keepText(key, text)
     else localStorage.removeItem(key)
     volatileText.delete(key)
   } catch { volatileText.set(key, text) }

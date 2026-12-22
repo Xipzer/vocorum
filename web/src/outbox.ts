@@ -30,6 +30,7 @@ import { photoLibrary } from './photos.ts'
 import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
 import { replyIn, setReply } from './reply.ts'
+import { keepText } from './keep-text.ts'
 import { store } from './store.ts'
 import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { sendFeedback } from './haptics.ts'
@@ -87,9 +88,14 @@ export const RETRY_MS = [1_000, 3_000, 10_000, 30_000] as const
 
 // A damaged entry must neither hide its neighbours nor be deleted as a side effect of reading them.
 function stored(key: string) {
-  const raw = localStorage.getItem(key)
+  const kept = localStorage.getItem(key), later = unkept.get(key)
+  const raw = later && later.over === kept ? later.now : kept
   if (raw) try { return JSON.parse(raw) } catch { /* leave the original in place */ }
 }
+
+// How a message stands now, where the device had no room for it over what it holds (`over`). It goes on from here
+// for this page's life, so a full device cannot stop a message that was sent before it was full.
+const unkept = new Map<string, { over: string; now: string }>()
 
 // Replaying part of an intent can turn a queued reply into an interruption,
 // bypass a refusal, or send text without the files that belong with it.
@@ -163,8 +169,10 @@ const update = (nonce: string, change: (o: Outgoing) => Outgoing | null | undefi
   if (complete(entry) && entry.nonce === nonce) {
     const next = change(entry)
     if (next === undefined) return
-    if (next) localStorage.setItem(key, JSON.stringify(next))
-    else localStorage.removeItem(key)
+    unkept.delete(key)
+    const now = next && JSON.stringify(next)
+    if (!now) localStorage.removeItem(key)
+    else try { keepText(key, now) } catch { unkept.set(key, { over: raw!, now }) }
     heldChanged()
     turnsMoved()
     return true
@@ -578,7 +586,7 @@ export function send(o: Intent, replyTo?: Message, nonce = nonceNow()): Commit {
   if (!me) return { saved: false, error: "Can't reach the hub. Check the connection and try again." }
   const entry: Outgoing = { ...o, nonce, author: me, owner: sender()! }
   try {
-    localStorage.setItem(PREFIX + entry.nonce, JSON.stringify(entry))
+    keepText(PREFIX + entry.nonce, JSON.stringify(entry))
   } catch {
     return { saved: false, error: 'Could not save this message on this device. Free some space and try again.' }
   }

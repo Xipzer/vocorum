@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { api, ApiError, type Message } from './api.ts'
 import { draftOf } from './input-owner.ts'
+import { keepText } from './keep-text.ts'
 import { store } from './store.ts'
 
 export type Reply = { id: string; ping: boolean; message?: Message }
@@ -27,7 +28,7 @@ export function setReply(channelId: string, reply: Reply | null) {
   const key = keyOf(channelId)
   replies.set(key, reply)
   try {
-    if (reply) localStorage.setItem(key, JSON.stringify({ id: reply.id, ping: reply.ping }))
+    if (reply) keepText(key, JSON.stringify({ id: reply.id, ping: reply.ping }))
     else localStorage.removeItem(key)
   } catch { /* kept for as long as this page is open */ }
   tell()
