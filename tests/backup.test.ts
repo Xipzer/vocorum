@@ -154,7 +154,11 @@ test.each([
   fs.symlinkSync(own.root, link, 'junction')
   const kept = path.join(backupByLink ? link : own.root, 'backups', 'mine')
   // What the hub installed for its agent is in no backup, and stays with this computer.
-  for (const name of ['kimaki', 'kimaki.next']) { fs.mkdirSync(path.join(own.root, name)); fs.writeFileSync(path.join(own.root, name, 'cli.js'), '') }
+  for (const name of ['kimaki', 'kimaki.next']) { fs.mkdirSync(path.join(own.root, name)); fs.writeFileSync(path.join(own.root, name, 'cli.js'), '', { mode: 0o755 }) }
+  // A script in one of the agent's projects is in it, and can still be run.
+  const script = path.join('kimaki-data', 'projects', 'site', 'build.sh')
+  fs.mkdirSync(path.dirname(path.join(own.root, script)), { recursive: true })
+  fs.writeFileSync(path.join(own.root, script), '#!/bin/sh\n', { mode: 0o755 })
   await backup(own, kept, { files: true })
   expect(fs.readdirSync(kept).filter((f) => /^kimaki(\.|$)/.test(f))).toEqual([])
   const hub = hubByLink ? hubPaths(link) : own
@@ -165,7 +169,10 @@ test.each([
   // It moved with the rest, and the answer names where it is now.
   expect(back.from).toBe(path.join(back.moved_aside!, 'backups', 'mine'))
   expect(fs.existsSync(path.join(back.from, 'manifest.json'))).toBe(true)
-  expect(fs.existsSync(path.join(hub.root, 'kimaki', 'cli.js'))).toBe(true)
+  if (process.platform !== 'win32') {
+    const rights = (file: string) => fs.statSync(path.join(hub.root, file)).mode & 0o777
+    expect([path.join('kimaki', 'cli.js'), script, 'admin-token'].map(rights)).toEqual([0o700, 0o700, 0o600])
+  }
 })
 
 test('a hub that crashed does not hold its folder: its process is gone, or its pid now belongs to another process', async () => {

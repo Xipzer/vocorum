@@ -298,7 +298,8 @@ async function fill(paths: HubPaths, dir: string, files: boolean, earlier: strin
   return manifest
 }
 
-// Owner only: the folder and everything in it.
+// Owner only: the folder and everything in it. A program or script stays one (the agent's own copy of
+// Kimaki and OpenCode, what is in its projects).
 function protect(dir: string) {
   if (process.platform === 'win32') return
   const walk = (p: string) => {
@@ -306,7 +307,7 @@ function protect(dir: string) {
     if (stat.isDirectory()) {
       fs.chmodSync(p, 0o700)
       for (const entry of fs.readdirSync(p)) walk(path.join(p, entry))
-    } else if (stat.isFile() && stat.nlink === 1) fs.chmodSync(p, 0o600)
+    } else if (stat.isFile() && stat.nlink === 1) fs.chmodSync(p, stat.mode & 0o100 ? 0o700 : 0o600)
   }
   walk(dir)
 }
