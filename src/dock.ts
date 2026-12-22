@@ -731,7 +731,15 @@ export class DockStore {
   // answer can get lost); any other is told which one was. Returns the taken hash.
   private take(run: Run, dock: string, d: ReturnType<DockStore['state']>, repair: number, epoch: number, hash: string, by: string | null) {
     const existing = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, repair, epoch] }).rows[0]
-    if (existing) return String(existing['hash'])
+    if (existing) {
+      // One device told it, and now gives its body: the hub hands it out, so it is no longer that device's word, once
+      // nothing before it still is (Hub, 22 Dec). A made-up change has no body and stays the device's word.
+      if (String(existing['hash']) === hash) {
+        const earlier = run({ sql: 'SELECT 1 FROM dock_epochs WHERE dock = ? AND told_by IS NOT NULL AND (repair < ? OR (repair = ? AND epoch < ?))', args: [dock, repair, repair, epoch] }).rows[0]
+        if (!earlier) run({ sql: 'UPDATE dock_epochs SET told_by = NULL WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, repair, epoch] })
+      }
+      return String(existing['hash'])
+    }
     // A restored hub, or one behind its own device, does not know what it took: nothing new until it does. A fault
     // (lists that disagree) is left by a repair, so a repair is taken then.
     if (d.state === 'restored') throw new DockError(409, 'Restored: comparing lists')

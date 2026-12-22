@@ -321,6 +321,16 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
     }
     // A device tells the changes it took (section 11), its newest 1,024 at most, oldest first, and only to a restored
     // hub: it catches up from them; a restored self group opens once every one of its devices has told.
+    // A device says which change it merged last (section 11): a hub that does not have it is behind, and catches up
+    // from the device's list.
+    p = match('/client/docks/:id/position', pathname)
+    if (p && method === 'POST') {
+      const body = await readJson<{ last?: unknown }>(req)
+      const last = body.last as Taken | undefined
+      if (!last || typeof last !== 'object') throw new HttpError(400, 'last is required')
+      send(200, await dock.reportPosition(p['id']!, device, last))
+      return true
+    }
     p = match('/client/docks/:id/list', pathname)
     if (p && method === 'POST') {
       const body = await readJson<{ list?: unknown }>(req, DOCK_JSON_LIMIT)

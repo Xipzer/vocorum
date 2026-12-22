@@ -200,3 +200,22 @@ describe('at the routes', () => {
     expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'start' })).status).toBe(403)
   })
 })
+
+test('a change one device told and then gave the body of stays when that device is signed out: the hub handed it out', async () => {
+  const live = await opened()
+  const own = ownId()
+  await live.createOwn(own, 'laptop', async (d) => d === 'laptop')
+  await live.addDevice(own, 'phone')
+  const back = await opened()
+  await back.restoreDocks(await live.backupRows())
+  const [c0, c1, c2, c3, c4] = [0, 1, 2, 3, 4].map((e) => change(own, 0, e, `change ${e}`))
+  await back.learn(own, [c0!.taken, c1!.taken, c2!.taken], 'device', 'laptop')
+  await back.learn(own, [c0!.taken, c1!.taken], 'device', 'phone')
+  expect((await back.list()).find((d) => d.id === own)?.state).toBe('open')
+  // The laptop alone knew (0,2); it gives it again with its body, and makes (0,3). The phone gets both.
+  expect(await back.submit(own, c2!.envelope, { device: 'laptop' })).toMatchObject({ accepted: true })
+  expect(await back.submit(own, c3!.envelope, { device: 'laptop' })).toMatchObject({ accepted: true })
+  await back.removeDevice('laptop')
+  expect((await back.epochList(own)).map((t) => t.epoch)).toEqual([0, 1, 2, 3])
+  expect(await back.submit(own, c4!.envelope, { device: 'phone' })).toMatchObject({ accepted: true })
+})
