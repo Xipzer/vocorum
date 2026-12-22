@@ -299,10 +299,9 @@ async function fill(paths: HubPaths, dir: string, files: boolean, earlier: strin
     return copyTree(from, to, { earlier: before(to) })
   }, DATABASES)
   if (databaseHeader(path.join(paths.root, 'dock.db'))) {
-    // A mailbox that cannot be read stops the docks, never the hub, and so no backup of it either.
+    // A mailbox that cannot be read, whatever the reason, stops the docks, never the hub, and so no backup of it either.
     const rows = await withDocks(paths.root, (store) => store.backupRows()).catch((error: unknown) => {
-      if (!unreadable(error)) throw error
-      console.warn('vocorum: dock.db cannot be read. This backup is without the docks.')
+      console.warn(`vocorum: dock.db cannot be read (${String((error as Error).message)}). This backup is without the docks.`)
       return []
     })
     if (rows.length) fs.writeFileSync(path.join(dir, DOCKS), `${JSON.stringify(rows)}\n`)
@@ -368,6 +367,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
   hold()
   let movedAside: string | null = null
   let files: number
+  const problems: string[] = []
   try {
     if (fs.readdirSync(root).some((name) => name !== OWNER_FILE)) {
       if (!replace) throw new Error(`${root} is not empty. Restore into an empty folder (set VOCORUM_DIR), or pass --replace to move what is there aside first.`)
@@ -386,8 +386,10 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     fs.rmSync(path.join(root, 'manifest.json'), { force: true })
     const docks = path.join(root, DOCKS)
     if (fs.existsSync(docks)) {
-      const rows = JSON.parse(fs.readFileSync(docks, 'utf8')) as Array<Record<string, unknown>>
-      await withDocks(root, (store) => store.restoreDocks(rows))
+      // The hub is back without them too: they are made again with the other person.
+      await withDocks(root, (store) => store.restoreDocks(JSON.parse(fs.readFileSync(docks, 'utf8')) as Array<Record<string, unknown>>)).catch((error: unknown) => {
+        problems.push(`the docks could not be put back, so they have to be made again (${String((error as Error).message)})`)
+      })
       fs.rmSync(docks)
     }
     // The agent of this computer runs from there, and they are in no backup.
@@ -398,7 +400,6 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
   protect(root)
   const now = await counts(root)
   const fingerprint = fingerprintOf(root)
-  const problems: string[] = []
   if (!manifest) problems.push('the backup has no manifest, or a database in it is cut short: it was not finished, or a copy of it was not. Nothing could be checked against it')
   else {
     for (const [key, value] of Object.entries(manifest.counts)) if (now[key as keyof Manifest['counts']] !== value) problems.push(`${key}: ${now[key as keyof Manifest['counts']]} restored, ${value} in the backup`)

@@ -112,9 +112,31 @@ test('of the dock mailbox a backup holds the list of docks alone, and a restore 
   const said = vi.spyOn(console, 'warn').mockImplementation(() => {})
   await backup(t.paths, path.join(work, 'docks-damaged'))
   expect(said).toHaveBeenCalledOnce()
-  said.mockRestore()
   expect(fs.readdirSync(path.join(work, 'docks-damaged')).filter((name) => name.startsWith('dock'))).toEqual([])
   fs.rmSync(live)
+  // Nor one SQLite can read and this version cannot (another version's tables).
+  const other = createClient({ url: `file:${live}` })
+  await other.execute('CREATE TABLE docks (id TEXT PRIMARY KEY)')
+  other.close()
+  said.mockReset().mockImplementation(() => {})
+  await backup(t.paths, path.join(work, 'docks-of-another-version'))
+  expect(said).toHaveBeenCalledOnce()
+  said.mockRestore()
+  for (const side of ['', '-wal', '-shm']) fs.rmSync(`${live}${side}`, { force: true })
+})
+
+test('a list of docks that cannot be read does not stop a restore: the hub is back, and it says so', async () => {
+  const dir = path.join(work, 'bad-docks')
+  await backup(t.paths, dir)
+  for (const [n, text] of ['[{"id":"d-1","role":"king","created":1}]\n', '[{"id":'].entries()) {
+    fs.writeFileSync(path.join(dir, 'docks.json'), text)
+    const target = hubPaths(path.join(work, `bad-docks-restored-${n}`))
+    const back = await restore(target, dir)
+    expect(back.problems).toEqual([expect.stringContaining('docks')])
+    expect(back.counts).toEqual(back.manifest!.counts)
+    if (process.platform !== 'win32') expect(fs.statSync(target.root).mode & 0o777).toBe(0o700)
+    expect(fs.existsSync(path.join(target.root, 'docks.json'))).toBe(false)
+  }
 })
 
 test('a backup has its name only once it is whole, and restore says so when it is given one that is not', async () => {
