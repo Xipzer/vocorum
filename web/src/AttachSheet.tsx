@@ -12,8 +12,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fingerSpeed } from './finger-speed.ts'
-import { followTouch, holdTaps, longPress } from './gesture.ts'
-import { swallowRelease } from './Sheet.tsx'
+import { followTouch, holdTaps, longPress, swallowRelease } from './gesture.ts'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardStandIn, keyboardUp } from './keyboard.ts'

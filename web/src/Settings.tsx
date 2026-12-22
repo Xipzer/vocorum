@@ -47,8 +47,7 @@ import { reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
-import { fingerSpeed } from './finger-speed.ts'
-import { completesSwipe, drawerPull, followTouch } from './gesture.ts'
+import { completesSwipe, drawerPull, followSwipe } from './gesture.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -349,9 +348,10 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   useEffect(() => {
     const el = layer.current
     if (!phone || section === null || !el) return
-    let start: { x: number; y: number; t: number } | null = null
-    let dx = 0, on = false
-    const speed = fingerSpeed()
+    let letGo: ((settle: boolean) => void) | null = null
+    let held = false
+    // Where a let-go is taking it: caught on its way back by the next finger, not on its way off.
+    let going: { off: boolean; runs: Animation[] } | null = null
     const parts = () => [el.querySelector<HTMLElement>('.settings-push.page'), el.querySelector<HTMLElement>('.settings-push.list')] as const
     // How bright the list is with the page this much of the way off it (--list-under, settings.css).
     const lit = (off: number) => `brightness(calc(var(--list-under) + (1 - var(--list-under)) * ${off}))`
@@ -363,56 +363,49 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     }
     const clear = () => { for (const p of parts()) if (p) { p.style.transform = ''; p.style.visibility = ''; p.style.filter = '' } }
     const down = (e: TouchEvent) => {
-      const f = e.touches[0]
-      start = e.touches.length === 1 && f && f.clientX < 24 && modal.top() ? { x: f.clientX, y: f.clientY, t: e.timeStamp } : null
-      on = false
-      dx = 0
-      speed.start(f?.clientX ?? 0, e.timeStamp)
-      // The rest of this touch, to its end whatever ends it (gesture.ts).
-      if (start) letGo = followTouch(e, { move, end: up })
+      if (e.touches.length !== 1 || e.touches[0]!.clientX >= 24 || !modal.top()) return
+      letGo = followSwipe(e, {
+        way: 1,
+        past: el.clientWidth / 3,
+        take() {
+          if (going?.off) return false
+          const at = going ? new DOMMatrix(getComputedStyle(parts()[0] ?? el).transform).m41 : 0
+          for (const a of going?.runs ?? []) a.cancel()
+          going = null
+          held = true
+          return at
+        },
+        move: (dx) => { if (motion() !== 'auto') place(dx) },
+        end(dx, _velocity, goes, lifted) {
+          held = false
+          const [page, list] = parts()
+          const w = el.clientWidth || 1
+          const gone = goes && lifted
+          if (motion() === 'auto') {
+            clear()
+            if (gone) { swiped.current = true; returnToList() }
+            return
+          }
+          const timing = { duration: Math.max(120, 350 * (gone ? 1 - dx / w : dx / w)), easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' as const }
+          const runs = [
+            page?.animate([{ transform: `translateX(${dx}px)` }, { transform: gone ? `translateX(${w}px)` : 'translateX(0)' }], timing),
+            list?.animate([{ transform: `translateX(${-30 * (1 - dx / w)}%)`, filter: lit(dx / w) }, gone ? { transform: 'translateX(0)', filter: lit(1) } : { transform: 'translateX(-30%)', filter: lit(0) }], timing),
+          ].filter(Boolean) as Animation[]
+          going = { off: gone, runs }
+          void Promise.all(runs.map((a) => a.finished)).then(() => {
+            going = null
+            if (gone) { swiped.current = true; returnToList() }
+            clear()
+            for (const a of runs) a.cancel()
+          }, () => {})
+        },
+      })
     }
-    const move = (e: TouchEvent) => {
-      const f = e.touches[0]
-      if (!start || !f) return
-      const x = f.clientX - start.x, y = f.clientY - start.y
-      speed.add(f.clientX, e.timeStamp)
-      if (!on) {
-        if (Math.abs(x) < 8 && Math.abs(y) < 8) return
-        if (Math.abs(y) > Math.abs(x) || x < 0) return void (start = null)
-        on = true
-      }
-      e.preventDefault()
-      dx = Math.max(0, x)
-      if (motion() !== 'auto') place(dx)
-    }
-    const up = (end: { type?: string; timeStamp: number }) => {
-      if (!start || !on) return void (start = null)
-      start = null
-      const [page, list] = parts()
-      const w = el.clientWidth || 1
-      const gone = completesSwipe(end.type !== 'touchend', speed.at(end.timeStamp), dx > w / 3)
-      if (motion() === 'auto') {
-        clear()
-        if (gone) { swiped.current = true; returnToList() }
-        return
-      }
-      const timing = { duration: Math.max(120, 350 * (gone ? 1 - dx / w : dx / w)), easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' as const }
-      const runs = [
-        page?.animate([{ transform: `translateX(${dx}px)` }, { transform: gone ? `translateX(${w}px)` : 'translateX(0)' }], timing),
-        list?.animate([{ transform: `translateX(${-30 * (1 - dx / w)}%)`, filter: lit(dx / w) }, gone ? { transform: 'translateX(0)', filter: lit(1) } : { transform: 'translateX(-30%)', filter: lit(0) }], timing),
-      ].filter(Boolean) as Animation[]
-      void Promise.all(runs.map((a) => a.finished)).then(() => {
-        if (gone) { swiped.current = true; returnToList() }
-        clear()
-        for (const a of runs) a.cancel()
-      }, () => {})
-    }
-    let letGo: (() => void) | null = null
     const offDown = listen(el, 'touchstart', down, { passive: true })
     return () => {
       offDown()
-      letGo?.()
-      if (start && on) clear()
+      letGo?.(false)
+      if (held) clear()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, section])

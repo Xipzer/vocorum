@@ -11,7 +11,7 @@ import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cancellingSchedule, useScheduledCancellation } from './scheduled-cancel.ts'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
-import { below, measured, nameMenu, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { drawerPull } from './gesture.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { focusHome, liveRows, placeOnly, rowControl } from './live-rows.ts'
@@ -536,7 +536,6 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
         returning: el.getAnimations().find(a => a.id === 'panel-return'),
         move(dy, _, first) {
           if (first) {
-            swallowRelease()
             for (const animation of el.getAnimations()) if (animation.id === 'panel-move') {
               from = new DOMMatrix(getComputedStyle(el).transform).m42
               animation.cancel()

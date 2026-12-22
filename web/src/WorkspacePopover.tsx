@@ -24,7 +24,7 @@ import { can, P } from './perms.ts'
 import { isSpoiler } from './spoiler-file.ts'
 import { drawn, listen } from './perf.ts'
 import { byKey } from './last-input.ts'
-import { below, Sheet, swallowRelease, type SheetSpec } from './Sheet.tsx'
+import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, useStore } from './store.ts'
 import { displayName } from './text.ts'
@@ -489,7 +489,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         resizeHandle: !!header,
         rise: header ? window.innerHeight - h : 0,
         move(dy, _event, first) {
-          if (first) { swallowRelease(); setHeld(true) }
+          if (first) setHeld(true)
           setPull(Math.max(0, h - dy))
         },
         end(dy, speed, cancelled) {

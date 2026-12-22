@@ -9,8 +9,7 @@
 // anything that scrolls sideways (code, a table) or keeps its own gestures ([data-swipe=off]) keeps
 // the touch; rightward is Back's (the left edge, App.tsx), never this one's.
 
-import { followTouch, gesture, SLOP } from './gesture.ts'
-import { haptic, prepareHaptic } from './haptics.ts'
+import { followSwipe } from './gesture.ts'
 import { solidPath } from './icons.tsx'
 import { listen } from './perf.ts'
 
@@ -18,8 +17,6 @@ import { listen } from './perf.ts'
 export const REPLY_AT = 64
 /** How far it can go: past the catch point it gives like rubber up to this. */
 const REPLY_MAX = 96
-/** Sideways at least this much more than up or down before it is a swipe. */
-const SIDEWAYS = 1.5
 
 const SKIP = 'input, textarea, select, [contenteditable=true], video, audio, pre, .codeblock, table, .sheet-layer, .lightbox, .overlay, [data-swipe="off"], [data-drag-handle]'
 
@@ -42,45 +39,31 @@ export function swipeToReply(list: HTMLElement, reply: (id: string) => void): ()
     // The left edge is Back's, wherever it goes.
     if (first.clientX < 24) return
     const id = row.dataset['reply']!
-    let swiping = false, past = false, dx = 0
     const arrow = () => row.querySelector<HTMLElement>(':scope > .reply-swipe')
     const draw = (x: number) => {
       row.style.setProperty('--reply-dx', `${-x}px`)
       row.style.setProperty('--reply-on', String(Math.min(1, x / REPLY_AT)))
     }
-    const stop = followTouch(e, {
-      move(m) {
-        const t = m.touches[0]
-        if (!t) return
-        const x = first.clientX - t.clientX, y = t.clientY - first.clientY
-        if (!swiping) {
-          if (Math.hypot(x, y) < SLOP) return
-          // Up or down, rightward, or a hold that already took the touch: not ours.
-          if (x <= 0 || Math.abs(x) < SIDEWAYS * Math.abs(y) || gesture() === 'press' || gesture() === 'layer') return stop()
-          swiping = true
-          prepareHaptic('light')
-          row.dataset['replySwipe'] = ''
-          if (!arrow()) {
-            const a = document.createElement('span')
-            a.className = 'reply-swipe'
-            a.setAttribute('aria-hidden', 'true')
-            a.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${solidPath('reply')}" fill="currentColor" fill-rule="evenodd"/></svg>`
-            row.append(a)
-          }
+    followSwipe(e, {
+      way: -1,
+      past: REPLY_AT,
+      flick: false,
+      take() {
+        row.dataset['replySwipe'] = ''
+        if (!arrow()) {
+          const a = document.createElement('span')
+          a.className = 'reply-swipe'
+          a.setAttribute('aria-hidden', 'true')
+          a.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${solidPath('reply')}" fill="currentColor" fill-rule="evenodd"/></svg>`
+          row.append(a)
         }
-        if (m.cancelable) m.preventDefault()
-        dx = rubber(Math.max(0, x))
-        draw(dx)
-        const now = dx >= REPLY_AT
-        if (now !== past) {
-          past = now
-          row.toggleAttribute('data-reply-armed', past)
-          if (past) haptic('light')
-        }
+        return 0
       },
-      end(u) {
-        if (!swiping) return
-        const lifted = 'type' in u && u.type === 'touchend'
+      move(along, past) {
+        draw(rubber(along))
+        row.toggleAttribute('data-reply-armed', past)
+      },
+      end(_along, _velocity, goes, lifted) {
         // Springs back from where it was let go (the stylesheet's transition), then is the row again.
         delete row.dataset['replySwipe']
         row.removeAttribute('data-reply-armed')
@@ -94,11 +77,7 @@ export function swipeToReply(list: HTMLElement, reply: (id: string) => void): ()
           row.style.removeProperty('--reply-on')
         }
         window.setTimeout(tidy, 260)
-        // The click a lift would make is not a tap on the row.
-        const swallow = (c: Event) => { c.preventDefault(); c.stopPropagation() }
-        window.addEventListener('click', swallow, { capture: true, once: true })
-        window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400)
-        if (lifted && past) reply(id)
+        if (goes && lifted) reply(id)
       },
     })
   }, { passive: true })

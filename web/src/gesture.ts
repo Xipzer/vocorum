@@ -15,6 +15,7 @@
 // on a touch screen (12-status-dots.css): where a long press means something, it is not a selection.
 
 import { fingerSpeed } from './finger-speed.ts'
+import { haptic, prepareHaptic } from './haptics.ts'
 import { listen } from './perf.ts'
 
 export type Gesture = 'move' | 'press' | 'layer' | 'select'
@@ -154,6 +155,37 @@ function lift(e: TouchEvent) {
   if (!e.touches.length) clearTouch()
 }
 
+/** The finger's lift from here on presses nothing: what a hold opened, or a drag brought, may now be
+ *  under it, and the tap the browser makes of the lift would land there (Delete, say). Swallowed is
+ *  everything up to its click, or until shortly after the lift when no click comes. */
+export function swallowRelease() {
+  const kinds = ['click', 'mousedown', 'mouseup'] as const
+  const listeners = new AbortController()
+  const options = { capture: true, signal: listeners.signal }
+  let timer: number
+  const stop = () => {
+    window.clearTimeout(timer)
+    listeners.abort()
+  }
+  const swallow = (e: MouseEvent) => {
+    if (e.type === 'click' && e.detail === 0) return // keyboard or assistive activation
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.type === 'click') stop()
+  }
+  for (const k of kinds) window.addEventListener(k, swallow, options)
+  // A compatibility click has no new pointerdown. If the old gesture
+  // produced no click, its guard must not consume the next deliberate tap.
+  window.addEventListener('pointerdown', e => { if (e.isPrimary) stop() }, options)
+  const lifted = () => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(stop, 400)
+  }
+  window.addEventListener('pointerup', lifted, { ...options, once: true })
+  window.addEventListener('pointercancel', lifted, { ...options, once: true })
+  timer = window.setTimeout(stop, 5000)
+}
+
 // --- a drag, to its end
 
 // Every drag a finger is making now, by how it ends.
@@ -208,6 +240,84 @@ export function followTouch(e: TouchEvent, { move, end }: { move?: (e: TouchEven
   return () => {
     unhear()
     letGo()
+  }
+}
+
+type Swipe = {
+  /** Where it goes: 1 to the right, -1 to the left. */
+  way: 1 | -1
+  /** It is this swipe: what it moves is taken. How far along that already stands, px (a push caught on
+   *  its way in), or false to let the touch go. */
+  take: () => number | false
+  /** How far along it must come for a let-go to go through, px. */
+  past: number
+  /** A throw goes through before that point. */
+  flick?: boolean
+  /** Each move: how far along, px, and whether a let-go would go through there. */
+  move: (along: number, past: boolean) => void
+  /** Its end: how fast it was going its way (px per ms), whether it goes through by that and by where
+   *  it is, and whether the finger lifted or something else ended the touch. */
+  end: (along: number, velocity: number, goes: boolean, lifted: boolean) => void
+}
+
+/** How much more across than up or down a move is before it is a swipe. */
+const ACROSS = 1.5
+
+/** A swipe across the screen, by the touch `e` began: Back, the list's own swipe, a panel's, a
+ *  settings section's and a message's reply are all this one, so each is told from a scroll the same
+ *  way, taps in the hand at the point where letting go would go through (either way across it), and
+ *  asks completesSwipe whether it does: thrown back, it goes back, however far it had come. Returns
+ *  what ends it from outside: `true` settles it from where it is, `false` lets it go with no end, for
+ *  a page that puts things back itself. */
+export function followSwipe(e: TouchEvent, { way, take, past, flick = true, move, end }: Swipe): (settle: boolean) => void {
+  const first = e.touches[0]!, speed = fingerSpeed()
+  let from = 0, along = 0, on = false, over = false, done = false
+  speed.start(first.clientX * way, e.timeStamp)
+  const drop = () => {
+    done = true
+    free()
+  }
+  const ended = (at: { timeStamp: number }) => {
+    if (done) return
+    done = true
+    if (!on) return
+    const velocity = speed.at(at.timeStamp)
+    end(along, velocity, completesSwipe(false, velocity, along > past, flick), 'type' in at && at.type === 'touchend')
+  }
+  const free = followTouch(e, {
+    move(m) {
+      const t = m.touches[0]
+      if (!t || done) return
+      const x = (t.clientX - first.clientX) * way, y = Math.abs(t.clientY - first.clientY)
+      speed.add(t.clientX * way, m.timeStamp)
+      if (!on) {
+        if (Math.hypot(x, y) <= SLOP) return
+        // Up or down it is a scroll, and the other way across it is not this one.
+        if (y > Math.abs(x)) return drop()
+        if (Math.abs(x) < ACROSS * y) return
+        const at = x > 0 && take()
+        if (at === false) return drop()
+        on = true
+        from = at
+        swallowRelease()
+        // The tap comes mid-flight: the engine is woken now that this is a swipe, not at every finger down.
+        prepareHaptic('light')
+      }
+      if (m.cancelable) m.preventDefault()
+      along = Math.max(0, x + from)
+      const now = along > past
+      if (now !== over) {
+        over = now
+        haptic('light')
+      }
+      move(along, over)
+    },
+    end: ended,
+  })
+  return (settle) => {
+    if (done) return
+    if (settle) ended({ timeStamp: performance.now() })
+    drop()
   }
 }
 
@@ -320,6 +430,7 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
         const taking = !owned
         if (taking) {
           owned = true
+          swallowRelease()
           for (const list of lists) list.el.style.overflowY = 'hidden'
         }
         // Once a native pan has latched, preventDefault alone cannot stop a second scroll

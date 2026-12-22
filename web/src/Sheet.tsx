@@ -17,7 +17,7 @@ import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
 import { handling, listen, mark, released, type ReleaseOutcome } from './perf.ts'
 import { fingerSpeed } from './finger-speed.ts'
-import { dragging, drawerPull, longPress, SLOP } from './gesture.ts'
+import { dragging, drawerPull, longPress, SLOP, swallowRelease } from './gesture.ts'
 import { popSheetMotion, settleAtOnce } from './motion.ts'
 import { store } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
@@ -334,7 +334,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         rise: canRise ? room.current : 0,
         returning: el.getAnimations().find(a => 'transitionProperty' in a && a.transitionProperty === 'transform'),
         move(dy, event, first) {
-          if (first) { swallowRelease(); mark('sheet-drag', { at: event, shown: true }) }
+          if (first) mark('sheet-drag', { at: event, shown: true })
           follow(dy)
         },
         end(dy, speed, cancelled, last) {
@@ -749,37 +749,6 @@ export function useLayerPress(subject: unknown) {
 // control) on touch, right click on desktop. The click after a long press is eaten.
 // One of the gestures a touch can become (gesture.ts): a move that takes the touch first ends
 // it, and once it fires nothing else hears that touch.
-// The menu opens under the finger, so the tap the browser makes when the finger lifts
-// would land on a menu item (Delete, say). Swallow that tap: everything up to its click,
-// or until shortly after the lift when no click comes.
-export function swallowRelease() {
-  const kinds = ['click', 'mousedown', 'mouseup'] as const
-  const listeners = new AbortController()
-  const options = { capture: true, signal: listeners.signal }
-  let timer: number
-  const stop = () => {
-    window.clearTimeout(timer)
-    listeners.abort()
-  }
-  const swallow = (e: MouseEvent) => {
-    if (e.type === 'click' && e.detail === 0) return // keyboard or assistive activation
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.type === 'click') stop()
-  }
-  for (const k of kinds) window.addEventListener(k, swallow, options)
-  // A compatibility click has no new pointerdown. If the old gesture
-  // produced no click, its guard must not consume the next deliberate tap.
-  window.addEventListener('pointerdown', e => { if (e.isPrimary) stop() }, options)
-  const lifted = () => {
-    window.clearTimeout(timer)
-    timer = window.setTimeout(stop, 400)
-  }
-  window.addEventListener('pointerup', lifted, { ...options, once: true })
-  window.addEventListener('pointercancel', lifted, { ...options, once: true })
-  timer = window.setTimeout(stop, 5000)
-}
-
 const LIGHT_MS = 230
 
 // A press `within` a row (HoldRow) is held anywhere on it, its buttons and links included, but not
