@@ -20,8 +20,8 @@ const FAILED: Record<string, string> = {
   start: 'Your agent did not finish its first start.',
 }
 
-/** `mends`: this computer's own agent needs it (a try goes on or stopped, or it does not run). `under`: the line under a message sent before there was one. */
-export type Connecting = { line: string; mends: boolean; under: string; bar: ReactNode; button: ReactNode; question: ReactNode }
+/** `mends`: this computer's own agent needs it (a try goes on or stopped, or it does not run). `under`: the line under a message of Home #general the first agent will get; null while none is promised. */
+export type Connecting = { line: string; mends: boolean; under: string | null; general: string | null; bar: ReactNode; button: ReactNode; question: ReactNode }
 
 // The hub says it (its computers.ts): nobody here takes "none is online" for it.
 const none = (d: typeof store.data) => d.state?.agent === undefined ? d.state?.hub_owner === true && d.state.machines.length === 0 : d.state.agent === 'none' || d.state.agent === 'setup'
@@ -57,7 +57,7 @@ export function useConnectComputer(): Connecting | null {
   }, [working, online, read])
   if (!offered) return null
   // Its place is kept while the hub is asked, so nothing under it moves.
-  if (!local) return { line: 'Checking the hub computer.', mends: false, under: 'Your message is answered once an agent is connected.', bar: null, button: null, question: null }
+  if (!local) return { line: 'Checking the hub computer.', mends: false, under: null, general: null, bar: null, button: null, question: null }
   const again = local.stage === 'failed'
   // It was connected before and is not running: the same press starts it.
   const stopped = !working && !again && local.state === 'away'
@@ -77,7 +77,8 @@ export function useConnectComputer(): Connecting | null {
     mends: working || again || stopped,
     line,
     // The row above it says that there is none; here it is what becomes of the message.
-    under: working ? `${line} Then it answers your message.` : again || failed || stopped ? line : `Your message is answered once an agent is connected.${there}`,
+    under: working ? `${line} Then it answers your message.` : again || failed || stopped ? null : `Your message is answered once an agent is connected.${there}`,
+    general: local.general,
     // The line above it says the same in words.
     bar: working && local.stage === 'install' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (local.gotMb ?? 0) / local.ofMb}%` }} /></span>,
     // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
@@ -97,18 +98,25 @@ export function useConnectComputer(): Connecting | null {
   }
 }
 
-// What the first agent is given of what was asked before it (the hub's askedSince): the last hour.
-const JUST_ASKED_MS = 3_600_000
-
-/** Under a first message on a hub with no agent: why nothing answers, and the way on. `sent`: when that message was. */
-export function NobodyAnswers({ sent }: { sent: string }) {
+/** Under a first message on a hub with no agent: why nothing answers, and the way on. */
+export function NobodyAnswers({ channel, message }: { channel: string; message: string }) {
   const connect = useConnectComputer()
+  // An answer is promised only once the hub has noted the message for the first agent: it takes none
+  // of another channel, and none of long ago.
+  const [promised, setPromised] = useState<string | null>(null)
+  const ask = connect?.under != null && connect.general === channel && promised !== message
+  useEffect(() => {
+    if (!ask) return
+    let current = true
+    api.promiseAnswer(message).then((r) => { if (current && r.promised) setPromised(message) }, () => {})
+    return () => { current = false }
+  }, [ask, message])
   const told = useStore((d) => d.state?.hub_owner !== true)
   if (told) return <div className="nobody-answers" role="status">No agent is connected yet. The owner can connect one.</div>
   if (!connect) return null
   return (
     <div className="nobody-answers" role="status">
-      <span>{Date.now() - Date.parse(sent) < JUST_ASKED_MS ? connect.under : connect.line}</span>
+      <span>{promised === message && connect.under ? connect.under : connect.line}</span>
       {connect.button}
       {connect.bar}
       {connect.question}

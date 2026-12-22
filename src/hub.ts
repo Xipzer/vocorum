@@ -23,7 +23,8 @@ import { ThreadCounts } from './thread-counts.ts'
 import { ClientEvents, type Audience } from './events.ts'
 import { RESUME, Sessions } from './sessions.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
-import { askedSince } from './connect-machine.ts'
+import { promised, promisesKept } from './connect-machine.ts'
+import { generalOf } from './kimaki-general.ts'
 import { machineGuilds, machineTrust } from './machine-trust.ts'
 import { handleShared } from './shared-services.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
@@ -659,19 +660,25 @@ export class Hub {
     if (!before && after) void this.giveUnanswered(after).catch((error) => console.error('[home] what was asked before the first agent came was not given to it:', error))
   }
 
-  // Home #general got its first agent: what people asked there before is given to it as if it had
-  // been there, so nobody types it again. Only what nothing answered (no bot since, no thread on
-  // it), the last few, oldest first, and nothing from before he set it up: on a hub that has been in
-  // use, words of months ago would be done as if he asked them now.
+  /** Home #general: where the first agent answers, or will. */
+  async homeGeneral(): Promise<string | null> {
+    return this.options.config.generalAgent?.channelId ?? generalOf(await this.twin.prisma.channel.findMany({ where: { guildId: this.options.config.guildId, type: 0, name: 'general' } }))?.id ?? null
+  }
+
+  // Home #general got its first agent: what the app promised an answer to is given to it as if it
+  // had been there, so nobody types it again. Only what nothing answered (no bot since, no thread on
+  // it), oldest first, each with when it was written: the agent is told only when it got it.
   private async giveUnanswered({ channelId, machine }: { channelId: string; machine: string }) {
     const db = this.twin.prisma
-    const last = await db.message.findMany({ where: { channelId, timestamp: { gte: askedSince(this.options.paths) } }, orderBy: { timestamp: 'desc' }, take: 5 })
-    const bots = new Set((await db.user.findMany({ where: { id: { in: last.map((m) => m.authorId) }, bot: true }, select: { id: true } })).map((u) => u.id))
-    const answered = last.findIndex((m) => bots.has(m.authorId))
-    const asked = (answered < 0 ? last : last.slice(0, answered)).filter((m) => m.type === 0 || m.type === 19)
+    const { ids, since } = promised(this.options.paths)
+    const bots = (await db.user.findMany({ where: { bot: true }, select: { id: true } })).map((u) => u.id)
+    const answer = await db.message.findFirst({ where: { channelId, authorId: { in: bots } }, orderBy: { timestamp: 'desc' } })
+    const asked = (await db.message.findMany({ where: { id: { in: ids }, channelId, timestamp: { gte: since } }, orderBy: { timestamp: 'asc' } }))
+      .filter((m) => (m.type === 0 || m.type === 19) && (!answer || m.timestamp > answer.timestamp))
     const threads = new Set((await db.channel.findMany({ where: { id: { in: asked.map((m) => m.id) } }, select: { id: true } })).map((c) => c.id))
     const tokens = [...this.botTokens].filter(([, name]) => name.toLowerCase() === machine.toLowerCase()).map(([token]) => token)
-    for (const m of asked.reverse()) if (!threads.has(m.id)) for (const token of tokens) await this.twin.giveMessage(m.id, token)
+    for (const m of asked) if (!threads.has(m.id)) for (const token of tokens) await this.twin.giveMessage(m.id, token, `[written ${m.timestamp.toISOString().slice(0, 16).replace('T', ' ')} UTC, before an agent was connected]`)
+    promisesKept(this.options.paths)
   }
 
   // After a guild is renamed or gets an icon from the app.

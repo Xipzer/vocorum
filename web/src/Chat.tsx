@@ -3399,7 +3399,7 @@ export function Chat({
             ]
           })}
         </div>
-        {unanswered && !dm && lastOwnerId && lastOwnerId === list.at(-1)?.id && <NobodyAnswers sent={list.at(-1)!.timestamp} />}
+        {unanswered && !dm && lastOwnerId && lastOwnerId === list.at(-1)?.id && <NobodyAnswers channel={channel.id} message={lastOwnerId} />}
         <JobHistory channelId={channel.id} follow={follow} />
         {entry && <MissingEdits key={`${state.me.id}:${channel.id}`} channel={channel} messages={entry.list} loading={!!entry.loading} />}
         {composing && <div className="status-room" aria-hidden="true" />}

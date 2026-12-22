@@ -8,10 +8,11 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { Client, GatewayIntentBits } from 'discord.js'
 import { initHub } from '../src/config.ts'
+import { promised } from '../src/connect-machine.ts'
 import { memberDevice, rewriteState } from './helpers.ts'
 import { behaviour, ready, shots, signedContext, stage, startEmptyFold, stills } from './fold-kit.ts'
 
-type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; stage: string | null; failed: string | null }
+type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; general: string | null; stage: string | null; failed: string | null }
 let f: Awaited<ReturnType<typeof startEmptyFold>>
 let home = ''
 let casey: Awaited<ReturnType<typeof memberDevice>> | undefined
@@ -25,7 +26,7 @@ beforeAll(async () => {
 afterAll(async () => { await f?.stop() })
 
 const machine = async (p: Page, first: Partial<Local>) => {
-  const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, ofMb: 190, here: true, machine: null, state: 'none', byHand: false, stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
+  const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, ofMb: 190, here: true, machine: null, state: 'none', byHand: false, general: home, stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
   await p.route('**/client/setup/machine', (r) => {
     if (r.request().method() === 'POST') { s.posts++; s.local = { ...s.local, state: 'setup', stage: 'install', machine: 'studio-pc' } }
     if (r.request().method() === 'DELETE') { s.cancels++; s.local = { ...s.local, state: 'none', stage: null, machine: null, gotMb: null } }
@@ -110,10 +111,16 @@ test.skipIf(!behaviour)('away from that computer it says where to go; a first me
     await p.locator('.composer textarea').press('Enter')
     if (!await p.locator('.message', { hasText: 'Hello, can you help me?' }).count()) await p.getByRole('button', { name: 'Send' }).tap()
     await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('Your message is answered once an agent is connected. Open Vocorum on studio-pc to connect it.')
-    // Nor is an answer promised to words of long ago.
+    expect(promised(f.hub.options.paths).ids).toHaveLength(1)
+    // Nor is an answer promised to words of long ago, or in a channel the first agent does not read.
     await f.hub.twin.prisma.message.updateMany({ where: { channelId: home }, data: { timestamp: new Date(Date.now() - 2 * 3_600_000) } })
     await p.reload()
     await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('No agent is connected yet. Open Vocorum on studio-pc to connect it.')
+    await f.hub.twin.prisma.message.updateMany({ where: { channelId: home }, data: { timestamp: new Date() } })
+    s.local = { ...s.local, general: '140000000000000099' }
+    await p.reload()
+    await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('No agent is connected yet. Open Vocorum on studio-pc to connect it.')
+    s.local = { ...s.local, general: home }
     // All of it stands above the message box.
     await expect.poll(async () => (await p.locator('.nobody-answers').boundingBox())!.y + (await p.locator('.nobody-answers').boundingBox())!.height).toBeLessThanOrEqual((await p.locator('.composer').boundingBox())!.y)
     s.local = { ...s.local, stage: 'failed', failed: 'install' }
@@ -173,6 +180,12 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     await p.locator('.composer textarea').fill('Can somebody help me?')
     await p.locator('.composer textarea').press('Enter')
     await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('No agent is connected yet. The owner can connect one.')
+    // Nothing is promised to them; to the owner, who can connect it, his message is.
+    await f.go(mine, `#/c/${home}`)
+    await mine.locator('.composer textarea').fill('Hello, can you help me?')
+    await mine.locator('.composer textarea').press('Enter')
+    await expect.poll(() => mine.locator('.nobody-answers').innerText()).toContain('Your message is answered once an agent is connected.')
+    await p.reload()
     a = await agent(() => '-# ✗ Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.')
     await p.locator('.nobody-answers').waitFor({ state: 'detached' })
     await expect.poll(() => a!.threads.length).toBe(1)
@@ -308,6 +321,7 @@ test.skipIf(!stills || stage !== 'after')('stills: someone who is not the owner,
   await p.locator('.composer textarea').press('Enter')
   // At the hub, not only on the page.
   await expect.poll(() => f.hub.twin.prisma.message.count({ where: { channelId: home } })).toBe(1)
+  await expect.poll(() => promised(f.hub.options.paths).ids.length).toBe(1)
   await p.context().close()
   let words = 'Of course. What is the project, and where is it on this computer?'
   const a = await agent(() => words)

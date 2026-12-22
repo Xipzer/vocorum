@@ -27,7 +27,7 @@ import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 // (kimaki-setup.ts): 600 MB for this kind of computer, got again where they are missing. These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|kimaki(\.(part|next|old))?|(connect|agent-update)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.tmp)$/
+const OWN = /^(backups|updates|telemetry|apple-push|kimaki(\.(part|next|old))?|(connect|agent-update|promised)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']

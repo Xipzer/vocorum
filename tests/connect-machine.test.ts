@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { loadConfig } from '../src/config.ts'
-import { askedSince, cancelConnect, connectMachine, localMachine, machineName, setsUpHere, startConnect } from '../src/connect-machine.ts'
+import { cancelConnect, connectMachine, localMachine, machineName, promised, setsUpHere, startConnect } from '../src/connect-machine.ts'
 import { runningPid } from '../src/platform.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 import { Client, GatewayIntentBits } from 'discord.js'
@@ -129,11 +129,22 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   const general = (await t.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
   const owner = await pairedDevice(t.hub, 'laptop')
   const asked = await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'Hello, can you help me?' } })
+  const promise = (device: typeof owner, id: string) => device.json('/client/setup/machine/promised', { method: 'PUT', json: { message_id: id } })
+  expect(await owner.json('/client/setup/machine')).toMatchObject({ general })
+  expect(await promise(owner, asked.id)).toEqual({ promised: true })
+  // Only his own, in Home #general.
+  const { device: friend } = await memberDevice(t.hub, 'sam')
+  await expect(promise(friend, asked.id)).rejects.toThrow(/403/)
+  const other = await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'other' } })
+  const elsewhere = await owner.json(`/client/channels/${other.id}/messages`, { method: 'POST', json: { content: 'And here?' } })
+  await expect(promise(owner, elsewhere.id)).rejects.toThrow(/404/)
   const given: string[] = []
   const give = vi.spyOn(t.hub.twin, 'giveMessage').mockImplementation(async (id) => (given.push(id), 1))
   await connectMachine(config(), t.paths, { machine: 'desk' })
   await expect.poll(() => given).toEqual([asked.id])
   give.mockRestore()
+  // It has one now: nothing more is promised.
+  expect(await promise(owner, asked.id)).toEqual({ promised: false })
   expect(await local(false)).toMatchObject({ machine: 'desk', state: 'away', stage: 'ready', failed: null, here: false })
   const pid = runningPid(path.join(t.paths.root, 'kimaki.pid'))
   expect(pid).toBeGreaterThan(0)
@@ -179,7 +190,7 @@ test('a try that is going on is not started twice; one whose process is gone has
     // A download can take long: what he asked just before he pressed is still given to it.
     const pressed = Date.now() - 50 * 60_000
     put({ pid: process.ppid, began: new Date(pressed).toISOString() })
-    expect(askedSince(t.paths).getTime()).toBe(pressed - 3_600_000)
+    expect(promised(t.paths).since.getTime()).toBe(pressed - 3_600_000)
     put({ pid: process.ppid })
     const during = fs.readFileSync(file, 'utf8')
     expect(await local()).toMatchObject({ stage: 'start', failed: null })

@@ -13,6 +13,9 @@ import { DiscordRest } from './discord/rest.ts'
 type Channel = { id: string; name: string; type: number; parent_id?: string | null; position?: number }
 type Message = { author?: { id?: string } }
 
+/** Home #general among a server's channels: the first text channel of that name. */
+export const generalOf = <C extends { type: number; name?: string | null; position?: number }>(channels: C[]): C | undefined => channels.filter((c) => c.type === 0 && c.name === 'general').sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0]
+
 export type GeneralResult = { channelId: string; created: boolean; removed: string[]; kept: string[] }
 
 function botToken(paths: HubPaths, machine: string) {
@@ -73,7 +76,7 @@ export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machin
   const bot = new DiscordRest(botToken(paths, machine), `${hubUrl}/api/v10`)
   const guild = config.guildId
   const channels = await bot.get<Channel[]>(`/guilds/${guild}/channels`)
-  let general = channels.filter((c) => c.type === 0 && c.name === 'general').sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0]
+  let general = generalOf(channels)
   let created = false
   if (!general) {
     const made = await bot.call<Channel>('POST', `/guilds/${guild}/channels`, { name: 'general', type: 0, position: 0 })

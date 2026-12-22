@@ -12,6 +12,7 @@ import { ADMIN_MACHINE } from './admin.ts'
 import { HttpError } from './auth.ts'
 import type { AgentState, Computers } from './computers.ts'
 import { TALK_MACHINE } from './talk-post.ts'
+import { writeWhole } from './whole-file.ts'
 
 export const MACHINE_SETUP_FEATURE = 'machine-setup'
 // The systems where a real first start has worked, from the installer to the agent's first answer. On
@@ -22,7 +23,7 @@ export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */
 type Progress = { machine: string; stage: ConnectStage; gotMb?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; at: string; /** When this try was started. */ began?: string; pid?: number }
 /** What the owner's page shows. `needs`: what is downloaded first, null when it is all there. `here`: he is at that computer. */
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; stage: ConnectStage | null; failed: Progress['failed'] | null }
+export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; failed: Progress['failed'] | null }
 
 const progressFile = (paths: HubPaths) => path.join(paths.root, 'connect.json')
 // Written by the owner's Cancel while it downloads; the job, which sees it, ends and takes everything back.
@@ -54,15 +55,28 @@ export function unfinished(paths: HubPaths, general: { machine: string } | null 
   return progress && progress.stage !== 'ready' && progress.machine !== general?.machine ? progress.machine : null
 }
 
-// Before this try was started, or before now where the hub has none (`vocorum kimaki general`): what
-// he had just asked when he saw that nobody answers. The app promises an answer to no older message
-// (ConnectComputer.tsx), and what was said on a hub that has been in use is not a question any more.
+// "Your message is answered once an agent is connected": under which messages of #general the app
+// said it (ConnectComputer.tsx asks first, then says it). Those are given to the first agent, and
+// nothing else: what was said on a hub that has been in use is not a question any more.
+const promisedFile = (paths: HubPaths) => path.join(paths.root, 'promised.json')
 const JUST_ASKED_MS = 3_600_000
-/** From when on what nobody answered in #general is given to its first agent. */
-export function askedSince(paths: HubPaths): Date {
-  const progress = readProgress(paths)
-  return new Date((going(progress) && progress?.began ? Date.parse(progress.began) : Date.now()) - JUST_ASKED_MS)
+const MOST = 5
+const readPromised = (paths: HubPaths): string[] => {
+  try { return JSON.parse(fs.readFileSync(promisedFile(paths), 'utf8')) as string[] } catch { return [] }
 }
+/** False: that message is too old for it. */
+export function promise(paths: HubPaths, message: { id: string; timestamp: Date }): boolean {
+  if (Date.now() - message.timestamp.getTime() >= JUST_ASKED_MS) return false
+  const before = readPromised(paths)
+  if (!before.includes(message.id)) writeWhole(promisedFile(paths), JSON.stringify([...before, message.id].slice(-MOST)))
+  return true
+}
+/** The messages promised an answer, and from when on they count: an hour before this try was started, or before now where the hub has none (`vocorum kimaki general`). */
+export function promised(paths: HubPaths): { ids: string[]; since: Date } {
+  const progress = readProgress(paths)
+  return { ids: readPromised(paths), since: new Date((going(progress) && progress?.began ? Date.parse(progress.began) : Date.now()) - JUST_ASKED_MS) }
+}
+export const promisesKept = (paths: HubPaths) => fs.rmSync(promisedFile(paths), { force: true })
 
 /** A machine name from the computer's: lower case letters, digits and dashes. */
 export function machineName(hostname = os.hostname()): string {
@@ -129,18 +143,19 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     stage = 'setup'
     say({ stage })
     const logFile = path.join(paths.root, 'kimaki.log')
-    if (before.here && await runs(config, paths, machine)) log(`${machine} runs already.`)
+    const already = before.here !== null && await runs(config, paths, machine)
+    if (already) log(`${machine} runs already.`)
     else log(`${machine}: ${(await kimakiSetup(config, paths, { machine, guilds: [], service: true, extraArgs: [] })).unit}. Log: ${logFile}`)
     stage = 'start'
     say({ stage })
     // The first machine's Kimaki answers in Home #general; a later one keeps its own channels.
-    if (before.first && (!config.generalAgent || config.generalAgent.machine === machine)) {
+    if (before.first && (config.generalAgent ? config.generalAgent.machine === machine && !already : true)) {
       log('Waiting for its first start (this can take a few minutes)...')
       const { kimakiGeneral } = await import('./kimaki-general.ts')
       // Without a service manager its process id is kept (platform.ts), and nothing starts it again.
       const pid = path.join(paths.root, 'kimaki.pid')
       const { runningPid } = await import('./platform.ts')
-      await kimakiGeneral(config, paths, { machine, stopped: () => fs.existsSync(pid) && runningPid(pid) === null })
+      await kimakiGeneral(config, paths, { machine, stopped: () => !already && fs.existsSync(pid) && runningPid(pid) === null })
     }
     say({ stage: 'ready' })
     return { machine, log: logFile }
@@ -156,7 +171,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   }
 }
 
-export async function localMachine(paths: HubPaths, here: boolean, { states }: Pick<Computers, 'states'>): Promise<LocalMachine> {
+export async function localMachine(paths: HubPaths, here: boolean, { states }: Pick<Computers, 'states'>, general: string | null = null): Promise<LocalMachine> {
   const { hasPrograms, PROGRAMS_SIZE } = await import('./kimaki-setup.ts')
   const { readJson } = await import('./discord/local.ts')
   const progress = readJson<Progress | null>(progressFile(paths), null)
@@ -174,6 +189,7 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
     machine,
     state: machine ? (states[machine] ?? 'away') : 'none',
     byHand,
+    general,
     stage: byHand ? null : stopped ? 'failed' : (progress?.stage ?? null),
     failed: byHand ? null : stopped ? (progress.stage as Exclude<ConnectStage, 'ready' | 'failed'>) : (progress?.failed ?? null),
   }

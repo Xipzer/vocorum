@@ -45,7 +45,7 @@ import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } fr
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { subscriptionKeys } from './push.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
-import { cancelConnect, localMachine, MACHINE_SETUP_FEATURE, setsUpHere, startConnect } from './connect-machine.ts'
+import { cancelConnect, localMachine, MACHINE_SETUP_FEATURE, promise, setsUpHere, startConnect } from './connect-machine.ts'
 import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projects.ts'
 import type { KeptRows } from 'discord-digital-twin/src/kept-rows'
 import { messagePreview } from './preview-text.ts'
@@ -582,7 +582,16 @@ export class ClientApi {
       if (method === 'POST' && !setsUpHere()) throw new HttpError(404, 'Not on this computer yet')
       if (method === 'POST') await startConnect(this.hub.options.paths, path.resolve(import.meta.dirname, '..'))
       if (method === 'DELETE') await cancelConnect(this.hub.options.paths)
-      return send(method === 'POST' ? 202 : 200, await localMachine(this.hub.options.paths, here, await this.hub.sessions.computers()))
+      return send(method === 'POST' ? 202 : 200, await localMachine(this.hub.options.paths, here, await this.hub.sessions.computers(), await this.hub.homeGeneral()))
+    }
+    // Before the app says under his message in Home #general that an agent will answer it.
+    if (method === 'PUT' && pathname === '/client/setup/machine/promised') {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner connects its computer')
+      const id = String((await readJson<{ message_id?: unknown }>(req)).message_id ?? '')
+      const row = await this.hub.twin.prisma.message.findUnique({ where: { id }, select: { id: true, authorId: true, channelId: true, timestamp: true } })
+      if (!row || row.authorId !== v.userId || row.channelId !== await this.hub.homeGeneral()) throw new HttpError(404, 'Not a message of yours in Home #general')
+      const { agent } = await this.hub.sessions.computers()
+      return send(200, { promised: (agent === 'none' || agent === 'setup') && promise(this.hub.options.paths, row) })
     }
     if (method === 'POST' && pathname === '/client/setup/health/ignore') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes setup and health')
