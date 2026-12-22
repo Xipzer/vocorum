@@ -15,8 +15,11 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
   const guards = new Set<() => void>()
   let value = empty
   let actionable = false
-  // Asked, and neither answered nor refused yet; the first drawing comes just before it asks.
+  // Asked, and neither answered nor refused yet; the first drawing comes just before it asks. `failed` with it: no
+  // answer came, and there is nothing to show.
   let asking = false
+  let failed = false
+  let again: (() => void) | undefined
   let disconnect: (() => void) | undefined
   const notify = () => { for (const tell of readers) tell() }
   const publish = (next: Value) => {
@@ -37,7 +40,7 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     let unwatch: (() => void) | undefined
     let request: AbortController | undefined
     const stop = (next = empty) => {
-      asking = false
+      asking = failed = false
       unwatch?.()
       unwatch = undefined
       request?.abort()
@@ -46,7 +49,7 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     }
     const read = async () => {
       if (!access()) return
-      if (value === empty && !request) { asking = true; notify() }
+      if (value === empty && (!request || failed)) { asking = true; failed = false; notify() }
       request?.abort()
       request = new AbortController()
       const { signal } = request
@@ -54,15 +57,17 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
         const reply = await call<Reply>(path, { signal })
         if (!signal.aborted && access()) {
           actionable = !!canAct?.()
-          asking = false
+          asking = failed = false
           publish(merge(value, reply))
         }
       } catch (error) {
         // A transient failure leaves this viewer's last sample intact. A
         // refusal clears it and waits for a new authorised state snapshot.
         if (!signal.aborted && error instanceof ApiError && [401, 403, 404].includes(error.status)) stop()
+        else if (!signal.aborted && value === empty) { failed = true; notify() }
       }
     }
+    again = () => void read()
     const sync = () => {
       const next = access()
       if (next === features) return
@@ -115,6 +120,8 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
   }
   return {
     useReport() { return useSyncExternalStore(subscribe, () => access() ? value : empty) },
+    useFailed() { return useSyncExternalStore(subscribe, () => failed && !!access()) },
+    again: () => again?.(),
     useAsking() { return useSyncExternalStore(subscribe, () => (asking || !disconnect) && !!access()) },
     current: () => actionable && access() && canAct?.() ? value : empty,
     guard(check: () => void, signal: AbortSignal) {
@@ -125,11 +132,11 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
 }
 
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
-const { useReport: usePlanReport, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
+const { useReport: usePlanReport, useAsking: usePlansAsked, useFailed: usePlansFailed, again: readPlansAgain, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
   'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => reply.accounts,
   (accounts, removed) => accounts?.filter(a => !a.machines.some(name => removed.has(name))) ?? null,
   () => store.data.state?.hub_owner === true && !!store.data.state.features?.includes(PLAN_ACCOUNT_FEATURE))
-export { actionAccounts, guardAccountAction }
+export { actionAccounts, guardAccountAction, usePlansAsked, usePlansFailed, readPlansAgain }
 
 /** The accounts as they stand now: a report is older than the moment one of its limits resets. */
 export function usePlans() {

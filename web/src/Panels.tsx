@@ -1404,15 +1404,16 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
 
 const INBOX_ROWS: OutlineRow[] = [{ name: 104, lines: ['72%'] }, { name: 104, lines: ['58%'] }, { name: 104, lines: ['81%'] }]
 
-// The inbox (bell in the user panel): everything that wants you, across every server:
-// sessions waiting on you or failed, then mentions.
-function InboxRead({ error, retry }: Pick<ReturnType<typeof useMentions>, 'error' | 'retry'>) {
+/** A list in a panel that is still read, or could not be. */
+export function InboxRead({ error, retry, label = 'Loading inbox' }: { error: string | null; retry: () => void; label?: string }) {
   if (error) return <div role="alert" className="error panel-pad" data-row-action="">{error} <button className="link-button" onClick={retry}>Try again</button></div>
-  return <LoadingRows label="Loading inbox" rows={INBOX_ROWS} />
+  return <LoadingRows label={label} rows={INBOX_ROWS} />
 }
 
 /** A tab the Inbox was opened for (a link): it wins over the tab the Inbox was left on (tab-memory.ts). */
 export type InboxStart = 'you' | 'mentions'
+// The inbox (bell in the user panel): everything that wants you, across every server:
+// sessions waiting on you or failed, then mentions.
 export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; guildId?: string; start?: InboxStart; opened?: number }) {
   const source = useMentions()
   const { list, error, unread, canDismiss, dismiss } = source

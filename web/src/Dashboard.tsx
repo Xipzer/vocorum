@@ -4,7 +4,7 @@
 
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import type { SessionSummary } from './api.ts'
-import { EmbeddedPanels, Empty, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
+import { EmbeddedPanels, Empty, InboxRead, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
 import { useKeepTab } from './tab-memory.ts'
 import { Icon } from './icons.tsx'
 import { OverviewBody, useNeedsYou, useWaiting } from './Overview.tsx'
@@ -19,7 +19,7 @@ import { Accounts, UsageLink } from './Accounts.tsx'
 import { CountBadge } from './CountBadge.tsx'
 import { clockSeconds } from './text.ts'
 import { selectLog, useLogAccess, useMachineLog, type LogLine, type MachineLog } from './machine-log.ts'
-import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, usePlans, type Machine } from './dashboard-reports.ts'
+import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, usePlans, usePlansAsked, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
 
@@ -240,12 +240,13 @@ function Stats({ onLog }: { onLog: Open }) {
 }
 
 function Usage({ onOpen }: { onOpen: Open }) {
-  const accounts = usePlans()
+  const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed()
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
+  if (!accounts && asking) return <InboxRead label="Loading accounts" error={failed ? 'Could not load the accounts.' : null} retry={readPlansAgain} />
   if (!accounts?.length) return <Empty icon="key" title="No account usage reported"><UsageLink onOpen={onOpen} /></Empty>
   return <Accounts accounts={accounts} now={now} onOpen={onOpen} />
 }
