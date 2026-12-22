@@ -195,8 +195,6 @@
 /* Phones keep the plain sheet: no rail (eleven 40px stops do not fit across), inset parts. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .emoji-picker {
-    left: 8px !important;
-    right: 8px;
     width: auto;
     padding: 8px;
     gap: 8px;
@@ -240,9 +238,9 @@
   --sheet-dy: inherit;
 }
 .sheet-layer.phone .sheet.emoji-picker {
-  left: 0 !important;
+  left: 0;
   right: 0;
-  top: auto !important;
+  top: auto;
   bottom: 0;
   width: auto;
   height: calc(100dvh - env(safe-area-inset-top) - 8px);
