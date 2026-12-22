@@ -7,7 +7,7 @@
 .talk-screen {
   position: fixed;
   inset: var(--window-top, 0px) 0 0;
-  z-index: 45;
+  z-index: var(--z-call);
   display: flex;
   flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -134,7 +134,7 @@
   position: fixed;
   left: 50%;
   bottom: calc(env(safe-area-inset-bottom) + 88px);
-  z-index: 45;
+  z-index: var(--z-call);
   width: min(480px, calc(100vw - 24px));
   translate: -50% 0;
 }

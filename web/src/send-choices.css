@@ -5,14 +5,14 @@
 .hold-scrim {
   position: fixed;
   inset: var(--window-top, 0px) 0 0;
-  z-index: 60;
+  z-index: var(--z-sheet);
   background: rgb(0 0 0 / 0.5);
   pointer-events: none;
   animation: hold-fade 140ms ease-out both;
 }
 .hold-ways {
   position: fixed;
-  z-index: 61;
+  z-index: var(--z-sheet-over);
   display: flex;
   flex-direction: column;
   align-items: flex-end;

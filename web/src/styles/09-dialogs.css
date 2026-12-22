@@ -7,7 +7,7 @@
   place-items: center;
   /* Over settings (55), under menus (60): a dialog opened from a shortcut while settings is
      up is seen, and is the one Escape closes. */
-  z-index: 56;
+  z-index: var(--z-dialog);
   padding: 16px;
   animation: fade var(--backdrop-in) var(--pop-ease);
 }

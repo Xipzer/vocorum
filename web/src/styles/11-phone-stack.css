@@ -10,7 +10,7 @@
     position: fixed;
     inset: var(--window-top, 0px) 0 0;
     width: 100%;
-    z-index: 30;
+    z-index: var(--z-drawer);
     border: 0;
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
@@ -21,7 +21,7 @@
   }
   /* While a conversation is pushed or popped (App.tsx navSlide) it travels over the list. */
   html[data-stack] .app > .chat {
-    z-index: 31;
+    z-index: var(--z-chat-pushed);
   }
   /* A conversation on its way off (Back to the list): a finger meant for the list under it reaches
      the list, as the list's own rows show through. It still covers much of the list for a while

@@ -4,7 +4,7 @@
   .side-panel.popout {
     position: fixed;
     right: auto;
-    z-index: 35;
+    z-index: var(--z-panel);
     width: min(var(--pop-w), calc(100vw - 16px));
     max-height: min(730px, var(--pop-room, 100dvh));
     border: 1px solid var(--popout-line, var(--line-raised));

@@ -2,7 +2,7 @@
 .sheet-layer {
   position: fixed;
   inset: var(--window-top, 0px) 0 0;
-  z-index: 60;
+  z-index: var(--z-sheet);
 }
 /* The dim is its own layer under the sheet and fades by opacity, which the compositor runs with
    the sheet's slide: a fading background colour is repainted across the screen on every frame.
@@ -190,7 +190,7 @@
    settings has slid off it. */
 .sheet-layer.phone:has(> .sheet[data-uncovered]),
 [aria-hidden=true] .sheet-layer.phone:has(> .sheet.panel-sheet) {
-  z-index: 54;
+  z-index: var(--z-covered);
 }
 .sheet-layer.phone:has(> .sheet.panel-sheet)::before {
   animation-duration: var(--sheet-move);

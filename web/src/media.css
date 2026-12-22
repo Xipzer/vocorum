@@ -102,7 +102,7 @@
     color: var(--bg-1);
   }
 }
-.alt-description.overlay { z-index: 210; }
+.alt-description.overlay { z-index: var(--z-viewer-menu); }
 .alt-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -626,7 +626,7 @@ button.file-link {
 .lightbox {
   position: fixed;
   inset: var(--window-top, 0px) 0 0;
-  z-index: 200;
+  z-index: var(--z-viewer);
   /* The viewer owns the pinch (pinch.ts): the page under it is never zoomed from here. Scrolling
      a zoomed-in picture is left to the browser. */
   touch-action: pan-x pan-y;
@@ -1729,8 +1729,8 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 }
 
 /* An image's own menu (image-menu.tsx) opens over the viewer too. */
-.media-menu > .sheet-layer { z-index: 210; }
-.overlay.media-export { z-index: 211; }
+.media-menu > .sheet-layer { z-index: var(--z-viewer-menu); }
+.overlay.media-export { z-index: var(--z-viewer-menu-over); }
 
 /* A computer: who posted the picture and when, at the viewer's top left, as Discord's; the
    file's name follows. */

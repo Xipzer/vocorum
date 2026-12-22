@@ -266,7 +266,7 @@ svg.flip {
    Full screen is the window under the app's title bar. A phone has a bottom sheet. */
 .workspace-pop {
   position: fixed;
-  z-index: 34;
+  z-index: var(--z-panel-under);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -282,7 +282,7 @@ svg.flip {
   /* Where the screen has a status bar and a home bar (an iPad): the head starts under the one and
      the page ends above the other, as the phone's sheet does at its full height. */
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
-  z-index: 55;
+  z-index: var(--z-page);
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -621,7 +621,7 @@ html:not([data-desktop]) {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 55;
+  z-index: var(--z-page);
   border-width: 1px 0 0;
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
   transition: height var(--nav, 0.25s) var(--nav-ease, ease-out);

@@ -107,7 +107,7 @@ html[data-underline-links] .markdown a:not([class]) {
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat[data-swiping] {
     position: relative;
-    z-index: 31;
+    z-index: var(--z-chat-pushed);
   }
 }
 .steps b {

@@ -42,7 +42,7 @@
   position: fixed;
   top: 8px;
   left: 8px;
-  z-index: 1100;
+  z-index: var(--z-skip);
   padding: 8px 12px;
   border-radius: var(--r-control);
   background: var(--accent);

@@ -183,7 +183,7 @@ html[data-desktop] .sidebar.with-rail::before {
   border-radius: var(--r-control);
   box-shadow: var(--shadow-float);
   padding: 8px;
-  z-index: 40;
+  z-index: var(--z-menu);
   /* Discord's server dropdown grows out of its trigger over ~130 ms. */
   transform-origin: bottom center;
   animation: menu-in var(--menu-in) var(--pop-ease);

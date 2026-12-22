@@ -366,7 +366,34 @@
      chat's header (5) and a wide screen's channel list (6), under a phone's list (30), a chat
      pushed over it (31) and the side panels (35). */
   --z-chat-foot: 7;
-  --z-titlebar: 1000;
+  /* The layers of the app, lowest first: the one place their order is stated. A rule over other
+     surfaces uses one of these; 0 to 9 order the parts of one surface among themselves
+     (tests/stylesheets.test.ts). */
+  --z-palette: 20; /* lists over the message box */
+  --z-snackbar: 25; /* a word at the foot of the chat */
+  --z-drawer: 30; /* a phone's channel list, the + drawer */
+  --z-chat-pushed: 31; /* the chat as it slides over the list */
+  --z-panel-under: 34; /* a full panel's shield, the Workspace beside the chat */
+  --z-panel: 35; /* side panels and popouts */
+  --z-menu: 40; /* small menus, the call bubble */
+  --z-call: 45; /* a call on the whole screen */
+  --z-covered: 54; /* a sheet or panel with a page opened over it */
+  --z-page: 55; /* Settings, the Workspace on the whole screen */
+  --z-dialog: 56; /* dialogs and their dim */
+  --z-sheet: 60; /* sheets, menus, the holds and pickers over any page */
+  --z-sheet-over: 61; /* what a hold offers, over its dim */
+  --z-editor: 70; /* the picture editor, the offline notice */
+  --z-emoji: 80; /* the emoji picker, from any of them */
+  --z-notice: 90; /* a notification arriving */
+  --z-top: 100; /* a card or tip over what it is about */
+  --z-viewer: 200; /* pictures and video */
+  --z-viewer-menu: 210; /* the viewer's menus */
+  --z-viewer-menu-over: 211; /* what the viewer's menu opens */
+  --z-said: 250; /* Deleted and other last words, over a viewer */
+  --z-drop: 300; /* files held over the window */
+  --z-unreachable: 900; /* the hub cannot be reached */
+  --z-titlebar: 1000; /* the window's own bar; a tip goes just under it */
+  --z-skip: 1100; /* Skip to the message box */
   /* The numbers of the Phone rules (below, in the phone block) that had no token yet, for what a
      phone and an iPad share with Discord's iOS app. The rest of the rules are tokens that were
      here already: corners --r-control 8, --r-group 12, --r-sheet-top and --list-panel-r 24; a

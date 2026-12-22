@@ -8,7 +8,7 @@
    chat's step lines have it, and the model's maker. */
 .thread-peek {
   position: fixed;
-  z-index: 100;
+  z-index: var(--z-top);
   pointer-events: none;
   box-sizing: border-box;
   width: min(280px, var(--preview-room, 100vw));

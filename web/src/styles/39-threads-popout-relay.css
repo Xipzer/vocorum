@@ -2,7 +2,7 @@
    Discord's More Active Threads, in the theme's colours. Its last row (See All) is a row like the rest. */
 .threads-popout {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-sheet);
   display: flex;
   flex-direction: column;
   gap: var(--threads-popout-gap);

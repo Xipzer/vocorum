@@ -6,7 +6,7 @@
 .call-bubble-layer {
   position: fixed;
   inset: var(--window-top, 0px) 0 0;
-  z-index: 40;
+  z-index: var(--z-menu);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   pointer-events: none;
 }

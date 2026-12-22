@@ -7,7 +7,7 @@
 }
 .tip {
   position: fixed;
-  z-index: 100;
+  z-index: var(--z-top);
   pointer-events: none;
   min-height: var(--tooltip-h);
   padding: var(--tooltip-pad);

@@ -3,7 +3,7 @@
    A Sheet card: its own size and edges in place of a menu's. */
 .emoji-picker {
   position: fixed;
-  z-index: 80;
+  z-index: var(--z-emoji);
   width: min(498px, calc(100vw - 16px));
   min-width: 0;
   max-width: none;

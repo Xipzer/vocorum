@@ -272,3 +272,15 @@ test('a red button is one of two, soft-danger to offer and danger to confirm, dr
     .filter(([, rule, body]) => /[\w\]):]\s+\.button\.(?:soft-)?danger/.test(rule!) && /(?:^|[\s;])(?:background|color):/.test(body!)).map(([, rule]) => `${f}: ${rule!.trim()}`))
   expect(scoped).toEqual([])
 })
+
+// Which surface lies over which is stated once, as the --z- tokens in the base sheet, lowest first.
+test('every layer over other surfaces has its place in the one order', () => {
+  const css = (f: string) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const loose = listed.flatMap((f) => [...css(f).matchAll(/z-index:\s*(\d+)/g)].filter((m) => Number(m[1]) > 9).map((m) => `${f}: ${m[1]}`))
+  expect(loose).toEqual([])
+  const order = [...css('styles/01-tokens-base.css').matchAll(/(--z-[\w-]+):\s*(\d+)/g)].map((m) => [m[1]!, Number(m[2])] as const).filter(([, at]) => at > 9)
+  expect(order).toEqual([...order].sort((a, b) => a[1] - b[1]))
+  expect(new Set(order.map(([, at]) => at)).size).toBe(order.length)
+  const all = listed.map(css).join('')
+  expect(order.filter(([name]) => !all.includes(`var(${name})`)).map(([name]) => name)).toEqual([])
+})

@@ -15,7 +15,7 @@
 }
 .format-bar {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-sheet);
   display: flex;
   align-items: center;
   gap: 2px;
@@ -72,7 +72,7 @@
 .drop-notice {
   position: fixed;
   inset: var(--window-top, 0px) 0 0;
-  z-index: 300;
+  z-index: var(--z-drop);
   display: grid;
   place-items: center;
   background: rgb(0 0 0 / 0.6);

@@ -37,7 +37,7 @@
    it changes; the bar and the shade at the foot take it by name. */
 @property --attach-down { syntax: '<length>'; inherits: false; initial-value: 0px; }
 .attach-sheet.grid {
-  z-index: 30;
+  z-index: var(--z-drawer);
   height: calc(var(--attach-h) + var(--attach-limit, 0px));
   margin-top: calc(10px - var(--attach-limit, 0px));
   transform: translateY(var(--attach-down));
@@ -487,7 +487,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
     /* Down to the screen's foot: the room the footer keeps under it is crossed by a translate
        (the drawer's own transform is its drag and slide). */
     translate: 0 var(--attach-foot, 0px);
-    z-index: 30;
+    z-index: var(--z-drawer);
   }
 }
 

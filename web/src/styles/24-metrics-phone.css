@@ -100,7 +100,7 @@ html:not([data-desktop]) {
   color: var(--text);
   text-align: left;
   cursor: default;
-  z-index: 60;
+  z-index: var(--z-sheet);
 }
 .system-pop b {
   font: 600 14px/18px var(--font);
