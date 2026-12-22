@@ -48,7 +48,8 @@ import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
-import { away, completesSwipe, drawerPull, followSwipe } from './gesture.ts'
+import { away, followSwipe } from './gesture.ts'
+import { pullsAway } from './sheet-move.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -444,49 +445,26 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   useEffect(() => {
     const el = layer.current
     if (!phone || (!sheet && !drawer) || !el) return
-    let leaving = false
-    const settle = (dy: number, velocity: number, cancelled: boolean) => {
-      el.style.transform = ''
-      if (!dy || !el.isConnected) return
-      const h = el.clientHeight || 1
-      const gone = completesSwipe(cancelled, velocity, dy > h / (drawer ? 2 : 4), !drawer || dy > 24)
-      // With motion reduced it is gone, or back, at once.
-      const still = motion() === 'auto'
-      const clock = { ms: still ? 0 : gone ? Math.max(120, 217 * (1 - dy / h)) : 250, ease: 'cubic-bezier(0.32, 0.72, 0, 1)' }
-      const move: KeyframeAnimationOptions = { duration: clock.ms, easing: clock.ease, fill: 'forwards' }
-      const run = el.animate([{ transform: `translateY(${dy}px)` }, { transform: gone ? `translateY(${h}px)` : 'translateY(0)' }], move)
-      if (dimmed.current) dimmed.current.style.opacity = ''
-      const dim = dimmed.current?.animate([{ opacity: 1 - dy / h }, { opacity: gone ? 0 : 1 }], move)
+    return pullsAway(el, {
+      may: () => modal.top(),
+      // A menu's drawer stands lower: half its height, and a throw of some length.
+      ...(drawer && { past: 1 / 2, flick: 24 }),
+      dim: () => dimmed.current && { el: dimmed.current },
+      along: modal.draw,
       // The page it came from goes at once, so the chat is what shows above it as it goes, as under
       // Discord's sheet.
-      if (gone) {
-        leaving = true
+      goes(clock) {
         const page = modal.below()
         // The page beneath a pushed one stays out of sight: it is going too.
         if (pushes && page) page.style.visibility = 'hidden'
         else modal.drop(clock)
         fromRef.current?.()
-      } else {
-        run.id = 'settings-return'
-        modal.draw(null, clock)
-      }
-      void run.finished.then(() => {
-        if (!gone) return run.cancel(), dim?.cancel()
+      },
+      gone() {
         modal.release()
         closeRef.current()
-      }, () => dim?.cancel())
-    }
-    return drawerPull(el, () => !leaving && modal.top() ? {
-      returning: el.getAnimations().find(a => a.id === 'settings-return'),
-      move(dy) {
-        if (motion() === 'auto') return
-        const away = dy / (el.clientHeight || 1)
-        el.style.transform = `translateY(${dy}px)`
-        if (dimmed.current) dimmed.current.style.opacity = String(1 - away)
-        modal.draw(away)
       },
-      end: settle,
-    } : null)
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, sheet, drawer, section])
   useLayoutEffect(() => {
