@@ -23,6 +23,8 @@ async function chat(size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'd
   await p.locator('.composer textarea').first().waitFor()
   return p
 }
+// WebKit ends the text of a box cut to its lines with a line break.
+const shown = (all: string[]) => all.map((s) => s.trim())
 const box = (p: Page) => p.locator('.composer textarea').first()
 const list = (p: Page) => p.getByRole('listbox', { name: 'Commands' })
 const names = (p: Page) => list(p).locator('.slash-item.vocorum .slash-name').allTextContents()
@@ -34,12 +36,12 @@ test.skipIf(!behaviour)('the list: Vocorum commands under their own heading, abo
   expect(await names(p)).toEqual(['/theme', '/status', '/pins', '/inbox', '/settings', '/search', '/add-device', '/invite', '/mark-read', '/threads', '/mute', '/notifications', '/remind', '/members', '/scheduled', '/shortcuts'])
   expect(await list(p).locator('.slash-item').first().getAttribute('class')).toContain('vocorum')
   // Each app under its name, and each row ends with its app's name, as Discord's iPhone list.
-  expect(await list(p).locator('.commands-head').allInnerTexts()).toEqual(['Vocorum', 'Workstation'])
+  expect(await list(p).locator('.commands-head').allInnerTexts().then(shown)).toEqual(['Vocorum', 'Workstation'])
   expect(await list(p).locator('.slash-item.vocorum .command-app').first().textContent()).toBe('Vocorum')
   // One group only (the bot's, here): its name over it.
   await box(p).fill('/abo')
   await list(p).getByRole('option').first().waitFor()
-  expect(await list(p).locator('.commands-head').allInnerTexts()).toEqual(['Workstation'])
+  expect(await list(p).locator('.commands-head').allInnerTexts().then(shown)).toEqual(['Workstation'])
   expect(await list(p).locator('.command-app').allTextContents()).toEqual(['Workstation'])
   // No services on this hub: /services has nothing to show and is not offered.
   await box(p).fill('/serv')

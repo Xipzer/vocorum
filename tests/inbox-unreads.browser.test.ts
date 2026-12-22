@@ -54,7 +54,7 @@ test.skipIf(!behaviour)('Unreads lists the chats he has not read with their newe
   await p.getByText('No unread messages').waitFor()
   // Something new in a chat brings it back.
   await f.demo.website.send('Deployed to production.')
-  await expect.poll(() => website.locator('.cm-text').first().innerText().catch(() => ''), { timeout: 10_000 }).toBe('Deployed to production.')
+  await expect.poll(() => website.locator('.cm-text').first().innerText().then((s) => s.trim(), () => ''), { timeout: 10_000 }).toBe('Deployed to production.')
   expect(await website.locator('.cm-row').count()).toBe(1)
   // A line opens its chat.
   await website.locator('.cm-main').first().click()

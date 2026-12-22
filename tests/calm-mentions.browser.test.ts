@@ -384,7 +384,9 @@ test.skipIf(!behaviour)('the server chooser and the 14 days stay', async () => {
 test.skipIf(!behaviour)('phone: who and when, then the first line; nothing runs off the side', async () => {
   const p = await open('phone')
   const rows = p.locator('.inbox-panel .notif')
-  const line = rows.filter({ hasText: 'Price board health' }).first()
+  // Its agent waits for him: the mention, if it was there first, gives way to that row once the agents are known.
+  const line = rows.filter({ hasText: 'Price board health' }).filter({ hasText: 'is waiting for you' }).first()
+  await line.waitFor()
   const [author, text] = await Promise.all([line.locator('.notif-line').boundingBox(), line.locator('.notif-quote').boundingBox()])
   expect(text!.y).toBeGreaterThan(author!.y + 10)
   // The time has its own space, even when a sentence is long; the quote runs to the row's end.

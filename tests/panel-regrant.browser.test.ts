@@ -5,6 +5,9 @@ import { openDashboardTab } from './dashboard-tab.ts'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
+// WebKit ends the text of a box cut to its lines with a line break.
+const shown = (all: string[]) => all.map((s) => s.trim())
+
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
@@ -120,10 +123,10 @@ for (const theme of ['vocorum', 'dark']) {
       release.resolve()
       await (await reply).finished()
       await paint(p)
-      expect(await rows.locator('.pin-text').allInnerTexts()).toEqual(['Reinstated pin', 'New subject'])
+      expect(await rows.locator('.pin-text').allInnerTexts().then(shown)).toEqual(['Reinstated pin', 'New subject'])
       expect(writes).toHaveLength(1)
       await unpin('New subject').click()
-      await expect.poll(() => rows.locator('.pin-text').allInnerTexts()).toEqual(['Reinstated pin'])
+      await expect.poll(() => rows.locator('.pin-text').allInnerTexts().then(shown)).toEqual(['Reinstated pin'])
       expect(writes).toEqual([`DELETE ${url}/${original.id}`, `DELETE ${url}/${next.id}`])
     } finally { release.resolve(); await p.context().close() }
   }, 30_000)
