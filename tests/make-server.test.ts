@@ -34,6 +34,11 @@ test('the owner makes a server once, with a #general and no machine in it', asyn
   // Machines are put into a server by its name: a second one of that name is refused.
   expect(await ask(owner, 'POST', '/client/guilds', { name: 'gardeN', attempt: 'press-2' })).toMatchObject({ status: 409 })
   expect((await t.hub.store.listGuilds()).filter((g) => g.name.toLowerCase() === 'garden')).toHaveLength(1)
+  // The name is taken, for a new one and for a rename.
+  for (const [method, route] of [['POST', '/client/guilds'], ['PATCH', `/client/guilds/${t.config.guildId}`]] as const) {
+    expect(await ask(owner, method, route, { name: 'garden' })).toMatchObject({ status: 409, body: { error: 'There is already a server with this name.' } })
+  }
+  expect((await ask(owner, 'PATCH', `/client/guilds/${made.body.id}`, { name: 'Garden' })).status).toBe(200)
   for (const name of ['', '   ', 5, 'x'.repeat(101)]) expect((await ask(owner, 'POST', '/client/guilds', { name })).status).toBe(400)
 })
 

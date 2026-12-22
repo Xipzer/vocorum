@@ -117,13 +117,18 @@ export class Settings {
     const name = text(body['name'], 'name', 100)
     return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), ['guild', name], generateSnowflake(), async (id) => {
       if (!(await this.hub.store.listGuilds()).some((g) => g.id === id)) {
-        // `vocorum bots guilds` and an invitation name a server by its name: two of one name would let a machine into the wrong one.
-        if (await this.hub.store.findGuild(name)) throw new HttpError(409, `There is already a server called ${name}`)
+        await this.nameIsFree(name)
         await this.hub.store.addGuild(name, { id })
       }
       await this.hub.reload()
       return { id, name }
     })
+  }
+
+  // The command line finds a server by its name, so no two share one.
+  private async nameIsFree(name: string, id?: string) {
+    const other = await this.hub.store.findGuild(name)
+    if (other && other.id !== id) throw new HttpError(409, 'There is already a server with this name.')
   }
 
   // A guild the viewer is in (404 otherwise) where they hold `perm` (403 otherwise).
@@ -323,7 +328,11 @@ export class Settings {
 
   // { name?: string }
   private async patchGuild(id: string, body: Record<string, unknown>) {
-    if (body['name'] !== undefined) await this.hub.store.renameGuild(id, text(body['name'], 'name', 100))
+    if (body['name'] !== undefined) {
+      const name = text(body['name'], 'name', 100)
+      await this.nameIsFree(name, id)
+      await this.hub.store.renameGuild(id, name)
+    }
     await this.hub.refreshGuilds()
     return this.hub.guilds.find((g) => g.id === id)
   }
