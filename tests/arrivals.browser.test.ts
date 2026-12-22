@@ -1,5 +1,6 @@
 // What marks a change he is there to see (web/src/arrivals.ts): once, on the change itself, never for
 // what a chat opens with, and not at all with motion reduced.
+import fs from 'node:fs'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -15,7 +16,7 @@ const talk = async (name: string) => {
   return thread
 }
 type Seen = { what: string; on: string; colour?: string }
-/** Every light and every finite motion of a row from here on, as they start. */
+/** Every light, and every move of a row from here on, as they start; a mere fade is no move. */
 const watch = (p: Page) => p.evaluate(() => {
   const seen: Seen[] = [], known = new Set<Animation>()
   type Seen = { what: string; on: string; colour?: string }
@@ -27,6 +28,7 @@ const watch = (p: Page) => p.evaluate(() => {
       const e = a.effect as KeyframeEffect, el = e.target as HTMLElement | null
       if (known.has(a) || a instanceof CSSAnimation || a instanceof CSSTransition || !el?.closest('.messages')) continue
       known.add(a)
+      if (!e.getKeyframes()[0]!['transform']) continue
       times.push(performance.now())
       seen.push({ what: `from ${String(e.getKeyframes()[0]!['transform'])} in ${String(e.getTiming().duration)}`, on: el.id || el.className })
     }
@@ -117,6 +119,9 @@ test.skipIf(!behaviour)('a run that ends draws its dots into a tick or a cross; 
   const p = await f.page('desktop')
   try {
     await p.emulateMedia({ reducedMotion: 'no-preference' })
+    const token = fs.readFileSync(f.hub.options.paths.adminToken, 'utf8').trim()
+    const made = await fetch(`${f.hub.localUrl}/admin/people`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ username: 'robin' }) })
+    const other = ((await made.json()) as { user: { id: string } }).user.id
     const id = f.demo.website.id
     let seq = 0, emit!: (t: string, d: object) => void
     await p.routeWebSocket('**/client/events', (ws) => {
@@ -138,6 +143,8 @@ test.skipIf(!behaviour)('a run that ends draws its dots into a tick or a cross; 
     const gone = () => tail.waitFor({ state: 'detached' })
 
     await run()
+    // Where they stand once the line itself has come in.
+    await slot.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => Number.isFinite(a.effect!.getComputedTiming().endTime)).map((a) => a.finished)))
     const dots = (await slot.locator('.working-dots').boundingBox())!
     say(false, 'done')
     await mark.waitFor()
@@ -164,7 +171,7 @@ test.skipIf(!behaviour)('a run that ends draws its dots into a tick or a cross; 
     await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' })
     await gone()
     say(false, 'done')
-    emit('TYPING_START', { channel_id: id, user_id: f.owner, expires_in_ms: 800 })
+    emit('TYPING_START', { channel_id: id, user_id: other, expires_in_ms: 800 })
     await slot.getByText(/is typing/).first().waitFor()
     await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' })
     await gone()
@@ -221,12 +228,30 @@ test.skipIf(!behaviour)('a waiting message that is taken up goes from the line o
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a run that ends beside a count of what waits is ticked as well', async () => {
+  const thread = await talk('Ending with one waiting')
+  const bot = (route: string, method: string, body: unknown) => fetch(`${f.hub.localUrl}${route}`, { method, headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  await bot('/hub/hello', 'POST', { features: ['delivery'] })
+  await thread.send('-# ┣ read _docs/release.md_')
+  await thread.sendTyping()
+  await bot(`/hub/queues/${thread.id}`, 'PUT', { seq: Date.now(), items: [{ id: 'q-9', from: { kind: 'agent', name: 'kimaki-cli' }, text: 'And close the old issue.', queuedAt: Date.now() - 40_000 }], left: [], sleep: null, merge_auto: false })
+  const p = await look(`#/c/${thread.id}`)
+  try {
+    await p.locator('.strip-count').waitFor()
+    await p.locator('.footer .working-dots').waitFor()
+    await thread.send('Done. Every link opens.\n-# *kimaki ⋅ main ⋅ 1m 12s ⋅ 9% ⋅ claude-opus-5-5*')
+    await p.locator('.run-end.done').waitFor()
+    expect(await p.locator('.strip-count').isVisible()).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a figure on the dashboard rolls up for more and down for less, and stands still as it is first drawn', async () => {
   const thread = await talk('Counted')
   const p = await look('#/overview')
   try {
     const tile = p.locator('.db-tile', { hasText: 'need you' }).locator('b')
-    await tile.waitFor()
+    // A dash until the hub has answered.
+    await expect.poll(() => tile.innerText()).toMatch(/^\d+$/)
     const before = Number(await tile.innerText()), size = await tile.boundingBox()
     await tile.evaluate((el) => {
       const rolls: string[] = []

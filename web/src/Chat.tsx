@@ -2176,7 +2176,8 @@ function useActivityMotion(active: boolean, end: RunEnd) {
   useLayoutEffect(() => {
     const root = slot.current!, pair = parts.current
     if (!active) parts.current = []
-    if (!pair.length || (!active && root.firstElementChild) || reducedMotion()) return
+    // Another line in their place leaves no exit; a count at the line's far end does (SendStrip).
+    if (!pair.length || (!active && root.querySelector(':scope > .footer-line:not([data-free])')) || reducedMotion()) return
 
     // The live row goes away immediately. Keep only its last painted words
     // and dots for the exit, never a timer, button or extra layout space.

@@ -286,7 +286,7 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdi
     : {}
   return (
     <>
-      <div ref={root} className="footer-line send-strip" data-state={strip.busy ? 'busy' : strip.sleep ? 'asleep' : 'idle'} data-queued={count > 0 || undefined}>
+      <div ref={root} className="footer-line send-strip" data-state={strip.busy ? 'busy' : strip.sleep ? 'asleep' : 'idle'} data-queued={count > 0 || undefined} data-free={!left && !strip.sleep || undefined}>
         {left}
         {!left && strip.sleep && (
           <>
