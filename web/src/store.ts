@@ -132,6 +132,8 @@ type Data = {
   sessions: Record<string, SessionSummary>
   /** Whether the hub's list of sessions has been read since the app opened (it is empty until then). */
   sessionsRead: boolean
+  /** The last try to read them failed; it is tried again by itself. */
+  sessionsFailed?: boolean
   machines: MachineSummary[]
   favourites: string[]
   /** The order of his servers as the hub keeps it, and his own changes it has not answered yet, which are shown
@@ -1080,7 +1082,7 @@ class Store {
   private setFleet(machines: MachineSummary[], sessions?: Data['sessions']) {
     const before = this.data.machines
     this.batch(() => {
-      this.set({ machines, ...(sessions && { sessions, sessionsRead: true }) })
+      this.set({ machines, ...(sessions && { sessions, sessionsRead: true, sessionsFailed: false }) })
       if (machines === before || !this.fleetListeners.size || !this.ownsFleet()) return
       const next = new Map(machines.map(m => [m.name, m.registration_id]))
       const removed = new Set<string>()
@@ -1104,6 +1106,7 @@ class Store {
     // Lost, or overtaken by a change of access: without it the app shows no machine and no session, so it is
     // asked for again. Out of reach it is not: the next connection reads all of it.
     if (!overview || this.data.accessVersion !== access) {
+      if (!overview) this.set({ sessionsFailed: true })
       this.overviewRetry = window.setTimeout(() => { if (this.data.online) void this.loadOverview(Math.min(delay * 2, 30_000)) }, delay)
       return
     }

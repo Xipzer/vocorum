@@ -22,6 +22,9 @@ async function digest(value: string) {
   return Array.from(new Uint8Array(data), b => b.toString(16).padStart(2, '0')).join('')
 }
 
+// Worked out once for the app, so what the bell has already counted is in the Inbox's first frame.
+let digested = new Map<string, string>()
+
 const waiting = new WeakMap<Record<string, SessionSummary>, SessionSummary[]>()
 function inboxSessions(sessions: Record<string, SessionSummary>) {
   let rows = waiting.get(sessions)
@@ -46,7 +49,7 @@ export function useInboxAlerts() {
     ...item, identity: JSON.stringify(['extension', e.id, item.occurrence]),
   })) }))
   const identities = [...needs, ...extra.flatMap(e => e.rows)].map(r => r.identity)
-  const [digests, setDigests] = useState(() => new Map<string, string>())
+  const [digests, setDigests] = useState(digested)
   const [failed, setFailed] = useState(false)
   const batch = snapshot ? JSON.stringify(identities) : ''
   useEffect(() => {
@@ -54,7 +57,7 @@ export function useInboxAlerts() {
     let active = true
     const ids: string[] = JSON.parse(batch)
     void Promise.all(ids.map(async id => [id, digests.get(id) ?? await digest(id)] as const)).then(entries => {
-      if (active) { setDigests(new Map(entries)); setFailed(false) }
+      if (active) { setDigests(digested = new Map(entries)); setFailed(false) }
     }, () => { if (active) setFailed(true) })
     return () => { active = false }
   }, [batch])

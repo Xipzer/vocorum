@@ -636,6 +636,9 @@ const mentionLists = known<Mention[]>()
 store.onEvent((type, data) => {
   const gone: string[] = type === 'MENTIONS_DISMISSED' ? data.message_ids ?? [] : type === 'MESSAGE_DELETE_BULK' ? data.ids : type === 'MESSAGE_DELETE' || type === 'MESSAGE_UPDATE' ? [data.id] : []
   if (gone.length) mentionLists.revise(list => list.some(m => gone.includes(m.message.id)) ? list.filter(m => !gone.includes(m.message.id)) : list)
+  // A list that lacks a row is let go of: shown again it would move down when that row comes.
+  const { state } = store.data
+  if (type === 'MENTIONS_RESTORED' || (type === 'MESSAGE_CREATE' && state && mentionsUser(data, state.me.id, rolesHere(state, data.channel_id)))) mentionLists.revise(() => undefined)
 })
 
 function useMentions(guildId?: string, channelId?: string) {
@@ -1464,6 +1467,24 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   }
   const failed = lists.find(key => reads?.[key] === 'failed')
   const pending = lists.some(key => reads?.[key] === 'loading')
+  // For you is drawn from the top as far as it is known, with one outline where it goes on: what is still
+  // read never comes in above a row that stands. Once drawn a part stays, also while it is read again.
+  const online = useStore(d => d.online)
+  const agentsRead = useStore(d => d.sessionsRead)
+  const agentsFailed = useStore(d => !d.sessionsRead && d.sessionsFailed === true) && online
+  const read = (key: typeof lists[number], rows: number) => reads?.[key] !== 'loading' || rows > 0
+  const agentsKnown = !alerts.loading && (agentsRead || agentsFailed || !online)
+  const parts = { reminders: read('reminders', reminders.length), requests: read('requests', requests.length), agents: agentsKnown, mentions: !!list || !!error }
+  const stood = useRef<{ viewer: string; parts: Set<string> }>({ viewer: alerts.viewer, parts: new Set() })
+  if (stood.current.viewer !== alerts.viewer) stood.current = { viewer: alerts.viewer, parts: new Set() }
+  let reached = true
+  const drawn = Object.fromEntries(Object.entries(parts).map(([part, ready]) => {
+    reached &&= ready || stood.current.parts.has(part)
+    if (reached && online) stood.current.parts.add(part)
+    return [part, reached]
+  })) as Record<keyof typeof parts, boolean>
+  const reading = !drawn.mentions || (!list && !error)
+  const agentsNote = agentsFailed && <PanelError retry={() => void store.loadOverview()}>Couldn't load the agents that wait for you.</PanelError>
   // For you (what wants him) or Unreads (every chat he has not read), as Discord's inbox.
   const desktop = useDesktop()
   type Destination = 'bookmarks' | 'reminders' | 'scheduled'
@@ -1681,7 +1702,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     return m ? [[s.id, m] as const] : []
   }))
   const askedIds = new Set([...asked.values()].map(m => m.message.id))
-  const activity = page && tab === 'you' ? [
+  const activity = page && tab === 'you' && drawn.mentions ? [
     ...needs.map(({ session: s, identity }) => {
       const m = asked.get(s.id)
       const who = s.machine ? machineName(s.machine) : 'An agent'
@@ -1718,17 +1739,21 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const phoneBody = (
     <div className="panel-body notifications" ref={notificationsBody} {...inboxRows}>
       {alerts.failed && <PanelError>Could not check dismissed alerts.</PanelError>}
-      {error && <InboxRead error={error} retry={source.retry} />}
-      {requests.map((r) => <RequestCard key={r.id} request={r} />)}
-      {due.map((r) => <ReminderRow key={r.id} reminder={r} due onJump={onJump} onOpen={onOpen} />)}
-      {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
+      {drawn.requests && <>
+        {requests.map((r) => <RequestCard key={r.id} request={r} />)}
+        {due.map((r) => <ReminderRow key={r.id} reminder={r} due onJump={onJump} onOpen={onOpen} />)}
+        {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
+      </>}
       {activity.length > 0 && <div className="panel-section notif-section">Recent Activity</div>}
       {activity}
-      {!list && !error && (due.length > 0 || requests.length > 0 || activity.length > 0) && <Outlines of="card" label="Loading mentions" />}
-      {!!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
-      {failed && listStatus(failed)}
-      {!failed && !error && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
-        list && !pending && !alerts.loading ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
+      {drawn.mentions && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
+      {reading ? <InboxRead error={null} retry={source.retry} /> : <>
+        {error && <InboxRead error={error} retry={source.retry} />}
+        {agentsNote}
+        {failed && listStatus(failed)}
+      </>}
+      {!reading && !failed && !error && !agentsNote && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
+        !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
       )}
     </div>
   )
@@ -1802,23 +1827,24 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       ) : page ? phoneBody : (
         <div className="panel-body" ref={notificationsBody} {...inboxRows}>
           {alerts.failed && <PanelError>Could not check dismissed alerts.</PanelError>}
-          {error && <InboxRead error={error} retry={source.retry} />}
-        {reminders.length > 0 && (
+        {drawn.reminders && reminders.length > 0 && (
           <div className="panel-section">
             Reminders {due.length > 0 && <span className="num">{due.length}</span>}
           </div>
         )}
-        {[...due, ...upcoming].map((r) => (
+        {drawn.reminders && [...due, ...upcoming].map((r) => (
           <ReminderRow key={r.id} reminder={r} due={isDue(r)} onJump={onJump} onOpen={onOpen} />
         ))}
-        {requests.length > 0 && (
+        {drawn.requests && requests.length > 0 && (
           <div className="panel-section">
             Requests {pendingCount > 0 && <span className="num">{pendingCount}</span>}
           </div>
         )}
-        {requests.map((r) => (
+        {drawn.requests && requests.map((r) => (
           <RequestCard key={r.id} request={r} />
         ))}
+        {drawn.agents && <>
+        {agentsNote}
         {needs.length > 0 && (
           <div className="panel-section">
             Needs you <span className="num">{needs.length}</span>
@@ -1846,14 +1872,16 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           ))}
         </Fragment>)}
           {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
+        </>}
+        {reading ? <InboxRead error={null} retry={source.retry} /> : <>
           {notifications && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
-          {!list && !error && (reminders.length > 0 || requests.length > 0 || needs.length > 0 || more > 0 || bookmarks.length > 0) && <><div className="panel-section">Mentions</div><Outlines of="card" label="Loading mentions" /></>}
           {(visible?.length ?? 0) > 0 && (
             <div className="panel-section">
               Mentions <span className="num">{visible!.length}</span>
           </div>
         )}
           {desktop && visible?.length ? <MentionCards list={visible} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /> : visible?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
+          {error && <InboxRead error={error} retry={source.retry} />}
         {bookmarks.length > 0 && (
           <div className="panel-section">
             Bookmarks <span className="num">{bookmarks.length}</span>
@@ -1863,9 +1891,10 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />
         ))}
         {failed && listStatus(failed)}
-        {!failed && !error && reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && !list?.length && bookmarks.length === 0 && (
-          list && !pending && !alerts.loading ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
+        {!failed && !error && !agentsNote && reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && !list?.length && bookmarks.length === 0 && (
+          !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
         )}
+        </>}
       </div>
       )}
     </Panel>
