@@ -180,6 +180,41 @@ for (const child of children) {
   }, 60_000)
 }
 
+// He goes to the list and presses the bell before it has come: the list is where he is, though the slide that was
+// to say so has been overtaken. The chat goes on off under the page, and closing the page is the list again.
+for (const way of ['Back', 'a swipe'] as const)
+  test.skipIf(!ready)(`a phone: Notifications pressed while ${way} is still bringing the list closes to the list`, async () => {
+    const p = await start(pages[0])
+    try {
+      if (way === 'a swipe') await swipe(p, 0.6, 0.02)
+      // The press comes a third of the way into the slide, and all is held as the page sets off.
+      const held = await p.evaluate(async (back) => {
+        const chat = document.querySelector<HTMLElement>('.app > .chat')!, at = () => new DOMMatrix(getComputedStyle(chat).transform).m41 / innerWidth
+        const finite = () => document.getAnimations().filter((a) => Number.isFinite(a.effect!.getComputedTiming().endTime))
+        const chats = () => finite().filter((a) => (a.effect as KeyframeEffect).target === chat && !(a.effect as KeyframeEffect).pseudoElement)
+        if (back) document.querySelector<HTMLElement>('.chat-header .menu')!.click()
+        else (window as unknown as { __liftOff: () => void }).__liftOff()
+        for (const a of finite()) a.currentTime = (a.effect!.getComputedTiming().endTime as number) / 3
+        const before = at()
+        document.querySelector<HTMLElement>('.user-panel > .inbox-button')!.click()
+        const page = () => document.getAnimations().find((a) => a.id === 'page-move')
+        for (let i = 0; i < 200 && !page(); i++) await new Promise((r) => setTimeout(r, 0))
+        for (const a of finite()) a.pause()
+        return { before, after: at(), ms: page()?.effect!.getComputedTiming().duration, to: chats().map((a) => (a.effect as KeyframeEffect).getKeyframes().at(-1)!['transform']), open: document.querySelector('.sidebar.open') !== null }
+      }, way === 'Back')
+      expect(held, 'the page takes its own time, over the list, and the chat goes on off').toMatchObject({ ms: 370, open: true, to: ['translateX(100%)'] })
+      expect(held.after, 'from where it was').toBeGreaterThanOrEqual(held.before)
+      for (const share of [0, 0.4, 0.8]) asOne(await look(p, pages[0], share), `coming, ${share}`)
+      await play(p); await settle(p)
+      expect((await look(p, pages[0])).off).toBe(0)
+      await p.locator('.inbox-panel .panel-back').first().tap()
+      await gone(p, pages[0])
+      expect(await p.evaluate(() => [document.querySelectorAll('.sidebar.open').length, 'stack' in document.documentElement.dataset, 'navPop' in document.documentElement.dataset])).toEqual([1, false, false])
+      await p.locator('.user-panel > .inbox-button').tap()
+      await p.locator('.inbox-panel').waitFor()
+    } finally { await p.context().close() }
+  }, 60_000)
+
 test.skipIf(!ready)('an iPad: a swipe where no page is moves nothing', async () => {
   const p = await start(pages[1])
   try {

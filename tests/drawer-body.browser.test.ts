@@ -90,8 +90,11 @@ for (const [title, key, selector] of surfaces) for (const theme of ['vocorum', '
       }
       await start()
       await move(24)
-      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 94 }] })
-      await end()
+      // Thrown: 70 px and the lift, 8 ms apart by the finger's own clock, however late a busy machine sends them.
+      const thrown = Date.now() / 1000
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 94 }], timestamp: thrown })
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: thrown + 0.008 })
+      await frame()
       await p.waitForTimeout(400)
       const closed = await drawer.count() === 0
       const clicks = await p.evaluate(() => sessionStorage.getItem('drawer-click'))

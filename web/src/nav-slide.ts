@@ -18,7 +18,7 @@ const navMs = (name = '--nav') => {
   const token = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
   return (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
 }
-let navRun: { to: number; from: number; anims: Animation[]; /** The page of the second kind it moves; none for a chat. */ page?: Element; end?: () => void; held?: boolean; release?: () => void; then?: () => void } | null = null
+let navRun: { to: number; from: number; anims: Animation[]; /** The page of the second kind it moves; none for a chat. */ page?: Element; /** With a page: where the slide it opened over was going, already said. */ over?: number; end?: () => void; held?: boolean; release?: () => void; then?: () => void } | null = null
 /** Whether a slide is under way. */
 export const navSliding = () => Boolean(navRun)
 // Where a running slide is now; it stops there and hands its place back.
@@ -27,12 +27,16 @@ export function navStop(): number | null {
   if (!run) return null
   navRun = null
   const eased = run.anims[0]?.effect?.getComputedTiming().progress
+  put(run)
+  return run.from + (run.to - run.from) * (eased ?? 1)
+}
+function put(run: NonNullable<typeof navRun>) {
   run.release?.()
   run.end?.()
   for (const a of run.anims) a.cancel()
+  if (navRun && !navRun.page) return
   delete document.documentElement.dataset['stack']
   delete document.documentElement.dataset['navPop']
-  return run.from + (run.to - run.from) * (eased ?? 1)
 }
 // `end` runs when the slide finishes or is cut short by another one. `pair` moves another two
 // the same way: a chat over the one before it (chat-stack.ts).
@@ -42,6 +46,7 @@ export function navStop(): number | null {
 // 150 to 250 pt in one frame. The slide holds its last frame until the page has caught up
 // (the next slide asked for to the same place lets it go, or a second passes).
 export function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTMLElement; under: HTMLElement }, then?: () => void, velocity = 0) {
+  if (navRun?.over === to && !end) return
   if (navRun?.to === to && !navRun.page && !end) {
     if (navRun.held) navStop()
     return
@@ -101,6 +106,17 @@ export function navTurn(to: number): boolean {
   return true
 }
 
+// The same slide overtaken by a page (the bell pressed while the list is still coming): it goes on by itself under
+// the page, and its word is for the page's slide to give, once that has begun: said, it asks for the slide it was
+// (`over`). Dropped with the slide, the list was never open, and closing Notifications showed the chat he had left.
+function navUnder() {
+  const run = navRun
+  if (!run?.then || run.page) return null
+  navRun = null
+  void Promise.all(run.anims.map((x) => x.finished)).then(() => put(run), () => {})
+  return { to: run.to, tell: run.held ? undefined : run.then }
+}
+
 // Discord's second kind of page (Notifications, Search, Pinned messages: PanelFrame's `page` form). What it was
 // opened from goes with it (pageFrame), on --page both ways: a phone's list or chat, an iPad's whole app (with a
 // chat's page in it, under its Search), or the page in whose place it is drawn (Bookmarks from Notifications). That
@@ -128,7 +144,11 @@ function beneath(page: HTMLElement): HTMLElement[] {
     }
     return [parent.page]
   }
-  if (isPhone()) return [document.querySelector<HTMLElement>('.sidebar.open') ?? document.querySelector<HTMLElement>('main > .chat, .app > .chat, section.chat')].filter((el) => el !== null)
+  if (isPhone()) {
+    // The list or the chat: where a slide still under way is going, else where he is.
+    const list = navRun?.then ? navRun.to === 1 : document.querySelector('.sidebar.open') !== null
+    return [document.querySelector<HTMLElement>(list ? '.sidebar' : 'main > .chat, .app > .chat, section.chat')].filter((el) => el !== null)
+  }
   return [...(page.parentElement?.children ?? [])].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== page && el.getClientRects().length > 0)
 }
 /** A page under a finger: `at` puts it at a place from 0 (it fills the screen) to 1 (off to the right), with what is beneath. */
@@ -163,7 +183,7 @@ export function pageSlide(page: HTMLElement, out: boolean, child = false): Promi
   return new Promise((done) => slidePage(page, beneath(page), out ? 0 : 1, out ? 1 : 0, 0, done))
 }
 function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 | 1, velocity: number, end?: () => void) {
-  const same = navRun?.page === page, at = navStop()
+  const same = navRun?.page === page, was = navUnder(), at = navStop()
   if (same) from = at ?? from
   const settle = () => {
     // A page that has gone stays off the screen until it is taken away, and what it was opened from until it is back.
@@ -176,12 +196,13 @@ function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 
     end?.()
   }
   const { duration, easing } = navTiming(navMs('--page'), getComputedStyle(document.documentElement).getPropertyValue('--page-ease').trim() || 'ease-out', from, to, velocity)
-  if (!(duration > 0) || from === to) return settle()
+  if (!(duration > 0) || from === to) return settle(), was?.tell?.()
   const timing = { duration, easing, fill: 'both' as const }
   const [a, b] = [pageFrame(from), pageFrame(to)]
-  const run: NonNullable<typeof navRun> = { from, to, page, end: settle, anims: [page.animate([a.page, b.page], { ...timing, id: 'page-move' }), ...under.map((el) => el.animate([a.under, b.under], timing))] }
+  const run: NonNullable<typeof navRun> = { from, to, page, over: was?.to, end: settle, anims: [page.animate([a.page, b.page], { ...timing, id: 'page-move' }), ...under.map((el) => el.animate([a.under, b.under], timing))] }
   if (velocity) for (const x of run.anims) x.startTime = document.timeline.currentTime
   run.release = store.hold()
   navRun = run
   rest(run)
+  was?.tell?.()
 }
