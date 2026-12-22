@@ -1032,6 +1032,8 @@ export class Hub {
     const proxied = this.privateListener?.owns(req) || Object.keys(req.headers).some((name) => name.startsWith('tailscale-') || name === 'x-forwarded-for')
     if (proxied || !sameSecret(req.headers.authorization ?? '', `Bearer ${this.adminToken}`)) throw new HttpError(403, 'Forbidden')
     knownSender(req)
+    // The machines whose bot is connected, for what starts and stops this computer's (connect-machine.ts).
+    if (pathname === '/admin/machines' && req.method === 'GET') return sendJson(res, 200, { online: (await this.sessions.machines()).filter((m) => m.online).map((m) => m.name) })
     if (pathname === '/admin/reload' && req.method === 'POST') {
       await this.reload()
       return sendJson(res, 200, { ok: true })

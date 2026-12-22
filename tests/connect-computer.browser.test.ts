@@ -11,7 +11,7 @@ import { initHub } from '../src/config.ts'
 import { memberDevice, rewriteState } from './helpers.ts'
 import { behaviour, ready, shots, signedContext, stage, startEmptyFold, stills } from './fold-kit.ts'
 
-type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; here: boolean; machine: string | null; state: string; stage: string | null; failed: string | null }
+type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; stage: string | null; failed: string | null }
 let f: Awaited<ReturnType<typeof startEmptyFold>>
 let home = ''
 let casey: Awaited<ReturnType<typeof memberDevice>> | undefined
@@ -25,7 +25,7 @@ beforeAll(async () => {
 afterAll(async () => { await f?.stop() })
 
 const machine = async (p: Page, first: Partial<Local>) => {
-  const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, ofMb: 190, here: true, machine: null, state: 'none', stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
+  const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, ofMb: 190, here: true, machine: null, state: 'none', byHand: false, stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
   await p.route('**/client/setup/machine', (r) => {
     if (r.request().method() === 'POST') { s.posts++; s.local = { ...s.local, state: 'setup', stage: 'install', machine: 'studio-pc' } }
     if (r.request().method() === 'DELETE') { s.cancels++; s.local = { ...s.local, state: 'none', stage: null, machine: null, gotMb: null } }
@@ -87,7 +87,12 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
     await p.locator('.channel-start').waitFor()
     await expect.poll(() => card.count()).toBe(0)
     await p.goto(`${f.origin}/settings/setup`)
-    await p.locator('[data-check="bots"]').getByRole('button', { name: 'Start it' }).waitFor()
+    const row = p.locator('[data-check="bots"]')
+    await row.getByRole('button', { name: 'Start it' }).waitFor()
+    s.local = { ...s.local, byHand: true, stage: null }
+    await p.goto(`${f.origin}/settings/setup`)
+    await expect.poll(() => row.innerText()).toContain('The agent on studio-pc is not running. Start Kimaki the way you set it up there.')
+    expect(await row.getByRole('button', { name: /Start it|Connect/ }).count()).toBe(0)
   } catch (error) { if (shots) await p.screenshot({ path: path.join(shots, 'fault.png') }); throw error
   } finally { await p.context().close() }
 }, 60_000)

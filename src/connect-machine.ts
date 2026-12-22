@@ -7,8 +7,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { loadConfig, type HubConfig, type HubPaths } from './config.ts'
+import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { ADMIN_MACHINE } from './admin.ts'
+import { HttpError } from './auth.ts'
 import type { AgentState, Computers } from './computers.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 
@@ -21,7 +22,7 @@ export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */
 type Progress = { machine: string; stage: ConnectStage; gotMb?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; at: string; pid?: number }
 /** What the owner's page shows. `needs`: what is downloaded first, null when it is all there. `here`: he is at that computer. */
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; stage: ConnectStage | null; failed: Progress['failed'] | null }
+export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; stage: ConnectStage | null; failed: Progress['failed'] | null }
 
 const progressFile = (paths: HubPaths) => path.join(paths.root, 'connect.json')
 // Written by the owner's Cancel while it downloads; the job, which sees it, ends and takes everything back.
@@ -59,29 +60,40 @@ export function machineName(hostname = os.hostname()): string {
   return !name || name === ADMIN_MACHINE || name === TALK_MACHINE ? 'my-computer' : name
 }
 
-// The machine this computer already is on the hub, if any: its bot's token is in the hub's folder,
-// and its Kimaki command beside it (kimaki-setup.ts).
-async function known(paths: HubPaths): Promise<{ here: string | null; first: boolean }> {
+// The machine this computer already is on the hub, if any: its bot's token is in the hub's folder.
+// With its Kimaki command beside it (kimaki-setup.ts) the hub can start it. Without (`vocorum bots
+// add`, and a Kimaki the person starts his own way) it is `byHand`: connected like any other, and
+// never set up a second time, or two agents would answer with one login.
+async function known(paths: HubPaths): Promise<{ here: string | null; byHand: boolean; first: boolean }> {
   const { outsideStore } = await import('./store.ts')
   const store = outsideStore(paths)
   try {
     await store.migrate()
     const bots = (await store.listBots()).filter((b) => !b.revokedAt && b.machine !== TALK_MACHINE && b.machine !== ADMIN_MACHINE)
-    const mine = bots.find((b) => {
-      const file = path.join(paths.root, `${b.machine}.env`)
-      return fs.existsSync(file) && /^# kimaki: /m.test(fs.readFileSync(file, 'utf8'))
-    })
-    return { here: mine?.machine ?? null, first: bots.every((b) => b === mine) }
+    const env = (b: (typeof bots)[number]) => { try { return fs.readFileSync(path.join(paths.root, `${b.machine}.env`), 'utf8') } catch { return '' } }
+    const ours = bots.find((b) => /^# kimaki: /m.test(env(b)))
+    // The folder may hold the login of another computer, on its way there (it has the hub's public address), or of an
+    // assistant (a bot with a name of its own).
+    const assistants = await store.botUsers()
+    const mine = ours ?? bots.find((b) => env(b) && b.machine.toLowerCase() === machineName()) ?? bots.find((b) => !assistants.has(b.machine) && /^KIMAKI_GATEWAY_PROXY_URL=ws:\/\/127\.0\.0\.1:/m.test(env(b)))
+    return { here: mine?.machine ?? null, byHand: mine !== undefined && !ours, first: bots.every((b) => b === mine) }
   } finally {
     store.close()
   }
 }
+
+const refuseByHand = (machine: string) => new HttpError(409, `This computer is already connected as ${machine}, with a Kimaki that was set up by hand. Start it the way it was set up.`)
+
+// Its agent answers the hub now: starting it again would make two with one login.
+const runs = (config: HubConfig, paths: HubPaths, machine: string) => fetch(`http://127.0.0.1:${config.port}/admin/machines`, { headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) })
+  .then(async (r) => ((await r.json()) as { online: string[] }).online.includes(machine), () => false)
 
 export async function connectMachine(config: HubConfig, paths: HubPaths, options: { machine?: string; log?: (line: string) => void } = {}) {
   const { hasPrograms, installPrograms, kimakiSetup } = await import('./kimaki-setup.ts')
   const { readJson, writeJson } = await import('./discord/local.ts')
   const log = options.log ?? (() => {})
   const before = await known(paths)
+  if (before.byHand) throw refuseByHand(before.here!)
   if (before.here && options.machine && options.machine !== before.here) throw new Error(`This computer is already connected as ${before.here}.`)
   const machine = before.here ?? options.machine ?? machineName()
   let stage: Exclude<ConnectStage, 'ready' | 'failed'> = 'install'
@@ -100,8 +112,9 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     }
     stage = 'setup'
     say({ stage })
-    const result = await kimakiSetup(config, paths, { machine, guilds: [], service: true, extraArgs: [] })
-    log(`${machine}: ${result.unit}. Log: ${result.log}`)
+    const logFile = path.join(paths.root, 'kimaki.log')
+    if (before.here && await runs(config, paths, machine)) log(`${machine} runs already.`)
+    else log(`${machine}: ${(await kimakiSetup(config, paths, { machine, guilds: [], service: true, extraArgs: [] })).unit}. Log: ${logFile}`)
     stage = 'start'
     say({ stage })
     // The first machine's Kimaki answers in Home #general; a later one keeps its own channels.
@@ -114,7 +127,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
       await kimakiGeneral(config, paths, { machine, stopped: () => fs.existsSync(pid) && runningPid(pid) === null })
     }
     say({ stage: 'ready' })
-    return { machine, log: result.log }
+    return { machine, log: logFile }
   } catch (error) {
     if (stage === 'install' && fs.existsSync(cancelFile(paths))) {
       fs.rmSync(progressFile(paths), { force: true })
@@ -132,7 +145,8 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
   const { readJson } = await import('./discord/local.ts')
   const progress = readJson<Progress | null>(progressFile(paths), null)
   const stopped = progress !== null && busy(progress.stage) && !going(progress)
-  const machine = progress && progress.stage !== 'ready' ? progress.machine : (await known(paths)).here
+  const { here: already, byHand } = await known(paths)
+  const machine = !byHand && progress && progress.stage !== 'ready' ? progress.machine : already
   return {
     computer: machineName(),
     // Not looked for at each look at a job that is going on.
@@ -143,8 +157,9 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
     here,
     machine,
     state: machine ? (states[machine] ?? 'away') : 'none',
-    stage: stopped ? 'failed' : (progress?.stage ?? null),
-    failed: stopped ? (progress.stage as Exclude<ConnectStage, 'ready' | 'failed'>) : (progress?.failed ?? null),
+    byHand,
+    stage: byHand ? null : stopped ? 'failed' : (progress?.stage ?? null),
+    failed: byHand ? null : stopped ? (progress.stage as Exclude<ConnectStage, 'ready' | 'failed'>) : (progress?.failed ?? null),
   }
 }
 
@@ -164,7 +179,9 @@ export async function cancelConnect(paths: HubPaths): Promise<boolean> {
 export async function startConnect(paths: HubPaths, repo: string): Promise<void> {
   const { detach, readJson, writeJson } = await import('./discord/local.ts')
   if (!loadConfig(paths)) throw new Error('No hub is set up here')
-  const machine = (await known(paths)).here ?? machineName()
+  const { here, byHand } = await known(paths)
+  if (byHand) throw refuseByHand(here!)
+  const machine = here ?? machineName()
   // Looked at and taken in one step, so two presses at once start one job; the page shows it at once.
   if (going(readJson<Progress | null>(progressFile(paths), null))) return
   fs.rmSync(cancelFile(paths), { force: true })

@@ -61,12 +61,14 @@ export function useConnectComputer(): Connecting | null {
   const again = local.stage === 'failed'
   // It was connected before and is not running: the same press starts it.
   const stopped = !working && !again && local.state === 'away'
+  // Set up by hand: the hub does not know how to start it.
+  const theirs = local.byHand
   const tell = (request: () => Promise<LocalMachine>) => {
     const viewer = store.viewerGuard()
     setFailed(false)
     void request().then((next) => { if (viewer()) setLocal(next) }, () => { if (viewer()) setFailed(true) })
   }
-  const there = local.here ? '' : ` Open Vocorum on ${local.machine ?? local.computer} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
+  const there = theirs ? ' Start Kimaki the way you set it up there.' : local.here ? '' : ` Open Vocorum on ${local.machine ?? local.computer} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
   const line = failed ? 'The hub could not start this. Try again.'
       : working ? `${LINE[local.stage!]!}${local.stage === 'install' ? ` ${local.gotMb ?? 0} of ${local.ofMb} MB.` : ''}`
       : again ? `${FAILED[local.failed ?? 'setup']!}${there || (local.failed === 'install' ? ' Check the internet connection, then try again.' : '')}`
@@ -81,7 +83,7 @@ export function useConnectComputer(): Connecting | null {
     // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
     button: working && local.here && local.stage === 'install' ? (
       <button type="button" className="button small" onClick={() => tell(api.cancelConnect)}>Cancel</button>
-    ) : working || !local.here ? null : (
+    ) : working || !local.here || theirs ? null : (
       <button type="button" className="button small primary" onClick={() => setAsking(true)}>
         {again || failed ? 'Try again' : stopped ? 'Start it' : 'Connect this computer'}
       </button>

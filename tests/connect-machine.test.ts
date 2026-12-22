@@ -9,6 +9,7 @@ import { loadConfig } from '../src/config.ts'
 import { cancelConnect, connectMachine, localMachine, machineName, setsUpHere, startConnect } from '../src/connect-machine.ts'
 import { runningPid } from '../src/platform.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
+import { Client, GatewayIntentBits } from 'discord.js'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 const saved = { PATH: process.env['PATH'], HOME: process.env['HOME'], fetch: globalThis.fetch }
@@ -65,6 +66,25 @@ test('a computer\'s name becomes a machine name', () => {
   for (const taken of ['admin', 'talk', '...']) expect(machineName(taken)).toBe('my-computer')
 })
 
+// As on a hub whose first agent was added with `vocorum bots add` and is started his own way.
+test('a Kimaki set up by hand is connected already: no second one is started with its login', async () => {
+  for (const name of [machineName(), 'studio']) {
+    const minted = await t.hub.store.addBot(name)
+    const env = path.join(t.paths.root, `${name}.env`)
+    fs.writeFileSync(env, `KIMAKI_BOT_TOKEN=${minted.clientId}:${minted.secret}\nKIMAKI_GATEWAY_PROXY_URL=ws://127.0.0.1:${config().port}\n`, { mode: 0o600 })
+    try {
+      expect(await local()).toMatchObject({ machine: name, state: 'away', byHand: true, stage: null, failed: null })
+      await expect(connectMachine(config(), t.paths)).rejects.toThrow(/already connected as .* set up by hand/)
+      await expect(startConnect(t.paths, '/nowhere')).rejects.toThrow(/set up by hand/)
+      expect(fs.existsSync(path.join(t.paths.root, 'connect.json'))).toBe(false)
+      expect(fs.existsSync(path.join(t.paths.root, 'starts'))).toBe(false)
+    } finally {
+      fs.rmSync(env)
+      await t.hub.store.revokeBot(name)
+    }
+  }
+})
+
 test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki and Home #general; a failed try is carried on, not made twice', async () => {
   expect(await local()).toMatchObject({ needs: null, here: true, machine: null, state: 'none', stage: null })
   // It cannot be set up yet: the page says at which step.
@@ -112,6 +132,19 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
   await connectMachine(config(), t.paths)
   await expect.poll(() => starts().length).toBe(3)
+  // Stopped, and its login is at the hub all the same: he started it another way.
+  process.kill(runningPid(path.join(t.paths.root, 'kimaki.pid'))!)
+  await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
+  const bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, retries: 0 } })
+  const ready = new Promise((resolve) => bot.once('clientReady', resolve))
+  await bot.login(/^KIMAKI_BOT_TOKEN=(.+)$/m.exec(fs.readFileSync(path.join(t.paths.root, 'desk.env'), 'utf8'))![1]!)
+  await ready
+  try {
+    expect(await local()).toMatchObject({ machine: 'desk', state: 'connected' })
+    await connectMachine(config(), t.paths)
+    expect(runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
+    expect(starts()).toHaveLength(3)
+  } finally { await bot.destroy() }
 }, 60_000)
 
 test('a try that is going on is not started twice; one whose process is gone has stopped', async () => {
