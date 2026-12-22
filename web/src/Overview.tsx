@@ -12,9 +12,12 @@ import { Icon, type IconName } from './icons.tsx'
 import { Empty } from './Empty.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
-import { nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
+import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
 import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
+import { formAsks, useOpenForms } from './open-forms.ts'
+import { dismissForm } from './workspace-items.ts'
+import type { OpenForm } from '../../src/form-types.ts'
 import { useMessageAge } from './message-age.ts'
 import { keepRunClock } from './run-clock.ts'
 import { drawn } from './perf.ts'
@@ -79,10 +82,35 @@ export function useNeedsYou() {
     }
   }, [needs, hidden])
 }
-export const useWaiting = () => useNeedsYou().waiting
+const useWaiting = () => useNeedsYou().waiting
+/** One row of Waiting: a thread, with its agent's question, the forms he has not sent, or both. */
+type Wait = { id: string; at: string; session?: SessionSummary; forms: OpenForm[] }
+const NO_FORMS: OpenForm[] = []
+// Every row of Waiting, oldest first; each count of them is `rows.length`, so a thread is never counted twice.
+// `keys` names each wait: the same thread waiting again later, or a form's new version, is a new one.
+export function useWaits() {
+  const sessions = useWaiting(), forms = useOpenForms()
+  return useMemo(() => {
+    const rows = new Map<string, Wait>(sessions.map(s => [s.id, { id: s.id, at: s.since, session: s, forms: NO_FORMS }]))
+    for (const form of forms) {
+      const row = rows.get(form.thread_id)
+      rows.set(form.thread_id, row ? { ...row, at: row.at < form.at ? row.at : form.at, forms: [...row.forms, form] } : { id: form.thread_id, at: form.at, forms: [form] })
+    }
+    return {
+      rows: [...rows.values()].sort((a, b) => a.at.localeCompare(b.at)),
+      keys: [...sessions.map(s => `${s.id}\n${s.since}`), ...forms.map(f => `${f.thread_id}\n${f.id}@${f.v}`)],
+    }
+  }, [sessions, forms])
+}
 // Memoised: the list is drawn again for every message anywhere, and a row changes only with
 // its own session. So its props must keep their identity (see OverviewBody).
-const Row = memo(function Row({ session, onOpen, names, onDismiss, arriving }: { session: SessionSummary; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (session: SessionSummary, undo?: boolean) => void; arriving?: boolean }) {
+type RowProps = {
+  session: SessionSummary; forms?: OpenForm[]; formsOnly?: boolean; names: (text: string) => string; arriving?: boolean
+  onOpen: (id: string) => void; onForm: (form: OpenForm) => void
+  /** `undo`: his own Dismiss, which takes the row's forms with it. */
+  onDismiss: (session: SessionSummary, undo?: boolean, forms?: OpenForm[], formsOnly?: boolean) => void
+}
+const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, onOpen, onForm, names, onDismiss, arriving }: RowProps) {
   drawn('overview-row')
   // Fixed when the row is made: it fades in once, and a later redraw does not cut that short.
   const [fading] = useState(arriving === true)
@@ -109,14 +137,16 @@ const Row = memo(function Row({ session, onOpen, names, onDismiss, arriving }: {
     }
   }
   const title = names(session.title)
-  const dismiss = <button className="icon-button ov-dismiss" onClick={() => onDismiss(session, true)} aria-label="Dismiss" title="Dismiss">
+  const away = () => onDismiss(session, true, forms, formsOnly)
+  const open = () => (formsOnly ? onForm(forms[0]!) : onOpen(session.id))
+  const dismiss = <button className="icon-button ov-dismiss" onClick={away} aria-label="Dismiss" title="Dismiss">
     <Icon name="close" size={16} />
   </button>
   // On touch the place is a line of its own under the title, so the time stands straight after the title's words (running.css).
   const where = <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
   const body = (
     <>
-      <button className="ov-main" onClick={() => onOpen(session.id)}>
+      <button className="ov-main" onClick={open}>
         <i className={`st ${session.state}`} />
         <span className="ov-title">
           {title}
@@ -128,7 +158,7 @@ const Row = memo(function Row({ session, onOpen, names, onDismiss, arriving }: {
       {desktop && dismiss}
       {line && <div className="ov-line">{line}</div>}
       {extensions.map((e) => e.OverviewNote && <e.OverviewNote key={e.id} session={session} />)}
-      {session.state === 'waiting' &&
+      {session.state === 'waiting' && !formsOnly &&
         (session.ask?.choices ? (
           <div className="action-row ov-choices">
             {session.ask.choices.map((c, i) => (
@@ -142,13 +172,27 @@ const Row = memo(function Row({ session, onOpen, names, onDismiss, arriving }: {
             Open to answer <Icon name="chevron" size={14} />
           </button>
         ))}
+      {forms.map((form) => (
+        <button key={form.id} className="ov-form" onClick={() => onForm(form)}>
+          <span>{form.title}</span> <small>{formAsks(form)}</small> <Icon name="chevron" size={14} />
+        </button>
+      ))}
       {session.ask && <PressesWaiting channelId={session.id} messageId={session.ask.messageId} />}
       {failed && <div className="ov-line error">{failed}</div>}
     </>
   )
   return <div className={`ov-item${fading ? ' arriving' : ''}`} data-row-action="">
-    {desktop ? body : <HoldRow key={requestKey(session)} className="ov-hold" label={title} title={title} actions={!busy && [{ id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', quick: true, run: () => onDismiss(session, true) }]}>{body}</HoldRow>}
+    {desktop ? body : <HoldRow key={requestKey(session)} className="ov-hold" label={title} title={title} actions={!busy && [{ id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', quick: true, run: away }]}>{body}</HoldRow>}
   </div>
+})
+
+// A thread that waits only with forms: its row is the thread's, whatever its agent does meanwhile.
+const FormsRow = memo(function FormsRow({ wait, ...row }: { wait: Wait } & Omit<RowProps, 'session' | 'forms' | 'formsOnly'>) {
+  const title = useStore(d => d.sessions[wait.id]?.title ?? (d.state && byId(d.state.threads, wait.id)?.name) ?? wait.forms[0]!.title)
+  const project = useStore(d => d.sessions[wait.id]?.project ?? null)
+  const { machine } = wait.forms[0]!
+  const session = useMemo((): SessionSummary => ({ id: wait.id, title, state: 'waiting', since: wait.at, machine, projectId: null, lastMessageId: null, project }), [wait.id, wait.at, title, machine, project])
+  return <Row {...row} session={session} forms={wait.forms} formsOnly />
 })
 
 type List = Exclude<SessionSummary['state'], 'idle'>
@@ -162,7 +206,7 @@ const LISTS: Record<List, { title: string; icon: IconName; none: string }> = {
 const DONE_SHOWN = 4
 
 // One list of Agents. Memoised: the panel around it is drawn again for its tabs and counts, and none of that is in these rows.
-export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string) => void; only: List }) {
+export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onForm: formLatest, only }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; only: List }) {
   drawn('overview')
   const sessions = useStore((d) => d.sessions)
   const seen = useStore((d) => d.seen)
@@ -178,14 +222,26 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onl
   // His Dismiss hides a row on this device only and offers Undo for 8s, as Notifications does: a hidden
   // Waiting row may be a question he still owes. Dismissals in a row add up; one Undo brings them all back.
   // A question answered from its row goes without one.
-  const [undo, setUndo] = useState<Dismissal[]>([])
+  const [undo, setUndo] = useState<Array<() => void>>([])
   const offer = useOffer(undo.length > 0 && undo, () => setUndo([]))
-  const { onOpen, onDismiss } = useStable({ onOpen: openLatest, onDismiss: (session: SessionSummary, offer?: boolean) => {
-    const done = dismiss(session)
-    if (offer) setUndo((was) => [...was, done])
+  const { onOpen, onForm, onDismiss } = useStable({ onOpen: openLatest, onForm: formLatest, onDismiss: (session: SessionSummary, offer?: boolean, forms = NO_FORMS, formsOnly?: boolean) => {
+    const done = !formsOnly && dismiss(session)
+    if (!offer) return
+    const kept = [...forms]
+    const back = () => {
+      if (done) undismiss(done)
+      for (const form of kept) dismissForm(form.thread_id, form, false).catch((e) => store.fail(e))
+    }
+    setUndo((was) => [...was, back])
+    // One the hub refuses is back by itself, and is not Undo's to bring back.
+    for (const form of forms) dismissForm(form.thread_id, form, true).catch((e) => {
+      kept.splice(kept.indexOf(form), 1)
+      if (!done && !kept.length) setUndo((was) => was.filter((u) => u !== back))
+      store.fail(e)
+    })
   } })
-  const waiting = useWaiting()
-  const now = only === 'waiting' ? waiting : Object.values(sessions)
+  const { rows: waits } = useWaits()
+  const now = only === 'waiting' ? [] : Object.values(sessions)
     .filter((s) => s.state === only && visible(s) && (only !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
     .sort((a, b) => b.since.localeCompare(a.since))
   // While the pointer rests on the list it stays as it was: a session that changes state or
@@ -193,8 +249,8 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onl
   // pointer leaves; meanwhile the button's count and the bell already say it.
   const [holding, setHolding] = useState(false)
   const kept = useRef<SessionSummary[] | null>(null)
-  // Waiting always reflects its badge, even with a pointer over an answered row.
-  if (!holding || only === 'waiting') kept.current = null
+  // Waiting is not held: it always reflects its badge, even with a pointer over an answered row.
+  if (!holding) kept.current = null
   else kept.current ??= now
   // Hold positions, not the current run's model, reasoning or step. A different
   // run must never inherit a selection under the pointer.
@@ -212,30 +268,32 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onl
   // at once, so nothing under it moves twice). Rows there from the start just show.
   const read = useStore((d) => d.sessionsRead)
   const known = useRef<Set<string> | null>(null)
-  const shown = items.map((s) => `${only}:${s.id}`)
+  const shown = only === 'waiting' ? waits.map((w) => w.id) : items.map((s) => s.id)
   if (read) known.current ??= new Set(shown)
   useEffect(() => {
     for (const key of shown) known.current?.add(key)
   })
+  const row = (id: string) => ({ onOpen, onForm, names, onDismiss, arriving: known.current !== null && !known.current.has(id) })
   const { title, icon, none } = LISTS[only]
   return (
     <div className="ov" {...hold}>
       {undo.length > 0 && <div className="panel-meta inbox-feedback ov-feedback" role="status" {...offer}>
         {undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`}
-        <button className="link-button" onClick={() => { for (const done of [...undo].reverse()) undismiss(done); setUndo([]) }}>Undo</button>
+        <button className="link-button" onClick={() => { for (const back of [...undo].reverse()) back(); setUndo([]) }}>Undo</button>
       </div>}
-      {!items.length ? <Empty done icon="check" title={none} /> : (
+      {!shown.length ? <Empty done icon="check" title={none} /> : (
         <div className={`ov-section ${only}`}>
           {only === 'busy' ? (
             <Running items={items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} known={known.current} />
           ) : <>
             <h3>
               <Icon name={icon} size={16} className="ov-section-icon" />
-              {title} · <span className="num">{items.length}</span>
+              {title} · <span className="num">{shown.length}</span>
             </h3>
-            {(only === 'done' && !allDone ? items.slice(0, DONE_SHOWN) : items).map((session) => (
-              <Row key={only === 'waiting' ? `${session.id}:${requestKey(session)}` : session.id} session={session} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${only}:${session.id}`)} />
-            ))}
+            {only === 'waiting' ? waits.map((w) => (w.session
+              ? <Row key={`${w.id}:${requestKey(w.session)}`} session={w.session} forms={w.forms} {...row(w.id)} />
+              : <FormsRow key={w.id} wait={w} {...row(w.id)} />
+            )) : (only === 'done' && !allDone ? items.slice(0, DONE_SHOWN) : items).map((session) => <Row key={session.id} session={session} {...row(session.id)} />)}
           </>}
           {only === 'done' && items.length > DONE_SHOWN && (
             <button className="link-button ov-more" onClick={() => setAllDone(!allDone)}>

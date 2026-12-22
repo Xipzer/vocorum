@@ -29,10 +29,11 @@ import { closeFolders, openFolders } from './open-folders.ts'
 import { isFolder, type ServerFolder } from '../../src/server-order.ts'
 import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
-import { useWaiting } from './Overview.tsx'
+import { useWaits } from './Overview.tsx'
+import { openForm } from './open-forms.ts'
 import { ServicesPanel, type ServicesScope } from './Services.tsx'
 import { useCopyTrouble } from './Replicas.tsx'
-import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, waitKey, type DashboardView } from './Dashboard.tsx'
+import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, type DashboardView } from './Dashboard.tsx'
 import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
 import { useRowLight } from './arrivals.ts'
 import { keptTab } from './tab-memory.ts'
@@ -369,8 +370,8 @@ type BarItem = { kind: 'agents' | 'machines' | 'inbox'; name: string; icon: Icon
 // and the menu that holds them where the bar has no room for them (PanelMore), are drawn from these.
 function useBarItems(): BarItem[] {
   const show = useContext(OpenDashboard)
-  const waits = useWaiting()
-  const waiting = waits.length
+  const waits = useWaits()
+  const waiting = waits.rows.length
   const services = useServiceCounts()
   const oldCopies = useCopyTrouble()
   const machines = [services.label, oldCopies && (oldCopies === 1 ? 'a hub backup needs you' : `${oldCopies} hub backups need you`)].filter(Boolean).join(', ')
@@ -378,7 +379,7 @@ function useBarItems(): BarItem[] {
   return [
     { kind: 'agents', name: 'Agents', icon: 'robot', label: waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents', count: waiting, open: () => {
       // His own last tab, unless an agent began waiting since he last had Agents open: then Waiting.
-      const tab = keptTab('agents', AGENT_TABS, waits.map(waitKey))
+      const tab = keptTab('agents', AGENT_TABS, waits.keys)
       show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false })
     } },
     { kind: 'machines', name: 'Machines', icon: 'bolt', label: machines ? `Machines: ${machines}` : 'Machines', count: services.failed + oldCopies, open: () => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) }) },
@@ -616,8 +617,8 @@ function SystemLight({ status }: { status: PresenceStatus }) {
 }
 
 // Everything waiting on you across every server. Each waiting thing is counted on one badge, where it
-// belongs (lesser point 2, 19 Dec): an agent waiting on you (a question, an approval) on the robot
-// (useWaiting, as its badge counts it), and on the bell what people sent you, requests, reminders due
+// belongs (lesser point 2, 19 Dec): an agent waiting on you (a question, an approval, a form) on the robot
+// (useWaits, as its badge counts it), and on the bell what people sent you, requests, reminders due
 // and failed runs. `all`, the app's icon and the tab's title, is the two badges' sum, from the same
 // counts the badges show, so it says what they say even after the Inbox or Agents lets one go.
 function useInboxCount() {
@@ -625,7 +626,7 @@ function useInboxCount() {
   const alerts = useInboxAlerts()
   const requests = useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length)
   const due = useStore((d) => (d.reminders ?? []).filter((r) => r.due).length)
-  const robot = useWaiting().length
+  const robot = useWaits().rows.length
   const bell = mentions + alerts.count - alerts.waits + requests + due
   return { all: bell + robot, bell }
 }
@@ -3744,7 +3745,7 @@ function Main() {
       {panel?.kind === 'inbox' && <InboxPanel start={panel.start} opened={panel.opened} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
       {(panel?.kind === 'agents' || panel?.kind === 'machines') && (
         <DashboardPanel key={panel.kind} view={panel} show={setPanel} onClose={() => setPanel(null)}
-          onOpen={id => { setPanel(null); open(id) }} onJump={(c, m) => { setPanel(null); jump(c, m) }}
+          onOpen={id => { setPanel(null); open(id) }} onForm={form => { setPanel(null); setDrawer(false); openForm(form) }} onJump={(c, m) => { setPanel(null); jump(c, m) }}
           services={<ServicesForView key={page ? `x${page.id}` : 'chat'} page={page} channel={channel} onClose={() => setPanel(null)} onOpen={id => { setPanel(null); open(id) }} />} />
       )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}

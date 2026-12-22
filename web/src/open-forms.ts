@@ -23,5 +23,7 @@ function openForms(state: HubState | null | undefined): OpenForm[] {
 export const useOpenForms = (): OpenForm[] => useStore((d) => openForms(d.state))
 /** Whether one waits in this thread. */
 export const useFormWaits = (thread: string): boolean => useStore((d) => openForms(d.state).some((f) => f.thread_id === thread))
+/** What it asks of him: "3 questions", or "2 new questions" once he answered the rest. */
+export const formAsks = ({ asks, owed }: Pick<OpenForm, 'asks' | 'owed'>) => `${owed}${owed < asks ? ' new' : ''} ${owed === 1 ? 'question' : 'questions'}`
 /** Its thread, with the Workspace open at it. */
 export const openForm = (form: OpenForm) => openItemInWorkspace(form.thread_id, form.id, form.v)

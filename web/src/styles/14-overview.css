@@ -117,6 +117,38 @@
   font: 500 13px/18px var(--font);
   color: var(--accent-mark);
 }
+/* A form in a waiting row: its name, how much it asks, and where it opens. */
+.ov-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 0 5px 28px;
+  text-align: left;
+  font: 600 13px/18px var(--font);
+  color: var(--accent-mark);
+}
+.ov-form > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-form > small {
+  flex: none;
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.ov-form > svg {
+  flex: none;
+  margin-left: -4px;
+}
+@media (pointer: coarse) {
+  .ov-form {
+    min-height: 44px;
+  }
+}
 /* A phone: the link is drawn as it is, one 18px line, and is 44pt to touch: up over the question
    it answers (which opens nothing by itself) and a little under. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {

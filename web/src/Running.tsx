@@ -165,7 +165,7 @@ export function Running({ items, known, ...row }: Props) {
           <b>{project}</b><span>{runs.length}</span>{first.machine && <span>{machine(first.machine)}</span>}
         </button>
         {runs.map(s => <Fragment key={runKey(s)}>
-          <Run {...row} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} toggle={toggle} act={act} arriving={known !== null && !known.has(`busy:${s.id}`)} />
+          <Run {...row} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} toggle={toggle} act={act} arriving={known !== null && !known.has(s.id)} />
           {failed.filter(f => f.key === runKey(s)).map(f => <FormError key={f.key} className="run-failed" retry={f.retry} busy={busy} onDismiss={() => setFailed(all => all.filter(x => x !== f))}>{f.why}</FormError>)}
         </Fragment>)}
       </Fragment>

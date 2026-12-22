@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Icon, type IconName } from './icons.tsx'
+import { formAsks } from './open-forms.ts'
 import { openPdf } from './pdf.ts'
 import { DrawerClose, type SheetAction } from './Sheet.tsx'
 import { clock, headDay } from './text.ts'
@@ -28,14 +29,13 @@ const KINDS: Record<ListKind, [one: string, many: string]> = {
 }
 // From here on a list is long enough to search in.
 const LONG = 9
-const questions = (n: number) => `${n} ${n === 1 ? 'question' : 'questions'}`
 
 function formWords(f: ListForm): string {
   if (f.words) return f.words
   if (f.state === 'dismissed') return 'Dismissed'
   if (f.state === 'waiting' || f.state === 'quiet') {
     if (f.picked) return `${f.picked} of ${f.asks} picked, not sent`
-    const words = f.owed < f.asks ? `${f.owed} new ${f.owed === 1 ? 'question' : 'questions'}` : questions(f.asks)
+    const words = formAsks(f)
     return f.state === 'waiting' ? words : `${words}, not sent`
   }
   if (f.state === 'closed') return f.why === 'replaced' ? 'Replaced' : 'No longer needed'
