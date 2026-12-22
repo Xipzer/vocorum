@@ -88,3 +88,41 @@ test.skipIf(!classic)('a screen holds as many rows as on Discord', async () => {
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+// A ring drawn round a control is cut by a list or a fold that hides what runs over its edge. There it is
+// drawn inside the control instead (52-accessibility.css).
+test.skipIf(!classic)('the keyboard’s ring is whole wherever Tab goes', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  const cut = new Set<string>()
+  const walk = async (steps: number) => {
+    for (let i = 0; i < steps; i++) {
+      await p.keyboard.press('Tab')
+      const bad = await p.evaluate(() => {
+        const el = document.activeElement
+        if (!el || el === document.body || !el.matches(':focus')) return null
+        const style = getComputedStyle(el), width = style.outlineStyle === 'none' ? 0 : parseFloat(style.outlineWidth), out = width + parseFloat(style.outlineOffset)
+        if (!width || out <= 0) return null
+        const r = el.getBoundingClientRect()
+        for (let up = el.parentElement; up && up !== document.documentElement; up = up.parentElement) {
+          const s = getComputedStyle(up), b = up.getBoundingClientRect(), left = b.left + up.clientLeft, top = b.top + up.clientTop
+          const sideways = s.overflowX !== 'visible' && up.scrollWidth <= up.clientWidth && (r.left - out < left - 0.5 || r.right + out > left + up.clientWidth + 0.5)
+          const upright = s.overflowY !== 'visible' && up.scrollHeight <= up.clientHeight && (r.top - out < top - 0.5 || r.bottom + out > top + up.clientHeight + 0.5)
+          if (sideways || upright) return `${el.tagName.toLowerCase()}.${el.className} in ${up.tagName.toLowerCase()}.${up.className}`
+          if (s.position === 'fixed') break
+        }
+        return null
+      })
+      if (bad) cut.add(bad)
+    }
+  }
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await walk(45)
+    await p.getByRole('button', { name: 'Open settings' }).first().click()
+    for (const page of ['My Account', 'Devices', 'Appearance', 'Accessibility', 'Notifications', 'Voice & Video']) {
+      await p.locator('.settings-nav-item', { hasText: new RegExp(`^${page}$`) }).click()
+      await walk(40)
+    }
+    expect([...cut]).toEqual([])
+  } finally { await p.context().close() }
+}, 120_000)

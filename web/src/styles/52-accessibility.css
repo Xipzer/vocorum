@@ -9,8 +9,8 @@
 .messages:focus-visible {
   outline: none;
 }
-/* Keep the region ring inside the edges of its scrolling column. */
-:is(.rail-item, .channel-list .category-name, .channel-list .channel, .messages.chat-history, .members-panel .member, .search-panel .result):focus-visible {
+/* Keep the ring inside the edges of what holds the control: a scrolling column, or a row that cuts its end. */
+:is(.rail-item, .chat-title, .settings-subnav-item, .channel-list .category-name, .channel-list .channel, .messages.chat-history, .members-panel .member, .search-panel .result):focus-visible {
   outline: 2px solid var(--accent-mark);
   outline-offset: -2px;
 }

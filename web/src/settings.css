@@ -58,6 +58,8 @@
   justify-content: flex-end;
   background: var(--bg-1);
   overflow-y: auto;
+  /* What Tab brings in at an edge comes with room for its ring. */
+  scroll-padding-block: 8px;
 }
 /* 238px rows; the first row, not its heading, starts level with the page title. */
 .settings-nav {
@@ -266,6 +268,7 @@
   display: flex;
   align-items: flex-start;
   overflow-y: auto;
+  scroll-padding-block: 8px;
 }
 .settings-content {
   flex: 1 1 auto;
@@ -416,6 +419,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scroll-padding-block: 8px;
 }
 .settings-layer.dialog .settings-content {
   max-width: 776px;
