@@ -76,6 +76,52 @@ for (const theme of ['vocorum', 'dark'])
     } finally { await p.context().close() }
   }, 90_000)
 
+// Every picture with a dot, on a phone and a computer: the hole is where the dot is, wider than it on every side.
+// His own bar on a phone had a larger dot than the hole was cut for, and hid it (Xipz, 22 Dec).
+for (const size of ['phone', 'desktop'] as const)
+  test.skipIf(!behaviour)(`his own picture is cut away around its light, in his bar and on his card, on a ${size}`, async () => {
+    const p = await f.page(size, { theme: 'dark' }, { touch: size === 'phone' })
+    const hole = async (holder: Locator, label: string) => {
+      const dot = holder.locator('.system-light > i')
+      await dot.waitFor()
+      const at = await holder.evaluate((el) => {
+        const d = el.querySelector('.system-light > i')!.getBoundingClientRect(), a = el.querySelector('.avatar')!
+        // The picture as one flat colour, so that what is not that colour beside the dot is the hole.
+        const flat = document.createElement('span')
+        flat.className = a.className
+        flat.style.background = 'rgb(0, 255, 0)'
+        a.replaceWith(flat)
+        return { x: d.x, y: d.y, r: d.width / 2, cut: parseFloat(getComputedStyle(el).getPropertyValue('--dot-cut')) }
+      })
+      const { data, info } = await sharp(await p.screenshot({ scale: 'css' })).raw().toBuffer({ resolveWithObject: true })
+      const green = (far: number, angle: number) => {
+        const x = Math.round(at.x + at.r + Math.cos(angle) * (at.r + far) - 0.5), y = Math.round(at.y + at.r + Math.sin(angle) * (at.r + far) - 0.5)
+        const i = (y * info.width + x) * info.channels
+        return data[i]! < 60 && data[i + 1]! > 200 && data[i + 2]! < 60
+      }
+      // Up, left, and between them, where the picture lies.
+      for (const angle of [-Math.PI * 0.6, -Math.PI * 0.75, -Math.PI * 0.9]) {
+        expect(green(at.cut / 2, angle), `${label}: the gap beside the light`).toBe(false)
+        expect(green(at.cut + 3, angle), `${label}: the picture past the gap`).toBe(true)
+      }
+    }
+    try {
+      await p.emulateMedia({ reducedMotion: 'reduce' })
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      if (size === 'phone') {
+        await p.locator('.chat-header .menu').tap()
+        await p.locator('.sidebar.open').waitFor()
+        await p.waitForTimeout(400)
+      }
+      await hole(p.locator('.user-panel-me .member-avatar'), 'his bar')
+      if (size === 'desktop') {
+        await p.locator('.user-panel-me').click()
+        await p.waitForTimeout(400)
+        await hole(p.locator('.self-card .self-face'), 'his card')
+      }
+    } finally { await p.context().close() }
+  }, 60_000)
+
 // STATUS_CUTOUT_SHOTS: the member column with one row hovered and one open, each status's shape
 // drawn on the rows (their classes set for the still), and his bar, in both themes.
 test.skipIf(!ready || !process.env['STATUS_CUTOUT_SHOTS'])('stills', async () => {

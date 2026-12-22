@@ -62,10 +62,10 @@ html:not([data-desktop]) {
 /* System light on your avatar: Discord's status dot, telling the system's state. */
 .system-light {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 16px;
-  height: 16px;
+  right: calc(var(--dot-x) - var(--dot-cut));
+  bottom: calc(var(--dot-y) - var(--dot-cut));
+  width: calc(var(--dot) + 2 * var(--dot-cut));
+  height: calc(var(--dot) + 2 * var(--dot-cut));
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -74,8 +74,8 @@ html:not([data-desktop]) {
 }
 .system-light > i {
   position: relative;
-  width: 10px;
-  height: 10px;
+  width: var(--dot);
+  height: var(--dot);
   border-radius: 50%;
   background: var(--ok);
 }

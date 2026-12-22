@@ -25,19 +25,18 @@
     width: var(--you-face);
     height: var(--you-face);
     font-size: 24px;
-    /* Cut out of what it lies on: a thin ring of the page's own colour. */
+  }
+  /* Cut out of what it lies on: the page's own colour, as a thin ring around the picture and in the gap around
+     his status dot, whose centre is on the picture's edge, at the lower right. On the holder: the picture's own
+     mask would take a ring off it. */
+  .sidebar .user-panel-me .member-avatar {
+    --dot: var(--you-dot);
+    --dot-x: 2px;
+    --dot-y: 2px;
+    --dot-cut: var(--you-dot-ring);
+    border-radius: 50%;
+    background: var(--backdrop, var(--bg-1));
     box-shadow: 0 0 0 2px var(--backdrop, var(--bg-1));
-  }
-  /* His status dot: its centre on the picture's edge, at the lower right. */
-  .sidebar .user-panel-me .system-light {
-    width: calc(var(--you-dot) + 2 * var(--you-dot-ring));
-    height: calc(var(--you-dot) + 2 * var(--you-dot-ring));
-    right: -1px;
-    bottom: -1px;
-  }
-  .sidebar .user-panel-me .system-light > i {
-    width: var(--you-dot);
-    height: var(--you-dot);
   }
   .sidebar .user-panel-name {
     font: var(--fw-semibold) 16px/20px var(--font);
