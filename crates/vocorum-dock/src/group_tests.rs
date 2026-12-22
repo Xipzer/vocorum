@@ -716,3 +716,62 @@ fn rule_6_missing_numbers_are_kept_until_they_come() {
     assert_eq!(text(b1.receive(&two, None)).0, "two");
     assert!(b1.g().missing().is_empty());
 }
+
+#[test]
+fn rule_6_a_sender_that_skips_again_and_again_cannot_fill_the_store() {
+    let (_, _, mut a1, mut b1) = docked();
+    for i in 0..5 {
+        a1.g().sent += 1000;
+        let m = a1.send(&format!("m{i}"));
+        text(b1.receive(&m, None));
+    }
+    let from = a1.me.id().to_string();
+    assert_eq!(b1.g().missing().get(&from).map(|m| m.len()), Some(MISSING_KEPT));
+}
+
+#[test]
+fn rule_6_a_device_added_later_misses_nothing_from_before_it_came() {
+    let (alice, bob, mut a1, mut b1) = docked();
+    for t in ["one", "two", "three"] {
+        let m = a1.send(t);
+        text(b1.receive(&m, None));
+        let m = b1.send(&format!("{t} from bob"));
+        text(a1.receive(&m, None));
+    }
+    let mut a2 = Device::new(&alice, &alice, &bob);
+    a2.knows("alice", &a1);
+    a2.knows("bob", &b1);
+    a1.knows("alice", &a2);
+    let epoch = a1.g().epoch();
+    let out = a1.group.as_mut().unwrap().add_own_devices(&a1.me, &a1.trust, &[a2.me.key_package()]).unwrap();
+    let conf = alice.confirm(&out, 0, epoch);
+    let body = frame(&out.commit).unwrap();
+    // One of bob's crosses the change: the new device cannot read it, and is not told it misses it.
+    b1.send("crossed it");
+    a1.merge();
+    assert!(matches!(b1.receive(&body, Some(&conf)), Event::Commit { .. }));
+    a2.group = Some(DockGroup::join(&a2.me, &mut a2.trust, DOCK, &out.welcome.unwrap(), JoinAs::Added).unwrap());
+    let (four, _lost, six, bobs) = (a1.send("four"), a1.send("five"), a1.send("six"), b1.send("from bob"));
+    assert_eq!(text(a2.receive(&four, None)), ("four".into(), 0));
+    assert_eq!(text(a2.receive(&bobs, None)), ("from bob".into(), 0));
+    assert!(a2.g().missing().is_empty());
+    // What is lost after it came is missed.
+    assert_eq!(text(a2.receive(&six, None)), ("six".into(), 1));
+    assert_eq!(a2.g().missing().get(a1.me.id()), Some(&[5u64].into()));
+}
+
+#[test]
+fn rule_6_a_device_there_from_the_start_misses_a_first_message_that_never_came() {
+    let (alice, bob, mut a1, mut b1) = docked();
+    a1.send("lost");
+    let a2 = Device::new(&alice, &alice, &bob);
+    a1.knows("alice", &a2);
+    let epoch = a1.g().epoch();
+    let out = a1.group.as_mut().unwrap().add_own_devices(&a1.me, &a1.trust, &[a2.me.key_package()]).unwrap();
+    let conf = alice.confirm(&out, 0, epoch);
+    let body = frame(&out.commit).unwrap();
+    a1.merge();
+    assert!(matches!(b1.receive(&body, Some(&conf)), Event::Commit { .. }));
+    let two = a1.send("two");
+    assert_eq!(text(b1.receive(&two, None)), ("two".into(), 1));
+}

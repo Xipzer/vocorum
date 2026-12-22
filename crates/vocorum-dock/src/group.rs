@@ -320,6 +320,9 @@ pub enum Event {
 #[derive(Serialize, Deserialize)]
 struct Payload {
     n: u64,
+    /// The sender's last number before the newest device came in (`DockGroup::before`).
+    #[serde(default)]
+    b: u64,
     id: String,
     t: String,
     /// A receipt: the ids of messages this device has taken. Numbered like messages, so a left-out receipt shows too.
@@ -329,14 +332,14 @@ struct Payload {
 }
 
 /// Plain text inside the encryption, padded to a size bucket so the ciphertext tells only the bucket.
-fn seal_payload(n: u64, id: &str, text: &str, receipt: &[String]) -> Result<Vec<u8>, DockError> {
-    let bare = serde_json::to_vec(&Payload { n, id: id.into(), t: text.into(), r: receipt.to_vec(), p: String::new() }).map_err(|_| DockError::Malformed)?;
+fn seal_payload(n: u64, b: u64, id: &str, text: &str, receipt: &[String]) -> Result<Vec<u8>, DockError> {
+    let bare = serde_json::to_vec(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), p: String::new() }).map_err(|_| DockError::Malformed)?;
     let bucket = (bare.len().max(BODY_MIN / 2)).next_power_of_two();
     if bucket > BODY_MAX / 2 {
         return Err(DockError::TooLong);
     }
     let pad = "0".repeat(bucket - bare.len());
-    serde_json::to_vec(&Payload { n, id: id.into(), t: text.into(), r: receipt.to_vec(), p: pad }).map_err(|_| DockError::Malformed)
+    serde_json::to_vec(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), p: pad }).map_err(|_| DockError::Malformed)
 }
 
 /// The envelope body: the MLS message's length, the message, zeros up to the next power of two (at least 256).
@@ -408,6 +411,10 @@ pub struct DockGroup {
     received: BTreeMap<DeviceId, u64>,
     /// Numbers of each sender that were skipped and have not come yet: asked for again, cleared when they come.
     missing: BTreeMap<DeviceId, BTreeSet<u64>>,
+    /// This device's last number before the newest device came in: that one cannot read up to there, nor miss it.
+    before: u64,
+    /// Added to a group that was already talking: what each sender wrote before is not missing here.
+    late: bool,
     pending: Option<(String, Vec<DeviceId>)>,
     pending_hash: Option<String>,
     history: Vec<Taken>,
@@ -423,6 +430,10 @@ struct GroupState {
     received: BTreeMap<DeviceId, u64>,
     #[serde(default)]
     missing: BTreeMap<DeviceId, BTreeSet<u64>>,
+    #[serde(default)]
+    before: u64,
+    #[serde(default)]
+    late: bool,
     pending: Option<(String, Vec<DeviceId>)>,
     #[serde(default)]
     pending_hash: Option<String>,
@@ -447,7 +458,7 @@ impl DockGroup {
     /// A new group with this device alone in it.
     fn create_inner(me: &Identity, dock: &str, repair: u64) -> Result<Self, DockError> {
         let group = MlsGroup::new_with_group_id(&me.provider, &me.signer, &create_config(), group_id(dock, repair), me.credential.clone()).map_err(mls)?;
-        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), pending: None, pending_hash: None, history: vec![], candidate: false })
+        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late: false, pending: None, pending_hash: None, history: vec![], candidate: false })
     }
 
     fn key(&self) -> String {
@@ -455,7 +466,7 @@ impl DockGroup {
     }
 
     fn save(&self, me: &Identity) -> Result<(), DockError> {
-        let state = GroupState { repair: self.repair, sent: self.sent, received: self.received.clone(), missing: self.missing.clone(), pending: self.pending.clone(), pending_hash: self.pending_hash.clone(), history: self.history.clone() };
+        let state = GroupState { repair: self.repair, sent: self.sent, received: self.received.clone(), missing: self.missing.clone(), before: self.before, late: self.late, pending: self.pending.clone(), pending_hash: self.pending_hash.clone(), history: self.history.clone() };
         me.provider.set_group_state(&self.key(), &serde_json::to_string(&state).map_err(|_| DockError::Malformed)?)?;
         Ok(())
     }
@@ -475,7 +486,7 @@ impl DockGroup {
         let Some(state) = me.provider.group_state(key)? else { return Ok(None) };
         let state: GroupState = serde_json::from_str(&state).map_err(|_| DockError::Malformed)?;
         let group = MlsGroup::load(me.provider.storage(), &group_id(dock, state.repair)).map_err(mls)?.ok_or(DockError::Store("group state missing".into()))?;
-        Ok(Some(Self { group, dock: dock.into(), repair: state.repair, sent: state.sent, received: state.received, missing: state.missing, pending: state.pending, pending_hash: state.pending_hash, history: state.history, candidate }))
+        Ok(Some(Self { group, dock: dock.into(), repair: state.repair, sent: state.sent, received: state.received, missing: state.missing, before: state.before, late: state.late, pending: state.pending, pending_hash: state.pending_hash, history: state.history, candidate }))
     }
 
     /// The numbers still missing from each sender, to ask for again (rule 6).
@@ -618,6 +629,9 @@ impl DockGroup {
         }
         trust.highest_repair.entry(self.dock.clone()).or_insert(self.repair);
         if let Some((action, devices)) = self.pending.take() {
+            if action == "add" {
+                self.before = self.sent;
+            }
             if action == "remove" {
                 for id in devices {
                     trust.removed_by.insert(id.clone(), me.id().into());
@@ -717,9 +731,10 @@ impl DockGroup {
             }
         }
         let is_repair = matches!(how, JoinAs::Repair { .. });
+        let late = matches!(how, JoinAs::Added);
         let group = staged.into_group(&me.provider).map_err(mls)?;
         trust.highest_repair.insert(dock.into(), repair);
-        let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), pending: None, pending_hash: None, history: vec![], candidate: false };
+        let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late, pending: None, pending_hash: None, history: vec![], candidate: false };
         if is_repair {
             joined.record(-1, hash_b64url(welcome_bytes));
         }
@@ -782,7 +797,7 @@ impl DockGroup {
             return Err(DockError::Refused("a change of mine waits for the ordering hub"));
         }
         self.sent += 1;
-        let payload = seal_payload(self.sent, id, text, &[])?;
+        let payload = seal_payload(self.sent, self.before, id, text, &[])?;
         let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
         frame(&message.to_bytes().map_err(mls)?)
     }
@@ -836,13 +851,13 @@ impl DockGroup {
                 let payload: Payload = serde_json::from_slice(&app.into_bytes()).map_err(|_| DockError::Malformed)?;
                 // A lower number is a message that was missing and comes after all. The same one twice openmls refuses
                 // by its key, and one sealed anew is known by its id (`receive`).
-                let last = self.received.get(&claimed).copied().unwrap_or(0);
+                let last = self.received.get(&claimed).copied().unwrap_or(if self.late { payload.b.min(payload.n.saturating_sub(1)) } else { 0 });
                 let missing_before = payload.n.saturating_sub(last.saturating_add(1));
                 self.received.insert(claimed.clone(), last.max(payload.n));
                 let gaps = self.missing.entry(claimed.clone()).or_default();
                 if payload.n > last {
-                    // Kept bounded: a sender that skips thousands is out of step, not missing a few.
-                    gaps.extend((last + 1..payload.n).take(MISSING_KEPT));
+                    // Kept bounded, over all its gaps: a sender that skips thousands is out of step, not missing a few.
+                    gaps.extend((last + 1..payload.n).take(MISSING_KEPT.saturating_sub(gaps.len())));
                 } else {
                     gaps.remove(&payload.n);
                 }
@@ -870,6 +885,9 @@ impl DockGroup {
                             .collect();
                         self.group.merge_staged_commit(&me.provider, *staged).map_err(mls)?;
                         self.record(epoch as i64, hash_b64url(bytes));
+                        if !added.is_empty() {
+                            self.before = self.sent;
+                        }
                         for (_, key) in &new_leaves {
                             trust.pin(&person, key);
                         }
@@ -1071,7 +1089,7 @@ impl DockGroup {
         me.provider.atomic(|| {
             self.not_stopped(me)?;
             self.sent += 1;
-            let payload = seal_payload(self.sent, "", "", ids)?;
+            let payload = seal_payload(self.sent, self.before, "", "", ids)?;
             let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
             self.save(me)?;
             frame(&message.to_bytes().map_err(mls)?)
