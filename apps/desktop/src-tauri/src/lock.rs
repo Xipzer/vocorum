@@ -244,7 +244,7 @@ mod imp {
   /// The screen locks or the computer goes to sleep: docked chats shut, whatever the lock's own setting says.
   fn gone(_app: &AppHandle) {
     #[cfg(feature = "dock")]
-    crate::dock::shut(_app);
+    crate::dock::left(_app);
   }
 
   /// He leaves the computer or closes the window.

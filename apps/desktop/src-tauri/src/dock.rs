@@ -109,7 +109,7 @@ pub fn watch(app: &AppHandle) {
   #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
   {
     let (gone, app) = (app.clone(), app.clone());
-    let away = Arc::new(move || shut(&gone));
+    let away = Arc::new(move || left(&gone));
     #[cfg(target_os = "linux")]
     {
       let _ = app;
@@ -182,10 +182,24 @@ fn attend(app: &AppHandle) {
 
 /// Shuts the docked chats at once: the screen locked, the computer goes to sleep, the app ends or leaves its hub.
 pub fn shut(app: &AppHandle) {
-  let Some(docks) = app.try_state::<Docks>() else { return };
-  if docks.shelves.shut().is_some() {
-    docks.mail.notify_one();
-    docks.tell(json!({ "kind": "shut" }));
+  shutting(app);
+}
+
+fn shutting(app: &AppHandle) -> Option<std::thread::JoinHandle<()>> {
+  let docks = app.try_state::<Docks>()?;
+  let closing = docks.shelves.shut()?;
+  docks.mail.notify_one();
+  docks.tell(json!({ "kind": "shut" }));
+  Some(closing)
+}
+
+/// The same when the device is about to stop: the system goes on only when the file is closed and its key is wiped,
+/// or after two seconds, which is what Windows gives.
+pub fn left(app: &AppHandle) {
+  let Some(closing) = shutting(app) else { return };
+  let began = std::time::Instant::now();
+  while !closing.is_finished() && began.elapsed().as_secs() < 2 {
+    std::thread::sleep(std::time::Duration::from_millis(5));
   }
 }
 
