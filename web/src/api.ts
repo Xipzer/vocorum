@@ -380,6 +380,13 @@ export function call<T>(path: string, { limit = CHANGE_MS, ...init }: Asks = {},
   return changes && !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : ask<T>(path, init, expectedStatus)
 }
 
+// A form as its bytes. Its file could be read a moment ago (whole): where it cannot now, storage has just been ended
+// under it (device-db.ts), and what holds it takes it from the device at the next try.
+async function bytesOf(form: FormData) {
+  const encoded = new Response(form)
+  return { type: encoded.headers.get('content-type')!, bytes: await encoded.arrayBuffer().catch(() => { throw new ApiError(0, LOST) }) }
+}
+
 async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
   const owner = writer()
   const headers = new Headers(init.headers)
@@ -392,9 +399,9 @@ async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, exp
   // (measured: 0 bytes arrive, where the same form sent as bytes arrives whole). So a
   // form is always sent as bytes, with the boundary from the same encoder.
   if (body instanceof FormData) {
-    const encoded = new Response(body)
-    headers.set('content-type', encoded.headers.get('content-type')!)
-    body = await encoded.arrayBuffer()
+    const encoded = await bytesOf(body)
+    headers.set('content-type', encoded.type)
+    body = encoded.bytes
   }
   // A dropped connection surfaces as the browser's own words ("Load failed" in Safari,
   // "Failed to fetch" in Chrome); say what it means instead.
@@ -609,8 +616,8 @@ export const api = {
     // The form as bytes, as call sends it. The app's web view hands its requests to the app whole: there it
     // goes as call sends it.
     if (native) return call<Attachment>('/client/uploads', { method: 'POST', body: form, signal })
-    const encoded = new Response(form)
-    return post<Attachment>('/client/uploads', { 'content-type': encoded.headers.get('content-type')! }, await encoded.arrayBuffer(), moved, signal)
+    const { type, bytes } = await bytesOf(form)
+    return post<Attachment>('/client/uploads', { 'content-type': type }, bytes, moved, signal)
   }, stop),
   search: (q: string, offset = 0, order: SearchOrder = 'newest', within?: SearchWithin, context = false) => call<{ total: number; total_capped?: boolean; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}${within ? '&' + new URLSearchParams(within) : ''}${context ? '&context=1' : ''}`),
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),

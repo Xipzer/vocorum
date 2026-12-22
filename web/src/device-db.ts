@@ -22,6 +22,19 @@ function tell() {
   setTimeout(() => { telling = false; for (const read of readers) read() }, 0)
 }
 
+/** Reads what the device keeps until it can be read. Just after that process went, storage can give back a row and
+ *  still not its bytes (the iOS Simulator, 22 Dec: a waiting note was taken for one that cannot be sent). `read`
+ *  answers undefined for "not yet", and so does one that fails; after a quarter of a minute there is nothing. */
+export async function onceRead<T>(read: () => Promise<T | undefined>): Promise<T | undefined> {
+  for (const wait of [0, 200, 800, 3_000, 10_000]) {
+    if (wait) await new Promise((done) => setTimeout(done, wait))
+    const now = await read().catch(() => undefined)
+    if (now !== undefined) return now
+  }
+}
+/** Whether its bytes can be read now. */
+export const opens = (file: Blob) => file.slice(-1).arrayBuffer().then(() => true, () => false)
+
 async function ask<T>(request: (db: IDBFactory) => Promise<T>) {
   const was = way()
   try { return await request(was) } catch (e) {

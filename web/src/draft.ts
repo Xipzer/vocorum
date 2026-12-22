@@ -21,6 +21,7 @@ import type { Attachment } from './api.ts'
 import { fileDraftKeys, onFileDraftChange } from './voiceDraft.ts'
 import { draftOf, storedInput, writer } from './input-owner.ts'
 import { keepText } from './keep-text.ts'
+import { onceRead, opens } from './device-db.ts'
 import { damaged, UnreadableFile } from './unreadable-file.ts'
 
 // The list observes presence, not the draft itself. Only the affected rows
@@ -372,9 +373,20 @@ export function createDraftFiles(deps: {
           timers.set(key, { tries, at: now, due: now + wait, hurried: Boolean(was?.early), early: false, timer: again(draft, key, wait) })
           return new Promise<Promise<Attachment | null>>((resolve) => later.set(key, resolve)).then((next) => next)
         }
-        timers.delete(key)
-        patch(home(draft, key), key, { error: (e instanceof Error && e.message) || 'Upload failed', final: e instanceof UnreadableFile, progress: undefined })
-        return null
+        const failed = () => {
+          timers.delete(key)
+          patch(home(draft, key), key, { error: (e instanceof Error && e.message) || 'Upload failed', final: e instanceof UnreadableFile, progress: undefined })
+          return null
+        }
+        if (!(e instanceof UnreadableFile) || !u.file || u.unsaved) return failed()
+        // What the page holds of it cannot be read: the device keeps it too.
+        return keptCopy(home(draft, key), key, copies.get(key) ?? u.file).then((blob) => {
+          if (jobs.get(key) !== job) return null
+          if (!blob) return failed()
+          copies.set(key, blob)
+          start(home(draft, key), key, quiet)
+          return jobs.get(key)!
+        })
       },
     ).finally(() => {
       if (jobs.get(key) === job) stops.delete(key)
@@ -385,6 +397,13 @@ export function createDraftFiles(deps: {
     later.delete(key)
     waiting?.(job)
   }
+
+  /** The device's own bytes of a file whose bytes here cannot be read, once they can be; nothing for one that can. */
+  const keptCopy = async (draft: string, key: string, file: Blob) => await opens(file) ? null : onceRead(async () => {
+    const blob = (await deps.keep.load(draft))?.find((k) => k.key === key)?.blob
+    if (!blob || blob.size !== file.size) return null
+    return await opens(blob) ? blob : undefined
+  })
 
   // The kept file itself where it can be: a new one would be kept anew and the old one deleted, and what
   // WebKit reads from storage cannot be read once its row is gone.
@@ -593,13 +612,18 @@ export function createDraftFiles(deps: {
     async renew() {
       const lost = new Map([...drafts].flatMap(([, files]) => files.map((u) => [u.key, u.file] as const)))
       copies.clear()
-      for (const draft of [...drafts.keys()]) {
+      await Promise.all([...drafts.keys()].map(async (draft) => {
         // An edit may still be on its way there: until the last write has ended the device has what was before it.
         for (let last; (last = writes.get(draft));) {
           await last
           if (writes.get(draft) === last) break
         }
-        for (const k of (await deps.keep.load(draft).catch(() => undefined)) ?? []) {
+        const kept = async () => (await deps.keep.load(draft)) ?? []
+        const read = await onceRead(async () => {
+          const files = await kept()
+          return (await Promise.all(files.map((k) => !k.blob || !lost.has(k.key) || opens(k.blob)))).every(Boolean) ? files : undefined
+        })
+        for (const k of read ?? await kept().catch(() => [])) {
           const at = home(draft, k.key), u = list(at).find((x) => x.key === k.key)
           // Edited since, or never kept: what the page has is all there is.
           if (!k.blob || !k.file || !u?.file || u.unsaved || u.file !== lost.get(k.key) || k.blob.size !== u.file.size) continue
@@ -608,7 +632,7 @@ export function createDraftFiles(deps: {
           patch(at, k.key, { file, preview: visual(file.type) ? URL.createObjectURL(file) : undefined })
           if (!u.attachment) start(at, k.key, true)
         }
-      }
+      }))
     },
     /** A send the hub refused: its files go back into the box they were sent from, already up. */
     putBack(draft: string, files: DraftFile[]) {

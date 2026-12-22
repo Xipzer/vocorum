@@ -2,7 +2,7 @@
 import { appForget, appLeft, appLetGo, type LeftTake } from './app-mic.ts'
 import type { Going } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
-import { keptDb, onBytesLost } from './device-db.ts'
+import { keptDb, onBytesLost, onceRead, opens } from './device-db.ts'
 import { currentInput, inputGeneration, writer } from './input-owner.ts'
 import { storable, unpack, withBlobs } from './idb-blobs.ts'
 
@@ -137,10 +137,14 @@ export async function loadVoice(key: string) {
 }
 /** The same take with bytes that can be read: the page's own, or the device's where those are gone (onBytesLost). */
 export async function readable(d: VoiceDraft): Promise<VoiceDraft> {
-  if (await d.blob.slice(-1).arrayBuffer().then(() => true, () => false)) return d
-  memory.delete(d.key)
-  const kept = await loadVoice(d.key).catch(() => undefined)
-  return kept && kept.nonce === d.nonce && kept.blob.size === d.blob.size ? { ...d, blob: kept.blob } : d
+  if (await opens(d.blob)) return d
+  const kept = await onceRead(async () => {
+    memory.delete(d.key)
+    const kept = await loadVoice(d.key)
+    if (!kept || kept.nonce !== d.nonce || kept.blob.size !== d.blob.size) return null
+    return await opens(kept.blob) ? kept : undefined
+  })
+  return kept ? { ...d, blob: kept.blob } : d
 }
 // A revision names the bytes it was stamped for, so an older writer copying the revision but
 // replacing the Blob is caught. Chromium gives back one Blob for a Blob stored twice in a record;

@@ -711,8 +711,8 @@ if (typeof window !== 'undefined') {
   // A note's row plays, and its Retry sends, what the device keeps. One on its way reads that itself (deliverVoice).
   onBytesLost(async () => {
     for (const [key, { draft: was }] of [...notes]) {
-      const old = urls.get(key), kept = was && await loadVoice(key).catch(() => undefined)
-      if (!kept || kept.nonce !== was.nonce) continue
+      const old = urls.get(key), kept = was && await readable(was)
+      if (!kept || kept.blob === was.blob) continue
       if (old && urls.get(key) === old) {
         urls.delete(key)
         store.voiceNonce(voiceChannel(key), kept.nonce!, voiceOf(kept))

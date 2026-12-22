@@ -33,8 +33,9 @@ beforeAll(async () => {
       store.data.messages = { '71': { list: [], loading: false, hasMore: false } }
       // The hub: away, or it takes what comes and says how much that was.
       let away = true, took = [], slow
-      api.upload = async (file, name) => {
-        if (away) throw new ApiError(0, 'Not reached')
+      const upload = api.upload
+      api.upload = async (file, name, ...more) => {
+        if (away) return upload(file, name, ...more) // The real one: nothing answers here.
         took.push(name + ' ' + (await file.arrayBuffer()).byteLength)
         await slow // The hub has it, and its answer comes later.
         return { id: String(1000000000000000000n + BigInt(took.length)), filename: name, size: file.size, url: '/x' }
@@ -64,6 +65,14 @@ beforeAll(async () => {
           await deliverVoice({ key: box, nonce: '900', name: 'voice-message.m4a', blob: new Blob([new Uint8Array(70_000)], { type: 'audio/mp4' }), meta: { durationSecs: 4, waveform: '' } })
           await draftFiles.flushed()
           return this.held()
+        },
+        // For a while nothing can be read of any Blob, and the hub seems to come back: on iOS the storage gives back
+        // its rows before their bytes, just as the page hears that it is online again.
+        async blind() {
+          const read = Blob.prototype.arrayBuffer
+          Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException('The I/O read operation failed.', 'NotReadableError'))
+          window.dispatchEvent(new Event('online'))
+          setTimeout(() => { Blob.prototype.arrayBuffer = read }, 2_500)
         },
         // Nothing can be written over a kept note for as long as this holds.
         full(on) {
@@ -102,7 +111,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { holds: () => Promise<boolean>; begin: () => Promise<string>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean) => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { blind: () => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean) => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -160,6 +169,21 @@ test.skipIf(!ready)('a note and a picture that wait for the hub when it is ended
     expect(await run('wait')).toEqual(whole)
     await end()
     await expect.poll(() => run('held')).toEqual(whole)
+    expect(await run('back')).toEqual(['photo.png 50000', 'voice-message.m4a 70000'])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('the storage gives back a waiting note and picture before their bytes: they wait on, and go whole', async () => {
+  const { context, p, end, run } = await start()
+  try {
+    await run('wait')
+    await end()
+    await run('blind')
+    for (let n = 0; n < 10; n++) {
+      expect((await run('held')).failed).toBeNull()
+      await p.waitForTimeout(500)
+    }
+    expect(await run('held')).toEqual({ note: 70_000, failed: null, picture: 50_000, error: null })
     expect(await run('back')).toEqual(['photo.png 50000', 'voice-message.m4a 70000'])
   } finally { await context.close() }
 }, 60_000)
