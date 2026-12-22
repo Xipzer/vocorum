@@ -314,3 +314,33 @@ test('a word that marks many kinds of element is no part\'s own class', () => {
   expect(marks.get('unread')!.size).toBeGreaterThan(3)
   expect([...own].filter(([word]) => (marks.get(word)?.size ?? 0) > 3).map(([word, rule]) => `${word} (${rule}) also marks ${[...marks.get(word)!].join(', ')}`)).toEqual([])
 })
+
+// The rules of a sheet that name one class and nothing else, by class: they reach every element with that word on it.
+const alone = () => {
+  const all = new Map<string, Set<string>>()
+  for (const file of listed) {
+    const text = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const [, head] of text.matchAll(/([^{};]+)\{/g)) for (const one of head!.trim().split(/,(?![^(]*\))/)) {
+      const name = /^(?::where\(.*\)\s+)?\.([\w-]+)(?:::?[\w-]+(?:\([^)]*\))?)*$/.exec(one.trim())?.[1]
+      if (name) all.set(name, (all.get(name) ?? new Set()).add(file))
+    }
+  }
+  return all
+}
+
+test('a word an element gets only at times is styled with its element, not by itself', () => {
+  // `row${unread ? ' unread' : ''}`: such a word says how something is, and the next part may say it too.
+  const states = new Set<string>()
+  for (const file of files.filter((f) => f.endsWith('.tsx'))) for (const [, words] of fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/[?:&|]\s*'\s([a-z][\w -]*)'/g)) for (const word of words!.split(' ')) if (word) states.add(word)
+  expect(states.has('unread')).toBe(true)
+  // Of one part each, or a kind of its own that another takes on: looked through on 22 Dec 2026. Not to be added to.
+  const known = ['category', 'channel', 'dashboard-scrim', 'drop-after', 'drop-before', 'mention-row', 'muted', 'spoiler', 'spoiler-block']
+  expect([...alone()].filter(([name]) => states.has(name) && !known.includes(name)).map(([name, sheets]) => `.${name} in ${[...sheets].join(', ')}`)).toEqual([])
+})
+
+test('a part takes no class name that another sheet has already', () => {
+  // The numbered sheets share theirs. These parts add to them on purpose, as of 22 Dec 2026; a new part finds a name of its own.
+  const known = ['author', 'button', 'channel', 'channel-start', 'composer', 'composer-box', 'dm-add', 'embed-card', 'ephemeral', 'file-link', 'footer', 'message', 'message-body', 'message-head', 'meta-line',
+    'notice', 'panel-subhead', 'relay', 'sheet', 'subtext', 'text-file-body', 'titlebar-controls', 'update-progress', 'voice-strip-channel']
+  expect([...alone()].filter(([name, sheets]) => sheets.size > 1 && [...sheets].some((f) => !f.startsWith('styles/')) && !known.includes(name)).map(([name, sheets]) => `.${name} in ${[...sheets].join(', ')}`)).toEqual([])
+})

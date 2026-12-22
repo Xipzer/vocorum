@@ -63,6 +63,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await it.start()
     await it.show('Stats')
     await panel(p).locator('.db-meters .to-come').first().waitFor()
+    // Each number and the graph under CPU have their place, drawn as such.
+    expect(await panel(p).locator('.db-machine:first-of-type .db-spark').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     expect(await panel(p).innerText()).not.toMatch(/–|No machines|Idle|Offline|undefined/)
     // Of the first machine: how many there are is part of what is not read yet.
     const heights = async () => (await boxes(p, '.db-machine')).slice(0, 1).concat((await boxes(p, '.db-machine:first-of-type :is(.db-meters, .db-meter-value, .db-meter-detail)')).slice(0, 7)).map((b) => b.split('+')[1])

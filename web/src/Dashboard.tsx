@@ -143,7 +143,7 @@ function Machines({ machines, unread, earlier, live, onLog, onOpen }: { machines
                 <p className="db-quiet">No numbers while it is offline.</p>
               ) : asking ? (
                 <div className="db-meters">
-                  <Meter label="CPU" value={null} detail="16 cores"><i className="db-spark unread" /></Meter>
+                  <Meter label="CPU" value={null} detail="16 cores"><i className="db-spark to-come" /></Meter>
                   <Meter label="Memory" value={null} detail="18 of 64 GB" />
                   <Meter label="Disk" value={null} detail="420 GB free" />
                 </div>
