@@ -4,14 +4,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, type MachineService } from './api.ts'
 import type { Ask } from './AskAgent.tsx'
+import { useFleet } from './fleet.ts'
 import { HoldRow } from './HoldRow.tsx'
+import { lastRead } from './last-read.ts'
 import { since } from './Panels.tsx'
 import { room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { store, useStore } from './store.ts'
 import { whileSeen } from './while-seen.ts'
 
 export const MACHINE_SERVICES_FEATURE = 'machine-services'
-export type ElsewhereServices = { machine: string; services: MachineService[] }
+/** `earlier`: what this device read before; the machine has not said it yet since the list was opened. */
+export type ElsewhereServices = { machine: string; services: MachineService[]; earlier: boolean }
+const elsewhereRead = lastRead<Record<string, MachineService[]>>('elsewhere')
 const LOOK_MS = 30_000
 // What is broken and a few more; the rest behind one press.
 const FIRST = 5
@@ -19,25 +23,35 @@ const FIRST = 5
 /** Each other machine that is on and says what it runs. One that does not say is not named here. `here`: the hub's own. */
 export function useOtherServices(here: string | null | undefined): ElsewhereServices[] {
   const known = useStore((d) => d.state?.hub_owner !== false && d.state?.features?.includes(MACHINE_SERVICES_FEATURE) === true)
-  const machines = useStore((d) => d.machines)
+  const { machines } = useFleet()
   // Until the hub has said which machine it is on, none is another one.
   const names = known && here ? machines.filter((m) => m.online !== false && m.name.toLowerCase() !== here.toLowerCase()).map((m) => m.name) : []
   const key = names.join('\n')
   const [found, setFound] = useState<Record<string, MachineService[]>>({})
+  const before = known ? elsewhereRead.get()?.value : undefined
   useEffect(() => {
     if (!key) return
     const viewer = store.viewerGuard()
     let live = true
     const off = whileSeen(() => {
       for (const name of key.split('\n')) api.machineServices(name).then(
-        ({ services }) => { if (live && viewer()) setFound((was) => ({ ...was, [name]: services })) },
+        ({ services }) => {
+          if (!live || !viewer()) return
+          // Of the machines he still has; one taken out goes from the device too.
+          const kept = Object.entries(elsewhereRead.get()?.value ?? {}).filter(([other]) => store.data.state?.machines?.includes(other))
+          elsewhereRead.set({ ...Object.fromEntries(kept), [name]: services })
+          setFound((was) => ({ ...was, [name]: services }))
+        },
         // No answer this time: what was there stands.
         () => {},
       )
     }, LOOK_MS)
     return () => { live = false; off() }
   }, [key])
-  return useMemo(() => key.split('\n').flatMap((machine) => (found[machine]?.length ? [{ machine, services: found[machine] }] : [])), [key, found])
+  return useMemo(() => key.split('\n').flatMap((machine) => {
+    const services = found[machine] ?? before?.[machine]
+    return services?.length ? [{ machine, services, earlier: !found[machine] }] : []
+  }), [key, found, before])
 }
 
 const whenOf = (s: MachineService) => s.status === 'restarting' ? (s.restarts > 1 ? `crashed ${s.restarts} times` : 'keeps crashing') : s.status === 'running' && s.since ? since(s.since) : SERVICE_LABEL[s.status].toLowerCase()
@@ -49,14 +63,14 @@ export function askAboutOther(s: MachineService, machine: string): Ask {
 
 const rank = (s: MachineService) => serviceBroken(s.status) ? 0 : s.status === 'stopped' ? 2 : 1
 
-export function OtherServices({ name, services, all, onAsk }: { name: string; services: MachineService[]; /** A search or a filter is on: every match shows. */ all: boolean; onAsk: (s: MachineService, from: Element) => void }) {
+export function OtherServices({ name, services, earlier, all, onAsk }: { name: string; services: MachineService[]; earlier: boolean; /** A search or a filter is on: every match shows. */ all: boolean; onAsk: (s: MachineService, from: Element) => void }) {
   const [open, setOpen] = useState(false)
   const sorted = [...services].sort((a, b) => rank(a) - rank(b) || (b.memory ?? 0) - (a.memory ?? 0) || a.unit.localeCompare(b.unit))
   const few = Math.max(FIRST, services.filter((s) => serviceBroken(s.status)).length)
   const rows = all || open || services.length <= few + 1 ? sorted : sorted.slice(0, few)
   const memory = services.reduce((sum, s) => sum + (s.memory ?? 0), 0)
   return (
-    <>
+    <div className={`service-elsewhere now-or-earlier${earlier ? ' earlier' : ''}`} inert={earlier}>
       <h3 className="db-list-head service-head">On {name} <span className="num">{services.length}</span>{memory > 0 && <span className="db-list-says num">{room(memory)}</span>}</h3>
       <div className="db-card">
         {rows.map((s) => (
@@ -75,6 +89,6 @@ export function OtherServices({ name, services, all, onAsk }: { name: string; se
         ))}
         {rows.length < services.length && <button type="button" className="service-project" onClick={() => setOpen(true)}><b>Show all {services.length}</b></button>}
       </div>
-    </>
+    </div>
   )
 }

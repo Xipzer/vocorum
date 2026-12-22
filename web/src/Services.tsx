@@ -334,7 +334,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const startedFound = started.filter((p) => (!chosen || chosen === 'by agents') && (!words || [p.name, p.from, ...p.ports.map(String)].some((t) => t.toLowerCase().includes(words))))
   const othersFound = !flat ? others : others.map((o) => ({ ...o, services: o.services.filter((s) =>
     (!words || [short(s.unit), s.description, machineName(o.machine)].some((t) => t.toLowerCase().includes(words))) && (!chosen || (chosen === 'failed' ? serviceBroken(s.status) : chosen === 'stopped' && s.status === 'stopped'))) })).filter((o) => o.services.length > 0)
-  const elsewhere = othersFound.map((o) => <OtherServices key={o.machine} name={machineName(o.machine)} services={o.services} all={flat !== null} onAsk={(s, from) => asking.ask(askAboutOther(s, machineName(o.machine)), from)} />)
+  const elsewhere = othersFound.map((o) => <OtherServices key={o.machine} name={machineName(o.machine)} services={o.services} earlier={o.earlier} all={flat !== null} onAsk={(s, from) => asking.ask(askAboutOther(s, machineName(o.machine)), from)} />)
   const order = (a: Service, b: Service) => Number(status(a) === 'stopped') - Number(status(b) === 'stopped') || Number(a.kind === 'timer') - Number(b.kind === 'timer')
   const held = (items: Service[]) => items.reduce((sum, s) => sum + ((jobOf(s, services ?? []) ?? s).memory ?? 0), 0)
   const projects = new Map<string, Service[]>()

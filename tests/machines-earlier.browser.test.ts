@@ -27,6 +27,7 @@ async function app(size: Size) {
   await answer('fleet', '**/client/overview', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, online: true, waiting: 0, running: 1, failed: 0 })), sessions: [running] }))
   await answer('live', '**/client/machines/live', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, cpu: [cpu, cpu], mem: pair(18e9), disk: pair(40e9), at: Date.now() })) }))
   await answer('services', '**/client/services', () => ({ available: true, services: [service('shop-web', 230e6), service('speech', 710e6)], host: { machine: 'studio', memory: 62e9 } }))
+  await answer('elsewhere', '**/client/machines/laptop/services', () => ({ services: [{ unit: 'backup.service', description: 'Copies the notes', status: 'running', since: null, memory: 80e6, restarts: 0, error: null }] }))
   await answer('plans', '**/client/usage/plans', () => ({ accounts: [account] }))
   const start = async () => {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -94,8 +95,9 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
   try {
     await it.start()
     for (const tab of ['Stats', 'Usage', 'Services'] as const) { await it.show(tab); await panel(p).locator('.db-meter-value, .db-account, .service-row, .service-project').first().waitFor() }
+    await panel(p).getByText('On Laptop').waitFor()
     await again(it)
-    for (const name of ['fleet', 'live', 'services', 'plans']) it.holds.add(name)
+    for (const name of ['fleet', 'live', 'services', 'elsewhere', 'plans']) it.holds.add(name)
     it.load(80)
     await p.reload()
     await it.start()
@@ -110,6 +112,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     // What is done to a service is done to what runs now.
     await it.show('Services')
     expect(await panel(p).locator('.services-read.earlier[inert]').innerText()).toContain('On Studio')
+    expect(await panel(p).locator('.service-elsewhere.earlier[inert]').innerText()).toMatch(/On Laptop[\s\S]*backup/)
     await still(p, `earlier-kept-services-${size}`)
     await it.show('Usage')
     await panel(p).locator('.earlier .db-account').first().waitFor()
@@ -121,6 +124,9 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     expect(await panel(p).locator('.earlier, .db-from').count()).toBe(0)
     expect(await boxes(p, '.db-machine, .db-meters')).toEqual(before)
     await still(p, `earlier-now-stats-${size}`)
+    await it.show('Services')
+    await panel(p).locator('.service-elsewhere:not(.earlier)').getByText('backup').waitFor()
+    await it.show('Stats')
     // Closed and opened again within the moment: the numbers of just now, unmarked.
     it.holds.add('live')
     await it.show('Usage')
