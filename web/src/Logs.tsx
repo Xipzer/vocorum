@@ -182,12 +182,14 @@ export function Logs({ logs }: { logs: MachineLog[] }) {
   // Machines with the same to say say it in one line.
   const quiet = [...new Set(logs.flatMap((l) => l.quiet ?? []))]
   const waiting = logs.every((l) => l.lines === null && !l.quiet)
+  // No machine sent a line: the reason says it all, and there is nothing to search.
+  const none = !all.length && logs.every((l) => l.quiet)
   const where = [...new Set(chosen.map((r) => machineName(r.source)))]
 
   return (
     <div className="log" onKeyDown={letGo}>
       {machines.length > 1 && <Sources logs={logs} colourOf={colourOf} />}
-      <div className="log-tools">
+      {!none && <div className="log-tools">
         <label className="service-search">
           <Icon name="search" size={18} />
           <input value={query} placeholder="Find in the log" aria-label="Find in the log" spellCheck={false} onChange={(e) => { setQuery(e.target.value); setAt(null) }}
@@ -199,9 +201,9 @@ export function Logs({ logs }: { logs: MachineLog[] }) {
           </>}
         </label>
         {(bad > 0 || problems) && <button type="button" className="service-filter" aria-pressed={problems} onClick={() => setProblems(!problems)}><b className="num">{bad}</b> {bad === 1 ? 'problem' : 'problems'}</button>}
-      </div>
+      </div>}
       {quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
-      <div className="log-frame">
+      {!none && <div className="log-frame">
         <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={scrolled} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>
           {waiting && <div className="db-quiet">Reading…</div>}
           {!waiting && !rows.length && <div className="db-quiet">{problems ? 'No problems in these lines.' : 'No lines.'}</div>}
@@ -211,7 +213,7 @@ export function Logs({ logs }: { logs: MachineLog[] }) {
           ))}
         </div>
         {away !== null && <button type="button" className="log-new" aria-label={fresh ? undefined : 'To the newest line'} onClick={toEnd}>{fresh > 0 && <span className="num">{fresh} new</span>}<Icon name="arrowDown" size={16} /></button>}
-      </div>
+      </div>}
       {chosen.length > 0 && (
         <div className="log-picked">
           <span className="log-picked-words"><b className="num">{chosen.reduce((n, r) => n + r.lines.length, 0)} {chosen.length === 1 && chosen[0]!.lines.length === 1 ? 'line' : 'lines'}</b><small className="num">{where.join(', ')}, {clockSeconds(chosen.at(-1)!.at)}</small></span>
