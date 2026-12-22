@@ -132,7 +132,7 @@ export function parseQuery(input: string): SearchQuery {
 
 export function ftsExpression(query: SearchQuery): string | null {
   const quote = (s: string) => `"${s.replace(/"/g, '""')}"`
-  const words = query.text.map((word) => word.replace(/[^\p{L}\p{N}_-]+/gu, ' ').trim()).filter(Boolean).flatMap((w) => w.split(/\s+/)).filter((w) => /[\p{L}\p{N}]/u.test(w))
+  const words = query.text.map((word) => word.replace(/[^\p{L}\p{N}_-]+/gu, ' ').trim()).filter((w) => /[\p{L}\p{N}]/u.test(w))
   const parts = [...words.map((word) => `${quote(word)}*`), ...query.phrases.filter((p) => p.trim()).map(quote)]
   return parts.length ? parts.join(' AND ') : null
 }
@@ -209,15 +209,16 @@ export function snippet(body: string | readonly SnippetPart[], query: SearchQuer
 
   if (!tokens.length) return body.includes(HIDDEN) ? worded(body).slice(0, 200) : null
   const split = (s: string) => [...fold(s).matchAll(/[\p{L}\p{N}_]+/gu)].map((m) => m[0])
-  const prefixes = query.text.flatMap(split)
+  const typed = query.text.map(split).filter((w) => w.length)
   const phrases = query.phrases.map(split).filter((p) => p.length)
   const hits: Array<[number, number]> = []
   for (let i = 0; i < tokens.length; i++) {
-    const phrase = phrases.find((p) => p.every((w, k) => tokens[i + k]?.text === w))
-    if (phrase) {
-      hits.push([i, i + phrase.length - 1])
-      i += phrase.length - 1
-    } else if (prefixes.some((w) => tokens[i]!.text.startsWith(w))) hits.push([i, i])
+    const hit = phrases.find((p) => p.every((w, k) => tokens[i + k]?.text === w))
+      ?? typed.find((p) => p.every((w, k) => (k < p.length - 1 ? tokens[i + k]?.text === w : tokens[i + k]?.text.startsWith(w))))
+    if (hit) {
+      hits.push([i, i + hit.length - 1])
+      i += hit.length - 1
+    }
   }
   const first = hits[0]?.[0] ?? 0
   const from = Math.max(0, Math.min(first - Math.floor(words / 4), tokens.length - words))

@@ -230,3 +230,27 @@ test('a snippet distinguishes literal tags from live ones even when both code ed
     expect(snippet(source, query, 4)).toBe('…\\<@!71> **Grove** \\<#72> four…')
   }
 })
+
+test('a word with a dot or a slash in it is found whole', async () => {
+  const texts = {
+    file: 'Changed web/src/store.ts and its test',
+    apart: 'The store sells tshirts, 1 for 5, open at 2',
+    version: 'Released v1.2.5 to the phones',
+    address: 'The box answers on 192.0.2.15 again',
+    near: 'Moved App.tsx into web and src into a store',
+    said: "It doesn't start",
+  }
+  const made: Array<[string, string]> = []
+  for (const [name, content] of Object.entries(texts)) made.push([name, (await general.send({ content })).id])
+  const found: Record<string, string[]> = {}
+  for (const q of ['store.ts', 'store.t', 'src/store', 'web/src/store.ts', '1.2.5', 'v1.2', '192.0.2.1', "doesn't", 'store.ts test', 'ts store']) {
+    const { results } = await search(q) as { results: Array<{ message: { id: string } }> }
+    found[q] = made.filter(([, id]) => results.some((r) => r.message.id === id)).map(([name]) => name)
+  }
+  expect(found).toEqual({
+    'store.ts': ['file'], 'store.t': ['file'], 'src/store': ['file'], 'web/src/store.ts': ['file'],
+    '1.2.5': [], 'v1.2': ['version'], '192.0.2.1': ['address'], "doesn't": ['said'], 'store.ts test': ['file'], 'ts store': ['file', 'apart', 'near'],
+  })
+  expect(ftsExpression(parseQuery('store.ts pear'))).toBe('"store ts"* AND "pear"*')
+  expect(snippet('Tsar of the store, see src/store.tsx now', parseQuery('store.ts'))).toBe('Tsar of the store, see src/**store.tsx** now')
+})
