@@ -64,6 +64,18 @@ test.skipIf(!behaviour)('a file goes from the Workspace on the computer to the p
   await desk.context().close()
 }, 90_000)
 
+test.skipIf(!behaviour)("a file goes from its own menu in the chat", async () => {
+  const phone = await f.page('phone', { theme: 'dark' }), desk = await f.page('desktop', { theme: 'dark' })
+  await f.go(phone, `#/c/${f.demo.kimaki.id}`)
+  await f.go(desk, `#/c/${f.demo.website.id}`)
+  await desk.locator('.message').getByText('beds.md').first().click({ button: 'right' })
+  await item(desk, LABEL).click()
+  await item(desk, 'phone').click()
+  await offer(phone).getByRole('button', { name: /Open beds/ }).tap()
+  await phone.locator('.wsp-body', { hasText: 'Roses first.' }).waitFor()
+  await phone.context().close(); await desk.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('put away with its X, it is gone and nothing opened', async () => {
   const phone = await f.page('phone', { theme: 'dark' }), desk = await f.page('desktop', { theme: 'dark' })
   await f.go(phone, `#/c/${f.demo.kimaki.id}`)

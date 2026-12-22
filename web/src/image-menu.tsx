@@ -5,6 +5,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { beginCopy, showCopyResult } from './clipboard.tsx'
 import { attachmentPath, exportFile } from './media-export.tsx'
+import { fileElsewhere } from './elsewhere.tsx'
 import { store } from './store.ts'
 import { createPortal } from 'react-dom'
 import { appCan, invoke, native, shareOrigin } from './native.ts'
@@ -94,7 +95,7 @@ export async function copyPicture(url: string, name: string, source?: HTMLElemen
 }
 
 /** What a picture can do beside copying and saving, where it stands. */
-export type PictureActions = { forward?: () => void; show?: () => void; draw?: () => void }
+export type PictureActions = { forward?: () => void; /** Opens it in this chat's Workspace. */ show?: () => void; draw?: () => void }
 
 // Moving pictures would lose their movement, and drawings of lines their lines.
 const DRAWABLE = /\.(png|jpe?g|webp|heic|heif|bmp|avif)$/i
@@ -107,7 +108,7 @@ export async function pictureFile(url: string, name: string): Promise<File> {
   return new File([blob], name, { type: blob.type })
 }
 
-export function imageMenu(url: string, name: string, at: { x: number; y: number }, source?: HTMLElement, { forward, show, draw }: PictureActions = {}): SheetSpec {
+export function imageMenu(url: string, name: string, at: { x: number; y: number }, source?: HTMLElement, { forward, show, draw }: PictureActions = {}, next?: (spec: SheetSpec) => void): SheetSpec {
   const copy = () => copyPicture(url, name, source)
   // Discord marks only Open, with an arrow at its end; a phone's and an iPad's sheet line their rows up on icons, so each has one there.
   const phone = isMobile()
@@ -122,6 +123,7 @@ export function imageMenu(url: string, name: string, at: { x: number; y: number 
         ...(draw && DRAWABLE.test(name) ? [{ label: 'Draw and Send Back', ...(phone ? { icon: 'pencil' as const } : {}), run: draw }] : []),
         // A computer has it as a button on the picture under the pointer.
         ...(phone && show ? [{ label: 'Open in Workspace', icon: 'sidebar' as const, run: show }] : []),
+        ...(show && next ? fileElsewhere(url, next, at).map(({ icon, ...row }) => (phone ? { ...row, icon } : row)) : []),
       ],
       [
       { label: W.copyMediaLink, duringTap: true, ...(phone ? { icon: 'link' as const } : {}), run: () => void copyMediaLink(url, source) },
@@ -135,30 +137,30 @@ const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
 /** Pictures and file rows own their presses instead of opening the message menu. */
 export function useImageMenu(image: { url: string; name: string } | null, actions?: PictureActions) {
-  return useMediaMenu(image && ((at, source) => imageMenu(image.url, image.name, at, source, actions)))
+  return useMediaMenu(image && ((at, source, next) => imageMenu(image.url, image.name, at, source, actions, next)))
 }
 
 export function useFileMenu(url: string, name: string, show: (() => void) | null | undefined) {
-  return useMediaMenu((at, source) => ({
+  return useMediaMenu((at, source, next) => ({
     at, title: name,
     groups: [[
-      ...(show ? [{ label: 'Open in Workspace', icon: 'file' as const, run: show }] : []),
+      ...(show ? [{ label: 'Open in Workspace', icon: 'file' as const, run: show }, ...fileElsewhere(url, next, at)] : []),
       { label: 'Download', duringTap: true, icon: 'download', run: () => saveImage(url, name, source) },
       { label: 'Copy File Link', duringTap: true, icon: 'link', run: () => void copyMediaLink(url, source) },
     ]],
   }))
 }
 
-function useMediaMenu(make: ((at: { x: number; y: number }, source?: HTMLElement) => SheetSpec) | null) {
+function useMediaMenu(make: ((at: { x: number; y: number }, source: HTMLElement | undefined, next: (spec: SheetSpec) => void) => SheetSpec) | null) {
   const [spec, setSpec] = useState<SheetSpec | null>(null)
   const source = useRef<HTMLElement | undefined>(undefined)
-  const press = usePress(at => make && setSpec(make(at, source.current)))
+  const press = usePress(at => make && setSpec(make(at, source.current, setSpec)))
   if (!make) return { press: {} as Record<string, unknown>, menu: null, open: undefined }
   return {
     open: (e: React.MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation()
       const target = e.currentTarget, r = target.getBoundingClientRect()
-      setSpec(make({ x: r.left, y: r.bottom }, target))
+      setSpec(make({ x: r.left, y: r.bottom }, target, setSpec))
     },
     press: {
       ...press,

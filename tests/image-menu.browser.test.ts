@@ -225,7 +225,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await shoot(p, 'message', width)
     if (other) { await p.context().close(); return }
     // On a computer Open in Workspace is a button on the picture.
-    await expect.poll(() => menu(p).allInnerTexts()).toEqual(width < 768 ? [...ITEMS.slice(0, 3), 'Open in Workspace', ...ITEMS.slice(3)] : ITEMS)
+    await expect.poll(() => menu(p).allInnerTexts()).toEqual(width < 768 ? [...ITEMS.slice(0, 3), 'Open in Workspace', 'Open on Another Device', ...ITEMS.slice(3)] : [...ITEMS.slice(0, 3), 'Open on Another Device', ...ITEMS.slice(3)])
     // Not the message's menu.
     expect(await p.locator('.sheet-item', { hasText: 'Reply' }).count()).toBe(0)
     // A narrow cell displays a sized preview. Copy Media Link still writes the original.

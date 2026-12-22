@@ -20,6 +20,12 @@ export function elsewhereRow(url: string, show: (spec: SheetSpec) => void, at?: 
   return [{ label: TITLE, icon: 'monitor', run: () => show(spec()), more: spec }]
 }
 
+/** The same row for a file of the chat on screen, by its address on the hub; none for one that is not the hub's. */
+export function fileElsewhere(file: string, show: (spec: SheetSpec) => void, at?: SheetSpec['at']): SheetAction[] {
+  const chat = /^#\/c\/(\d+)/.exec(location.hash)?.[1], id = /\/attachments\/(\d+)\//.exec(file)?.[1]
+  return chat && id ? elsewhereRow(`#/c/${chat}?w=a:${id}`, show, at) : []
+}
+
 function elsewhereSheet(url: string, at?: SheetSpec['at']): SheetSpec {
   const send = (id: string, name: string) => void api.openOn(id, url).then(
     ({ reached }) => (reached ? store.notice(`Sent to ${name}`) : store.fail(`Not sent. Open Vocorum on ${name} first.`)),
