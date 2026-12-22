@@ -429,7 +429,7 @@ test.skipIf(!ready)('retry after a live arrival keeps the original link and leav
     const a = await far.send('During first request')
     await page.locator(`#m-${a.id}`).waitFor()
     fail()
-    const button = page.getByRole('button', { name: 'Could not load messages. Try again' })
+    const button = page.getByRole('alert').filter({ hasText: "Couldn't load the messages." }).getByRole('button', { name: 'Retry' })
     await button.waitFor()
     await button.click()
     await waitFor(() => attempts === 2)

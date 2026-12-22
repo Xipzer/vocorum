@@ -91,6 +91,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const pending = useRef<string | undefined>(undefined)
   // It is asked for again by itself when the hub or he is back, and when he taps its line.
   useEffect(() => (failed ? onBack(() => setFailed(undefined)) : undefined), [failed])
+  // So is an older page: a chat opened without the hub stood at "Could not load history" long after it was back.
+  useEffect(() => (state === 'error' ? onBack(() => setState((now) => (now === 'error' ? 'ready' : now))) : undefined), [state])
 
   useLayoutEffect(() => {
     const el = scroller.current

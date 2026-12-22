@@ -623,7 +623,7 @@ test.skipIf(!ready)('a start with no kept page and the hub out of reach still sh
     await page.addInitScript(() => { indexedDB.deleteDatabase('vocorum-messages') })
     await ctx.setOffline(false)
     await page.reload()
-    await page.getByRole('button', { name: 'Could not load messages. Try again' }).waitFor()
+    await page.getByRole('alert').filter({ hasText: "Couldn't load the messages." }).getByRole('button', { name: 'Retry' }).waitFor()
     await expect.poll(() => sending(page)).toEqual(['zz-bare first', 'zz-bare second'])
 
     // The hub is back: they go, in order, once each, and take their rows' places.

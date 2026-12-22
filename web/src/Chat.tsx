@@ -102,7 +102,7 @@ import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
 import { waitsTurn } from './turns.ts'
-import { useAwaySaid, useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
+import { onBack, useAwaySaid, useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
 import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
@@ -113,7 +113,7 @@ import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { elsewhereRow } from './elsewhere.tsx'
-import { ErrorNote, reasonFor } from './ErrorNote.tsx'
+import { ErrorNote, PanelError, reasonFor } from './ErrorNote.tsx'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
@@ -2560,7 +2560,7 @@ export function Chat({
     else count()
   }
   useEffect(() => () => { lighting.current++; window.clearTimeout(litOut.current) }, [])
-  const retryFirst = useRef<HTMLButtonElement>(null)
+  const retryFirst = useRef<HTMLDivElement>(null)
   const waitingJump = useRef<(() => void) | null>(null)
   // Jump to present pressed while the newest messages were still on their way, and no hand since.
   const awaitsPresent = useRef<number>(undefined)
@@ -2864,6 +2864,11 @@ export function Chat({
       if (!inPlace && !hubAway(e) && !store.data.messages[channel.id]?.initialFailed) fail(e)
     })
   }, [channel.id, last])
+  const readFirst = () => void store.loadMessages(channel.id, { refresh: true, inPlace: true }).catch(() => {})
+  // By itself too, when the hub or he is back.
+  const firstFailed = Boolean(entry?.initialFailed), again = useRef(readFirst)
+  again.current = readFirst
+  useEffect(() => (firstFailed ? onBack(() => again.current()) : undefined), [firstFailed])
   // A gap opened under the reader (back from sleep): like Discord, they stay where they were,
   // even if that was the bottom, and the jump bar takes them to the newest. Not when they have read
   // past it already (on another device, or here after the page the device kept was saved) or have just
@@ -3124,7 +3129,7 @@ export function Chat({
   // Input supersedes a pending message lookup as well as a glide.
   const stopGlide = (target?: EventTarget) => {
     // The retry is part of the same request, not a new scroll or destination.
-    if (target === retryFirst.current) return
+    if (retryFirst.current?.contains(target as Node | null ?? null)) return
     // Over the outlines there is nothing yet to move.
     if (drawn.current) left()
     waitingJump.current = null
@@ -3903,7 +3908,7 @@ export function Chat({
         onPointerDown={history.onPointerDown}
         onKeyDownCapture={(e) => {
           if (e.altKey || e.ctrlKey || e.metaKey || (e.target as Element).closest('textarea,input,[role=dialog]')) return
-          if ((entry?.initialFailed && e.key === 'Tab') || (e.target === retryFirst.current && (e.key === 'Enter' || e.key === ' '))) return
+          if ((entry?.initialFailed && e.key === 'Tab') || (retryFirst.current?.contains(e.target as Node) && (e.key === 'Enter' || e.key === ' '))) return
           follow.nudge()
           history.key(e.key, e.shiftKey)
           if (['PageUp', 'PageDown', 'Home', 'End'].includes(e.key) && !e.shiftKey) {
@@ -3945,9 +3950,7 @@ export function Chat({
           {/* A chat opened for the first time shows its messages' outlines until they come, as
               Discord's (MES0011). */}
           {placeholder && <HistorySkeleton label="Loading messages" />}
-          {entry?.initialFailed && <div className="history-edge error" role="status">
-            <button ref={retryFirst} onClick={() => void store.loadMessages(channel.id, { refresh: true, inPlace: true }).catch(() => {})}>Could not load messages. Try again</button>
-          </div>}
+          {entry?.initialFailed && <div ref={retryFirst}><PanelError retry={readFirst}>Couldn't load the messages.</PanelError></div>}
           {!veiled && <>
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still
               there for a keyboard, and its room kept); only a page that failed shows it (MES0004). */}

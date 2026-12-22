@@ -1,0 +1,55 @@
+// A chat opened for the first time while the hub is away (R154): it says its messages could not be read, with Retry,
+// and they come by themselves once the hub is back. So does the older page a chat could not get.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { ChannelType, type TextChannel } from 'discord.js'
+import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { hubGap } from './hub-gap.ts'
+import { waitFor } from './helpers.ts'
+
+let f: Fold, unread: TextChannel, long: TextChannel
+beforeAll(async () => {
+  if (!ready || !behaviour) return
+  f = await startFold()
+  const make = async (name: string) => (await f.demo.website.guild.channels.create({ name, type: ChannelType.GuildText })) as TextChannel
+  unread = await make('never-opened')
+  await unread.send('Here it is.')
+  long = await make('long-one')
+  for (let i = 1; i <= 60; i++) await long.send(`Line ${i}`)
+}, 120_000)
+afterAll(async () => { await f?.stop() })
+
+const SIZES = { desktop: ['desktop', {}], phone: ['phone', { ios: true }], ipad: [{ width: 1180, height: 820 }, { ios: true, touch: true }] } as const
+for (const [name, [size, options]] of Object.entries(SIZES)) test.skipIf(!behaviour)(`${name}: a chat never read says so while the hub is away, and comes by itself when it is back`, async () => {
+  const p = await f.page(size, {}, options)
+  const gap = await hubGap(f, p, 'ios' in options)
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await waitFor(() => gap.hellos() > 0)
+  await gap.away()
+  await p.evaluate((id) => { location.hash = `#/c/${id}` }, unread.id)
+  const note = p.locator('.chat').getByRole('alert').filter({ hasText: "Couldn't load the messages." })
+  await note.getByRole('button', { name: 'Retry' }).waitFor()
+  if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/${name}-never-read.png` })
+  // Pressed while the hub is still away, it says the same again.
+  await note.getByRole('button', { name: 'Retry' }).click()
+  await note.waitFor()
+  await gap.back()
+  await p.locator('.chat').getByText('Here it is.').waitFor()
+  expect(await note.count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('an older page that could not be read comes by itself when the hub is back', async () => {
+  const p = await f.page('desktop')
+  const gap = await hubGap(f, p)
+  let cut = true
+  await p.route((u) => u.pathname === `/client/channels/${long.id}/messages` && u.searchParams.has('before'), (r) => (cut ? r.abort() : r.fallback()))
+  await f.go(p, `#/c/${long.id}`)
+  const line = p.getByRole('button', { name: /Could not load history/ }).or(p.getByText('Could not load history. Try again'))
+  await line.first().waitFor()
+  await gap.away()
+  cut = false
+  await gap.back()
+  await p.locator('.chat').getByText('Line 1', { exact: true }).waitFor({ state: 'attached' })
+  expect(await line.count()).toBe(0)
+  await p.context().close()
+}, 60_000)
