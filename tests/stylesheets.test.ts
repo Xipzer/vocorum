@@ -297,3 +297,20 @@ test('every token a sheet reads is set somewhere, or has a fallback', () => {
   const set = (name: string) => new RegExp(`${name}\\s*:|@property ${name}\\b`).test(css) || code.includes(name)
   expect([...read].filter((name) => !set(name))).toEqual([])
 })
+
+// `.unread` was a part's own class for an hour, the room of a value on its way, and every unread chat, server and direct
+// message was drawn as that room: a grey block that breathes (22 Dec 2026).
+test('a word that marks many kinds of element is no part\'s own class', () => {
+  const marks = new Map<string, Set<string>>(), own = new Map<string, string>()
+  const plain = String.raw`(?:::?[\w-]+(?:\([^)]*\))?)*`
+  for (const file of listed) {
+    const text = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const [, head] of text.matchAll(/([^{};]+)\{/g)) for (const one of head!.trim().split(/,(?![^(]*\))/)) {
+      const alone = new RegExp(String.raw`^(?::where\(.*\)\s+)?\.([\w-]+)${plain}$`).exec(one.trim())
+      if (alone) own.set(alone[1]!, `${file}: ${one.trim()}`)
+      for (const [, kind, more] of one.matchAll(/\.([\w-]+)((?:\.[\w-]+)+)/g)) for (const word of more!.slice(1).split('.')) marks.set(word, (marks.get(word) ?? new Set()).add(kind!))
+    }
+  }
+  expect(marks.get('unread')!.size).toBeGreaterThan(3)
+  expect([...own].filter(([word]) => (marks.get(word)?.size ?? 0) > 3).map(([word, rule]) => `${word} (${rule}) also marks ${[...marks.get(word)!].join(', ')}`)).toEqual([])
+})

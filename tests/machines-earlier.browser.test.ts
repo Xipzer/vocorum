@@ -62,7 +62,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     for (const name of ['fleet', 'live', 'services', 'plans']) it.holds.add(name)
     await it.start()
     await it.show('Stats')
-    await panel(p).locator('.db-meters .unread').first().waitFor()
+    await panel(p).locator('.db-meters .to-come').first().waitFor()
     expect(await panel(p).innerText()).not.toMatch(/–|No machines|Idle|Offline|undefined/)
     // Of the first machine: how many there are is part of what is not read yet.
     const heights = async () => (await boxes(p, '.db-machine')).slice(0, 1).concat((await boxes(p, '.db-machine:first-of-type :is(.db-meters, .db-meter-value, .db-meter-detail)')).slice(0, 7)).map((b) => b.split('+')[1])
@@ -82,7 +82,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await panel(p).getByText('Sort the pictures').waitFor()
     await it.show('Stats')
     await panel(p).getByRole('meter', { name: 'CPU' }).first().waitFor()
-    expect(await panel(p).locator('.unread').count()).toBe(0)
+    expect(await panel(p).locator('.to-come').count()).toBe(0)
     expect(await heights()).toEqual(before)
     // The three names stand on one line, and so do the words under them.
     for (const part of ['label', 'detail']) expect(new Set(await boxes(p, `.db-machine:first-of-type .db-meter-${part}`)).size).toBe(1)
@@ -132,7 +132,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await it.show('Usage')
     await it.show('Stats')
     expect(await cpu.getAttribute('aria-valuenow')).toBe('80')
-    expect(await panel(p).locator('.earlier, .unread').count()).toBe(0)
+    expect(await panel(p).locator('.earlier, .to-come').count()).toBe(0)
   } finally { it.release(); await p.context().close() }
 }, 90_000)
 

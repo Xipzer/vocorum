@@ -64,7 +64,7 @@ export const Outline = ({ label, className, children }: { label: string; classNa
 )
 
 /** The place of a number or a word on its way: as large as `of`, which stands for it and is never said. */
-export const Unread = ({ of }: { of: string }) => <i className="unread" data-of={of} aria-hidden="true" />
+export const Unread = ({ of }: { of: string }) => <i className="to-come" data-of={of} aria-hidden="true" />
 
 // The loading mark: Vocorum's V draws itself, then flips left and right. The one sign that something small
 // is on its way (tests/loading-words.test.ts): `label` is only heard, as LoadingRows' is. At its full
