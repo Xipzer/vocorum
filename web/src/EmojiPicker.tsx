@@ -39,7 +39,7 @@ const RECENT_KEY = 'emoji:recent'
 const FAVORITES_KEY = 'emoji:favorites'
 const TONE_KEY = 'emoji:tone'
 const TONES = [['', 'Default'], ['🏻', 'Light'], ['🏼', 'Medium-light'], ['🏽', 'Medium'], ['🏾', 'Medium-dark'], ['🏿', 'Dark']] as const
-const savedTone = () => {
+export const savedTone = () => {
   try {
     const tone = localStorage.getItem(TONE_KEY)
     return TONES.find(([value]) => value === tone)?.[0] ?? ''
@@ -48,7 +48,7 @@ const savedTone = () => {
 
 // A single modifier goes on the person, before any joined profession or
 // gender. Families and multi-person sequences don't take a single tone.
-function withTone([emoji, name]: Item, tone: string): Item {
+export function withTone([emoji, name]: Item, tone: string): Item {
   if (emoji === '👪' || /\u200d\p{EBase}/u.test(emoji)) return [emoji, name]
   return [emoji.replace(/^(\p{EBase})\uFE0F?/u, `$1${tone}`), name]
 }

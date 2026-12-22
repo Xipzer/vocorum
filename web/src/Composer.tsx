@@ -10,7 +10,8 @@ import { createPortal, flushSync } from 'react-dom'
 import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
 import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
-import { EmojiDrawer, EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
+import { EmojiDrawer, EmojiPicker, recentEmoji, rememberEmoji, savedTone, withTone } from './EmojiPicker.tsx'
+import { suggestEmoji } from './emoji-suggest.ts'
 import { authorName, machineOf, shownAuthor, store, useStore } from './store.ts'
 import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
@@ -1444,12 +1445,9 @@ export function Composer({
         .map((c) => ({ key: c.id, label: c.name ?? '', hint: hub.channels.find((p) => p.id === c.parent_id)?.name ?? undefined, insert: `<#${c.id}> `, glyph: hub.threads.includes(c) ? <Icon name="thread" size={16} /> : '#' }))
     }
     if (!emojiIndex) return []
-    const own = serverList
-      .filter((e) => e.name.toLowerCase().includes(q))
-      .map((e) => ({ key: e.id, label: `:${e.name}:`, insert: `:${e.name}: `, glyph: customTag(e) }))
-    const starts = emojiIndex.filter(([, name]) => name.toLowerCase().replace(/\s+/g, '_').startsWith(q))
-    const rest = emojiIndex.filter(([, name]) => !name.toLowerCase().replace(/\s+/g, '_').startsWith(q) && name.toLowerCase().includes(q.replace(/_/g, ' ')))
-    return [...own, ...[...starts, ...rest].map(([emoji, name]) => ({ key: emoji, label: `:${name.toLowerCase().replace(/[\s:]+/g, '_')}:`, insert: `${emoji} `, glyph: emoji }))].slice(0, 10)
+    const tone = savedTone()
+    return suggestEmoji(q, serverList.map((e) => ({ emoji: customTag(e), name: e.name })), emojiIndex, recentEmoji(), (emoji) => (tone ? withTone([emoji, ''], tone)[0] : emoji))
+      .map(({ emoji, name }) => ({ key: emoji, label: `:${name}:`, insert: customName(emoji) ? `:${name}: ` : `${emoji} `, glyph: emoji }))
   })()
   useEffect(() => setSuggestPick(0), [token?.trigger, token?.query])
   const suggestList = useRef<HTMLDivElement>(null)
@@ -2301,7 +2299,7 @@ export function Composer({
                   <Icon name="attach" size={20} />
                 </button>
               ) : (
-                <button ref={attach} className="icon-button attach" onClick={() => (plusMenu ? setPlusMenu(null) : openPlusMenu())} aria-label="Add to message" aria-haspopup="menu" aria-expanded={Boolean(plusMenu)}>
+                <button ref={attach} className="icon-button attach" onClick={(e) => (plusMenu ? setPlusMenu(null) : e.shiftKey ? fileInput.current?.click() : openPlusMenu())} aria-label="Add to message" aria-haspopup="menu" aria-expanded={Boolean(plusMenu)}>
                   <Icon name="attach" size={20} />
                 </button>
               )
