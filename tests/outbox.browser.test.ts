@@ -105,9 +105,12 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
       const old = inbox.get(id)
       if (!old || now.revision > old.revision || (now.revision === old.revision && old.state === 'committed')) inbox.set(id, now)
     }
+    let sending: Promise<unknown> = Promise.resolve()
     await page.route(/\/client\/channels\/\d+\/messages(\?|$)/, async (route) => {
       if (route.request().method() !== 'GET') return route.fallback()
       const response = await route.fetch(), body = await response.json()
+      // It can hold a message whose send this stub has not taken down yet.
+      await sending
       await route.fulfill({ response, json: { ...body, messages: body.messages?.map((m: { id: string }) => ({ ...m, ...(inbox.has(m.id) && { inbox: inbox.get(m.id) }) })) } })
     })
     // For a failure's words (`held`): each socket the page opened, each page of messages it was
@@ -131,9 +134,12 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
     await expect.poll(() => typeof emit).toBe('function')
     const messages = new Map<string, { id: string; content: string }>()
     await sends(page, async route => {
+      const taken = Promise.withResolvers<void>()
+      sending = taken.promise
       const response = await route.fetch(), message = await response.json()
       messages.set(message.content, message)
       stands({ id: message.id, inbox: committed })
+      taken.resolve()
       if (message.content === mark + 'early') {
         emit('MESSAGE_DELIVERY', { channel_id, id: message.id, inbox: accepted })
         emit('MESSAGE_CREATE', { ...message, inbox: committed })
