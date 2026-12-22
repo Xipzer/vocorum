@@ -426,7 +426,7 @@ button.sheet-way-out:focus-visible {
   height: 1px;
   background: var(--group-line);
 }
-.sheet-layer.phone .sheet-item:not(:has(> svg))::before {
+.sheet-layer.phone .sheet-item + .sheet-item:not(:has(> svg))::before {
   left: 12px;
 }
 .sheet-layer.phone .sheet-item .sheet-sub-label {
