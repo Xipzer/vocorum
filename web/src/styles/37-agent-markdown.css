@@ -315,6 +315,17 @@ img.emoji.jumbo {
   opacity: 0;
   transition: opacity var(--t-fast);
 }
+/* A diff's lines are boxes of their own, for the colour behind them, and a box is not made wider for what floats
+   beside it: a short diff was as narrow as its text and its first line broke under the tools. There the first
+   line keeps their room itself. */
+.codeblock.diff .codeblock-tools {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  margin: 0;
+}
+.codeblock.diff .codeblock-tools[data-failed] { background: var(--code-bg, var(--card-bg, var(--bg-3))); }
+.codeblock.diff .diff-line:first-child { padding-right: calc(var(--code-pad) + 76px); }
 .codeblock-tools[data-failed],
 .codeblock-tools:focus-within {
   opacity: 1;

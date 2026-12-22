@@ -30,7 +30,12 @@
   color: var(--text-faint);
   cursor: pointer;
 }
-.embed-remote .preview-info-dot {
+/* On a card with a thumbnail the corner is the thumbnail's: the note stands in it, as on a picture. */
+.embed-card.has-thumb > .preview-info {
+  grid-column: 2 / 3;
+  grid-row: 1 / 8;
+}
+:is(.embed-remote, .embed-card.has-thumb > .preview-info) .preview-info-dot {
   background: var(--bg-2);
 }
 @media (hover: hover) {

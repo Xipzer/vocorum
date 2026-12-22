@@ -411,7 +411,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const lines = code.split('\n').length
   const [open, setOpen] = useState(lines <= FOLD)
   return (
-    <div className={`codeblock${open ? '' : ' folded'}`}>
+    <div className={`codeblock${open ? '' : ' folded'}${/^(diff|patch)$/i.test(lang) ? ' diff' : ''}`}>
       <pre>
         {/* Floated inside the card so the first lines wrap around it instead of under it. */}
         <div className="codeblock-tools" data-failed={result === 'failed' || undefined}>

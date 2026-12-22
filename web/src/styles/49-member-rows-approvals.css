@@ -145,7 +145,7 @@ button.member {
 .approval-code code {
   flex: 1;
   min-width: 0;
-  padding-top: 3px;
+  padding-block: 3px;
   font: 13px/18px var(--mono);
   color: var(--text);
   white-space: pre-wrap;
@@ -168,6 +168,8 @@ button.member {
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .approval-head { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .approval-code { padding-block: 0; }
+  .approval-code code { padding-block: 13px; }
   .approval-code .icon-button { width: 44px; height: 44px; }
   .approval-actions .button { min-height: 44px; height: auto; white-space: normal; overflow-wrap: anywhere; }
 }

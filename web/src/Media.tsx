@@ -1282,9 +1282,12 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
   const authorIcon = pic(e.author?.proxy_icon_url) ?? pic(e.author?.icon_url)
   const footerIcon = pic(e.footer?.proxy_icon_url) ?? pic(e.footer?.icon_url)
   const when = e.timestamp ? stamp(e.timestamp) : ''
-  // A single picture sets the content width. The card adds its own responsive inset.
+  // A single picture sets the content width. The card adds its own responsive inset. A small one does not when
+  // words stand with it: they would run down the card a word or two to the line.
   const one = !video && images.length === 1 ? images[0]! : null
-  const hug = one?.width && one.height ? Math.round(one.width * Math.min(1, 400 / one.width, 300 / one.height)) : 0
+  const pictured = one?.width && one.height ? Math.round(one.width * Math.min(1, 400 / one.width, 300 / one.height)) : 0
+  const worded = Boolean(e.title || e.description || e.fields?.length || e.author?.name || e.footer?.text)
+  const hug = pictured >= 300 || !worded ? pictured : 0
   // A link's preview: made by the hub (its picture is the hub's own file) or by Discord.
   const linkCard = (e.type === 'link' || e.type === 'article' || e.type === 'video') && Boolean(web(e.url))
   const shown = thumbUrl ?? images[0]?.url
