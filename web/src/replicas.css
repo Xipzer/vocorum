@@ -6,3 +6,4 @@
 .replica.red { color: var(--danger-text); }
 .replica:is(.red,.amber) i { background: currentColor; }
 .replica small { display: block; margin-left: 13px; color: var(--text-muted); font-size: 12px; }
+.replica.off small { margin-left: 0; }

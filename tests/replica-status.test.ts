@@ -41,3 +41,25 @@ test('repeated copies never rewind age; a lost or clock-skewed proof cannot clea
   expect(sampleReplicas(replay, { spare: missing }, 100600)?.['spare']).toMatchObject({ cutAt: null, ageSeconds: null, level: 'red' })
   expect(sampleReplicas(snapshot, undefined, 100500)).toBeUndefined()
 })
+
+test('a copy that is switched off, over our limit or waiting for a disk says so, in its own colour', () => {
+  const now = 1700000000000, days = now - 9 * 86400000
+  const status = (point: object) => replicaStatus({ mac: point }, now)['mac']!
+  expect(status({ cutAt: days, stopped: 'off' })).toMatchObject({ level: 'off', stopped: { why: 'off' }, cutAt: days })
+  expect(status({ cutAt: now, stopped: 'limit', limit: 11500000000 })).toMatchObject({ level: 'red', stopped: { why: 'limit', bytes: 11500000000 } })
+  // A disk without room is asked again: worse only once the copy has grown old.
+  expect(status({ cutAt: now - 1000, stopped: 'disk' }).level).toBe('amber')
+  expect(status({ cutAt: now - 3601000, stopped: 'disk' }).level).toBe('red')
+  // On purpose, so not a fault, whatever its last restore said.
+  expect(status({ cutAt: days, stopped: 'off', verify: { ok: false, at: days, seconds: 1 } }).level).toBe('off')
+  // Written by hand or by a later sender: an ordinary copy with its age.
+  for (const point of [{ stopped: 'tired' }, { stopped: 'limit' }, { stopped: 'limit', limit: 'much' }, { stopped: null }]) {
+    expect(status({ cutAt: days, ...point })).toEqual({ cutAt: days, ageSeconds: 9 * 86400, level: 'red', verify: null })
+  }
+  // The app: started again, the reason is gone with the next report, also when the copy is still the old one.
+  const off = sampleReplicas(undefined, { mac: status({ cutAt: days, stopped: 'off' }) }, 0)
+  expect(off!['mac']).toMatchObject({ level: 'off', stopped: { why: 'off' } })
+  const again = sampleReplicas(off, { mac: status({ cutAt: days }) }, 1000)!['mac']!
+  expect(again.level).toBe('red')
+  expect(again.stopped).toBeUndefined()
+})

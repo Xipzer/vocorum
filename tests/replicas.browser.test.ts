@@ -111,3 +111,38 @@ test.skipIf(!behaviour)('age advances across lost transport and ignores client w
     expect(await item.getAttribute('class')).toContain('red')
   } finally { await f.stop() }
 }, 60000)
+
+test.skipIf(!behaviour)('a copy that is not made says why, in the same line', async () => {
+  const f = await startFold()
+  try {
+    const p = await f.page()
+    const now = Date.now(), days = 9 * 86400 + 1800
+    const copy = (ageSeconds: number, level: string, stopped?: object) => ({ cutAt: now - ageSeconds * 1000, ageSeconds, level, verify: null, ...(stopped && { stopped }) })
+    let replicas: object = {
+      mac: copy(days, 'off', { why: 'off' }),
+      studio: copy(days, 'red', { why: 'limit', bytes: 11500000000 }),
+      basement: copy(1500, 'amber', { why: 'disk' }),
+      attic: copy(2 * 3600, 'red', { why: 'disk' }),
+      cellar: copy(47 * 3600 + 120, 'red'),
+      shed: copy(48 * 3600, 'red'),
+    }
+    await p.route('**/client/services', route => route.fulfill({ json: { available: true, services: [], replicas } }))
+    await f.go(p, '#/overview')
+    const lines = p.locator('.db .replicas .replica')
+    const said = () => lines.evaluateAll(all => all.map(el => `${el.className.replace('replica ', '')}${el.querySelector('i') ? ' *' : ''} ${el.querySelector('span')!.textContent}`))
+    await expect.poll(said).toEqual([
+      'off mac · Switched off · last copy 9d ago',
+      'red * studio · Stopped, over its 11.5 GB limit · last copy 9d ago',
+      'amber * basement · Waiting, its disk is full · last copy 25m ago',
+      'red * attic · Waiting, its disk is full · last copy 2h ago',
+      'red * cellar · 47h 2m ago',
+      'red * shed · 2d ago',
+    ])
+    const colour = (level: string) => p.locator(`.db .replica.${level} > span`).first().evaluate(el => getComputedStyle(el).color)
+    expect(await colour('off')).toBe(await p.locator('.db .replicas').evaluate(el => getComputedStyle(el).color))
+    // Started again, with no new copy yet.
+    replicas = { mac: copy(days, 'red') }
+    f.hub.events.send('SERVICES_CHANGED', { changed: [], removed: [], replicas }, { hubOwner: true })
+    await expect.poll(said).toEqual(['red * mac · 9d ago'])
+  } finally { await f.stop() }
+}, 60000)

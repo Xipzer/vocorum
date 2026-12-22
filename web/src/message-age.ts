@@ -61,10 +61,13 @@ export function useMessageAge(time: number | string | undefined, format: (at: nu
   return useSyncExternalStore(subscribe, () => Number.isFinite(at) ? format(at) : '')
 }
 
+/** How long ago, in one unit: "just now", "4m ago", "3h ago", "2d ago". */
+export function agoIn(ms: number) {
+  const m = Math.floor(ms / minute)
+  return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
+}
+
 // The card and the thread list share the same compact age and refresh boundaries.
 export function useThreadAge(at: number | undefined) {
-  return useMessageAge(at, time => {
-    const m = Math.floor((Date.now() - time) / minute)
-    return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
-  })
+  return useMessageAge(at, time => agoIn(Date.now() - time))
 }

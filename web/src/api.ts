@@ -6,6 +6,7 @@ import type { ScheduleRequest } from './schedule-receipt.ts'
 import { appCan, connectNativeEvents, native, nativeAlertsOn, sendNativeFocus } from './native.ts'
 import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
+import type { ReplicaReports } from '../../src/replica-health.ts'
 import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
 
@@ -537,7 +538,7 @@ export const api = {
   }, stop),
   search: (q: string, offset = 0, order: SearchOrder = 'newest', within?: SearchWithin, context = false) => call<{ total: number; total_capped?: boolean; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}${within ? '&' + new URLSearchParams(within) : ''}${context ? '&context=1' : ''}`),
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),
-  services: () => call<{ available: boolean; services: Service[]; replicas?: Record<string, { cutAt: number | null; ageSeconds: number | null; level: 'green' | 'amber' | 'red'; verify: { ok: boolean; at: number; seconds: number } | null }> }>('/client/services'),
+  services: () => call<{ available: boolean; services: Service[]; replicas?: ReplicaReports }>('/client/services'),
   serviceEvents: (unit: string) => call<{ events: ServiceEvent[] }>(`/client/services/${encodeURIComponent(unit)}/events`),
   serviceControl: (unit: string, verb: 'start' | 'stop' | 'restart') => call<{ services: Service[] }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST' }),
   inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
