@@ -9,6 +9,8 @@ import { afterAll, afterEach, beforeAll, expect } from 'vitest'
 process.env['VOCORUM_PREVIEW_FETCH'] = 'off'
 // Nor do they read this machine's systemd units: a test that wants services names its own stand-in.
 process.env['VOCORUM_SYSTEMCTL'] ??= '/bin/false'
+// Nor does a command here tell the hub this machine runs to read its files again: nobody listens on port 9.
+process.env['VOCORUM_PORT'] ??= '9'
 
 let take: (() => string[]) | undefined
 let refusedWorklets: (() => string[]) | undefined

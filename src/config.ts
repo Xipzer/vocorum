@@ -7,7 +7,8 @@ import path from 'node:path'
 import { quiet, rehearsal, unquiet } from './rehearsal.ts'
 import { writeWhole } from './whole-file.ts'
 
-export const DEFAULT_PORT = 47100
+// VOCORUM_PORT: what a new hub takes instead, for a machine whose own hub has that one (the tests).
+export const DEFAULT_PORT = Number(process.env['VOCORUM_PORT']) || 47100
 
 // HTTPS on one private address (WireGuard or tailnet IP) with the hub's own CA.
 // The listener other devices can reach: an open hub's, for the app on this computer, is not one.
