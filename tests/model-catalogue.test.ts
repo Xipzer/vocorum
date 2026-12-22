@@ -79,3 +79,14 @@ test('the lists a person was given in a project come back on another device, wit
   expect((await guest.fetch(`/client/model-catalogue?channelId=${thread}`)).status).toBe(204)
   expect(fs.statSync(`${t.paths.root}/model-catalogues.json`).mode & 0o077).toBe(0)
 })
+
+test('a project outside a machine\'s category is kept too, with no machine', async () => {
+  const guildId = t.config.guildId
+  const category = await t.hub.twin.simulateChannelCreate({ guildId, name: 'workbench', type: 4 })
+  const made = await t.hub.twin.simulateChannelCreate({ guildId, name: 'notes-app', parentId: category.id })
+  bot.removeAllListeners('interactionCreate')
+  bot.on('interactionCreate', async (interaction) => { if (interaction.isAutocomplete()) await interaction.respond([opus]) })
+  await ask(phone, made.id, 'model', [{ name: 'model', type: 3, value: '' }])
+  const tablet = await pairedDevice(t.hub)
+  expect(await tablet.json(`/client/model-catalogue?channelId=${made.id}`)).toMatchObject({ project: made.id, machine: null, bot: null, models: [opus] })
+})

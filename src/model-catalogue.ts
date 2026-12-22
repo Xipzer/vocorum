@@ -2,7 +2,8 @@
 // that never asked shows it at once (the app still asks the bot, and picks only from its answer).
 // Every /model lookup already passes through the hub (/client/autocomplete): its answer is kept as
 // the bot sent it, per person (a bot may answer each person differently), project channel and the
-// machine whose agents the project is. Thread-specific lookups (":current:") are not kept.
+// machine whose agents the project is (none for a project outside a machine's category).
+// Thread-specific lookups (":current:") are not kept.
 //
 // Kept in the hub's folder as model-catalogues.json (0600). Dropped with the person.
 
@@ -15,7 +16,7 @@ export type Choice = { name: string; value: string | number } & Record<string, u
 type Slot = { at: string; models: Choice[] | null; pages: Record<string, Choice[]>; levels: Record<string, Choice[]> }
 // person -> project channel -> machine -> slot
 type Saved = Record<string, Record<string, Record<string, Slot>>>
-export type Catalogue = Slot & { project: string; machine: string; bot: string }
+export type Catalogue = Slot & { project: string; machine: string | null; bot: string | null }
 
 const PROJECTS = 30
 const LEVEL_LISTS = 40
@@ -50,17 +51,17 @@ export class ModelCatalogues {
   }
 
   // The project a channel's /model answers for: a thread's parent, else the channel itself, and
-  // the machine whose category it is in.
+  // the machine whose category it is in ('' when it is in none: a default or renamed category).
   async projectOf(channelId: string): Promise<{ project: string; machine: string } | null> {
     const prisma = this.hub.twin.prisma
     const channel = await prisma.channel.findUnique({ where: { id: channelId }, select: { id: true, parentId: true, type: true } })
     if (!channel) return null
     const thread = channel.type === 10 || channel.type === 11 || channel.type === 12
     const project = thread ? await prisma.channel.findUnique({ where: { id: channel.parentId ?? '' }, select: { id: true, parentId: true } }) : channel
-    if (!project?.parentId) return null
-    const category = await prisma.channel.findUnique({ where: { id: project.parentId }, select: { name: true, type: true, guildId: true } })
+    if (!project) return null
+    const category = project.parentId ? await prisma.channel.findUnique({ where: { id: project.parentId }, select: { name: true, type: true, guildId: true } }) : null
     const machine = category?.type === 4 ? this.hub.sessions.machineOf(category.name ?? '', category.guildId) : null
-    return machine ? { project: project.id, machine } : null
+    return { project: project.id, machine: machine ?? '' }
   }
 
   async record(userId: string, channelId: string, name: string, focused: string, options: Option[], choices: Choice[]) {
@@ -94,7 +95,8 @@ export class ModelCatalogues {
     const machines = this.saved()[userId]?.[where.project]
     const slot = machines?.[where.machine]
     if (!slot) return null
-    return { project: where.project, machine: where.machine, bot: where.machine, ...slot }
+    const machine = where.machine || null
+    return { project: where.project, machine, bot: machine, ...slot }
   }
 
   forget(userId: string) {
