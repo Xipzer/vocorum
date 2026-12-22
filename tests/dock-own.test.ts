@@ -261,3 +261,16 @@ test('a change one device told and then gave the body of stays when that device 
   expect((await back.epochList(own)).map((t) => t.epoch)).toEqual([0, 1, 2, 3])
   expect(await back.submit(own, c4!.envelope, { device: 'phone' })).toMatchObject({ accepted: true })
 })
+
+test('the ordering hub taking two changes for one epoch is the graver fault: it stays when a device that faulted first is signed out', async () => {
+  const store = await opened()
+  await store.createDock({ id: 'd1', peerAddress: 'peer.example:1', peerDockKey: 'k', peerCa: 'ca', role: 'follower', firstEpoch: 1 })
+  for (const d of ['laptop', 'stolen']) await store.addDevice('d1', d)
+  const one = change('d1', 0, 1, 'one')
+  await store.submit('d1', one.envelope, 'peer')
+  await store.reportPosition('d1', 'stolen', { repair: 0, epoch: 1, hash: never })
+  expect((await store.list()).find((d) => d.id === 'd1')?.fault).toBe('list differs from a device')
+  await store.submit('d1', change('d1', 0, 1, 'other').envelope, 'peer')
+  await store.removeDevice('stolen')
+  expect((await store.list()).find((d) => d.id === 'd1')?.fault).toBe('the ordering hub took two changes for one epoch')
+})

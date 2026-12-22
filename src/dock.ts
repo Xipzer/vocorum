@@ -683,7 +683,7 @@ export class DockStore {
           this.store(run, dock, envelope, body)
           run({ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', args: [dock, envelope.repair, envelope.epoch, hash, this.now()] })
           const kept = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, envelope.repair, envelope.epoch] }).rows[0]
-          if (String(kept?.['hash']) !== hash) run({ sql: "UPDATE docks SET fault = 'the ordering hub took two changes for one epoch' WHERE id = ?", args: [dock] })
+          if (String(kept?.['hash']) !== hash) this.disagrees(run, dock, 'the ordering hub took two changes for one epoch', null)
           else {
             this.release(run, dock, envelope.repair, envelope.epoch, hash)
             if (first) run({ sql: 'UPDATE docks SET waiting = 0 WHERE id = ?', args: [dock] })
