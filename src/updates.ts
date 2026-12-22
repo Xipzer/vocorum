@@ -26,6 +26,7 @@ import { stillRuns, thisProcess } from './folder-owner.ts'
 import { backstage, CommandError, git, history, run, type Release } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import { forgetCompressed } from './static.ts'
 import { writeWhole } from './whole-file.ts'
 
 // pid and beat_at: the updater process and its last heartbeat, so a run whose updater died reads as ended.
@@ -335,16 +336,19 @@ async function newApp(paths: HubPaths, repo: string, stage: string, found: Found
   fs.cpSync(path.join(stage, 'web/dist'), next, { recursive: true })
   step('app', 'Putting the new app in place')
   await git(repo, ['merge', '--ff-only', '--quiet', found.target])
+  let served = false
   try {
     fs.renameSync(app, old)
     fs.renameSync(next, app)
-    if (await serveApp(paths, found.target)) {
-      // Built now, for whoever asks whether the checkout moved after its build (staleBuild).
-      fs.utimesSync(path.join(repo, 'dist/hub.mjs'), new Date(), new Date())
-      fs.rmSync(old, { recursive: true, force: true })
-      return true
-    }
+    served = await serveApp(paths, found.target)
   } catch {}
+  if (served) {
+    // Built now, for whoever asks whether the checkout moved after its build (staleBuild).
+    for (const file of ['dist/hub.mjs', 'web/dist/index.html']) fs.utimesSync(path.join(repo, file), new Date(), new Date())
+    // One of its files may still be open (Windows): it goes with the next version, and this one stays.
+    try { fs.rmSync(old, { recursive: true, force: true }) } catch {}
+    return true
+  }
   if (fs.existsSync(old)) {
     fs.rmSync(app, { recursive: true, force: true })
     fs.renameSync(old, app)
@@ -626,6 +630,7 @@ export class Updates {
     if (!folder || programIn(folder) !== this.program) throw new HttpError(409, 'That version is not ready, or its hub is another program: it is installed with a restart')
     this.repo = folder
     this.hub.api.webDir = path.join(folder, 'web/dist')
+    forgetCompressed()
     this.hub.telemetry.readApp()
     this.hub.events.send('APP_BUILD', {})
     void this.check().catch(() => {})

@@ -66,7 +66,7 @@ export async function serveStatic(req: http.IncomingMessage, res: http.ServerRes
   const accepts = String(req.headers['accept-encoding'] ?? '')
   const encoding = COMPRESSIBLE.has(ext) && stat.size > 1400 ? (/\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) ? 'gzip' : null) : null
   if (encoding) {
-    const body = await compressedFile(root, file, stat.mtimeMs, encoding)
+    const body = await compressedFile(file, stat.mtimeMs, encoding)
     res.writeHead(200, { ...headers, 'content-encoding': encoding, vary: 'Accept-Encoding', 'content-length': body.length })
     res.end(req.method === 'HEAD' ? undefined : body)
     return
@@ -81,12 +81,10 @@ export async function serveStatic(req: http.IncomingMessage, res: http.ServerRes
 
 const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.html', '.svg', '.json', '.webmanifest', '.txt', '.map'])
 const compressedCache = new Map<string, Promise<Buffer>>()
-let compressedFrom = ''
+// The app handed out from now on is another build: nothing asks for the old one's files again.
+export const forgetCompressed = () => compressedCache.clear()
 
-function compressedFile(root: string, file: string, mtime: number, encoding: 'br' | 'gzip'): Promise<Buffer> {
-  // The app served now is another build in another folder: nothing asks for the old one's files again.
-  if (root !== compressedFrom) compressedCache.clear()
-  compressedFrom = root
+function compressedFile(file: string, mtime: number, encoding: 'br' | 'gzip'): Promise<Buffer> {
   const key = `${encoding}:${mtime}:${file}`
   let cached = compressedCache.get(key)
   if (!cached) {

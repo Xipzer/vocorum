@@ -749,7 +749,17 @@ test('a hub installed with git takes a version in which only the app is new and 
     for (const title of ['Second app', 'Third app']) {
       release(title, 'app')
       git(source, 'push', '-q', 'origin', 'main')
+      // The old app's files cannot be removed the second time: one is still open, as Windows has it.
+      const remove = fs.rmSync
+      const open = title === 'Third app' && vi.spyOn(fs, 'rmSync').mockImplementation((file, options) => {
+        if (String(file).endsWith('dist.old') && fs.existsSync(file)) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+        remove(file, options)
+      })
       expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'app' })
+      if (open) {
+        open.mockRestore()
+        fs.rmSync(path.join(repo, 'web/dist.old'), { recursive: true })
+      }
       expect(await page()).toBe(title)
       expect(machine.asked).toEqual([])
       expect(git(repo, 'rev-parse', 'HEAD')).toBe(git(source, 'rev-parse', 'HEAD'))
