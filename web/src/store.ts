@@ -13,7 +13,7 @@ import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_AUTO_OPEN } from './board-route.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
-import { failureText } from './failure.ts'
+import { because, failureText } from './failure.ts'
 import { previewText } from '../../src/preview-text.ts'
 import { runWords } from '../../src/run-words.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
@@ -3523,8 +3523,16 @@ class Store {
     try {
       if (at === undefined) {
         const reply = await api.forget(id, 200, expect)
+        if (!viewer()) return
+        const confirmed = !!reply && typeof reply === 'object' && 'cancelled' in reply && reply.cancelled === id
+        // One that had not come yet can come back; a fired one was read. The hub's event may have taken the row already.
+        if (confirmed && row.source?.status === 'pending') this.notice('Reminder cancelled', { label: 'Undo', run: () => {
+          if (!viewer()) return
+          api.remind({ channel_id: row.channel_id, message_id: row.message_id, at: row.at, ...(row.note && { content: row.note }) })
+            .then(s => { if (viewer()) this.upsertReminder(toReminder(s)) }, e => { if (viewer()) this.fail(because('The reminder is not back.', e)) })
+        } })
         if (!current()) return
-        if (!reply || typeof reply !== 'object' || !('cancelled' in reply) || reply.cancelled !== id) throw new Error('The hub did not confirm this removal.')
+        if (!confirmed) throw new Error('The hub did not confirm this removal.')
         this.dropReminder(id)
       } else {
         const reply = await api.snooze(id, at, 200, expect)

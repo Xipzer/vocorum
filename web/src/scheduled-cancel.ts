@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schedule } from './api.ts'
 import { because } from './failure.ts'
+import type { ScheduleRequest } from './schedule-receipt.ts'
+import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
 
 const UNSURE = 'This message may have been sent. Check the chat before you send it again.'
@@ -109,8 +111,12 @@ async function cancel(row: Schedule, target: Target) {
   })
   try {
     const answer = await api.forget(row.id)
-    if (!viewer() || !occurrence || receipt) return
-    if (!answer || typeof answer !== 'object' || !('cancelled' in answer) || answer.cancelled !== row.id) {
+    if (!viewer()) return
+    const confirmed = !!answer && typeof answer === 'object' && 'cancelled' in answer && answer.cancelled === row.id
+    // The hub's event can take the row away before this answer: he pressed, so he is offered it either way.
+    if (confirmed && row.status === 'pending') store.notice('Scheduled message cancelled', { label: 'Undo', run: () => void scheduleAgain(row, viewer) })
+    if (!occurrence || receipt) return
+    if (!confirmed) {
       if (attributable()) target.error = 'The hub did not confirm this cancellation.'
       return
     }
@@ -142,6 +148,27 @@ async function cancel(row: Schedule, target: Target) {
       if (latest.status === 'done') store.fail('Not cancelled: already posted.')
       else if (latest.last_run_at !== row.last_run_at && /^posted\b/.test(latest.last_result ?? '')) store.fail('Not cancelled: this one was already posted.')
     }
+  }
+}
+
+// The message he cancelled a moment ago, as it was. Its time may have come meanwhile: then it does not go,
+// and where it was not taken its words stay in the list, to be read and copied.
+async function scheduleAgain(row: Schedule, viewer: () => boolean) {
+  if (!viewer()) return
+  const { channel_id, content, cron, next_at } = row
+  const { flags, zone, delivery } = row as Schedule & { flags?: number; zone?: string | null; delivery?: ScheduleRequest['delivery'] | null }
+  const keep = (why: string) => {
+    edits.set(row.id, { viewer, channel: channel_id, was: content, text: content })
+    changed()
+    store.fail(why)
+  }
+  if (!cron && !(next_at && next_at > Date.now())) return keep('Not scheduled again: its time has passed.')
+  try {
+    await api.schedule({ channel_id, content, ...(flags && { flags }), ...(cron ? { cron, ...(zone && { zone }) } : { at: next_at! }), ...(delivery && { delivery }) } as ScheduleRequest)
+  } catch (error) {
+    if (!viewer()) return
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) keep(because('Not scheduled again.', error))
+    else store.fail('Could not confirm the schedule.', { action: { label: 'Check Scheduled', run: () => sessionActions.scheduled?.(channel_id) } })
   }
 }
 

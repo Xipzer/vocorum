@@ -213,3 +213,65 @@ test.skipIf(!ready)('a repeat without cancellation advances once per occurrence'
     expect(await row()).toMatchObject({ status: 'pending', next_at: due + 14 * day })
   } finally { await close() }
 }, 25_000)
+
+for (const repeat of [false, true]) test.skipIf(!ready)(`a slip on the cross costs nothing: Undo puts the ${repeat ? 'repeating' : 'scheduled'} message back once, as it was`, async () => {
+  const { page, origin, channel, schedule, list, close } = await fixture(repeat)
+  try {
+    page.setDefaultTimeout(8000)
+    await visit(page, `${origin}/#/c/${channel}`)
+    await page.locator('.agents-button').waitFor()
+    await openDashboardTab(page, 'Scheduled')
+    const rows = page.locator('.scheduled-list .reminder-row.scheduled'), notice = page.locator('.snackbar', { hasText: 'Scheduled message cancelled' })
+    await rows.nth(1).waitFor()
+    await rows.first().hover()
+    await rows.first().getByRole('button', { name: 'Cancel scheduled message' }).click()
+    await notice.waitFor()
+    await expect.poll(() => rows.count()).toBe(1)
+    await notice.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => rows.count()).toBe(2)
+    await notice.waitFor({ state: 'detached' })
+    const back = (await list()).filter(s => s.status === 'pending' && s.next_at === schedule.next_at)
+    expect(back.map(({ content, cron, channel_id }) => ({ content, cron, channel_id }))).toEqual([{ content: schedule.content, cron: schedule.cron, channel_id: schedule.channel_id }])
+  } finally { await close() }
+}, 40_000)
+
+test.skipIf(!ready)('Undo on a message whose time has come sends nothing, and keeps its words in the list', async () => {
+  const { page, origin, channel, due, list, close } = await fixture(false)
+  try {
+    page.setDefaultTimeout(8000)
+    await visit(page, `${origin}/#/c/${channel}`)
+    await page.locator('.agents-button').waitFor()
+    await openDashboardTab(page, 'Scheduled')
+    const rows = page.locator('.scheduled-list .reminder-row.scheduled')
+    await rows.nth(1).waitFor()
+    await rows.first().hover()
+    await rows.first().getByRole('button', { name: 'Cancel scheduled message' }).click()
+    const undo = page.locator('.snackbar').getByRole('button', { name: 'Undo' })
+    await undo.waitFor()
+    await page.evaluate(at => { Date.now = () => at }, due + 1000)
+    await undo.click()
+    await page.locator('.snackbar', { hasText: 'Not scheduled again: its time has passed.' }).waitFor()
+    await rows.filter({ hasText: 'No longer scheduled' }).getByRole('textbox').waitFor()
+    expect((await list()).filter(s => s.status === 'pending')).toHaveLength(1)
+  } finally { await close() }
+}, 40_000)
+
+test.skipIf(!ready)('a reminder cancelled by a slip comes back with Undo, for the same time and note', async () => {
+  const { page, owner, origin, channel, close } = await fixture(false)
+  try {
+    page.setDefaultTimeout(8000)
+    const at = Date.now() + 3 * day
+    expect((await owner.post('/client/schedules', { headers: { origin }, data: { kind: 'reminder', channel_id: channel, content: 'Ask about the lease', at } })).ok()).toBe(true)
+    await visit(page, `${origin}/#/c/${channel}`)
+    await page.locator('.agents-button').waitFor()
+    await openDashboardTab(page, 'Scheduled')
+    const row = page.locator('.scheduled-list .reminder-row', { hasText: 'Ask about the lease' })
+    await row.hover()
+    await row.getByRole('button', { name: 'Cancel reminder' }).click()
+    await row.waitFor({ state: 'detached' })
+    await page.locator('.snackbar', { hasText: 'Reminder cancelled' }).getByRole('button', { name: 'Undo' }).click()
+    await row.waitFor()
+    const kept = (await (await owner.get('/client/reminders')).json()).reminders as Array<{ at: number; note: string }>
+    expect(kept.map(({ at, note }) => ({ at, note }))).toEqual([{ at, note: 'Ask about the lease' }])
+  } finally { await close() }
+}, 40_000)
