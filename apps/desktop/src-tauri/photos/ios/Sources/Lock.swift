@@ -33,6 +33,8 @@ final class Lock: NSObject {
   private var shut = false
   private var refused = false
   private var asking = false
+  /// He came to the front while a question still stood there.
+  private var again = false
   private var cover: UIWindow?
   private weak var under: UIWindow?
 
@@ -73,15 +75,18 @@ final class Lock: NSObject {
 
   @objc private func inFront() {
     back()
+    again = asking
     if shut && !refused { open() }
   }
 
   @objc private func open() {
-    ask("open Vocorum") { [weak self] yes in
+    guard !asking else { return }
+    ask("open Vocorum") { [weak self] yes, ended in
       guard let self = self, self.shut else { return }
       // iOS ends a question when he leaves in the middle of it: that is no "no", and he is asked on his way back.
-      self.refused = !yes && self.since == nil
-      guard yes else { return }
+      // On an iPad he can be back before iOS says that it ended.
+      self.refused = !yes && !ended
+      guard yes else { return ended && self.again ? self.open() : () }
       (self.shut, self.since) = (false, nil)
       self.lift()
     }
@@ -89,14 +94,15 @@ final class Lock: NSObject {
 
   /// The system's own check. A device whose passcode was taken away has nothing left to ask with: it opens, or
   /// he could never come in again.
-  private func ask(_ reason: String, _ answer: @escaping (Bool) -> Void) {
-    guard !asking else { return answer(false) }
-    asking = true
+  private func ask(_ reason: String, _ answer: @escaping (_ yes: Bool, _ ended: Bool) -> Void) {
+    guard !asking else { return answer(false, false) }
+    (asking, again) = (true, false)
     let context = LAContext()
     context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason.prefix(1).uppercased() + reason.dropFirst()) { yes, error in
       DispatchQueue.main.async {
         self.asking = false
-        answer(yes || (error as? LAError)?.code == .passcodeNotSet)
+        let why = (error as? LAError)?.code
+        answer(yes || why == .passcodeNotSet, why == .systemCancel || why == .appCancel)
       }
     }
   }
@@ -127,7 +133,7 @@ final class Lock: NSObject {
       done(self.state(), nil)
     }
     guard let from = minutes, to == nil || to! > from else { return keep() }
-    ask("change the lock of Vocorum") { yes in yes ? keep() : done(nil, "Not confirmed.") }
+    ask("change the lock of Vocorum") { yes, _ in yes ? keep() : done(nil, "Not confirmed.") }
   }
 
   func look(_ look: LookArgs) {
