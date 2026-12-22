@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { speaksTo } from '../../src/own-words.ts'
+import { mediaType, SOUND } from '../../src/media-type.ts'
 import type { Attachment, Component, Message } from './api.ts'
 import { highlight } from './highlight.tsx'
 import { onBack } from './hub-away.ts'
@@ -32,10 +33,11 @@ const MAX_PAGES = 12
 
 export function kindOf(a: Attachment): Kind {
   const name = a.filename.toLowerCase()
-  const type = a.content_type ?? ''
-  if (type.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)$/.test(name)) return 'image'
-  if (type.startsWith('video/') || /\.(mp4|webm|mov)$/.test(name)) return 'video'
-  if (type.startsWith('audio/') || /\.(mp3|ogg|wav|m4a|opus)$/.test(name)) return 'audio'
+  const media = mediaType(a)
+  if (media) return media
+  if (/\.(png|jpe?g|gif|webp|avif)$/.test(name)) return 'image'
+  if (/\.(mp4|webm|mov)$/.test(name)) return 'video'
+  if (/\.ogg$/.test(name) || SOUND.test(name)) return 'audio'
   if (/\.(md|markdown)$/.test(name)) return 'markdown'
   if (/\.(csv|tsv)$/.test(name)) return 'table'
   if (/\.pdf$/.test(name)) return 'pdf'

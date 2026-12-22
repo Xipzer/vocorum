@@ -145,6 +145,18 @@ test('a voice note is not a file: has:file leaves it out, and audio sent as a fi
   expect(await ids('voice-message')).toEqual([note.id])
 })
 
+test('an M4A from a bot comes as video/mp4: Search has it with the files', async () => {
+  const room = await general.threads.create({ name: 'Sounds' })
+
+  const file = (brand: string, name: string) => new AttachmentBuilder(Buffer.concat([Buffer.from([0, 0, 0, 28]), Buffer.from(`ftyp${brand}`), Buffer.alloc(16)]), { name })
+  const sound = await room.send({ files: [file('M4A ', 'episode.m4a')] })
+  const film = await room.send({ files: [file('isom', 'clip.mp4')] })
+  expect([sound, film].map((m) => m.attachments.first()!.contentType)).toEqual(['video/mp4', 'video/mp4'])
+  const ids = async (q: string) => (await search(`${q} in:${room.id}`)).results.map((r: { message: { id: string } }) => r.message.id)
+  expect(await ids('has:file')).toEqual([sound.id])
+  expect(await ids('has:video')).toEqual([film.id])
+})
+
 test('mentions of the owner reach the inbox and the unread counts', async () => {
   const owner = t.config.ownerUserId
   const ask = await general.send(`<@${owner}> the migration needs your decision`)

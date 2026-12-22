@@ -34,6 +34,7 @@ import { listen } from './perf.ts'
 import { onReconnect, useFailed } from './hub-away.ts'
 import { FormError } from './ErrorNote.tsx'
 import { previewSize } from '../../src/preview-widths.ts'
+import { mediaType, SOUND } from '../../src/media-type.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 
 const IS_VOICE = 1 << 13
@@ -60,9 +61,11 @@ const ext = (name: string) => /\.([a-z0-9]+)$/i.exec(name.split('?')[0]!)?.[1]?.
 export const kindOf = (a: Attachment): 'image' | 'video' | 'audio' | 'text' | 'file' => {
   const type = a.content_type ?? ''
   const e = ext(a.filename)
-  if (type.startsWith('image/') || /^(png|jpe?g|gif|webp|avif|bmp)$/.test(e)) return 'image'
-  if (type.startsWith('video/') || /^(mp4|webm|mov|m4v)$/.test(e)) return 'video'
-  if (type.startsWith('audio/') || /^(mp3|ogg|oga|opus|wav|m4a|flac|aac)$/.test(e)) return 'audio'
+  const media = mediaType(a)
+  if (media) return media
+  if (/^(png|jpe?g|gif|webp|avif|bmp)$/.test(e)) return 'image'
+  if (/^(mp4|webm|mov|m4v)$/.test(e)) return 'video'
+  if (e === 'ogg' || SOUND.test(a.filename)) return 'audio'
   if (a.size <= 100_000 && (type.startsWith('text/') || /json|javascript|typescript|xml|yaml|toml/.test(type) || TEXT_LANG[e] !== undefined)) return 'text'
   return 'file'
 }

@@ -329,3 +329,8 @@ test('a time ahead says its day only where the hour alone would read as another 
   for (const far of [24, 67]) expect(says(far)).toMatch(/^\p{L}+/u)
   expect(says(24 * 10)).toMatch(/\b1\b/)
 })
+
+test('a preview names what a file is: an M4A a bot sent as video/mp4 is a sound', () => {
+  const line = (filename: string, content_type?: string) => summary({ content: '', attachments: [{ id: '1', filename, content_type, size: 9, url: '/x' }], flags: 0, components: [] } as never)
+  expect([line('episode.M4A', 'video/mp4'), line('clip.mp4', 'video/mp4'), line('song.mp3', 'audio/mpeg'), line('plan.png', 'image/png'), line('notes.pdf', 'application/pdf')]).toEqual(['Audio', 'Video', 'Audio', 'Image', 'notes.pdf'])
+})

@@ -3,6 +3,7 @@ import { getMessageVisibleText } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
+import { mediaType } from './media-type.ts'
 import { isVoice } from './mirror-voice.ts'
 import { displayText } from './secret-patterns.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
@@ -183,8 +184,9 @@ const VIDEO = /\.(?:mp4|mov|webm|mkv|m4v|avi)$/i
 export function fileKind(a: { filename?: string; content_type?: string }): 'image' | 'video' | 'file' {
 
   const type = a.content_type && a.content_type !== 'application/octet-stream' ? a.content_type : ''
-  if (type.startsWith('image/') || (!type && IMAGE.test(a.filename ?? ''))) return 'image'
-  if (type.startsWith('video/') || (!type && VIDEO.test(a.filename ?? ''))) return 'video'
+  const media = mediaType(a)
+  if (media === 'image' || (!type && IMAGE.test(a.filename ?? ''))) return 'image'
+  if (media === 'video' || (!type && VIDEO.test(a.filename ?? ''))) return 'video'
   return 'file'
 }
 

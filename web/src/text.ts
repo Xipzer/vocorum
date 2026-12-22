@@ -4,6 +4,7 @@
 import type { Component, Message } from './api.ts'
 import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
+import { mediaType } from '../../src/media-type.ts'
 import { goes } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
@@ -125,9 +126,9 @@ function carried(message: Pick<Message, 'attachments' | 'components' | 'flags' |
     return s > 0 ? `Voice message, ${voiceClock(s)}` : 'Voice message'
   }
   if (!first) return 'Message'
-  const type = first.content_type ?? ''
+  const type = mediaType(first)
   // A spoilered file is named Spoiler: neither its name nor what kind it is shows before a tap.
-  const kind = isSpoiler(first) ? SPOILER_WORD : type.startsWith('image/') ? 'Image' : type.startsWith('video/') ? 'Video' : type.startsWith('audio/') ? 'Audio' : first.filename
+  const kind = isSpoiler(first) ? SPOILER_WORD : type === 'image' ? 'Image' : type === 'video' ? 'Video' : type === 'audio' ? 'Audio' : first.filename
   return message.attachments.length > 1 ? `${kind} and ${message.attachments.length - 1} more` : kind
 }
 

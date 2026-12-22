@@ -6,7 +6,7 @@ import type { Page } from 'playwright-core'
 import { startFold, type Fold } from './fold-kit.ts'
 
 const webkit = process.env['FOLD_ENGINE'] === 'webkit'
-let f: Fold, first = '', second = '', broken = ''
+let f: Fold, first = '', second = '', broken = '', m4a = ''
 
 // A quiet tone of `seconds`, 8000 samples a second.
 function tone(seconds: number) {
@@ -22,6 +22,8 @@ beforeAll(async () => {
   first = await send('The intro.', 'intro.wav', tone(60))
   second = await send('The outro.', 'outro.wav', tone(83))
   broken = await send('This one is cut off.', 'cut.wav', Buffer.from('not a sound'))
+  // discord.js calls every M4A video/mp4, by its first bytes.
+  m4a = await send('', 'episode.m4a', Buffer.concat([Buffer.from([0, 0, 0, 28]), Buffer.from('ftypM4A '), Buffer.alloc(16)]))
 }, 90_000)
 afterAll(async () => { await f?.stop() })
 
@@ -107,5 +109,18 @@ test('a phone: its parts fit the message, and a file that cannot play says so, w
   expect(line).toBeGreaterThan(80)
   expect(ends).toBeLessThanOrEqual(box!)
   if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/sound-390-${webkit ? 'webkit' : 'chromium'}.png` })
+  await p.context().close()
+}, 60_000)
+
+test('an M4A sent by a bot is a sound: the sound card in the chat, the Workspace and the list, never a video', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  // Which card it is, not whether this engine can play it.
+  await p.addInitScript(() => { Object.defineProperty(HTMLMediaElement.prototype, 'src', { set() {} }); const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (!(k === 'src' && this instanceof HTMLMediaElement)) set.call(this, k, v) } })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await player(p, m4a).waitFor()
+  expect(await p.locator(`#m-${m4a} video`).count()).toBe(0)
+  await p.locator(`#m-${m4a} .file-link`).click()
+  await p.locator('.look-audio .audio-player').waitFor()
+  if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/m4a-1440-${webkit ? 'webkit' : 'chromium'}.png` })
   await p.context().close()
 }, 60_000)
