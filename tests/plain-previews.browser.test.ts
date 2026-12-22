@@ -89,13 +89,13 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`saved, permission 
       const ask = inbox.locator('.needs-ask')
       await ask.waitFor()
       await capture('permission')
-      expect.soft(await ask.innerText()).toBe(`Permission: ${generic}`)
+      expect.soft(await ask.innerText()).toBe(`Permission: ${named}`)
       for (const tab of ['Bookmarks', 'Reminders']) {
         await inbox.getByText(tab, { exact: true }).first().click()
         const text = inbox.locator('.reminder-text').first()
         await text.waitFor()
         await capture(tab)
-        expect.soft(await text.innerText()).toContain(generic)
+        expect.soft(await text.innerText()).toContain(named)
       }
       await page.keyboard.press('Escape')
       await inbox.waitFor({ state: 'detached' })

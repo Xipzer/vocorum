@@ -19,7 +19,7 @@ import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords }
 import { Empty, memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
-import { byId, DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
+import { byId, DM_GUILD, dmName, isDm, nameOfUser, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { shownFileName } from './spoiler-file.ts'
@@ -456,10 +456,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
     input.current?.focus({ preventScroll: true })
   }
 
-  const userName = (raw: string) => {
-    const user = state?.users.find((u) => u.id === (state.user_aliases?.[raw] ?? raw))
-    return user ? (user.global_name ?? user.username) : null
-  }
+  // From the state Search may show: a chat whose access is being checked again has no name here.
   const channelName = (id: string) => (state?.channels.find((c) => c.id === id) ?? state?.threads.find((c) => c.id === id))?.name ?? null
   const author = useResultAuthor()
   // A cold jump belongs to the search until the first page is ready. Reuse
@@ -642,8 +639,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
     // Only server hits carry highlight delimiters. Neither shows a spoiler's words (the hub's
     // snippet and plain() say Spoiler), and a spoilered file's name reads the same.
     const excerpt = r.snippet
-      ? <Snippet text={r.snippet} source={m.content} userName={userName} channelName={channelName} />
-      : <span className="snippet">{plain(m.content, userName, channelName).slice(0, cards ? 600 : 200) || m.attachments?.map(shownFileName).join(', ') || 'View message'}</span>
+      ? <Snippet text={r.snippet} source={m.content} userName={nameOfUser} channelName={channelName} />
+      : <span className="snippet">{plain(m.content, nameOfUser, channelName).slice(0, cards ? 600 : 200) || m.attachments?.map(shownFileName).join(', ') || 'View message'}</span>
     const avatar = <Avatar id={m.author.id} name={name} size="inline" />
     return <button key={m.id} data-result={m.id} className="result" aria-busy={opening?.hit === r} onClick={() => open(r)}>
       <span className="result-where" title={context}>{cards ? <>

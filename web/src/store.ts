@@ -18,7 +18,7 @@ import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { previewText } from '../../src/preview-text.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
 import { activitySummary } from './activity.ts'
-import { displayName, machineLabel } from './text.ts'
+import { displayName, machineLabel, nameWith } from './text.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
 import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
@@ -3728,6 +3728,20 @@ function mergeById(base: Message[], incoming: Message[]) {
 }
 
 export const store = new Store()
+
+/** A person an id in a message's words names, or null. A Discord id the mirror maps to a hub user
+ *  (state.user_aliases) is that user. Read live: a view that draws the name follows the state. */
+export const nameOfUser = (raw: string) => {
+  const state = store.data.state, user = state && userById(state.users, state.user_aliases?.[raw] ?? raw)
+  return user ? displayName(user) : null
+}
+/** A channel or thread an id in a message's words names, or null when he cannot see it. By the index:
+ *  a long message can mention hundreds, and each search of the lists passed over every chat. */
+export const nameOfChannel = (id: string) => {
+  const state = store.data.state
+  return (state && (byId(state.channels, id) ?? byId(state.threads, id))?.name) ?? null
+}
+nameWith({ user: nameOfUser, channel: nameOfChannel })
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.hidden) store.saveSeen() })
   document.addEventListener('visibilitychange', store.typingShown)

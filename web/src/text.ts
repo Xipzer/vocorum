@@ -24,11 +24,15 @@ export function timestampDate(seconds: string) {
 // of the length on a long run of * or _.
 const PLAIN_MAX = 16_000
 type Name = (id: string) => string | null
+// Who and what the ids in a message's words are, for every line made of them: the store's people and
+// chats (store.ts gives them). A caller passes its own only to say something else.
+let known: { user: Name; channel: Name } = { user: () => null, channel: () => null }
+export const nameWith = (names: typeof known) => { known = names }
 
 // One conversion per original string. A pair of backslashes consumes itself,
 // leaving a following tag live. Protect code and escaped punctuation before
 // looking up names, and keep names opaque to subsequent replacements too.
-function preview(text: string, userName?: Name, channelName?: Name) {
+function preview(text: string, userName: Name = known.user, channelName: Name = known.channel) {
   const literals: string[] = []
   const save = (value: string) => String.fromCodePoint(0xf0000 + literals.push(value) - 1)
   // One private-use character per literal fits inside the original length.
@@ -47,8 +51,8 @@ function preview(text: string, userName?: Name, channelName?: Name) {
   // delimiter, keep possible mention openers literal rather than guessing.
   if (masked.length > PLAIN_MAX) marked = marked.replace(/`[\s\S]*$/, tail => tail.replace(/<[@#]/g, save))
   const body = marked
-    .replace(/<@!?(\d+)>/g, (_, id: string) => save(`@${userName?.(id) ?? 'someone'}`))
-    .replace(/<#(\d+)>/g, (_, id: string) => save(`#${channelName?.(id) ?? 'channel'}`))
+    .replace(/<@!?(\d+)>/g, (_, id: string) => save(`@${userName(id) ?? 'someone'}`))
+    .replace(/<#(\d+)>/g, (_, id: string) => save(`#${channelName(id) ?? 'channel'}`))
     .replace(/<a?:(\w+):\d+>/g, ':$1:')
   const restore = (s: string) => s.replace(/[\u{f0000}-\u{ffffd}]/gu, slot => literals[slot.codePointAt(0)! - 0xf0000] ?? slot)
   return { body, restore }

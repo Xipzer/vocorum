@@ -40,7 +40,7 @@ import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
-import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
+import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -2639,7 +2639,7 @@ function DmLastLine({ channelId, me }: { channelId: string; me: string }) {
   const users = useStore((d) => d.state?.users)
   if (!last) return null
   const name = (id: string) => { const u = users && userById(users, id); return u ? displayName(u) : null }
-  const text = plain(last.content, name) || (last.attachments ? `${last.attachments} ${last.attachments === 1 ? 'file' : 'files'}` : '')
+  const text = plain(last.content) || (last.attachments ? `${last.attachments} ${last.attachments === 1 ? 'file' : 'files'}` : '')
   if (!text) return null
   return <span className="dm-last"><E>{`${last.author_id === me ? 'You' : (name(last.author_id) ?? 'Someone')}: ${text}`}</E></span>
 }
@@ -3577,15 +3577,8 @@ function Main() {
     () => {
       const live = () => store.data.state
       return {
-        userName: (raw) => {
-          // A Discord id the mirror maps to a hub user (state.user_aliases) resolves to that user.
-          const id = live()?.user_aliases?.[raw] ?? raw
-          const user = live()?.users.find((u) => u.id === id)
-          return user ? (user.global_name ?? user.username) : null
-        },
-        // By the index: a long message can mention hundreds of chats, and each search of the
-        // lists was a pass over every channel and thread.
-        channelName: (id) => { const s = live(); return (s && (byId(s.channels, id) ?? byId(s.threads, id))?.name) ?? null },
+        userName: nameOfUser,
+        channelName: nameOfChannel,
         openUser: (raw, at) => {
           const s = live()
           const user = s?.users.find((u) => u.id === (s.user_aliases?.[raw] ?? raw))

@@ -172,9 +172,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
   const machine = message.author.bot ? machineOf(state, channel) : null
   const name = authorName(state.machine_bots, message.author, machine)
   const color = state.users.find((u) => u.id === message.author.id)?.color
-  const userName = (id: string) => state.users.find((u) => u.id === id)?.global_name ?? state.users.find((u) => u.id === id)?.username ?? null
-  const channelName = (id: string) => state.channels.find((c) => c.id === id)?.name ?? state.threads.find((c) => c.id === id)?.name ?? null
-  const text = plain(message.content ?? '', userName, channelName) || (message.attachments?.length ? 'Sent a file' : message.embeds?.[0]?.title ?? message.embeds?.[0]?.description ?? 'Sent a message')
+  const text = plain(message.content ?? '') || (message.attachments?.length ? 'Sent a file' : message.embeds?.[0]?.title ?? message.embeds?.[0]?.description ?? 'Sent a message')
   const where = isDm(channel) ? null : thread ? (
     <>
       <Icon name="thread" size={14} />

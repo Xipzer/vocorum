@@ -382,7 +382,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
       // Not loaded on this device: the hub sends the message's author and text with the item.
       if (!message) return item.text !== undefined ? { who: item.from?.userId === me ? 'You' : item.from?.name ?? 'Message', label: item.from?.kind === 'agent' ? 'agent' : undefined, text: item.text || 'Attachment', person: item.from?.kind !== 'agent', fork: false } : { who: 'Message', text: null, person: true, fork: false }
       const mine = message.author.id === me
-      return { who: mine ? 'You' : authorName(bots, message.author, message.author.bot ? machine : null), label: message.author.bot ? 'agent' : undefined, text: plain(message.content, userName) || 'Attachment', person: !message.author.bot, fork: deliveryOf(message) === 'fork' }
+      return { who: mine ? 'You' : authorName(bots, message.author, message.author.bot ? machine : null), label: message.author.bot ? 'agent' : undefined, text: plain(message.content) || 'Attachment', person: !message.author.bot, fork: deliveryOf(message) === 'fork' }
     }
     const from = item.from
     const who = !from ? 'Unknown sender' : from.kind === 'routine' ? `Routine: ${from.name}` : from.name
@@ -571,11 +571,6 @@ function QueueParts({ parts, me }: { parts: QueuePart[]; me: string | undefined 
       )}
     </div>
   )
-}
-
-const userName = (id: string) => {
-  const user = store.data.state?.users.find((u) => u.id === id)
-  return user ? (user.global_name ?? user.username) : null
 }
 
 // After the timestamp of a message sent to wait, or to a fork: where it stands.

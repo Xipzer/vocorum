@@ -48,7 +48,7 @@ export const repeatKey = (m: Mention) => `${m.channel.id}|${m.message.author.id}
 const lines = (content: string) => content.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('-#'))
 
 /** The first line, as one plain line (the row), with people and channels named as the chat names them; the whole text is shown when opened. */
-export const firstLine = (content: string, name?: (id: string) => string | null) => plain(lines(hideSpoilers(content))[0] ?? '', name)
+export const firstLine = (content: string) => plain(lines(hideSpoilers(content))[0] ?? '')
 
 const ANSWERED = new Set([5]) // a link button opens a page; it does not answer anything
 /** Buttons or menus that still take an answer: not disabled, and not links. */

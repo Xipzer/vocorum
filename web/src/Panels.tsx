@@ -33,7 +33,7 @@ import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
-import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { whenHubAnswers } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
@@ -42,7 +42,7 @@ import { can, canInvite, P } from './perms.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
-import { clock, dateTime, displayName, plain, sessionLine, summary } from './text.ts'
+import { clock, dateTime, plain, sessionLine, summary } from './text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
 import { approvalError } from './login.ts'
@@ -870,12 +870,7 @@ function NotificationRow({ label, title, target, desk, held, children }: { label
 function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; unread: boolean; onJump: Jump; showServer?: boolean; onDismiss?: (gone: Mention[]) => void }) {
   const where = useWhere()
   const state = useStore((d) => d.state)
-  const users = state?.users
   const guilds = store.guilds()
-  const name = (id: string) => {
-    const u = users?.find((x) => x.id === id)
-    return u ? (u.global_name ?? u.username) : null
-  }
   const server = showServer && !isDm(m.channel) ? guilds.find((g) => g.id === store.guildOf(m.channel.id))?.name : null
   const jump = () => onJump(m.channel.id, m.message.id)
   const [menu, setMenu] = useState<SheetSpec | null>(null)
@@ -919,7 +914,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
               <span className="ov-where">{[server, where(m.channel)].filter(Boolean).join(' · ')}</span>
             </span>
           </span>
-          <span className="ov-line">{summary(m.message, name)}</span>
+          <span className="ov-line">{summary(m.message)}</span>
         </button>
       </NotificationRow>
     </div>
@@ -934,18 +929,13 @@ export function ChatMentions({ channelId, onClose, onJump }: { channelId: string
 }
 
 // A mention opened on the Mentions page: its lines as plain text, the way they were written.
-const fullText = (m: Message, name: (id: string) => string | null) => m.content.split('\n').map((l) => plain(l, name)).filter(Boolean).join('\n') || summary(m, name)
+const fullText = (m: Message) => m.content.split('\n').map((l) => plain(l)).filter(Boolean).join('\n') || summary(m)
 
 // One mention on the Mentions page, on one line: who, what it says first, when. Repeats of it
 // are counted on the line. Opened, it shows the whole text, and the repeats with their times.
 function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; unread: (m: Mention) => boolean; asking?: boolean; onJump: Jump; onDismiss?: (gone: Mention[]) => void }) {
   const [open, setOpen] = useState(false)
   const state = useStore((d) => d.state)
-  const users = state?.users
-  const name = (id: string) => {
-    const u = users?.find((x) => x.id === id)
-    return u ? (u.global_name ?? u.username) : null
-  }
   const m = fold.latest
   const fresh = [m, ...fold.rest].some(unread)
   const failed = isError(m)
@@ -990,20 +980,20 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
           <i className={`cm-dot${fresh ? ' on' : ''}`} aria-label={failed ? 'Failed' : fresh ? 'Unread' : undefined} />
           <b className="cm-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</b>
           {!desktop && meta}
-          <span className="cm-text">{firstLine(m.message.content, name) || summary(m.message, name)}</span>
+          <span className="cm-text">{firstLine(m.message.content) || summary(m.message)}</span>
         </button>
         {desktop && meta}
       </NotificationRow>
       {open && (
         <div className="cm-full">
-          <p className="cm-body">{fullText(m.message, name)}</p>
+          <p className="cm-body">{fullText(m.message)}</p>
           {fold.rest.length > 0 && (
             <ul className="cm-repeats" aria-label="Earlier">
               {fold.rest.map((x) => (
                 <li key={x.message.id}>
                   <button className="cm-repeat" onClick={() => jump(x)}>
                     <time className="num" dateTime={x.message.timestamp}>{when(x.message.timestamp)} {clock(x.message.timestamp)}</time>
-                    <span>{firstLine(x.message.content, name)}</span>
+                    <span>{firstLine(x.message.content)}</span>
                   </button>
                 </li>
               ))}
@@ -1304,11 +1294,6 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
   const seen = useStore((d) => d.seen[channel.id])
   const last = useLast(channel.id)
   const state = useStore((d) => d.state)
-  const users = state?.users
-  const name = (id: string) => {
-    const u = users?.find((x) => x.id === id)
-    return u ? (u.global_name ?? u.username) : null
-  }
   const lines = useUnreadLines(channel.id, seen, UNREAD_LINES, Boolean(mentions))
   const guild = store.guilds().find((g) => g.id === store.guildOf(channel.id))
   const server = isDm(channel) ? 'Direct messages' : guild?.name
@@ -1368,7 +1353,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
             {desktop && <button className="button cm-jump" onClick={() => onJump(channel.id, m.id)}>Jump</button>}
             {desktop && mentions && onDismiss && <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss([mentions[i]!])}><Icon name="close" size={16} /></button>}
             </span>
-            <InboxBody message={m} ctx={{ userName: name, channelName: (id) => state?.channels.find((c) => c.id === id)?.name ?? null, openMessage: onJump }} />
+            <InboxBody message={m} ctx={{ userName: nameOfUser, channelName: nameOfChannel, openMessage: onJump }} />
           </div>
         </div>
       ))}
@@ -1712,11 +1697,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   // A phone: Discord's Notifications page. What asks for him first (requests he answers in place,
   // reminders due), then Recent Activity, newest first: mentions and agents waiting on him or failed,
   // each a notification row (Notifications.tsx); a hold has Remove Notification and the rest.
-  const nameOf = (id: string) => {
-    const u = state?.users.find((x) => x.id === id)
-    return u ? (u.global_name ?? u.username) : null
-  }
-  const ctx: MarkdownContext = { userName: nameOf, channelName: (id) => state?.channels.find((c) => c.id === id)?.name ?? null, openMessage: onJump }
+  const ctx: MarkdownContext = { userName: nameOfUser, channelName: nameOfChannel, openMessage: onJump }
   const remove = (identity: string, row: string): RowAction[] => alerts.supported ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => void mark([identity], row), disabled: marking || !alerts.digests.has(identity) }] : []
   const activity = page && tab === 'you' ? [
     ...needs.map(({ session: s, identity }) => {
@@ -1934,7 +1915,7 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   const name = authorName(state?.machine_bots, b.message.author, machineOf(state, store.channel(b.channel.id) ?? ({ ...b.channel, name: b.channel.name ?? undefined } as Channel)))
   // Its row above reads the message's words at once: the bookmark has them, the chat may not be loaded.
   const remindSet = (r: Reminder) => {
-    store.upsertReminder({ ...r, message: r.message ?? { content: b.message.content, author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null } } })
+    store.upsertReminder({ ...r, message: r.message ?? { content: b.message.content, author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null, bot: b.message.author.bot ?? false } } })
     store.notice(`Reminder set for ${remindTime(r.at)}.`)
   }
   const removeBookmark = () => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(e.message) })
@@ -1981,6 +1962,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   const busy = useStore(d => !!d.changingReminders?.[r.id])
   const note = useStore(d => d.reminderNotes?.[r.id]?.row === r ? d.reminderNotes[r.id]! : null)
   const channel = useStore(() => store.channel(r.channel_id))
+  useStore(d => nameVersion(d.state)); useStore(d => d.state?.users) // The names in its words.
   const where = channel ? (isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : `#${plain(channel.name ?? '')}`) : 'a channel you can no longer see'
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
   const message = r.message ?? (loaded ? { content: loaded.content, author: loaded.author } : null)
@@ -2056,6 +2038,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const all = useStore((d) => d.scheduled)
   useStore(d => d.state?.channels)
   useStore(d => d.state?.threads)
+  useStore(d => d.state?.users)
   const reminders = (useStore((d) => d.reminders) ?? []).filter((r) => !r.due && (!channelId || r.channel_id === channelId))
   const list = channelId ? all.filter((s) => s.channel_id === channelId) : all
   const cancellation = useScheduledCancellation()
@@ -2326,7 +2309,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   const machineName = useMachineName()
   const threads = useStore((d) => d.state?.threads)
   const channels = useStore((d) => d.state?.channels)
-  const users = useStore((d) => d.state?.users)
+  useStore((d) => d.state?.users) // The names in what was said.
   const me = useStore((d) => d.state?.me.id)
   const mine = useStore((d) => d.sessions[channelId])
   const sessions = useLinkedSessions(channelId)
@@ -2342,10 +2325,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
     sessionLine(
       text,
       channelId,
-      (id) => {
-        const user = users?.find((u) => u.id === id)
-        return user ? displayName(user) : null
-      },
+      nameOfUser,
       (id) => (threads?.find((t) => t.id === id) ?? channels?.find((c) => c.id === id))?.name ?? null,
     )
   const items = (links ?? []).map((link) => {
@@ -2995,15 +2975,8 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const rank = (t: Channel) => RANK[sessions[t.id]?.state ?? 'idle'] ?? 3
   const open = threads.filter((t) => !t.thread_metadata?.archived).sort((a, b) => rank(a) - rank(b))
   const older = threads.filter((t) => t.thread_metadata?.archived)
-  const names = (text: string) =>
-    plain(
-      text,
-      (id) => {
-        const user = state?.users.find((u) => u.id === id)
-        return user ? displayName(user) : null
-      },
-      (id) => state?.channels.find((c) => c.id === id)?.name ?? null,
-    )
+  // From the state a search may show, as `threads` is.
+  const names = (text: string) => plain(text, nameOfUser, (id) => state?.channels.find((c) => c.id === id)?.name ?? null)
   // A thread's first prompt is the channel message it was started from.
   const loaded = new Map<string, Message>()
   for (const m of entry?.list ?? []) loaded.set((m as Message & { thread?: { id: string } }).thread?.id ?? m.id, m)

@@ -14,7 +14,7 @@ import { ChannelsButton } from './ChannelsButton.tsx'
 import { Empty } from './Panels.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
-import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
+import { nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
 import { drawn } from './perf.ts'
 import { DashboardBody } from './Dashboard.tsx'
 import { useScrollAnchor } from './scroll-anchor.ts'
@@ -159,15 +159,7 @@ export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string
   // channel list itself is replaced by every message), so rows are not drawn again for nothing.
   const named = useStore((d) => nameVersion(d.state))
   const names = useCallback(
-    (text: string) =>
-      plain(
-        text,
-        (id) => {
-          const u = users?.find((x) => x.id === id)
-          return u ? (u.global_name ?? u.username) : null
-        },
-        (id) => (store.data.state && byId(store.data.state.channels, id)?.name) ?? null,
-      ),
+    (text: string) => plain(text),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [users, named],
   )
