@@ -49,6 +49,8 @@ final class Lock: NSObject {
     // At a start the app's scene can come after the page is made.
     center.addObserver(self, selector: #selector(back), name: UIScene.willConnectNotification, object: nil)
     back()
+    // The app can be in front already before its page is made (an iPad's start).
+    if UIApplication.shared.applicationState == .active { inFront() }
   }
 
   // MARK: away and back
