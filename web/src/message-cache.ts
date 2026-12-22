@@ -13,6 +13,7 @@
 import type { Message } from './api.ts'
 import { keptDb } from './device-db.ts'
 import { forgetStart } from './kept-start.ts'
+import { forgetFaces, openFaces } from './kept-faces.ts'
 
 const DB = 'vocorum-messages'
 const STORE = 'pages'
@@ -276,7 +277,7 @@ function prune<T extends Omit<Entry, 'messages'>>(all: T[], store: IDBObjectStor
 
 /** Signed out, or no longer allowed in: everything this device kept of the chats goes. */
 export async function forgetMessages() {
-  const start = forgetStart()
+  const start = Promise.all([forgetStart(), forgetFaces()])
   generation++
   owner = null
   try { localStorage.removeItem(OWNER) } catch {}
@@ -291,4 +292,4 @@ export async function forgetMessages() {
 
 // The app loading: the pages of whoever was signed in here last are read now. The hub's state
 // then says who is signed in (store.ts), and another person's are not shown: they are put aside.
-if (available() && typeof window !== 'undefined') { const who = lastOwner(); if (who) void openMessages(who) }
+if (available() && typeof window !== 'undefined') { const who = lastOwner(); if (who) { void openMessages(who); void openFaces(who) } }

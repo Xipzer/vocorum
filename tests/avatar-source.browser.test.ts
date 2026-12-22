@@ -62,7 +62,7 @@ test.skipIf(!behaviour)('every surface reads the version from the hub: a new pic
   await f.hub.twin.simulateUserUpdate({ userId: SAM, avatar: 'n3wh4sh' })
   const versions = () =>
     p.evaluate(() => {
-      const v = (el: Element | null | undefined) => (el instanceof HTMLImageElement ? new URL(el.src).searchParams.get('v') : null)
+      const v = (el: Element | null | undefined) => (el instanceof HTMLImageElement ? new URL(el.src.split('#').at(-1)!, location.href).searchParams.get('v') : null)
       const message = [...document.querySelectorAll('.message')].find((m) => m.textContent?.includes('Morning, Sam here.'))
       const member = [...document.querySelectorAll('.members-panel .member')].find((m) => m.textContent?.includes('Sam'))
       return [v(message?.querySelector('.avatar')), v(member?.querySelector('.avatar'))]
@@ -79,7 +79,7 @@ test.skipIf(!behaviour)('a machine and its Discord bot in one row keep the bot\'
   await row.waitFor()
   expect(await row.count()).toBe(1)
   // The bot's own picture, not a letter (the machine has no icon of its own here), on its row and its messages alike.
-  const pictureOf = (l: ReturnType<Page['locator']>) => l.evaluate((el) => (el instanceof HTMLImageElement ? new URL(el.src).pathname : el.textContent))
+  const pictureOf = (l: ReturnType<Page['locator']>) => l.evaluate((el) => (el instanceof HTMLImageElement ? new URL(el.src.split('#').at(-1)!, location.href).pathname : el.textContent))
   await expect.poll(() => pictureOf(row.locator('.avatar'))).toBe(`/client/avatars/${BOT}`)
   await expect.poll(() => pictureOf(p.locator('.message', { hasText: 'Deployed' }).locator('.message-head .avatar'))).toBe(`/client/avatars/${BOT}`)
   // Its line stays: what the machine says it is doing, online.
@@ -116,16 +116,20 @@ test.skipIf(!behaviour)('a picture that fails to load once comes back by itself;
     if (failing > 0) { failing--; return route.fulfill({ status: 502, body: 'Bad gateway' }) }
     return route.fallback()
   })
+  // Sam's picture is not on the hub at all (a 404).
+  let samAsks = 0
+  await p.route(`**/client/avatars/${SAM}*`, (route) => { samAsks++; return route.fulfill({ status: 404, body: 'No avatar' }) })
+  // Nothing of either lies on the device.
+  await p.addInitScript(() => void indexedDB.deleteDatabase('vocorum-faces'))
   await p.reload()
   await p.locator('.sidebar .channel').first().waitFor()
   const panel = p.locator('.user-panel-me .avatar')
   // The letter for a moment, then his picture, with no reconnect.
   await expect.poll(() => panel.evaluate((el) => el.tagName), { timeout: 10_000 }).toBe('IMG')
   await expect.poll(() => panel.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0), { timeout: 10_000 }).toBe(true)
-  // Sam's picture is not on the hub at all (a 404): a letter, asked about once, not again and again.
+  // Sam's: a letter, asked about once, not again and again.
   await p.unroute(`**/client/avatars/${me}*`)
-  let samAsks = 0
-  await p.route(`**/client/avatars/${SAM}*`, (route) => { samAsks++; return route.fulfill({ status: 404, body: 'No avatar' }) })
+  samAsks = 0
   await p.getByRole('button', { name: 'Members', exact: true }).click()
   const sam = p.locator('.members-panel .member', { hasText: 'Sam' }).locator('.avatar')
   await expect.poll(() => sam.evaluate((el) => el.tagName)).toBe('SPAN')
@@ -168,6 +172,8 @@ test.skipIf(!behaviour)('a picture that never loads is tried four more times, th
   const p = await f.page()
   await f.go(p, `#/c/${f.demo.website.id}`)
   const me = f.owner
+  // None before it, which would stand meanwhile.
+  expect(await p.evaluate(async () => (await fetch('/client/me/avatar', { method: 'DELETE' })).status)).toBe(200)
   // From here his picture never arrives. The page's clock stands still and moves only when the
   // test moves it, so the waits pass at once and nothing passes by itself.
   let asks = 0

@@ -6,11 +6,12 @@
 // the hub kept hashes) it still tries, and falls back to the initial on a 404; the hub saying the
 // user changed (their picture arrived) asks again.
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { dmName, dmUser, machineOf, usePresence, userById, useStore, useTyping } from './store.ts'
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { dmName, dmUser, machineOf, store, usePresence, userById, useStore, useTyping } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
-import { usePicture } from './picture.ts'
+import { LETTER_MS, usePicture } from './picture.ts'
+import { faceChanged, faceLost, keepFace, nameFaces, retryFaces, useFace } from './kept-faces.ts'
 
 // Pictures the hub said are not there (404), or that would not load however often they were asked
 // for, by user, so they show initials without asking again. Cleared on reconnect (a request that
@@ -24,6 +25,7 @@ const tell = () => {
   for (const l of missingListeners) l()
 }
 export function forgetMissingImages() {
+  retryFaces()
   const retry = new Set(missing.keys())
   for (const { id } of settling.values()) retry.add(id)
   for (const id of retry) asked.set(id, (asked.get(id) ?? 0) + 1)
@@ -40,6 +42,7 @@ export function retryForbiddenPictures() {
 }
 /** The hub says this user changed: a picture that was not there may be now. */
 export function forgetPicture(id: string) {
+  faceChanged(avatarSrc(id, null))
   // The image can arrive while a negative check is still in flight, even
   // at the same unversioned URL. Retire that check and its scheduled retry.
   let changed = missing.has(id)
@@ -140,9 +143,11 @@ export function Avatar({ id, name, size, version, src: given, machine, immediate
   const src = override ?? mine ?? avatarSrc(id, listed !== undefined ? listed : version)
   const [failed, setFailed] = useState<string | null>(null)
   const [picture, setPicture] = useState<string>()
-  const loaded = picture === src
+  const kept = useFace(src)!, here = kept !== src
+  const loaded = here || picture === src
   const [retry, setRetry] = useState(0)
-  const online = useStore((d) => d.online)
+  const [late, setLate] = useState(false)
+  const online = useStore((d) => d.online), away = useStore((d) => d.keptAt !== undefined)
   // Back online: anything that didn't finish (a request cut by a hub restart) loads again.
   useEffect(() => {
     if (!online) return
@@ -152,12 +157,23 @@ export function Avatar({ id, name, size, version, src: given, machine, immediate
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online])
+  // Kept as it shows, and a newer version loaded behind the one that is drawn.
+  useEffect(() => { if (online && loaded) keepFace(src) })
+  useEffect(() => {
+    if (loaded) return setLate(false)
+    const timer = window.setTimeout(() => setLate(true), LETTER_MS)
+    return () => window.clearTimeout(timer)
+  }, [loaded, src])
   const initial = () => <span className={`avatar ${size}`}>{name.slice(0, 1).toUpperCase()}</span>
+  if (here) return <img className={`avatar ${size}`} src={kept} alt="" decoding="sync" onError={() => faceLost(kept)} />
   if (failed === `${src}#${again}` || missing.get(id)?.has(src)) return initial()
   // Asked again (back online, or the hub said the user changed): past the browser's memory of it.
   const n = retry + (asked.get(id) ?? 0)
   const url = n > 1 || asked.has(id) ? `${src}${src.includes('?') ? '&' : '?'}r=${n}` : src
-  const pending = immediate && !loaded
+  // Someone the hub names no picture for has their letter from the first frame, not an empty circle until it says so.
+  // So has everyone whose picture the device lacks, with no hub in reach or one that is slow to send it.
+  const first = immediate || away || late || (listed === null && src === avatarSrc(id, null))
+  const pending = first && !loaded
   return <>
     {pending && initial()}
     <img
@@ -166,7 +182,7 @@ export function Avatar({ id, name, size, version, src: given, machine, immediate
       src={url}
       alt=""
       decoding="async"
-      loading={!immediate && size === 'inline' ? 'lazy' : 'eager'}
+      loading={!first && size === 'inline' ? 'lazy' : 'eager'}
       onLoad={() => {
         settling.delete(src)
         blips.delete(src)
@@ -257,4 +273,18 @@ export function DmAvatar({ channel, size }: { channel: Channel; size: 'inline' |
   const name = dmName(channel, me)
   if (channel.machine) return <Avatar id={user?.id ?? channel.id} name={name} size={size} machine={channel.machine} version={user?.avatar} />
   return <Avatar id={user?.id ?? channel.id} name={name} size={size} version={user?.avatar} />
+}
+
+/** Keeps on this device the pictures the hub's state names, and no others (kept-faces.ts). */
+export function useNamedFaces() {
+  const state = useStore((d) => (d.keptAt === undefined && !d.pendingAccess ? d.state : null))
+  const guilds = state ? store.guilds() : null
+  useLayoutEffect(() => {
+    if (!state || !guilds) return
+    const machines = Object.entries(state.machine_icons ?? {}).flatMap(([name]) => (['avatar', 'guild_icon'] as const).map((kind) => machineIcon(state.machine_icons, name, kind)))
+    nameFaces(`${state.bot.id}:${state.me.id}`, [
+      ...state.users.map((u) => avatarSrc(u.id, u.avatar)), ...guilds.map(guildPicture), ...machines,
+    ].filter((src) => src !== null))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.users, state?.machine_icons, state?.bot.id, state?.me.id, guilds])
 }

@@ -78,7 +78,7 @@ test.skipIf(!ready)("each thread's agent carries its machine's name and picture 
   const message = page.locator('.messages .message', { hasText: 'The DHCP fixes worked.' })
   await message.waitFor()
   await expect.poll(() => message.locator('.author').textContent()).toBe('Laptop')
-  expect(await message.locator('.avatar').getAttribute('src')).toMatch(/^\/client\/machine-icons\/runner\/avatar\?v=/)
+  expect(await message.locator('.avatar').getAttribute('src')).toMatch(/(^|#)\/client\/machine-icons\/runner\/avatar\?v=/)
   await visit(page, `${origin}/#/c/${theirs.id}`)
   const other = page.locator('.messages .message', { hasText: 'The backup queue is clear.' })
   await other.waitFor()

@@ -461,7 +461,7 @@ export class ClientApi {
       const id = params['id']!.replace(/\D/g, '')
       const user = await this.prisma.user.findUnique({ where: { id } })
       if (!user || (!user.bot && id !== v.userId && !(await this.hub.access.peers(v.userId)).has(id))) throw new HttpError(404, 'No avatar')
-      return this.hub.settings.serveImage(res, path.join(this.hub.options.paths.media, `avatar-${id}.png`))
+      return this.hub.settings.serveImage(req, res, path.join(this.hub.options.paths.media, `avatar-${id}.png`))
     }
     // Forum posts and welcoming imported people (community.ts).
     if ((params = match('/client/channels/:id/threads', pathname)) && method === 'POST') return send(200, await this.hub.community.forumPost(v, params['id']!, await readJson(req, TEXT_LIMIT)))

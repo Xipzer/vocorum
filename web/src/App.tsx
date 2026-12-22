@@ -21,7 +21,7 @@ import { remindTime } from './remind.ts'
 import { orNotDone, STOP_WAIT_MS, useAwaySaid, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
-import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useTypes } from './Avatar.tsx'
+import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useNamedFaces, useTypes } from './Avatar.tsx'
 import { GuildMark, initials, ServerRail } from './ServerRail.tsx'
 import { FolderSettings } from './FolderSettings.tsx'
 import { AddServer, LeaveServer } from './AddServer.tsx'
@@ -605,7 +605,7 @@ function SystemLight({ status }: { status: PresenceStatus }) {
         {machines.map((m) => (
           <span key={m.name} className="sys-row">
             <i className={m.online === false ? 'bad' : m.online ? 'ok' : 'idle'} />
-            {machineIcon(icons, m.name, 'avatar') && <img className="sys-icon" src={machineIcon(icons, m.name, 'avatar')!} alt="" />}
+            <MarkIcon className="sys-icon" src={machineIcon(icons, m.name, 'avatar')} />
             {named(m.name)} {m.online === false ? 'offline' : m.online ? 'online' : 'unknown'}
             {m.running + m.waiting > 0 && <span className="num muted"> · {m.running} running, {m.waiting} waiting</span>}
           </span>
@@ -1120,9 +1120,9 @@ function GuildBadge({ channel }: { channel: Channel }) {
   return <GuildMark guild={guild} className="sheet-guild" />
 }
 
-function CategoryIcon({ src: given }: { src: string }) {
+function MarkIcon({ src: given, className }: { src: string | null; className: string }) {
   const [src, failed] = usePicture(given)
-  return src && <img className="category-icon" src={src} alt="" onError={failed} />
+  return src && <img className={className} src={src} alt="" onError={failed} />
 }
 
 // Discord's Move to: a submenu of the server's other categories; the channel goes in the one picked.
@@ -2377,7 +2377,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                   {...source(category)}
                 >
                   <Icon name="down" size={14} />
-                  {desktop && machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon') && <CategoryIcon src={machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')!} />}
+                  {desktop && machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon') && <MarkIcon className="category-icon" src={machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')!} />}
                   {category.name}
                 </PressButton>
                 </h3>
@@ -3595,6 +3595,7 @@ function Main() {
   const inboxCount = useInboxCount().all
   useAppBadge(inboxCount)
   useLeftShells()
+  useNamedFaces()
 
   // Where you are, for the desktop app's title bar and the browser tab (Discord's "#general | Server").
   // A chat opened from a rail entry's own column is still that entry's place, not its server's.

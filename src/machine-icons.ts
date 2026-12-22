@@ -10,7 +10,7 @@ import path from 'node:path'
 import { HttpError } from './auth.ts'
 import { match, readBody } from './http.ts'
 import type { Hub } from './hub.ts'
-import { imageType, writeImage } from './settings.ts'
+import { imageHash, imageType, writeImage } from './settings.ts'
 import type { Viewer } from './client-api.ts'
 
 export const MACHINE_ICON_KINDS = ['avatar', 'guild_icon'] as const
@@ -56,7 +56,7 @@ export class MachineIconStore {
     if (data) {
       if (!imageType(data)) throw new HttpError(400, 'Send a PNG, JPEG, GIF or WebP image')
       writeImage(file, data)
-      const hash = crypto.createHash('sha256').update(data).digest('hex').slice(0, 32)
+      const hash = imageHash(data)
       await this.hub.store.db.execute({
         sql: 'INSERT INTO machine_icons (machine, kind, hash, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(machine, kind) DO UPDATE SET hash = excluded.hash, updated_at = excluded.updated_at',
         args: [name, kind, hash, Date.now()],
@@ -79,7 +79,7 @@ export class MachineIconStore {
     if (req.method === 'GET') {
       if (!(await this.hub.visibleMachines(v.userId)).has(machine.toLowerCase())) throw new HttpError(404, 'No image')
       const name = (await this.canonical(machine)) ?? machine
-      this.hub.settings.serveImage(res, this.file(name, kind))
+      this.hub.settings.serveImage(req, res, this.file(name, kind))
       return null
     }
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sets machine pictures')

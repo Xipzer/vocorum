@@ -32,7 +32,7 @@ async function open(size: 'desktop' | 'phone', at: string) {
 }
 const press = (p: Page, l: Locator, size: string) => size === 'phone' ? l.tap() : l.click()
 /** The picture beside a name: its address once it has loaded, else the letter standing in for it. */
-const face = (row: Locator) => row.locator('.avatar').first().evaluate((el) => el instanceof HTMLImageElement ? el.naturalWidth > 0 && el.getAttribute('src') : `the letter ${el.textContent}`)
+const face = (row: Locator) => row.locator('.avatar').first().evaluate((el) => el instanceof HTMLImageElement ? el.naturalWidth > 0 && el.getAttribute('src')!.split('#').at(-1) : `the letter ${el.textContent}`)
 
 for (const size of ['desktop', 'phone'] as const)
   test.skipIf(!behaviour)(`${size}: an agent's message shows its machine's picture wherever it is listed`, async () => {

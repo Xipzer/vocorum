@@ -13,6 +13,7 @@ import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
 import { bits, canSend, P } from './perms.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_AUTO_OPEN } from './board-route.ts'
+import { facesRead } from './kept-faces.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { because, failureText } from './failure.ts'
@@ -717,7 +718,7 @@ class Store {
 
   /** The app opens on what this device kept (kept-start.ts), with no answer from the hub. False: it kept nothing. */
   async openKept() {
-    const kept = await keptStart(lastOwner(), KEEP_DAYS)
+    const [kept] = await Promise.all([keptStart(lastOwner(), KEEP_DAYS), facesRead()])
     // The hub may have answered while the device was read.
     if (!kept || this.data.state) return false
     await this.loadState(false, undefined, kept)

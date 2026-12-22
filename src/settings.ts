@@ -56,6 +56,9 @@ export function channelName(name: string, type: number) {
 // In /client/state features, for who may: POST /client/guilds makes a server.
 export const MAKE_SERVER_FEATURE = 'make-server'
 
+/** The version of a picture set here: its address names it. */
+export const imageHash = (data: Buffer) => crypto.createHash('sha256').update(data).digest('hex').slice(0, 32)
+
 export class Settings {
   private readonly elsewhere: OpenElsewhere
   constructor(private readonly hub: Hub) {
@@ -92,21 +95,25 @@ export class Settings {
     if ((params = match('/client/channels/:id/settings', pathname)) && method === 'PATCH') return this.patchChannel(v, params['id']!, await readJson(req))
     if ((params = match('/client/channels/:id', pathname)) && method === 'DELETE') return this.deleteChannel(v, params['id']!)
     if ((params = match('/client/emojis/:id', pathname)) && method === 'GET') {
-      this.hub.community.serveEmoji(res, params['id']!)
+      this.hub.community.serveEmoji(req, res, params['id']!)
       return null
     }
     if ((params = match('/client/guilds/:id/emojis', pathname)) && method === 'GET') return this.hub.community.emojiOf(await this.guild(v, params['id']!))
     if ((params = match('/client/guild-icons/:id', pathname)) && method === 'GET') {
-      this.serveImage(res, this.mediaFile('guild-icon', await this.guild(v, params['id']!)))
+      this.serveImage(req, res, this.mediaFile('guild-icon', await this.guild(v, params['id']!)))
       return null
     }
     return undefined
   }
 
-  serveImage(res: http.ServerResponse, file: string) {
+  // An address that names the picture's own bytes (`v`, their hash) never gives others, so it is kept for good. The hash of
+  // someone brought over from Discord is Discord's, set before the picture arrives: that one is asked for again.
+  serveImage(req: http.IncomingMessage, res: http.ServerResponse, file: string) {
     if (!fs.existsSync(file)) throw new HttpError(404, 'No image')
     const data = fs.readFileSync(file)
-    res.writeHead(200, { 'content-type': imageType(data) ?? 'application/octet-stream', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' })
+    const v = new URL(req.url ?? '/', 'http://localhost').searchParams.get('v')
+    const own = v !== null && v === imageHash(data)
+    res.writeHead(200, { 'content-type': imageType(data) ?? 'application/octet-stream', 'cache-control': `private, max-age=${own ? '31536000, immutable' : '86400'}`, 'x-content-type-options': 'nosniff' })
     res.end(data)
   }
 
@@ -223,7 +230,7 @@ export class Settings {
     if (data) {
       if (!imageType(data)) throw new HttpError(400, 'Send a PNG, JPEG, GIF or WebP image')
       writeImage(file, data)
-      hash = crypto.createHash('sha256').update(data).digest('hex').slice(0, 32)
+      hash = imageHash(data)
     } else {
       fs.rmSync(file, { force: true })
     }
@@ -251,7 +258,7 @@ export class Settings {
     const file = this.mediaFile('avatar', userId)
     if (data) writeImage(file, data)
     else fs.rmSync(file, { force: true })
-    const user = await this.hub.twin.simulateUserUpdate({ userId, avatar: data && crypto.createHash('sha256').update(data).digest('hex').slice(0, 32) })
+    const user = await this.hub.twin.simulateUserUpdate({ userId, avatar: data && imageHash(data) })
     this.hub.events.send('USER_UPDATE', await this.profile(userId), { users: await this.hub.access.peers(userId) })
     return user
   }
@@ -272,7 +279,7 @@ export class Settings {
     if (!imageType(data)) throw new HttpError(400, 'Send a PNG, JPEG, GIF or WebP image')
     const file = this.mediaFile('guild-icon', guildId)
     writeImage(file, data)
-    await this.hub.store.setGuildIcon(guildId, crypto.createHash('sha256').update(data).digest('hex').slice(0, 32))
+    await this.hub.store.setGuildIcon(guildId, imageHash(data))
     await this.hub.refreshGuilds()
     return this.hub.guilds.find((g) => g.id === guildId)
   }

@@ -41,10 +41,10 @@ for (const size of ['desktop', 'phone'] as const) {
       expect(await panel.locator('.db-machine-state').allInnerTexts()).toEqual(['4 running', 'Idle', 'Offline'])
       if (stage !== 'before') {
         const icons = panel.locator('.db-machine-icon')
-        await expect.poll(() => icons.locator('img').evaluateAll(images => images.map(img => img instanceof HTMLImageElement && img.naturalWidth > 0 && img.getAttribute('src')))).toEqual([
+        await expect.poll(() => icons.locator('img').evaluateAll(images => images.map(img => img instanceof HTMLImageElement && img.naturalWidth > 0 && img.getAttribute('src')!.split('#').at(-1)))).toEqual([
           '/client/machine-icons/Studio/avatar?v=custom', '/client/avatars/702?v=profile',
         ])
-        expect(await icons.last().innerText()).toBe('N')
+        expect(await icons.last().innerText()).toMatch(/^N\s*$/)
       }
       if (stage) {
         await panel.locator('.db-meters').first().waitFor()

@@ -180,9 +180,9 @@ export class Community {
 
   // The hub's copy of a custom emoji, for anyone signed in (emoji are not secret, and a
   // message can show one from a server the viewer is not in, as on Discord).
-  serveEmoji(res: http.ServerResponse, id: string) {
+  serveEmoji(req: http.IncomingMessage, res: http.ServerResponse, id: string) {
     if (!ID.test(id)) throw new HttpError(404, 'No emoji')
-    this.hub.settings.serveImage(res, this.emojiFile(id))
+    this.hub.settings.serveImage(req, res, this.emojiFile(id))
   }
 
   // A new post in a forum: a thread whose opening message has the thread's id, as on Discord.
