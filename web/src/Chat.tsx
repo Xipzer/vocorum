@@ -2235,16 +2235,14 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
 // The fade's height above the line over the message box (08-composer.css, --fade-above).
 const UNDER_PX = 54
 
-// `done` once `pane` stands still where it is shown: no scroll of it for 160 ms (a smooth scroll can
-// set off a frame or two after it is asked for; scroll-anchor.ts waits the same) or its scroll has ended,
-// nothing moves it (a slide of the chat around it, a ghost of the chat it replaces), and the page is in
+// `done` once `pane` stands still where it is shown: no scroll of it for 160 ms (a glide to a row is a
+// scroll on each frame, with a `scrollend` after each), nothing moves it (a slide of the chat around it, a ghost of the chat it replaces), and the page is in
 // view. At most 3 s, so a list that live rows keep nudging is not held forever.
 function stillList(pane: HTMLElement, done: () => void) {
   const from = performance.now()
   let scrolled = from
   const listeners = new AbortController()
   listen(pane, 'scroll', () => { scrolled = performance.now() }, { passive: true, signal: listeners.signal })
-  pane.addEventListener('scrollend', () => { scrolled = -Infinity }, { signal: listeners.signal })
   const moved = (a: Animation) => {
     const el = a.playState === 'running' && a.effect instanceof KeyframeEffect ? a.effect.target : null
     return !!el && !el.closest('.message') && (el.contains(pane) || el.classList.contains('chat-ghost'))
@@ -2783,8 +2781,16 @@ export function Chat({
     const pane = scroller.current
     if (!pane) return
     place.current = undefined
-    follow.settle(pane, 'free')
-    pane.scrollTo({ top: 0, behavior: motion() })
+    follow.show(pane)
+  }
+  // A jump that takes him down to the newest message has shown him all there is.
+  const arrived = () => { if (follow.state === 'end' && document.hasFocus()) setCaughtUp(true) }
+  // What a jump to a row brings into view, and what hangs over the list's top: a first new message
+  // brings its line, under the bar that says how many there are.
+  const landing = (row: Element): [Element, number] => {
+    const line = row.previousElementSibling?.matches('.new-divider') ? row.previousElementSibling : row
+    const bar = scroller.current?.parentElement?.querySelector<HTMLElement>(':scope > .jump-dock.top > *')
+    return [line, (bar?.offsetHeight ?? 0) + (line === row ? 0 : 8)]
   }
   // A tap during a fling can have a touchend but no click: the browser consumes
   // it to stop the fling. Only take a single stationary tap on the jump button.
@@ -3083,12 +3089,7 @@ export function Chat({
     // A same-turn link can be visible again before the cover observer runs.
     history.supersede(el)
     if (top) return onTop()
-    // From the end, centring a row in the lower half of the view cannot move the list, and
-    // no scroll event will come to say the reader is still there: they stay followed.
-    const row = el.getBoundingClientRect(), view = pane.getBoundingClientRect()
-    const stays = isEnd(pane) && row.top + row.height / 2 >= view.top + view.height / 2
-    follow.settle(pane, stays ? 'end' : 'free')
-    if (!stays) el.scrollIntoView({ block: 'center', behavior: motion() })
+    follow.show(pane, ...landing(el), arrived)
     light(id)
   }
   useEffect(() => {
@@ -3371,7 +3372,8 @@ export function Chat({
               if (scroller.current?.querySelector(`#m-${firstNew}`)) return void jump(firstNew)
               // A folded run has a visible divider but no individual message row.
               follow.release()
-              scroller.current?.querySelector('.new-divider')?.scrollIntoView({ block: 'center', behavior: motion() })
+              const line = scroller.current?.querySelector('.new-divider')
+              if (line) follow.show(scroller.current!, ...landing(line), arrived)
             }}>
               {newCount}{moreNew ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${dayLabel(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
             </button>

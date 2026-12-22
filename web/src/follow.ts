@@ -27,9 +27,10 @@ const atEdge = (el: HTMLElement) => !SYSTEM_GLIDE && el.scrollTop <= 0
 // While such moves keep coming it stays so, for no longer than TAKEN_MOST from the press.
 const TAKEN = 1000
 const TAKEN_MOST = 3000
-// Jump to present in Discord, film by film (25 Nov on a computer, 20 Dec on an iPhone). From near, it
-// glides all the way. From further, the view is put a little before the newest message in one frame and
-// glides the last of the way: 2020 px in a pane of 842 on a computer, 62 pt on a phone.
+// A jump in Discord, film by film (25 Nov on a computer, 20 Dec on an iPhone). From near, it glides all
+// the way. From further, the view is put a little short of where it is going in one frame and glides the
+// last of the way: on a computer 2020 px in a pane of 842; on a phone 62 pt to the newest message, half
+// the pane to any other.
 const NEAR = 2.4
 const LAST = 62
 const touch = () => window.matchMedia('(pointer: coarse)').matches
@@ -396,13 +397,13 @@ export class Following {
   // Discord's glide, to the end as it is on each frame or to a fixed place. It ends at the end
   // or free by where it was going, not by a later scroll event. `tap`: he pressed for it on the
   // screen, which on a touch screen has a pace of its own.
-  glide(el: HTMLElement, to: 'end' | number, tap = false) {
+  glide(el: HTMLElement, to: 'end' | number | (() => number), tap = false, arrived?: () => void) {
     const end = to === 'end'
     this.still(el)
     this.leaving = false
     if (end && isEnd(el)) this.settle(el, 'end')
     else this.state = { glide: end ? 'end' : 'place' }
-    glide(el, end ? () => bottom(el) : to, this.motion, () => this.settle(el, end ? 'end' : undefined), (top) => this.scroll(el, top), tap && touch() ? TAP_GLIDE : undefined)
+    glide(el, end ? () => bottom(el) : to, this.motion, () => { this.settle(el, end ? 'end' : undefined); arrived?.() }, (top) => this.scroll(el, top), tap && touch() ? TAP_GLIDE : undefined)
   }
 
   // Jump to present arrives: he sees the last of the way to the newest message. `cut`: the list is
@@ -416,6 +417,24 @@ export class Following {
   private lastOfTheWay(el: HTMLElement) {
     this.scroll(el, bottom(el) - (touch() ? LAST : NEAR * el.clientHeight))
     this.glide(el, 'end', true)
+  }
+
+  // A jump to a message (one answered, a search result, a pin, the first new one), or with no row to
+  // the list's top, arrives in the same way, from the side he is on. The message comes to rest in the
+  // middle of the list; on a touch screen at its top, and so does one too tall for the list, clear of a
+  // bar that hangs there (`under`). One the end will not let move leaves him at the newest message.
+  show(el: HTMLElement, row?: Element, under = 0, arrived?: () => void) {
+    let last = 0
+    const rest = () => {
+      if (!row?.isConnected) return last
+      const r = row.getBoundingClientRect(), y = el.scrollTop + r.top - el.getBoundingClientRect().top
+      const middle = y - (el.clientHeight - r.height) / 2
+      return last = Math.min(bottom(el), Math.max(0, touch() ? y - under : Math.min(y - under, middle)))
+    }
+    if (isEnd(el) && bottom(el) - rest() <= 3) return this.settle(el, 'end')
+    const way = el.scrollTop - rest(), pane = el.clientHeight
+    if (Math.abs(way) > NEAR * pane) this.scroll(el, rest() + Math.sign(way) * pane * (touch() ? 0.5 : NEAR))
+    this.glide(el, rest, true, arrived)
   }
 
   // Where a glide under way is heading, else where the list is: the next paging step starts there.
