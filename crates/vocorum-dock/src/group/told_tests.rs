@@ -144,6 +144,7 @@ fn a_name_and_a_type_are_foreign_input() {
         ("Mac \u{202e}xuniL", "linux", (None, Kind::Linux)),
         ("a\u{200b}b", "windows", (None, Kind::Windows)),
         (long.as_str(), "mac", (None, Kind::Mac)),
+        ("\u{2800}", "mac", (None, Kind::Mac)),
         ("  ", "mac", (None, Kind::Mac)),
         ("Fine name \u{e9}\u{1f600}", "Mac", (Some("Fine name \u{e9}\u{1f600}".to_string()), Kind::Unknown)),
         ("box", "mac, safe", (Some("box".into()), Kind::Unknown)),
@@ -224,4 +225,73 @@ fn after_a_repair_the_names_are_known_and_each_tells_again() {
     b1.receive(&body, None);
     assert_eq!(told(&mut b1, &a).0, Some("New name".into()));
     write(&mut a1, "goes on").unwrap();
+}
+
+/// alice's laptop and phone and bob's: `before` messages of bob's from before the phone came, which heard nothing yet.
+fn phone_came_after(before: usize) -> (Device, Device, Device, Vec<Vec<u8>>) {
+    let (alice, _bob, mut a1, mut b1, mut a2, mut own1, mut own2) = with_phone();
+    for d in [&mut a1, &mut a2, &mut b1] {
+        d.me.set_info("box", Kind::Linux).unwrap();
+    }
+    a1.send("mine");
+    let old = (1..=before).map(|i| b1.send(&format!("old {i}"))).collect();
+    let entry = a1.group.as_ref().unwrap().entry(&a1.trust, "Bob");
+    own2.receive(&a2.me, &mut a2.trust, &own1.send_entry(&a1.me, &entry).unwrap(), None).unwrap();
+    let out = a1.group.as_mut().unwrap().add_own_devices(&a1.me, &a1.trust, &[a2.me.key_package()]).unwrap();
+    b1.receive(&frame(&out.commit).unwrap(), Some(&alice.confirm(&out, 0, 1)));
+    a1.merge();
+    a2.group = Some(DockGroup::join(&a2.me, &mut a2.trust, DOCK, &out.welcome.unwrap(), JoinAs::Added).unwrap());
+    (a1, a2, b1, old)
+}
+
+#[test]
+fn a_device_added_later_is_not_answered_for_what_was_before_it() {
+    let (mut a1, mut a2, mut b1, _) = phone_came_after(3);
+    b1.send("new");
+    // Only a changed app asks for these: they come from my own other device, with the history, or not at all.
+    let ask = |n: u64, to: &Device| Payload { n, q: Some(told::Ask { to: to.me.id().into(), n: vec![1, 2, 3, 4] }), ..Default::default() };
+    let phone = a2.me.id().to_string();
+    let body = forged(&mut a2, &ask(1, &b1));
+    assert_eq!(b1.receive(&body, None), Event::Asked { from: phone.clone(), numbers: vec![4] });
+    b1.group = DockGroup::load(&b1.me, DOCK).unwrap();
+    let body = forged(&mut a2, &ask(2, &b1));
+    assert_eq!(b1.receive(&body, None), Event::Asked { from: phone.clone(), numbers: vec![4] });
+    // The device that was there gets them all; and the one that added the phone keeps to it too.
+    let body = forged(&mut a1, &ask(2, &b1));
+    assert_eq!(b1.receive(&body, None), Event::Asked { from: a1.me.id().into(), numbers: vec![1, 2, 3, 4] });
+    a1.group.as_mut().unwrap().sent = 4;
+    let body = forged(&mut a2, &ask(3, &a1));
+    assert_eq!(a1.receive(&body, None), Event::Asked { from: phone, numbers: vec![2, 3, 4] });
+}
+
+#[test]
+fn an_answer_to_another_device_leaves_no_gaps_on_one_that_heard_nothing_yet() {
+    let (mut a1, mut a2, mut b1, old) = phone_came_after(5);
+    a1.receive(&old[0], None);
+    a1.receive(&old[4], None);
+    let ask = a1.group.as_mut().unwrap().ask_again(&a1.me, b1.me.id()).unwrap();
+    let Event::Asked { numbers, .. } = b1.receive(&ask, None) else { panic!() };
+    assert_eq!(numbers, vec![2, 3, 4]);
+    let answer = b1.group.as_mut().unwrap().answer(&b1.me, 2).unwrap();
+    assert_eq!(text(a1.receive(&answer, None)).0, "old 2");
+    a2.receive(&answer, None);
+    let m = b1.send("new");
+    assert_eq!(text(a2.receive(&m, None)), ("new".into(), 0));
+    assert!(a2.g().missing().is_empty());
+}
+
+#[test]
+fn what_could_not_be_sealed_uses_no_number() {
+    let (alice, bob, mut a1, mut b1) = docked();
+    // No name yet.
+    assert!(a1.group.as_mut().unwrap().tell(&a1.me).is_err());
+    a1.me.set_info("box", Kind::Linux).unwrap();
+    let a2 = Device::new(&alice, &alice, &bob);
+    a1.knows("alice", &a2);
+    a1.group.as_mut().unwrap().add_own_devices(&a1.me, &a1.trust, &[a2.me.key_package()]).unwrap();
+    // A change of mine waits.
+    assert!(a1.group.as_mut().unwrap().tell(&a1.me).is_err());
+    a1.group.as_mut().unwrap().drop_pending(&a1.me).unwrap();
+    let m = a1.send("first");
+    assert_eq!(text(b1.receive(&m, None)), ("first".into(), 0));
 }

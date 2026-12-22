@@ -61,7 +61,7 @@ pub(super) struct Ask {
 fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+            | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 fn read_name(name: &str) -> Option<String> {
@@ -111,11 +111,11 @@ impl DockGroup {
     /// This device's name and type, sealed, with its number for `tell_sent`. Never an alert.
     pub fn tell(&mut self, me: &Identity) -> Result<(u64, Vec<u8>), DockError> {
         me.provider.atomic(|| {
-            self.may_send(me)?;
+            self.may_seal(me)?;
+            let tell = me.info()?;
             me.provider.bump_turn()?;
             self.sent += 1;
             let n = self.sent;
-            let tell = me.info()?;
             self.told.insert(me.id().into(), Told::read(&tell, n));
             self.tells.insert(n);
             if self.tells.len() > TELLS_KEPT {
@@ -171,7 +171,7 @@ impl DockGroup {
             return Err(DockError::Refused("nothing is missing from that device"));
         }
         me.provider.atomic(|| {
-            self.may_send(me)?;
+            self.may_seal(me)?;
             me.provider.bump_turn()?;
             self.sent += 1;
             let body = self.seal(me, &Payload { n: self.sent, b: self.before, q: Some(Ask { to: of.into(), n }), ..Default::default() })?;
@@ -184,7 +184,9 @@ impl DockGroup {
         if ask.to != me.id() {
             return Event::Nothing { from };
         }
-        let numbers: BTreeSet<u64> = ask.n.into_iter().take(ASK_MAX).filter(|n| (1..=self.sent).contains(n)).collect();
+        // What was before a device came it has from its own person's other device, or not at all.
+        let came = self.came.get(&from).copied().unwrap_or(0);
+        let numbers: BTreeSet<u64> = ask.n.into_iter().take(ASK_MAX).filter(|n| *n > came && *n <= self.sent).collect();
         Event::Asked { from, numbers: numbers.into_iter().collect() }
     }
 
@@ -195,9 +197,9 @@ impl DockGroup {
             return Err(DockError::Refused("not a number of mine"));
         }
         me.provider.atomic(|| {
-            self.may_send(me)?;
+            self.may_seal(me)?;
             me.provider.bump_turn()?;
-            let mut payload = Payload { n, b: self.before.min(n - 1), ..Default::default() };
+            let mut payload = Payload { n, b: self.before, ..Default::default() };
             if self.tells.contains(&n) {
                 payload.d = Some(me.info()?);
             } else if let Some((id, text)) = me.provider.own_message(&self.dock, me.id(), self.repair, n)? {
@@ -209,10 +211,15 @@ impl DockGroup {
         })
     }
 
-    fn seal(&mut self, me: &Identity, payload: &Payload) -> Result<Vec<u8>, DockError> {
+    /// Asked before a number is taken: one taken for nothing is a gap for all others.
+    fn may_seal(&self, me: &Identity) -> Result<(), DockError> {
         if self.pending.is_some() {
             return Err(DockError::Refused("a change of mine waits for the ordering hub"));
         }
+        self.may_send(me)
+    }
+
+    fn seal(&mut self, me: &Identity, payload: &Payload) -> Result<Vec<u8>, DockError> {
         let message = self.group.create_message(&me.provider, &me.signer, &seal_with(payload)?).map_err(mls)?;
         frame(&message.to_bytes().map_err(mls)?)
     }

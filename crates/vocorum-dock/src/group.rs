@@ -558,6 +558,8 @@ pub struct DockGroup {
     heard: bool,
     tells: BTreeSet<u64>,
     tell_after: Option<u64>,
+    /// My last number when each device came in later: it is not answered for what was before (`asked`).
+    came: BTreeMap<DeviceId, u64>,
     /// A repair this device made that its ordering hub has not taken yet.
     candidate: bool,
 }
@@ -589,6 +591,8 @@ struct GroupState {
     tells: BTreeSet<u64>,
     #[serde(default)]
     tell_after: Option<u64>,
+    #[serde(default)]
+    came: BTreeMap<DeviceId, u64>,
 }
 
 /// A change the ordering hub took, as this device merged it: `(repair, epoch, hash)`, with epoch -1 for a repair's
@@ -608,7 +612,7 @@ impl DockGroup {
     /// A new group with this device alone in it.
     fn create_inner(me: &Identity, dock: &str, repair: u64) -> Result<Self, DockError> {
         let group = MlsGroup::new_with_group_id(&me.provider, &me.signer, &create_config(), group_id(dock, repair), me.credential.clone()).map_err(mls)?;
-        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late: false, pending: None, pending_hash: None, history: vec![], behind: 0, told: BTreeMap::new(), heard: false, tells: BTreeSet::new(), tell_after: Some(0), candidate: false })
+        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late: false, pending: None, pending_hash: None, history: vec![], behind: 0, told: BTreeMap::new(), heard: false, tells: BTreeSet::new(), tell_after: Some(0), came: BTreeMap::new(), candidate: false })
     }
 
     fn key(&self) -> String {
@@ -616,7 +620,7 @@ impl DockGroup {
     }
 
     fn save(&self, me: &Identity) -> Result<(), DockError> {
-        let state = GroupState { repair: self.repair, sent: self.sent, received: self.received.clone(), missing: self.missing.clone(), before: self.before, late: self.late, pending: self.pending.clone(), pending_hash: self.pending_hash.clone(), history: self.history.clone(), behind: self.behind, told: self.told.clone(), heard: self.heard, tells: self.tells.clone(), tell_after: self.tell_after };
+        let state = GroupState { repair: self.repair, sent: self.sent, received: self.received.clone(), missing: self.missing.clone(), before: self.before, late: self.late, pending: self.pending.clone(), pending_hash: self.pending_hash.clone(), history: self.history.clone(), behind: self.behind, told: self.told.clone(), heard: self.heard, tells: self.tells.clone(), tell_after: self.tell_after, came: self.came.clone() };
         me.provider.set_group_state(&self.key(), &serde_json::to_string(&state).map_err(|_| DockError::Malformed)?)?;
         Ok(())
     }
@@ -636,7 +640,7 @@ impl DockGroup {
         let Some(state) = me.provider.group_state(key)? else { return Ok(None) };
         let state: GroupState = serde_json::from_str(&state).map_err(|_| DockError::Malformed)?;
         let group = MlsGroup::load(me.provider.storage(), &group_id(dock, state.repair)).map_err(mls)?.ok_or(DockError::Store("group state missing".into()))?;
-        Ok(Some(Self { group, dock: dock.into(), repair: state.repair, sent: state.sent, received: state.received, missing: state.missing, before: state.before, late: state.late, pending: state.pending, pending_hash: state.pending_hash, history: state.history, behind: state.behind, told: state.told, heard: state.heard, tells: state.tells, tell_after: state.tell_after, candidate }))
+        Ok(Some(Self { group, dock: dock.into(), repair: state.repair, sent: state.sent, received: state.received, missing: state.missing, before: state.before, late: state.late, pending: state.pending, pending_hash: state.pending_hash, history: state.history, behind: state.behind, told: state.told, heard: state.heard, tells: state.tells, tell_after: state.tell_after, came: state.came, candidate }))
     }
 
     /// The numbers still missing from each sender, to ask for again (rule 6).
@@ -807,6 +811,7 @@ impl DockGroup {
             if action == "add" {
                 self.before = self.sent;
                 self.tell_after = Some(self.sent);
+                self.came.extend(devices.iter().map(|id| (id.clone(), self.sent)));
                 copy::owe(me, trust, &self.dock, self.repair, epoch as u64, &devices)?;
             }
             if action == "remove" {
@@ -1005,7 +1010,7 @@ impl DockGroup {
             trust.tombstones.insert(id);
         }
         trust.highest_repair.insert(dock.into(), repair);
-        let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late, pending: None, pending_hash: None, history: vec![], behind: 0, told: BTreeMap::new(), heard: false, tells: BTreeSet::new(), tell_after: Some(0), candidate: false };
+        let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late, pending: None, pending_hash: None, history: vec![], behind: 0, told: BTreeMap::new(), heard: false, tells: BTreeSet::new(), tell_after: Some(0), came: BTreeMap::new(), candidate: false };
         if let Some((told, heard)) = from_entry {
             (joined.told, joined.heard) = (told, heard);
         }
@@ -1173,7 +1178,8 @@ impl DockGroup {
                 let payload: Payload = serde_json::from_slice(&app.into_bytes()).map_err(|_| DockError::Malformed)?;
                 // A lower number is a message that was missing and comes after all. The same one twice openmls refuses
                 // by its key, and one sealed anew is known by its id (`receive`).
-                let last = self.received.get(&claimed).copied().unwrap_or(if self.late { payload.b.min(payload.n.saturating_sub(1)) } else { 0 });
+                // Heard first in an answer to another device, `b` can be above `n`: what lies between is not missing here.
+                let last = self.received.get(&claimed).copied().unwrap_or(if self.late { payload.b } else { 0 });
                 let missing_before = payload.n.saturating_sub(last.saturating_add(1));
                 self.received.insert(claimed.clone(), last.max(payload.n));
                 let gaps = self.missing.entry(claimed.clone()).or_default();
@@ -1247,6 +1253,7 @@ impl DockGroup {
                         if !added.is_empty() {
                             self.before = self.sent;
                             self.tell_after = Some(self.sent);
+                            self.came.extend(added.iter().map(|id| (id.clone(), self.sent)));
                         }
                         for (_, key) in &new_leaves {
                             trust.pin(&person, key)?;
