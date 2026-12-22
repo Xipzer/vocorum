@@ -189,6 +189,9 @@ if (want('model-menu')) {
   const target = row(desktop, 'Speed up the test suite')
   await desktop.waitForTimeout(700)
   const item = (name: string | RegExp) => desktop.getByRole('menuitem', { name, exact: typeof name === 'string' })
+  // It works all through: a run that ends under the open menu has the pick refused.
+  await tests.sendTyping()
+  const working = setInterval(() => void tests.sendTyping(), 4000)
   sizes['model-menu'] = await film(desktop, { out: gif('model-menu'), width: WIDTH }, async () => {
     await desktop.waitForTimeout(300)
     await press(desktop, target, { button: 'right', ms: 600 })
@@ -216,9 +219,12 @@ if (want('model-menu')) {
     await press(desktop, target, { button: 'right' })
     await item(/^Reasoning/).waitFor()
     await glide(desktop, item(/^Reasoning/))
-    await desktop.getByRole('menuitemradio', { name: /^Max/ }).waitFor()
+    const max = desktop.getByRole('menuitemradio', { name: /^Max/ }), from = (await item(/^Reasoning/).boundingBox())!
+    await max.waitFor()
     await desktop.waitForTimeout(400)
-    await press(desktop, desktop.getByRole('menuitemradio', { name: /^Max/ }))
+    await glide(desktop, { x: (await max.boundingBox())!.x + 40, y: from.y + from.height / 2 }, { ms: 300 })
+    await press(desktop, max)
+    await desktop.getByText('Max reasoning from the next step').waitFor()
     await desktop.waitForTimeout(400)
     // The session's card says what it runs on now.
     await glide(desktop, { x: 520, y: 470 })
@@ -227,6 +233,7 @@ if (want('model-menu')) {
     await desktop.locator('.thread-peek', { hasText: 'Claude Fable 5.2' }).waitFor()
     await desktop.waitForTimeout(1800)
   })
+  clearInterval(working)
   await desktop.mouse.move(900, 600)
 }
 

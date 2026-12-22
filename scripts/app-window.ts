@@ -126,6 +126,9 @@ export class AppWindow extends AppLocator {
     await this.run.eval('(setTimeout(() => location.reload(), 50), 1)')
     await sleep(1500)
     await this.locator('.sidebar').waitFor({ timeout: 30_000 })
+    // No window manager gives the filmed window its focus, and a window that is not in use reads nothing: what
+    // comes into the chat on screen would stand there as new.
+    await this.run.eval('(document.hasFocus = () => true, dispatchEvent(new Event("focus")), 1)')
   }
   screenshot() { return this.run.screenshot!() }
   /** The middle of what `css` leads to (the one whose words hold `text`) in the page framed by `frame`, in the window's own coordinates. */
