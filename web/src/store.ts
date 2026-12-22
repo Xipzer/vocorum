@@ -83,6 +83,10 @@ function readable(channel: Channel | undefined) {
   return !!(have & P.ADMINISTRATOR) || (have & want) === want
 }
 
+// Where a chat nobody shows may be cut: at its last hole. Not at the one a catch-up still has to look at (staleFrom):
+// what he sent meanwhile stands behind it, and cut there the chat came back as that one message until the hub answered.
+const lastHole = (page: ChannelMessages) => page.gaps?.findLast((g) => g.after !== page.staleFrom)?.before
+
 // A history read needs the original boundary until it settles. Keep one
 // continuous stretch: an unfinished send cannot be fetched again by paging.
 function retained(page: ChannelMessages, keep: number, cut?: string) {
@@ -1889,7 +1893,7 @@ class Store {
     // A page (including a failed read) may finish after the final pane closed.
     // Reopening removes the channel from hidden before it needs the older rows.
     if (!this.shown.has(channelId)) {
-      const cut = this.hidden.has(channelId) ? value.gaps?.at(-1)?.before : undefined
+      const cut = this.hidden.has(channelId) ? lastHole(value) : undefined
       value = retained(value, KEEP_HIDDEN, cut)
     }
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
@@ -2216,7 +2220,7 @@ class Store {
       // Gaps belong to the view that slept: opening the channel again starts from the newest.
       const current = this.data.messages[channelId]
       if (current) {
-        const closed = retained(current, KEEP_HIDDEN, current.gaps?.at(-1)?.before)
+        const closed = retained(current, KEEP_HIDDEN, lastHole(current))
         if (closed !== current) this.setMessages(channelId, closed)
       }
       this.catchUpOver(channelId)
