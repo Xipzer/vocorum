@@ -77,7 +77,13 @@ export type SelfCard = { onCustom: () => void; settings: () => void; addDevice?:
   panels?: Array<{ name: string; icon: IconName; count: number; open: () => void }> }
 
 export function selfSheet(user: User, self: SelfCard): SheetSpec {
-  return { title: 'Your profile', groups: [], cardClass: 'profile-sheet self-sheet whole', card: (finish) => <ProfileCard of={{ user }} channelId={null} finish={finish} self={self} /> }
+  return { title: 'Your profile', groups: [], cardClass: 'profile-sheet self-sheet whole', card: (finish) => <ProfileCard of={{ user }} channelId={null} finish={finish} self={self} />,
+    foot: (finish) => <div className="profile-dock">
+      <button onClick={() => chrome ? finish(self.settings) : self.settings()}>
+        <Icon name="gear" size={22} />
+        Settings
+      </button>
+    </div> }
 }
 
 function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; channelId: string | null; finish: (run: () => void) => void; self?: SelfCard; current?: () => boolean }) {
@@ -204,14 +210,6 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         {desktop && canMessage && <MessageField key={user.id} name={name} finish={finish} to={user.id} allowed={allowed} />}
         {self && !activity && <SelfSections self={self} finish={finish} />}
       </div>
-      {self && (
-        <div className="profile-dock">
-          <button onClick={() => chrome ? finish(self.settings) : self.settings()}>
-            <Icon name="gear" size={22} />
-            Settings
-          </button>
-        </div>
-      )}
     </>
   )
 }

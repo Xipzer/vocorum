@@ -16,7 +16,7 @@ for (const motion of ['reduce', 'no-preference'] as const)
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.user-panel-me').tap()
-      const sheet = p.locator('.sheet.self-sheet')
+      const sheet = p.locator('.sheet.self-sheet > .sheet-scroll')
       await sheet.waitFor()
       await p.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)))
       // What he reads: the box at the sheet's top edge, and how far into it. `start`: first scrolled

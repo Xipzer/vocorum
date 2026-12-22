@@ -216,6 +216,10 @@
 .sheet-layer.phone .sheet.self-sheet {
   padding-bottom: 0;
 }
+/* Its last row stands clear of the bar: the bar's 68, and 24 over it. */
+.self-sheet > .sheet-scroll {
+  padding-bottom: 92px;
+}
 .self-sheet .profile-banner {
   background: var(--accent) !important;
 }
@@ -308,17 +312,18 @@
   border-radius: 50%;
   background: var(--accent);
 }
-/* Last in the sheet and stuck to its foot as it scrolls (the sheet moves by a transform, under
-   which a fixed bar would scroll with it). Where Discord's stands: 24 above the screen's edge on a
-   phone with a home bar, 10 into its 34 (Discord iOS 2130/019: the dock's foot at 932 of 956),
-   else 16. */
+/* The sheet's foot bar (Sheet.tsx `foot`), over what scrolls in it. Where Discord's stands: 24 above the
+   screen's edge on a phone with a home bar, 10 into its 34 (Discord iOS 2130/019: the dock's foot at
+   932 of 956), else 16. */
 .self-sheet .profile-dock {
   --dock-foot: max(16px, env(safe-area-inset-bottom) - 10px);
-  position: sticky;
+  position: absolute;
   z-index: 1;
+  left: 0;
+  right: 0;
   bottom: var(--dock-foot);
   width: fit-content;
-  margin: 24px auto 0;
+  margin: 0 auto;
   display: flex;
   padding: 6px;
 }

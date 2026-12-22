@@ -217,6 +217,19 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* A card with a bar at its foot (spec.foot): what it holds scrolls in a box of its own and the bar stands
+   over it. Stuck to the foot of a sheet that scrolls itself, the bar jumped 56pt on an iPhone as the card
+   stepped back and came forward: WebKit measures a stuck foot in the scaled size. */
+.sheet-layer.phone .sheet.sheet.footed {
+  overflow: hidden;
+}
+.sheet-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.sheet-scroll:focus { outline: none; }
 .sheet-layer.phone :is(.grab, .sheet-head) {
   touch-action: none;
 }

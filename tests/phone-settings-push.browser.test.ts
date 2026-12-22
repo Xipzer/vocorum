@@ -185,7 +185,7 @@ for (const theme of ['vocorum', 'dark']) {
     const p = await open(reduce ? 'reduce' : 'no-preference', theme)
     try {
       const layer = p.locator('.settings-layer')
-      const profile = p.locator('.self-sheet')
+      const profile = p.locator('.self-sheet > .sheet-scroll')
       await profile.evaluate(el => { el.scrollTop = 47 })
       await p.getByRole('button', { name: 'Appearance', exact: true }).tap()
       await p.locator(page).waitFor()
