@@ -233,10 +233,10 @@ const passed = new Set<string>()
 let reading = false
 takesTurns('note', (channelId) => reading ? ['0'] : !keepsNonces() ? [] : [
   ...[...ending].flatMap(([nonce, chat]) => (chat === channelId ? [nonce] : [])),
-  ...sentIn(channelId).flatMap((d) => (d.wanted && !passed.has(d.key) && (notes.get(d.key)?.sending || (goesAgain() && (!holdsUnsent() || fresh.has(d.key)))) ? [d.nonce!] : [])),
+  ...sentIn(channelId).flatMap((d) => (d.wanted && !passed.has(d.key) && (notes.get(d.key)?.sending || resuming === 'all' || (goesAgain() && (!holdsUnsent() || fresh.has(d.key)))) ? [d.nonce!] : [])),
 ])
 /** One that waits is tried again soon, by itself. */
-const goesAgain = () => resuming || timer !== undefined || parked.length > 0
+const goesAgain = () => Boolean(resuming) || timer !== undefined || parked.length > 0
 
 let timer: number | undefined
 let failures = 0
@@ -266,10 +266,11 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
   // Storage kept less of it than was written. An upload the hub already has can still go.
   const cut = given.revision?.size !== undefined && given.revision.size !== given.blob.size
   let d: VoiceDraft = { ...again, key, nonce, wanted: bySelf }
-  passed.delete(key)
+  const quiet = Boolean(how.quiet)
+  // Tried again by itself, it still holds nothing back: a line that swallows it would hold the words at each try.
+  if (!quiet) passed.delete(key)
   set(key, { draft: d, sending: true })
   ended(nonce)
-  const quiet = Boolean(how.quiet)
   const channelId = voiceChannel(key)
   // A post joins a public thread. A new press there can opt back in; an
   // outstanding upload or an automatic resend must not undo a later leave.
@@ -500,37 +501,52 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
 
 // Pressed a moment ago and still being tried, where he sends what waits himself (unsent.ts).
 const fresh = new Set<string>()
-const later = () => {
+const untimed = () => {
   window.clearTimeout(timer)
+  timer = undefined
+}
+const later = () => {
+  untimed()
   if (holdsUnsent() && failures >= HOLD_AFTER) {
     fresh.clear()
     turnsMoved()
     return heldChanged()
   }
-  timer = window.setTimeout(() => void resumeVoice(), RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)])
+  timer = window.setTimeout(() => { timer = undefined; void resumeVoice() }, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)])
 }
 
-let resuming = false
+// `all`: also those that waited for his press. `again`: asked for while one was going, and with which.
+let resuming: false | 'fresh' | 'all' = false
+let again: boolean | undefined
 // Those behind a message that is not through yet: the notes of other chats do not wait for that one.
 let parked: VoiceDraft[] = []
 const behind = (d: VoiceDraft) => waitsTurn('note', voiceChannel(d.key), d.nonce!)
 /** Every note he sent that the hub has not answered goes again, in any chat, oldest first, until one cannot reach the hub. */
 export async function resumeVoice(all = !holdsUnsent()) {
   const state = store.data.state
-  if (resuming || !state || !keepsNonces()) return
-  resuming = true
+  if (!state || !keepsNonces()) return
+  if (resuming) {
+    again ||= all
+    return
+  }
+  resuming = all ? 'all' : 'fresh'
   parked = []
-  window.clearTimeout(timer)
-  timer = undefined
+  untimed()
   try {
     const mine = voiceKey(inputHub(state), state.me.id, '')
     const waiting = (await keptVoice()).filter((d) => (all || fresh.has(d.key)) && d.wanted === true && isSent(d) && d.key.startsWith(mine)).sort((a, b) => (BigInt(a.nonce!) < BigInt(b.nonce!) ? -1 : 1))
+    // Pressed for: one that must wait its turn still goes when that comes.
+    if (all && holdsUnsent()) for (const d of waiting) fresh.add(d.key)
     for (const d of waiting) {
-      if (behind(d)) parked.push(d)
+      // One behind another that waits keeps its place too.
+      if (behind(d) || parked.some((p) => voiceChannel(p.key) === voiceChannel(d.key))) parked.push(d)
       else if ((await deliverVoice(d, { quiet: true })) === 'waiting') return
     }
   } finally {
     resuming = false
+    const next = again
+    again = undefined
+    if (next !== undefined) void resumeVoice(next)
     turnsMoved()
   }
 }
@@ -595,7 +611,10 @@ if (typeof window !== 'undefined') {
       confirmVoice(message.id)
       sendFeedback(nonce, 'success')
       seen.add(d.key)
-      if (note.sending) return awaitingReply.get(d.key)?.()
+      if (note.sending) {
+        awaitingReply.get(d.key)?.()
+        return turnsMoved()
+      }
       void saveVoice(d.key, undefined, undefined, undefined, { draft: d }).catch(() => {})
       letGo(d)
       set(d.key, NONE)
@@ -657,10 +676,12 @@ if (typeof window !== 'undefined') {
     count: () => [...notes.values()].filter(({ draft: d, sending }) => d?.wanted && !sending && !fresh.has(d.key) && !seen.has(d.key) && isSent(d) && voiceOwner(d.key)()).length,
     send: () => {
       failures = 0
+      passed.clear()
       void resumeVoice(true)
     },
     hold: () => {
-      window.clearTimeout(timer)
+      untimed()
+      again = undefined
       fresh.clear()
       turnsMoved()
     },

@@ -125,3 +125,92 @@ for (const end of ['refused', 'lost'] as const) test.skipIf(!ready)(`a note that
     await expect.poll(() => hub(p, s.id), { timeout: 40_000 }).toEqual(['words', 'note'])
   } finally { await s.end() }
 }, 90_000)
+
+// Each upload of a note asks `say` what becomes of it.
+async function notesDoor(p: Page, say: (nth: number) => 'open' | 'lost' | Promise<void>) {
+  let nth = 0
+  await p.context().route('**/client/uploads*', async (r) => {
+    const what = say(nth++)
+    if (what === 'lost') return r.abort().catch(() => {})
+    if (what !== 'open') await what
+    await r.fallback().catch(() => {})
+  })
+}
+const chat = async (name: string) => { const t = await f.demo.kimaki.threads.create({ name }); await t.send('Ready'); return t.id }
+const open = async (p: Page, id: string) => { await f.go(p, `#/c/${id}`); await p.getByRole('button', { name: 'Record a voice message' }).waitFor() }
+
+test.skipIf(!ready)('where he sends what waits himself, Send all keeps the order too', async () => {
+  const id = await chat('He sends it all himself'), p = await f.page('desktop', { 'send:hold': '1' })
+  let away = true
+  await p.context().route(/\/client\/(uploads|channels\/\d+\/messages)(\?|$)/, (r) => (away && r.request().method() === 'POST' ? r.abort() : r.fallback()))
+  try {
+    await open(p, id)
+    await note(p)
+    await type(p, 'the words')
+    await row(p, 'the words').getByText('Waiting to send').waitFor({ timeout: 25_000 })
+    await expect.poll(() => p.getByRole('button', { name: 'Send all' }).count(), { timeout: 25_000 }).toBeGreaterThan(0)
+    away = false
+    await row(p, 'the words').getByRole('button', { name: 'Send all' }).click()
+    await expect.poll(async () => (await hub(p, id)).length, { timeout: 20_000 }).toBe(2)
+    expect(await hub(p, id)).toEqual(['note', 'words'])
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!ready)('where he sends what waits himself, Send all also sends a note that stands behind words', async () => {
+  const id = await chat('Words before the note'), p = await f.page('desktop', { 'send:hold': '1' })
+  let away = true
+  await p.context().route(/\/client\/(uploads|channels\/\d+\/messages)(\?|$)/, async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback()
+    if (away) return r.abort()
+    if (r.request().url().includes('/messages')) await new Promise((go) => setTimeout(go, 1_500)) // The note comes to its turn while these go.
+    await r.fallback().catch(() => {})
+  })
+  try {
+    await open(p, id)
+    await type(p, 'the words')
+    await note(p)
+    await row(p, 'the words').getByText('Waiting to send').waitFor({ timeout: 25_000 })
+    await expect.poll(() => p.getByRole('button', { name: 'Send all' }).count(), { timeout: 25_000 }).toBeGreaterThan(0)
+    away = false
+    await p.getByRole('button', { name: 'Send all' }).last().click()
+    await expect.poll(() => hub(p, id), { timeout: 20_000 }).toEqual(['words', 'note'])
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!ready)('a note whose next try came while another was going is tried again, and holds nothing back for good', async () => {
+  const [one, two] = [await chat('One goes slowly'), await chat('Two waits')], p = await f.page('desktop')
+  let release = () => {}
+  const slow = new Promise<void>((go) => { release = go })
+  // The first note is lost, then goes slowly; the second is lost meanwhile.
+  await notesDoor(p, (nth) => (nth === 0 || nth === 2 ? 'lost' : nth === 1 ? slow : 'open'))
+  try {
+    await open(p, one)
+    await note(p)
+    await p.waitForTimeout(2_500)
+    await open(p, two)
+    await note(p)
+    await p.waitForTimeout(5_000)
+    await p.evaluate(() => window.dispatchEvent(new Event('online')))
+    await p.waitForTimeout(500)
+    release()
+    await expect.poll(() => hub(p, one), { timeout: 10_000 }).toEqual(['note'])
+    await type(p, 'the words')
+    await expect.poll(() => hub(p, two), { timeout: 15_000 }).toEqual(['note', 'words'])
+  } finally { release(); await p.context().close() }
+}, 90_000)
+
+test.skipIf(!ready)('a note the hub did not take holds nothing back while it is tried again', async () => {
+  const id = await chat('Tried again'), p = await f.page('desktop')
+  let release = () => {}
+  const slow = new Promise<void>((go) => { release = go })
+  await notesDoor(p, (nth) => (nth === 0 ? 'lost' : slow))
+  try {
+    await open(p, id)
+    await note(p)
+    await p.waitForTimeout(3_000)
+    await type(p, 'the words')
+    await expect.poll(() => hub(p, id), { timeout: 5_000 }).toEqual(['words'])
+    release()
+    await expect.poll(() => hub(p, id), { timeout: 15_000 }).toEqual(['words', 'note'])
+  } finally { release(); await p.context().close() }
+}, 60_000)
