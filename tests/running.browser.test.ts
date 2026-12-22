@@ -158,3 +158,15 @@ check('in the phone app a hold opens a run\'s menu, Select starts a selection wi
     expect(calls).toHaveLength(2)
   } finally { await p.context().close() }
 }, 60_000)
+
+check('chosen runs that touch are one block with round ends, with or without the pointer on them', async () => {
+  const { p, list } = await dashboard()
+  try {
+    const rows = list.locator('.run-row')
+    const corners = () => rows.evaluateAll((all) => all.map((r) => { const c = getComputedStyle(r); return [c.borderTopLeftRadius, c.borderBottomLeftRadius].map((x) => x !== '0px') }))
+    for (const n of [0, 1]) await rows.nth(n).locator('.run-pick').click()
+    expect((await corners()).slice(0, 2)).toEqual([[true, false], [false, true]])
+    await p.mouse.move(2, 2)
+    expect(await corners()).toEqual([[true, false], [false, true], [false, false]])
+  } finally { await p.context().close() }
+}, 60_000)

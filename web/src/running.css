@@ -17,6 +17,11 @@
 .run-group:hover b { color: var(--text-strong); }
 .run-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, min(38%, 248px)) 60px; column-gap: 8px; align-items: center; padding-block: 7px; }
 .run-row[data-selected=true] { background: var(--fill-selected); }
+/* On the page, chosen rows that touch are one block, rounded at its ends only, also under the pointer. */
+.overview .run-row[data-selected=true] { border-radius: var(--r-control); box-shadow: none; }
+.overview .run-row[data-selected=true] + .run-row { box-shadow: none; }
+.overview .run-row[data-selected=true] + .run-row[data-selected=true] { border-top-left-radius: 0; border-top-right-radius: 0; }
+.overview .run-row[data-selected=true]:has(+ .run-row[data-selected=true]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .run-row .ov-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .run-row .ov-line { margin: 0; overflow-wrap: anywhere; }
 .run-row > :not(.run-pick,.ov-main,.run-model,.ov-age,.run-tools) { grid-column: 2 / -1; }
