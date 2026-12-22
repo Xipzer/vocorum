@@ -12,6 +12,7 @@ const fresh = new Set<string>()
 const sources = new Map<string, () => unknown>()
 const ownersOnly = new Set<string>()
 let owner: string | undefined
+let failed = false
 
 function whose() {
   const { state } = store.data, now = state ? `${state.bot.id}:${state.me.id}` : undefined
@@ -55,8 +56,10 @@ function drop(name: string) {
   try { localStorage.removeItem(PREFIX + name) } catch { /* nothing is kept there */ }
 }
 
-/** After a part could not be drawn: what was kept may be why, and would be so again at each opening. */
+/** After the app could not be drawn: what was kept may be why, and would be so again at each opening. Nor is what this
+ *  window has of it written again as he presses Reload: that may be the same. */
 export function forgetLastRead() {
+  failed = true
   try { for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) drop(key.slice(PREFIX.length)) } catch { /* nothing is kept there */ }
   for (const name of held.keys()) held.set(name, null)
   fresh.clear()
@@ -65,7 +68,7 @@ export function forgetLastRead() {
 /** Written as the app is put away, not at each answer. */
 function write() {
   // Signed out meanwhile, here or in another window: nothing of him is written again.
-  if (!whose() || lastOwner() !== owner || store.data.pendingAccess) return
+  if (failed || !whose() || lastOwner() !== owner || store.data.pendingAccess) return
   for (const [name, source] of sources) {
     const value = source()
     if (value !== null && value !== undefined) { held.set(name, { at: Date.now(), value }); fresh.add(name) }

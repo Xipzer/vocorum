@@ -177,6 +177,8 @@ test.skipIf(!ready)('what was kept and cannot be drawn is let go: one Reload, an
     await p.getByText('Something went wrong').waitFor()
     await p.getByRole('button', { name: 'Reload', exact: true }).click()
     await p.locator('.chat-header').waitFor()
+    // Nor did the failed window write down again what it had, as it went.
+    expect(await p.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('lastRead:')))).toEqual([])
     await it.show('Services')
     await panel(p).getByText('shop-web').first().waitFor()
   } finally { it.release(); await p.context().close() }
