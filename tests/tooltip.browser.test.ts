@@ -127,3 +127,27 @@ test.skipIf(!behaviour)('a wrapped shortcut fits below the button and follows ke
     await expect.poll(() => p.locator('.tip').allTextContents()).toEqual([expect.stringMatching(/^Agents/)])
   } finally { await p.context().close() }
 })
+
+test.skipIf(!behaviour)('a press in the moment the pointer arrives leaves no label behind, in the corner or anywhere', async () => {
+  const p = await f.page('desktop', {}, {})
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.agents-button').waitFor()
+    await p.mouse.move(600, 300)
+    // Both before the page draws, as on a busy machine: where every label drawn in the next frames stood.
+    const drawn = (first: string | null) => p.evaluate(async (first) => {
+      const at = (s: string) => document.querySelector(s)!
+      const over = (el: Element) => el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+      const frame = () => new Promise((done) => requestAnimationFrame(done))
+      if (first) { over(at(first)); await frame(); await frame() }
+      const seen: string[] = []
+      over(at('.agents-button'))
+      at('.agents-button').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }))
+      for (let i = 0; i < 6; i++) { await frame(); const tip = document.querySelector('.tip'); if (tip) seen.push(`${tip.textContent} at ${(tip as HTMLElement).style.left || 'the corner'}`) }
+      return seen
+    }, first)
+    expect(await drawn(null)).toEqual([])
+    // Nor over the control whose label was up before it.
+    expect(await drawn('.machines-button')).toEqual([])
+  } finally { await p.context().close() }
+})

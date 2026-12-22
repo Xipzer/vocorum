@@ -40,11 +40,16 @@ export function explain(el: HTMLElement | null) {
 export function Tooltips() {
   const [tip, setTip] = useState<Tip | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  const placed = useRef<HTMLElement | null>(null)
   // The portal's frame excludes window chrome and safe areas. Intersect it with what is
   // visible when zoomed or when a keyboard covers the foot of the window.
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el || !tip || tip.out) return
+    if (!el || !tip) return
+    // Hidden before it was ever drawn (a press right as the pointer arrives): it has no place yet,
+    // and would fade out in the window's corner, or over the control that had a label before it.
+    if (tip.out) return el.dataset['side'] && placed.current === tip.anchor ? undefined : setTip(null)
+    placed.current = tip.anchor
     const frame = el.parentElement!
     const view = window.visualViewport
     const place = () => {
