@@ -312,7 +312,10 @@ describe.skipIf(!built)('the app between two hubs', () => {
     const [mine, fresh] = [(await a.list()).me, (await c.list()).me]
     expect((await row(c)).label).toBe('Sam')
     for (const x of [a, b, c]) expect((await row(x)).devices.find((d: any) => d.id === fresh)).toMatchObject({ approvedBy: mine, since: expect.any(Number) })
-    expect((await b.do('messages', { dock })).lines.at(-1)).toMatchObject({ line: 'added', device: fresh, by: mine, mine: false })
+    // Its name comes after it, and the line takes it.
+    await all([b, c], async () => (await b.do('messages', { dock })).lines.at(-1).name !== null)
+    expect((await b.do('messages', { dock })).lines.at(-1)).toMatchObject({ line: 'added', device: fresh, name: 'Home desktop', by: mine, mine: false })
+    expect((await c.do('messages', { dock })).lines).toMatchObject([{ line: 'added', device: fresh, name: 'Home desktop', by: mine, mine: true }])
     await a.do('sync')
     expect(((await a.list()) as any).own.devices.find((d: any) => d.device === device)).toMatchObject({ name: 'Home desktop', in: true, me: false, dockId: fresh })
     await a.do('send', { dock, text: 'half a line' })
@@ -326,6 +329,8 @@ describe.skipIf(!built)('the app between two hubs', () => {
     await both(async () => (await row(a)).state === 'undocked')
     expect((await a.do('messages', { dock })).lines.at(-1)).toMatchObject({ line: 'undocked', by: null })
     expect((await b.do('messages', { dock })).lines.at(-1)).toMatchObject({ line: 'undocked', mine: true })
+    // The chat is still there to read.
+    for (const x of [a, b]) expect(await row(x)).toMatchObject({ state: 'undocked', compared: true })
   }, 180_000)
 
   it('words the friend never got stay in the chat as not delivered when he undocks', async () => {

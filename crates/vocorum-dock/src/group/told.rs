@@ -90,6 +90,11 @@ impl Identity {
         Ok(self.provider.set_meta("info", &tell)?)
     }
 
+    /// What this device tells of itself, also before it did.
+    pub fn tells(&self) -> Result<Told, DockError> {
+        Ok(Told::read(&self.info()?, 0))
+    }
+
     fn info(&self) -> Result<Tell, DockError> {
         let info = self.provider.meta("info")?.ok_or(DockError::Refused("this device has no name yet"))?;
         serde_json::from_slice(&info).map_err(|_| DockError::Malformed)

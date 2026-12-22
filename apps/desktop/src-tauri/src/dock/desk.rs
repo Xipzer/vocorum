@@ -2,14 +2,14 @@
 // a group to its end. One thing at a time, in the hub's order. What must outlast the app is in the store before it is
 // sent; what the hub was told twice it answers the same way twice.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE_NO_PAD}, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use vocorum_dock::group::{copied, delete_history, entry_label, frame, is_own, undock, unframe, Confirmation, Contest, DockGroup, Event, Identity, JoinAs, Kind, Taken, Trust};
+use vocorum_dock::group::{copied, delete_history, entry_label, frame, is_own, undock, unframe, Confirmation, Contest, DockGroup, Event, Identity, JoinAs, Kind, Taken, Told, Trust};
 use vocorum_dock::sas::DeviceInfo;
 
 use super::codes;
@@ -144,8 +144,17 @@ pub(super) fn here(me: &Identity, dock: &str) -> Result<DockGroup, String> {
   DockGroup::load(me, dock).map_err(say)?.ok_or_else(|| "not-in-dock".into())
 }
 
-fn names(group: &DockGroup) -> HashMap<String, String> {
-  group.told().iter().filter_map(|(id, t)| Some((id.clone(), t.name.clone()?))).collect()
+// This device's own is known before it told it: in a group of one there is nobody to tell.
+fn told(me: &Identity, group: &DockGroup) -> BTreeMap<String, Told> {
+  let mut told = group.told().clone();
+  if let Ok(mine) = me.tells() {
+    told.entry(me.id().to_owned()).or_insert(mine);
+  }
+  told
+}
+
+fn names(me: &Identity, group: &DockGroup) -> HashMap<String, String> {
+  told(me, group).into_iter().filter_map(|(id, t)| Some((id, t.name?))).collect()
 }
 
 /// The kind of this computer, as the friend is told it.
@@ -328,9 +337,11 @@ impl Shelf {
           let label = entry_label(me, dock).map_err(say)?;
           let group = DockGroup::join(me, trust, dock, welcome, JoinAs::Added).map_err(|e| format!("{LATER}{e}"))?;
           set(me, &format!("label:{dock}"), label.as_ref())?;
-          let (id, by) = (me.id().to_owned(), note(me, "approver")?);
-          set(me, &format!("who:{dock}"), Some(&HashMap::from([(id, Since { at: Some(now()), by })])))?;
-          return self.mark(dock, "docked", None, &names(&group), None);
+          let (id, by): (_, Option<String>) = (me.id().to_owned(), note(me, "approver")?);
+          set(me, &format!("who:{dock}"), Some(&HashMap::from([(id.clone(), Since { at: Some(now()), by: by.clone() })])))?;
+          // The code of this dock was compared on another device.
+          let names = names(me, &group);
+          return self.mark(dock, "added", Some(&id), &names, by.as_deref());
         }
       },
     };
@@ -387,7 +398,7 @@ impl Shelf {
   fn take_sealed(&mut self, dock: &str, body: &[u8], sealed_change: bool, confirm: Option<&str>, after: &mut After) -> Result<bool, String> {
     let mut group = here(&self.me, dock)?;
     let confirmation: Option<Confirmation> = confirm.and_then(|c| serde_json::from_str(c).ok());
-    let names = names(&group);
+    let names = names(&self.me, &group);
     let event = group.receive(&self.me, &mut self.trust, body, confirmation.as_ref()).map_err(say)?;
     match event {
       Event::Message { from, id, .. } | Event::Again { from, id } => {
@@ -765,7 +776,7 @@ impl<L: Line + 'static> Desk<L> {
         s.unbegun(&id)?;
       }
       let (Some(before), true) = (before, taken) else { return Ok(()) };
-      let (was, is, names, by) = (before.members(), here(&s.me, &id)?.members(), names(&before), s.me.id().to_owned());
+      let (was, is, names, by) = (before.members(), here(&s.me, &id)?.members(), names(&s.me, &before), s.me.id().to_owned());
       if was.len() == 1 && !is_own(&id) {
         return s.docked(&id);
       }
@@ -1316,8 +1327,9 @@ impl<L: Line + 'static> Desk<L> {
         }
         let last = last.map(|(text, at, mine)| json!({ "text": text.chars().take(GLIMPSE).collect::<String>(), "at": at, "mine": mine }));
         let read: i64 = note(&s.me, &format!("read:{dock}"))?.unwrap_or(0);
+        let told = group.as_ref().map(|g| told(&s.me, g)).unwrap_or_default();
         let devices: Vec<Value> = group.iter().flat_map(|g| g.members().into_iter().map(|id| {
-          let told = g.told().get(&id);
+          let told = told.get(&id);
           let person = s.trust.pins.get(&id).map(|p| p.person.clone());
           let since = who.get(&id);
           json!({ "id": id, "since": since.and_then(|w| w.at), "approvedBy": since.and_then(|w| w.by.clone()), "me": id == s.me.id(), "mine": person == mine, "name": told.and_then(|t| t.name.clone()), "kind": told.map(|t| t.kind), "missing": g.missing().get(&id).map_or(0, |m| m.len()) })
@@ -1334,7 +1346,8 @@ impl<L: Line + 'static> Desk<L> {
           "compare": s.runs.get(&dock).map(Run::shown),
           // The device that invited begins the code; the other one waits for it.
           "starts": note::<bool>(&s.me, &format!("starts:{dock}"))?.unwrap_or(false),
-          "compared": group.is_some() || s.me.kept_verified(&dock).map_err(say)?.is_some(),
+          // One that is over has neither left, and its lines still say that it was.
+          "compared": group.is_some() || s.me.kept_verified(&dock).map_err(say)?.is_some() || note::<Value>(&s.me, &format!("lines:{dock}"))?.is_some(),
           "devices": devices,
           "undelivered": s.me.store().outbox(&dock).map_err(say)?.into_iter().map(|q| q.id).chain(note::<Vec<Unsent>>(&s.me, &format!("unsent:{dock}"))?.unwrap_or_default().into_iter().map(|u| u.id)).chain(note::<Vec<String>>(&s.me, &format!("lost:{dock}"))?.unwrap_or_default()).collect::<Vec<_>>(),
           "stopped": s.trust.stopped.contains(&dock),
@@ -1367,7 +1380,16 @@ impl<L: Line + 'static> Desk<L> {
         Some(before) => store.message_at(&dock, before).map_err(say)?.unwrap_or(0),
         None => i64::MAX,
       };
-      let lines: Vec<Mark> = note::<Vec<Mark>>(&s.me, &format!("lines:{dock}"))?.unwrap_or_default().into_iter().filter(|l| l.at >= from && l.at < to).collect();
+      let mut lines: Vec<Mark> = note(&s.me, &format!("lines:{dock}"))?.unwrap_or_default();
+      // A device tells its name only once it is in: the line of its coming takes it from now, or from the line of its going.
+      let mut known: HashMap<String, String> = lines.iter().filter_map(|l| Some((l.device.clone()?, l.name.clone()?))).collect();
+      if let Some(group) = DockGroup::load(&s.me, &dock).map_err(say)? {
+        known.extend(names(&s.me, &group));
+      }
+      lines.retain(|l| l.at >= from && l.at < to);
+      for l in lines.iter_mut().filter(|l| l.name.is_none()) {
+        l.name = l.device.as_ref().and_then(|d| known.get(d).cloned());
+      }
       let mut out: Vec<Value> = page.into_iter().map(|m| json!({ "id": m.id, "device": m.sender, "mine": Some(&m.person) == mine.as_ref(), "text": m.text, "at": m.at, "copiedFrom": m.copied_from })).collect();
       out.extend(unsent.into_iter().filter(|_| before.is_none()).map(|u| json!({ "id": u.id, "device": me, "mine": true, "text": u.text, "at": u.at, "copiedFrom": null })));
       Ok(json!({ "messages": out, "lines": lines, "more": more }))
