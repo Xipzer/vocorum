@@ -166,6 +166,7 @@ test('every one-line rule gives way with an ellipsis or says it never shrinks', 
 // Each one is named with what bounds it; one that holds text of any length has a cap and text that
 // wraps or gives way inside it.
 const CONTENT_WIDE: Record<string, string> = {
+  'styles/06-markdown.css: .spoiler-block': 'a spoiler over a code block or a list, as wide as that up to the message (max-width: 100%); its text wraps',
   'styles/06-markdown.css: .codeblock': 'a code block, as wide as its widest line up to the message; the lines inside scroll (.codeblock pre)',
   'styles/07-buttons-containers.css: .container': 'a card in a message, as wide as its text up to the message: the text wraps',
   'styles/07-buttons-containers.css: .button .button-dots': 'three dots over a busy button',

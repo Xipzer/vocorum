@@ -111,6 +111,12 @@
   border-radius: var(--r-inline);
   cursor: pointer;
 }
+.spoiler-block {
+  display: flow-root;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0 4px;
+}
 .spoiler.shown {
   background: rgb(var(--tint-rgb) / 0.06);
   color: inherit;

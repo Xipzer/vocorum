@@ -16,7 +16,7 @@ import { P, THREAD_TYPES } from './access.ts'
 import { computers } from './computers.ts'
 import type { Hub } from './hub.ts'
 import { ownWords, speaksTo } from './own-words.ts'
-import { hideSpoilers } from './spoiler-text.ts'
+import { cutText, hideSpoilers } from './spoiler-text.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
@@ -84,7 +84,7 @@ const BUSY_TTL = 60 * 60_000
 export const PLAIN_MAX = 16_000
 // A spoiler's words are hidden, not only its bars removed (spoiler-text.ts).
 export function plainText(text: string): string {
-  return hideSpoilers(text.slice(0, PLAIN_MAX))
+  return hideSpoilers(cutText(text, PLAIN_MAX))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
     .replace(/^\s{0,3}(#{1,3}|-#|>{1,3}|[-*]|\d+\.)\s+/gm, '')

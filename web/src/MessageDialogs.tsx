@@ -8,6 +8,7 @@ import { useDestinations } from './destinations.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { useKept } from './kept.ts'
+import { hideSpoilers } from '../../src/spoiler-text.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { can, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
@@ -35,7 +36,7 @@ export function canStartThread(message: Message, channel: Channel | undefined) {
 
 export function CreateThreadDialog({ message, name, ctx, onClose }: { message: Message; name: string; ctx: MarkdownContext; onClose: () => void }) {
   // As Discord: the message's text names the thread until you change it.
-  const { value: { title }, change, send, cancel } = useKept(`thread:${message.id}`, () => ({ title: plain(message.content.trim().split('\n')[0]!, ctx.userName, ctx.channelName).trim().slice(0, 100) }))
+  const { value: { title }, change, send, cancel } = useKept(`thread:${message.id}`, () => ({ title: plain(hideSpoilers(message.content).trim().split('\n')[0]!, ctx.userName, ctx.channelName).trim().slice(0, 100) }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Cancelled while the hub was still creating it: the thread exists, but nobody is taken there.

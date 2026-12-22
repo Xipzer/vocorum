@@ -2,7 +2,7 @@
 // previews, sheet headers. Mentions become names, markdown marks go away.
 
 import type { Component, Message } from './api.ts'
-import { hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
+import { cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { goes } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
@@ -39,7 +39,7 @@ function preview(text: string, userName: Name = known.user, channelName: Name = 
   // Protect source characters in that range too, so they round-trip as text.
   const masked = displayText(text)
   // A spoiler stays hidden on one line too: its words, and any name in them, become "Spoiler".
-  let marked = hideSpoilers(masked.slice(0, PLAIN_MAX)).replace(
+  let marked = hideSpoilers(cutText(masked, PLAIN_MAX)).replace(
     /\\([^\w\s])|```[\s\S]*?```|(`{1,2})([\s\S]*?[^`])\2(?!`)|[\u{f0000}-\u{ffffd}]/gu,
     (part, escaped?: string, ticks?: string, code?: string) => {
       if (escaped) return save(escaped)

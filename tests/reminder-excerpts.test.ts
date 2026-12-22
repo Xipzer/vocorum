@@ -141,6 +141,10 @@ test.each([
   ['escaped marks', '\\|\\|literal\\|\\| and \\||literal\\||', '\\|\\|literal\\|\\| and \\||literal\\||'],
   ['inline code', '`||literal||` and ||hidden||', '`||literal||` and Spoiler'],
   ['fenced code', '```\n||literal||\n```', '``` ||literal|| ```'],
+  // Discord closes a spoiler at the nearest mark, in code or after a backslash too.
+  ['a mark in code inside it', '||alpha `||` bravo||', 'Spoiler` bravo||'],
+  ['an escaped mark inside it', '||alpha \\|| bravo||', 'Spoiler bravo||'],
+  ['a fence inside it', 'Read ||\n```\nhidden\n```\n|| later', 'Read Spoiler later'],
   ['explicit note', 'Read ||hidden|| later', 'Read Spoiler later', 'My own reminder'],
 ] as const)('reminder excerpts and due notices hide spoilers: %s', async (_case, content, expected, note: string = '') => {
   const target = await t.hub.twin.simulateUserMessage({ channelId: demo.website.id, userId: t.config.ownerUserId, content })
