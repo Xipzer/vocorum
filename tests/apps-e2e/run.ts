@@ -114,30 +114,6 @@ try {
   if (paired && run) {
     const page: AppRun = run
     await page.eval(`location.hash = '#/c/${channel.id}'`)
-    // Neither needs a microphone or a speaker, only the engine's own sound parts (the Linux app once shipped with none).
-    await check('reads a sound file', () => page.eval<string>(`(async () => {
-      const rate = 8000, n = rate, b = new DataView(new ArrayBuffer(44 + n * 2)), text = (at, s) => [...s].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)))
-      text(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true)
-      b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); text(36, 'data'); b.setUint32(40, n * 2, true)
-      for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.sin(i / 3) * 8000, true)
-      const audio = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })))
-      await new Promise((ok, no) => { audio.oncanplay = ok; audio.onerror = () => no(new Error('error ' + audio.error?.code)); setTimeout(() => no(new Error('nothing in 10 s')), 10000); audio.load() })
-      if (Math.abs(audio.duration - 1) > 0.1) throw new Error('its length is ' + audio.duration)
-      return audio.duration.toFixed(2) + ' s'
-    })()`))
-    if (linux) await check('records a sound', () => page.eval<string>(`(async () => {
-      const ctx = new AudioContext(), out = ctx.createMediaStreamDestination(), tone = ctx.createOscillator()
-      tone.connect(out); tone.start(); await ctx.resume()
-      const type = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)) // as recorder.ts chooses
-      if (!type) throw new Error('no kind of recording')
-      const rec = new MediaRecorder(out.stream, { mimeType: type }), parts = []
-      rec.ondataavailable = (e) => parts.push(e.data)
-      rec.start(); await new Promise((r) => setTimeout(r, 2000))
-      await new Promise((ok) => { rec.onstop = ok; rec.stop() })
-      const size = new Blob(parts).size
-      if (size < 2000) throw new Error('only ' + size + ' bytes of ' + rec.mimeType)
-      return size + ' bytes of ' + rec.mimeType
-    })()`))
     await check('sends a message', async () => {
       const text = `e2e sent ${tag}`
       await until('the message box', () => page.eval<boolean>(`Boolean(document.querySelector('.chat .composer textarea'))`))
@@ -212,6 +188,31 @@ try {
         return `${m.memoryMB} MB`
       })
     }
+    // After the memory checks too: a page that has played a sound holds about 13 MB more.
+    // Neither needs a microphone or a speaker, only the engine's own sound parts (the Linux app once shipped with none).
+    await check('reads a sound file', () => page.eval<string>(`(async () => {
+      const rate = 8000, n = rate, b = new DataView(new ArrayBuffer(44 + n * 2)), text = (at, s) => [...s].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)))
+      text(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true)
+      b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); text(36, 'data'); b.setUint32(40, n * 2, true)
+      for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.sin(i / 3) * 8000, true)
+      const audio = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })))
+      await new Promise((ok, no) => { audio.oncanplay = ok; audio.onerror = () => no(new Error('error ' + audio.error?.code)); setTimeout(() => no(new Error('nothing in 10 s')), 10000); audio.load() })
+      if (Math.abs(audio.duration - 1) > 0.1) throw new Error('its length is ' + audio.duration)
+      return audio.duration.toFixed(2) + ' s'
+    })()`))
+    if (linux) await check('records a sound', () => page.eval<string>(`(async () => {
+      const ctx = new AudioContext(), out = ctx.createMediaStreamDestination(), tone = ctx.createOscillator()
+      tone.connect(out); tone.start(); await ctx.resume()
+      const type = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)) // as recorder.ts chooses
+      if (!type) throw new Error('no kind of recording')
+      const rec = new MediaRecorder(out.stream, { mimeType: type }), parts = []
+      rec.ondataavailable = (e) => parts.push(e.data)
+      rec.start(); await new Promise((r) => setTimeout(r, 2000))
+      await new Promise((ok) => { rec.onstop = ok; rec.stop() })
+      const size = new Blob(parts).size
+      if (size < 2000) throw new Error('only ' + size + ' bytes of ' + rec.mimeType)
+      return size + ' bytes of ' + rec.mimeType
+    })()`))
     // After the memory checks: 40 MB pass through the page here.
     await check('sends a 40 MB file to the hub in pieces', async () => {
       const result = await page.eval<{ status: number; body: string; kept: boolean }>(`(async () => {
