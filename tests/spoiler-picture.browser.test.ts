@@ -116,3 +116,19 @@ for (const size of ['phone', 'desktop'] as const) {
     }
   }, 60_000)
 }
+
+// One nobody could read has neither a small copy nor a size: covered, it had no height, and could not be opened.
+test.skipIf(!behaviour)('a covered picture that cannot be read has a place to tap, and says so once open', async () => {
+  const torn = (await f.demo.kimaki.send({ content: 'Torn on the way', files: [new AttachmentBuilder(Buffer.from('not a picture'), { name: 'SPOILER_torn.png' })] })).id
+  const p = await f.page('phone', { theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const row = p.locator(`#m-${torn}`), cell = row.locator('.media-cell.spoiler')
+    await cell.locator('span.covered-still').waitFor({ state: 'attached' })
+    const r = (await cell.boundingBox())!
+    expect(r.width).toBeGreaterThan(200)
+    expect(r.height).toBeGreaterThanOrEqual(160)
+    await cell.getByRole('button', { name: 'Show spoiler' }).click()
+    await row.locator('.media-cell.failed').waitFor()
+  } finally { await p.context().close() }
+}, 60_000)

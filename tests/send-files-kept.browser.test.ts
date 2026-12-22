@@ -2,6 +2,7 @@
 // is free, and it goes whatever becomes of the page. Before, it lived in the page's memory until then: a reload
 // or a closed window left it a draft again, and that chat took no other message meanwhile. Synthetic files.
 import type { Page, Request } from 'playwright-core'
+import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
@@ -353,3 +354,27 @@ test.skipIf(!behaviour)('a file that was refused goes up again after a reload: w
   } finally { await s.end() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a covered picture he sends stays covered on its way, once sent and after a reload, and its name is nowhere', async () => {
+  const s = await scene('Covered and sent')
+  const { p } = s, asked: string[] = []
+  p.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/attachments/')) asked.push(u.pathname) })
+  const covered = () => row(p, 'Look here').evaluate((el) => ({ cover: el.querySelectorAll('.media-cell.spoiler').length, named: /zebra/.test(el.outerHTML) }))
+  try {
+    const png = await sharp({ create: { width: 600, height: 400, channels: 3, background: '#c33' } }).png().toBuffer()
+    await p.locator('.composer > input[type=file]').first().setInputFiles([{ name: 'SPOILER_zebra.png', mimeType: 'image/png', buffer: png }])
+    await say(p, 'Look here')
+    await expect.poll(covered).toEqual({ cover: 1, named: false })
+    s.gate.open = true
+    await expect.poll(async () => (await s.hub()).length, { timeout: 15_000 }).toBe(1)
+    // The hub's own small copy, by its id alone.
+    await expect.poll(() => asked.length).toBeGreaterThan(0)
+    expect(await covered()).toEqual({ cover: 1, named: false })
+    await p.reload()
+    await expect.poll(covered).toEqual({ cover: 1, named: false })
+    expect(asked.filter((path) => !/^\/attachments\/\d+$/.test(path))).toEqual([])
+    await row(p, 'Look here').getByRole('button', { name: 'Show spoiler' }).click()
+    // (WebKit behind the tests' gate sends a file without its bytes: there it opens as one that cannot be read.)
+    await row(p, 'Look here').locator('.media-cell:not(.spoiler)').waitFor()
+    expect(await row(p, 'Look here').innerHTML()).toContain('zebra')
+  } finally { await s.end() }
+}, 60_000)
