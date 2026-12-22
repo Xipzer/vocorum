@@ -8,12 +8,12 @@
 // A log is asked for when the app asks (MACHINE_LOG {request, lines}) and answered by the bot with
 // PUT /hub/machines/log/<request>; every line passes the secret masker.
 
-import crypto from 'node:crypto'
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import { MachineAsk } from './machine-ask.ts'
 import { maskSecrets } from './mask-secrets.ts'
 
 export const STATS_FEATURE = 'machine-stats'
@@ -42,9 +42,11 @@ export class MachineLive {
   private starting = new Set<string>()
   private first: { done: Promise<void>; go: () => void; timer: NodeJS.Timeout } | null = null
   private stopper: NodeJS.Timeout | null = null
-  private logs = new Map<string, { machine: string; done: (lines: LogLine[]) => void }>()
+  private readonly log: MachineAsk<LogLine[]>
 
-  constructor(private readonly hub: Hub) {}
+  constructor(private readonly hub: Hub) {
+    this.log = new MachineAsk(hub, { event: 'MACHINE_LOG', feature: LOG_FEATURE, waitMs: LOG_MS, away: { status: 409, message: 'The machine is offline, or its Kimaki does not send its log yet' } })
+  }
 
   stop() {
     if (this.stopper) clearTimeout(this.stopper)
@@ -121,12 +123,11 @@ export class MachineLive {
     }
     let params: Record<string, string> | null
     if ((params = match('/hub/machines/log/:request', pathname)) && req.method === 'PUT') {
-      const waiting = this.logs.get(params['request']!)
-      if (!waiting || waiting.machine !== name) throw new HttpError(404, 'No log was asked for under that id')
+      const done = this.log.asked(params['request']!, name)
       const body = await readJson(req)
       const lines = Array.isArray(body['lines']) ? body['lines'] : bad('lines must be a list')
       const levels = new Set(['info', 'warn', 'error'])
-      waiting.done(lines.slice(-LOG_LINES).map((l, i) => {
+      done(lines.slice(-LOG_LINES).map((l, i) => {
         const o = l as Record<string, unknown>
         if (!o || typeof o !== 'object' || typeof o['text'] !== 'string') bad(`lines[${i}].text must be text`)
         return { at: finite(o['at']) ? (o['at'] as number) : 0, level: levels.has(o['level'] as string) ? (o['level'] as LogLine['level']) : 'info', text: maskSecrets((o['text'] as string).slice(0, 4096)) }
@@ -151,18 +152,7 @@ export class MachineLive {
       }) }
     }
     const machine = decodeURIComponent(pathname.split('/')[3]!).toLowerCase()
-    const request = crypto.randomBytes(9).toString('base64url')
-    const answer = new Promise<LogLine[] | null>((resolve) => {
-      const timer = setTimeout(() => (this.logs.delete(request), resolve(null)), LOG_MS)
-      this.logs.set(request, { machine, done: (lines) => (clearTimeout(timer), this.logs.delete(request), resolve(lines)) })
-    })
-    if (this.dispatch(machine, 'MACHINE_LOG', { request, lines: LOG_LINES }, LOG_FEATURE) === 0) {
-      this.logs.delete(request)
-      throw new HttpError(409, 'The machine is offline, or its Kimaki does not send its log yet')
-    }
-    const lines = await answer
-    if (!lines) throw new HttpError(504, 'The machine did not answer in time')
-    return { lines }
+    return { lines: await this.log.ask(machine, { lines: LOG_LINES }) }
   }
 }
 

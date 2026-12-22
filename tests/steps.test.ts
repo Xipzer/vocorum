@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import type { Message } from '../web/src/api.ts'
-import { isToolOnly, stepLines, stepText, thoughtStep } from '../web/src/steps.ts'
+import { isToolOnly, stepEntries, stepLines, stepText, thoughtStep, wholeSteps } from '../web/src/steps.ts'
 
 const fixture: Record<string, string[]> = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/kimaki-steps.json'), 'utf8'))
 const bot = (content: string, i: number) => ({ id: String(i), content, author: { id: '1', username: 'kimaki', bot: true }, attachments: [], embeds: [], components: [], timestamp: '2026-08-01T10:00:00Z', type: 0 }) as unknown as Message
@@ -49,4 +49,31 @@ test('prose that starts with "thought" is not a step, and tool lines are not tho
   expect(isToolOnly(bot('thought · 34s · Check the cache', 0))).toBe(false)
   expect(thoughtStep('-# ┣ shell _thinking about it_')).toBeNull()
   expect(thoughtStep('┣ bash _ls_')).toBeNull()
+})
+
+test('a stretch its machine told keeps the lines only the chat has, each where it came, and says nothing twice', () => {
+  const at = (ms: number) => String(BigInt(ms) << 22n)
+  const line = (ms: number, content: string) => ({ ...bot(content, 0), id: at(ms) }) as Message
+  const chat = stepEntries([
+    line(1_100, '-# thought · 4s · Look first'),
+    line(2_300, '-# ┣ shell _Build it_ (background)\n-# ┣ shell _Run the check_'),
+    line(5_000, '-# shell finished: Build it'),
+    line(6_200, '-# ┣ shell _Run the check_'),
+  ])
+  const T = 1_420_070_400_000
+  const told = [
+    { id: 'p/1/0', at: T + 1_000, line: '-# thought · 5s · Look first', text: 'Look first, then build.' },
+    { id: 't/1/a', at: T + 1_500, line: '-# ┣ read _notes.md_' },
+    { id: 't/1/b', at: T + 2_000, line: '-# ┣ shell _Build it_ (background)' },
+    { id: 't/1/c', at: T + 2_200, line: '-# ┣ shell _Run the check_' },
+    { id: 't/2/d', at: T + 6_000, line: '-# ┣ shell _Run the check_' },
+  ]
+  expect(wholeSteps(chat, told)).toEqual([
+    { id: 'p/1/0', line: '-# thought · 5s · Look first', text: 'Look first, then build.' },
+    { id: 't/1/a', line: '-# ┣ read _notes.md_' },
+    { id: 't/1/b', line: '-# ┣ shell _Build it_ (background)' },
+    { id: 't/1/c', line: '-# ┣ shell _Run the check_' },
+    { id: at(5_000), line: '-# shell finished: Build it' },
+    { id: 't/2/d', line: '-# ┣ shell _Run the check_' },
+  ])
 })

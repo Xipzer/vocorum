@@ -71,6 +71,7 @@ import { Telemetry } from './telemetry.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
 import { Routines } from './routines.ts'
 import { ThreadNames } from './thread-names.ts'
+import { ThreadStepsReader } from './thread-steps.ts'
 import { WorkspaceItems } from './workspace-items.ts'
 import { PlanUsage } from './plan-usage.ts'
 import { postSpoken } from './talk-post.ts'
@@ -194,6 +195,7 @@ export class Hub {
   readonly stepUp: StepUp
   readonly terminal: Terminal
   readonly machineLive: MachineLive
+  readonly threadSteps: ThreadStepsReader
   readonly machineProjects: MachineProjects
   readonly threadNames: ThreadNames
   readonly workspace: WorkspaceItems
@@ -396,6 +398,7 @@ export class Hub {
     this.stepUp = new StepUp(this)
     this.terminal = new Terminal(this)
     this.machineLive = new MachineLive(this)
+    this.threadSteps = new ThreadStepsReader(this)
     this.machineProjects = new MachineProjects(this)
     this.threadNames = new ThreadNames(this)
     this.workspace = new WorkspaceItems(this)
@@ -929,6 +932,7 @@ export class Hub {
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname === '/hub/jobs' || pathname.startsWith('/hub/jobs/')) return sendJson(res, 200, await this.jobs.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/steps/')) return sendJson(res, 200, await this.threadSteps.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/machines/')) return sendJson(res, 200, await this.machineLive.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/projects/')) return sendJson(res, 200, await this.machineProjects.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))

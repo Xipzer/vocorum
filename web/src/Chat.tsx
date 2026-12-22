@@ -80,7 +80,8 @@ import { can, canSend, isHubOwner, P } from './perms.ts'
 import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, landed, listen, mark, ownScroll, rendered, timed } from './perf.ts'
 import { keptPage } from './message-cache.ts'
-import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from './steps.ts'
+import { isToolOnly, stepEntries, stepText, thoughtStep, wholeSteps, type StepEntry, type ThoughtStep } from './steps.ts'
+import { useToldSteps } from './told-steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
 import { isFailure, isFreeLimit, isRetryOnly, resumeParts, waitLine } from './resume.ts'
 import { FreeLimitRow, LoginContext, ResumeRow, Retries, SettledWait } from './Resume.tsx'
@@ -369,7 +370,6 @@ const HistorySkeleton = ({ label = 'Loading earlier messages' }: { label?: strin
 // Step lines in order: tool lines as Kimaki wrote them, each thought as its own row with
 // a bulb, its time and its headline. `live` is the thread whose agent is working, for the
 // reasoning a live thought streams.
-type StepEntry = { line: string; id: string }
 function StepRows({ lines, ctx, live = '' }: { lines: StepEntry[]; ctx: MarkdownContext; live?: string }) {
   const rows: ReactNode[] = []
   let run: string[] = []
@@ -377,14 +377,14 @@ function StepRows({ lines, ctx, live = '' }: { lines: StepEntry[]; ctx: Markdown
     if (run.length) rows.push(<Markdown key={rows.length} text={run.join('\n')} ctx={ctx} />)
     run = []
   }
-  for (const { line, id } of lines) {
+  for (const { line, id, text } of lines) {
     const thought = thoughtStep(line)
     if (!thought) {
       run.push(line)
       continue
     }
     flush()
-    rows.push(thought.live && live ? <LiveThought key={rows.length} thought={thought} id={id} threadId={live} /> : <ThoughtRow key={rows.length} thought={thought} id={id} />)
+    rows.push(thought.live && live ? <LiveThought key={rows.length} thought={thought} id={id} threadId={live} /> : <ThoughtRow key={rows.length} thought={thought} id={id} told={text} />)
   }
   flush()
   return <>{rows}</>
@@ -406,10 +406,10 @@ const StepToggle = ({ shown, label, onClick }: { shown: boolean; label: string; 
   <button type="button" className="step-toggle" aria-expanded={shown} onClick={onClick}>{shown ? 'Hide' : label}</button>
 )
 
-// A finished thought: its reasoning, if this page saw it streamed, opens again from its row.
-function ThoughtRow({ thought, id }: { thought: ThoughtStep; id: string }) {
+// A finished thought: its reasoning, if its machine told it or this page saw it streamed, opens again from its row.
+function ThoughtRow({ thought, id, told }: { thought: ThoughtStep; id: string; told?: string }) {
   const [shown, setShown] = useState(false)
-  const text = thought.live ? null : keptReasoning(id)
+  const text = thought.live ? null : (told ?? keptReasoning(id))
   return (
     <>
       <ThoughtLine thought={thought}>{text && <StepToggle shown={shown} label="Show reasoning" onClick={() => setShown(!shown)} />}</ThoughtLine>
@@ -502,14 +502,15 @@ function LiveSteps({ entry, ctx, threadId }: { entry: StepEntry; ctx: MarkdownCo
 // Memoised, and given nothing that changes with the chat around it: a long agent thread holds
 // dozens of these, and each was drawn again for every hub event (14,000 times in 20 minutes in
 // a window left on one). `render` draws the rows only while messages are being picked.
-const Steps = memo(function Steps({ messages, ctx, render, picked, tailOf = '', head: headed, botName, onSheet, channelId }: { messages: Message[]; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head: boolean; botName: string | null; onSheet: (sheet: SheetSpec) => void; channelId: string }) {
+const Steps = memo(function Steps({ messages, after, before, ctx, render, picked, tailOf = '', head: headed, botName, onSheet, channelId }: { messages: Message[]; after?: string; before?: string; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head: boolean; botName: string | null; onSheet: (sheet: SheetSpec) => void; channelId: string }) {
   drawn('steps')
   const head = headed ? <MessageHead message={messages[0]!} botName={botName} onSheet={onSheet} channelId={channelId} color={store.data.state ? authorColor(store.data.state, store.channel(channelId), messages[0]!.author.id, messages[0]!.author.bot ? botName : null) : undefined} /> : undefined
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
-  const all = stepEntries(messages)
   // Working: the thread's one live state (working.ts).
   const working = useWork(tailOf).busy
+  const told = useToldSteps(channelId, after, before, open && !working)
+  const all = told ? wholeSteps(stepEntries(messages), told) : stepEntries(messages)
   const live = working && !open && !holdsPick
   const lines = live && all.length > 1 ? all.slice(0, -1) : all
   if (live && all.length === 1)
@@ -548,6 +549,7 @@ const Steps = memo(function Steps({ messages, ctx, render, picked, tailOf = '', 
   // order, so editing the answer doesn't redraw every earlier tool group.
   return a.ctx === b.ctx && a.render === b.render && a.picked === b.picked && a.tailOf === b.tailOf &&
     a.head === b.head && a.botName === b.botName && a.onSheet === b.onSheet && a.channelId === b.channelId &&
+    a.after === b.after && a.before === b.before &&
     a.messages.length === b.messages.length && a.messages.every((m, i) => m === b.messages[i])
 })
 const NO_ROWS: RenderMessage = () => null
@@ -1914,7 +1916,7 @@ const when = (iso: string) => {
   return label === 'Today' || label === 'Yesterday' ? label.toLowerCase() : `on ${label}`
 }
 
-type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[]; head: boolean } | { kind: 'retries'; id: string; messages: Message[]; head: boolean } | { kind: 'day'; id: string; label: string; count?: number }
+type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[]; head: boolean; after?: string; before?: string } | { kind: 'retries'; id: string; messages: Message[]; head: boolean } | { kind: 'day'; id: string; label: string; count?: number }
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
 // A turn said aloud (talk) keeps its head, where its mark is shown.
@@ -1926,6 +1928,8 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
   const out: Item[] = []
   let prev: Message | undefined
   let before: Message | undefined
+  // The newest steps, until the message after them is met: those two messages say which steps are meant.
+  let fold: Extract<Item, { kind: 'steps' }> | undefined
   let skip = 0
   for (const [at, message] of list.entries()) {
     if (at < skip) continue
@@ -1934,22 +1938,31 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
       prev = undefined
     }
     const cut = Boolean(before && gaps?.some((g) => !snowflakeGt(before!.id, g.after) && snowflakeGt(message.id, g.after)))
+    // Across a gap nobody can say which steps belong here.
+    const above = cut ? undefined : before?.id
+    if (cut) prev = fold = undefined
     before = message
-    if (cut) prev = undefined
     const last = cut ? undefined : out.at(-1)
     // A folded step, retry or model receipt normally has no row of its own.
     // A direct link needs the actual message, not its group's summary.
     if (message.id === reveal) {
+      if (fold) fold.before = message.id
+      fold = undefined
       out.push({ kind: 'message', message, compact: false })
       prev = message
       continue
     }
     if (!message.private_reply && !message.interaction_metadata && isToolOnly(message)) {
       if (last?.kind === 'steps' && last.messages[0]!.author.id === message.author.id) last.messages.push(message)
-      else out.push({ kind: 'steps', id: message.id, messages: [message], head: !follows(prev, message) })
+      else {
+        if (fold) fold.before = message.id
+        out.push((fold = { kind: 'steps', id: message.id, messages: [message], head: !follows(prev, message), after: above }))
+      }
       prev = message
       continue
     }
+    if (fold) fold.before = message.id
+    fold = undefined
     // Two or more retry lines right before the failure they led to fold into one line.
     if (isRetryOnly(message)) {
       let end = at
@@ -3444,7 +3457,7 @@ export function Chat({
             const render = () => {
               const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id, item.messages[0]!.author.bot ? botName : null)} /> : undefined
               if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} />
-              if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} ctx={ctx} render={selection.picked ? message : NO_ROWS} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} head={Boolean(item.head)} botName={botName} onSheet={setSheet} channelId={channel.id} />
+              if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} after={item.after} before={item.before} ctx={ctx} render={selection.picked ? message : NO_ROWS} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} head={Boolean(item.head)} botName={botName} onSheet={setSheet} channelId={channel.id} />
               if (item.kind === 'day')
                 return (
                   <div key={item.id} className="day-divider">

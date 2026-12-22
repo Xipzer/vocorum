@@ -282,6 +282,9 @@ export type SessionSummary = {
 export type ThreadModel = { id: string; provider?: string; effort?: string; agent?: string; name?: string; next?: true }
 // What a thread's agent is doing right now (docs/live-runs.md): an event's reasoning replaces the
 // text from `offset` on; the whole state has `offset` 0. `run: null`: no run.
+// What an agent did in a stretch of a thread (docs/thread-steps.md).
+export type ThreadStep = { id: string; at: number; line: string; text?: string }
+export type ThreadSteps = { steps: ThreadStep[]; next: string | null }
 export type ThreadLive =
   | { thread_id: string; run: string; seq: number; reasoning: { block: string; offset: number; text: string } | null; tools: Array<{ id: string; name: string; title: string | null; status: 'running' | 'done' | 'failed'; progress: string | null }> }
   | { thread_id: string; run: null }
@@ -542,6 +545,7 @@ export const api = {
   reactors: (channelId: string, messageId: string, emoji: string, after?: string, limit = 100) =>
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
+  threadSteps: (threadId: string, range: { after: string; before: string; next?: string }) => call<ThreadSteps>(`/client/threads/${threadId}/steps?${new URLSearchParams(range)}`),
   /** Each open thread's newest message that is not a bot's line about its own state. */
   threadsTouched: () => call<Record<string, string | null>>('/client/threads/touched'),
   /** `was`: the name he changes. One that had to wait for the hub does not take the place of a name given meanwhile.
