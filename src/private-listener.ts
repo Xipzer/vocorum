@@ -275,6 +275,14 @@ function appFirst(code: string, installers: Download[], userAgent: string, appLi
 // A Tailscale name resolves on every device of the tailnet by itself: no hosts file, no DNS profile.
 const tailnetName = (name: string) => name.endsWith('.ts.net')
 
+// The tick is asked for again while he sets the device up: he comes back to this page from the
+// system's settings, and a picture that failed before the certificate was trusted stays failed.
+const TICKS = `(function(){var all=[].slice.call(document.querySelectorAll('.ok')),n=0
+function ask(){if(document.hidden)return;all.forEach(function(i){if(!i.ok)i.src=i.at+'?'+(++n)})}
+all.forEach(function(i){i.at=i.src;i.style.visibility='hidden';i.onload=function(){i.ok=true;i.style.visibility=''}})
+ask();setInterval(ask,3000);document.addEventListener('visibilitychange',ask);addEventListener('pageshow',ask)})()`
+export const TICKS_CSP = `'sha256-${crypto.createHash('sha256').update(TICKS).digest('base64')}'`
+
 export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent = '', installers = [], downloads, appLink = null }: { appUrl: string; fingerprint: string; hostsLine: string; code: string | null; userAgent?: string; installers?: Installer[]; /** What the app is installed from (app-releases.ts downloads); the hub's installers when absent. */ downloads?: Download[]; appLink?: string | null }) {
   const named = tailnetName(hostsLine.split(' ')[1] ?? '')
   const tick = `<img class="ok" src="${xml(appUrl)}/setup/ok.svg" alt="" width="20" height="20">`
@@ -317,7 +325,7 @@ ${section(mine)}
 ${code ? `<a class="button" href="${xml(openApp)}">Open Vocorum</a><p class="code">${code}</p><p class="sub">Your pairing code is filled in. Create the passkey when asked.</p>` : `<a class="button" href="${xml(appUrl)}">Open Vocorum</a><p class="sub">Choose <b>Pair this device</b>, enter the code from the hub, and create the passkey.</p>`}
 ${code ? installersSection(code, installers) : ''}
 <details><summary>Setting up a different kind of device</summary>${others.map(section).join('')}</details>
-</div></main></body></html>`
+</div></main><script>${TICKS}</script></body></html>`
 }
 
 // --- the listener
@@ -683,7 +691,7 @@ export class PrivateListener {
       const installers = listed ?? []
       const downloads = listed && this.hooks.downloads ? this.hooks.downloads() : undefined
       const body = enrolPage({ appUrl, fingerprint: fingerprint(this.files.caCert), hostsLine: `${this.config.address} ${this.config.names.join(' ')}`, code, userAgent: req.headers['user-agent'] ?? '', installers, downloads, appLink: code ? this.pairingLinks(code).app : null })
-      return res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${appUrl}` }).end(body)
+      return res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${appUrl}; script-src ${TICKS_CSP}` }).end(body)
     }
     res.writeHead(404, headers).end()
   }

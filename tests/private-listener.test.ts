@@ -13,7 +13,7 @@ import { promisify } from 'node:util'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { answerDns, assertSpecificAddress, enrolPage, inCidr } from '../src/private-listener.ts'
+import { answerDns, assertSpecificAddress, enrolPage, inCidr, TICKS_CSP } from '../src/private-listener.ts'
 import { SoftAuthenticator } from './authenticator.ts'
 import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
 
@@ -134,7 +134,7 @@ test('setup page: a pairing code opens the app on pairing, and each step shows a
   const fp = new crypto.X509Certificate(ca).fingerprint256
   expect(page.indexOf(fp)).toBeGreaterThan(0)
   expect(page.indexOf(fp)).toBeLessThan(page.indexOf('<h2>'))
-  expect(withCode.headers.get('content-security-policy')).toBe(`default-src 'none'; style-src 'unsafe-inline'; img-src ${app}`)
+  expect(withCode.headers.get('content-security-policy')).toBe(`default-src 'none'; style-src 'unsafe-inline'; img-src ${app}; script-src ${TICKS_CSP}`)
   // The device it is opened on comes first; the others fold away.
   const iphone = await (await fetch(`http://127.0.0.1:${port}/`, { headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' } })).text()
   expect(iphone.indexOf('/vocorum.mobileconfig')).toBeLessThan(iphone.indexOf('<details>'))
@@ -144,7 +144,8 @@ test('setup page: a pairing code opens the app on pairing, and each step shows a
   // Anything but a 6- or 10-character code is ignored, never echoed.
   const bad = await (await fetch(`http://127.0.0.1:${port}/?code=%22%3E%3Cscript%3E`)).text()
   expect(bad).not.toContain('#pair=')
-  expect(bad).not.toContain('<script')
+  // Its own script only.
+  expect(bad.split('<script')).toHaveLength(2)
   // The tick itself: on the TLS listener, no session, no cookie.
   const tick = await request('/setup/ok.svg')
   expect(tick.status).toBe(200)
