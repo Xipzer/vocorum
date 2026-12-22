@@ -508,6 +508,38 @@ test('an edit passed on by /edit changes a message the hub has, and never makes 
   expect((await t.hub.twin.prisma.message.findUnique({ where: { id } }))!.content).toBe('Total: 5,079')
 })
 
+test('an edit from Discord leaves a pin made on the hub', async () => {
+  const at = { channel_id: CHANNEL, author: { id: '940000000000000077', username: 'reporter', bot: true }, timestamp: '2026-11-20T10:00:00.000Z' }
+  const id = '950000000000000483'
+  await put(`/messages/${id}`, { ...at, content: 'Keep this' })
+  await t.hub.twin.prisma.message.update({ where: { id }, data: { pinned: true } })
+  expect((await put(`/messages/${id}/edit`, { ...at, content: 'Keep this one', pinned: false, edited_timestamp: '2026-11-20T11:00:00.000Z' })).status).toBe(200)
+  expect(await t.hub.twin.prisma.message.findUnique({ where: { id }, select: { content: true, pinned: true } })).toEqual({ content: 'Keep this one', pinned: true })
+})
+
+test('with the Discord copy turned off, clearing Discord by hand takes nothing from the hub', async () => {
+  const at = { author: { id: '940000000000000077', username: 'reporter', bot: true }, timestamp: '2026-11-20T10:00:00.000Z' }
+  const CH = '920000000000000116', thread = '950000000000000485', id = '950000000000000484'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'private now' })
+  await put(`/messages/${id}`, { ...at, channel_id: CH, content: 'Stays here' })
+  // A thread's first message: Discord has it in the channel, the hub in the thread.
+  await put(`/channels/${thread}`, { guild_id: GUILD, type: 11, name: 'a thread', parent_id: CH })
+  await put(`/messages/${thread}`, { ...at, channel_id: thread, content: 'The first words' })
+  const words = async (which: string) => (await t.hub.twin.prisma.message.findUnique({ where: { id: which }, select: { content: true } }))?.content
+  const remove = (which: string) => fetch(`${t.hub.localUrl}/hub/mirror/messages/${which}`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+  await t.hub.discordCopy.set(thread, false)
+  expect((await put(`/messages/${thread}/edit`, { ...at, channel_id: CH, content: 'Emptied', edited_timestamp: '2026-11-20T11:00:00.000Z' })).status).toBe(409)
+  expect((await remove(thread)).status).toBe(409)
+  expect(await words(thread)).toBe('The first words')
+  expect((await remove(id)).status).toBe(200)
+  await put(`/messages/${id}`, { ...at, channel_id: CH, content: 'Stays here' })
+  await t.hub.discordCopy.set(CH, false)
+  expect((await remove(id)).status).toBe(409)
+  expect(await words(id)).toBe('Stays here')
+  await t.hub.discordCopy.set(CH, null)
+  await t.hub.discordCopy.set(thread, null)
+})
+
 test('live: a file of any size is written to the hub as it arrives', async () => {
   const CH = '920000000000000115'
   await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'big files' })

@@ -823,24 +823,36 @@ export class Mirror {
     if ((params = match('/hub/mirror/channels/:id/latest', pathname)) && method === 'GET') return this.latest(machine, params['id']!)
     if ((params = match('/hub/mirror/messages/:id', pathname)) && method === 'PUT') {
       const { message, files } = await this.readMessage(req)
-      await this.copied(message.channel_id)
+      if (!(await this.copiedAt(params['id']!))) await this.copied(message.channel_id)
       return this.message(machine, { ...message, id: params['id']! }, { files })
     }
     // An edit on Discord of a message the bot did not bring here itself (it is from before its last start, or it cannot
     // tell whose it is): only a message the hub has is changed. A way of its own, so that an older hub writes nothing.
     if ((params = match('/hub/mirror/messages/:id/edit', pathname)) && method === 'PUT') {
       const message = { ...(await readJson<DiscordMessage>(req)), id: params['id']! }
-      if (!(await this.prisma.message.findUnique({ where: { id: message.id }, select: { id: true } }))) throw new HttpError(404, 'The hub does not have that message')
-      await this.copied(message.channel_id)
-      return this.message(machine, message)
+      const before = await this.copiedAt(message.id)
+      if (!before) throw new HttpError(404, 'The hub does not have that message')
+      // What is pinned here is the hub's own: Discord tells of its pins with every edit.
+      return this.message(machine, { ...message, pinned: before.pinned })
     }
-    if ((params = match('/hub/mirror/messages/:id', pathname)) && method === 'DELETE') return this.deleteMessage(machine, params['id']!)
+    if ((params = match('/hub/mirror/messages/:id', pathname)) && method === 'DELETE') {
+      await this.copiedAt(params['id']!)
+      return this.deleteMessage(machine, params['id']!)
+    }
     throw new HttpError(404, 'Not found')
   }
 
   // A channel or thread whose Discord copy its owner turned off takes nothing from Discord either.
   private async copied(channelId: string, parentId?: string | null) {
     if (await this.hub.discordCopy.refuses(channelId, parentId)) throw new HttpError(409, 'The Discord copy is off for this channel')
+  }
+
+  // The same for a message the hub has, asked of the place it has here: a thread's first message stands in the
+  // thread, and Discord names its channel. null: the hub does not have it.
+  private async copiedAt(id: string) {
+    const message = await this.prisma.message.findUnique({ where: { id }, select: { channelId: true, pinned: true } })
+    if (message) await this.copied(message.channelId)
+    return message
   }
 
   // JSON, or multipart with payload_json and files[n] in the order of attachments.
