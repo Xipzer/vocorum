@@ -1925,7 +1925,7 @@ function CommandReceipt({ name, id, channelId, dismiss, say }: { name: string; i
   return <div className="footer-line command-receipt" data-row-action="">
     <span>{text}</span>
     {late && <><small>Ref {id}</small><button className="link-button" disabled={checking} onClick={() => void refresh()}>{checking ? 'Checking…' : 'Check for reply'}</button></>}
-    <button className="icon-button" aria-label="Dismiss command status" onClick={dismiss}><Icon name="close" size={14} /></button>
+    <button className="icon-button" aria-label="Dismiss command status" onClick={dismiss}><Icon name="close" size={16} /></button>
   </div>
 }
 

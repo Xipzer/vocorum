@@ -142,7 +142,7 @@ function MissingMedia({ close, opener }: { close: () => void; opener?: HTMLEleme
   return createPortal(<div className="lightbox" role="dialog" aria-modal="true" aria-label="Media unavailable" ref={layer}>
     <div className="lightbox-bar">
       <span className="lightbox-name">Media unavailable</span>
-      <button className="icon-button" aria-label="Close" onClick={close}><Icon name="close" size={20} /></button>
+      <button className="icon-button" aria-label="Close" onClick={close}><Icon name="close" size={24} /></button>
     </div>
   </div>, document.body)
 }

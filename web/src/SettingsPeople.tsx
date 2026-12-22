@@ -931,7 +931,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
             {r.name}
             {editRoles && ctx.manageable(r) && (
               <button disabled={ctx.sendingRoles(member)} onClick={() => setRoles(member.roles.filter((x) => x !== r.id))} aria-label={`Remove ${r.name} from ${nameOf(user)}`} title="Remove role">
-                <Icon name="close" size={12} />
+                <Icon name="close" size={14} />
               </button>
             )}
           </span>
