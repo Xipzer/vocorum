@@ -39,7 +39,7 @@ import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
-import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
+import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById, useTyping } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -2443,6 +2443,42 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
   return <button {...rest} {...press} {...pin?.props} />
 }
 
+// The hub watches at most 20 conversations, with the open one first. Rows
+// outside the scroller must not crowd out the people actually on screen.
+const dmVisibility = new WeakMap<Element, (visible: boolean) => void>()
+let dmObserver: IntersectionObserver | undefined
+function DmRowAvatar({ channel, peer, status }: { channel: Channel; peer?: string; status: string }) {
+  const picture = useRef<HTMLSpanElement>(null)
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    if (!peer) return
+    const el = picture.current!
+    dmObserver ??= new IntersectionObserver(entries => {
+      for (const e of entries) dmVisibility.get(e.target)?.(e.intersectionRatio >= 0.01)
+    }, { threshold: 0.01 })
+    dmVisibility.set(el, setVisible)
+    dmObserver.observe(el)
+    return () => {
+      dmObserver?.unobserve(el)
+      dmVisibility.delete(el)
+    }
+  }, [peer])
+  const typing = useTyping(visible && peer ? channel.id : null)
+  const until = peer ? typing?.[peer] : undefined
+  const [clock, expire] = useState(0)
+  const live = until !== undefined && until > Date.now()
+  useEffect(() => {
+    if (!live) return
+    const id = window.setTimeout(() => expire(n => n + 1), Math.max(1, until - Date.now()))
+    return () => window.clearTimeout(id)
+  }, [live, until, clock])
+  return <span className={`dm-avatar${live ? ' typing' : ''}`} ref={picture}>
+    <DmAvatar channel={channel} size="panel" />
+    {live ? <span className="dm-typing working-dots" role="img" aria-label="Typing"><i /><i /><i /></span>
+      : <i className={`presence ${status}`} />}
+  </span>
+}
+
 // How long ago a DM's newest message came, as Discord's list says it (8h, 10d, 2mo).
 function DmAgo({ channelId }: { channelId: string }) {
   const last = useDmPreview(channelId)?.id
@@ -2499,6 +2535,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState }: { state: HubS
       return snowflakeGt(lasts[a.c.id] ?? a.c.id, lasts[b.c.id] ?? b.c.id) ? -1 : 1
     })
   const dmPin = pins.forList(dms.map(({ c }) => c))
+  const canWatch = useStore(d => d.online && !d.pendingAccess)
   const start = (at: SheetAt) => setSheet(newDmSheet(state, at, onOpen))
   // Desktop opens the same switcher as Ctrl+K. Touch filters the list in place.
   const touch = !useDesktop()
@@ -2558,10 +2595,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState }: { state: HubS
             const status = dmStatus(c, user, machines, user ? presences[user.id] : undefined)
             return (
               <DmRow key={c.id} channel={c} user={user} name={name} pin={dmPin(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
-                <span className="dm-avatar">
-                  <DmAvatar channel={c} size="panel" />
-                  <i className={`presence ${status}`} />
-                </span>
+                <DmRowAvatar channel={c} status={status} peer={canWatch && c.type === 1 && !c.machine && user && !user.bot && user.id !== me ? user.id : undefined} />
                 {touch ? (
                   // Discord's iPhone row: the name and how long ago, then who said what last.
                   <span className="dm-text">

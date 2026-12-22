@@ -147,6 +147,25 @@
   --dot-x: -2px;
   --dot-y: -2px;
 }
+.dm-avatar.typing > .avatar {
+  mask: radial-gradient(ellipse 12px 8px at calc(100% - 5px) calc(100% - 3px), transparent 98%, #000 100%);
+}
+.dm-avatar .dm-typing {
+  position: absolute;
+  bottom: var(--dot-y);
+  right: -4px;
+  width: 18px;
+  height: 10px;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 5px;
+  background: var(--text);
+}
+.dm-typing i {
+  width: 3px;
+  height: 3px;
+  background: var(--bg-2);
+}
 .dm-row .bot-tag {
   flex: none;
   margin-right: auto;
