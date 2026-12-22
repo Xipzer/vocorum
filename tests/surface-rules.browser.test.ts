@@ -294,6 +294,19 @@ test.skipIf(!classic)('the face on the emoji button grows under the pointer with
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!classic)('a button lights up softly and lets go quickly', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const button = p.locator('.chat-actions .icon-button').filter({ visible: true }).first()
+    const time = () => button.evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration))
+    expect(await time()).toBeCloseTo(0.05)
+    await button.hover()
+    expect(await time()).toBeCloseTo(0.12)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!classic)('what the app says for a moment slides in from the edge it stands at, by its own height', async () => {
   const p = await f.page('desktop', { theme: 'dark' })
   try {

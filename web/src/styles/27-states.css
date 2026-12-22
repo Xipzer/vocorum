@@ -15,10 +15,12 @@
   }
 }
 /* Icon button: 32px, 8px corners; hover fill, pressed/open stronger, open panel = bright glyph. */
+/* A button lights up softly and lets go quickly, as Discord's: its colour never trails behind the pointer. */
 .icon-button {
-  transition: background-color var(--t-fast), color var(--t-fast);
+  transition: background-color var(--t-snap), color var(--t-snap);
 }
 @media (hover: hover) {
+  :is(.button, .icon-button):hover { transition: background-color var(--t-fast), color var(--t-fast), border-color var(--t-fast); }
   .icon-button:hover:not(:disabled) {
     background: var(--fill-control-hover);
     color: var(--text-strong);
@@ -83,10 +85,10 @@
 .sheet-item,
 .menu-item,
 .rail-guild,
-.button,
 .search {
   transition: background-color var(--t-fast), color var(--t-fast), border-color var(--t-fast);
 }
+.button { transition: background-color var(--t-snap), color var(--t-snap), border-color var(--t-snap); }
 @media (hover: hover) {
   .channel:hover:not(.active),
   .user-panel-me:hover,
