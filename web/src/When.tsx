@@ -104,7 +104,7 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
         {valid ? (repeat === 'once' ? `${remindTime(at.getTime())}, ` : '') : ''}
         {zone.replace(/_/g, ' ')} time.{repeat !== 'once' ? ' Repeats keep to UTC, so the hour can move when the clocks change.' : ''}
       </span>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </Dialog>
   )
 }

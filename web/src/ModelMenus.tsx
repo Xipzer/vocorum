@@ -291,7 +291,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       )}
     >
       {behind > 0 && <p className="field-description">{behind} {behind === 1 ? 'thread is' : 'threads are'} left out: {behind === 1 ? 'its bot' : 'their bot'} can only change models from its own menu.</p>}
-      {error && <div className="error">Could not load the models: {error}</div>}
+      {error && <div className="error" role="alert">Could not load the models: {error}</div>}
       <div className="field">
       <div className="field-label" id="bulk-model-list">Model</div>
       <input type="search" className="input" placeholder="Search by model or provider" aria-label="Search models" value={query} disabled={locked}

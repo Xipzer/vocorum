@@ -192,7 +192,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
         {ask.state === 'none' && <span className="field-description">{ask.note}</span>}
         {ask.state === 'error' && <span className="error">Could not get a suggestion: {ask.message}</span>}
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </Dialog>
   )
 }

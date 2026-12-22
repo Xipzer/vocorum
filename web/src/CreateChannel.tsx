@@ -88,7 +88,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
       {!copy && <Item label={`Private ${what}`} note={`Only selected members and roles will be able to view this ${what.toLowerCase()}.`}>
         <Switch label={`Private ${what}`} checked={secret} onChange={(secret) => change({ secret })} />
       </Item>}
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </Dialog>
   )
 }

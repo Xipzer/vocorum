@@ -120,7 +120,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`${theme}: Appearan
     await pick('None')
     expect(await root.getAttribute('data-theme-gradient')).toBeNull()
     await pick('Forest')
-    await p.getByRole('radiogroup', { name: 'Theme', exact: true }).getByTitle('Ash', { exact: true }).click()
+    await p.getByRole('radiogroup', { name: 'Theme', exact: true }).locator('label', { has: p.getByRole('radio', { name: 'Ash', exact: true }) }).click()
     expect(await root.getAttribute('data-theme')).toBe('ash')
     expect(await root.getAttribute('data-theme-gradient')).toBeNull()
     expect(await grid.getByRole('radio', { name: 'None' }).isChecked()).toBe(true)

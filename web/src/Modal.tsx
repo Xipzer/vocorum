@@ -149,7 +149,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
     <>
       <span className="field-label">
         {field.label}
-        {field.required && <span className="required">*</span>}
+        {field.required && <span className="required" aria-hidden="true">*</span>}
       </span>
       {field.description && <span className="field-description">{field.description}</span>}
     </>
@@ -220,14 +220,14 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
           <label key={field.customId} className="field">
             {head(field)}
             {field.style === 2 ? (
-              <textarea rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
+              <textarea rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             ) : (
-              <input value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
+              <input value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             )}
           </label>
         )
       })}
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </Dialog>
   )
 }

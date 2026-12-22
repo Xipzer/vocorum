@@ -580,6 +580,10 @@ html[data-chrome]:has(.settings-window) .titlebar {
   margin: 8px 0 0;
   color: var(--text-faint);
 }
+/* The status itself takes no room: only what it says does. Empty, it stands out of the way but on the page:
+   one without a box may not be known to a screen reader when its words come. */
+.settings-said { display: contents; }
+.settings-said:empty { display: block; position: absolute; }
 .settings-feedback {
   margin: 8px 0 0;
   white-space: pre-line;
@@ -1601,7 +1605,8 @@ select.settings-input {
   inset: -2px;
 }
 .settings-field + .settings-actions,
-.settings-feedback + .settings-actions {
+.settings-feedback + .settings-actions,
+.settings-said:has(> .settings-feedback) + .settings-actions {
   margin-top: 8px;
 }
 
@@ -2257,7 +2262,7 @@ select.settings-input {
   gap: 8px 12px;
   align-items: start;
 }
-.colour-choice > .settings-feedback {
+.colour-choice .settings-feedback {
   grid-column: 1 / -1;
 }
 .colour-big {

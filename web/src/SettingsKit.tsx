@@ -1,12 +1,13 @@
 // Building blocks for the settings layers: pages, groups, rows, fields, switches,
 // radios and confirms, in one look.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ApiError, type HubState } from './api.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { accentInk } from './accent.ts'
 import { focusNow, openerNow } from './layers.ts'
+import { ItemNote, useItemNote } from './item-note.ts'
 import { forever } from './notify.ts'
 import { store } from './store.ts'
 import { weekdayTime } from './text.ts'
@@ -206,13 +207,14 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
 }
 
 export function Item({ label, note, children, stack }: { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean }) {
+  const id = useId()
   return (
     <div className={`settings-item${stack ? ' stack' : ''}`}>
       <div className="settings-item-text">
         <div className="settings-label">{label}</div>
-        {note && <div className="settings-item-note">{note}</div>}
+        {note && <div className="settings-item-note" id={id}>{note}</div>}
       </div>
-      {children && <div className="settings-item-control">{children}</div>}
+      {children && <div className="settings-item-control"><ItemNote value={note ? id : undefined}>{children}</ItemNote></div>}
     </div>
   )
 }
@@ -226,10 +228,14 @@ export function Pending() {
   )
 }
 
-export function Feedback({ text }: { text: { ok: boolean; text: string } | null }) {
-  if (!text) return null
-  if (!text.ok) return <ErrorNote className="settings-feedback bad">{text.text}</ErrorNote>
-  return <p className="settings-feedback" role="status">{text.text}</p>
+export function Feedback({ text }: { text: Said | null }) {
+  // The status is on the page before its words: one that comes with them is often not read out.
+  return (
+    <>
+      <div className="settings-said" role="status">{text?.ok && <p className={text.heard ? 'visually-hidden' : 'settings-feedback'}>{text.text}</p>}</div>
+      {text && !text.ok && <ErrorNote className="settings-feedback bad">{text.text}</ErrorNote>}
+    </>
+  )
 }
 
 // A choice saved at once (a switch, a colour, a select) can be refused after
@@ -241,7 +247,7 @@ export function Feedback({ text }: { text: { ok: boolean; text: string } | null 
 // older choice's answer says nothing about the newer one, whichever opening of the page it came from.
 const parkedRefusals = new Map<string, string[]>()
 const newest = new Map<string, number>()
-type Said = { ok: boolean; text: string }
+type Said = { ok: boolean; text: string; /** Said to a screen reader only. */ heard?: boolean }
 const alsoRefused = (was: Said | null, text: string): Said =>
   !was || was.ok ? { ok: false, text } : was.text.split('\n').includes(text) ? was : { ok: false, text: `${was.text}\n${text}` }
 const parkedWatchers = new Set<() => void>()
@@ -312,7 +318,7 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
 // With `onClear` the group may be left empty: picking the picked option again clears it.
 export function Radios<T extends string>({ name, label, value, options, onChange, onClear, disabled }: { name: string; label: string; value: T | null; options: Array<{ id: T; label: string; note?: string; swatch?: string }>; onChange?: (id: T) => void; onClear?: () => void; disabled?: boolean }) {
   return (
-    <div className="settings-radios" role="radiogroup" aria-label={label}>
+    <div className="settings-radios" role="radiogroup" aria-label={label} aria-describedby={useItemNote()}>
       {options.map((o) => (
         <label key={o.id} className={`settings-radio${value === o.id ? ' on' : ''}${disabled ? ' disabled' : ''}`}>
           <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} onChange={() => { haptic('selection'); onChange?.(o.id) }} onClick={() => value === o.id && onClear?.()} onKeyDown={(e) => e.key === ' ' && value === o.id && onClear && (e.preventDefault(), onClear())} />
@@ -354,7 +360,7 @@ export function Slider({ label, value, stops, unit = 'px', onChange }: { label: 
           </span>
         </span>
       ))}
-      <input type="range" min={min} max={max} step={1} value={value} aria-label={label} aria-valuetext={`${value}${unit}`} onKeyDown={onKey} onChange={(e) => { const to = nearest(Number(e.target.value)); if (to !== value) { haptic('selection'); onChange(to) } }} />
+      <input type="range" min={min} max={max} step={1} value={value} aria-label={label} aria-describedby={useItemNote()} aria-valuetext={`${value}${unit}`} onKeyDown={onKey} onChange={(e) => { const to = nearest(Number(e.target.value)); if (to !== value) { haptic('selection'); onChange(to) } }} />
     </div>
   )
 }
@@ -443,7 +449,8 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
       // A late reply still settles the request. It cannot label or replace
       // newer typing, even when the trimmed strings happen to match.
       if (edited.current) return
-      feedback.set(error === null ? null : { ok: false, text: error })
+      // Seen by its Save button going; a screen reader has to be told.
+      feedback.set(error !== null ? { ok: false, text: error } : accepted !== null && writes.pending === null ? { ok: true, text: 'Saved', heard: true } : null)
       if (accepted !== null && writes.pending === null) {
         retry.current = false
         setDraft(current => current?.value.trim() === accepted ? null : current)
@@ -530,13 +537,13 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
     retry.current = false
     setDraft({ value: e.target.value })
   }
-  const props = { id, value: draft, maxLength: max, placeholder, disabled, className: 'settings-input', onBlur, onChange }
+  const props = { id, 'aria-describedby': note ? `${id}-note` : undefined, value: draft, maxLength: max, placeholder, disabled, className: 'settings-input', onBlur, onChange }
   return (
     <div className="settings-field">
       <label className="settings-label" htmlFor={id}>
         {label}
       </label>
-      {note && <div className="settings-item-note">{note}</div>}
+      {note && <div className="settings-item-note" id={`${id}-note`}>{note}</div>}
       <div className="settings-field-row">
         {multiline ? (
           <textarea {...props} rows={3} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save(e.key === 'Escape')} />

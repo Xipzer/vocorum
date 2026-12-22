@@ -136,7 +136,7 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
           ))}
         </select>
       </label>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </Dialog>
   )
 }

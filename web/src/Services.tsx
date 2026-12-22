@@ -532,7 +532,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
               ))}
               <AskButton onAsk={(from) => asking.ask(askOf(service, all, status!), from)} />
             </div>
-            {error && <div className="error">{error}</div>}
+            {error && <div className="error" role="alert">{error}</div>}
             <dl className="service-facts num" data-count={facts.filter(Boolean).length}>
               {facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
             </dl>

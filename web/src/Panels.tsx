@@ -1176,7 +1176,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
           </div>
       <div className="panel-body" ref={scroller} {...liveRows}>
         <div className="ov mentions-page">
-          {error && <div className="error">{error}</div>}
+          {error && <div className="error" role="alert">{error}</div>}
           {(list?.length ?? 0) > 0 && (
             <div className="cm-bar">
               <DensitySwitch value={density} onChange={setDensity} />
@@ -2261,7 +2261,7 @@ export function RequestCard({ request }: { request: HubRequest }) {
         from {request.origin}
         {pending ? ` · expires ${expiry(request.expires_at)}` : ` · ${DECIDED[request.status]}${failure ? `: ${failure}` : ''}`}
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       {invite && <InviteOutcome request={request} invite={invite} />}
       {pending && (
         <div className="request-actions">

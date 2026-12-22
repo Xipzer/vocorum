@@ -59,7 +59,7 @@ for (const label of ['Display name', 'Device name']) for (const result of ['acce
       expect(await field.inputValue()).toBe(next)
       expect(await field.evaluate(el => [el === document.activeElement, (el as HTMLInputElement).selectionStart, (el as HTMLInputElement).selectionEnd])).toEqual([true, 1, 4])
       expect(await alert.count()).toBe(0)
-      expect(await row.getByRole('status').count()).toBe(0)
+      expect(await row.getByRole('status').innerText()).toBe('')
       if (result !== 'accepted') expect(await row.getByRole('button', { name: 'Save' }).count()).toBe(1)
       expect(writes).toEqual([[path, device ? { name: 'First' } : { global_name: 'First' }]])
     } finally {

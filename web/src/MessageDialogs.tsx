@@ -82,7 +82,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
         <span className="field-label">Thread Name</span>
         <input value={title} maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => change({ title: e.target.value })} />
       </label>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </Dialog>
   )
 }
@@ -203,7 +203,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
         {targets.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
       </div>
       <Quote message={message} name={name} ctx={ctx} />
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </Dialog>
   )
 }

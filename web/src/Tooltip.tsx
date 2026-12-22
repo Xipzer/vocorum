@@ -10,10 +10,12 @@ import { listen } from './perf.ts'
 import { raises, ringed } from './last-input.ts'
 import { placeTip } from './place.ts'
 
-const SCOPE = '.icon-button, .user-audio button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
+const SCOPE = '.icon-button, .user-audio button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .swatches > .settings-theme, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
 // Beside the control, as Discord does: server icons and sidebar rows, whose tooltip
 // above would cover the rows over them.
 const BESIDE = '.rail-item, .channel-list .channel'
+/** The keyboard is on it, or on the radio it is the picture of. */
+const reached = (el: Element) => ringed(el.querySelector(':scope > input[type="radio"]') ?? el)
 // Sidebar rows wait, so running the pointer down the list stays quiet.
 const ROW_DELAY = 400
 
@@ -129,11 +131,11 @@ export function Tooltips() {
       const el = (e.target as HTMLElement).closest<HTMLElement>(SCOPE)
       if (el === current) return
       if (el && raises(el)) show(el, false)
-      else if (current && !ringed(current)) hide()
+      else if (current && !reached(current)) hide()
     }
     const focus = (e: FocusEvent) => {
       const el = (e.target as HTMLElement).closest?.<HTMLElement>(SCOPE)
-      if (el && ringed(el)) show(el, true)
+      if (el && reached(el)) show(el, true)
     }
     // Asked for by a held control: shown at once, and gone by itself (the next touch hides it sooner).
     let said = 0
@@ -152,7 +154,7 @@ export function Tooltips() {
     // A resize can move the page under a stationary pointer and scroll the chat behind a
     // dropdown. Neither should dismiss the label of a keyboard-focused button in it.
     const offHide = listen(window, 'scroll', e => {
-      if (current && ringed(current) && e.target instanceof Element && !e.target.contains(current)) return
+      if (current && reached(current) && e.target instanceof Element && !e.target.contains(current)) return
       hide()
     }, true)
     return () => {

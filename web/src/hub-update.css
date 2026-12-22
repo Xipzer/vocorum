@@ -46,7 +46,7 @@
 .updates-page summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover: hover) { .updates-page summary:hover { background: var(--fill-hover); } }
 .updates-page summary small, .update-state, .update-detail { font: 400 13px/18px var(--font); color: var(--text-muted); }
-.update-auto > .settings-item, .update-auto > .settings-feedback { margin-inline: 16px; }
+.update-auto > .settings-item, .update-auto .settings-feedback { margin-inline: 16px; }
 .update-devices details + details, .update-auto > .settings-item { border-top: 1px solid var(--line); }
 .update-name { display: flex; gap: 2px 8px; flex-wrap: wrap; align-items: center; }
 .update-state { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
