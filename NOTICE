@@ -29,6 +29,11 @@ This product includes third-party software:
   Font License 1.1, artwork CC-BY 4.0 (Twitter). Used unmodified. See
   web/public/fonts/LICENSE-Twemoji-Mozilla.txt.
 
+The Linux app's AppImage carries, as libraries of their own and unchanged,
+WebKitGTK, GStreamer and its plugins, and FFmpeg built without its GPL parts
+(all GNU LGPL), and the VisualOn AAC encoder (Apache-2.0). Where their sources
+are is said inside it, in usr/share/doc/vocorum/README.txt.
+
 Apache-2.0 dependencies installed from npm (not modified, not bundled into
 Vocorum's own files): Prisma (@prisma/client, @prisma/adapter-libsql, prisma),
 discord.js and playwright-core (also as playwright-webkit, pinned for the
