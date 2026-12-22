@@ -121,6 +121,41 @@ test.skipIf(!ffmpeg)('a video by its id alone gives its poster only: a still wit
   expect([none.status, none.headers.get('cache-control')]).toEqual([404, 'no-store'])
 }, 60_000)
 
+// The Workspace's list draws a sound small: its loudness bytes, as a voice note's, and never the sound itself.
+test.skipIf(!ffmpeg)('a sound gives its shape: quiet, then loud, made once, and nothing where there is none', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'waves-'))
+  const make = (name: string, ...args: string[]) => {
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', "aevalsrc='if(lt(t,2),0.01,0.6)*sin(440*2*PI*t)':s=44100:d=4", ...args, path.join(dir, name)])
+    return fs.readFileSync(path.join(dir, name))
+  }
+  for (const [name, type, ...args] of [['tune.mp3', 'audio/mpeg'], ['agent.mp3', 'audio/mpeg3'], ['tune.wav', 'audio/wav'], ['tune.m4a', 'audio/mp4', '-c:a', 'aac'], ['tune.ogg', 'audio/ogg']] as const) {
+    const up = await upload(name, type, make(name, ...args))
+    const res = await phone.fetch(`${up.url}&waves=1`)
+    expect([name, res.status, res.headers.get('content-type')]).toEqual([name, 200, 'application/octet-stream'])
+    expect(res.headers.get('cache-control')).toContain('immutable')
+    const levels = [...Buffer.from(await res.arrayBuffer())]
+    expect(levels.length).toBeGreaterThanOrEqual(39)
+    expect(levels.length).toBeLessThanOrEqual(42)
+    const mean = (of: number[]) => of.reduce((a, b) => a + b, 0) / of.length
+    // 36 dB between the two, 3 bytes per dB (waveform.ts).
+    expect(mean(levels.slice(25, 37)) - mean(levels.slice(3, 17))).toBeGreaterThan(90)
+    const kept = path.join(t.paths.attachments, up.id, '.previews', 'waves')
+    expect((fs.statSync(kept).mode & 0o777).toString(8)).toBe('600')
+    // Not without a signature or a session, and not by its id alone.
+    expect((await fetch(`${t.hub.localUrl}${up.url.split('?')[0]}?waves=1`, { headers: { 'tailscale-user-login': LOGIN } })).status).toBe(404)
+    expect((await phone.fetch(`/attachments/${up.id}?waves=1`)).status).toBe(404)
+  }
+  // A long one is at most 256 levels.
+  const long = await upload('long.mp3', 'audio/mpeg', make('long.mp3', '-af', 'aloop=loop=-1:size=176400', '-t', '60', '-b:a', '32k'))
+  expect((await (await phone.fetch(`${long.url}&waves=1`)).arrayBuffer()).byteLength).toBe(256)
+  // One that only says it is a sound, and a playlist: 404, never the file, and nothing it names is read.
+  for (const [name, type, words] of [['fake.mp3', 'audio/mpeg', 'not a sound'], ['list.m3u8', 'application/x-mpegurl', '#EXTM3U\nfile:///etc/hostname'], ['words.txt', 'text/plain', 'words']] as const) {
+    const none = await phone.fetch(`${(await upload(name, type, Buffer.from(words))).url}&waves=1`)
+    expect([name, none.status, none.headers.get('cache-control')]).toEqual([name, 404, 'no-store'])
+  }
+  expect((await phone.json('/client/state')).features).toContain('sound-waves')
+}, 60_000)
+
 // MOT102: a picture's place shows its colours until it is there, as Discord's app does.
 test('a picture seen once carries its colours with its message, for the app only and never for a spoiler', async () => {
   const [channel] = (await phone.json('/client/state')).channels as Array<{ id: string }>

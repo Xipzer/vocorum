@@ -14,6 +14,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { HttpError } from './auth.ts'
 import { previewSize } from './preview-widths.ts'
+import { soundFormat, soundWaves } from './sound-waves.ts'
 import type { AttachmentRow, HubStore } from './store.ts'
 
 // Sized previews (?width=), like Discord's media proxy: a 4000 px photo shown at
@@ -140,16 +141,18 @@ export class AttachmentStore {
 
   // The preview file for this width, made if needed; null: serve the original. `always`: made even
   // when the picture is no wider (then at its own width), so what is served is never the original.
-  async preview(row: AttachmentRow, width: number | 'poster', { always = false } = {}): Promise<string | null> {
+  async preview(row: AttachmentRow, width: number | 'poster' | 'waves', { always = false } = {}): Promise<string | null> {
     const type = row.contentType.split(';')[0]!.trim().toLowerCase()
     if (width === 'poster') {
       if (!Object.hasOwn(VIDEO_FORMATS, type)) return null
+    } else if (width === 'waves') {
+      if (!soundFormat(type)) return null
     } else if (!PREVIEW_TYPES.has(type) || (!always && row.width !== null && row.width <= width)) return null
     const key = `${row.id}/${width}`
     if (this.failedPreviews.has(key)) return null
-    const file = path.join(this.dir, row.id, '.previews', width === 'poster' ? 'poster.jpg' : `${width}.webp`)
+    const file = path.join(this.dir, row.id, '.previews', width === 'poster' ? 'poster.jpg' : width === 'waves' ? 'waves' : `${width}.webp`)
     if (fs.existsSync(file)) {
-      if (width !== 'poster') this.wantTint(row, file)
+      if (typeof width === 'number') this.wantTint(row, file)
       return file
     }
     let job = this.previews.get(key)
@@ -160,8 +163,8 @@ export class AttachmentStore {
     return job
   }
 
-  private async makePreview(row: AttachmentRow, width: number | 'poster', file: string): Promise<string | null> {
-    const tool = width === 'poster' ? await findFfmpeg() : findSharp()
+  private async makePreview(row: AttachmentRow, width: number | 'poster' | 'waves', file: string): Promise<string | null> {
+    const tool = typeof width === 'string' ? await findFfmpeg() : findSharp()
     if (!tool) return null
     if (this.previewSlots === 0) await new Promise<void>((resolve) => this.previewQueue.push(resolve))
     else this.previewSlots--
@@ -180,12 +183,14 @@ export class AttachmentStore {
           '-threads', '1', '-q:v', '3', '-update', '1', temp,
         ], { timeout: 15_000, killSignal: 'SIGKILL' })
         if (!(await fs.promises.stat(temp)).size) throw new Error('No poster frame')
+      } else if (width === 'waves') {
+        await fs.promises.writeFile(temp, await soundWaves(tool, input, soundFormat(row.contentType)!))
       } else {
         await promisify(execFile)(process.execPath, ['--input-type=module', '-e', RESIZE, tool, input, temp, String(width)], { timeout: 30_000 })
       }
       await fs.promises.chmod(temp, 0o600)
       await fs.promises.rename(temp, file)
-      if (width !== 'poster') this.wantTint(row, file)
+      if (typeof width === 'number') this.wantTint(row, file)
       return file
     } catch {
       this.failedPreviews.add(`${row.id}/${width}`)
@@ -336,13 +341,15 @@ export class AttachmentStore {
   // spoilered picture drawn blurred does not give its name away. Only a picture made by the hub (a
   // webp at most that wide, without the original's metadata) or a video still; never the original,
   // which stays on the named address with everything else.
+  // `?waves=1` on the named address: a sound's loudness bytes (sound-waves.ts), or 404, never the sound.
   async serve(req: http.IncomingMessage, res: http.ServerResponse, { authorized, cache = true }: { authorized: boolean; cache?: boolean }): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const [, , id = '', rawName] = url.pathname.split('/')
     const byId = rawName === undefined
     const filename = decodeURIComponent(rawName ?? '')
     const row = /^\d+$/.test(id) ? await this.store.getAttachment(id) : null
-    const width = url.searchParams.get('poster') === '1' ? 'poster' : previewWidth(url.searchParams.get('width'))
+    const waves = !byId && url.searchParams.get('waves') === '1'
+    const width = waves ? 'waves' : url.searchParams.get('poster') === '1' ? 'poster' : previewWidth(url.searchParams.get('width'))
     const allowed = byId ? authorized && width !== null : row?.filename === filename && (authorized || this.verify(id, filename, url.searchParams.get('ex'), url.searchParams.get('hm')))
     if (!row || !allowed) {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
@@ -350,7 +357,7 @@ export class AttachmentStore {
     }
     const preview = width ? await this.preview(row, width, { always: byId }) : null
     // A missing encoder or invalid clip must never turn a poster request into a video download.
-    if ((width === 'poster' || byId) && !preview) {
+    if ((typeof width === 'string' || byId) && !preview) {
       res.writeHead(404, { 'cache-control': 'no-store' }).end()
       return
     }
@@ -381,7 +388,7 @@ export class AttachmentStore {
     }
     res.writeHead(range ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
-      'content-type': width === 'poster' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
+      'content-type': waves ? 'application/octet-stream' : width === 'poster' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
       'accept-ranges': 'bytes',
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),

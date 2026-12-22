@@ -8,6 +8,7 @@ import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { Hub } from './hub.ts'
+import { soundFormat } from './sound-waves.ts'
 import { waveformOf } from './waveform.ts'
 
 const SCALE_TOP = 216
@@ -18,14 +19,10 @@ export function oldScale(base64: string): boolean {
   return bytes.length > 0 && Math.max(...bytes) > SCALE_TOP
 }
 
-// ffmpeg reads a note in the format its type names, never one it guesses from the bytes: a "voice
-// note" from any Discord sender could otherwise be a playlist or a concat list naming other files.
-const DEMUXERS: Record<string, string> = { 'audio/ogg': 'ogg', 'audio/opus': 'ogg', 'application/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'mov', 'audio/x-m4a': 'mov', 'audio/m4a': 'mov', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/flac': 'flac' }
-
 // The first channel of a recording as float samples, as the recording device read it. Refused for
 // a type with no known format.
 export async function waveformOfFile(file: string, contentType: string): Promise<string> {
-  const format = DEMUXERS[contentType.split(';')[0]!.trim().toLowerCase()]
+  const format = soundFormat(contentType)
   if (!format) throw new Error(`no audio format for ${contentType || 'a file with no type'}`)
   const { stdout } = await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe', '-f', format, '-i', file, '-vn', '-af', 'pan=mono|c0=c0', '-ar', String(RATE), '-f', 'f32le', 'pipe:1'], { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 60_000 })
   const samples = new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4))

@@ -11,7 +11,7 @@ export const PITCH = 6
 export const MIN_HEIGHT = 2
 export const MAX_HEIGHT = 24
 export const MAX_POINTS = 256
-const STEP_SECS = 0.1
+export const LEVEL_SECS = 0.1
 
 export function waveformBytes(base64: string | undefined): number[] {
   try {
@@ -76,7 +76,7 @@ export const levelByte = (rms: number) => (rms > 0 ? Math.min(255, Math.max(0, M
 
 // The waveform of a recording: a level for every 100ms, then no more than 256 by averaging.
 export function waveformOf(samples: ArrayLike<number>, sampleRate: number): Uint8Array {
-  const size = Math.max(1, Math.round(sampleRate * STEP_SECS))
+  const size = Math.max(1, Math.round(sampleRate * LEVEL_SECS))
   const levels: number[] = []
   for (let start = 0; start < samples.length; start += size) {
     const end = Math.min(samples.length, start + size)
@@ -86,9 +86,10 @@ export function waveformOf(samples: ArrayLike<number>, sampleRate: number): Uint
     for (let i = start; i < end; i++) sum += samples[i]! * samples[i]!
     levels.push(levelByte(Math.sqrt(sum / (end - start))))
   }
-  if (levels.length <= MAX_POINTS) return Uint8Array.from(levels)
-  return Uint8Array.from(waveBars(levels, MAX_POINTS), (v) => Math.round(v * 255))
+  return fewer(levels)
 }
+/** At most 256 levels, each the mean of those it stands for. */
+export const fewer = (levels: number[]) => (levels.length <= MAX_POINTS ? Uint8Array.from(levels) : Uint8Array.from(waveBars(levels, MAX_POINTS), (v) => Math.round(v * 255)))
 
 // Discord's clock: whole seconds, rounded up (a 35.2s note reads 0:36).
 export function voiceClock(secs: number) {
