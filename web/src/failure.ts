@@ -14,5 +14,6 @@ const KNOWN: [RegExp, string][] = [
   [/thread (is )?(archived|locked|closed)/i, 'The thread is closed.'],
   [/thread access changed/i, 'Thread access changed.'],
   [/account changed/i, 'The account changed.'],
+  [/damaged on this device/i, 'It was damaged on this device.'],
 ]
 export const reasonFor = (why: string | undefined) => (why ? KNOWN.find(([cause]) => cause.test(why))?.[1] : undefined)

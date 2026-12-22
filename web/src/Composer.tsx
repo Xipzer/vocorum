@@ -150,9 +150,11 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
             <small className="upload-reason" aria-hidden>
               {upload.error}
             </small>
-            <button className="button" onClick={onRetry}>
-              Retry
-            </button>
+            {!upload.final && (
+              <button className="button" onClick={onRetry}>
+                Retry
+              </button>
+            )}
           </div>
         ) : upload.preview && kind === 'image' ? (
           <img src={upload.preview} alt={upload.description || upload.name} draggable={false} />
@@ -242,16 +244,18 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
   const busy = uploading(upload)
   const up = useJustUp(busy, Boolean(upload.attachment))
   const restarting = useHubRestarting()
+  const again = upload.waiting || (upload.error && !upload.final)
   const kind = fileKind(upload)
-  const seen = upload.preview && (kind === 'image' || kind === 'video')
+  const picture = !upload.final && upload.preview
+  const seen = picture && (kind === 'image' || kind === 'video')
   // A library item's picture is the library's thumbnail, a still for a video too.
-  const still = upload.preview && (kind === 'image' || upload.library)
+  const still = picture && (kind === 'image' || upload.library)
   return (
     <li data-key={upload.key} inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
-      <button className="upload-thumb-open" aria-label={upload.error ? `Retry uploading ${upload.name}` : upload.waiting ? `${upload.name} is waiting for ${restarting ? 'the hub, which is restarting' : 'connection'}. Retry now` : `${upload.name}: attachment options`} aria-haspopup={upload.error || upload.waiting ? undefined : 'menu'} onClick={upload.error || upload.waiting ? onRetry : (e) => onOpen(e.currentTarget.getBoundingClientRect())} onContextMenu={(e) => { e.preventDefault(); onOpen(e.currentTarget.getBoundingClientRect()) }}>
+      <button className="upload-thumb-open" aria-label={upload.error && again ? `Retry uploading ${upload.name}` : upload.waiting ? `${upload.name} is waiting for ${restarting ? 'the hub, which is restarting' : 'connection'}. Retry now` : `${upload.name}: attachment options`} aria-haspopup={again ? undefined : 'menu'} onClick={again ? onRetry : (e) => onOpen(e.currentTarget.getBoundingClientRect())} onContextMenu={(e) => { e.preventDefault(); onOpen(e.currentTarget.getBoundingClientRect()) }}>
         {still ? (
           <img src={upload.preview} alt={upload.description || upload.name} draggable={false} />
-        ) : upload.preview && kind === 'video' ? (
+        ) : seen ? (
           <video src={upload.preview} muted playsInline preload="metadata" />
         ) : (
           <>
@@ -262,7 +266,7 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
         {upload.error ? (
           <span className="upload-thumb-mark">
             <Icon name="warn" size={20} />
-            <span className="upload-thumb-retry">Retry</span>
+            {!upload.final && <span className="upload-thumb-retry">Retry</span>}
           </span>
         ) : upload.waiting ? (
           <span className="upload-thumb-mark">
@@ -1984,7 +1988,7 @@ export function Composer({
       subtitle: upload?.error ? `Upload failed: ${upload.error}` : undefined,
       preview: <FilePreview name={source.name} alt={upload?.description || source.name} image={image} video={video} from={from} />,
       groups: [
-        upload?.error ? [{ label: 'Retry upload', icon: 'retry', run: () => draftFiles.retry(draftKey, upload.key) }] : [],
+        upload?.error && !upload.final ? [{ label: 'Retry upload', icon: 'retry', run: () => draftFiles.retry(draftKey, upload.key) }] : [],
         [
           { label: kind === 'image' ? 'Image Description' : kind === 'video' ? 'Video Description' : 'File Description', icon: 'image', chevron: true, run: withFile((u) => setEditing(u.key)) },
           { label: 'Mark as spoiler', icon: 'eyeOff', check: true, checked: !!upload?.spoiler, run: withFile((u) => changeUpload(u, { spoiler: !u.spoiler })) },
@@ -2298,8 +2302,8 @@ export function Composer({
               // The shared error (ErrorNote): what failed in a few words, its reason for a pointer resting on it.
               // A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way.
               <ErrorNote className="voice-recovery-note" detail={retained.reason}
-                retry={() => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, nonce: retained.nonce, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}
-                actions={[...(saveUrl ? [{ label: 'Save audio', run: () => {}, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
+                retry={retained.final ? undefined : () => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, nonce: retained.nonce, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}
+                actions={[...(saveUrl && !retained.final ? [{ label: 'Save audio', run: () => {}, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
                 {reasonFor(retained.reason) ? `Voice note not sent: ${reasonFor(retained.reason)}` : 'Voice note not sent.'}
               </ErrorNote>
             )}

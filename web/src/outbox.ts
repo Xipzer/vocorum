@@ -32,6 +32,7 @@ import { heldSpans } from './SecretGuard.tsx'
 import { matchesLegacySend, snowflakeGt, store } from './store.ts'
 import { sendFeedback } from './haptics.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
+import { UnreadableFile } from './unreadable-file.ts'
 import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
 
 export type Outgoing = Going & {
@@ -965,7 +966,7 @@ async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
   sendFeedback(o.nonce, 'error')
   const listening = boxes.get(o.channelId)
   if (!restore || (o.attachments?.length && (!listening?.size || files.length !== o.attachments.length))) {
-    const final = stands(error) && !o.fileKey
+    const final = (stands(error) && !o.fileKey) || error instanceof UnreadableFile
     // An ambiguous legacy lookup stops here. Only the person's explicit Retry may post it.
     update(o.nonce, (x) => ({ ...x, failed: error.message || 'Message failed to send', ...(final && { final }), ...(error instanceof AmbiguousReceipt && { tried: false }) }))
     store.failNonce(o.channelId, o.nonce, error.message || 'Message failed to send', final)

@@ -42,11 +42,31 @@ beforeAll(async () => {
       const note = (key, words, more) => ({ key, nonce: key.split(':').pop(), name: 'voice-message.m4a', blob: audio(words), meta: { durationSecs: 2, waveform: '' }, ...more })
       const listed = async (key) => (await listVoice()).find((d) => d.key === key)
       // What the hub is sent: each upload's sound, then its message.
-      const hub = []; let id = 1000
+      const hub = [], upload = api.upload; let id = 1000
       api.upload = async (blob) => { hub.push(await text(blob)); return { id: String(++id) } }
       api.send = async (_, b) => { hub.push(b.nonce); return { id: String(++id), channel_id: channel, nonce: b.nonce, content: '', author: me, attachments: [{ id: b.attachmentIds[0] }], timestamp: new Date().toISOString() } }
       window.scene = {
         async send() { const how = await deliverVoice(await loadVoice(held)); return [how, ...hub, (await listVoice()).length] },
+        // What an earlier build left of these cannot be sent; this window's own upload is asked, and reaches no hub.
+        lost: {
+          keep: async () => {
+            await saveVoice(sent('501'), note(sent('501'), 'older', { wanted: true }))
+            await window.scene.oldStart(); await window.scene.keep.file()
+            await saveVoice(sent('502'), note(sent('502'), 'newer', { wanted: true }))
+          },
+          use: async () => {
+            api.upload = upload
+            window.dispatchEvent(new Event('online')); await pause(1000)
+            const files = async (attachment) => {
+              const list = (await loadFiles(draft)).map((f) => ({ ...f, attachment }))
+              const drafts = createDraftFiles({ unreached: () => false, upload: (file, name) => upload(file, name), fetchBack: async () => attachment && new Blob(['a file at the hub'], { type: 'text/plain' }), keep: { load: async () => list, save: async () => {} } })
+              await drafts.restore(draft); await pause(300)
+              const [f] = drafts.list(draft)
+              return [f.error, f.final, await text(f.file)]
+            }
+            return [...(await listVoice()).map((d) => [d.nonce, d.wanted, d.failed, d.final]), await files(), await files({ id: '9', filename: 'shot.txt', size: 14, url: '' })]
+          },
+        },
         async online() { window.dispatchEvent(new Event('online')); while ((await listVoice()).length) await pause(50); return hub },
         // Notes and files met again after a restart, each step as the app takes it.
         again: {
@@ -212,3 +232,14 @@ for (const engine of ['chromium', 'webkit'] as const) {
     expect(await opened(engine, profile, (p) => p.evaluate(`scene.${how}()`))).toEqual(sent)
   }, 20_000)
 }
+
+// Only WebKit lost them. An upload the hub has already is as good as the file.
+test.skipIf(!engines.webkit)('of what an earlier build has already lost, he is told, and it is not sent', async () => {
+  const profile = fs.mkdtempSync(path.join(profiles, 'webkit-'))
+  await opened('webkit', profile, async (p) => { await p.evaluate('scene.start()'); await p.evaluate('scene.oldStart()'); await p.evaluate('scene.lost.keep()') })
+  const damaged = (what: string) => `This ${what} was damaged on this device and can’t be sent.`
+  expect(await opened('webkit', profile, (p) => p.evaluate('scene.lost.use()'))).toEqual([
+    ['501', false, damaged('voice note'), true], ['502', true, undefined, undefined],
+    [damaged('file'), true, '?'], [undefined, undefined, 'a file at the hub'],
+  ])
+}, 60_000)

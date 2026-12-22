@@ -17,6 +17,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 import type { Attachment } from './api.ts'
 import { fileDraftKeys, onFileDraftChange } from './voiceDraft.ts'
 import { draftOf, storedInput, writer } from './input-owner.ts'
+import { damaged, UnreadableFile } from './unreadable-file.ts'
 
 // The list observes presence, not the draft itself. Only the affected rows
 // hear about a change, and only when the first thing arrives or the last goes.
@@ -128,7 +129,7 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
  *  `progress`: the part of a library item sent so far, 0 to 1. `waiting`: its upload could not
  *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it.
  *  `retryAt`: while it waits, when its timer tries again by itself (ms since 1970). */
-export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean }
+export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean }
 /** What a reload finds of it. No bytes: too big to keep, it comes back from the hub. */
 export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; attachment?: Attachment; library?: LibraryItem }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
@@ -289,7 +290,7 @@ export function createDraftFiles(deps: {
     halt(key)
     const waited = timers.get(key)
     if (waited) { clearTimeout(waited.timer); waited.early = false }
-    patch(draft, key, { attachment: undefined, error: undefined, waiting: undefined, retryAt: undefined, progress: u.library ? 0 : undefined })
+    patch(draft, key, { attachment: undefined, error: undefined, final: undefined, waiting: undefined, retryAt: undefined, progress: u.library ? 0 : undefined })
     const release = deps.hold?.()
     const sent = reporter(draft, key, () => jobs.get(key) === job)
     const stop = new AbortController()
@@ -321,7 +322,7 @@ export function createDraftFiles(deps: {
           return new Promise<Promise<Attachment | null>>((resolve) => later.set(key, resolve)).then((next) => next)
         }
         timers.delete(key)
-        patch(draft, key, { error: (e instanceof Error && e.message) || 'Upload failed', progress: undefined })
+        patch(draft, key, { error: (e instanceof Error && e.message) || 'Upload failed', final: e instanceof UnreadableFile, progress: undefined })
         return null
       },
     ).finally(() => {
@@ -346,9 +347,10 @@ export function createDraftFiles(deps: {
     }
     if (!k.file) return null
     if (attachment) {
-      const back = await deps.fetchBack(attachment, !blob)
+      const gone = !blob || await damaged(blob)
+      const back = await deps.fetchBack(attachment, gone)
       if (back === null) attachment = undefined
-      else if (back && !blob) blob = back
+      else if (back && gone) blob = back
     }
     if (!blob) {
       deps.onLost?.(draft, k.name)
@@ -428,7 +430,7 @@ export function createDraftFiles(deps: {
       if (u.file && u.preview) URL.revokeObjectURL(u.preview)
       const name = u.file && file.name !== u.file.name ? file.name : u.name
       halt(key)
-      patch(draft, key, { file, library: undefined, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined, progress: undefined })
+      patch(draft, key, { file, library: undefined, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined, final: undefined, progress: undefined })
       start(draft, key)
     },
     /** Sending: every library item that has not gone up yet starts now. `settled` waits for each. */
@@ -447,7 +449,7 @@ export function createDraftFiles(deps: {
           settle(key)
           halt(key)
         }
-        patch(draft, key, { ...change, ...((renamed || u.error) && { attachment: undefined, error: undefined, progress: undefined, waiting: undefined, retryAt: undefined }) })
+        patch(draft, key, { ...change, ...((renamed || u.error) && { attachment: undefined, error: undefined, final: undefined, progress: undefined, waiting: undefined, retryAt: undefined }) })
         return
       }
       patch(draft, key, change)

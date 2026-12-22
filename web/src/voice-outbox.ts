@@ -24,6 +24,7 @@ import { can, canSend, P } from './perms.ts'
 import { store, THREAD_TYPES } from './store.ts'
 import { sendFeedback } from './haptics.ts'
 import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
+import { damagedHere, UnreadableFile } from './unreadable-file.ts'
 import { heldKey, listVoice, loadVoice, recoverVoice, saveVoice, sentKey, upgradeVoice, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
 import { waveformOf } from './waveform.ts'
 
@@ -201,7 +202,7 @@ const voiceOf = (d: VoiceDraft): NonNullable<Message['local_voice']> => ({ url: 
 const mark = (d: VoiceDraft) => {
   const channelId = voiceChannel(d.key)
   store.showWaiting(channelId)
-  store.failNonce(channelId, d.nonce!, d.failed ?? null)
+  store.failNonce(channelId, d.nonce!, d.failed ?? null, d.final)
   store.waitNonce(channelId, d.nonce!, Boolean(d.wanted) && !pressed.has(d.key))
 }
 
@@ -241,7 +242,9 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
   const previous = notes.get(key)
   const retry = !how.via && from === key
   if (previous?.sending || (retry && (!isSent(given) || (how.quiet && !given.wanted)))) return 'busy'
-  const { failed: _before, ...again } = given
+  const { failed: _before, final: _stood, ...again } = given
+  // Storage kept less of it than was written. An upload the hub already has can still go.
+  const cut = given.revision?.size !== undefined && given.revision.size !== given.blob.size
   let d: VoiceDraft = { ...again, key, nonce, wanted: bySelf }
   set(key, { draft: d, sending: true })
   const quiet = Boolean(how.quiet)
@@ -350,6 +353,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       const upload = async () => {
         checkDestination()
         if (seen.has(key)) throw new Accepted()
+        if (cut) throw damagedHere('voice note')
         const attachment = (await api.upload(d.blob, d.name, meta)).id
         if (seen.has(key)) throw new Accepted()
         d = { ...d, attachment }
@@ -432,7 +436,8 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       // Not reached: it goes again by itself, waiting. Refused: it is not sent again until he says so.
       const waiting = bySelf && !blocked && unreached(e)
       pressed.delete(key)
-      d = { ...d, wanted: waiting, ...(!waiting && !how.via && { failed: (e instanceof Error && e.message) || 'Message failed to send' }) }
+      const final = e instanceof UnreadableFile
+      d = { ...d, wanted: waiting, ...(!waiting && !how.via && { failed: (e instanceof Error && e.message) || 'Message failed to send' }), ...(final && { final, ...(how.via && { reason: e.message }) }) }
       const kept = await persist().catch(() => undefined)
       if (seen.has(key)) return done()
       if (kept === false) return superseded()
@@ -490,7 +495,7 @@ const sentIn = (channelId: string) => {
   return [...notes.values()].flatMap((n) => (n.draft && n.draft.key.startsWith(box) && !seen.has(n.draft.key) && isSent(n.draft) ? [n.draft] : [])).sort((a, b) => (BigInt(a.nonce!) < BigInt(b.nonce!) ? -1 : 1))
 }
 /** His sent notes of this chat, as their rows show them. */
-const waitingIn = (channelId: string) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: voiceOf(d), ...(d.failed !== undefined && { failed: d.failed }), waiting: Boolean(d.wanted) && !pressed.has(d.key) }))
+const waitingIn = (channelId: string) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: voiceOf(d), ...(d.failed !== undefined && { failed: d.failed, final: d.final }), waiting: Boolean(d.wanted) && !pressed.has(d.key) }))
 // Only an older hub may omit the nonce. Match one take in this viewer's chat by the
 // uploaded recording, reply and delivery, never by the usually empty message text.
 function legacyVoiceNonce(message: Message) {
@@ -572,13 +577,13 @@ if (typeof window !== 'undefined') {
     // A newly opened window can see the durable row of a send in progress.
     const discard = () => discardVoice(d.key, reviewed)
     return {
-      retry: () => { void (reviewed() ? deliverVoice(d) : recheck(d)) },
+      ...(!d.final && { retry: () => { void (reviewed() ? deliverVoice(d) : recheck(d)) } }),
       discard: () => {
         if (!reviewed()) return void recheck(d)
         const locks = navigator.locks
         void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.fail('This voice note is being sent from another window.')) : discard()).catch(() => {})
       },
-      more: [{ label: 'Save audio', icon: 'download', run: () => { if (owner()) saveAudio(d) } }],
+      ...(!d.final && { more: [{ label: 'Save audio', icon: 'download', run: () => { if (owner()) saveAudio(d) } }] }),
     }
   })
   // The hub can be reached again, or the app has just learnt who he is (its start): what the device
