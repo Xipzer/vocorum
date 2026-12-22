@@ -70,3 +70,12 @@ export function useStepArrives(box: RefObject<HTMLElement | null>, key: string |
     comesUp(row, 6)
   }, [box, key])
 }
+
+/** A waiting message that was taken up goes from the line over the message box, where it waited, to its
+ *  place at the end of the chat. */
+export function comesFromQueue(pane: HTMLElement, id: string) {
+  const row = pane.querySelector<HTMLElement>(`#m-${CSS.escape(id)}`), line = pane.closest('.chat')?.querySelector('.status-line')
+  if (!row || !line || !listOf(row) || !followed(pane) || unseen()) return
+  const { ms, ease } = motionAt(row, '--move', '--ease-out'), way = line.getBoundingClientRect().top - row.getBoundingClientRect().top
+  row.animate([{ transform: `translateY(${way}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: ms, easing: ease })
+}

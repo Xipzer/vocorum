@@ -12,7 +12,15 @@ const queues = new Map<string, ThreadQueue>()
 const listeners = new Map<string, Set<() => void>>()
 const reading = new Map<string, symbol>()
 const denied = new Set<string>()
+// What went from each list lately: the message that says an item started and the report that it left
+// the list come in either order.
+const LEFT_MS = 5000
+const left = new Map<string, Array<{ item: QueueItem; at: number }>>()
 const set = (threadId: string, queue: ThreadQueue | null) => {
+  const now = Date.now(), gone = queues.get(threadId)?.items.filter((i) => !queue?.items.some((j) => j.id === i.id)) ?? []
+  const kept = [...(left.get(threadId) ?? []), ...gone.map((item) => ({ item, at: now }))].filter((l) => now - l.at < LEFT_MS)
+  if (kept.length) left.set(threadId, kept)
+  else left.delete(threadId)
   if (queue) queues.set(threadId, queue)
   else queues.delete(threadId)
   for (const listener of listeners.get(threadId) ?? []) listener()
@@ -68,6 +76,7 @@ function clearQueues() {
   reading.clear()
   denied.clear()
   queues.clear()
+  left.clear()
   for (const list of listeners.values()) for (const tell of list) tell()
 }
 
@@ -188,6 +197,18 @@ export function forkToOpen(channelId: string, messageId: string, here: string | 
   const f = forks.get(messageId)
   forks.delete(messageId)
   return Boolean(f && f.channelId === channelId && here === channelId && performance.now() - f.at <= FORK_FOLLOW_MS)
+}
+
+const flat = (text: string) => text.replace(/^-# /gm, '').replace(/[*_`~\s]+/g, ' ').trim()
+/** Whether the agent took up a waiting message with this one: its bot's line that a queued message was
+ *  sent, or the prompt itself, said where it starts when it was no message of the chat (Kimaki's queue.ts). */
+export function startsQueued(message: Message): boolean {
+  if (!message.author.bot) return false
+  if (/^-# (Queued message sent$|» Merged \d+ queued messages)/.test(message.content)) return true
+  if (!message.content.startsWith('-# » ') || /^-# Queued at position /m.test(message.content)) return false
+  const said = flat(message.content), items = [...(queues.get(message.channel_id)?.items ?? []), ...(left.get(message.channel_id) ?? []).filter((l) => Date.now() - l.at < LEFT_MS).map((l) => l.item)]
+  // The list keeps a text cut short, with an ellipsis for the rest.
+  return items.some((i) => Boolean(i.text && said.includes(flat(i.text.replace(/…$/, '')))))
 }
 
 /** A message that says where it stands after its time keeps its own head (does not group). An added one belongs to

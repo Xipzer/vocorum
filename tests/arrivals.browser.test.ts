@@ -183,3 +183,40 @@ test.skipIf(!behaviour)('a run that ends with its footer is ticked, as the hub t
     await p.locator('.run-end.done').waitFor()
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a waiting message that is taken up goes from the line over the box to its place; an answer does not', async () => {
+  const thread = await talk('Waiting')
+  await thread.send('-# ┣ read _docs/release.md_')
+  await thread.sendTyping()
+  const bot = (route: string, method: string, body: unknown) => fetch(`${f.hub.localUrl}${route}`, { method, headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  await bot('/hub/hello', 'POST', { features: ['delivery'] })
+  let seq = Date.now()
+  const report = (items: unknown[]) => bot(`/hub/queues/${thread.id}`, 'PUT', { seq: ++seq, items, left: [], sleep: null, merge_auto: false })
+  const item = (id: string, text: string) => ({ id, from: { kind: 'agent', name: 'kimaki-cli' }, text, queuedAt: Date.now() - 40_000 })
+  const one = item('q-1', 'Then add a line about the new themes.'), two = item('q-2', 'And **close** the old issue.')
+  await report([one, two])
+  const p = await look(`#/c/${thread.id}`)
+  try {
+    await p.locator('.strip-count').waitFor()
+    await watch(p)
+    const moved = async () => (await seen(p)).filter((s) => !s.what.includes('(6px)')).map((s) => s.on)
+    await thread.send('Halfway: the two entries are one.')
+    await p.getByText('Halfway: the two').last().waitFor()
+    await p.waitForTimeout(300)
+    expect(await moved()).toEqual([])
+    // The bot says the prompt where it starts, before its report of the list or after it.
+    const first = await thread.send(`-# » **kimaki-cli:** ${one.text}`)
+    await expect.poll(moved).toEqual([`m-${first.id}`])
+    await report([])
+    await p.locator('.strip-count').waitFor({ state: 'detached' })
+    const second = await thread.send(`-# » **kimaki-cli:** ${two.text}`)
+    await expect.poll(moved).toEqual([`m-${first.id}`, `m-${second.id}`])
+    const third = await thread.send('-# Queued message sent')
+    await expect.poll(moved).toEqual([`m-${first.id}`, `m-${second.id}`, `m-${third.id}`])
+    // A prompt that never waited is no news of the queue.
+    await thread.send('-# » **kimaki-cli:** Something else.')
+    await p.getByText('Something else.').last().waitFor()
+    await p.waitForTimeout(300)
+    expect(await moved()).toHaveLength(3)
+  } finally { await p.context().close() }
+}, 60_000)

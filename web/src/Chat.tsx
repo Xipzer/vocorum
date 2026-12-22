@@ -25,7 +25,7 @@ import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
 import { useWork, type Work } from './working.ts'
 import { AddedState, QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
-import { keepsHead, queueEditKey, queueEditLive, useThreadQueue } from './queue.ts'
+import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf } from './busy-contract.ts'
 import { Markdown, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
 import { useThreadAge } from './message-age.ts'
@@ -105,7 +105,7 @@ import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
-import { listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
+import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
@@ -2690,6 +2690,7 @@ export function Chat({
     resume?.()
   }, [entry, jumpTo])
   useLayoutEffect(() => {
+    const before = renderedTail.current
     renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
     const el = scroller.current
     if (!el) return
@@ -2716,6 +2717,9 @@ export function Chat({
     follow.keep(el)
     measure(el)
     readVisibleEnd()
+    if (entry && before && before.id !== renderedTail.current?.id && before.channel_id === channel.id) {
+      for (const m of entry.list) if (snowflakeGt(m.id, before.id) && startsQueued(m)) comesFromQueue(el, m.id)
+    }
     if (entry && !entry.loading && !entry.staleFrom) listOpened(el)
     // staleFrom, through: the newest page came and changed no message, and he has read what it vouches for.
   }, [list, entry?.list, entry?.sent, entry?.staleFrom, entry?.through, startedCount, readVisibleEnd])
