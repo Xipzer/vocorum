@@ -4,6 +4,7 @@
 // each thread opened shows its own, and a page with no thread shows them all until a thread is open again.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { askAbout, firstOf, StartedRows, useStartedPrograms, type Started } from './StartedPrograms.tsx'
 import { api, type Service, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
 import { openSiteInWorkspace } from './board-route.ts'
@@ -11,6 +12,7 @@ import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { Icon } from './icons.tsx'
 import { liveRows } from './live-rows.ts'
 import { Empty, Panel, PanelTabs, since } from './Panels.tsx'
+import { lasted, room } from './service-words.ts'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { clock, clockSeconds, dateTime, plain } from './text.ts'
@@ -23,7 +25,6 @@ const SERVICE_LABEL: Record<Service['status'], string> = { running: 'Running', w
 const SERVICE_DOT: Record<Service['status'], string> = { running: 'ok', waiting: 'idle', stopped: 'idle', failed: 'failed', restarting: 'failed', starting: 'busy' }
 const short = (unit: string) => unit.replace(/\.(service|timer)$/, '')
 const broken = (status: Service['status']) => status === 'failed' || status === 'restarting'
-const room = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`
 const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
 
 function until(iso: string | null): string {
@@ -39,13 +40,6 @@ function ago(iso: string): string {
   if (s < 60) return 'just now'
   const [n, word] = s < 3600 ? [Math.round(s / 60), 'min'] : s < 86_400 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86_400), 'day']
   return `${n} ${word}${n === 1 || word === 'min' ? '' : 's'} ago`
-}
-
-/** How long, in one unit: "4 days". */
-function lasted(ms: number): string {
-  const s = Math.max(1, Math.round(ms / 1000))
-  const [n, word] = s < 60 ? [s, 'second'] : s < 3600 ? [Math.round(s / 60), 'minute'] : s < 86_400 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86_400), 'day']
-  return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
 // A scheduled job in one line: how often, and how its last run went ("Runs every 2 hours · last
@@ -242,7 +236,7 @@ const kept = (): Record<string, boolean> => { try { return JSON.parse(localStora
 // Few enough to read at a glance: the projects stand open.
 const FEW = 12
 const REST = 'Other'
-const FILTERS = ['failed', 'scheduled', 'stopped'] as const
+const FILTERS = ['failed', 'scheduled', 'stopped', 'by agents'] as const
 type Filter = (typeof FILTERS)[number]
 
 export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void; onOpen: (id: string) => void; scope?: ServicesScope }) {
@@ -286,6 +280,8 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   useEffect(load, [])
   const allSites = useLaunchedSites()
   const sites = allSites && (threadId ? allSites.filter((x) => x.thread === threadId) : narrowed ? [] : allSites)
+  const everyStarted = useStartedPrograms()
+  const started = (everyStarted ?? []).filter((p) => !narrowed || ('thread' in narrowed ? p.thread === narrowed.thread : narrowed.agent.toLowerCase() === host?.machine?.toLowerCase()))
   const asking = useAskAgent()
   // An action from the list opens that service, where what came of it is said. A cleared one-off is gone: the list is where that shows.
   const question = useQuestion(all, (s, d) => {
@@ -301,12 +297,13 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const tools: Tools = { all: services ?? [], clears: Boolean(host), open, ask: question.ask, agent: (s, from) => asking.ask(askOf(s, services ?? [], status(s)), from) }
   const attention = list.filter((s) => broken(status(s)))
   const rest = list.filter((s) => !broken(status(s)))
-  const is: Record<Filter, (s: Service) => boolean> = { failed: (s) => broken(status(s)), scheduled: (s) => s.kind === 'timer' && status(s) !== 'stopped', stopped: (s) => status(s) === 'stopped' }
-  const counts = { failed: attention.length, scheduled: list.filter(is.scheduled).length, stopped: list.filter(is.stopped).length }
+  const is: Record<Filter, (s: Service) => boolean> = { failed: (s) => broken(status(s)), scheduled: (s) => s.kind === 'timer' && status(s) !== 'stopped', stopped: (s) => status(s) === 'stopped', 'by agents': () => false }
+  const counts = { failed: attention.length, scheduled: list.filter(is.scheduled).length, stopped: list.filter(is.stopped).length, 'by agents': started.length }
   const chosen = filter && counts[filter] ? filter : null
   const words = query.trim().toLowerCase()
   const matches = (s: Service) => !words || [short(s.unit), s.description, s.project, ...s.threads.map((id) => threadNames?.find((t) => t.id === id)?.name)].some((t) => t?.toLowerCase().includes(words))
   const flat = words || chosen ? list.filter((s) => matches(s) && (!chosen || is[chosen](s))) : null
+  const startedFound = started.filter((p) => (!chosen || chosen === 'by agents') && (!words || [p.name, p.from, ...p.ports.map(String)].some((t) => t.toLowerCase().includes(words))))
   const order = (a: Service, b: Service) => Number(status(a) === 'stopped') - Number(status(b) === 'stopped') || Number(a.kind === 'timer') - Number(b.kind === 'timer')
   const held = (items: Service[]) => items.reduce((sum, s) => sum + ((jobOf(s, services ?? []) ?? s).memory ?? 0), 0)
   const projects = new Map<string, Service[]>()
@@ -325,6 +322,15 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       {items.some((s) => !broken(status(s))) && <div className="db-card">{rows(items.filter((s) => !broken(status(s))).sort(order))}</div>}
     </>
   )
+  const byAgents = (found: Started[], few = false) => found.length > 0 && (
+    <>
+      <h3 className="db-list-head service-head">Started by agents <span className="num">{found.length}</span><span className="db-list-says num">{room(found.reduce((sum, p) => sum + p.memory, 0))}</span></h3>
+      <div className="db-card">
+        <StartedRows rows={few ? firstOf(found) : found} onOpen={onOpen} onAsk={(p, from) => asking.ask(askAbout(p), from)} />
+        {few && firstOf(found).length < found.length && <button type="button" className="service-project" onClick={() => { setFilter('by agents'); listBox.current?.scrollTo(0, 0) }}><b>Show all {found.length}</b></button>}
+      </div>
+    </>
+  )
   return (
     <Panel title="Services" icon="server" count={list.filter((s) => s.kind === 'service' && s.status === 'running').length} onClose={onClose}>
       {offered && (
@@ -334,17 +340,17 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
         {error && <PanelError retry={load}>{error}</PanelError>}
-        {list.length > 0 && (
+        {list.length + started.length > 0 && (
           <div className="service-find">
             <label className="service-search"><Icon name="search" size={18} /><input value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
             <div className="service-counts" role="group" aria-label={`Services: ${[failing && `${failing} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ') || 'none running'}`}>
               {FILTERS.filter((f) => counts[f] > 0).map((f) => (
-                <button type="button" key={f} className={`service-filter ${f}`} aria-pressed={chosen === f} onClick={() => setFilter(chosen === f ? null : f)}><b className="num">{counts[f]}</b> {f}</button>
+                <button type="button" key={f} className={`service-filter ${f.replace(' ', '-')}`} aria-pressed={chosen === f} onClick={() => setFilter(chosen === f ? null : f)}><b className="num">{counts[f]}</b> {f}</button>
               ))}
             </div>
           </div>
         )}
-        {flat ? (flat.length ? card(flat) : <Empty icon="search" title="No service matches" />) : (
+        {flat ? (flat.length + startedFound.length ? <>{card(flat)}{byAgents(startedFound)}</> : <Empty icon="search" title="No service matches" />) : (
           <>
             {attention.map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}
             {sites && sites.length > 0 && (
@@ -353,7 +359,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                 <div className="db-card">{sites.map((x) => <SiteRow key={`${x.thread}:${x.id}`} site={x} />)}</div>
               </>
             )}
-            {services?.length === 0 && !sites?.length && (
+            {services?.length === 0 && !sites?.length && !started.length && (
               <Empty icon="server" title="No services">{threadId ? 'Services this agent runs show here.' : 'User services on this machine show here.'}</Empty>
             )}
             {rest.length > 0 && (
@@ -377,6 +383,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                 </div>
               </>
             )}
+            {byAgents(started, true)}
           </>
         )}
       </div>

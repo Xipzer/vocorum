@@ -20,6 +20,8 @@
 .service-line > .st, .service-title > .st, .service-row .link-title > .st { flex: none; width: 8px; height: 8px; }
 .service-row .st.ok, .service-title > .st.ok { background: var(--ok); }
 .service-line > b, .service-row .link-title > b { flex: 0 1 auto; min-width: 0; font: 500 14px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.service-row .st.left { background: var(--warn); }
+.service-from { display: block; min-width: 0; margin-left: 16px; color: var(--text-faint); font: 400 13px/18px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .service-meta { flex: none; font: 400 13px/18px var(--font); color: var(--text-muted); white-space: nowrap; }
 .service-about { flex: 1 1 0; min-width: 0; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .service-memory { flex: none; margin-left: auto; color: var(--text-muted); white-space: nowrap; }

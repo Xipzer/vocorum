@@ -3,7 +3,7 @@
 // what it did. FOLD_SHOTS=after takes stills.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import type { Service, ServiceEvent } from '../web/src/api.ts'
+import type { Service, ServiceEvent, StartedProgram } from '../web/src/api.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { engine, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
@@ -55,12 +55,13 @@ const broken = (p: Page, name: string) => panel(p).locator('.service-broken', { 
 const row = (p: Page, name: string) => panel(p).locator('.service-hold', { hasText: name })
 const words = async (l: ReturnType<Page['locator']>) => (await l.innerText()).replace(/\s+/g, ' ').trim()
 
-type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string }
-async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail }: Setup = {}) {
+type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[] }
+async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs }: Setup = {}) {
   const p = await f.page(size, { theme })
   const asked: string[] = []
   let list = services
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: true, services: list, ...(host && { host }) } }))
+  if (programs) await p.route('**/client/services/programs', (r) => r.fulfill({ json: { programs } }))
   await p.route('**/client/services/*/*', (r) => {
     const [unit, verb] = new URL(r.request().url()).pathname.split('/').slice(3).map(decodeURIComponent) as [string, string]
     if (r.request().method() === 'GET') return r.fulfill({ json: { events: history(unit), usage: { memory: null, cpu: unit === 'shop-api.service' ? 0.034 : 0 } } })
@@ -270,6 +271,78 @@ test.skipIf(!ready || engine === 'webkit')('phone: what is broken has its action
     expect(await card.evaluate((el) => [...el.querySelectorAll('button, textarea')].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right - 8).length)).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+// What agents left running by hand: two threads' own, one of them closed since, and one of a thread he cannot see.
+async function leftRunning(): Promise<StartedProgram[]> {
+  const closed = f.demo.kimaki.threads.cache.find((t) => t.name === 'Shop pictures') ?? await f.demo.kimaki.threads.create({ name: 'Shop pictures', autoArchiveDuration: 10080 })
+  if (!closed.archived) await closed.setArchived(true)
+  const it = (id: string, name: string, thread: string | null, age: number, more: Partial<StartedProgram> = {}): StartedProgram => ({ id, name, thread, age, memory: 40 * MB, port: null, ...more })
+  return [
+    it('a', 'http-server', f.demo.thread.id, 3 * 86_400, { port: 5188 }), it('b', 'vite', closed.id, 2 * 86_400, { port: 4183, memory: 300 * MB }),
+    it('c', 'Shell command', f.demo.thread.id, 7200), it('d', 'Shell command', f.demo.thread.id, 5400), it('e', 'train.py', '999999999999999999', 3600, { memory: 2.1e9 }),
+    it('f', 'rsync', null, 1800), it('g', 'watch.py', f.demo.thread.id, 900), it('h', 'ffmpeg', f.demo.thread.id, 700),
+  ]
+}
+const group = (p: Page) => panel(p).locator('.service-row.started')
+
+test.skipIf(!ready || stills)('started by agents: the last group, what a closed thread left first, one row for several of a kind', async () => {
+  const { p } = await open({ programs: await leftRunning() })
+  try {
+    await expect.poll(() => group(p).count()).toBe(5)
+    expect(await words(group(p).nth(0))).toBe('vite port 4183 · 2 days 300 MB Closed thread · Shop pictures')
+    expect(await group(p).nth(0).getByRole('img').getAttribute('aria-label')).toBe('Left running')
+    expect(await words(group(p).nth(1))).toContain('http-server port 5188 · 3 days 40 MB')
+    expect(await words(group(p).nth(2))).toContain('Shell command 2× · 2 hours 80 MB')
+    expect(await words(group(p).nth(3))).toBe('train.py 1 hour 2.1 GB A thread that is not in your list')
+    // One of a thread he does not have opens nothing.
+    expect(await group(p).nth(3).isDisabled()).toBe(true)
+    // The last of the list, and the rest behind its own filter.
+    expect(await panel(p).locator('.service-head').last().innerText()).toMatch(/^Started by agents/)
+    await panel(p).getByRole('button', { name: 'Show all 7' }).click()
+    await expect.poll(() => group(p).count()).toBe(7)
+    expect(await panel(p).locator('.service-row:not(.started)').count()).toBe(0)
+    expect(await panel(p).getByRole('button', { name: '7 by agents' }).getAttribute('aria-pressed')).toBe('true')
+    await panel(p).getByRole('button', { name: '7 by agents' }).click()
+    // A search finds one by its name or its port.
+    await panel(p).getByLabel('Find a service').fill('4183')
+    await expect.poll(async () => [await group(p).count(), await panel(p).locator('.service-row').count()]).toEqual([1, 1])
+    // Its thread is asked; nothing here ends it.
+    await group(p).hover()
+    await panel(p).getByRole('button', { name: 'Ask agent about vite' }).click()
+    const ask = p.getByRole('dialog', { name: 'Ask an agent' })
+    // Its thread is closed, so he picks who is asked.
+    await ask.getByRole('option').first().click()
+    expect(await ask.getByRole('textbox', { name: 'Message' }).inputValue()).toBe('vite on port 4183, started in “Shop pictures”, still runs after 2 days. If nothing needs it any more, stop it.')
+    await p.keyboard.press('Escape')
+    await ask.waitFor({ state: 'detached' })
+    await panel(p).getByLabel('Find a service').fill('http-server')
+    await group(p).hover()
+    await panel(p).getByRole('button', { name: 'Ask agent about http-server' }).click()
+    expect(await ask.locator('.ask-to b').innerText()).toBe(f.demo.thread.name)
+    expect(await ask.getByRole('textbox', { name: 'Message' }).inputValue()).toBe('http-server on port 5188 from this thread still runs after 3 days. If nothing needs it any more, stop it.')
+    await p.keyboard.press('Escape')
+    await ask.waitFor({ state: 'detached' })
+    await group(p).click()
+    await expect.poll(() => p.url()).toContain(f.demo.thread.id)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready || stills)('started by agents: six stand whole, a button for one more is not offered', async () => {
+  const { p } = await open({ programs: (await leftRunning()).filter((x) => x.id !== 'h') })
+  try {
+    await expect.poll(() => group(p).count()).toBe(6)
+    expect(await panel(p).getByRole('button', { name: /^Show all/ }).count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const theme of ['vocorum', 'dark'] as const) for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!stills)(`stills: Started by agents, ${size}, ${theme}`, async () => {
+    const { p } = await open({ size, theme, programs: await leftRunning() })
+    try {
+      await group(p).last().scrollIntoViewIfNeeded()
+      await still(p, `services-agents-${size}-${theme}`)
+    } finally { await p.context().close() }
+  }, 60_000)
 
 for (const theme of ['vocorum', 'dark', 'light'] as const) for (const size of ['desktop', 'phone'] as const)
   test.skipIf(!stills)(`stills: Services, ${size}, ${theme}`, async () => {

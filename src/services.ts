@@ -4,6 +4,7 @@
 // restarted, new version) and the threads whose commands name the unit
 // (found through an index of the messages that may name one: message-units.ts).
 
+import { agentPrograms, type AgentProgram } from './started-programs.ts'
 import { maskSecrets } from './mask-secrets.ts'
 import { HttpError } from './auth.ts'
 import { readJson } from './http.ts'
@@ -66,6 +67,7 @@ export type ServiceSummary = {
 export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceStatus | null; at: number; stopped: string | null; since: string | null; ran: number | null }
 // What the hub keeps of a unit for itself: when its file was written, and which run (systemd's invocation) it saw last.
 type Private = { fileMtime: number | null; invocation?: string | null }
+export type StartedProgram = Omit<AgentProgram, 'session'> & { thread: string | null }
 export type ServiceEvent = { unit: string; at: number; kind: string; detail: string | null }
 // clear: a failed unit's mark goes (systemctl reset-failed); nothing is started or stopped.
 export const SERVICE_VERBS = ['start', 'stop', 'restart', 'clear'] as const
@@ -357,6 +359,16 @@ export class Services {
   /** What one service takes now: its memory, and its processor time as a share of one core. */
   usage(unit: string) {
     return { memory: this.units.get(unit)?.memory ?? null, cpu: this.cpu.get(unit)?.share ?? null }
+  }
+
+  // Looked at when asked, not on the clock: each look reads something of every program of this user.
+  private started: { at: number; found: Promise<StartedProgram[]> } | null = null
+  /** What agents' commands left running here that is no service, with the thread each came from. */
+  async programs(): Promise<StartedProgram[]> {
+    if (!(await this.available)) return []
+    if (!this.started || performance.now() - this.started.at > 10_000) this.started = { at: performance.now(), found: agentPrograms(new Set(this.units.keys()), { root: process.env['VOCORUM_PROC'] })
+      .then((all) => all.map(({ session, ...p }) => ({ ...p, thread: this.links?.threadOf(session) ?? null }))) }
+    return this.started.found
   }
 
   /** The machine the services run on, by the name its bot said this computer has, and its memory. */
