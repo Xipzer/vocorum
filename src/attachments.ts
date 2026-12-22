@@ -112,6 +112,8 @@ export class AttachmentStore {
   private failedPreviews = new Set<string>()
   private previewSlots = PREVIEW_JOBS
   private previewQueue: Array<() => void> = []
+  // Sounds one after another: an hour of music takes seconds to read, and pictures keep a place meanwhile.
+  private sounds: Promise<unknown> = Promise.resolve()
   // Pictures whose colours are still to be made, with the copy to make them from. Each is tried once.
   private untinted = new Map<string, string>()
   private triedTints = new Set<string>()
@@ -157,7 +159,9 @@ export class AttachmentStore {
     }
     let job = this.previews.get(key)
     if (!job) {
-      job = this.makePreview(row, width, file).finally(() => this.previews.delete(key))
+      const make = () => this.makePreview(row, width, file)
+      job = (width === 'waves' ? this.sounds.then(make) : make()).finally(() => this.previews.delete(key))
+      if (width === 'waves') this.sounds = job
       this.previews.set(key, job)
     }
     return job

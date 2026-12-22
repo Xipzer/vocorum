@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import { previewWidth } from '../src/attachments.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+import { soundWaves } from '../src/sound-waves.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let phone: TestDevice
@@ -155,6 +156,14 @@ test.skipIf(!ffmpeg)('a sound gives its shape: quiet, then loud, made once, and 
   }
   expect((await phone.json('/client/state')).features).toContain('sound-waves')
 }, 60_000)
+
+test('a sound whose reading was ended half way has no shape, not half of one', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'half-')), reader = path.join(dir, 'reader')
+  const read = (end: string) => { fs.writeFileSync(reader, `#!/bin/sh\nhead -c 160000 /dev/zero\n${end}\n`, { mode: 0o755 }); return soundWaves(reader, 'any', 'mp3') }
+  expect(await read('exit 0')).toHaveLength(100)
+  await expect(read('exit 1')).rejects.toThrow('could not be read')
+  await expect(read('kill -9 $$')).rejects.toThrow('could not be read')
+})
 
 // MOT102: a picture's place shows its colours until it is there, as Discord's app does.
 test('a picture seen once carries its colours with its message, for the app only and never for a spoiler', async () => {

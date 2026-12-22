@@ -34,7 +34,8 @@ export async function soundWaves(ffmpeg: string, file: string, format: string): 
       sum = count = 0
     }
   }
-  if (await ended) throw new Error('The sound could not be read')
+  // Not 0 is a failure, and null too: ended from outside (out of time, out of memory), with only a part of it read.
+  if ((await ended) !== 0) throw new Error('The sound could not be read')
   if (count && !levels.length) levels.push(levelByte(Math.sqrt(sum / count)))
   if (!levels.length) throw new Error('No sound in the file')
   return fewer(levels)
