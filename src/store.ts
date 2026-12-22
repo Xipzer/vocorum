@@ -7,6 +7,7 @@ import { openSqlite, type InStatement, type InValue, type ResultSet, type Row, t
 import { loadConfig, snowflake, type HubPaths } from './config.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust, type TrustConfig } from './machine-trust.ts'
 import { outsideWriter } from './switch-fence.ts'
+import { readItems, without, type ServerItem, type ServerOrder } from './server-order.ts'
 import { sqlSnowflakeNewer } from 'discord-digital-twin/src/snowflake'
 
 // How many messages a person can keep saved: the whole list is sent to each of their devices.
@@ -133,6 +134,13 @@ const SCHEMA = [
     guild_id TEXT NOT NULL,
     hide_muted_channels INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, guild_id)
+  )`,
+  // Per user: the order of their servers in the rail and the folders they are in (server-order.ts), as
+  // JSON. No row: the hub's order. `revision` counts the changes, so a device knows the newer of two.
+  `CREATE TABLE IF NOT EXISTS user_server_order (
+    user_id TEXT PRIMARY KEY,
+    revision INTEGER NOT NULL,
+    items TEXT NOT NULL
   )`,
   // Threads a person left (Leave Thread): out of their sidebar until they join again.
   `CREATE TABLE IF NOT EXISTS user_left_threads (
@@ -845,6 +853,7 @@ export class HubStore {
       { sql: 'DELETE FROM guilds WHERE id = ?', args: [id] },
     ]
     await this.db.batch(statements, 'write')
+    for (const row of await this.rows('SELECT user_id FROM user_server_order')) await this.changeServerOrder(String(row['user_id']), (items) => without(items, (server) => server === id))
   }
 
   async findGuild(idOrName: string): Promise<GuildRow | null> {
@@ -1004,9 +1013,32 @@ export class HubStore {
     })
   }
 
-  // A person who is no longer in a guild keeps no settings for it.
+  // A person who is no longer in a guild keeps no settings for it, and no place in the rail.
   async dropGuildSettings(userId: string, guildId: string) {
     await this.db.execute({ sql: 'DELETE FROM user_guild_settings WHERE user_id = ? AND guild_id = ?', args: [userId, guildId] })
+    await this.changeServerOrder(userId, (items) => without(items, (id) => id === guildId))
+  }
+
+  async serverOrder(userId: string): Promise<ServerOrder> {
+    const [row] = await this.rows('SELECT revision, items FROM user_server_order WHERE user_id = ?', [userId])
+    return row ? { revision: Number(row['revision']), items: readItems(String(row['items'])) } : { revision: 0, items: [] }
+  }
+
+  // Each change is made to what is stored at that moment: one that another device's got in before is made again
+  // on top of it. Returns the order after it, and whether this changed it.
+  async changeServerOrder(userId: string, change: (items: readonly ServerItem[]) => readonly ServerItem[]): Promise<ServerOrder & { changed: boolean }> {
+    for (;;) {
+      const was = await this.serverOrder(userId)
+      const items = change(was.items)
+      if (JSON.stringify(items) === JSON.stringify(was.items)) return { ...was, changed: false }
+      const revision = was.revision + 1
+      const { rowsAffected } = await this.db.execute({
+        sql: `INSERT INTO user_server_order (user_id, revision, items) VALUES (?, ?, ?)
+              ON CONFLICT(user_id) DO UPDATE SET revision = excluded.revision, items = excluded.items WHERE revision = ?`,
+        args: [userId, revision, JSON.stringify(items), was.revision],
+      })
+      if (rowsAffected) return { revision, items: [...items], changed: true }
+    }
   }
 
   // The receipts only this database has: sends taken by a version of the hub from before they were

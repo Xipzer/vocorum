@@ -24,7 +24,7 @@ const phoneEvents: Array<{ t: string; d: any }> = []
 const memberEvents: Array<{ t: string; d: any }> = []
 const sockets: WebSocket[] = []
 // Store tables added for the channel list; an older hub database has none of them.
-const NEW_TABLES = ['user_guild_settings', 'user_left_threads']
+const NEW_TABLES = ['user_guild_settings', 'user_server_order', 'user_left_threads']
 
 async function listen(device: TestDevice, login: string, events: Array<{ t: string; d: any }>) {
   const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: device.origin, cookie: device.cookie!, 'tailscale-user-login': login } })

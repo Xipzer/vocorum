@@ -62,6 +62,7 @@ import { TALK_MACHINE } from './talk-post.ts'
 import { writeWhole } from './whole-file.ts'
 import { SERVICE_VERBS } from './services.ts'
 import { DOCK_FEATURE, dockClientRoute } from './dock-routes.ts'
+import { afterStep, readStep, without, withServers, type ServerOrder } from './server-order.ts'
 
 const PROJECTS_ROW_MS = 8_000
 
@@ -114,6 +115,8 @@ const MENTIONS_DISMISS_FEATURE = 'mentions-dismiss'
 // In /client/state features: PATCH /client/guilds/:id/roles moves several roles at once (Members.moveRoles).
 const ROLE_POSITIONS_FEATURE = 'role-positions'
 const PRIVATE_CHANNEL_FEATURE = 'private-channel'
+// PATCH /client/server-order, and `server_order` in the state (server-order.ts).
+const SERVER_ORDER_FEATURE = 'server-order'
 const SEARCH_SCOPE_FEATURE = 'search-scope'
 const SEARCH_TOOLS_FEATURE = 'search-tools'
 
@@ -398,6 +401,7 @@ export class ClientApi {
       if (!ok) throw new HttpError(409, 'Your pins changed. Try again.')
       return this.publishFavourites(v.userId, favourites => send(200, { favourites }))
     }
+    if (method === 'PATCH' && pathname === '/client/server-order') return send(200, await this.moveServers(v.userId, await readJson(req)))
     if ((params = match('/client/favourites/:id', pathname)) && (method === 'PUT' || method === 'DELETE')) {
       if (method === 'PUT') await this.channel(v, params['id']!)
       await this.hub.store.setFavourite(v.userId, params['id']!, method === 'PUT')
@@ -934,7 +938,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, PROGRAMS_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, PROGRAMS_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -945,6 +949,8 @@ export class ClientApi {
       input_guild_id: config.guildId,
       // The guilds this person is in, primary first. Channels and threads carry guild_id.
       guilds: guilds.map((g) => ({ id: g.id, name: g.name, icon: g.icon, owner_id: config.ownerUserId, permissions: String(view.guilds.get(g.id)!.perms) })),
+      // The order this person gave them, and their folders.
+      server_order: await this.serverOrder(userId, [...view.guilds.keys()]),
       // Primary guild only: kept for older clients, use guilds and guildCommands.
       guild: primary ? { id: primary.id, name: primary.name } : null,
       channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
@@ -1058,6 +1064,28 @@ export class ClientApi {
   // A member of a thread again (they posted in it, or were added) has not left it: their devices show it again.
   async threadRejoined(userId: string, thread: { id: string; guildId?: string | null }) {
     if (await this.hub.store.setLeftThread(userId, thread.id, false)) this.hub.events.send('THREAD_MEMBER_UPDATE', { id: thread.id, guild_id: thread.guildId, user_id: userId, joined: true }, { userId })
+  }
+
+  // Of the order he keeps, only the servers he is in now.
+  private async serverOrder(userId: string, servers: string[], order?: ServerOrder): Promise<ServerOrder> {
+    const { revision, items } = order ?? await this.hub.store.serverOrder(userId)
+    const here = new Set(servers)
+    return { revision, items: without(items, (id) => !here.has(id)) }
+  }
+
+  private async moveServers(userId: string, body: Record<string, unknown>) {
+    const step = readStep(body)
+    if (!step) throw new HttpError(400, 'Unknown change to the order of the servers')
+    const view = await this.hub.access.view(userId)
+    // As the state lists them: that is the order he sees before he has made one of his own.
+    const servers = this.hub.guilds.filter((g) => view.guilds.has(g.id)).map((g) => g.id)
+    const { changed, ...order } = await this.hub.store.changeServerOrder(userId, (items) => {
+      const all = withServers(items, servers), next = afterStep(all, step)
+      return next === all ? items : next
+    })
+    const shown = await this.serverOrder(userId, servers, order)
+    if (changed) this.hub.events.send('SERVER_ORDER_UPDATE', shown, { userId })
+    return shown
   }
 
   // Discord's PATCH /users/@me/guilds/{guild.id}/settings, the one field the hub keeps there.
