@@ -468,8 +468,9 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "app-icon", "app-lock"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "app-icon"];
     was.sort();
+    was.insert(was.partition_point(|w| *w < "app-lock"), "app-lock");
     assert_eq!(ios, was);
     for word in ["upload-pieces", "resumed", "copy-image", "open-video", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts"] {
       for os in ["macos", "windows", "linux"] {

@@ -8,8 +8,8 @@ mod events;
 mod felt;
 mod films;
 mod ground;
-mod hub;
 mod lock;
+mod hub;
 mod page;
 mod pairing;
 mod photos;
@@ -1216,9 +1216,9 @@ pub fn run() {
       #[cfg(any(target_os = "macos", windows))]
       app.manage(lock::Lock::new(&dir, state.resume.lock().is_ok_and(|r| r.as_ref().is_some_and(|r| !r.shut))));
       app.manage(state);
-      #[cfg(any(target_os = "macos", windows))]
-      lock::watch(app.handle());
       let handle = app.handle().clone();
+      #[cfg(any(target_os = "macos", windows))]
+      lock::watch(&handle);
       #[cfg(desktop)]
       films::tidy(&handle);
       // A saved hub that cannot be used (damaged record) must not stop the app from
