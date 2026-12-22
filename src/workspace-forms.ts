@@ -161,8 +161,10 @@ export class WorkspaceForms {
     })
   }
 
-  /** An item, or a whole thread, is gone. */
+  /** An item, or a whole thread, is gone: its form waits for nobody, and its readers hear so. */
   async gone(thread: string, id?: string) {
+    const had = id !== undefined && (await this.db.execute({ sql: 'SELECT 1 FROM workspace_forms WHERE thread=? AND id=?', args: [thread, id] })).rows.length > 0
     for (const table of ['workspace_forms', 'workspace_form_dismissals']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread=?${id === undefined ? '' : ' AND id=?'}`, args: id === undefined ? [thread] : [thread, id] })
+    if (had) this.tell(thread, id)
   }
 }

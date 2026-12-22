@@ -169,11 +169,18 @@ test('another person: told only where they may read and answer, and one dismissa
     await t.hub.events.flush()
     expect([told('owner'), told('reader')]).toEqual([[2], [2, null]])
     expect([(await waiting()).some((f) => f.thread_id === thread.id), (await waiting(reader)).some((f) => f.thread_id === thread.id)]).toEqual([true, false])
+    // Its agent takes the item away: the form goes with it, and whoever it waited for hears so.
+    await publish(thread.id, 'other', form('one'))
+    await waitFor(() => told('reader').length === 3)
+    expect((await call('DELETE', thread.id, 'other', '')).status).toBe(200)
+    await waitFor(() => told('owner').length === 3 && told('reader').length === 4)
+    expect([told('owner'), told('reader')]).toEqual([[2, 1, null], [2, null, 1, null]])
+    expect((await waiting()).some((f) => f.id === 'other')).toBe(false)
     // Their channel is taken from them: nothing of it is told, listed or theirs to dismiss.
     expect((await owner.fetch(`/client/channels/${parent.id}/permissions/${invite.user.id}`, { method: 'PUT', json: { type: 1, allow: '0', deny: '1024' } })).status).toBe(200)
     const before = told('reader').length
     await publish(thread.id, 'status', form('one', 'two', 'three'))
-    await waitFor(() => told('owner').length === 2)
+    await waitFor(() => told('owner').length === 4)
     await t.hub.events.flush()
     expect(told('reader')).toHaveLength(before)
     expect((await waiting(reader)).some((f) => f.thread_id === thread.id)).toBe(false)
