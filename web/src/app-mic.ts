@@ -5,10 +5,11 @@
 //
 // Everywhere else, and when the app's way is not to be had, recorder.ts records by itself as it always did.
 import { appCan, appReady, invoke, invokeNews } from './native.ts'
+import { timed } from './perf.ts'
 
 /** Why the app's take ended by itself, or never began. `silent`: the app gave no answer. */
 export type Ended = 'call' | 'background' | 'route' | 'none' | 'denied' | 'busy' | 'failed' | 'silent'
-type News = { t: 'asking' } | { t: 'live' } | { t: 'level'; v: number } | { t: 'data'; at: number; bytes: string } | { t: 'ended'; why: Ended }
+type News = { t: 'asking' } | { t: 'live'; took?: Record<string, number> } | { t: 'level'; v: number } | { t: 'data'; at: number; bytes: string } | { t: 'ended'; why: Ended }
 export type AppTake = {
   /** How loud the last 100 ms were (RMS, 0 to 1). */
   level: () => number
@@ -65,7 +66,10 @@ export function appTake(nonce: string, box: string, on: { live: () => void; piec
     if (n.t === 'level') level = n.v
     if (over) return
     window.clearTimeout(silence)
-    if (n.t === 'live') on.live()
+    if (n.t !== 'live') return
+    on.live()
+    // Where the app's part of the wait went (ms by step), for the device's log beside recorder.ts's mic-live-*.
+    for (const [step, ms] of Object.entries(n.took ?? {})) if (/^[a-z]{1,16}$/.test(step) && Number.isFinite(ms)) timed(`mic-app-${step}`, ms, 0)
   }).catch(() => end('failed'))
   // A call made straight after another may overtake it in the app.
   const then = async <T>(cmd: string) => { await started; return invoke<T>(cmd, { nonce }) }

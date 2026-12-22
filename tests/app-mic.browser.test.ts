@@ -34,7 +34,7 @@ type Take = { box: string; bytes: number }
 type App = {
   calls: string[]; asked: number
   /** What the next take does: goes as it should; gives no answer; is refused; or loses pieces on the way. */
-  way: { silent?: true; asking?: number; ended?: string; live?: number; lost?: number[]; deaf?: true; full?: number; slow?: number; broken?: string }
+  way: { silent?: true; asking?: number; ended?: string; live?: number; lost?: number[]; deaf?: true; full?: number; slow?: number; broken?: string; took?: Record<string, number> }
   end: (why: string) => void
   takes: () => Record<string, Take>
 }
@@ -72,7 +72,7 @@ const APP = (sound: string, pieces: number[]) => `(() => {
       take = { nonce: args.nonce, box: args.box, say, next: 0 }
       if (way.asking) say({ t: 'asking' })
       take.opening = setTimeout(() => {
-        say({ t: 'live' })
+        say({ t: 'live', ...(way.took && { took: way.took }) })
         piece()
         take.pieces = setInterval(piece, 250)
         take.levels = setInterval(() => say({ t: 'level', v: 0.2 }), 100)
@@ -182,6 +182,18 @@ test.skipIf(!runs)('the bin, and a finger lifted before any sound: nothing is se
     await s.p.getByRole('button', { name: 'Record a voice message' }).waitFor()
     await s.p.waitForTimeout(500)
     expect(await unsent(s.p).count()).toBe(0)
+  } finally { await s.p.context().close() }
+}, 60_000)
+
+test.skipIf(!runs)('how long each step of the opening took in the app is in the device log', async () => {
+  const s = await scene({ took: { session: 210, voice: 140, engine: 60 } })
+  try {
+    await s.hold()
+    await live(s.p)
+    await s.let()
+    const totals = await s.p.evaluate(() => (window as unknown as { perfLog: () => { totals: Record<string, { n: number; ms: number }> } }).perfLog().totals)
+    expect(['session', 'voice', 'engine'].map((step) => totals[`mic-app-${step}`]?.ms)).toEqual([210, 140, 60])
+    expect(totals['mic-live-cold']?.n).toBe(1)
   } finally { await s.p.context().close() }
 }, 60_000)
 
