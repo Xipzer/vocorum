@@ -411,9 +411,14 @@ impl<L: Line + 'static> Desk<L> {
       return Ok(());
     }
     let Some(own) = self.own_dock().await? else { return Ok(()) };
-    for step in answer["steps"].as_array().into_iter().flatten() {
+    let steps: Vec<(&Value, Value)> = answer["steps"].as_array().into_iter().flatten().map(|step| (step, step["body"].as_str().and_then(|b| serde_json::from_str(b).ok()).unwrap_or_default())).collect();
+    for (step, said) in &steps {
       let (Some(run), Some(n), Some(from)) = (step["run"].as_str(), step["n"].as_u64(), step["from"].as_str()) else { continue };
-      let said: Value = step["body"].as_str().and_then(|b| serde_json::from_str(b).ok()).unwrap_or_default();
+      // Begun and left there before this one looked: not answered, so no try here either, and nothing to warn of.
+      if said.get("start").is_some() && steps.iter().any(|(s, said)| s["run"] == run && s["from"] == from && said.get("stop").is_some()) {
+        continue;
+      }
+      let said = said.clone();
       let (r, f, own) = (run.to_owned(), from.to_owned(), own.clone());
       for reply in self.shelves.run(move |s| s.own_step(&own, &r, n, &f, &said)).await? {
         self.own_tell(from, run, &reply).await?;

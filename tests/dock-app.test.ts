@@ -450,6 +450,9 @@ describe.skipIf(!built)('the app between two hubs', () => {
       await a.do('ownStop')
       expect(await a.list()).toMatchObject({ own: { compare: null }, warnings: null })
     }
+    // Nor on the other one, which looks only now.
+    await c.do('sync')
+    expect(await c.list()).toMatchObject({ own: { compare: null }, warnings: null })
     // With the codes there it is a try, and the other device hears of it.
     const codes = () => all([a, c], async () => (await a.list()).own.compare?.step === 'compare' && (await c.list()).own.compare?.step === 'compare')
     await a.do('approve', { device })
