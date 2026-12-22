@@ -42,3 +42,32 @@ for (const short of [false, true]) test(`an explicitly supplied ${short ? 'short
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
+
+// Discord names the webp it makes of a picture in the message (its type and size), and hands out the picture itself.
+// Measured 22 December 2026: of 800 files left, 62 were larger than their message says, some of the same type.
+for (const [says, comes, size, takes] of [
+  ['image/webp', 'image/png', 12, true],
+  ['image/webp', 'image/png', 3, true],
+  ['image/jpeg', 'image/jpeg', 12, true],
+  ['image/png', 'image/png', 3, false],
+  ['image/png', 'image/webp', 3, false],
+  ['image/webp', 'image/webp', 3, false],
+  ['image/png', undefined, 12, false],
+  ['image/webp', 'text/html', 12, false],
+  ['text/plain', 'image/png', 12, false],
+] as const) test(`a file said to be ${says} of 6 bytes that comes as ${comes ?? 'nothing named'} of ${size} is ${takes ? 'kept as it comes' : 'refused'}`, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-original-'))
+  const row = { id: '41', channelId: '40', flags: 0, components: '[]', attachments: JSON.stringify([{ id: '42', filename: 'picture.png', content_type: says, size: 6, url: '', proxy_url: '' }]) }
+  const attachments = new AttachmentStore(dir, 'fixture', { addAttachment: async () => {} } as never, () => 'https://fixture.invalid')
+  const message = { findUnique: async () => row, update: async ({ data }: { data: object }) => Object.assign(row, data) }
+  const mirror = new Mirror({ twin: { prisma: { message } }, attachments, events: { importedHistory: () => {} } } as never)
+  try {
+    const stream = Object.assign(Readable.from([Buffer.alloc(size, 1)]), { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...(comes && { 'x-file-type': comes }) } })
+    const write = mirror.handleAdmin(stream as never, '/admin/mirror/attachments/41/42')
+    if (!takes) await expect(write).rejects.toMatchObject({ status: 422 })
+    else {
+      await write
+      expect(JSON.parse(row.attachments)[0]).toMatchObject({ content_type: comes, size })
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})

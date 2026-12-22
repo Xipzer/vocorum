@@ -679,8 +679,11 @@ export class Mirror {
           return voice.note.attachment_id ? { url: voice.file.url } : { missing: true }
         }
         if (!missing) {
-          const saved = await this.hub.attachments.saveStream(req, { id: sourceId, filename: original.filename, contentType: original.content_type ?? 'application/octet-stream', uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null, expectedSize: original.size })
-          list[index] = { ...original, url: saved.url, proxy_url: saved.url, size: saved.size }
+          // Discord's message names the smaller picture it makes of one (often a webp: its type and its size), and its
+          // file server hands out the picture itself. So a larger picture is whole, and one that comes instead of the webp.
+          const came = original.content_type?.startsWith('image/') ? /^image\/[\w.+-]+/.exec(String(req.headers?.['x-file-type'] ?? ''))?.[0] : undefined
+          const saved = await this.hub.attachments.saveStream(req, { id: sourceId, filename: original.filename, contentType: came ?? original.content_type ?? 'application/octet-stream', uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null, expectedSize: original.size, whole: (size) => !!came && (size > (original.size ?? 0) || (original.content_type === 'image/webp' && came !== 'image/webp')) })
+          list[index] = { ...original, url: saved.url, proxy_url: saved.url, size: saved.size, ...(came && { content_type: came }) }
           delete list[index]!.missing
         } else list[index] = { ...original, url: '', proxy_url: '', missing: true }
         await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list), components: JSON.stringify(pointAtCopies(JSON.parse(message.components), list)) } })

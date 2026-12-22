@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises'
 import type http from 'node:http'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import { HttpError } from './auth.ts'
 import { previewSize } from './preview-widths.ts'
 import type { AttachmentRow, HubStore } from './store.ts'
 
@@ -278,7 +279,7 @@ export class AttachmentStore {
 
   // An upload of any size: the request body goes straight to disk, never into memory. Nothing is
   // kept when the request ends early.
-  async saveStream(req: NodeJS.ReadableStream, input: { id: string; filename: string; contentType: string; uploadedBy: string; durationSecs?: number | null; waveform?: string | null; expectedSize?: number }): Promise<AttachmentRow & { url: string }> {
+  async saveStream(req: NodeJS.ReadableStream, input: { id: string; filename: string; contentType: string; uploadedBy: string; durationSecs?: number | null; waveform?: string | null; expectedSize?: number; whole?: (size: number) => boolean }): Promise<AttachmentRow & { url: string }> {
     const filename = safeFilename(input.filename)
     const temp = await this.incoming(input.id)
     try {
@@ -295,7 +296,7 @@ export class AttachmentStore {
       )
       // A complete transfer can still be a fragment of the historical file.
       // Check before installing it over any previous copy.
-      if (input.expectedSize != null && size !== input.expectedSize) throw new Error(`Expected ${input.expectedSize} bytes, received ${size}`)
+      if (input.expectedSize != null && size !== input.expectedSize && !input.whole?.(size)) throw new HttpError(422, `Expected ${input.expectedSize} bytes, received ${size}`)
       const file = await this.keep(temp, input.id, filename, size)
       const row: AttachmentRow = {
         id: input.id,

@@ -14,7 +14,7 @@ import { pipeline } from 'node:stream/promises'
 import path from 'node:path'
 import type { HubConfig, HubPaths } from '../config.ts'
 import { withComponentFiles } from '../mirror-files.ts'
-import { findSecrets, HubAdmin, jobDir, mask, openHubDb, openTwin, readJson, writeJson } from './local.ts'
+import { findSecrets, HubAdmin, HubRefused, jobDir, mask, openHubDb, openTwin, readJson, writeJson } from './local.ts'
 import { DiscordRest, snowflakeTime, TEXT_TYPES, THREAD_TYPES } from './rest.ts'
 
 type User = { id: string; username?: string; global_name?: string | null; avatar?: string | null; bot?: boolean }
@@ -359,7 +359,7 @@ async function download(url: string): Promise<Buffer | null | 'gone'> {
 }
 
 // A message's file, of any size: to a file of the job's own, never whole into memory; the caller deletes it.
-async function downloadFile(url: string, into: string): Promise<string | null | 'gone'> {
+async function downloadFile(url: string, into: string): Promise<{ file: string; type?: string } | null | 'gone'> {
   if (!isCdn(url)) return null
   const file = path.join(into, `file-${process.pid}-${Math.random().toString(36).slice(2)}`)
   try {
@@ -369,14 +369,15 @@ async function downloadFile(url: string, into: string): Promise<string | null | 
     if (res.status === 404 || res.status === 403) return 'gone'
     if (!res.ok || !res.body) return null
     await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream), fs.createWriteStream(file, { mode: 0o600 }))
-    return file
+    const type = res.headers.get('content-type')
+    return { file, ...(type && { type }) }
   } catch {
     await fs.promises.rm(file, { force: true })
     return null
   }
 }
 
-async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, messages: Message[], into: string) {
+export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, messages: Message[], into: string) {
   const all = messages.flatMap((m) => (m.attachments ?? []).map((a) => ({ message: m.id, a })))
   // And what earlier runs left on Discord in messages not read again this time.
   const tried = new Set(all.map(({ message, a }) => `${message}/${a.id}`))
@@ -394,18 +395,23 @@ async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, me
     const refreshed = await rest.call<{ refreshed_urls: Array<{ original: string; refreshed: string }> }>('POST', '/attachments/refresh-urls', { attachment_urls: batch.map((b) => b.a.url) })
     const fresh = new Map((refreshed.data?.refreshed_urls ?? []).map((r) => [r.original, r.refreshed]))
     for (const { message, a } of batch) {
-      const file = await downloadFile(fresh.get(a.url!) ?? a.url!, into)
-      if (file === 'gone') {
-        await hub.call('POST', `/admin/mirror/attachments/${message}/${a.id}/missing`, {})
-        missing++
-      } else if (file) {
-        try {
-          await hub.call('POST', `/admin/mirror/attachments/${message}/${a.id}`, undefined, { file })
-        } finally {
-          await fs.promises.rm(file, { force: true })
-        }
-        copied++
-      } else failed++
+      const got = await downloadFile(fresh.get(a.url!) ?? a.url!, into)
+      if (!got) { failed++; continue }
+      const route = `/admin/mirror/attachments/${message}/${a.id}`
+      try {
+        if (got === 'gone') await hub.call('POST', `${route}/missing`, {})
+        else await hub.call('POST', route, undefined, got)
+        if (got === 'gone') missing++
+        else copied++
+      } catch (error) {
+        // 422: this file is not what its message says, so it stays on Discord. 404: its message was deleted meanwhile.
+        if (!(error instanceof HubRefused) || ![404, 422].includes(error.status)) throw error
+        console.log(`  ${error.message}`)
+        if (error.status === 404) missing++
+        else failed++
+      } finally {
+        if (got !== 'gone') await fs.promises.rm(got.file, { force: true })
+      }
     }
   }
   return { copied, missing, failed }

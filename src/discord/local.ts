@@ -51,6 +51,13 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // The running hub's /admin routes (loopback, admin token). Retries while the hub restarts:
 // everything the tools send is an upsert.
+// The hub took the request and said no, with its status.
+export class HubRefused extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
 export class HubAdmin {
   private readonly token: string
   constructor(
@@ -64,10 +71,11 @@ export class HubAdmin {
     return `http://127.0.0.1:${this.config.port}`
   }
 
-  // `file`: a file on disk sent as the raw body, read afresh on each try (any size, never whole in memory).
-  async call<T = Record<string, unknown>>(method: string, route: string, body?: unknown, { raw = false, tries = 60, file }: { raw?: boolean; tries?: number; file?: string } = {}): Promise<T> {
+  // `file`: a file on disk sent as the raw body, read afresh on each try (any size, never whole in memory). `type`: what it came as.
+  async call<T = Record<string, unknown>>(method: string, route: string, body?: unknown, { raw = false, tries = 60, file, type }: { raw?: boolean; tries?: number; file?: string; type?: string } = {}): Promise<T> {
     const headers: Record<string, string> = { authorization: `Bearer ${this.token}` }
     if (body !== undefined || file) headers['content-type'] = raw || file ? 'application/octet-stream' : 'application/json'
+    if (type) headers['x-file-type'] = type
     for (let attempt = 0; attempt < tries; attempt++) {
       let response: Response
       try {
@@ -78,7 +86,7 @@ export class HubAdmin {
         continue
       }
       const json = (await response.json().catch(() => ({}))) as T & { error?: string }
-      if (!response.ok) throw new Error(`hub ${method} ${route} answered ${response.status}: ${json.error ?? ''}`)
+      if (!response.ok) throw new HubRefused(`hub ${method} ${route} answered ${response.status}: ${json.error ?? ''}`, response.status)
       return json
     }
     throw new Error('The hub is not answering. Start it (vocorum restart) and run this again; it resumes.')
