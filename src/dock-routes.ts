@@ -19,7 +19,7 @@ const turnOf = (value: unknown) => {
 }
 
 // True when the request was a Dock route and was answered.
-export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send): Promise<boolean> {
+export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>): Promise<boolean> {
   if (!pathname.startsWith('/client/docks')) return false
   if (!owner) throw new HttpError(403, 'Only the hub owner docks')
   try {
@@ -40,6 +40,8 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       if (!envelope || typeof envelope !== 'object') throw new HttpError(400, 'envelope is required')
       // Written before the request takes effect: a crash between them costs a false number, never a missed copy.
       await dock.noteTurn(device, turnOf(body.turn))
+      // A Welcome only for a signed-in device of the same person as the sender, not just any device of this hub.
+      if (body.welcome !== undefined && (typeof body.welcome?.device !== 'string' || !(await samePerson(body.welcome.device)))) throw new HttpError(400, 'A Welcome is for a signed-in device of your own')
       if (envelope.kind === 'commit' || envelope.kind === 'welcome') send(200, await dock.submit(p['id']!, envelope, 'device', body.welcome))
       else send(200, await dock.fromDevice(p['id']!, device, envelope))
       return true

@@ -25,6 +25,7 @@ beforeAll(async () => {
   sam = new TestDevice(t.hub, { 'tailscale-user-login': 'sam@example.com' })
   await sam.pair(invite.code)
   for (const d of await t.hub.store.listDevices()) ids[d.name] = d.id
+  ids['sam'] = (await t.hub.store.listDevices()).find((d) => t.hub.userOf(d) === invite.user.id)!.id
   await t.hub.dock!.createDock({ id: 'd1', peerAddress: 'peer.example:1', peerDockKey: 'k', peerCa: 'ca', role: 'sequencer', firstEpoch: 1 })
   await t.hub.dock!.addDevice('d1', ids['laptop']!)
   await t.hub.dock!.addDevice('d1', ids['desktop']!)
@@ -62,4 +63,18 @@ test('a device signed out leaves the dock at once', async () => {
   expect((await laptop.fetch(`/client/devices/${ids['desktop']}`, { method: 'DELETE' })).status).toBeLessThan(300)
   expect((await post(laptop, '/client/docks/d1/read', { nonces: [nonce()] })).status).toBe(200)
   expect(await t.hub.dock!.mail('d1', ids['desktop']!).then(() => 0, (e: { status: number }) => e.status)).toBe(404)
+})
+
+test('a Welcome goes beside a commit only for a signed-in device of the sender\'s own person', async () => {
+  const framed = Buffer.alloc(256)
+  framed.writeUInt32BE(3, 0)
+  framed.write('add', 4)
+  const commit = mail({ kind: 'commit', repair: 0, epoch: 1, alert: false, body: framed.toString('base64') })
+  const welcome = (device: string) => ({ device, nonce: nonce(), body: framed.toString('base64') })
+  expect((await post(laptop, '/client/docks/d1/mail', { envelope: commit, turn: 9, welcome: welcome(ids['sam']!) })).status).toBe(400)
+  expect((await post(laptop, '/client/docks/d1/mail', { envelope: commit, turn: 9, welcome: welcome('nobody') })).status).toBe(400)
+  const phone = await pairedDevice(t.hub, 'phone')
+  for (const d of await t.hub.store.listDevices()) ids[d.name] = d.id
+  expect(await (await post(laptop, '/client/docks/d1/mail', { envelope: commit, turn: 10, welcome: welcome(ids['phone']!) })).json()).toMatchObject({ accepted: true })
+  expect((await phone.json('/client/docks/d1/mail')).items.map((i: { kind: string }) => i.kind)).toEqual(['welcome'])
 })
