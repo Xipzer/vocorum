@@ -247,18 +247,9 @@ test('an app approves a request only with its approval key, signed for that requ
   o = await options(second.id)
   expect((await app(`/client/requests/${second.id}/approve`, { token, json: { challengeId: o.challengeId, keyId, signature: sign(o.challenge, second.id, 'ieee-p1363') } })).status).toBe(200)
 
-  // Windows Hello: an RSA key, PKCS#1 v1.5. Too small a key is refused at pairing.
-  const small = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 })
-  expect((await app('/client/auth/app/register', { json: { code: await t.hub.store.createPairing('win app'), publicKey: deviceKey().raw, approvalKey: small.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url') } })).status).toBe(400)
+  // The RSA key of the first Windows apps is no longer taken: no paired app has one.
   const hello = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
-  const win = deviceKey()
-  const winPaired = await (await app('/client/auth/app/register', { json: { code: await t.hub.store.createPairing('win app'), publicKey: win.raw, approvalKey: hello.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url') } })).json()
-  const winToken = (await (await signIn(winPaired.keyId, win.privateKey)).json()).token
-  const fourth = await request('dee')
-  const w = await (await app(`/client/requests/${fourth.id}/approve/options`, { token: winToken, json: {} })).json()
-  const rsaSig = crypto.sign('sha256', Buffer.from(`${APP_APPROVE_PREFIX}\n${w.challenge}\n${fourth.id}\n${winPaired.keyId}`), { key: hello.privateKey, padding: crypto.constants.RSA_PKCS1_PADDING }).toString('base64url')
-  expect((await app(`/client/requests/${fourth.id}/approve`, { token: winToken, json: { challengeId: w.challengeId, keyId: winPaired.keyId, signature: rsaSig } })).status).toBe(200)
-  expect(await t.hub.twin.prisma.user.findFirst({ where: { username: 'dee' } })).not.toBeNull()
+  expect((await app('/client/auth/app/register', { json: { code: await t.hub.store.createPairing('win app'), publicKey: deviceKey().raw, approvalKey: hello.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url') } })).status).toBe(400)
 
   // Windows Hello through webauthn.dll: a P-256 key that signs WebAuthn assertions only.
   const passkey = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
