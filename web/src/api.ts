@@ -15,6 +15,7 @@ import { eventSequence } from './event-sequence.ts'
 import { bytesFrom, whole } from './unreadable-file.ts'
 import { WritingOut } from './writing.ts'
 import { PARTS_FROM, sendParts } from './upload-parts.ts'
+import { DROPPED } from './upload-stop.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
 export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean; /** Pending, and brought from Discord by a mirror: their presence is not known here. */ discord?: boolean }
@@ -473,13 +474,13 @@ function answer<T>(status: number, ok: boolean, text: string): T {
   return (text ? JSON.parse(text) : undefined) as T
 }
 
-// A file posted with word of how much of it has gone: fetch cannot tell, a request object can.
-function post<T>(path: string, headers: Record<string, string>, body: Blob | ArrayBuffer, progress: (part: number) => void, signal?: AbortSignal): Promise<T> {
+// A file sent with word of how much of it has gone: fetch cannot tell, a request object can.
+function post<T>(path: string, headers: Record<string, string>, body: Blob | ArrayBuffer, progress: (part: number) => void, signal?: AbortSignal, method = 'POST'): Promise<T> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new ApiError(0, LOST))
     const x = new XMLHttpRequest()
     signal?.addEventListener('abort', () => x.abort(), { once: true })
-    x.open('POST', path)
+    x.open(method, path)
     if (writer()) {
       if (!currentInput()) throw new ApiError(0, 'This window belongs to a previous account. Reload to continue.')
       x.setRequestHeader('x-vocorum-input', writer()!)
@@ -587,7 +588,11 @@ export const api = {
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
     // view drops a Blob body as it drops a form (see call), so the app sends the bytes.
     const headers = { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(filename) }
-    if (!voice && parts && file.size > PARTS_FROM) return sendParts(file, parts, headers, (path, init) => call(path, { ...init, signal }), wait, progress)
+    if (!voice && parts && file.size > PARTS_FROM) return sendParts(file, parts, headers, (path, init, going) => going && !native
+      ? post(path, init.headers as Record<string, string>, init.body as ArrayBuffer, going, signal, init.method) : call(path, { ...init, signal }), wait, progress, (drop) => {
+      const now = () => { if (stop?.signal.reason === DROPPED) drop((path, init) => call(path, init)) }
+      stop?.signal.aborted ? now() : stop?.signal.addEventListener('abort', now)
+    })
     // The app's web view hands a body to the app whole, so there a big file goes in pieces, which
     // the app passes to the hub as one request as they arrive: a video of any size never sits in
     // memory, on a phone least of all. A piece that fails ends the upload; the hub keeps nothing.

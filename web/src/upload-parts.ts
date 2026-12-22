@@ -23,13 +23,15 @@ const mark = (text: string) => { let h = 0; for (const c of text) h = (Math.imul
 /** What the hub knows an upload by: this file of this message box, under this name. */
 export const partsKey = (key: string, name: string) => `${key.replace(/[^A-Za-z0-9:_-]/g, '-').slice(-80)}:${mark(key + name)}`
 
-type Ask = <T>(path: string, init: RequestInit) => Promise<T>
+/** `moved`: told how far this one request's body has gone, 0 to 1, where the web view can say. */
+type Ask = <T>(path: string, init: RequestInit, moved?: (part: number) => void) => Promise<T>
 
-/** `wait`: starts the caller's limit again (api.ts `within`); `ask` ends with it. */
-export async function sendParts(file: Blob, key: string, headers: Record<string, string>, ask: Ask, wait: (ms: number) => void, progress?: (part: number) => void): Promise<Attachment> {
+/** `wait`: starts the caller's limit again (api.ts `within`); `ask` ends with it. `onDropped`: takes what tells the hub to let go. */
+export async function sendParts(file: Blob, key: string, headers: Record<string, string>, ask: Ask, wait: (ms: number) => void, progress?: (part: number) => void, onDropped?: (drop: (ask: Ask) => void) => void): Promise<Attachment> {
   wait(PART_WAIT)
   const begun = await ask<{ id: string; have: number }>('/client/uploads/parts', { method: 'POST', headers: { ...headers, 'x-size': String(file.size), 'x-upload-key': key } })
   const at = `/client/uploads/parts/${encodeURIComponent(begun.id)}`
+  onDropped?.((ask) => void ask(at, { method: 'DELETE' }).catch(() => {}))
   let have = begun.have, size = SMALLEST
   // The hub can say that it has less, or more, than it said before (an answer got lost); not without an end.
   for (let corrected = 0; ;) {
@@ -41,8 +43,11 @@ export async function sendParts(file: Blob, key: string, headers: Record<string,
         return await ask<Attachment>(`${at}/done`, { method: 'POST' })
       }
       wait(PART_WAIT)
-      const part = await bytesFrom(file, have, have + size)
-      have = (await ask<{ have: number }>(`${at}?at=${have}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: part })).have
+      const from = have, part = await bytesFrom(file, have, have + size)
+      have = (await ask<{ have: number }>(`${at}?at=${have}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: part }, (gone) => {
+        wait(PART_WAIT)
+        progress?.(Math.min(1, (from + gone * part.byteLength) / file.size))
+      })).have
       size = nextPart(size, performance.now() - began)
     } catch (e) {
       const said = e instanceof ApiError && e.status === 409 ? (e.body as { have?: unknown } | undefined)?.have : undefined

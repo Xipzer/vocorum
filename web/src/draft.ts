@@ -23,6 +23,7 @@ import { draftOf, storedInput, writer } from './input-owner.ts'
 import { keepText } from './keep-text.ts'
 import { onceRead, opens } from './device-db.ts'
 import { damaged, UnreadableFile } from './unreadable-file.ts'
+import { DROPPED } from './upload-stop.ts'
 
 // The list observes presence, not the draft itself. Only the affected rows
 // hear about a change, and only when the first thing arrives or the last goes.
@@ -194,7 +195,7 @@ export function createDraftFiles(deps: {
   // The latest upload per file, settled or not, for a send to wait on.
   const jobs = new Map<string, Promise<Attachment | null>>()
   // How to stop a file's upload on its way: one removed, renamed or edited is not sent to its end.
-  const stops = new Map<string, () => void>()
+  const stops = new Map<string, (gone?: boolean) => void>()
   // The bytes of a file that waits for the hub: by its next try the picked one may be moved, deleted or written
   // to (a screenshot dragged from its corner, a log an agent still writes), and then it cannot be read any more.
   const copies = new Map<string, Blob>()
@@ -293,16 +294,17 @@ export function createDraftFiles(deps: {
     const files = list(draft)
     if (files.some((u) => u.key === key)) set(draft, files.map((u) => (u.key === key ? { ...u, ...change } : u)))
   }
-  const halt = (key: string) => {
+  // `gone`: not to go on later either, so the hub need not keep what it has.
+  const halt = (key: string, gone = false) => {
     jobs.delete(key)
-    stops.get(key)?.()
+    stops.get(key)?.(gone)
     stops.delete(key)
   }
-  const forget = (files: DraftFile[]) => {
+  const forget = (files: DraftFile[], gone: boolean) => {
     for (const u of files) {
       if (u.preview && u.file) URL.revokeObjectURL(u.preview)
       copies.delete(u.key)
-      halt(u.key)
+      halt(u.key, gone)
     }
   }
 
@@ -342,7 +344,7 @@ export function createDraftFiles(deps: {
     const release = deps.hold?.()
     const sent = reporter(draft, key, () => jobs.get(key) === job)
     const stop = new AbortController()
-    if (!u.library) stops.set(key, () => stop.abort())
+    if (!u.library) stops.set(key, (gone) => stop.abort(gone ? DROPPED : undefined))
     // An edited picture keeps its key: with the time of its bytes, one never goes on where another stopped.
     const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(copies.get(key) ?? u.file!, uploadName(u), sent, stop, `${key}:${u.file!.lastModified}`)).then(
       (attachment) => {
@@ -511,7 +513,7 @@ export function createDraftFiles(deps: {
       if (u.file && u.preview) URL.revokeObjectURL(u.preview)
       const name = u.file && file.name !== u.file.name ? file.name : u.name
       copies.delete(key)
-      halt(key)
+      halt(key, true)
       patch(draft, key, { file, library: undefined, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined, final: undefined, progress: undefined })
       start(draft, key)
     },
@@ -548,7 +550,7 @@ export function createDraftFiles(deps: {
       }
       const files = list(draft)
       for (const u of files) { settle(u.key); homes.delete(u.key) }
-      forget(files)
+      forget(files, false)
       set(draft, [], false)
       for (const kept of [writes, restored, held, filesPresent]) kept.delete(draft)
     },
@@ -577,6 +579,7 @@ export function createDraftFiles(deps: {
         return
       }
       patch(draft, key, change)
+      if (renamed) halt(key, true)
       if (renamed || u.error) start(draft, key)
     },
     retry(draft: string, key: string) {
@@ -656,7 +659,8 @@ export function createDraftFiles(deps: {
       const files = list(draft)
       if (elsewhere && !files.some((u) => keys.includes(u.key))) return
       for (const k of keys) settle(k)
-      forget(files.filter((u) => keys.includes(u.key)))
+      // In another window it can be on its way, under the same key.
+      forget(files.filter((u) => keys.includes(u.key)), !elsewhere)
       set(draft, files.filter((u) => !keys.includes(u.key)), !elsewhere)
       if (!elsewhere) deps.gone?.(draft, keys)
     },
