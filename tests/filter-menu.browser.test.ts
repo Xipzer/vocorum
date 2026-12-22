@@ -50,6 +50,8 @@ for (const [name, view, options] of [['iPhone', 'phone', { touch: true, ios: tru
         await rows.first().waitFor()
         await settle(p)
         expect(Math.min(...await rows.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height)))).toBeGreaterThanOrEqual(44)
+        // The mark of a status is a whole dot, not the half that shows at the edge of the list.
+        expect(await rows.locator('.mark-swatch').evaluateAll((all) => all.map((el) => [el.clientWidth + 2 * el.clientLeft, el.clientHeight + 2 * el.clientTop, getComputedStyle(el).borderTopLeftRadius]))).toEqual(Array(5).fill([10, 10, '50%']))
         // The line between two rows begins where the row does, and not a third of the way in as where rows have an icon.
         if (name === 'iPhone') expect(await rows.evaluateAll((all) => all.slice(2).map((el) => Math.round(parseFloat(getComputedStyle(el, '::before').left) - (el.firstElementChild!.getBoundingClientRect().left - el.getBoundingClientRect().left))))).toEqual([0, 0, 0, 0])
         // A tick is as dark on the accent as the bar for "some of them" is.
