@@ -92,6 +92,16 @@ export async function safeArea(p: Page, insets: { top?: number; bottom?: number;
   const cdp = await p.context().newCDPSession(p)
   await (cdp.send as (method: string, params: object) => Promise<unknown>)('Emulation.setSafeAreaInsetsOverride', { insets })
 }
+/** The same bars in either engine, asked for before the page opens. WebKit, his iPad's own, has no such override:
+ *  there the stylesheets arrive with the bars' sizes written where they ask for them. */
+export async function screenBars(p: Page, { top, bottom }: { top: number; bottom: number }) {
+  if (engine === 'chromium') return safeArea(p, { top, bottom })
+  await p.context().route('**/*.css', async (route) => {
+    const res = await route.fetch()
+    const css = (await res.text()).replace(/env\(safe-area-inset-(top|bottom)(?:,[^()]*)?\)/g, (_, side) => `${side === 'top' ? top : bottom}px`)
+    await route.fulfill({ response: res, body: css })
+  })
+}
 /** Resolves once a page opened as the app runs with the keyboard lying over it (html[data-kb-overlay]), as on his devices. */
 export const overlayOn = (p: Page) => p.waitForFunction("'kbOverlay' in document.documentElement.dataset")
 

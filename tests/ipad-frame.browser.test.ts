@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ChannelType } from 'discord.js'
 import type { Page } from 'playwright-core'
-import { appKeyboard, behaviour, engine, ready, safeArea, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, behaviour, ready, screenBars, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let thread = '', room = '', forum = ''
@@ -113,13 +113,11 @@ const LOOKS = [
   ['Crimson Moon', { theme: 'dark', themeGradient: 'crimson-moon' }] as const,
   ['Mint Apple', { theme: 'light', themeGradient: 'mint-apple' }] as const,
 ]
-const on = behaviour && engine === 'chromium'
-
-for (const [name, storage] of LOOKS) test.skipIf(!on)(`${name}: every edge of the card, and a level foot, both ways up`, async () => {
+for (const [name, storage] of LOOKS) test.skipIf(!behaviour)(`${name}: every edge of the card, and a level foot, both ways up`, async () => {
   for (const size of [LAND, STAND]) {
     const p = await f.page(size, { ...storage }, { touch: true, ios: true })
     try {
-      await safeArea(p, { top: 32, bottom: 20 })
+      await screenBars(p, { top: 32, bottom: 20 })
       await f.go(p, `#/c/${thread}`)
       await p.locator('.messages .message').last().waitFor()
       foot(await edges(p, 32, { gradient: 'themeGradient' in storage }))
@@ -127,10 +125,10 @@ for (const [name, storage] of LOOKS) test.skipIf(!on)(`${name}: every edge of th
   }
 }, 60_000)
 
-test.skipIf(!on)('dark: the Dashboard, a voice room and a forum stand on the same card; folded, the chat has it alone', async () => {
+test.skipIf(!behaviour)('dark: the Dashboard, a voice room and a forum stand on the same card; folded, the chat has it alone', async () => {
   const p = await f.page(LAND, { theme: 'dark' }, { touch: true, ios: true })
   try {
-    await safeArea(p, { top: 32, bottom: 20 })
+    await screenBars(p, { top: 32, bottom: 20 })
     for (const at of ['#/overview', `#/c/${room}`, `#/c/${forum}`]) {
       await f.go(p, at)
       await p.locator('.app > .chat > .chat-header').waitFor()
@@ -155,10 +153,10 @@ test.skipIf(!on)('dark: the Dashboard, a voice room and a forum stand on the sam
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!on)('dark: with the keyboard up the card stands as it did and the message box keeps its shape', async () => {
+test.skipIf(!behaviour)('dark: with the keyboard up the card stands as it did and the message box keeps its shape', async () => {
   const p = await f.page(LAND, { theme: 'dark' }, { touch: true, ios: true })
   try {
-    await safeArea(p, { top: 32, bottom: 20 })
+    await screenBars(p, { top: 32, bottom: 20 })
     await f.go(p, `#/c/${thread}`)
     await p.locator('.composer textarea').focus()
     await appKeyboard(p, 420)
@@ -171,7 +169,7 @@ test.skipIf(!on)('dark: with the keyboard up the card stands as it did and the m
 }, 60_000)
 
 // Where its last row stops above his panel: list-end.browser.test.ts.
-test.skipIf(!on)('dark: rows go softly under Search and beneath the panel', async () => {
+test.skipIf(!behaviour)('dark: rows go softly under Search and beneath the panel', async () => {
   const p = await f.page(LAND, { theme: 'dark' }, { touch: true, ios: true })
   try {
     await f.go(p, `#/c/${thread}`)
