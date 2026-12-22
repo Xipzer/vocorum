@@ -29,13 +29,14 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     if (store.data.pendingAccess) notify()
     else store.whenTold(notify)
   }
+  // Which of the hub's answers allows it, while one does.
   const access = () => {
     const { state, pendingAccess } = store.data
-    return !pendingAccess && state?.hub_owner !== false && state?.features?.includes(feature) ? state.features : undefined
+    return !pendingAccess && state?.hub_owner !== false && state?.features?.includes(feature) ? store.snapshot : undefined
   }
 
   function connect() {
-    let features: string[] | undefined
+    let allowedBy: number | undefined
     let grant = canAct?.()
     let unwatch: (() => void) | undefined
     let request: AbortController | undefined
@@ -48,14 +49,14 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
       publish(next)
     }
     const read = async () => {
-      if (!access()) return
+      if (access() === undefined) return
       if (value === empty && (!request || failed)) { asking = true; failed = false; notify() }
       request?.abort()
       request = new AbortController()
       const { signal } = request
       try {
         const reply = await call<Reply>(path, { signal })
-        if (!signal.aborted && access()) {
+        if (!signal.aborted && access() !== undefined) {
           actionable = !!canAct?.()
           asking = failed = false
           publish(merge(value, reply))
@@ -70,16 +71,16 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     again = () => void read()
     const sync = () => {
       const next = access()
-      if (next === features) return
-      features = next
-      if (!features) return stop()
+      if (next === allowedBy) return
+      allowedBy = next
+      if (allowedBy === undefined) return stop()
       if (typeof trigger === 'number') {
         unwatch ??= whileSeen(read, trigger)
       } else void read()
     }
     const off = store.subscribe(sync)
     const snapshots = store.onMachineSnapshot(removed => {
-      const allowed = access()
+      const allowed = access() !== undefined
       const previous = grant
       grant = canAct?.()
       // Losing actions alone leaves the report readable. A reply from the
@@ -88,7 +89,7 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
       if ((value === empty && !request) || (allowed && !removed.size && grant === previous)) return
       // A bulk reply can contain the previous registration. Retire the read
       // now and keep the other machines' samples until the next report.
-      features = undefined
+      allowedBy = undefined
       stop(!allowed ? empty : removed.size ? without(value, removed) : value)
     })
     const events = store.onEvent(type => {
@@ -119,11 +120,11 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     }
   }
   return {
-    useReport() { return useSyncExternalStore(subscribe, () => access() ? value : empty) },
-    useFailed() { return useSyncExternalStore(subscribe, () => failed && !!access()) },
+    useReport() { return useSyncExternalStore(subscribe, () => access() !== undefined ? value : empty) },
+    useFailed() { return useSyncExternalStore(subscribe, () => failed && access() !== undefined) },
     again: () => again?.(),
-    useAsking() { return useSyncExternalStore(subscribe, () => (asking || !disconnect) && !!access()) },
-    current: () => actionable && access() && canAct?.() ? value : empty,
+    useAsking() { return useSyncExternalStore(subscribe, () => (asking || !disconnect) && access() !== undefined) },
+    current: () => actionable && access() !== undefined && canAct?.() ? value : empty,
     guard(check: () => void, signal: AbortSignal) {
       guards.add(check)
       signal.addEventListener('abort', () => guards.delete(check), { once: true })

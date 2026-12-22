@@ -98,15 +98,12 @@ function connect() {
       reading.clear()
     }
   })
-  // A fresh device record marks an authorised snapshot. A revocation can
-  // have been missed offline, including for a previously visited thread.
-  let device = store.data.state?.device
-  store.subscribe(() => {
-    if (store.data.state?.device === device) return
-    device = store.data.state?.device
+  // Every authorised snapshot. A revocation can have been missed offline,
+  // including for a previously visited thread.
+  store.onSnapshot(() => {
     for (const id of queues.keys()) if (!store.channel(id)) forget(id)
     for (const id of reading.keys()) if (!store.channel(id)) forget(id)
-    if (!awaitingState || !device) return
+    if (!awaitingState) return
     awaitingState = undefined
     for (const id of listeners.keys()) void rereadQueue(id)
   })

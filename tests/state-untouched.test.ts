@@ -106,3 +106,42 @@ test('a return in which nothing changed reads again only the chat on screen; one
     expect(read.mock.calls.map(call => call[0]).sort()).toEqual(['71', '81', '82'])
   } finally { hide(); store.data.messages = {} }
 })
+
+test('an answer that says the same leaves every row the object it was; a new message alone changes none', async () => {
+  const seen: HubStateIn[] = []
+  vi.spyOn(api, 'state').mockImplementation(async () => { const state = { ...wire(), history: { instance: 'a', versions: {} }, ...seen.pop() } as unknown as HubStateIn; return state })
+  store.setOnline(true)
+  await store.loadState()
+  const before = store.data.state!
+  await store.loadState(true)
+  const again = store.data.state!
+  expect(again.threads).toBe(before.threads)
+  expect(again.channels).toBe(before.channels)
+  expect(again.members).toBe(before.members)
+
+  const moved = wire()
+  Object.assign(moved.threads[0]!, { last_message_id: '950' })
+  moved.threads[1]!.name = 'renamed'
+  seen.push({ threads: moved.threads } as HubStateIn)
+  await store.loadState(true)
+  expect(store.data.state!.threads[0]).toBe(before.threads[0])
+  expect(store.lasts['81']).toBe('950')
+  expect(store.data.state!.threads[1]).not.toBe(before.threads[1])
+  expect(store.data.state!.threads[1]!.name).toBe('renamed')
+})
+
+test('a status the hub already answered with is not taken back when its request fails after it', async () => {
+  let status: unknown = { status: 'online', custom_status: null }
+  vi.spyOn(api, 'state').mockImplementation(async () => ({ ...wire(), user_status: structuredClone(status) }) as HubStateIn)
+  store.setOnline(true)
+  await store.loadState()
+  let fail!: (error: Error) => void
+  vi.spyOn(api, 'patchMe').mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+  const choosing = store.setUserStatus({ status: 'dnd' }).catch(() => {})
+  expect(store.data.state!.user_status?.status).toBe('dnd')
+  status = { status: 'dnd', custom_status: null }
+  await store.loadState(true)
+  fail(new Error('The connection was lost'))
+  await choosing
+  expect(store.data.state!.user_status?.status).toBe('dnd')
+})

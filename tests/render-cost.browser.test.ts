@@ -218,6 +218,21 @@ test.skipIf(!ready)('someone else\'s presence does not draw the app or the chann
   expect((await draws('sidebar')) - before.list).toBe(0)
 }, 60_000)
 
+test.skipIf(!ready)('a connection lost and back with nothing new draws no message again', async () => {
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
+  await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
+  await quiet()
+  // Once before it counts: the first return may still bring what the opening left.
+  for (const counted of [false, true]) {
+    const before = await rowDraws()
+    const state = page.waitForResponse((r) => r.url().endsWith('/client/state'))
+    for (const socket of (hub.events as unknown as { sockets: Map<{ terminate: () => void }, unknown> }).sockets.keys()) socket.terminate()
+    await (await state).finished()
+    await quiet()
+    if (counted) expect((await rowDraws()) - before).toBe(0)
+  }
+}, 60_000)
+
 test.skipIf(!ready)('a message in the open thread, read as it lands, never shows its row as unread', async () => {
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()

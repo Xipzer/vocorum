@@ -1,6 +1,7 @@
 // One external store for hub state, message caches and typing, fed by the
 // REST API and the event socket.
 
+import { keepSame } from './keep-same.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError, resetWriting, stopWriting } from './api.ts'
@@ -642,6 +643,8 @@ class Store {
   private connection = 0
   // Each state that lands, and the last one asked and landed on the open connection.
   private snapshots = 0
+  /** Counts the hub's whole answers: a new one is in once this has moved, also when it says the same. */
+  get snapshot() { return this.snapshots }
   // Each resync (a reconnect or a missed frame): a catch-up begun before it cannot cover what it missed.
   private gaps = 0
   private resuming?: symbol
@@ -927,6 +930,11 @@ class Store {
         this.acceptedStateRead = asked
         this.heardAt = Date.now()
       }
+      // What says the same stays the same object (keep-same.ts). Two are left as they came: the history, a number
+      // for each chat that nothing draws, and his status, whose object says it is the hub's word and no longer
+      // the choice shown while it was on its way (setUserStatus).
+      const held = this.data.state && !handoff ? this.data.state : undefined
+      if (held) for (const key of Object.keys(state) as Array<keyof HubState>) if (key !== 'history' && key !== 'user_status') Object.assign(state, { [key]: keepSame(held[key], state[key]) })
       // A hub that has just started leaves the links out and sends them when it knows them.
       this.set({ state, keptAt: kept?.at, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
       if (handoff) for (const reset of this.viewerCaches) reset()
@@ -4042,7 +4050,7 @@ export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => bo
   })
 }
 // A thread's message count comes with every message, stamped with the Hub's order for it. Two states
-// that differ in nothing else are the same to every part that shows no count.
+// that differ in nothing else are the same to every part that shows no count. `history` is the store's own.
 const COUNT_KEYS = new Set<string>(['message_count', 'count_epoch', 'count_revision'] satisfies Array<keyof Channel>)
 function sameRows(before: Channel[], after: Channel[]) {
   if (before === after) return true
@@ -4059,7 +4067,7 @@ function sameRows(before: Channel[], after: Channel[]) {
 export function sameButCounts(a: HubState | null, b: HubState | null) {
   if (a === b) return true
   if (!a || !b) return false
-  for (const key of Object.keys(b) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && a[key] !== b[key]) return false
+  for (const key of Object.keys(b) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && key !== 'history' && a[key] !== b[key] && !(key === 'user_status' && keepSame(a[key], b[key]) === a[key])) return false
   for (const key in a) if (!(key in b)) return false
   return sameRows(a.channels, b.channels) && sameRows(a.threads, b.threads)
 }
