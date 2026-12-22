@@ -64,8 +64,9 @@
     box-shadow: none;
   }
 }
+/* Under the rows' words: their mark's column and its gap. */
 .link-button.ov-more {
-  margin: 4px 0 0 16px;
+  margin: 8px 0 0 28px;
   padding: 0;
 }
 .ov-item.arriving {

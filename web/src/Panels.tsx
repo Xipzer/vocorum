@@ -1374,7 +1374,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
       ))}
       {!collapsed && more > 0 && (
         <button className="link-button unread-more" onClick={() => onJump(channel.id, first)}>
-          {`${more}${capped ? '+' : ''} more in thread`}
+          {`${more}${capped ? '+' : ''} more ${mentions ? 'mention' : 'unread message'}${more === 1 && !capped ? '' : 's'}`}
         </button>
       )}
     </section>

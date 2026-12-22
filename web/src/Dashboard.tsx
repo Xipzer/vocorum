@@ -534,7 +534,10 @@ function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const online = machines.filter((m) => m.online !== false).length
   const asks = counts.waiting ? `${counts.waiting} ${counts.waiting === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you'
   const sentence = counts.failed ? `${asks}, ${counts.failed} ${counts.failed === 1 ? 'run' : 'runs'} failed.` : `${asks}.`
-  const sub = `${counts.busy} ${counts.busy === 1 ? 'agent is' : 'agents are'} working on ${online} of ${machines.length} ${machines.length === 1 ? 'machine' : 'machines'}.`
+  const agents = counts.busy ? `${counts.busy} ${counts.busy === 1 ? 'agent' : 'agents'} running` : 'No agents running'
+  const total = machines.length
+  const fleet = !total ? 'No machines connected' : total === 1 ? (online ? '1 machine online' : 'Your machine is offline') : online === total ? `${total === 2 ? 'Both' : `All ${total}`} machines online` : `${online} of ${total} machines online`
+  const sub = `${agents}. ${fleet}.`
   return (
     <div className="db">
       <header className="db-hero">

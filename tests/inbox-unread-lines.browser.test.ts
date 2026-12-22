@@ -35,7 +35,7 @@ test.skipIf(!behaviour)('past a hundred unread the card still shows the newest l
   for (let i = 0; i < 120; i++) sent.push(await f.demo.website.send(`Line ${i}`))
   await expect.poll(() => top(p), { timeout: 20_000 }).toEqual(['Line 119', 'Line 118', 'Line 117'])
   expect(await badge(p)).toBe('99+')
-  expect(await more(p)).toBe('97+ more in thread')
+  expect(await more(p)).toBe('97+ more unread messages')
   expect(asked.length).toBeLessThanOrEqual(2)
 
   // An edit and a delete show in place; under the deleted line the next one comes up.
@@ -50,7 +50,7 @@ test.skipIf(!behaviour)('past a hundred unread the card still shows the newest l
   if (!await p.getByRole('tab', { name: /Unreads/ }).count()) await p.locator('.user-panel > .inbox-button').click()
   await p.getByRole('tab', { name: /Unreads/ }).click()
   await expect.poll(() => top(p), { timeout: 20_000 }).toEqual(['Line 118, corrected', 'Line 117', 'Line 116'])
-  expect([await badge(p), await more(p)]).toEqual(['99+', '97+ more in thread'])
+  expect([await badge(p), await more(p)]).toEqual(['99+', '97+ more unread messages'])
   await card(p).locator('.unread-more').click()
   await expect.poll(() => p.evaluate(() => location.hash)).toContain(f.demo.website.id)
   await expect.poll(() => p.locator('.messages').getByText('Line 0', { exact: true }).isVisible(), { timeout: 15_000 }).toBe(true)
@@ -76,6 +76,6 @@ test.skipIf(!behaviour)('under a hundred the count is exact, and a message that 
   await p.waitForTimeout(300)
   held.resolve()
   await expect.poll(() => top(p)).toEqual(['Late, edited', 'Early 3', 'Early 2'])
-  expect([await badge(p), await more(p)]).toEqual(['5', '2 more in thread'])
+  expect([await badge(p), await more(p)]).toEqual(['5', '2 more unread messages'])
   await p.context().close()
 }, 90_000)
