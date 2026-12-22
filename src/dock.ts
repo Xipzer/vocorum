@@ -147,6 +147,8 @@ export class DockStore {
   static async open(file: string, now: () => number = Date.now, limits: Partial<DockLimits> = {}) {
     const store = new DockStore(file, now, { ...DOCK_LIMITS, ...limits })
     await store.db.execute('PRAGMA journal_mode = WAL')
+    // A write no longer holds the whole hub until the disk has it; an answer still waits for it (sendJson, settled).
+    store.db.flushTogether()
     await store.db.execute('PRAGMA busy_timeout = 5000')
     await store.db.execute('PRAGMA secure_delete = ON')
     for (const statement of SCHEMA) await store.db.execute(statement)
@@ -503,7 +505,7 @@ export class DockStore {
         return item
       })
       const seen = Number(run({ sql: 'SELECT turn FROM dock_turns WHERE device = ?', args: [device] }).rows[0]?.['turn'] ?? 0)
-      const refused = run({ sql: 'SELECT nonce, status, at FROM dock_refused WHERE dock = ? ORDER BY at LIMIT 100', args: [dock] }).rows.map((r) => ({ nonce: String(r['nonce']), status: Number(r['status']), at: Number(r['at']) }))
+      const refused = run({ sql: 'SELECT nonce, status, at FROM dock_refused WHERE dock = ? ORDER BY at DESC LIMIT 100', args: [dock] }).rows.map((r) => ({ nonce: String(r['nonce']), status: Number(r['status']), at: Number(r['at']) }))
       return { run: this.runId, items, more, seen, refused }
     })
   }

@@ -585,4 +585,17 @@ describe('dock mailbox', () => {
     expect(await left()).toBe(0)
     expect(await count(store, 'SELECT COUNT(*) AS n FROM dock_turns')).toBe(0)
   })
+
+  it('undock leaves no sealed body behind, in the file or its WAL, also with writes flushed together', async () => {
+    const { store, dir } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    const marker = Buffer.from('UNDOCK-MARKER-'.repeat(20))
+    await store.deliver('d1', mail({ body: framed(marker).toString('base64') }))
+    await store.queueForPeer('d1', mail({ body: framed(marker).toString('base64') }))
+    await store.undock('d1')
+    for (const f of ['dock.db', 'dock.db-wal']) {
+      const file = path.join(dir, f)
+      if (fs.existsSync(file)) expect(fs.readFileSync(file).includes(marker.subarray(0, 28))).toBe(false)
+    }
+  })
 })
