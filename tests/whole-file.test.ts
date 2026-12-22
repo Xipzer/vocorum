@@ -1,5 +1,6 @@
 // What the hub cannot make again (whose hub it is, its keys) survives a disk that fills up or a
 // computer that stops in the middle of a save.
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -65,8 +66,31 @@ test('what the hub makes again by itself is whole too, and is not waited for on 
   expect(() => writeWhole(file, 'second', { made: true })).toThrow('ENOSPC')
   vi.restoreAllMocks()
   expect(fs.readFileSync(file, 'utf8')).toBe('first')
-  expect(names()).not.toContain('made.json.tmp')
+  expect(names().filter((name) => name.endsWith('.tmp'))).toEqual([])
 })
+
+test('two programs that write the same file at once never break each other, and what a stopped one left goes', async () => {
+  const dir = path.join(root, 'shared')
+  const file = path.join(dir, 'update.json')
+  fs.mkdirSync(dir)
+  // One left by a version with one name for all, one by a process that is gone, one that is not a write of this file.
+  const gone = spawn(process.execPath, ['-e', '0'])
+  await new Promise((resolve) => gone.once('exit', resolve))
+  for (const left of ['update.json.tmp', `update.json.${gone.pid}.tmp`, 'update.json.notes.tmp']) fs.writeFileSync(path.join(dir, left), 'half')
+  const script = `const { writeWhole } = await import(${JSON.stringify(path.resolve('src/whole-file.ts'))})
+    const [file, word] = process.argv.slice(-2)
+    for (const end = Date.now() + 1500; Date.now() < end;) writeWhole(file, JSON.stringify({ word, long: word.repeat(5000) }), { made: true })`
+  const writer = (word: string) => new Promise<string>((resolve) => {
+    const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script, file, word], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let said = ''
+    child.stderr.on('data', (data) => (said += data))
+    child.once('exit', (code) => resolve(code === 0 ? '' : said || String(code)))
+  })
+  expect(await Promise.all([writer('a'), writer('b')])).toEqual(['', ''])
+  const { word, long } = JSON.parse(fs.readFileSync(file, 'utf8')) as { word: string; long: string }
+  expect(long).toBe(word.repeat(5000))
+  expect(fs.readdirSync(dir).sort()).toEqual(['update.json', 'update.json.notes.tmp'])
+}, 30_000)
 
 test('an empty key protects nothing: it is refused, and setup makes a new one', () => {
   initHub(paths)

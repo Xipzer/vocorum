@@ -10,8 +10,8 @@ import { promisify } from 'node:util'
 // `made`: what the hub makes again by itself soon (a device's timings, a list of models). It is not
 // waited for until it is on the disk, which takes the hub's one thread several milliseconds.
 export function writeWhole(file: string, data: string | Uint8Array, { made = false } = {}) {
-  // Always this name: what a computer that stopped left under it, the next write takes over.
-  const temp = `${file}.tmp`
+  // A name of this process's own: an updater and the hub it just started write the same file at the same moment.
+  const temp = `${file}.${process.pid}.tmp`
   try {
     const fd = fs.openSync(temp, 'w', 0o600)
     try {
@@ -21,11 +21,34 @@ export function writeWhole(file: string, data: string | Uint8Array, { made = fal
       fs.closeSync(fd)
     }
     fs.renameSync(temp, file)
+    if (!swept.has(file)) sweep(file)
   } catch (error) {
     fs.rmSync(temp, { force: true })
     throw error
   }
   if (!made) flushNames(path.dirname(file))
+}
+
+// What a computer that stopped in the middle of a write left beside the file, once per file: under the name of a process
+// that is no more, or under the one name all of them had before. It can hold what the file held, a key too.
+const swept = new Set<string>()
+function sweep(file: string) {
+  swept.add(file)
+  const name = path.basename(file)
+  for (const left of fs.readdirSync(path.dirname(file))) {
+    if (!left.startsWith(`${name}.`) || !left.endsWith('.tmp')) continue
+    const pid = left.slice(name.length + 1, -4)
+    if (left !== `${name}.tmp` && (!/^\d+$/.test(pid) || alive(Number(pid)))) continue
+    fs.rmSync(path.join(path.dirname(file), left), { force: true })
+  }
+}
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
 }
 
 /** What was renamed or removed in this folder is on the disk. It cannot be opened for that on Windows, where a rename is written through. */
