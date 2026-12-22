@@ -349,6 +349,16 @@ export class SearchIndex {
       await new Promise((resolve) => setImmediate(resolve))
       await this.db.execute({ sql: "INSERT INTO search_meta (key, value) VALUES ('cursor', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", args: [cursor] })
     }
+    await this.soundsAsFiles()
+  }
+
+  private async soundsAsFiles() {
+    if ((await this.db.execute("SELECT 1 FROM search_meta WHERE key = 'sounds'")).rows.length) return
+
+    const { rows } = await this.db.execute('SELECT CAST(id AS TEXT) AS id FROM message_index WHERE has_video = 1')
+    for (const row of rows) this.pending.add(String(row['id']))
+    await this.settle()
+    await this.db.execute("INSERT INTO search_meta (key, value) VALUES ('sounds', '1') ON CONFLICT(key) DO NOTHING")
   }
 
   async writeMany(rows: Row[]) {

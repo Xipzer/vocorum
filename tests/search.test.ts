@@ -1,7 +1,7 @@
 // Code by ~Xipzer
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
-import { ftsExpression, parseQuery, snippet } from '../src/search.ts'
+import { ftsExpression, parseQuery, SearchIndex, snippet } from '../src/search.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -145,7 +145,7 @@ test('a voice note is not a file: has:file leaves it out, and audio sent as a fi
   expect(await ids('voice-message')).toEqual([note.id])
 })
 
-test('an M4A from a bot comes as video/mp4: Search has it with the files', async () => {
+test('an M4A from a bot comes as video/mp4: Search has it with the files, also one it kept as a video before', async () => {
   const room = await general.threads.create({ name: 'Sounds' })
 
   const file = (brand: string, name: string) => new AttachmentBuilder(Buffer.concat([Buffer.from([0, 0, 0, 28]), Buffer.from(`ftyp${brand}`), Buffer.alloc(16)]), { name })
@@ -155,6 +155,18 @@ test('an M4A from a bot comes as video/mp4: Search has it with the files', async
   const ids = async (q: string) => (await search(`${q} in:${room.id}`)).results.map((r: { message: { id: string } }) => r.message.id)
   expect(await ids('has:file')).toEqual([sound.id])
   expect(await ids('has:video')).toEqual([film.id])
+
+  const db = t.hub.store.db
+  await db.execute({ sql: 'UPDATE message_index SET has_video = 1, has_file = 0 WHERE id = CAST(? AS INTEGER)', args: [sound.id] })
+  await db.execute("DELETE FROM search_meta WHERE key = 'sounds'")
+  expect(await ids('has:video')).toEqual([film.id, sound.id])
+  const index = new SearchIndex(t.hub)
+  await index.start()
+  await index.flush()
+  await index.stop()
+  expect(await ids('has:file')).toEqual([sound.id])
+  expect(await ids('has:video')).toEqual([film.id])
+  expect((await db.execute("SELECT value FROM search_meta WHERE key = 'sounds'")).rows).toHaveLength(1)
 })
 
 test('mentions of the owner reach the inbox and the unread counts', async () => {
