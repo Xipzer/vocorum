@@ -423,7 +423,8 @@ export class Following {
   // the list's top, arrives in the same way, from the side he is on. The message comes to rest in the
   // middle of the list; on a touch screen at its top, and so does one too tall for the list, clear of a
   // bar that hangs there (`under`). One the end will not let move leaves him at the newest message.
-  show(el: HTMLElement, row?: Element, under = 0, arrived?: () => void) {
+  // `from`: the stretch it is in has just landed between him and it, so what is in view says nothing.
+  show(el: HTMLElement, row?: Element, under = 0, arrived?: () => void, from?: 'above' | 'below') {
     let last = 0
     const rest = () => {
       if (!row?.isConnected) return last
@@ -432,7 +433,7 @@ export class Following {
       return last = Math.min(bottom(el), Math.max(0, touch() ? y - under : Math.min(y - under, middle)))
     }
     if (isEnd(el) && bottom(el) - rest() <= 3) return this.settle(el, 'end')
-    const way = el.scrollTop - rest(), pane = el.clientHeight
+    const way = from === 'above' ? -Infinity : from === 'below' ? Infinity : el.scrollTop - rest(), pane = el.clientHeight
     if (Math.abs(way) > NEAR * pane) this.scroll(el, rest() + Math.sign(way) * pane * (touch() ? 0.5 : NEAR))
     this.glide(el, rest, true, arrived)
   }

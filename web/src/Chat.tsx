@@ -3005,6 +3005,7 @@ export function Chat({
   // The first new message he can read after the one he read to, with nothing missing between them: the
   // stretch after that one is read in when it is not here yet, never the pages between it and the newest.
   const firstUnread = async (after: string, current: () => boolean) => {
+    let landed = false
     for (let from = after, tries = 0; tries < 5; tries++) {
       const page = store.data.messages[channel.id]
       if (!page || !current()) return
@@ -3012,10 +3013,10 @@ export function Chat({
         (heldAt || m.author.id !== state.me.id) && snowflakeGt(m.id, after))
       const hole = page.hasMore && snowflakeGt(page.list[0]?.id, after) ? after
         : page.gaps?.find(g => snowflakeGt(g.before, after) && !(first && snowflakeGt(g.before, first.id)))?.after
-      if (hole === undefined) return first?.id
+      if (hole === undefined) return first && { id: first.id, landed }
       from = snowflakeGt(hole, from) ? hole : from
       follow.release()
-      await store.loadJumpWindow(channel.id, from, current, knownDeletions(), history.landing, true)
+      landed = await store.loadJumpWindow(channel.id, from, current, knownDeletions(), history.landing, true) || landed
     }
     throw new Error('not reached')
   }
@@ -3040,11 +3041,14 @@ export function Chat({
       waitingJump.current = () => { if (current()) void jump(id, unreadAfter, fromReply, top) }
       return
     }
+    // Where he comes from: the stretch the message is in lands between the two.
+    const reading = reader.current?.id.slice(2) ?? page.list.at(-1)?.id
+    let landed = false
     // The oldest visible NEW can be the start of a later page.
     if (unreadAfter) try {
       const first = await firstUnread(unreadAfter, current)
       if (!first || !current()) return
-      id = first
+      ;({ id, landed } = first)
     } catch {
       if (current()) failHere('Could not reach the first new message. Try again.')
       return
@@ -3072,7 +3076,7 @@ export function Chat({
       follow.release()
       located = true
       try {
-        await store.loadJumpWindow(channel.id, id, current, knownDeletions(), history.landing)
+        landed = Boolean(await store.loadJumpWindow(channel.id, id, current, knownDeletions(), history.landing))
       } catch (error) {
         if (current()) {
           const deniedReply = error instanceof ApiError && error.status === 403 && page.list.some(m => replyTarget(m) === id)
@@ -3096,7 +3100,7 @@ export function Chat({
     // A same-turn link can be visible again before the cover observer runs.
     history.supersede(el)
     if (top) return onTop()
-    follow.show(pane, ...landing(el), arrived)
+    follow.show(pane, ...landing(el), arrived, !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
     light(id)
   }
   useEffect(() => {

@@ -67,6 +67,25 @@ for (const feed of [false, true]) check(`an explicit jump reveals the exact load
   } finally { await p.context().close() }
 }, 20_000)
 
+check('a jump asks for both sides of the message at once, and waits for the hub one time', async () => {
+  const p = await f.page('desktop')
+  const answers = Promise.withResolvers<void>(), asked: string[] = []
+  try {
+    await f.go(p, `#/c/${channel}`)
+    await row(p, newest).waitFor()
+    await p.route(history(), async route => {
+      const u = new URL(route.request().url())
+      const side = u.searchParams.has('before') ? 'before' : 'after'
+      if (asked.length < 2) { asked.push(side); await answers.promise }
+      await route.continue()
+    })
+    await jump(p, middle)
+    await expect.poll(() => [...asked].sort(), { timeout: 2000 }).toEqual(['after', 'before'])
+    answers.resolve()
+    await expect.poll(() => row(p, middle).evaluate(el => el.classList.contains('highlight')).catch(() => false)).toBe(true)
+  } finally { answers.resolve(); await p.context().close() }
+}, 20_000)
+
 check('an older job is reached in a bounded history window with the original draft', async () => {
   const p = await f.page('desktop')
   try {
@@ -102,7 +121,8 @@ check('a genuinely deleted target leaves the channel and reading anchor alone', 
     const at = await top()
     await jump(p, deleted)
     await p.getByText('That message is no longer here', { exact: true }).waitFor({ timeout: 3000 })
-    expect(calls.length).toBeLessThanOrEqual(2)
+    // Asked for around its place, and once more by its successor, never page by page.
+    expect(calls.length).toBeLessThanOrEqual(4)
     expect(await row(p, old).count()).toBe(0)
     expect(await p.locator('.chat-history .highlight').count()).toBe(0)
     expect(await top()).toBeCloseTo(at, 0)
@@ -182,4 +202,18 @@ check('Page Up supersedes a pending explicit jump without stealing the new readi
     expect.soft(await top()).toBeCloseTo(at, 0)
     expect(calls).toHaveLength(asked)
   } finally { hold.resolve(); await p.context().close() }
+}, 20_000)
+
+check('a message timed a second before its own id is reached too', async () => {
+  const p = await f.page('desktop')
+  const at = await f.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: middle }, select: { timestamp: true } })
+  try {
+    // Between its neighbours still: they move with it.
+    await f.hub.twin.prisma.message.updateMany({ where: { channelId: channel, timestamp: { lt: at.timestamp } }, data: { timestamp: new Date(at.timestamp.getTime() - 5000) } })
+    await f.hub.twin.prisma.message.update({ where: { id: middle }, data: { timestamp: new Date(at.timestamp.getTime() - 2000) } })
+    await f.go(p, `#/c/${channel}`)
+    await row(p, newest).waitFor()
+    await jump(p, middle)
+    await expect.poll(() => row(p, middle).evaluate(el => el.classList.contains('highlight')).catch(() => false), { timeout: 3000 }).toBe(true)
+  } finally { await p.context().close() }
 }, 20_000)

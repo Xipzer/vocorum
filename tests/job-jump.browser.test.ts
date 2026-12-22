@@ -76,8 +76,9 @@ for (const touch of [false, true]) for (const theme of ['vocorum', 'dark']) {
     try {
       let older = 0
       await p.route(u => u.pathname === `/client/channels/${thread.id}/messages`, async route => {
-        const earlier = new URL(route.request().url()).searchParams.has('before')
-        if (earlier) { older++; return route.continue() }
+        const asked = new URL(route.request().url()).searchParams
+        if (asked.has('before')) older++
+        if (asked.has('before') || asked.has('after')) return route.continue()
         const page = await (await route.fetch()).json()
         await route.fulfill({ json: { ...page, messages: page.messages.filter((m: { id: string }) => m.id !== message.id), hasMore: true } })
       })

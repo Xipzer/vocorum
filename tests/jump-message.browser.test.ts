@@ -8,7 +8,8 @@ import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-let id = '', far = '', tall = '', near = '', toFar = '', toNear = '', last = '', away = '', firstAway = ''
+let id = '', far = '', tall = '', near = '', toFar = '', toNear = '', last = ''
+const aways = new Map<string, { away: string; firstAway: string }>()
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
@@ -27,14 +28,15 @@ beforeAll(async () => {
   toFar = (await th.send({ content: 'This answers a message far back', reply: { messageReference: far } })).id
   toNear = (await th.send({ content: 'This answers one a screen up', reply: { messageReference: near } })).id
   last = (await th.send('The newest message')).id
-  // A chat he has been away from: nine hundred new.
-  const other = await f.demo.kimaki.threads.create({ name: 'While he was away' })
-  away = other.id
-  const newest = await other.send('Written by the agent')
-  const missed = Array.from({ length: 950 }, (_, i) => ({ id: ((BigInt(start + i * 1000) - 1420070400000n) << 22n).toString(), channelId: away, authorId: newest.author.id, timestamp: new Date(start + i * 1000), content: `Report ${i}\nThe second line of ${i}.` }))
-  for (let i = 0; i < missed.length; i += 200) await f.hub.twin.prisma.message.createMany({ data: missed.slice(i, i + 200) })
-  firstAway = missed[50]!.id
-  await f.hub.store.setRead(f.owner, [[away, missed[49]!.id]])
+  // A chat he has been away from, for each device: nine hundred new.
+  for (const [n, mode] of ['desktop', 'phone app'].entries()) {
+    const other = await f.demo.kimaki.threads.create({ name: `While he was away: ${mode}` })
+    const newest = await other.send('Written by the agent'), from = start + 300 * (n + 1)
+    const missed = Array.from({ length: 950 }, (_, i) => ({ id: ((BigInt(from + i * 1000) - 1420070400000n) << 22n).toString(), channelId: other.id, authorId: newest.author.id, timestamp: new Date(from + i * 1000), content: `Report ${i}\nThe second line of ${i}.` }))
+    for (let i = 0; i < missed.length; i += 200) await f.hub.twin.prisma.message.createMany({ data: missed.slice(i, i + 200) })
+    aways.set(mode, { away: other.id, firstAway: missed[50]!.id })
+    await f.hub.store.setRead(f.owner, [[other.id, missed[49]!.id]])
+  }
 }, 240_000)
 afterAll(async () => { await f?.stop() })
 
@@ -129,6 +131,7 @@ for (const [mode, touch, open] of modes) {
   }, 120_000)
 
   test.skipIf(!behaviour)(`${mode}: the New messages bar brings the first of nine hundred new ones at once`, async () => {
+    const { away, firstAway } = aways.get(mode)!
     const p = await open()
     try {
       await p.emulateMedia({ reducedMotion: 'no-preference' })

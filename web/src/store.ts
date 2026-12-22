@@ -1786,9 +1786,8 @@ class Store {
     }
   }
 
-  // History cursors are exclusive. Read forward from the requested id, then
-  // back from its real successor. This works across sparse snowflakes without
-  // guessing a neighbouring id, and never walks the intervening history.
+  // The stretch around a message, never the history between: what is before it, and from it on. Both
+  // are asked for at once, so he waits for the hub one time. True: it was put into the list.
   // `after`: what follows the id is wanted, which need not be a message still there (where he read to).
   async loadJumpWindow(channelId: string, id: string, current: () => boolean, deleted: ReadonlySet<string>, landing: () => void, after = false) {
     const viewer = this.viewerGuard(), access = this.data.accessVersion
@@ -1797,11 +1796,11 @@ class Store {
     const history = this.beginHistory(channelId)
     let newer, older
     try {
-      newer = await api.messagesAfter(channelId, id)
-      if (!valid() || (!after && deleted.has(`${channelId}:${id}`))) return
-      const successor = newer.messages.find(m => m.channel_id === channelId)
-      older = await api.messages(channelId, successor?.id)
-      if (!valid() || !history.valid()) return
+      // Both sides at once: what is before it, and from it on (after the id just under its own).
+      ;[newer, older] = await Promise.all([api.messagesAfter(channelId, String(BigInt(id) - 1n)), api.messages(channelId, id)])
+      // One timed before its own id (a clock set back between the two) is in neither.
+      if (!after && valid() && !newer.messages.some(m => m.id === id)) older = await api.messages(channelId, (await api.messagesAfter(channelId, id, 1)).messages[0]?.id)
+      if (!valid() || !history.valid() || (!after && deleted.has(`${channelId}:${id}`))) return
     } finally {
       history.finish()
     }
@@ -1823,6 +1822,7 @@ class Store {
     const list = mergeById(accepted.latest, accepted.rows)
     if (gaps.length) landing()
     this.setMessages(channelId, { ...page, list, hasMore: gap ? page.hasMore : older.hasMore, gaps: openGaps(list, gaps) })
+    return true
   }
 
   private setMessages(channelId: string, value: ChannelMessages, save = true) {

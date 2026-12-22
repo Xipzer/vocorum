@@ -156,8 +156,8 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
           data.messages = data.messages.filter((m: { id: string }) => m.id !== recent)
           for (const m of data.messages) if (m.id === older) m.content = 'Second reader original'
           if (before) lookups++
-        } else if (before) {
-          captured = data.messages.some((m: { id: string }) => m.id === older)
+        } else if (before || new URL(r.request().url()).searchParams.has('after')) {
+          captured ||= data.messages.some((m: { id: string }) => m.id === older)
           await held
         }
         await r.fulfill({ json: data })
