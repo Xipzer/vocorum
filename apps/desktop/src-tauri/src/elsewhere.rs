@@ -46,7 +46,10 @@ pub struct Said {
 pub struct Known {
   /// Which hub this is about: the hash of its CA.
   hub: String,
+  /// The highest number of a hub that said it is in charge, and where that one was.
   epoch: u64,
+  at: Option<Place>,
+  /// Every place it may run, this one too.
   others: Vec<Place>,
 }
 
@@ -66,30 +69,33 @@ impl Known {
 
   /// The hub at `here` answered. False: another one is in charge.
   pub fn learn(&mut self, here: &Place, said: &Said) -> bool {
-    if said.epoch < self.epoch {
+    // One that is not in charge can name the number of the one that is: that is the hub to go to, not one seen already.
+    if !said.in_charge || said.epoch < self.epoch {
       return false;
     }
-    self.epoch = said.epoch;
+    (self.epoch, self.at) = (said.epoch, Some(here.clone()));
     if let Some(others) = &said.others {
-      self.others = others.iter().filter(|place| *place != here).cloned().collect();
+      self.others = others.clone();
     }
-    said.in_charge
+    true
   }
 
-  /// Another hub answered: whether the app goes there.
-  pub fn takes(&self, said: &Said) -> bool {
-    said.in_charge && said.epoch > self.epoch
+  /// Another hub answered: whether the app goes there. Also to the one it knows to be in charge, when it is not there.
+  pub fn takes(&self, place: &Place, said: &Said) -> bool {
+    said.in_charge && (said.epoch > self.epoch || said.epoch == self.epoch && self.at.as_ref() == Some(place))
   }
 
   /// What is known once the app is there: the hub it left is one of the others now.
   pub fn moved(&self, from: &Place, to: &Place, said: &Said) -> Known {
-    let mut others: Vec<Place> = self.others.iter().filter(|place| *place != to && *place != from).cloned().collect();
-    others.push(from.clone());
-    Known { hub: self.hub.clone(), epoch: said.epoch, others }
+    let mut others = self.others.clone();
+    if !others.contains(from) {
+      others.push(from.clone());
+    }
+    Known { hub: self.hub.clone(), epoch: said.epoch, at: Some(to.clone()), others }
   }
 
-  pub fn others(&self) -> &[Place] {
-    &self.others
+  pub fn others(&self, here: &Place) -> Vec<Place> {
+    self.others.iter().filter(|place| *place != here).cloned().collect()
   }
 }
 
@@ -130,19 +136,32 @@ mod tests {
     let (first, second) = (place("192.0.2.1"), place("192.0.2.2"));
     let mut known = Known::default();
     assert!(known.learn(&first, &said(4, true, Some(vec![first.clone(), second.clone()]))));
-    assert_eq!(known.others(), [second.clone()]);
+    assert_eq!(known.others(&first), [second.clone()]);
     // A copy that runs beside it, one that was started and is not in charge, an old one.
     for there in [said(4, true, None), said(5, false, None), said(3, true, None)] {
-      assert!(!known.takes(&there), "{there:?}");
+      assert!(!known.takes(&second, &there), "{there:?}");
     }
     let there = said(5, true, None);
-    assert!(known.takes(&there));
+    assert!(known.takes(&second, &there));
     // At the second: the first comes back as it was, and later in charge again.
     let known = known.moved(&first, &second, &there);
-    assert_eq!(known.others(), [first.clone()]);
-    assert!(!known.takes(&said(4, true, None)));
-    assert!(known.takes(&said(6, true, None)));
-    assert_eq!(known.moved(&second, &first, &said(6, true, None)).others(), [second]);
+    assert_eq!(known.others(&second), [first.clone()]);
+    assert!(!known.takes(&first, &said(4, true, None)));
+    assert!(!known.takes(&first, &said(5, true, None)));
+    assert!(known.takes(&first, &said(6, true, None)));
+    // Still at the first all the same: from there it finds the second.
+    assert_eq!(known.others(&first), [second.clone()]);
+    assert!(known.takes(&second, &there));
+    assert_eq!(known.moved(&second, &first, &said(6, true, None)).others(&first), [second]);
+  }
+
+  #[test]
+  fn the_first_says_the_number_of_the_second_before_it_stops() {
+    let (first, second) = (place("192.0.2.1"), place("192.0.2.2"));
+    let mut known = Known::default();
+    known.learn(&first, &said(1, true, Some(vec![first.clone(), second.clone()])));
+    assert!(!known.learn(&first, &said(2, false, None)));
+    assert!(known.takes(&second, &said(2, true, None)));
   }
 
   #[test]
@@ -150,7 +169,7 @@ mod tests {
     let (here, other) = (place("192.0.2.1"), place("192.0.2.2"));
     let mut known = Known { epoch: 6, ..Default::default() };
     assert!(!known.learn(&here, &said(5, true, Some(vec![other]))));
-    assert_eq!((known.epoch, known.others().len()), (6, 0));
+    assert_eq!((known.epoch, known.others.len()), (6, 0));
     assert!(!known.learn(&here, &said(7, false, None)));
   }
 

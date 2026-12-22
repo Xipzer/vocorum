@@ -134,7 +134,7 @@ export async function twoHubs(app: string): Promise<string> {
     await wait('the chat', 20, () => page.eval<boolean>(`document.querySelector('.chat .composer textarea')?.placeholder === 'Message #work'`))
     await first.ask('post', 'from the first')
     await wait('a message of the first hub', 20, () => shows('from the first'))
-    await wait('the other address learned', 30, async () => known().others.length === 1)
+    await wait('the other address learned', 30, async () => known().others.length === 2)
 
     // The first computer is gone; the second begins from the newest copy a while later.
     await first.gone()

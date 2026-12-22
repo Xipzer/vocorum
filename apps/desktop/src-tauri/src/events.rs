@@ -253,7 +253,7 @@ impl Events {
         _ = events.run(app.clone(), hub.clone()) => {}
         // It ends this task with a new one for the hub it went to.
         (config, known) = events.elsewhere(&app, &hub) => {
-          tauri::async_runtime::spawn(async move { app.state::<crate::State>().move_to(&app, config, known).await });
+          tauri::async_runtime::spawn(async move { app.state::<crate::State>().move_to(&app, &hub, config, known).await });
         }
       }
     });
@@ -291,8 +291,8 @@ impl Events {
           continue;
         }
       }
-      for place in known.others().to_vec() {
-        if let Some((config, said)) = elsewhere::ask_there(&hub.config, &place, &dir).await.filter(|(_, said)| known.takes(said)) {
+      for place in known.others(&here) {
+        if let Some((config, said)) = elsewhere::ask_there(&hub.config, &place, &dir).await.filter(|(_, said)| known.takes(&place, said)) {
           return (config, known.moved(&here, &place, &said));
         }
       }

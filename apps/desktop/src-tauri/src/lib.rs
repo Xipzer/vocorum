@@ -112,8 +112,21 @@ impl State {
       return Ok(false);
     }
     let hub = Arc::new(old.fresh().await?);
-    *self.hub.write().map_err(|e| e.to_string())? = Some(hub.clone());
-    self.events.start(app.clone(), hub).await;
+    // It went to another computer, or was signed out, meanwhile: that stands.
+    if self.replace(&old, hub.clone(), || Ok(()))? {
+      self.events.start(app.clone(), hub).await;
+    }
+    Ok(true)
+  }
+
+  /// `new` in place of `old`, with what `keep` writes; false, and nothing is done, if another one is there by now.
+  fn replace(&self, old: &Arc<Hub>, new: Arc<Hub>, keep: impl FnOnce() -> Result<(), String>) -> Result<bool, String> {
+    let mut hub = self.hub.write().map_err(|e| e.to_string())?;
+    if !hub.as_ref().is_some_and(|now| Arc::ptr_eq(now, old)) {
+      return Ok(false);
+    }
+    keep()?;
+    *hub = Some(new);
     Ok(true)
   }
 
@@ -137,14 +150,20 @@ impl State {
   }
 
   /// Goes to the hub on another computer (elsewhere.rs). `known` last: without it the app is there and learns it again.
-  pub fn move_to<'a>(&'a self, app: &'a AppHandle, config: HubConfig, known: elsewhere::Known) -> futures_util::future::BoxFuture<'a, ()> {
+  pub fn move_to<'a>(&'a self, app: &'a AppHandle, from: &'a Arc<Hub>, config: HubConfig, known: elsewhere::Known) -> futures_util::future::BoxFuture<'a, ()> {
     // Boxed: the event stream that asks for this is started again by it.
     Box::pin(async move {
-      if config.save(&self.dir).is_err() {
-        return;
+      let Ok(hub) = Hub::new(config, &self.dir).map(Arc::new) else { return };
+      // Signed out or removed since it was asked: then it goes nowhere.
+      match self.replace(from, hub.clone(), || hub.config.save(&self.dir)) {
+        Ok(true) => {
+          known.save(&self.dir);
+          self.events.start(app.clone(), hub).await;
+        }
+        Ok(false) => {}
+        // It could not be written down: asked again as before.
+        Err(_) => self.events.start(app.clone(), from.clone()).await,
       }
-      known.save(&self.dir);
-      let _ = self.install(app, config).await;
     })
   }
 
@@ -596,12 +615,13 @@ pub(crate) async fn leave(app: &AppHandle, state: &State) -> Result<(), String> 
   if let Some(hub) = state.hub() {
     let_go(app, state, &hub).await;
   }
+  // First: an app on its way to its hub's other computer (move_to) then writes nothing down again.
+  *state.hub.write().map_err(|e| e.to_string())? = None;
   HubConfig::remove(&state.dir);
   state.events.stop().await;
   // Also when the hub could not be told: Apple brings nothing more from it.
   #[cfg(target_os = "ios")]
   photos::alert_address(app, false).await;
-  *state.hub.write().map_err(|e| e.to_string())? = None;
   Ok(())
 }
 
