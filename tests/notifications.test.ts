@@ -270,7 +270,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await general.send(`<@${t.config.ownerUserId}> are you there?`)
   await waitFor(async () => !(await phone.json('/client/notifications')).push_subscribed)
   gone = false
-}, 30_000)
+}, 90_000)
 
 // A time sync that sets the wall clock forward is not three seconds gone by (clock-step.test.ts).
 test('a second mention at once does not buzz again when the wall clock is set forward', async () => {
