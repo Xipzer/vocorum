@@ -39,7 +39,7 @@ impl Device {
     fn new(owner: &Person, alice: &Person, bob: &Person) -> Self {
         let me = Identity::new();
         let mut trust = Trust::default();
-        trust.pin(owner.name, me.signature_key());
+        trust.pin(owner.name, me.signature_key()).unwrap();
         trust.hub_keys.insert(alice.name.into(), alice.hub.public_key().to_base64());
         trust.hub_keys.insert(bob.name.into(), bob.hub.public_key().to_base64());
         Self { me, trust, group: None }
@@ -65,7 +65,7 @@ impl Device {
     }
 
     fn knows(&mut self, person: &str, other: &Device) {
-        self.trust.pin(person, other.me.signature_key());
+        self.trust.pin(person, other.me.signature_key()).unwrap();
     }
 }
 
@@ -457,7 +457,7 @@ fn rule_8_a_credential_that_names_another_key_is_refused() {
     let (alice, bob, mut a1, _) = docked();
     let mut liar = Identity::new();
     liar.credential.credential = BasicCredential::new(a1.me.id().as_bytes().to_vec()).into();
-    a1.trust.pin("alice", liar.signature_key());
+    a1.trust.pin("alice", liar.signature_key()).unwrap();
     let refused = a1.group.as_mut().unwrap().add_own_devices(&a1.me, &a1.trust, &[liar.key_package()]);
     assert_eq!(refused.unwrap_err(), DockError::Refused("credential does not name its key"));
     let _ = (alice, bob);
@@ -513,11 +513,11 @@ fn the_store_comes_back_after_a_restart_and_holds_no_plain_text() {
         let me = file_device(&dir, &key);
         laptop_id = me.id().to_string();
         let mut trust = Trust::default();
-        trust.pin("alice", me.signature_key());
+        trust.pin("alice", me.signature_key()).unwrap();
         trust.hub_keys = b1.trust.hub_keys.clone();
-        trust.pin("bob", b1.me.signature_key());
+        trust.pin("bob", b1.me.signature_key()).unwrap();
         trust.save(&me).unwrap();
-        b1.trust.pin("alice", me.signature_key());
+        b1.trust.pin("alice", me.signature_key()).unwrap();
         let mut g = DockGroup::create(&me, DOCK, 0).unwrap();
         let out = g.add_first_peer(&me, &trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
         g.merge_pending(&me, &mut trust).unwrap();
@@ -555,9 +555,9 @@ fn a_change_pending_at_a_crash_is_merged_after_the_restart_if_the_hub_took_it() 
     {
         let me = file_device(&dir, &key);
         let mut trust = Trust::default();
-        trust.pin("alice", me.signature_key());
-        trust.pin("bob", b1.me.signature_key());
-        b1.trust.pin("alice", me.signature_key());
+        trust.pin("alice", me.signature_key()).unwrap();
+        trust.pin("bob", b1.me.signature_key()).unwrap();
+        b1.trust.pin("alice", me.signature_key()).unwrap();
         let mut g = DockGroup::create(&me, DOCK, 0).unwrap();
         let out = g.add_first_peer(&me, &trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
         g.merge_pending(&me, &mut trust).unwrap();
@@ -791,9 +791,9 @@ fn a_store_back_from_a_copy_is_told_by_its_hubs_seen_turn() {
         let me = file_device(&dir, &key);
         assert!(!me.store().restored(0).unwrap());
         let mut trust = Trust::default();
-        trust.pin("alice", me.signature_key());
-        trust.pin("bob", b1.me.signature_key());
-        b1.trust.pin("alice", me.signature_key());
+        trust.pin("alice", me.signature_key()).unwrap();
+        trust.pin("bob", b1.me.signature_key()).unwrap();
+        b1.trust.pin("alice", me.signature_key()).unwrap();
         let mut g = DockGroup::create(&me, DOCK, 0).unwrap();
         let out = g.add_first_peer(&me, &trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
         g.merge_pending(&me, &mut trust).unwrap();
@@ -849,7 +849,7 @@ fn rule_7_a_made_up_first_welcome_is_refused_three_members_another_key_another_g
     let v = verified(DOCK, a1.me.signature_key());
     // Another key: a device the code did not cover (carol's, pinned some other way) makes the first group with bob.
     let mut c_trust = Trust::default();
-    c_trust.pin("bob", b1.me.signature_key());
+    c_trust.pin("bob", b1.me.signature_key()).unwrap();
     let mut forged = DockGroup::create(&c1.me, DOCK, 0).unwrap();
     let out = forged.add_first_peer(&c1.me, &c_trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
     assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &v }).err(), Some(DockError::Refused("not the device the safety code covered")));
@@ -889,4 +889,58 @@ fn a_confirmation_signed_by_the_hub_in_typescript_checks_in_the_crate() {
     assert_eq!(Confirmation::statement(&c.dock, c.repair, c.epoch, &c.commit_hash, &c.action, &c.devices), "vocorum-dock-confirm-v1|8:dock-\u{e9}1|1:2|1:7|43:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|6:remove|2:aa|2:zz");
     assert!(c.signed_by(key));
     assert!(!Confirmation { action: "add".into(), ..c.clone() }.signed_by(key));
+}
+
+/// alice docks with carol too, in a dock of their own.
+fn alice_and_carol(a1: &mut Device, alice: &Person, bob: &Person) -> (Device, DockGroup) {
+    let carol = Person::new("carol");
+    let mut c1 = Device::new(&carol, &carol, bob);
+    c1.trust.hub_keys.insert("alice".into(), alice.hub.public_key().to_base64());
+    a1.trust.hub_keys.insert("carol".into(), carol.hub.public_key().to_base64());
+    a1.knows("carol", &c1);
+    c1.knows("alice", a1);
+    let mut g = DockGroup::create(&a1.me, "dock-2", 0).unwrap();
+    let out = g.add_first_peer(&a1.me, &a1.trust, &verified("dock-2", c1.me.signature_key()), &c1.me.key_package()).unwrap();
+    g.merge_pending(&a1.me, &mut a1.trust).unwrap();
+    c1.group = Some(DockGroup::join(&c1.me, &mut c1.trust, "dock-2", &out.welcome.unwrap(), JoinAs::First { verified: &verified("dock-2", a1.me.signature_key()) }).unwrap());
+    (c1, g)
+}
+
+#[test]
+fn a_friend_cannot_take_another_friends_device_for_his_own_and_cut_it_off() {
+    let (alice, bob, mut a1, mut b1) = docked();
+    let (mut c1, mut with_carol) = alice_and_carol(&mut a1, &alice, &bob);
+    // bob has a key package of carol's, from a dock of his own with her, and his app says it is his device.
+    b1.trust.pin("bob", c1.me.signature_key()).unwrap();
+    let me = &b1.me;
+    let out = b1.group.as_mut().unwrap().add_own_devices(me, &b1.trust, &[c1.me.key_package()]).unwrap();
+    let conf = bob.confirm(&out, 0, 1);
+    assert_eq!(out_of_step(&a1.receive(&frame(&out.commit).unwrap(), Some(&conf))), "adds a device of another person");
+    assert_eq!(a1.trust.pins[c1.me.id()].person, "carol");
+    let m = c1.send("still here");
+    assert_eq!(text(with_carol.receive(&a1.me, &mut a1.trust, &m, None).unwrap()), ("still here".into(), 0));
+}
+
+#[test]
+fn a_repair_brings_in_nobody_from_another_dock() {
+    let (alice, bob, mut a1, mut b1) = docked();
+    let (c1, _) = alice_and_carol(&mut a1, &alice, &bob);
+    b1.knows("carol", &c1);
+    let (_, out, conf) = repair(&mut b1, &bob, &[&a1, &c1]);
+    assert_eq!(join_repair(&mut a1, &out, &conf).err().unwrap().to_string(), "not allowed: brings in a person who is not in this dock");
+}
+
+#[test]
+fn after_the_safety_code_a_device_that_names_my_hub_or_belongs_to_another_is_not_pinned() {
+    let (alice, bob, mut a1, _) = docked();
+    let (c1, _) = alice_and_carol(&mut a1, &alice, &bob);
+    let (new, dave) = (Identity::new(), Person::new("dave"));
+    let says = |key: &[u8], hub: &Person| {
+        let mut v = verified("dock-3", key);
+        v.peer.hub_key = hub.hub.public_key().to_base64();
+        v
+    };
+    assert_eq!(a1.trust.pin_verified(&a1.me, &says(new.signature_key(), &alice)).unwrap_err().to_string(), "not allowed: names my own hub");
+    assert_eq!(a1.trust.pin_verified(&a1.me, &says(c1.me.signature_key(), &dave)).unwrap_err().to_string(), "not allowed: a device of another person");
+    assert_eq!(a1.trust.pin_verified(&a1.me, &says(new.signature_key(), &dave)).unwrap(), new.id());
 }

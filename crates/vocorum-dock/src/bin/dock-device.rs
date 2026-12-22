@@ -99,7 +99,7 @@ impl Device {
                 self.trust = Trust::load(&me).map_err(err)?;
                 self.person = s(v, "person")?.into();
                 self.hub_key = s(v, "hubKey")?.into();
-                self.trust.pin(&self.person, me.signature_key());
+                self.trust.pin(&self.person, me.signature_key()).map_err(err)?;
                 self.trust.hub_keys.insert(self.person.clone(), self.hub_key.clone());
                 self.trust.save(&me).map_err(err)?;
                 let answer = json!({"id": me.id(), "mlsKey": B64.encode(me.signature_key())});
@@ -163,10 +163,7 @@ impl Device {
                 let dock = s(v, "dock")?.to_string();
                 let Some(Run::Confirmed(run)) = self.runs.remove(&dock) else { return Err("no run waiting for a proof".into()) };
                 let verified = run.on_mac(parse::<MacMsg>(v, "mac")?).map_err(err)?;
-                let key = B64.decode(verified.peer.mls_key.trim_end_matches('=')).map_err(|_| "bad key")?;
-                let person = verified.peer.hub_key.clone();
-                self.trust.pin(&person, &key);
-                self.trust.hub_keys.insert(person.clone(), person);
+                self.trust.pin_verified(self.me.as_ref().ok_or("open first")?, &verified).map_err(err)?;
                 self.trust.save(self.me()?).map_err(err)?;
                 let peer = verified.peer.clone();
                 self.verified.insert(dock, verified);

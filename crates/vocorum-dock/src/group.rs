@@ -26,6 +26,7 @@ pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_
 const MAX_PAST_EPOCHS: usize = 5;
 /// How far a repair may skip ahead: nobody can use up the numbers.
 const REPAIR_AHEAD: u64 = 1000;
+const OTHER_PERSON: DockError = DockError::Refused("a device of another person");
 const STOPPED: DockError = DockError::Refused("stopped: compare the safety code again");
 const CONFIRM_LABEL: &str = "vocorum-dock-confirm-v1";
 const CONTEST_LABEL: &str = "vocorum-dock-contest-v1";
@@ -165,10 +166,30 @@ impl Trust {
         Ok(())
     }
 
-    pub fn pin(&mut self, person: &str, signature_key: &[u8]) -> DeviceId {
+    /// A pinned device never changes its person: its person's hub confirms its changes in every dock, so whoever could
+    /// take it over could also remove it, and cut off the dock it really belongs to.
+    pub fn pin(&mut self, person: &str, signature_key: &[u8]) -> Result<DeviceId, DockError> {
         let id = device_id(signature_key);
+        if self.pins.get(&id).is_some_and(|p| p.person != person) {
+            return Err(OTHER_PERSON);
+        }
         self.pins.insert(id.clone(), Pin { person: person.to_owned(), signature_key: signature_key.to_vec() });
-        id
+        Ok(id)
+    }
+
+    /// Pins the other device of a dock after the safety code. Its person is its hub's dock key. That key is only what
+    /// the other device says of itself, so one that names my own hub's is refused: it would count as mine.
+    pub fn pin_verified(&mut self, me: &Identity, verified: &Verified) -> Result<DeviceId, DockError> {
+        let mine = self.pins.get(me.id()).and_then(|p| self.hub_keys.get(&p.person)).and_then(|k| Ed25519PublicKey::from_base64(k).ok()).ok_or(DockError::Refused("this device is not pinned"))?;
+        let theirs = Ed25519PublicKey::from_base64(&verified.peer.hub_key).map_err(|_| DockError::Malformed)?;
+        if theirs == mine {
+            return Err(DockError::Refused("names my own hub"));
+        }
+        let key = B64.decode(&verified.peer.mls_key).map_err(|_| DockError::Malformed)?;
+        let person = theirs.to_base64();
+        let id = self.pin(&person, &key)?;
+        self.hub_keys.insert(person.clone(), person);
+        Ok(id)
     }
 
     fn live(&self, id: &str, signature_key: &[u8]) -> Option<&Pin> {
@@ -731,6 +752,12 @@ impl DockGroup {
                 if staged.group_context().epoch().as_u64() != 1 {
                     return Err(DockError::Refused("a repair is one step: all members at once"));
                 }
+                // Nobody comes in with a repair (6.4, 2): only the people who were in this dock, also when a device of a
+                // third one is pinned here for another dock.
+                let people: BTreeSet<&String> = previous.members().iter().filter_map(|id| trust.pins.get(id)).map(|p| &p.person).collect();
+                if members.iter().any(|id| !trust.pins.get(id).is_some_and(|p| people.contains(&p.person))) {
+                    return Err(DockError::Refused("brings in a person who is not in this dock"));
+                }
                 // It leaves out devices only of its maker's person (6.4, 2). A device of mine it never heard of is
                 // left out too: then one of my devices repairs instead (section 11, rule 4).
                 for left in previous.members().into_iter().filter(|id| !members.contains(id)) {
@@ -904,7 +931,7 @@ impl DockGroup {
                             self.before = self.sent;
                         }
                         for (_, key) in &new_leaves {
-                            trust.pin(&person, key);
+                            trust.pin(&person, key)?;
                         }
                         trust.tombstones.extend(removed.iter().cloned());
                         for id in &removed {
@@ -944,6 +971,9 @@ impl DockGroup {
                     let id = member_id(leaf.credential(), leaf.signature_key().as_slice()).ok_or("credential does not name its key")?;
                     if trust.tombstones.contains(&id) {
                         return Err("adds a removed device");
+                    }
+                    if trust.pins.get(&id).is_some_and(|p| p.person != pin.person) {
+                        return Err("adds a device of another person");
                     }
                     if add.key_package().last_resort() {
                         return Err("last-resort key package");
