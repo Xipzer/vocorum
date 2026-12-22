@@ -62,8 +62,8 @@ export class StateReader {
       this.accepted = request
       this.saved = checkpoint ? { id: checkpoint.id, state } : undefined
     }
-    // Overlapping reads may still refer to these same rows. Only the store's
-    // private copy can be edited by live events, never the saved snapshot.
-    return checkpoint ? structuredClone(state) : state
+    // The store may put other lists and rows in this object, never write into one: overlapping
+    // reads and the next resume still use them. (Copying megabytes held a phone's start.)
+    return { ...state }
   }
 }

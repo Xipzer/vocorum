@@ -1,0 +1,86 @@
+// The state a read brought is the base of the next resume (state-reader.ts) and is not copied for
+// the store: copying megabytes held a phone's start. So the store never writes into it. Here every
+// part of it is frozen, and an event that wrote into one would throw.
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { api, type HubStateIn } from '../web/src/api.ts'
+import { StateReader } from '../web/src/state-reader.ts'
+import { store } from '../web/src/store.ts'
+
+const me = { id: '31', username: 'Owner' }, other = { id: '32', username: 'Other' }
+const wire = () => ({ input_guild_id: '12', bot: { id: '20' }, me, device: { id: '54', name: 'Phone' }, users: [me, other], guilds: [{ id: '12', name: 'Home' }], guild: { id: '12', name: 'Home' }, hub_owner: true,
+  channels: [{ id: '71', guild_id: '12', type: 0, name: 'general', position: 0, last_message_id: '900' }],
+  threads: [{ id: '81', guild_id: '12', parent_id: '71', type: 11, name: 'one', message_count: 3, count_epoch: 'a', count_revision: 1, last_message_id: '901', thread_metadata: { archived: false } }, { id: '82', guild_id: '12', parent_id: '71', type: 11, name: 'two' }],
+  private_channels: [{ id: '91', type: 1, recipients: [other] }], features: [], roles: { 12: [{ id: '12', name: 'everyone', position: 0 }] },
+  members: { 12: [{ user_id: '31', roles: [], nick: null }, { user_id: '32', roles: ['5'], nick: null }] }, voice_states: [], presence: {},
+  notifications: { settings: { 71: { level: 'all', muted_until: null } } }, favourites: ['81'], closed_dms: {}, links: {}, output: { 81: true }, read: { 81: '800' }, mentions: { 71: 1, 99: 2 } }) as unknown as HubStateIn
+
+function freeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) Object.values(Object.freeze(value)).forEach(freeze)
+  return value
+}
+
+beforeEach(() => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} })
+  vi.stubGlobal('window', { setTimeout, clearTimeout })
+  const quiet = api as unknown as Record<string, () => Promise<unknown>>
+  for (const name of ['inbox', 'markUnread', 'schedules', 'routines', 'bookmarks', 'requests', 'markRead', 'services'])
+    if (typeof quiet[name] === 'function') vi.spyOn(quiet, name).mockResolvedValue({})
+  vi.spyOn(api, 'overview').mockResolvedValue({ machines: [], sessions: [] } as never)
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+test('a read hands over the rows it was given, without copying them', async () => {
+  const reader = new StateReader(), given = wire()
+  const state = await reader.read(false, async () => ({ ...given, checkpoint: { id: 'one' } }))
+  expect(state.threads).toBe(given.threads)
+  expect(state.users[0]).toBe(given.users[0])
+})
+
+test('the store writes into nothing it was given, at a load and at what happens after it', async () => {
+  const reader = new StateReader(), given = freeze(wire())
+  vi.spyOn(api, 'state').mockImplementation(resume => reader.read(Boolean(resume), async since => since === 'v2'
+    ? { ...given, checkpoint: { id: 'one' } }
+    : { me: given.me, bot: given.bot, device: given.device, checkpoint: { id: 'one', base: since, reuse: Object.keys(given).filter(key => !['me', 'bot', 'device'].includes(key)) } }))
+  store.setOnline(true)
+  await store.loadState()
+  const role = { id: '5', name: 'Crew', position: 2 }
+  const events: Array<[string, unknown]> = [
+    ['THREAD_UPDATE', { id: '81', guild_id: '12', parent_id: '71', type: 11, name: 'renamed', thread_metadata: { archived: true } }],
+    ['THREAD_COUNT', { id: '81', message_count: 4, count_epoch: 'a', count_revision: 2 }],
+    ['THREAD_CREATE', { id: '83', guild_id: '12', parent_id: '71', type: 11, name: 'three' }],
+    ['CHANNEL_UPDATE', { id: '71', guild_id: '12', type: 0, name: 'lobby', position: 1 }],
+    ['CHANNEL_PERMISSIONS_UPDATE', { channel_id: '71', permission_overwrites: [] }],
+    ['GUILD_UPDATE', { id: '12', name: 'House' }],
+    ['GUILD_ROLE_CREATE', { guild_id: '12', role }],
+    ['GUILD_ROLE_DELETE', { guild_id: '12', role_id: '5' }],
+    ['GUILD_MEMBER_UPDATE', { guild_id: '12', user: { ...other, username: 'Renamed' }, roles: [] }],
+    ['USER_UPDATE', { ...me, username: 'Me' }],
+    ['VOICE_STATE_UPDATE', { user_id: '32', channel_id: '71' }],
+    ['PRESENCE_UPDATE', { user_id: '32', status: 'online' }],
+    ['NOTIFICATION_SETTINGS_UPDATE', { scope_id: '71', level: 'nothing', muted_until: null }],
+    ['THREAD_MEMBER_UPDATE', { id: '82', joined: true }],
+    ['OUTPUT_VIEW', { id: '81', output: null }],
+    ['FAVOURITES_UPDATE', { favourites: [] }],
+    ['MESSAGE_CREATE', { id: '902', channel_id: '81', author: other, content: 'hello', timestamp: '2026-12-22T00:00:00.000Z', mentions: [], attachments: [], embeds: [], type: 0 }],
+    ['MESSAGE_ACK', { channel_id: '81', message_id: '902' }],
+    ['THREAD_DELETE', { id: '82' }],
+  ]
+  for (const [type, data] of events) store.apply(type, freeze(data))
+  expect(store.data.state!.threads.map(row => row.name)).toEqual(expect.arrayContaining(['renamed', 'three']))
+  expect(store.data.state!.threads.some(row => row.id === '82')).toBe(false)
+
+  await store.loadState(true)
+  expect(store.data.state!.threads.map(row => [row.id, row.name])).toEqual([['81', 'one'], ['82', 'two']])
+  expect(store.data.output).toEqual({ 81: true })
+  // The object around them is the store's own each time: it adds the direct messages to the
+  // channels and takes presence out, which the next resume must still find as they came.
+  await store.loadState(true)
+  expect(store.data.state!.channels.map(row => row.id)).toEqual(['71', '91'])
+  const read = await reader.read(true, async base => ({ me: given.me, bot: given.bot, device: given.device, checkpoint: { id: 'one', base, reuse: ['channels', 'presence'] } }))
+  expect(read.channels).toBe(given.channels)
+  expect(read.presence).toBe(given.presence)
+})

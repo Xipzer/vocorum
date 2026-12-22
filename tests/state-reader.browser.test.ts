@@ -6,7 +6,8 @@ test('a resume uses the original read, not live edits, and never joins snapshots
   const reader = new StateReader()
   const ids = { me: { id: 'owner' }, bot: { id: 'hub' }, device: { id: 'this', name: 'Phone' } }
   const initial = await reader.read(false, async () => ({ ...ids, checkpoint: { id: 'one' }, read: { a: '1' }, output: { private: true } }))
-  initial.read.a = '2'
+  // As the store does: another value in its own object, nothing written into one it was given.
+  initial.read = { ...initial.read, a: '2' }
   const resumed = await reader.read(true, async base => ({ ...ids, checkpoint: { id: 'two', base, reuse: ['read'] } }))
   expect(resumed.read).toEqual({ a: '1' })
   expect(resumed.output).toBeUndefined()
@@ -20,7 +21,7 @@ test('a resume uses the original read, not live edits, and never joins snapshots
   expect(member.read).toEqual({})
 })
 
-test('an overlapping read cannot lend changed rows to another response; broken ranges trigger a full read', async () => {
+test('an overlapping read cannot lend changed lists to another response; broken ranges trigger a full read', async () => {
   const reader = new StateReader()
   const ids = { me: { id: 'owner' }, bot: { id: 'hub' }, device: { id: 'phone', name: 'Phone' } }
   const threads = [{ id: 'first', type: 11, name: 'original' }]
@@ -33,7 +34,7 @@ test('an overlapping read cannot lend changed rows to another response; broken r
     return replay(base)
   })
   const first = await earlier
-  first.threads[1]!.name = 'modified by the store'
+  first.threads = first.threads.map(row => ({ ...row, name: 'modified by the store' }))
   release()
   expect((await later).threads).toEqual([{ id: 'new', type: 11 }, ...threads])
   const asks: string[] = []
