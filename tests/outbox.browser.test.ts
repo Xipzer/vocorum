@@ -473,7 +473,10 @@ test.skipIf(!ready)('two offline windows cannot overwrite each other when they s
     await visit(second, page.url())
     await second.locator('.messages .message').first().waitFor()
     await ctx.setOffline(true)
-    await Promise.all([write(page, 'zz-tabs first'), write(second, 'zz-tabs second')])
+    // One after the other: the two windows show one message box (draft-windows.browser.test.ts).
+    await write(page, 'zz-tabs first')
+    await expect.poll(() => second.locator('.composer textarea').inputValue()).toBe('')
+    await write(second, 'zz-tabs second')
     await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('outbox:send:')).length)).toBe(2)
     await ctx.setOffline(false)
     await Promise.all([page, second].map((p) => p.evaluate(() => window.dispatchEvent(new Event('online')))))
