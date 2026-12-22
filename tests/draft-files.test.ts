@@ -3,6 +3,7 @@
 import { expect, test, vi } from 'vitest'
 import { createDraftFiles, DRAFT_KEPT_MAX, FILE_KEPT_MAX, type Fetched, type KeptFile } from '../web/src/draft.ts'
 import type { Attachment } from '../web/src/api.ts'
+import { UnreadableFile } from '../web/src/unreadable-file.ts'
 
 function setup(opts: { hub?: Map<string, Blob>; disk?: Map<string, KeptFile[]>; room?: () => Promise<number | undefined> } = {}) {
   const disk = opts.disk ?? new Map<string, KeptFile[]>()
@@ -495,4 +496,31 @@ test('an edited picture is another upload than the one it was made from, and a t
   files.replaceFile('draft:a', key, new File(['efgh'], 'plan.png', { type: 'text/plain', lastModified: 2 }))
   expect(keys[1]).toBe(keys[0])
   expect(keys[2]).not.toBe(keys[0])
+})
+
+test('a file sent while its bytes are read again from the device is found with the message it went with', async () => {
+  const dead = (file: File) => Object.assign(file, { slice: () => ({ arrayBuffer: () => Promise.reject(new Error('lost')) }) })
+  const disk = new Map<string, KeptFile[]>(), sent: Blob[] = []
+  let readable = false
+  const files = createDraftFiles({
+    upload: async (file) => {
+      if (!sent.push(file) || sent.length === 1) throw new UnreadableFile('gone')
+      return { id: '1', filename: 'plan.png', url: '', size: 4 } as Attachment
+    },
+    fetchBack: async () => undefined,
+    keep: {
+      load: async (draft) => disk.get(draft)?.map((k) => ({ ...k, blob: readable ? new File(['abcd'], 'plan.png') : dead(new File(['abcd'], 'plan.png')) })),
+      save: async (draft, kept) => { if (kept.length) disk.set(draft, kept); else disk.delete(draft) },
+      move: async (from, to) => { disk.set(to, disk.get(from)!); disk.delete(from) },
+    },
+  })
+  files.add('draft:a', [dead(new File(['abcd'], 'plan.png', { type: 'text/plain' }))])
+  await files.flushed()
+  const { key } = files.list('draft:a')[0]!
+  await new Promise((done) => setTimeout(done, 50))
+  await files.move('draft:a', 'send:1', files.list('draft:a'))
+  readable = true
+  await expect.poll(() => files.list('send:1')[0]?.attachment?.id, { timeout: 3_000 }).toBe('1')
+  expect(files.list('send:1')[0]!.error).toBeUndefined()
+  expect(await files.settled(key)).toMatchObject({ id: '1' })
 })

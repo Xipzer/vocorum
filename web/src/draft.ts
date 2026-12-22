@@ -400,7 +400,11 @@ export function createDraftFiles(deps: {
 
   /** The device's own bytes of a file whose bytes here cannot be read, once they can be; nothing for one that can. */
   const keptCopy = async (draft: string, key: string, file: Blob) => await opens(file) ? null : onceRead(async () => {
-    const blob = (await deps.keep.load(draft))?.find((k) => k.key === key)?.blob
+    // It may be sent meanwhile, or come back: it lies with the draft it is in by now, once that is written.
+    const at = home(draft, key)
+    await writes.get(at)
+    const blob = (await deps.keep.load(at))?.find((k) => k.key === key)?.blob
+    if (home(draft, key) !== at) return undefined
     if (!blob || blob.size !== file.size) return null
     return await opens(blob) ? blob : undefined
   })
