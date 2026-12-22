@@ -11,7 +11,7 @@
 /* How far it is stays in one piece: beside the name while the name keeps most of the line, else under it. */
 .job-card .bb-bar-head { flex-wrap: wrap; gap: 0 8px; }
 .job-card .bb-bar-head > .job-label { flex: 1 1 0; min-width: min(100%, 60%); }
-.job-card .bb-bar-head > .num { white-space: nowrap; }
+.job-card .bb-bar-head > .num { flex: none; white-space: nowrap; }
 .job-label {
   font-weight: var(--fw-medium);
   color: var(--text-strong);
