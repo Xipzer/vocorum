@@ -5,8 +5,8 @@ import { snowflakeGt, store, type ChannelMessages } from './store.ts'
 import { onBack } from './hub-away.ts'
 import { isEnd, type Following } from './follow.ts'
 
-// `gap`: held for a page loading into a gap, which can land above or below what is on screen.
-type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: true; arrived?: true }
+// `gap`: held for a page loading into the gap before this message, which can land above or below what is on screen.
+type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: string; arrived?: true }
 
 // The first row after a page boundary can gain a date or lose its header.
 // Prefer a whole row beyond it. Keep neighbours at their own content offsets
@@ -167,7 +167,12 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     }
   }
   // Read before the commit changes the rows: a native move can be ahead of its scroll event.
-  if (anchor.current && scroller.current) anchor.current.scroll = scroller.current.scrollTop
+  if (anchor.current && scroller.current) {
+    anchor.current.scroll = scroller.current.scrollTop
+    // He can have read on across the gap while its page was on its way. What he sees now is held: the
+    // rows he saw when it was asked for are on its other side, and would take him back to them.
+    if (anchor.current.gap && entry && !entry.loading) anchor.current.rows = capture(scroller.current, anchor.current.gap).rows
+  }
   // Offset changes above the reader even at the end, both when the taller
   // skeleton appears and when the page lands. Under a finger keep() yields
   // instead of following new content. A prepend must not look like a move
@@ -276,7 +281,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const el = scroller.current, first = entry?.list[0]?.id
     if (!el || !first || entry?.loading || anchor.current || pending.current) return
     const next = entry.gaps?.find((g) => g.after === after)?.before
-    const held: Anchor = { ...capture(el, next), gap: true }
+    if (!next) return
+    const held: Anchor = { ...capture(el, next), gap: next }
     const was = store.data.messages[channel]
     const mine = ++asked.current
     anchor.current = held; el.dataset.prepending = 'true'; pending.current = after

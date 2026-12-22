@@ -244,6 +244,45 @@ for (const how of ['the page is shown again', 'the app says it is back at the fr
   }, 180_000)
 }
 
+// Whether the outline of what is missing shows in the view.
+const outlined = (p: Page) => history(p).evaluate((el) => {
+  const view = el.getBoundingClientRect()
+  return [...el.querySelectorAll('[data-gap]')].some((mark) => { const r = mark.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom })
+})
+
+// The page was asked for while he was below what is missing. By the time it comes he has read on across the
+// outline to the older messages: they stay where they are, and he is not taken back to where he asked.
+for (const [name, mode] of [['a phone, as the app', PHONE_APP], ['a desktop', DESKTOP]] as const)
+  test.skipIf(!behaviour)(`${name}: he scrolls up past what is missing before its page comes, and stays where he got to`, async () => {
+    const { p, sent } = await reopened(mode, 60, 420)
+    try {
+      const mark = history(p).locator('[data-gap]')
+      const gate = Promise.withResolvers<void>()
+      let asked = 0
+      // To the newest messages this chat has here, then what comes next is held back.
+      await mark.waitFor({ state: 'attached' })
+      await history(p).evaluate((el) => { el.scrollTop = el.scrollHeight })
+      await scrollRest(p, '.chat .chat-history')
+      await p.route((u) => u.pathname.endsWith('/messages') && (u.searchParams.has('before') || u.searchParams.has('after')), async (route) => { asked++; await gate.promise; await route.fallback() })
+      const up = (by: number) => history(p).evaluate((el, by) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -by, bubbles: true })); el.scrollTop -= by }, by)
+      const older = () => p.evaluate((id) => { const el = document.querySelector('.chat .chat-history')!; return document.getElementById(`m-${id}`)!.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom + 100 }, sent.at(-1)!.id)
+      for (let i = 0; i < 200 && !(asked && await older()); i++) { await up(400); await p.waitForTimeout(40) }
+      expect(asked).toBeGreaterThan(0)
+      await scrollRest(p, '.chat .chat-history')
+      const seen = await history(p).evaluate((el) => {
+        const view = el.getBoundingClientRect().top
+        const row = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((r) => r.getBoundingClientRect().top >= view)!
+        return { id: row.id.slice(2), rows: el.querySelectorAll('[id^="m-"]').length }
+      })
+      expect(sent.some((m) => m.id === seen.id)).toBe(true)
+      const was = await top(p, seen.id)
+      gate.resolve()
+      await expect.poll(async () => (await ids(p)).length, { timeout: 10_000 }).toBeGreaterThan(seen.rows)
+      await p.waitForTimeout(600)
+      expect(Math.abs((await top(p, seen.id)) - was)).toBeLessThanOrEqual(1)
+    } finally { await p.context().close() }
+  }, 120_000)
+
 // Scrolled back up from the newest across what is still missing: it loads above him without
 // moving what he reads, and back at the newest the list keeps only its newest pages, whole.
 test.skipIf(!behaviour)('a desktop: what is missing above the newest loads as he scrolls up, without moving him; at the newest the far pages go, not a middle stretch', async () => {
@@ -259,6 +298,8 @@ test.skipIf(!behaviour)('a desktop: what is missing above the newest loads as he
       // WebKit glides a wheel step over about 300 ms: a step measured from rest to rest is that step
       // alone, not the end of the one before it.
       const measured = i % 5 === 0
+      // He waits at an outline he sees: one he leaves behind stays until he comes near it again.
+      await expect.poll(() => outlined(p), { timeout: 10_000 }).toBe(false)
       if (measured) await scrollRest(p, '.chat .chat-history')
       const row = await history(p).evaluate((el) => {
         const view = el.getBoundingClientRect().top
