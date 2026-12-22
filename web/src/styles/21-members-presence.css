@@ -15,8 +15,10 @@
    mask), so whatever is behind shows through, on a row at rest, hovered or selected, a card or a
    sheet, never a painted ring of one colour. The holder sets where the dot sits: --dot (its size),
    --dot-x and --dot-y (from the holder's right and bottom), --dot-cut (the gap around it) and
-   --dot-inset (the holder's padding around the picture). */
+   --dot-inset (the holder's padding around the picture). The holder is a grid: in a block an image stands on a
+   line of text, whose foot makes the holder taller than the picture, and the cut then misses the dot. */
 :is(.member-avatar, .dm-avatar, .title-avatar, .profile-avatar) {
+  display: grid;
   --dot: 10px;
   --dot-x: 0px;
   --dot-y: 0px;

@@ -7,11 +7,17 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, MODES, ready, startFold, type AppMode, type Fold } from './fold-kit.ts'
+import { pairedDevice } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
+  // Real pictures, as his: an image stands on the line of text around it, which a letter's circle does not show.
+  const owner = await pairedDevice(f.hub, 'pictures')
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  expect((await owner.fetch('/client/me/avatar', { method: 'PUT', headers: { 'content-type': 'image/png' }, body: png })).status).toBe(200)
+  expect((await owner.fetch('/client/machine-icons/workstation/avatar', { method: 'PUT', body: png })).status).toBe(200)
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
@@ -21,6 +27,7 @@ const dots = (p: Page) =>
   p.evaluate(() => {
     const seen: string[] = []
     const cut: string[] = []
+    const off: string[] = []
     for (const dot of document.querySelectorAll<HTMLElement>('.presence, .rail-presence, .system-light > i')) {
       const r = dot.getBoundingClientRect()
       // Only what is on screen: a list lying off screen (a phone's, behind the open chat) shows no dot to cut.
@@ -28,6 +35,16 @@ const dots = (p: Page) =>
       const ring = Number(/(\d+(?:\.\d+)?)px(?: inset)?$/.exec(getComputedStyle(dot).boxShadow)?.[1] ?? 0)
       const where = `${dot.className} in .${[...(dot.parentElement?.classList ?? [])].join('.')} of .${[...(dot.closest('aside, nav, header, section, dialog, .sheet, .user-panel')?.classList ?? [])].join('.')}`
       seen.push(where)
+      // The picture's own cut lies about the dot's middle (his screenshot, 22 Dec: 4 px too high in a member's row).
+      const holder = dot.closest<HTMLElement>('.member-avatar, .dm-avatar, .title-avatar, .profile-avatar')
+      const face = holder?.querySelector<HTMLElement>(':scope > .avatar')
+      if (holder && face) {
+        const f = face.getBoundingClientRect()
+        const of = (name: string) => parseFloat(getComputedStyle(holder).getPropertyValue(name)) || 0
+        const x = f.right + of('--dot-inset') - of('--dot-x') - of('--dot') / 2 - (r.left + r.right) / 2
+        const y = f.bottom + of('--dot-inset') - of('--dot-y') - of('--dot') / 2 - (r.top + r.bottom) / 2
+        if (Math.abs(x) > 0.6 || Math.abs(y) > 0.6) off.push(`${where}: its cut lies ${x.toFixed(1)}, ${y.toFixed(1)} from it`)
+      }
       for (let box = dot.parentElement; box && box !== document.documentElement; box = box.parentElement) {
         const s = getComputedStyle(box)
         const b = box.getBoundingClientRect()
@@ -44,14 +61,15 @@ const dots = (p: Page) =>
         if (over.length) cut.push(`${where}: cut by .${[...box.classList].join('.')} at the ${over.join(', ')}`)
       }
     }
-    return { seen, cut }
+    return { seen, cut, off }
   })
 
 async function check(p: Page, surface: string, least = 1) {
   await p.waitForTimeout(500)
-  const { seen, cut } = await dots(p)
+  const { seen, cut, off } = await dots(p)
   expect(seen.length, `${surface}: dots seen (${seen.join(' | ')})`).toBeGreaterThanOrEqual(least)
   expect(cut, surface).toEqual([])
+  expect(off, surface).toEqual([])
 }
 
 test.skipIf(!behaviour)('a computer: no status dot is cut in the member column, a profile, a direct message row, the user panel or Settings', async () => {

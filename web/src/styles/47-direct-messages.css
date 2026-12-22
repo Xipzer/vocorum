@@ -141,7 +141,6 @@
 .dm-avatar {
   position: relative;
   flex: none;
-  display: grid;
 }
 .dm-avatar {
   --dot-x: -2px;
@@ -198,7 +197,6 @@
   font-weight: 600;
 }
 .title-avatar {
-  display: grid;
   flex: none;
 }
 /* The status reaches past the picture: room for it in the header's clipped row, and Discord's 8 to the name. */
