@@ -14,7 +14,6 @@ import { installStatusTap } from './status-tap.ts'
 import { installStill } from './still.ts'
 import { installHubFresh, native } from './native.ts'
 import { markDesktop } from './viewport.ts'
-import { markNavScroll } from './nav-scroll.ts'
 import { installRegionFocus } from './region-focus.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
@@ -29,7 +28,6 @@ installStatusTap()
 installStill()
 installHubFresh()
 markDesktop()
-markNavScroll()
 installRegionFocus()
 installEmojiCopy()
 installTelemetry({

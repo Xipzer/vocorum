@@ -70,7 +70,6 @@ import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
 import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
-import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
 import { lift, lower, navSlide, navSliding, navStop, navTurn, pageHold } from './nav-slide.ts'
@@ -704,8 +703,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
     const root = document.documentElement
     const nav = () => document.querySelector<HTMLElement>('.sidebar')
     const page = () => document.querySelector<HTMLElement>('main > .chat, .app > .chat, section.chat')
-    // What still scrolls back under the finger keeps it: wide code, a table, a rail (not the sideways
-    // scroller of the list and the chat, nav-scroll.ts).
+    // What still scrolls back under the finger keeps it: wide code, a table, a rail.
     const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.sheet-layer, .overlay, .settings-layer, .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrollsAcross(el, 1, el.closest('.app'))
     let letGo: ((settle: boolean) => void) | null = null
     const down = (e: TouchEvent) => {
@@ -738,8 +736,6 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
       let still = false
       return {
         take() {
-          // With the sideways scroller free, a swipe right on the chat is its own scroll (nav-scroll.ts).
-          if (navScrolls() && !root.hasAttribute('data-nav-held')) return false
           still = motion() === 'auto'
           // A push still on its way in: the finger takes it from here.
           const at = (navStop() ?? 0) * width
@@ -2848,17 +2844,10 @@ function Main() {
   if (railWanted !== railPick) setRailPick(railWanted)
   // Phones: every way the list comes and goes (a row, Back, a link, a notification) pushes or pops.
   const shown = useRef(drawer)
-  const swiped = useRef(false)
   useLayoutEffect(() => {
-    const glide = !swiped.current
-    swiped.current = false
     if (shown.current === drawer) return
     shown.current = drawer
-    if (!isPhone()) return
-    // With the sideways scroller the system's own scroll takes it there (nav-scroll.ts), unless
-    // a swipe already has.
-    if (navScrolls()) navScrollTo(drawer, glide)
-    else navSlide(drawer ? 0 : 1, drawer ? 1 : 0)
+    if (isPhone()) navSlide(drawer ? 0 : 1, drawer ? 1 : 0)
   }, [drawer])
   // Phones: from one chat straight to another (a thread from its channel, a session from
   // Overview or Mentions, a notification, a link) the new one pushes over the old, and Back pops
@@ -2970,10 +2959,7 @@ function Main() {
     document.addEventListener('pointerdown', down, { capture: true, passive: true })
     return () => document.removeEventListener('pointerdown', down, { capture: true })
   }, [])
-  // With chats on the stack the sideways scroller is held still: a swipe back goes to the chat
-  // before (usePhoneSwipes, over a copy of it), as without the scroller, not to the list.
   useLayoutEffect(() => {
-    document.documentElement.toggleAttribute('data-nav-held', navScrolls() && !drawer && chatStack.size() > 0)
     document.documentElement.toggleAttribute('data-chat-stacked', !drawer && chatStack.size() > 0)
   }, [current, drawer, state, opened])
   const back = () => {
@@ -2985,7 +2971,7 @@ function Main() {
     // Back to the list: the slide sets off at once with the page as it is, and the list is said
     // open once it is over (navSlide's then), so its first frame is not held up by the redraw.
     if (!to) {
-      if (isPhone() && motion() !== 'auto' && !navScrolls() && !navSliding() && document.querySelector('.app > .chat')) return navSlide(0, 1, undefined, undefined, () => setDrawer(true))
+      if (isPhone() && motion() !== 'auto' && !navSliding() && document.querySelector('.app > .chat')) return navSlide(0, 1, undefined, undefined, () => setDrawer(true))
       return setDrawer(true)
     }
     const chat = document.querySelector<HTMLElement>('.app > .chat')
@@ -3025,22 +3011,7 @@ function Main() {
     listed.current = false
     setDrawer(false)
   }, [])
-  useListSwipe(drawer && !linkSheet && !modal && !navScrolls(), closeDrawer)
-  // Phones with the sideways scroller (nav-scroll.ts): it stands where `drawer` says from the
-  // first frame, and a swipe that comes to rest on the other side says so in turn.
-  const listedNow = useRef(drawer)
-  listedNow.current = drawer
-  const loaded = Boolean(state)
-  useLayoutEffect(() => {
-    if (!loaded || !navScrolls()) return
-    navScrollTo(listedNow.current, false)
-    return onNavRest((list) => {
-      if (list === listedNow.current) return
-      swiped.current = true
-      if (list) openDrawer()
-      else closeDrawer()
-    })
-  }, [loaded, openDrawer, closeDrawer])
+  useListSwipe(drawer && !linkSheet && !modal, closeDrawer)
   // Scheduled is a popover now, not a docked column. Restore it on a desktop reload in
   // this tab only: a new window must never open covered by another window’s popover.
   const [panel, setPanel] = useState<PanelState>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
