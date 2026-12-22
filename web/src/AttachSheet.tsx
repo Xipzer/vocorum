@@ -396,11 +396,12 @@ export function AttachSheet({
       el.style.setProperty('--attach-foot', `${Math.max(0, Math.round(window.innerHeight - (r.bottom - moved + lift - rest)))}px`)
     }
     fit()
-    // Again once it has come to rest (it rises from below the screen).
-    const settle = window.setTimeout(fit, 400)
+    // Again as it comes to rest: where its room grows with it, the foot is only then where it stays.
+    const rested = (e: TransitionEvent) => { if (e.target === el) fit() }
+    el.addEventListener('transitionend', rested)
     window.addEventListener('resize', fit)
-    return () => { window.clearTimeout(settle); window.removeEventListener('resize', fit) }
-  }, [over])
+    return () => { el.removeEventListener('transitionend', rested); window.removeEventListener('resize', fit) }
+  }, [over, placed])
   // --attach-down is passed down to the parts that take it (pass-down.ts), not left to the style
   // prop alone: in WebKit the dock kept the half height's value once the drawer was drawn up.
   const downAt = tall ? down(phase === 'leaving' ? 0 : pos) : null
