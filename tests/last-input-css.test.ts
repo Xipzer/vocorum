@@ -9,7 +9,7 @@ import { lastInput } from '../web/last-input-css.ts'
 
 const config = await resolveConfig({ configFile: false, css: { postcss: { plugins: [lastInput()] } } }, 'build')
 const built = async (css: string) => (await preprocessCSS(css, 'x.css', config)).code.replace(/\s+/g, ' ').trim()
-const ON = ':where([data-hover] *)'
+const ON = ':where([data-hover=all] *, [data-hover] :not(.message, .message *))'
 
 test('a rule for :hover follows the pointer in use', async () => {
   expect(await built('@media (hover: hover) { .a:hover { top: 0 } }')).toBe(`@media all { .a:hover${ON} { top: 0 } }`)
@@ -24,7 +24,7 @@ test('a :has() is marked after its bracket, never inside it', async () => {
   expect(await built('@media (hover: hover) { .a:has(> .b:not(:disabled):hover) .c:hover { top: 0 } }')).toBe(`@media all { .a:has(> .b:not(:disabled):hover)${ON} .c:hover${ON} { top: 0 } }`)
   const dir = path.resolve(import.meta.dirname, '../web/src')
   for (const file of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css')))
-    expect((await built(fs.readFileSync(path.join(dir, file), 'utf8'))).match(/:has\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\[data-(?:keys|hover)\] \*[^{]*/g), file).toBeNull()
+    expect((await built(fs.readFileSync(path.join(dir, file), 'utf8'))).match(/:has\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\[data-(?:keys|hover)[^{]*/g), file).toBeNull()
 })
 
 test('what is about the device stays as written, in its place', async () => {

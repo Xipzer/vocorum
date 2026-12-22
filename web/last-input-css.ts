@@ -6,7 +6,8 @@
 // the first, once: an iPad says no though its trackpad hovers, and a computer with a touch screen says yes to
 // a finger, whose last tap stays under :hover until the next. So a rule for :hover inside that query is built
 // as one for :hover while html[data-hover] is on. Anything else in such a query (a thin scrollbar, a control
-// hidden until its row is hovered) is about the device, and stays as written.
+// hidden until its row is hovered) is about the device, and stays as written. In a message the mark must say
+// `all`: an iPad's trackpad lights nothing there (last-input.ts).
 //
 // `:focus-visible`: what has the focus, while html[data-keys] is on; a field he can type in, always.
 //
@@ -19,7 +20,7 @@ import type { CSSOptions } from 'vite'
 type Plugin = Extract<NonNullable<Exclude<NonNullable<CSSOptions['postcss']>, string>['plugins']>[number], { postcssPlugin: string; OnceExit?: unknown }>
 
 const QUERY = /\(hover: hover\)/
-const ON = ':where([data-hover] *)'
+const ON = ':where([data-hover=all] *, [data-hover] :not(.message, .message *))'
 const RING = ':focus:where([data-keys] *, :read-write)'
 /** The selector with `one` changed outside every :has(), and each :has() that holds it by `within`. */
 const each = (selector: string, find: RegExp, one: string, within: (has: string) => string) => {

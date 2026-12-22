@@ -76,8 +76,8 @@ export function PreviewInfo({ maker }: { maker: PreviewMaker }) {
   }, [open])
   if (off) return null
   return (
-    <span ref={box} className={`preview-info${open ? ' open' : ''}${up ? ' up' : ''}${rightward ? ' rightward' : ''}`} onMouseLeave={() => hovers() && setOpen(false)}>
-      <button type="button" className="preview-info-dot" aria-label="About this preview" aria-expanded={open} onMouseEnter={() => hovers() && setOpen(true)} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
+    <span ref={box} className={`preview-info${open ? ' open' : ''}${up ? ' up' : ''}${rightward ? ' rightward' : ''}`} onMouseLeave={(e) => hovers(e.currentTarget) && setOpen(false)}>
+      <button type="button" className="preview-info-dot" aria-label="About this preview" aria-expanded={open} onMouseEnter={(e) => hovers(e.currentTarget) && setOpen(true)} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
         <Icon name="info" size={14} />
       </button>
       {open && (

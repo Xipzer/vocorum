@@ -4,7 +4,10 @@
 //   data-hover  the pointer in use hovers. On while it is a mouse or a trackpad, off from the moment a
 //               finger or a pencil touches. No media query can say it: an iPad has one answer for its
 //               screen and its trackpad, and keeps the last thing tapped under :hover. (Its `click` after
-//               a tap calls itself a mouse's, so only a move or a press is asked.)
+//               a tap calls itself a mouse's, so only a move or a press is asked.) It reads `all` where the
+//               device's own pointer is a mouse. On an iPad it does not, and there a message stays as it is
+//               under the trackpad: no light, no bar, no tip. It is read and scrolled under the pointer, and
+//               its actions are in its sheet, by a hold or a right click (Xipz, 22 Dec; Discord's iPad too).
 //   data-keys   he moves with the keyboard, so the focus shows as a ring. On from Tab, the arrows and F6,
 //               off from the next touch, click, scroll or move of the pointer. The browser's own guess
 //               (:focus-visible) is not enough: a focus that code hands on after a tap counts there as the
@@ -14,9 +17,14 @@
 import { listen } from './perf.ts'
 
 const root = typeof document === 'undefined' ? null : document.documentElement
-const mark = (name: string, on: boolean) => { if (root && root.hasAttribute(name) !== on) root.toggleAttribute(name, on) }
-/** Whether the pointer in use hovers. Ask as something happens, not as it is drawn. */
-export const hovers = () => Boolean(root?.hasAttribute('data-hover'))
+const own = typeof matchMedia === 'undefined' ? null : matchMedia('(hover: hover)')
+const mark = (name: string, value: string | null) => { if (root && root.getAttribute(name) !== value) value === null ? root.removeAttribute(name) : root.setAttribute(name, value) }
+const hover = (on: boolean) => mark('data-hover', on ? (own?.matches ? 'all' : '') : null)
+const keys = (on: boolean) => mark('data-keys', on ? '' : null)
+/** Whether a pointer over `el` lights it and brings up what is its own: in a message, only a computer's. */
+export const lights = (el: Element) => Boolean(own?.matches) || !el.closest('.message')
+/** Whether the pointer in use hovers, and lights `el`. Ask as something happens, not as it is drawn. */
+export const hovers = (el: Element) => Boolean(root?.hasAttribute('data-hover')) && lights(el)
 const typable = (el: EventTarget | null) => el instanceof Element && el.matches(':read-write')
 /** Whether `el` has the focus and shows it: the keyboard's place, or a field he can type in. For code what
  *  :focus-visible is in a stylesheet. */
@@ -34,7 +42,7 @@ export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.s
 const works = (e: KeyboardEvent) => ['Tab', 'Enter', ' ', 'ContextMenu'].includes(e.key) || e.key.startsWith('Arrow') || (e.shiftKey && e.key === 'F10') || addShortcut(e)
 
 if (root) {
-  mark('data-hover', matchMedia('(hover: hover)').matches)
+  hover(Boolean(own?.matches))
   const heard = { capture: true, passive: true }
   // Where the pointer was as the keyboard took over: a page that scrolls under a mouse at rest, or a nudged
   // desk, is no move of his.
@@ -42,21 +50,21 @@ if (root) {
   let at: Point | null = null, from: Point | null = null
   addEventListener('pointerdown', (e) => {
     key = false
-    mark('data-hover', e.pointerType === 'mouse')
-    mark('data-keys', false)
+    hover(e.pointerType === 'mouse')
+    keys(false)
   }, heard)
   listen(window, 'pointermove', (e) => {
     if (e.pointerType !== 'mouse') return
-    mark('data-hover', true)
+    hover(true)
     at = { x: e.clientX, y: e.clientY }
     from ??= at
-    if (Math.hypot(at.x - from.x, at.y - from.y) > 6) mark('data-keys', false)
+    if (Math.hypot(at.x - from.x, at.y - from.y) > 6) keys(false)
   }, heard)
-  listen(window, 'wheel', () => mark('data-keys', false), heard)
+  listen(window, 'wheel', () => keys(false), heard)
   addEventListener('keydown', (e) => {
     if (works(e)) key = true
     if (!moves(e)) return
     from = at
-    mark('data-keys', true)
+    keys(true)
   }, true)
 }

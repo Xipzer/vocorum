@@ -1582,7 +1582,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
   const enter = (e: React.MouseEvent) => {
     const on = e.target as Node
     if (!wrap.current?.contains(on) && !pop.current?.contains(on)) return
-    if (!threads.length || !hovers()) return
+    if (!threads.length || !hovers(e.currentTarget)) return
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setAt(wrap.current), at ? 0 : 300)
   }

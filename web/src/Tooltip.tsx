@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from './text.ts'
 import { listen } from './perf.ts'
-import { ringed } from './last-input.ts'
+import { lights, ringed } from './last-input.ts'
 import { placeTip } from './place.ts'
 
 const SCOPE = '.icon-button, .user-audio button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
@@ -123,7 +123,7 @@ export function Tooltips() {
       if (e.pointerType !== 'mouse') return
       const el = (e.target as HTMLElement).closest<HTMLElement>(SCOPE)
       if (el === current) return
-      if (el) show(el, false)
+      if (el && lights(el)) show(el, false)
       else if (current && !ringed(current)) hide()
     }
     const focus = (e: FocusEvent) => {

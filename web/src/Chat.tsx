@@ -91,7 +91,7 @@ import { useFailed, whenHubAnswers } from './hub-away.ts'
 import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
-import { ringed } from './last-input.ts'
+import { lights, ringed } from './last-input.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 
@@ -1595,8 +1595,8 @@ function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: {
       // Right click is the message's menu; only a touch's long press lists the reactions.
       onContextMenu={(e) => touch.current && (e.stopPropagation(), press.onContextMenu(e))}
       onPointerEnter={(e) => {
-        if (e.pointerType !== 'mouse') return
         const el = e.currentTarget
+        if (e.pointerType !== 'mouse' || !lights(el)) return
         timer.current = window.setTimeout(() => setTip(el.getBoundingClientRect()), 150)
       }}
       onPointerLeave={hide}
