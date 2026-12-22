@@ -43,12 +43,14 @@ export type NotificationProps = {
   at?: number | string
   /** What was said, drawn in the quote. */
   children: ReactNode
+  /** Nothing was said that can be shown: the sentence stands alone, with no colon and no quote. */
+  wordless?: boolean
   onOpen: () => void
   /** The hold's menu: Remove Notification first, then the row's own actions. */
   actions: RowAction[]
 }
 
-export function NotificationItem({ id, avatar, who, did, where, at, children, onOpen, actions }: NotificationProps) {
+export function NotificationItem({ id, avatar, who, did, where, at, children, wordless, onOpen, actions }: NotificationProps) {
   const face = useRef<HTMLDivElement>(null)
   const age = useMessageAge(at, shortAgo)
   useLayoutEffect(() => {
@@ -65,10 +67,10 @@ export function NotificationItem({ id, avatar, who, did, where, at, children, on
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen() } }}>
           <span className="notif-avatar" aria-hidden="true">{avatar}</span>
           <span className="notif-head">
-            <span className="notif-line">{who} <b>{did}</b>{where ? <> {where}</> : null}:</span>
+            <span className="notif-line">{who} <b>{did}</b>{where ? <> {where}</> : null}{wordless ? '' : ':'}</span>
             {age && <time className="notif-ago num" dateTime={typeof at === 'number' ? new Date(at).toISOString() : at}>{age}</time>}
           </span>
-          <span className="notif-quote">{children}</span>
+          {wordless ? children : <span className="notif-quote">{children}</span>}
         </div>
       </HoldRow>
     </div>

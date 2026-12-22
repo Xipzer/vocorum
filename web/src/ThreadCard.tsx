@@ -16,7 +16,7 @@ import { listen } from './perf.ts'
 import { ProviderMark, makerName, modelName } from './providers.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ago } from './SettingsKit.tsx'
-import { linkless, motion } from './text.ts'
+import { askWords, linkless, motion } from './text.ts'
 import { store } from './store.ts'
 import { selectedModel } from './models.ts'
 
@@ -182,7 +182,7 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
   const former = was && /^continu(?:ing|ed) from\b.*https?:\/\//i.test(was) ? null : words(was)
   const step = running ? words(session?.lastStep) : null
   // The chip already says it asks: the question without its "Question:".
-  const detail = state === 'waiting' ? words(session?.ask?.text?.replace(/^\s*question:\s*/i, '')) : state === 'failed' ? words(session?.error) : null
+  const detail = state === 'waiting' ? words(askWords(session?.ask)?.replace(/^\s*question:\s*/i, '')) : state === 'failed' ? words(session?.error) : null
   const [checked, setChecked] = useState<{ session: SessionSummary; model: SessionSummary['model'] }>()
   const id = session?.id
   useEffect(() => {

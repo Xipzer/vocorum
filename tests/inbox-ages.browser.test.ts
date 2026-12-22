@@ -70,7 +70,7 @@ test.skipIf(!behaviour)('the Inbox keeps the selected line under Mentions on hov
     expect((await line(bookmarks, '::before'))[0]).toBe('none')
     await bookmarks.click()
     expect((await line(bookmarks))[5]).toBe('1')
-    await expect.poll(() => line(mentions)).toEqual(['""', '2px', 0, '0.22s', 'none', '0'])
+    await expect.poll(() => line(mentions)).toEqual(['""', '2px', 0, '0.2s', 'none', '0'])
     await mentions.click()
     await panel.getByText('Broadcast').waitFor()
     await panel.getByRole('button', { name: 'Filter mentions' }).click()

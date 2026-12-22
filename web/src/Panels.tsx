@@ -44,7 +44,7 @@ import { can, canInvite, P } from './perms.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
-import { clock, dateTime, plain, sessionLine, summary, untilTime } from './text.ts'
+import { askWords, clock, dateTime, plain, sessionLine, summary, untilTime } from './text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
 import { approvalError } from './login.ts'
@@ -1289,6 +1289,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
       </button>
     </>
   )
+  const name = isDm(channel) ? `@${dmName(channel, state?.me.id ?? '')}` : channel.type === 0 ? `#${channel.name}` : channel.name || where(found)
   return (
     <section className="cm-group unread-chat inbox-card" aria-label={where(found)}>
       <header className="cm-group-head">
@@ -1300,7 +1301,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           <span className="inbox-server">{guild?.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : server?.slice(0, 1)}</span>
           {desktop && <Icon name="chevron" size={12} />}
           <span className="cm-where">
-            <span className="inbox-title">{isDm(channel) ? `@${dmName(channel, state?.me.id ?? '')}` : channel.type === 0 ? `#${channel.name}` : channel.name || where(found)}
+            <span className="inbox-title"><span className="inbox-name" title={name}>{name}</span>
               <CountBadge count={count} />
             </span>
             {path && <span className="cm-server">{path}</span>}
@@ -1690,10 +1691,10 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       // new row, so a sheet held open on the old one goes with it and cannot remove the new one.
       return { at: Date.parse(s.since) || 0, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={s.ask?.messageId ?? `session:${s.id}`} who={who}
         avatar={<Avatar id={(state && machineBotId(state, s.machine)) ?? s.id} name={who} size="panel" machine={s.machine} />}
-        did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
+        did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
         actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m)] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
         {m && <Previewed id={m.message.id} />}
-        {m?.message.content || s.ask?.text ? <Markdown text={m?.message.content || s.ask!.text} ctx={ctx} /> : s.error}
+        {m?.message.content || s.ask?.text ? <Markdown text={m?.message.content || s.ask!.text} ctx={ctx} /> : askWords(s.ask) || s.error}
       </NotificationItem> }
     }),
     ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} onJump={() => jumpFromCard(m.channel.id, m.message.id)}
@@ -1832,7 +1833,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
               <span className="ov-age title-age num">{since(s.since)}</span>
             </span>
             {/* What it needs of him comes first, in up to two lines; where it is, under that. */}
-            {(s.ask?.text || s.error) && <span className={`needs-ask${s.ask?.text ? '' : ' failed'}`}>{s.ask?.text ? plain(s.ask.text) : s.error}</span>}
+            {(askWords(s.ask) || s.error) && <span className={`needs-ask${s.ask ? '' : ' failed'}`}>{plain(askWords(s.ask) || s.error || '')}</span>}
             <span className="result-where">{[s.project && `#${s.project}`, s.machine && machineName(s.machine)].filter(Boolean).join(' · ')}</span>
           </button>
         ))}
@@ -2303,7 +2304,7 @@ const sentAt = (id?: string | null) => (id ? Number((BigInt(id) >> 22n) + 142007
 // Who waits on whom comes from the sessions' states and the threads' own messages today; an
 // agent's request ledger, once it publishes one, adds what each side asked of the other.
 function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine: SessionSummary | undefined, other: Channel | undefined, own: Channel | undefined, name: string, lasts: Record<string, string>) {
-  if (session?.state === 'waiting') return { group: 'you' as const, tone: 'waiting', text: `Waiting on you for ${since(session.since)}${session.ask?.text ? `: ${bare(session.ask.text)}` : ''}`, jump: session.ask ? { channelId: link.id, messageId: session.ask.messageId, label: 'Open to answer' } : undefined }
+  if (session?.state === 'waiting') return { group: 'you' as const, tone: 'waiting', text: `Waiting on you for ${since(session.since)}${askWords(session.ask) ? `: ${bare(askWords(session.ask)!)}` : ''}`, jump: session.ask ? { channelId: link.id, messageId: session.ask.messageId, label: 'Open to answer' } : undefined }
   if (session?.state === 'failed') return { group: 'you' as const, tone: 'failed', text: `${waitsToRetry(session) ? 'Waiting to retry since' : 'Failed'} ${before(session.since)}${session.error ? `: ${bare(session.error)}` : ''}`, jump: undefined }
   const wait = link.waits?.[0]
   if (wait) return { group: 'each' as const, tone: 'each', text: wait.side === 'here' ? `This session has waited on ${name} for ${since(wait.since)}: ${wait.text}` : `${name} has waited on this session for ${since(wait.since)}: ${wait.text}`, ledger: true }
@@ -2512,7 +2513,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const newest = useLast(thread.id)
   const state = session?.state
   const edge = EDGES.find((e) => e === state) ?? (unread ? 'unread' : undefined)
-  const raw = state === 'waiting' ? session?.ask?.text : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
+  const raw = state === 'waiting' ? askWords(session?.ask) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
   const bareLine = names(raw || first?.content || '').replace(/^(question|error):\s*/i, '')
   const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
   const run = useRunAge(state === 'busy' ? session : undefined, sinceMs)
