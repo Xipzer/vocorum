@@ -5,6 +5,7 @@
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { DockError, type DockStore, type Envelope, type Taken } from './dock.ts'
+import { copyRoute } from './dock-copy.ts'
 import { match, readJson } from './http.ts'
 import crypto from 'node:crypto'
 import { DOCK_PEER_LIMIT, confirmStatement, makeLink, readLink, type DockListener } from './dock-listener.ts'
@@ -127,7 +128,7 @@ const turnOf = (value: unknown) => {
 }
 
 // True when the request was a Dock route and was answered.
-export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>, listener: DockListener | null, stepUp: DockStepUp): Promise<boolean> {
+export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>, listener: DockListener | null, stepUp: DockStepUp, sendBytes: (status: number, bytes: Buffer) => void): Promise<boolean> {
   if (!pathname.startsWith('/client/docks')) return false
   // Only a device in my own group invites or accepts (change 1: a new device has no docks of its own).
   // The group of my own devices made with the first dock's press, unless I have one already; then I must be in it.
@@ -173,6 +174,16 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       await stepUp.confirmed(purpose, body)
       openWindow(dock, { device, purpose, docks: new Set(docks), action, devices: JSON.stringify(devices), until: Date.now() + WINDOW_MS })
       send(200, { until: Date.now() + WINDOW_MS })
+      return true
+    }
+    // The history for a new device of mine, sealed parts as plain bytes (dock-copy.ts).
+    if (pathname.startsWith('/client/docks/own/copy/')) {
+      const members: string[] = []
+      for (const id of (await dock.ownGroup(samePerson))?.devices ?? []) if (await samePerson(id)) members.push(id)
+      const answer = await copyRoute(dock, device, members, req, method, pathname)
+      if (!answer) return false
+      if (answer.json !== undefined) send(answer.status, answer.json)
+      else sendBytes(answer.status, answer.bytes ?? Buffer.alloc(0))
       return true
     }
     // The safety-code line for a new device of mine (see runsOf).

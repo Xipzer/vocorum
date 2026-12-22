@@ -241,6 +241,43 @@ describe('at the routes', () => {
     expect(await say(tablet, laptopId, first, 'late')).toBe(409)
     expect(await heard(laptop)).toEqual([])
   })
+
+  test('a history copy goes as plain bytes through memory: eight parts ahead, given again, and the new device says where to go on', async () => {
+    const laptopId = (await t.hub.store.listDevices()).find((d) => d.name === 'laptop' && d.id !== tabletId)!.id
+    const own = (await t.hub.dock!.ownGroup(async (d) => d === laptopId))!.id
+    const [id, next] = [random(), random()]
+    const part = (n: number) => Buffer.alloc(60 * 1024 + 16, n + 1)
+    const put = (d: TestDevice, to: string, copy: string, n: number, body = part(n)) => d.fetch(`/client/docks/own/copy/${to}/${copy}/${n}`, { method: 'PUT', body: new Uint8Array(body) })
+    const get = (d: TestDevice, copy: string, n: number) => d.fetch(`/client/docks/own/copy/${copy}/${n}`)
+    const bytes = async (r: Response) => Buffer.from(await r.arrayBuffer())
+    // Not before the tablet is in the group.
+    expect((await put(laptop, tabletId, id, 0)).status).toBe(403)
+    await t.hub.dock!.addDevice(own, tabletId)
+    expect((await get(tablet, id, 0)).status).toBe(404)
+    for (let n = 0; n < 9; n++) expect((await put(laptop, tabletId, id, n)).status).toBe(200)
+    expect(await laptop.json(`/client/docks/own/copy/${id}`)).toEqual({ want: 0, held: [0, 1, 2, 3, 4, 5, 6, 7] })
+    // The same bytes, as often as it asks; the sender itself gets none.
+    for (let i = 0; i < 2; i++) expect(await bytes(await get(tablet, id, 0))).toEqual(part(0))
+    expect((await get(laptop, id, 0)).status).toBe(404)
+    // Asking for the third gives up the first two and makes room.
+    expect(await bytes(await get(tablet, id, 2))).toEqual(part(2))
+    expect(await (await put(laptop, tabletId, id, 8)).json()).toEqual({ want: 2, held: [2, 3, 4, 5, 6, 7, 8] })
+    // The tablet lost its file: it asks from the start, nothing is here, and the sender hears it.
+    expect((await get(tablet, id, 0)).status).toBe(204)
+    expect(await (await put(laptop, tabletId, id, 30)).json()).toEqual({ want: 0, held: [2, 3, 4, 5, 6, 7] })
+    expect((await put(laptop, tabletId, id, 0, Buffer.alloc(60 * 1024 + 17))).status).toBe(413)
+    // The next dock's copy takes its place; the other way round it is another copy.
+    expect((await put(laptop, tabletId, next, 0)).status).toBe(200)
+    expect((await get(tablet, id, 2)).status).toBe(404)
+    expect((await put(tablet, laptopId, id, 0)).status).toBe(200)
+    // Nothing of it in the hub's database.
+    const [db] = (await t.hub.dock!['db'].execute({ sql: 'SELECT count(*) AS n FROM dock_mail WHERE dock = ?', args: [own] })).rows
+    expect(Number(db!['n'])).toBe(0)
+    // Signed out, the tablet's copies are over.
+    await t.hub.dock!.removeDevice(tabletId)
+    expect((await laptop.fetch(`/client/docks/own/copy/${next}`)).status).toBe(404)
+    expect((await laptop.fetch(`/client/docks/own/copy/${id}`)).status).toBe(404)
+  })
 })
 
 test('a change one device told and then gave the body of stays when that device is signed out: the hub handed it out', async () => {
