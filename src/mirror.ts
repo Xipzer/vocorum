@@ -221,6 +221,9 @@ export class Mirror {
     await this.ownGuild(machine, guildId)
     const existing = await this.prisma.channel.findUnique({ where: { id: channel.id } })
     if (existing && existing.guildId !== guildId) throw new HttpError(409, 'That id belongs to another guild')
+    // The app shows a thread where its channel is. One not on the hub yet may still come.
+    const parent = channel.parent_id ? await this.prisma.channel.findUnique({ where: { id: channel.parent_id }, select: { guildId: true } }) : null
+    if (parent && parent.guildId !== guildId) throw new HttpError(409, 'Its channel is in another guild')
     const meta = channel.thread_metadata
     const archiveTime = typeof meta?.archive_timestamp === 'string' ? Date.parse(meta.archive_timestamp) : NaN
     // What a later copy leaves out stays as the hub has it: a rename that says only the name must

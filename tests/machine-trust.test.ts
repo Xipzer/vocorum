@@ -87,6 +87,18 @@ test('the servers named for it are all it reaches', async () => {
   expect(t.hub.guilds.find((g) => g.id === own.id)?.name).toBe('Kiosk Hall')
 })
 
+test('a machine puts no thread or channel of its server under a channel of another', async () => {
+  const room = await t.hub.twin.prisma.channel.findFirst({ where: { guildId: other.id, type: 0 } })
+  const put = (id: string, json: object) => hubCall(semi, `/hub/mirror/channels/${id}`, { method: 'PUT', json: { guild_id: own.id, ...json } })
+  expect((await put('3234567890555', { type: 11, name: 'planted', parent_id: room!.id })).status).toBe(409)
+  expect((await put('3234567890556', { type: 0, name: 'planted', parent_id: room!.id })).status).toBe(409)
+  // Its own stays where it is, and one named before its channel arrives is taken.
+  expect((await put('3234567890557', { type: 11, name: 'notes thread', parent_id: '3234567890123' })).status).toBe(200)
+  expect((await put('3234567890557', { type: 11, name: 'notes thread', parent_id: room!.id })).status).toBe(409)
+  expect((await put('3234567890558', { type: 11, name: 'early', parent_id: '3234567890559' })).status).toBe(200)
+  expect(await t.hub.twin.prisma.channel.findMany({ where: { parentId: room!.id } })).toEqual([])
+})
+
 test('a semi-trusted machine brings people of its server, and renames nobody the hub knows', async () => {
   const say = (id: string, author: Record<string, unknown>) => hubCall(semi, `/hub/mirror/messages/${id}`, { method: 'PUT', json: { channel_id: '3234567890123', author, content: 'hello', timestamp: new Date().toISOString() } })
   await t.hub.twin.mirrorUser({ id: '4234567890123', username: 'mira', globalName: 'Mira' })
