@@ -324,6 +324,43 @@ test.skipIf(!ready)('phone: the header is the red bar, the row of keys types wha
   await mark.waitFor({ state: 'detached' })
 }, 60_000)
 
+test.skipIf(!ready)('a reload, a lost network and a closed app find the shell again as it was; a second window leaves it alone', async () => {
+  await go(page, '#/x/terminal')
+  await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
+  const screen = at(page).locator('.xterm-rows')
+  await screen.filter({ hasText: '$' }).waitFor()
+  await page.keyboard.type('echo kept')
+  await page.keyboard.press('Enter')
+  await screen.filter({ hasText: 'echo kept' }).waitFor()
+  const left = () => at(page).locator('.tm-left').first().innerText()
+  // Another window of his does not take it.
+  const second = await page.context().newPage()
+  await second.goto(`${origin}/#/x/terminal`)
+  await card(second, /desk/i).filter({ hasText: /Open on/ }).waitFor()
+  expect(await second.locator('.shell-mark').count()).toBe(0)
+  await second.close()
+  await page.reload()
+  await screen.filter({ hasText: 'echo kept' }).waitFor()
+  await at(page).locator('.tm-screen').click()
+  await page.keyboard.type('again')
+  await screen.filter({ hasText: 'again' }).waitFor()
+  // The network goes: it says so, and is back by itself with what the shell showed meanwhile.
+  await page.context().setOffline(true)
+  for (const s of (hub.terminal as unknown as { sessions: Map<string, { client: { terminate(): void } | null }> }).sessions.values()) s.client?.terminate()
+  await expect.poll(left).toBe('Reconnecting')
+  await shot(page, 'away-desktop')
+  await page.context().setOffline(false)
+  await expect.poll(left, { timeout: 15_000 }).toMatch(/left$/)
+  await screen.filter({ hasText: 'again' }).waitFor()
+  await page.keyboard.type('!')
+  await screen.filter({ hasText: 'again!' }).waitFor()
+  // Ended from here it is gone, also for the next start.
+  await at(page).getByRole('button', { name: /^End the shell/ }).first().click()
+  await card(page, /desk/i).filter({ hasText: 'Ready' }).waitFor()
+  await page.reload()
+  await card(page, /desk/i).filter({ hasText: 'Ready' }).waitFor()
+}, 60_000)
+
 test.skipIf(!ready)('a shell that ends by itself says why wherever he is, and its screen stays to be read', async () => {
   await go(page, '#/x/terminal')
   await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()

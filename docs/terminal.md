@@ -8,8 +8,8 @@ per machine in Machines. All of it is for the hub's owner only.
 Terminal is a page of its own (`#/x/terminal`), opened from a machine's card. Until a machine is ready its card
 says the one next step: Turn on (a passkey), then the command for the machine's own switch, then Open.
 A running shell has a red bar with the time left and End. It goes on while the owner looks at something
-else in the app, with a red mark and End in the channel list, and on a phone under the page's header. Closing or
-reloading the app ends it. What ran, with secrets masked, is one button away. On a touch screen a row of keys has
+else in the app, with a red mark and End in the channel list, and on a phone under the page's header. It waits two
+minutes for an app that closed, reloaded or lost its network, and the app picks it up again by itself. What ran, with secrets masked, is one button away. On a touch screen a row of keys has
 Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with what is selected on the screen, or its last
 30 lines; nothing is sent before Send.
 
@@ -20,10 +20,14 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
 - **A confirm per session**, for that machine (purpose `terminal:<machine>`), good once.
 - **Private network only**, on a hub at security level 3 or more (every browser pairs). Checked at every
   open; a session ends if the level drops.
-- **Short-lived.** A session ends after 15 minutes without input, 2 hours in all, when the app closes,
+- **Short-lived.** A session ends after 15 minutes without input, 2 hours in all, two minutes after the app went,
   when the device is removed, when a switch goes off, or when the hub restarts. One session per machine:
   a new confirm takes it over. Ending it kills the shell's whole process group.
-- **Recorded, not kept.** The hub relays the bytes and stores none of them. It records who opened a
+- **Two minutes to come back.** Only the device that opened a session finds it again, over the private network, with
+  its own sign-in and no new confirm: everything that ends a session is asked first. It gets a new stream token, good
+  once, and the older stream is cut.
+- **Recorded, not kept.** The hub relays the bytes and stores none of them: the last 256 KB the shell showed are held
+  in memory while it runs, to draw its screen again. It records who opened a
   session, when, from which device, when it ended and why, and each command line the machine's shell
   ran, as the machine reports it, through the secret masker. What a no-echo prompt reads is never sent.
 - **Told.** Every open notifies the owner's other devices.
@@ -75,6 +79,7 @@ features it has.
 | `PUT /client/machines/:m/terminal {on, ...confirm}` | turning on needs the confirm (`terminal-switch:<m>`); off needs none |
 | `POST /client/machines/:m/terminal/open {...confirm, cols, rows}` | `{session, token}`; purpose `terminal:<m>`; ends a session already open there |
 | WebSocket `/client/terminal?session=&token=` | the stream: binary = bytes; text `{t: "resize", cols, rows}` from the app; `{t: "end", reason}` from the hub |
+| `POST /client/machines/:m/terminal/back` | `{session, token, open_ms}` for the device that opened it, while it waits; 404 when there is none. `session.left` in the state says there is |
 | `POST /client/machines/:m/terminal/close` | ends the open session |
 | `GET /client/machines/:m/terminal/history` | `{entries: [{session, kind: "open"\|"command"\|"close", text, device, at}]}`, newest first |
 

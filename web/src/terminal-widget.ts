@@ -34,7 +34,7 @@ function theme(): { theme: ITheme; fontFamily: string; fontSize: number; lineHei
   }
 }
 
-export type Screen = { write: (data: Uint8Array | string) => void; focus: () => void; size: () => { cols: number; rows: number }; paste: (text: string) => void; appCursor: () => boolean; text: () => string; dispose: () => void }
+export type Screen = { write: (data: Uint8Array | string) => void; clear: () => void; focus: () => void; size: () => { cols: number; rows: number }; paste: (text: string) => void; appCursor: () => boolean; text: () => string; dispose: () => void }
 
 export function mount(el: HTMLElement, { onInput, onResize }: { onInput: (data: string) => void; onResize: (cols: number, rows: number) => void }): Screen {
   const look = theme()
@@ -74,6 +74,7 @@ export function mount(el: HTMLElement, { onInput, onResize }: { onInput: (data: 
   sized.observe(el)
   return {
     write: (data) => term.write(data),
+    clear: () => term.reset(),
     focus: () => term.focus(),
     size: () => ({ cols: term.cols, rows: term.rows }),
     paste: (text) => term.paste(text),

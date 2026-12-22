@@ -13,7 +13,7 @@ import { sessionActions } from './Sheet.tsx'
 import { canConfirm, confirmed } from './step-up.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { goTo } from './layers.ts'
-import { endShell, openShell, pickShell, pressKey, shellLeft, shellText, showShell, TERMINAL_FEATURE, TERMINAL_ROUTE, terminalUrl, usePicked, useShells, type Shell, type ShellKey } from './terminal-live.ts'
+import { endShell, findShells, openShell, pickShell, pressKey, shellLeft, shellText, showShell, TERMINAL_FEATURE, TERMINAL_ROUTE, terminalUrl, usePicked, useShells, type Shell, type ShellKey } from './terminal-live.ts'
 import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -132,7 +132,7 @@ function Record({ machines }: { machines: string[] }) {
         <li key={i} className={e.kind}>
           <span className="num">{dateTime(e.at)}</span>
           {machines.length > 1 && <span className="tm-record-machine">{machineName(e.machine)}</span>}
-          <span>{e.kind === 'command' ? <code>{e.text}</code> : e.kind === 'open' ? `Opened from ${e.device}` : e.text ?? 'Ended'}</span>
+          <span>{e.kind === 'command' ? <code>{e.text}</code> : e.kind === 'open' ? `${e.text === 'back' ? 'Back' : 'Opened'} from ${e.device}` : e.text ?? 'Ended'}</span>
         </li>
       ))}
     </ol>
@@ -145,7 +145,7 @@ function Left({ shell }: { shell: Shell }) {
     const timer = window.setInterval(() => turn((n) => n + 1), 10_000)
     return () => window.clearInterval(timer)
   }, [])
-  return <span className="tm-left num">{shellLeft(shell)}</span>
+  return <span className="tm-left num">{shell.away ? 'Reconnecting' : shellLeft(shell)}</span>
 }
 
 function End({ shell }: { shell: Shell }) {
@@ -256,6 +256,12 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
       {asking.card}
     </section>
   )
+}
+
+/** Shells left when the app closed or reloaded are picked up again, once it knows the hub offers them. */
+export function useLeftShells() {
+  const offered = useStore((d) => d.state?.features?.includes(TERMINAL_FEATURE) === true)
+  useEffect(() => { if (offered) void findShells() }, [offered])
 }
 
 /** Anywhere else in the app: which shells are open, the way back, and End. In the channel list, and on a phone under

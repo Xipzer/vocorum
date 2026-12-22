@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { APP_APPROVE_PREFIX, APP_LOGIN_PREFIX } from '../src/auth.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { IDLE_MS, TOTAL_MS } from '../src/terminal.ts'
+import { AWAY_MS, IDLE_MS, TOTAL_MS } from '../src/terminal.ts'
 import { LOGIN, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 const MACHINE = 'desk'
@@ -58,22 +58,26 @@ function stream(session: string, streamToken: string) {
   return { ws, got, text: () => got.filter((g) => Buffer.isBuffer(g)).map(String).join('') }
 }
 
+// An app of his: a device key and an approval key behind Windows Hello.
+async function app(name: string) {
+  const device = crypto.generateKeyPairSync('ed25519')
+  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const jwk = pair.publicKey.export({ format: 'jwk' })
+  const approvalKey = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64url')
+  const post = (path: string, json: unknown) => fetch(`${hub.localUrl}${path}`, { method: 'POST', headers: { 'tailscale-user-login': LOGIN, 'content-type': 'application/json' }, body: JSON.stringify(json) }).then((r) => r.json() as Promise<any>)
+  const keyId = (await post('/client/auth/app/register', { code: await hub.store.createPairing(name), publicKey: device.publicKey.export({ format: 'jwk' }).x, approvalKey })).keyId
+  const { challengeId, challenge } = await post('/client/auth/app/challenge', {})
+  const token = (await post('/client/auth/app/login', { challengeId, keyId, signature: crypto.sign(null, Buffer.from(`${APP_LOGIN_PREFIX}\n${challenge}\n${keyId}`), device.privateKey).toString('base64url') })).token
+  return { keyId, token, approval: pair.privateKey }
+}
+
 beforeAll(async () => {
   t = await startTestHub()
   await t.hub.stop()
   const config = initHub(t.paths, { privateListener: { address: '127.0.0.1', port: 0, httpPort: 0, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } })
   hub = new Hub({ paths: t.paths, config, port: 0, webDir: `${t.paths.root}/web` })
   await hub.start()
-  // His desktop app: a device key and an approval key behind Windows Hello.
-  const device = crypto.generateKeyPairSync('ed25519')
-  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  approval = pair.privateKey
-  const jwk = pair.publicKey.export({ format: 'jwk' })
-  const approvalKey = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64url')
-  const post = (path: string, json: unknown) => fetch(`${hub.localUrl}${path}`, { method: 'POST', headers: { 'tailscale-user-login': LOGIN, 'content-type': 'application/json' }, body: JSON.stringify(json) }).then((r) => r.json() as Promise<any>)
-  keyId = (await post('/client/auth/app/register', { code: await hub.store.createPairing('desktop app'), publicKey: device.publicKey.export({ format: 'jwk' }).x, approvalKey })).keyId
-  const { challengeId, challenge } = await post('/client/auth/app/challenge', {})
-  token = (await post('/client/auth/app/login', { challengeId, keyId, signature: crypto.sign(null, Buffer.from(`${APP_LOGIN_PREFIX}\n${challenge}\n${keyId}`), device.privateKey).toString('base64url') })).token
+  ;({ keyId, token, approval } = await app('desktop app'))
   // The machine's bot: on the gateway, and a fake shell behind the relay that echoes and runs.
   const minted = await hub.store.addBot(MACHINE)
   botToken = `${minted.clientId}:${minted.secret}`
@@ -165,6 +169,49 @@ test('a session: one confirm, bytes both ways and kept nowhere, commands recorde
   // Nothing of the stream is stored: the audit holds only its rows.
   const stored = JSON.stringify((await hub.store.db.execute('SELECT * FROM terminal_audit')).rows)
   expect(stored).not.toContain('echo:')
+})
+
+test('the app that went finds its shell again for two minutes, with what it showed; no other device does, and later it is over', async () => {
+  const url = `/client/machines/${MACHINE}/terminal`
+  const opened = (await priv(`${url}/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 80, rows: 24 } })).json()
+  let s = stream(opened.session, opened.token)
+  await once(s.ws, 'open')
+  s.ws.send(Buffer.from('make\r'))
+  await waitFor(() => s.text().includes('echo:make'))
+  // It goes without a word, as a phone put away or a reload does.
+  s.ws.terminate()
+  await waitFor(async () => (await priv(url)).json().session?.left === true)
+  // Not over this computer's own address, and not for another device of his.
+  expect((await (await local(`${url}/back`, { method: 'POST', json: {} })).json() as { reason?: string }).reason).toBe('not_private')
+  const tablet = (await app('tablet')).token
+  expect((await priv(`${url}/back`, { method: 'POST', json: {}, bearer: tablet })).status).toBe(404)
+  expect((await priv(url, { bearer: tablet })).json().session).toMatchObject({ device: 'desktop app' })
+  expect((await priv(url, { bearer: tablet })).json().session).not.toHaveProperty('left')
+  const back = (await priv(`${url}/back`, { method: 'POST', json: {} })).json()
+  expect(back.session).toBe(opened.session)
+  expect(back.open_ms).toBeGreaterThan(0)
+  // The first token is spent and stays so.
+  await expect(once(stream(opened.session, opened.token).ws, 'open')).rejects.toBeTruthy()
+  s = stream(back.session, back.token)
+  await waitFor(() => s.text().includes('$ ') && s.text().includes('echo:make'))
+  s.ws.send(Buffer.from('q'))
+  await waitFor(() => s.text().includes('echo:q'))
+  expect((await priv(url)).json().session).not.toHaveProperty('left')
+  // Asked for while its old stream still looks open (a phone that changed networks): the old one is cut, the shell goes on.
+  const again = (await priv(`${url}/back`, { method: 'POST', json: {} })).json()
+  await waitFor(() => s.ws.readyState === 3)
+  s = stream(again.session, again.token)
+  await once(s.ws, 'open')
+  // Two minutes and it is over; so it is said to the one who asks.
+  s.ws.terminate()
+  await waitFor(async () => (await priv(url)).json().session?.left === true)
+  await hub.terminal.sweep(performance.now() + AWAY_MS - 5000)
+  expect((await priv(url)).json().session).not.toBeNull()
+  await hub.terminal.sweep(performance.now() + AWAY_MS + 1000)
+  expect((await priv(url)).json().session).toBeNull()
+  expect((await priv(`${url}/back`, { method: 'POST', json: {} })).status).toBe(404)
+  const entries = (await priv(`${url}/history`)).json().entries as Array<{ kind: string; text: string | null }>
+  expect(entries.slice(0, 5).map((e) => [e.kind, e.text])).toEqual([['close', 'The app was away for two minutes'], ['open', 'back'], ['open', 'back'], ['command', 'make'], ['open', null]])
 })
 
 // A time sync that sets the wall clock forward is not time gone by (clock-step.test.ts).

@@ -40,7 +40,7 @@ import { keptTab } from './tab-memory.ts'
 import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
 import { pageAt } from './pages.tsx'
-import { ShellMark } from './TerminalPage.tsx'
+import { ShellMark, useLeftShells } from './TerminalPage.tsx'
 import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
@@ -3594,6 +3594,7 @@ function Main() {
 
   const inboxCount = useInboxCount().all
   useAppBadge(inboxCount)
+  useLeftShells()
 
   // Where you are, for the desktop app's title bar and the browser tab (Discord's "#general | Server").
   // A chat opened from a rail entry's own column is still that entry's place, not its server's.

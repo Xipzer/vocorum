@@ -2,8 +2,10 @@
 // switches are on: the hub's, per machine (turning it on needs a fresh confirm), and the machine's
 // own (its bot says "terminal" in its hello). Each session needs a confirm of its own, runs only
 // for a paired device of the hub's owner on the private listener of a hub at security level 3 or
-// more, and ends after 15 minutes without input or 2 hours in all. The hub passes the bytes on and
-// keeps none of them: it records who opened a session, when, and each command line the machine's
+// more, and ends after 15 minutes without input or 2 hours in all. When the app goes (closed, reloaded,
+// a phone put away), the shell waits two minutes for the same device to come back, which needs no new
+// confirm. The hub passes the bytes on and stores none of them: the last of what the shell showed is
+// held in memory, to draw its screen again, and goes with it. It records who opened a session, when, and each command line the machine's
 // shell ran (reported by the bot, masked).
 //
 // The machine's bot opens its own socket out to the hub when asked (TERMINAL_RELAY over the
@@ -34,6 +36,10 @@ const CONNECT_MS = 10_000
 const READY_MS = 15_000
 export const IDLE_MS = 15 * 60_000
 export const TOTAL_MS = 2 * 3600_000
+// How long a shell waits for the app that left it.
+export const AWAY_MS = 2 * 60_000
+// What of the shell's output is held to draw its screen again.
+const SHOWN_BYTES = 256 * 1024
 // The app has this long to open its stream once a session is made.
 const STREAM_MS = 60_000
 const SWEEP_MS = 15_000
@@ -56,8 +62,11 @@ type Session = {
   // Whether the machine's shell started: told by the machine, or by the session's end.
   started: PromiseWithResolvers<boolean>
   ended: boolean
-  // Bytes the shell sent before the app's stream was open, so its prompt is not lost.
-  early: Buffer[]
+  // The last of what the shell sent, for a stream that opens after it: the first prompt, or the app come back.
+  shown: Buffer[]
+  shownBytes: number
+  // Since when no app is on it, once one was.
+  leftAt: number | null
 }
 type Refusal = 'hub_off' | 'machine_off' | 'offline' | 'level' | 'not_private'
 
@@ -178,8 +187,10 @@ export class Terminal {
       const s = this.sessionOf(link, raw.readUInt32BE(0))
       if (!s) return
       const bytes = raw.subarray(4)
+      s.shown.push(Buffer.from(bytes))
+      s.shownBytes += bytes.length
+      while (s.shownBytes > SHOWN_BYTES && s.shown.length > 1) s.shownBytes -= s.shown.shift()!.length
       if (s.client?.readyState === s.client?.OPEN && s.client) s.client.send(bytes, { binary: true })
-      else s.early.push(Buffer.from(bytes))
       return
     }
     let message: { t?: unknown; d?: Record<string, unknown> }
@@ -208,6 +219,7 @@ export class Terminal {
   private async end(s: Session, reason: string, tellBot = true) {
     if (s.ended) return
     s.ended = true
+    s.shown = []
     s.started.resolve(false)
     this.sessions.delete(s.id)
     if (tellBot) this.toBot(s, 'TERMINAL_END', {})
@@ -224,7 +236,8 @@ export class Terminal {
     for (const s of [...this.sessions.values()]) {
       if (now - s.lastInput > IDLE_MS) await this.end(s, 'Ended after 15 minutes without input')
       else if (now - s.openedTick > TOTAL_MS) await this.end(s, 'Ended after 2 hours')
-      else if (s.token && now - s.openedTick > STREAM_MS) await this.end(s, 'The app did not connect')
+      else if (s.leftAt !== null && now - s.leftAt > AWAY_MS) await this.end(s, 'The app was away for two minutes')
+      else if (s.token && s.leftAt === null && now - s.openedTick > STREAM_MS) await this.end(s, 'The app did not connect')
       else if (!this.levelOk()) await this.end(s, 'The hub is no longer private enough for a terminal')
       else if (!(await this.hubOn(s.machine)) || !this.machineOn(s.machine)) await this.end(s, 'The terminal was turned off')
       else if ((await this.hub.store.getDevice(s.deviceId))?.revokedAt) await this.end(s, 'The device was removed')
@@ -241,7 +254,7 @@ export class Terminal {
     if ((params = match('/client/machines/:m/terminal', pathname))) {
       const machine = decodeURIComponent(params['m']!).toLowerCase()
       await this.known(machine)
-      if (method === 'GET') return this.state(machine)
+      if (method === 'GET') return this.state(machine, v)
       if (method === 'PUT') {
         this.private(req)
         const body = await readJson(req)
@@ -276,6 +289,10 @@ export class Terminal {
       await this.hub.stepUp.confirmed(v, `terminal:${machine}`, body, origin)
       return this.open(v, machine, size(body['cols'], 80), size(body['rows'], 24))
     }
+    if ((params = match('/client/machines/:m/terminal/back', pathname)) && method === 'POST') {
+      this.private(req)
+      return this.back(v, decodeURIComponent(params['m']!).toLowerCase())
+    }
     if ((params = match('/client/machines/:m/terminal/close', pathname)) && method === 'POST') {
       const machine = decodeURIComponent(params['m']!).toLowerCase()
       for (const s of [...this.sessions.values()]) if (s.machine === machine) await this.end(s, 'Ended from the app')
@@ -289,7 +306,7 @@ export class Terminal {
     throw new HttpError(404, 'Not found')
   }
 
-  private async state(machine: string) {
+  private async state(machine: string, v?: Viewer) {
     const s = [...this.sessions.values()].find((x) => x.machine === machine)
     return {
       machine,
@@ -297,7 +314,8 @@ export class Terminal {
       machine_on: this.machineOn(machine),
       online: [...this.hub.botTokens.values()].some((m) => m.toLowerCase() === machine) && this.hub.queues.tokensOf(machine, this.hub.botTokens).size > 0,
       level_ok: this.levelOk(),
-      session: s ? { opened_at: s.openedAt, device: s.deviceName } : null,
+      // `left`: this device's own, waiting for it to come back.
+      session: s ? { opened_at: s.openedAt, device: s.deviceName, ...(s.leftAt !== null && s.deviceId === v?.device.id && { left: true }) } : null,
     }
   }
 
@@ -308,7 +326,7 @@ export class Terminal {
     if (!link) throw new TerminalRefused('offline', 'The machine is offline')
     const now = Date.now()
     const tick = performance.now()
-    const s: Session = { id: crypto.randomBytes(12).toString('base64url'), num: link.next, machine, link, deviceId: v.device.id, deviceName: v.device.name, userId: v.userId, token: crypto.randomBytes(24).toString('base64url'), client: null, openedAt: now, openedTick: tick, lastInput: tick, started: Promise.withResolvers(), ended: false, early: [] }
+    const s: Session = { id: crypto.randomBytes(12).toString('base64url'), num: link.next, machine, link, deviceId: v.device.id, deviceName: v.device.name, userId: v.userId, token: crypto.randomBytes(24).toString('base64url'), client: null, openedAt: now, openedTick: tick, lastInput: tick, started: Promise.withResolvers(), ended: false, shown: [], shownBytes: 0, leftAt: null }
     link.next += 2
     this.sessions.set(s.id, s)
     this.toBot(s, 'TERMINAL_OPEN', { cols, rows })
@@ -323,6 +341,22 @@ export class Terminal {
     this.hub.events.send('TERMINAL_UPDATE', { machine }, { hubOwner: true })
     void this.tellOthers(v, machine).catch(() => {})
     return { session: s.id, token: s.token }
+  }
+
+  // The device that opened it, back within two minutes: the same shell, on a new stream. Everything that
+  // would end the shell is asked first, so a device removed a moment ago finds nothing.
+  private async back(v: Viewer, machine: string) {
+    await this.sweep()
+    const s = [...this.sessions.values()].find((x) => x.machine === machine && x.deviceId === v.device.id && x.userId === v.userId && (x.client || x.leftAt !== null))
+    if (!s) throw new HttpError(404, 'No shell of this device is open there')
+    // The stream it had may not have been missed yet (a phone that changed networks).
+    const old = s.client
+    s.client = null
+    s.leftAt ??= performance.now()
+    old?.terminate()
+    s.token = crypto.randomBytes(24).toString('base64url')
+    await this.audit(s, 'open', 'back')
+    return { session: s.id, token: s.token, open_ms: Math.round(performance.now() - s.openedTick) }
   }
 
   // His other devices hear of every open.
@@ -350,11 +384,12 @@ export class Terminal {
       const token = params.get('token') ?? ''
       if (!s || !s.token || s.deviceId !== device.id || token.length !== s.token.length || !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(s.token))) throw new HttpError(403, 'Unknown session')
       s.token = null
+      s.leftAt = null
       this.server.handleUpgrade(req, socket, head, (ws) => {
         s.client = ws
         ws.on('error', () => ws.terminate())
         keepPulse(ws)
-        for (const bytes of s.early.splice(0)) ws.send(bytes, { binary: true })
+        for (const bytes of s.shown) ws.send(bytes, { binary: true })
         ws.on('message', (raw, binary) => {
           if (s.ended) return
           if (binary) {
@@ -373,8 +408,12 @@ export class Terminal {
             else if (m.t === 'end') void this.end(s, 'Ended from the app')
           } catch {}
         })
-        // The app closing ends the session.
-        ws.on('close', () => void this.end(s, 'The app closed'))
+        // The app went: the shell waits for it a while (sweep).
+        ws.on('close', () => {
+          if (s.ended || s.client !== ws) return
+          s.client = null
+          s.leftAt = performance.now()
+        })
       })
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
