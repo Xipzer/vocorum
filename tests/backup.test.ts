@@ -153,7 +153,10 @@ test.each([
   const link = path.join(work, `${name}-link`)
   fs.symlinkSync(own.root, link, 'junction')
   const kept = path.join(backupByLink ? link : own.root, 'backups', 'mine')
+  // What the hub installed for its agent is in no backup, and stays with this computer.
+  for (const name of ['kimaki', 'kimaki.next']) { fs.mkdirSync(path.join(own.root, name)); fs.writeFileSync(path.join(own.root, name, 'cli.js'), '') }
   await backup(own, kept, { files: true })
+  expect(fs.readdirSync(kept).filter((f) => /^kimaki(\.|$)/.test(f))).toEqual([])
   const hub = hubByLink ? hubPaths(link) : own
   const back = await restore(hub, kept, { replace: true })
   expect(back.problems).toEqual([])
@@ -162,6 +165,7 @@ test.each([
   // It moved with the rest, and the answer names where it is now.
   expect(back.from).toBe(path.join(back.moved_aside!, 'backups', 'mine'))
   expect(fs.existsSync(path.join(back.from, 'manifest.json'))).toBe(true)
+  expect(fs.existsSync(path.join(hub.root, 'kimaki', 'cli.js'))).toBe(true)
 })
 
 test('a hub that crashed does not hold its folder: its process is gone, or its pid now belongs to another process', async () => {

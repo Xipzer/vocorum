@@ -23,9 +23,11 @@ import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 // (whole-file.ts), and the databases a rolled back update set aside. Nor the owner's interaction
 // telemetry (telemetry.ts): a trail of how he uses the app is kept in one place for 30 days and
 // does not travel with copies of the hub. Nor his key for Apple's push service (apple-push.ts): a
-// hub that is put back is given it again. These are names in that folder itself: further down, a
-// file with such a name is one a person stored, and is kept.
-const OWN = /^(backups|updates|telemetry|apple-push|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.tmp)$/
+// hub that is put back is given it again. Nor the Kimaki and OpenCode the hub installed for itself
+// (kimaki-setup.ts): 600 MB for this kind of computer, got again where they are missing. These are
+// names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
+const PROGRAMS = 'kimaki'
+const OWN = /^(backups|updates|telemetry|apple-push|kimaki(\.(part|next|old))?|(connect|agent-update)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
@@ -356,6 +358,8 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     // space): the hub never writes into one. The rest as copies of its own.
     files = copyTree(source, root, { link: (parts) => LINKED.has(parts[0]!) })
     fs.rmSync(path.join(root, 'manifest.json'), { force: true })
+    // The agent of this computer runs from there, and they are in no backup.
+    if (movedAside && fs.existsSync(path.join(movedAside, PROGRAMS))) fs.renameSync(path.join(movedAside, PROGRAMS), path.join(root, PROGRAMS))
   } finally {
     releaseFolder(paths, 'restore')
   }
