@@ -70,6 +70,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
     return pullsAway(el, {
       may: () => isPhone() && modal.top(),
       dim: () => overlay.current && { el: overlay.current, part: '::before' },
+      layer: () => overlay.current,
       gone() {
         modal.release()
         onCloseRef.current()

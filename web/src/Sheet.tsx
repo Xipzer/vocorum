@@ -15,9 +15,10 @@ import { DESKTOP, isDesktop, keyboardGoing, onceLetGo, PHONE, useMediaQuery } fr
 import { sheetOpens } from './keyboard.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
-import { handling, listen, mark, released, type ReleaseOutcome } from './perf.ts'
+import { handling, listen, mark, released } from './perf.ts'
 import { fingerSpeed } from './finger-speed.ts'
-import { dragging, drawerPull, longPress, SLOP, swallowRelease } from './gesture.ts'
+import { dragging, longPress, SLOP, swallowRelease } from './gesture.ts'
+import { cardMove, pullsAway } from './sheet-move.ts'
 import { motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
 import { store } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
@@ -84,6 +85,9 @@ export function DrawerClose({ onClick }: { onClick: () => void }) {
   return <button type="button" className="drawer-close" aria-label="Close" onClick={onClick}>Close</button>
 }
 
+/** How long a sheet's way out takes from where it stands, and on what curve. */
+const wayOut = (el: Element) => motionAt(el, el.matches('.whole') ? '--popsheet-out-whole' : '--popsheet-out', '--popsheet-out-ease')
+
 /** One sheet at a time, but one opened while the last still slides away (a quick second tap)
  *  is a new sheet over it: the leaving one ends only itself, and the new one stays open. */
 export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
@@ -148,53 +152,18 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // press on a control is the sheet's from the slop on), how far the sheet follows it, when it last
   // moved (`t`) and its speed. `control`: it came down on a control.
   const drag = useRef<{ x: number; y: number; dy: number; control?: boolean; moved?: boolean; t: number; speed: ReturnType<typeof fingerSpeed>; moves: number } | null>(null)
-  // Where a finger has the sheet (null: let go) is written straight to it, not through a render:
-  // what is inside, an emoji grid at its largest, would be rendered again at each move. A sheet
-  // with a half height also says how far (--sheet-dy), for what it keeps at the foot of the screen.
-  // A drag's end: its lift, or anything else that ends its touch (gesture.ts dragging). It goes,
-  // settles at its other height, or goes back, by where it is and how fast it was going.
+  // The card under a finger, a pen or a mouse (sheet-move.ts), and how a pen's or a mouse's drag of it ends: at its
+  // lift, or at anything else that ends its touch (gesture.ts dragging).
+  const drawn = useRef<ReturnType<typeof cardMove> | null>(null)
   const unDrag = useRef<(() => void) | null>(null)
   const letGo = (t: number) => {
     const d = drag.current
     drag.current = null
     unDrag.current?.()
     unDrag.current = null
-    const el = panel.current
-    if (!d || !el) return
-    const out = settle(d, d.speed.at(t))
-    // For his own record, once the sheet was the finger's: what it did, and on what (perf.ts released).
-    if (out && d.moved) released({ dy: d.dy, v: d.speed.at(d.t), gap: t - d.t, moves: d.moves, out })
-  }
-  // What it did is told back, for the record of the release.
-  const settle = (d: { dy: number }, speed: number): ReleaseOutcome | undefined => {
-    const el = panel.current
-    if (!el) return
-    // A light tap as it settles at its other height (a detent), as iOS's sheets.
-    if (atHalf && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setHalf(false); return 'full' }
-    // One that fits whole has no half to go back to: a pull puts it away.
-    if (resting && !atHalf && d.dy > 0 && d.dy < 260 && speed < 1 && room.current > 0) {
-      follow(null)
-      haptic('light')
-      el.scrollTop = 0
-      if (picker) el.querySelector('.choice-options')?.scrollTo({ top: 0 })
-      setHalf(true)
-      return 'half'
-    }
-    // Going, it goes from where the finger left it.
-    if (d.dy > 110 || speed > 0.55) { el.removeAttribute('data-dragging'); close(); return 'closed' }
-    follow(null)
-    return 'back'
+    if (d?.moved) drawn.current?.end(d.dy, d.speed.at(t), false, { v: d.speed.at(d.t), gap: t - d.t, moves: d.moves })
   }
   useEffect(() => () => unDrag.current?.(), [])
-  const follow = (dy: number | null) => {
-    const el = panel.current
-    if (!el) return
-    modal.draw(dy === null ? null : Math.max(0, dy) / el.offsetHeight)
-    el.toggleAttribute('data-dragging', dy !== null)
-    el.style.transition = dy === null ? '' : 'none'
-    el.style.transform = dy ? `translateY(${dy}px)` : ''
-    if (resting) passDown(el, '--sheet-dy', `${dy ?? 0}px`)
-  }
   // A sheet with a half height (resting) opens at it and stands there until it is drawn up; one
   // no taller than that half has nothing to draw up. `room`: how far below its whole height it stands.
   const [half, setHalf] = useState(Boolean(resting))
@@ -330,26 +299,51 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     const el = panel.current
     // A page or a card in the middle (an iPad's whole page or form sheet) is no sheet from the foot: no pull.
     if (!isPhone || whole || formCard || !el) return
-    return drawerPull(el, target => {
-      if (closing.current || target.closest('.sheet-layer') !== layer.current) return null
-      const canRise = atHalf && (!resting?.from || target.closest(`.grab, ${resting.from}`))
-      return {
-        rise: canRise ? room.current : 0,
-        returning: el.getAnimations().find(a => 'transitionProperty' in a && a.transitionProperty === 'transform'),
-        move(dy, event, first) {
-          if (first) mark('sheet-drag', { at: event, shown: true })
-          follow(dy)
-        },
-        end(dy, speed, cancelled, last) {
-          // A touch that did not end with a lift, or one thrown back up, sends it back.
-          const back = cancelled ? 'cut' : dy >= 0 && speed < -0.55 ? 'back' : undefined
-          if (back) follow(null)
-          const out = back ?? settle({ dy }, speed)
-          // For his own record: what it did, and on what (perf.ts released).
-          if (out && last) released({ dy, ...last, out })
-        },
-      }
+    const shows = () => el.offsetHeight - (atHalf ? room.current : 0)
+    let to: 'full' | 'half' = 'full'
+    const by = cardMove(el, {
+      may: (at) => !closing.current && at.closest('.sheet-layer') === layer.current,
+      rise: (at) => (atHalf && (!resting?.from || at.closest(`.grab, ${resting.from}`)) ? room.current : 0),
+      shows,
+      takes: (event) => mark('sheet-drag', { at: event, shown: true }),
+      out: () => wayOut(el).ms,
+      dim: () => layer.current && { el: layer.current, part: '::before' },
+      layer: () => layer.current,
+      // A sheet with a half height also says how far it was drawn (--sheet-dy), for what it keeps at the foot of the screen.
+      along(away, clock) {
+        modal.draw(away && Math.max(0, away), clock)
+        el.toggleAttribute('data-dragging', away !== null)
+        if (resting) passDown(el, '--sheet-dy', `${(away ?? 0) * shows()}px`)
+      },
+      rests(dy, speed) {
+        const up = atHalf && (dy < -60 || speed < -0.55)
+        // One that fits whole has no half to go back to: a pull puts it away.
+        if (up || (resting && !atHalf && dy > 0 && dy < 260 && speed > -0.55 && speed < 1 && room.current > 0)) {
+          to = up ? 'full' : 'half'
+          // A light tap as it settles at its other height (a detent), as iOS's sheets.
+          haptic('light')
+          if (!up) {
+            el.scrollTop = 0
+            if (picker) el.querySelector('.choice-options')?.scrollTo({ top: 0 })
+          }
+          setHalf(!up)
+        } else if (dy >= 0) return
+        return motionAt(el, '--sheet-move', '--sheet-ease')
+      },
+      goes(clock) {
+        closing.current = true
+        el.removeAttribute('data-dragging')
+        // Its way out is the finger's: the stylesheet's own (data-leaving with nothing said) stays out of it.
+        if (layer.current) layer.current.dataset['leaving'] = 'pulled'
+        modal.release(clock)
+        onLeaving()
+      },
+      gone: left,
+      // For his own record: what it did, and on what (perf.ts released).
+      did: (out, dy, last) => { if (last) released({ dy, ...last, out: out === 'rests' ? to : out }) },
     })
+    drawn.current = by
+    return pullsAway(el, by)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPhone, atHalf, resting?.from, whole, formCard])
 
@@ -495,26 +489,26 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // beneath it comes forward; a small menu goes back into what it grew from.
   const slideAway = (then: () => void) => {
     const el = panel.current
-    modal.release(el ? motionAt(el, el.matches('.whole') ? '--popsheet-out-whole' : '--popsheet-out', '--popsheet-out-ease') : undefined)
+    modal.release(el ? wayOut(el) : undefined)
     onLeaving()
     leave(layer.current, then, popSheetMotion().out, true)
   }
+  // Out of sight. A confirmation may open its successor in this very click. Even with
+  // reduced motion, let that commit take its entry before spending Back.
+  const left = () => queueMicrotask(() => {
+    if (!ended.current) entry.isTop() ? entry.back() : end()
+  })
   const close = () => {
     if (closing.current) return
     closing.current = true
-    // A confirmation may open its successor in this very click. Even with
-    // reduced motion, let that commit take its entry before spending Back.
-    const go = () => queueMicrotask(() => {
-      if (!ended.current) entry.isTop() ? entry.back() : end()
-    })
     // A confirmation leaves as Discord's confirm dialog does (desktop, motion allowed); the
     // keys and focus are back with what is under it as it starts to.
     if (spec.confirm && !isPhone) {
       modal.release()
       onLeaving()
-      leave(layer.current, go, 120)
-    } else if (isPhone || pop) slideAway(go)
-    else go()
+      leave(layer.current, left, 120)
+    } else if (isPhone || pop) slideAway(left)
+    else left()
   }
   const finish = (run: () => void, duringTap = false) => {
     if (closing.current || ended.current || spec.signal?.aborted) return
@@ -679,11 +673,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           // The first move that takes it: from there to the frame it follows the finger in. Begun on
           // a control, the sheet is the finger's from here even before it moves (held: nothing in it
           // shows as pressed).
-          if ((d.dy || d.control) && !d.moved) {
-            d.moved = true
-            mark('sheet-drag', { at: e, shown: true })
-          }
-          if (d.moved) follow(d.dy)
+          const first = !d.moved && Boolean(d.dy || d.control)
+          if (first) d.moved = true
+          if (d.moved) drawn.current?.move(d.dy, first, e.nativeEvent)
         })}
         onPointerUp={(e) => letGo(e.timeStamp)}
         // The touch taken by the system, or the sheet's hold on the pointer lost: settled as a lift.

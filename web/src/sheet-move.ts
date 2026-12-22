@@ -3,9 +3,9 @@
 // or thrown, it goes the rest of the way, the sooner the less is left; else it comes back. The dim behind it
 // and the card beneath go by the same value on the same clock, so nothing is left to jump at the end. Caught
 // on its way in or back it is the finger's, from where it is. With motion reduced it follows the finger the
-// same, and is gone, or back, at once.
+// same, and is gone, or back, at once. A card with more than one height says which it comes to rest at.
 
-import { completesSwipe, drawerPull } from './gesture.ts'
+import { completesSwipe, drawerPull, goes } from './gesture.ts'
 import type { Clock } from './motion.ts'
 import { motion } from './text.ts'
 
@@ -25,61 +25,94 @@ function entering(el: HTMLElement): number {
   return Math.max(0, at)
 }
 
-export function pullsAway(el: HTMLElement, sheet: {
-  /** Asked as a finger comes down: is it this card's? */
-  may: () => boolean
+export type Card = {
+  /** Asked as a finger comes down on `at`: is it this card's? */
+  may: (at: Element) => boolean
+  /** How far up it can be drawn from where it stands, in px. */
+  rise?: (at: Element) => number
   /** The finger has it, and it has not moved yet. */
-  takes?: () => void
-  /** How far down is far enough, of its height, and the least travel, in px, of a throw. */
+  takes?: (event?: Event) => void
+  /** How much of its height shows, where that is not all of it. */
+  shows?: () => number
+  /** How far down is far enough, of what shows of it, and the least travel, in px, of a throw. */
   past?: number
   flick?: number
+  /** How long the whole of its way out takes, in ms. */
+  out?: () => number
   dim?: () => Dim | null
-  /** What else moves with it: `away`, how much of its way it is off (0 to 1); null: let go, back on `clock`. */
+  /** The layer it lies on: once the card goes, a finger beside it is the page's. */
+  layer?: () => HTMLElement | null
+  /** What else moves with it: `away`, how much of its way it is off (0 to 1; under 0, drawn up); null: let go, back on `clock`. */
   along?: (away: number | null, clock?: Clock) => void
+  /** Let go here, it comes to rest at another of its heights: told, it is laid out there, on the clock it gives back. */
+  rests?: (dy: number, velocity: number) => Clock | undefined
   /** Let go, and going. */
   goes?: (clock: Clock) => void
   /** Out of sight. */
   gone: () => void
-}): () => void {
+  /** What the lift did, for the record (perf.ts released). */
+  did?: (out: 'closed' | 'rests' | 'back' | 'cut', dy: number, last?: { v: number; gap: number; moves: number }) => void
+}
+
+/** The card itself, for whatever draws it: a finger (pullsAway), or a pen or a mouse (Sheet.tsx). */
+export function cardMove(el: HTMLElement, card: Card) {
   let going = false, shade: Animation | undefined, from = 0
+  const height = () => card.shows?.() || el.offsetHeight || 1
   const fade = (from: number, to: number, timing: KeyframeAnimationOptions) => {
-    const dim = sheet.dim?.()
+    const dim = card.dim?.()
     return dim?.el.animate([{ opacity: from }, { opacity: to }], { fill: 'forwards', ...timing, ...(dim.part && { pseudoElement: dim.part }) })
   }
-  return drawerPull(el, () => !going && sheet.may() ? {
-    returning: el.getAnimations().find((a) => a.id === RETURN),
-    move(pulled, _, first) {
+  return {
+    may: (at: Element) => !going && card.may(at),
+    rise: (at: Element) => card.rise?.(at) ?? 0,
+    returning: () => el.getAnimations().find((a) => a.id === RETURN),
+    move(pulled: number, first: boolean, event?: Event) {
       if (first) {
-        sheet.takes?.()
+        card.takes?.(event)
         from = entering(el)
       }
-      const dy = from + pulled, away = Math.min(1, dy / (el.offsetHeight || 1))
+      const dy = from + pulled, away = Math.min(1, dy / height())
       el.style.transform = `translateY(${dy}px)`
       if (!shade) (shade = fade(1, 0, { duration: 1000 }))?.pause()
-      if (shade) shade.currentTime = away * 1000
-      sheet.along?.(away)
+      if (shade) shade.currentTime = Math.max(0, away) * 1000
+      card.along?.(away)
     },
-    end(pulled, velocity, cancelled) {
+    end(pulled: number, velocity: number, cancelled: boolean, last?: { v: number; gap: number; moves: number }) {
       const dy = from + pulled
       from = 0
       el.style.transform = ''
       shade?.cancel()
       shade = undefined
-      if (!dy || !el.isConnected) return
-      const h = el.offsetHeight || 1, away = Math.min(1, dy / h)
-      going = completesSwipe(cancelled, velocity, away > (sheet.past ?? 1 / 4), pulled > (sheet.flick ?? 0))
-      const clock = { ms: motion() === 'auto' ? 0 : going ? Math.max(SHORTEST, OUT * (1 - away)) : BACK, ease: EASE }
+      if (!dy || !el.isConnected) return card.along?.(null)
+      const h = height(), away = Math.max(0, Math.min(1, dy / h))
+      const rests = cancelled ? undefined : card.rests?.(dy, velocity)
+      going = !rests && completesSwipe(cancelled, velocity, away > (card.past ?? 1 / 4), pulled > (card.flick ?? 0))
+      const clock = rests ?? { ms: motion() === 'auto' ? 0 : going ? Math.max(SHORTEST, (card.out?.() ?? OUT) * (1 - away)) : BACK, ease: EASE }
       const timing = { duration: clock.ms, easing: clock.ease, fill: 'forwards' as const }
       const run = el.animate([{ transform: `translateY(${dy}px)` }, { transform: `translateY(${going ? h : 0}px)` }], timing)
       const light = fade(1 - away, going ? 0 : 1, timing)
       run.id = going ? GO : RETURN
-      if (going) sheet.goes?.(clock)
-      else sheet.along?.(null, clock)
+      card.did?.(going ? 'closed' : rests ? 'rests' : cancelled ? 'cut' : 'back', dy, last)
+      if (going) {
+        card.goes?.(clock)
+        goes(card.layer?.() ?? el, el)
+      } else card.along?.(null, clock)
       void run.finished.then(() => {
-        if (going) return sheet.gone()
+        if (going) return card.gone()
         run.cancel()
         light?.cancel()
       }, () => light?.cancel())
     },
+  }
+}
+
+/** `card` follows a finger that comes down on it. */
+export function pullsAway(el: HTMLElement, card: Card | ReturnType<typeof cardMove>): () => void {
+  const by = 'end' in card ? card : cardMove(el, card)
+  return drawerPull(el, (at) => by.may(at) ? {
+    rise: by.rise(at),
+    returning: by.returning(),
+    move: (dy, event, first) => by.move(dy, first, event),
+    end: by.end,
   } : null)
 }

@@ -168,7 +168,7 @@ async function panelTouch() {
       down: Number(document.body.dataset.down ?? 0), closes: Reflect.get(window, 'closes') as number, jump: document.body.dataset.jump }
   })
   let point: { x: number; y: number }
-  // `gone`: a sheet (a dialog) on its way out has let go of touches too: the point over its body is
+  // `gone`: a panel on its way out has let go of touches too: the point over its body is
   // no longer its own. What is still drawn of it holds the finger, and the page hears nothing of it.
   const down = async (same = false, gone = false) => {
     if (!same) point = await p.locator('.side-panel .panel-body').first().evaluate((el, gone) => {
@@ -271,9 +271,8 @@ for (const kind of ['inbox', 'agents'] as const) for (const theme of ['vocorum',
     await lift()
     await pause(0.02)
     await frame()
-    await down(false, kind === 'agents')
-    if (kind === 'agents') await dispatch(42)
-    else await move(42)
+    await down(false, true)
+    await dispatch(42)
     await lift(true)
     await finish()
     await settled()

@@ -112,13 +112,17 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone, motion allowed: the she
     expect(await at(0)).toBeCloseTo(1, 2)
     expect(await at(440)).toBeCloseTo(0.4, 2)
     await t.send('touchEnd', [])
-    // Drawn up, it is slid: the move to its whole height is a transition of translate and transform.
+    // Drawn up, it is slid: the move to its whole height is one of translate and transform, on one clock.
     await p.evaluate(() => { for (const a of document.getAnimations()) a.finish() })
     const row = (await p.locator('.sheet-layer.phone .sheet-item').first().boundingBox())!
     await t.send('touchStart', [{ x: row.x + 80, y: row.y + 20 }])
     for (let i = 1; i <= 6; i++) await t.send('touchMove', [{ x: row.x + 80, y: row.y + 20 - i * 30 }])
     await t.send('touchEnd', [])
-    const moving = await p.evaluate(() => document.querySelector('.sheet-layer.phone .sheet')!.getAnimations().map((a) => (a as CSSTransition).transitionProperty).sort())
-    expect(moving).toEqual(['transform', 'translate'])
+    const moving = await p.evaluate(() => document.querySelector('.sheet-layer.phone .sheet')!.getAnimations().map((a) => {
+      const keys = (a.effect as KeyframeEffect).getKeyframes(), { duration, easing } = a.effect!.getTiming()
+      return { moves: Object.keys(keys[0]!).filter((k) => k === 'transform' || k === 'translate').join(), duration, easing: easing === 'linear' ? keys[0]!.easing : easing }
+    }).sort((a, b) => a.moves.localeCompare(b.moves)))
+    expect(moving.map((m) => m.moves)).toEqual(['transform', 'translate'])
+    expect({ ...moving[0], moves: '' }).toEqual({ ...moving[1], moves: '' })
   } finally { await p.context().close() }
 }, 60_000)

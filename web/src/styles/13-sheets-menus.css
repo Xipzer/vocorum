@@ -118,7 +118,7 @@
      follows the finger instead (Sheet.tsx holds the scroll for that). */
   touch-action: pan-y;
   overscroll-behavior: contain;
-  transition: transform var(--sheet-move) var(--sheet-ease), translate var(--sheet-move) var(--sheet-ease), scale var(--step, var(--sheet-move)) var(--step-ease, var(--sheet-ease)), filter var(--step, var(--sheet-move)) var(--step-ease, var(--sheet-ease));
+  transition: translate var(--sheet-move) var(--sheet-ease), scale var(--step, var(--sheet-move)) var(--step-ease, var(--sheet-ease)), filter var(--step, var(--sheet-move)) var(--step-ease, var(--sheet-ease));
   /* Where it steps back to and comes forward from (data-under, below): the same point both ways. */
   transform-origin: 50% -160px;
   animation: sheet-in var(--popsheet-in) var(--popsheet-in-ease);
@@ -507,25 +507,26 @@ button.sheet-way-out:focus-visible {
 /* Discord's select options: the name in bold over a regular description, desktop and phone. */
 .choice-options .sheet-item-text > :first-child { font-weight: 600; }
 /* On its way out (leave() in text.ts, on --popsheet-out): the sheet slides back down from where it
-   stands, a drag's offset included, as the backdrop clears. It is taken away when the slide ends. */
-.sheet-layer.phone[data-leaving]::before {
+   stands as the backdrop clears. It is taken away when the slide ends. Let go of by a finger it goes by
+   the script (sheet-move.ts; data-leaving says so). */
+.sheet-layer.phone[data-leaving='']::before {
   opacity: 0;
   transition: opacity var(--popsheet-out) var(--popsheet-out-ease);
 }
-.sheet-layer.phone[data-leaving] .sheet {
-  transform: translateY(100%) !important;
-  transition: transform var(--popsheet-out) var(--popsheet-out-ease) !important;
+.sheet-layer.phone[data-leaving=''] .sheet {
+  transform: translateY(100%);
+  transition: transform var(--popsheet-out) var(--popsheet-out-ease);
   animation: none !important;
 }
-.sheet-layer.phone[data-leaving] .sheet.half {
-  transform: translateY(var(--half-rise)) !important;
+.sheet-layer.phone[data-leaving=''] .sheet.half {
+  transform: translateY(var(--half-rise));
 }
 /* A whole-height sheet (the member list, a profile) goes on the same curve over its longer way,
    at about the same speed (--popsheet-out-whole), its dim with it. */
-.sheet-layer.phone[data-leaving] .sheet.whole {
-  transition-duration: var(--popsheet-out-whole) !important;
+.sheet-layer.phone[data-leaving=''] .sheet.whole {
+  transition-duration: var(--popsheet-out-whole);
 }
-.sheet-layer.phone[data-leaving]:has(> .sheet.whole)::before {
+.sheet-layer.phone[data-leaving='']:has(> .sheet.whole)::before {
   transition-duration: var(--popsheet-out-whole);
 }
 @media (prefers-reduced-motion: reduce) {
