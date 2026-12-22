@@ -2,20 +2,22 @@
 // Nothing is shared or exposed: both hubs listen on loopback in temporary folders.
 // Each dock step waits for the part it needs (dock-protocol.md section 9). While that part does not exist the
 // step is a todo; once it exists, the step fails until it is written, so nothing passes empty.
+// What only a changed app or hub can make with the cryptography itself is a test in the crate: its step here runs
+// exactly that test, and fails when it is gone.
 
 import crypto from 'node:crypto'
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DockStore, type Envelope } from '../src/dock.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>
 
 const root = path.resolve(import.meta.dirname, '..')
-const PARTS = { hub: 'src/dock.ts', crate: 'crates/vocorum-dock/Cargo.toml' } as const
+const PARTS = { hub: 'src/dock.ts', crate: 'crates/vocorum-dock/Cargo.toml', app: 'apps/desktop/src-tauri/src/dock.rs' } as const
 
 function step(name: string, needs: Array<keyof typeof PARTS>) {
   const present = needs.filter((part) => fs.existsSync(path.join(root, PARTS[part])))
@@ -25,14 +27,21 @@ function step(name: string, needs: Array<keyof typeof PARTS>) {
   })
 }
 
+function crateStep(name: string, tests: string[]) {
+  it(name, () => {
+    const out = execFileSync('cargo', ['+1.100.0', 'test', '--lib', '--', '--exact', ...tests.map((t) => `group::${t}`)], { cwd: crateDir, env: cargoEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 900_000 })
+    expect(out).toContain(`${tests.length} passed; 0 failed`)
+  }, 900_000)
+}
+
 // A device: the crate driven through its test binary (crates/vocorum-dock/src/bin/dock-device.rs), its store
 // in a temporary folder. It reaches its hub only through the hub's routes, as the app does.
 const crateDir = path.join(root, 'crates/vocorum-dock')
+const cargoEnv = () => ({ ...process.env, PATH: `${os.homedir()}/.cargo/bin:${process.env['PATH']}` })
 let driver = ''
 function buildDriver() {
   if (driver) return driver
-  const env = { ...process.env, PATH: `${os.homedir()}/.cargo/bin:${process.env['PATH']}` }
-  execFileSync('cargo', ['+1.100.0', 'build', '-q', '--bin', 'dock-device'], { cwd: crateDir, env, stdio: 'inherit', timeout: 900_000 })
+  execFileSync('cargo', ['+1.100.0', 'build', '-q', '--bin', 'dock-device'], { cwd: crateDir, env: cargoEnv(), stdio: 'inherit', timeout: 900_000 })
   driver = path.join(crateDir, 'target/debug/dock-device')
   return driver
 }
@@ -42,6 +51,7 @@ class Crate {
   private waiting: Array<(line: string) => void> = []
   private buffer = ''
   id = ''
+  opened: Record<string, unknown> = {}
   constructor(readonly dir: string) {
     this.proc = spawn(buildDriver(), [], { stdio: 'pipe' })
     this.proc.stdout.on('data', (chunk: Buffer) => {
@@ -119,9 +129,11 @@ describe('dock between two hubs', () => {
 
   const crates: Crate[] = []
   const cursors = new Map<string, { run?: string; after: number }>()
+  const names = new Map<TestDevice, number>()
   // What came for this device in this dock since it last looked, in order, and taken (acked) at once.
   async function take(device: TestDevice, id: string, want: (items: Array<{ kind: string; body: string }>) => boolean = (i) => i.length > 0) {
-    const key = `${device.origin}|${device.tailscaleLogin}|${id}`
+    if (!names.has(device)) names.set(device, names.size)
+    const key = `${names.get(device)}|${id}`
     const got: Array<{ seq: number; kind: string; body: string; epoch: number; confirm?: string }> = []
     const ok = await until(async () => {
       const c = cursors.get(key) ?? { after: 0 }
@@ -143,9 +155,19 @@ describe('dock between two hubs', () => {
     crates.push(c)
     // Each person is named by their hub's dock key, as the other device's is (pin_verified).
     const hubKey = h.hub.dockListener!['identity'].dockKey
-    const opened = await c.call('open', { path: path.join(dir, 'device.db'), key: crypto.randomBytes(32).toString('base64'), person: hubKey, hubKey })
-    c.id = opened.id
+    c.opened = { path: path.join(dir, 'device.db'), key: crypto.randomBytes(32).toString('base64'), person: hubKey, hubKey }
+    c.id = (await c.call('open', c.opened)).id
     return c
+  }
+  // The device's program is killed, and started again on the same store.
+  async function restart(c: Crate) {
+    c.close()
+    const again = new Crate(c.dir)
+    crates.push(again)
+    again.opened = c.opened
+    again.id = (await again.call('open', c.opened)).id
+    expect(again.id).toBe(c.id)
+    return again
   }
   const sas = (dock: string, body: unknown) => env(dock, { kind: 'sas', body: frame(Buffer.from(JSON.stringify(body))) })
   const sasOf = (items: Array<{ kind: string; body: string }>) => items.filter((i) => i.kind === 'sas').map((i) => JSON.parse(unframe(i.body).toString('utf8')))
@@ -188,6 +210,117 @@ describe('dock between two hubs', () => {
     const joined = await b.call('joinFirst', { dock: id, welcome: b64(welcome.body) })
     expect([...joined.members].sort()).toEqual([a.id, b.id].sort())
     return { aCodes, bCodes }
+  }
+
+  type Out = { commit: string; hash: string; statement: string; action: string; devices: string[]; welcome: string | null; repair?: number }
+  const posted = async (r: Response) => ((await r.json()) as { accepted?: boolean; hash?: string; forwarded?: boolean })
+  // My hub's signature for a change, inside the window one press opened; as it goes beside the change.
+  async function confirmed(device: TestDevice, dock: string, out: Out, repair: number, epoch: number) {
+    const said = { dock, repair, epoch, commit_hash: out.hash, action: out.action, devices: out.devices }
+    const { signature } = await device.json('/client/docks/confirm', { method: 'POST', json: said })
+    return JSON.stringify({ ...said, signature })
+  }
+  const press = async (device: TestDevice, docks: string[], action: string, devices: string[]) => {
+    const act = { docks, action, devices }
+    await device.json('/client/docks/act', { method: 'POST', json: { ...act, ...(await passkey(device, { for: 'act', ...act })) } })
+  }
+  const say = async (device: TestDevice, c: Crate, id: string, text: string, epoch: number, repair = 0) => {
+    const { body } = await c.call('send', { dock: id, id: nonce(), text })
+    expect((await send(device, id, env(id, { epoch, repair, body }))).status).toBe(200)
+    return body as string
+  }
+  // Everything that came for a device, given to its crate in order.
+  async function hear(device: TestDevice, c: Crate, id: string, want: (events: any[]) => boolean = (e) => e.length > 0) {
+    const events: any[] = []
+    while (!want(events)) {
+      for (const i of await take(device, id)) {
+        if (i.kind !== 'app' && i.kind !== 'commit' && i.kind !== 'receipt') continue
+        events.push((await c.call('receive', { dock: id, body: b64(i.body), confirm: i.confirm ? JSON.parse(i.confirm) : null })).event)
+      }
+    }
+    return events
+  }
+
+  // Two fresh hubs: a step with two devices of one person starts its group of own devices anew.
+  async function freshHubs() {
+    await Promise.all([home.cleanup(), friend.cleanup()])
+    cursors.clear()
+    ;[home, friend] = await Promise.all([startTestHub(), startTestHub()])
+    ;[homeDevice, friendDevice] = await Promise.all([pairedDevice(home.hub, 'home app'), pairedDevice(friend.hub, 'friend app')])
+    const owns: string[] = []
+    for (const d of [homeDevice, friendDevice]) {
+      const own = `self-${nonce()}`
+      await d.json('/client/docks/own', { method: 'POST', json: { dock: own, ...(await passkey(d, { for: 'own' })) } })
+      owns.push(own)
+    }
+    return owns[0]!
+  }
+
+  // Docked, then a second device of mine, all through the hubs (3.3): its code on the line of its own, my own group,
+  // the entry, and the dock. `before`: what is said before it comes.
+  async function threeDevices(before: (id: string, a: Crate, b: Crate) => Promise<void> = async () => {}) {
+    const own = await freshHubs()
+    const id = await link()
+    const [a, b, c] = [await crateFor(home, 'home'), await crateFor(friend, 'friend'), await crateFor(home, 'phone')]
+    await codeAndGroup(id, a, b)
+    await before(id, a, b)
+    const known = new Set((await home.hub.store.listDevices()).map((d) => d.id))
+    const laptopId = await idOf(home, 'home app')
+    const phone = await pairedDevice(home.hub, 'home phone')
+    const phoneId = (await home.hub.store.listDevices()).find((d) => !known.has(d.id))!.id
+    await a.call('createOwn', { dock: own })
+    // The code, over the line for a new device of mine.
+    const { start } = await a.call('sasStart', { dock: own, name: 'home laptop', kind: 'linux' })
+    const run = nonce()
+    let heard = 0
+    const tell = async (from: TestDevice, to: string, value: unknown) => {
+      expect((await from.fetch('/client/docks/own/sas', { method: 'POST', json: { to, run, body: JSON.stringify(value) } })).status).toBe(200)
+      const other = from === phone ? homeDevice : phone
+      const step = (await other.json('/client/docks/own/sas')).steps.find((x: { n: number }) => x.n === heard)
+      heard++
+      return JSON.parse(step.body)
+    }
+    const s1 = await tell(homeDevice, phoneId, { start })
+    const { accept } = await c.call('sasOnStart', { start: s1.start, name: 'home phone', kind: 'ios', own: true })
+    const s2 = await tell(phone, laptopId, { accept })
+    const s3 = await tell(homeDevice, phoneId, await a.call('sasOnAccept', { dock: own, accept: s2.accept }))
+    const cCodes = await c.call('sasOnKey', { dock: own, key: s3.key })
+    const s4 = await tell(phone, laptopId, { key: cCodes.key })
+    const aCodes = await a.call('sasOnKey', { dock: own, key: s4.key })
+    expect(aCodes.emoji).toEqual(cCodes.emoji)
+    const s5 = await tell(homeDevice, phoneId, await a.call('sasMatch', { dock: own }))
+    const mine = await c.call('sasMatch', { dock: own })
+    await c.call('sasOnMac', { dock: own, mac: s5.mac })
+    const s6 = await tell(phone, laptopId, { ...mine, keyPackages: [(await c.call('keyPackage')).keyPackage, (await c.call('keyPackage')).keyPackage] })
+    await a.call('sasOnMac', { dock: own, mac: s6.mac })
+    // One press for my own group and the dock.
+    await press(homeDevice, [own, id], 'add', [c.id])
+    const add = async (dock: string, out: Out, epoch: number) => {
+      const envelope = env(dock, { kind: 'commit', epoch, body: out.commit, confirm: await confirmed(homeDevice, dock, out, 0, epoch) })
+      const answer = await posted(await homeDevice.fetch(`/client/docks/${dock}/mail`, { method: 'POST', json: { envelope, turn: ++turn, welcome: { device: phoneId, nonce: nonce(), body: out.welcome } } }))
+      expect(answer).toEqual({ accepted: true, hash: out.hash })
+      await a.call('merge', { dock })
+      return (await take(phone, dock, (i) => i.some((x) => x.kind === 'welcome'))).find((i) => i.kind === 'welcome')!
+    }
+    const toOwn = await add(own, await a.call('addOwnDevice', { dock: own, keyPackage: s6.keyPackages[0] }), 0)
+    await c.call('joinOwn', { dock: own, welcome: b64(toOwn.body) })
+    const entry = await a.call('sendEntry', { dock: own, of: id, label: 'Friend' })
+    expect((await send(homeDevice, own, env(own, { epoch: 1, body: entry.body }))).status).toBe(200)
+    expect(await hear(phone, c, own)).toMatchObject([{ kind: 'entry', dock: id, kept: true }])
+    const toDock = await add(id, await a.call('addOwnDevices', { dock: id, keyPackages: [s6.keyPackages[1]] }), 1)
+    expect((await c.call('joinAdded', { dock: id, welcome: b64(toDock.body) })).members).toHaveLength(3)
+    expect(await hear(friendDevice, b, id, (e) => e.some((x) => x.kind === 'commit'))).toMatchObject([{ kind: 'commit', by: a.id, added: [c.id] }])
+    return { own, id, a, b, c, phone, phoneId }
+  }
+
+  // My device removes another of mine: my own group first, then the dock (3.3). Returns the dock's change.
+  async function remove(device: TestDevice, by: Crate, own: string, id: string, gone: string, epoch: number) {
+    await press(device, [own, id], 'remove', [gone])
+    const first: Out = await by.call('removeOwnDevices', { dock: own, devices: [gone] })
+    const ownConfirm = await confirmed(device, own, first, 0, 1)
+    const out: Out = await by.call('removeOwnDevices', { dock: id, devices: [gone] })
+    const confirm = await confirmed(device, id, out, 0, epoch)
+    return { first: env(own, { kind: 'commit', epoch: 1, body: first.commit, confirm: ownConfirm }), change: env(id, { kind: 'commit', epoch, body: out.commit, confirm }), hash: out.hash }
   }
 
   // Docking over the routes alone: an invite with a press, the link accepted with a press, and the inviting device's
@@ -305,21 +438,186 @@ describe('dock between two hubs', () => {
     expect((await friend.hub.dock!.epochList(id)).filter((t) => t.epoch === 1).map((t) => t.hash)).toEqual([answer.hash])
     expect((await home.hub.dock!.epochList(id)).filter((t) => t.epoch === 1).map((t) => t.hash)).toEqual([answer.hash])
   }, 60_000)
-  step('a hub-made Add, an external commit or an external proposal is refused by the devices', ['crate'])
-  step('an Add or Remove committed by the other person, or by an unpinned device, is refused', ['crate'])
-  step('a fork shows "out of step" and is repaired by a fresh group with the pinned devices only', ['hub', 'crate'])
-  step('after a removal is accepted, new messages cannot be read with the removed device keys', ['crate'])
-  step('a device of the other person that has not caught up is shown and sends nothing until it has', ['crate'])
-  step('a removal hidden by the ordering hub shows "not delivered", and no repair brings the removed device back', ['hub', 'crate'])
-  step('adding, removing or repairing without a fresh user check is refused by the device and by its own hub', ['hub', 'crate'])
-  step('nothing written by a removed device is shown after its removal, whatever its epoch (probe 1)', ['crate'])
-  step('a commit that changes the committer signature key or credential is refused (probe 2)', ['crate'])
-  step('only inline Adds or Removes of the committer own devices pass; a friend proposal carried in my commit is refused (probe 3)', ['crate'])
-  step('an Add or Remove without its own hub signed passkey confirmation is refused, also when disguised as a refresh (probe 4)', ['hub', 'crate'])
-  step('a crash after "accepted" recovers by asking the hub for the hash (probe 5)', ['hub', 'crate'])
-  step('no last-resort key package is ever published; a Welcome opens once (probe 6)', ['crate'])
-  step('two removals that throw out each other maker stop the dock until a new safety code', ['hub', 'crate'])
-  step('a repair with a repair number not above the highest seen is refused', ['crate'])
+  crateStep('a hub-made Add, an external commit or an external proposal is refused by the devices', ['attack_tests::nobody_comes_in_from_outside_by_a_commit_or_a_proposal'])
+  crateStep('an Add or Remove committed by the other person, or by an unpinned device, is refused', ['tests::nobody_removes_a_device_of_the_other_person', 'attack_tests::a_device_no_one_pinned_changes_nothing_and_neither_does_the_other_person_for_mine'])
+  it('a fork shows "out of step" and is repaired by a fresh group with the pinned devices only', async () => {
+    await freshHubs()
+    const id = await link()
+    const [a, b] = [await crateFor(home, 'home'), await crateFor(friend, 'friend')]
+    await codeAndGroup(id, a, b)
+    // Each merged its own change for the same epoch: the ordering hub lied to one of them.
+    for (const c of [a, b]) {
+      await c.call('refresh', { dock: id })
+      await c.call('merge', { dock: id })
+    }
+    const lost = await a.call('send', { dock: id, id: nonce(), text: 'after the fork' })
+    expect((await b.call('receive', { dock: id, body: lost.body })).event).toMatchObject({ kind: 'out of step', reason: 'right epoch, wrong key' })
+    // A device nobody pinned cannot come in with the repair.
+    const stranger = await crateFor(friend, 'stranger')
+    const kp = async (c: Crate) => (await c.call('keyPackage')).keyPackage
+    await expect(a.call('makeRepair', { dock: id, keyPackages: [await kp(b), await kp(stranger)] })).rejects.toThrow('not pinned')
+    const out = await a.call('makeRepair', { dock: id, keyPackages: [await kp(b)] })
+    await press(homeDevice, [id], 'repair', out.devices)
+    const confirm = await confirmed(homeDevice, id, out, out.repair, 0)
+    const repair = env(id, { kind: 'welcome', repair: out.repair, epoch: -1, body: out.welcome, confirm })
+    expect(await posted(await send(homeDevice, id, repair))).toEqual({ accepted: true, hash: out.hash })
+    await a.call('repairTaken', { dock: id })
+    const [came] = (await take(friendDevice, id, (i) => i.some((x) => x.kind === 'welcome'))).filter((i) => i.kind === 'welcome')
+    const joined = await b.call('joinRepair', { dock: id, welcome: b64(came!.body), confirm: JSON.parse(came!.confirm!) })
+    expect([...joined.members].sort()).toEqual([a.id, b.id].sort())
+    await say(homeDevice, a, id, 'in step again', 1, out.repair)
+    expect(await hear(friendDevice, b, id)).toMatchObject([{ kind: 'message', text: 'in step again' }])
+  }, 900_000)
+  it('a second device of mine comes in through the hubs, gets the history, and cannot read on once it is removed', async () => {
+    const { own, id, a, b, c, phone, phoneId } = await threeDevices(async (dock, _a, theirs) => {
+      await say(friendDevice, theirs, dock, 'said before the phone', 1)
+      await hear(homeDevice, _a, dock)
+    })
+    // The history copy (3.5): the key in my own group, the parts through the hub's memory.
+    const copy = await a.call('sealCopy', { dock: id, device: c.id, own })
+    expect((await send(homeDevice, own, env(own, { epoch: 1, body: copy.body }))).status).toBe(200)
+    await take(phone, own).then(async (i) => c.call('receive', { dock: own, body: b64(i[0]!.body) }))
+    for (let n = 0; n < copy.parts; n++) {
+      const { part } = await a.call('copyPart', { id: copy.id, n })
+      expect((await homeDevice.fetch(`/client/docks/own/copy/${phoneId}/${copy.id}/${n}`, { method: 'PUT', body: new Uint8Array(Buffer.from(part, 'base64')) })).status).toBe(200)
+      const got = Buffer.from(await (await phone.fetch(`/client/docks/own/copy/${copy.id}/${n}`)).arrayBuffer())
+      const answer = await c.call('takePart', { dock: id, n, part: got.toString('base64') })
+      expect(answer).toEqual(n + 1 === copy.parts ? { landed: true } : { want: n + 1 })
+    }
+    expect((await c.call('messages', { dock: id })).messages).toEqual([{ text: 'said before the phone', copiedFrom: a.id }])
+    // All three read a message.
+    await say(friendDevice, b, id, 'to both of you', 2)
+    // The laptop's own change comes back to it first: known already.
+    expect(await hear(homeDevice, a, id, (e) => e.length > 1)).toMatchObject([{ kind: 'duplicate' }, { text: 'to both of you' }])
+    expect(await hear(phone, c, id)).toMatchObject([{ text: 'to both of you' }])
+    // Removed: taken by the hub, the next message is closed to it, also when somebody hands it over.
+    const gone = await remove(homeDevice, a, own, id, c.id, 2)
+    for (const [dock, e] of [[own, gone.first], [id, gone.change]] as const) {
+      expect(await posted(await send(homeDevice, dock, e))).toMatchObject({ accepted: true })
+      await a.call('merge', { dock })
+    }
+    const after = await say(homeDevice, a, id, 'without the phone', 3)
+    expect((await c.call('receive', { dock: id, body: after })).event.kind).toBe('ahead')
+    await c.call('receive', { dock: id, body: gone.change.body.replace(/=+$/, ''), confirm: JSON.parse(gone.change.confirm!) }).catch(() => {})
+    const still = await c.call('receive', { dock: id, body: after }).then((r: any) => r.event.kind, () => 'refused')
+    expect(['ahead', 'out of step', 'from removed', 'too old', 'refused']).toContain(still)
+    expect((await c.call('messages', { dock: id })).messages.map((m: { text: string }) => m.text)).not.toContain('without the phone')
+    expect((await hear(friendDevice, b, id, (e) => e.length > 1)).at(-1)).toMatchObject({ kind: 'message', text: 'without the phone' })
+  }, 900_000)
+  step('the app shows who has not caught up, what is not delivered, and the lasting warning after a code that did not match', ['app'])
+  crateStep('a device of the other person that has not caught up sends nothing until it has', ['attack_tests::a_device_that_knows_of_a_change_to_come_sends_nothing_before_it'])
+  it('a removal hidden by the ordering hub shows "not delivered", and no repair brings the removed device back', async () => {
+    const { own, id, a, b, c } = await threeDevices()
+    const gone = await remove(homeDevice, a, own, id, c.id, 2)
+    for (const [dock, e] of [[own, gone.first], [id, gone.change]] as const) {
+      await send(homeDevice, dock, e)
+      await a.call('merge', { dock })
+    }
+    // The friend's device gets the message but not the change before it: it reads nothing, sends nothing, confirms
+    // nothing, and the message stays undelivered here.
+    const { body } = await a.call('send', { dock: id, id: 'secret-1', text: 'after the removal' })
+    expect((await b.call('receive', { dock: id, body })).event.kind).toBe('ahead')
+    await expect(b.call('send', { dock: id, id: nonce(), text: 'x' })).rejects.toThrow('a change is still to come')
+    await expect(b.call('receipt', { dock: id, ids: ['secret-1'] })).rejects.toThrow('a change is still to come')
+    expect((await a.call('outbox', { dock: id })).ids).toEqual(['secret-1'])
+    // He repairs with everyone he knows, the removed phone too: no device that knows of the removal joins.
+    const kps = [(await a.call('keyPackage')).keyPackage, (await c.call('keyPackage')).keyPackage]
+    const out: Out = await b.call('makeRepair', { dock: id, keyPackages: kps })
+    await press(friendDevice, [id], 'repair', out.devices)
+    const confirm = JSON.parse(await confirmed(friendDevice, id, out, out.repair!, 0))
+    await expect(a.call('joinRepair', { dock: id, welcome: out.welcome, confirm })).rejects.toThrow('was removed')
+    expect((await a.call('state', { dock: id })).members).not.toContain(c.id)
+  }, 900_000)
+  // The device's own check (Touch ID, Windows Hello) is the app's, before it calls the crate.
+  step('adding, removing or repairing without a fresh user check is refused by the device', ['app'])
+  it('adding, removing or repairing without a fresh passkey is refused by its own hub', async () => {
+    const id = await dock()
+    for (const [action, epoch, repair] of [['add', 1, 0], ['remove', 1, 0], ['repair', 0, 1]] as const) {
+      const said = { dock: id, repair, epoch, commit_hash: crypto.randomBytes(32).toString('base64url'), action, devices: ['some-device'] }
+      const r = await homeDevice.fetch('/client/docks/confirm', { method: 'POST', json: said })
+      expect(r.status, action).toBeGreaterThanOrEqual(400)
+      expect(await r.text()).not.toContain('signature')
+      // A press for something else does not count.
+      const other = await passkey(homeDevice, { for: 'invite' })
+      expect((await homeDevice.fetch('/client/docks/confirm', { method: 'POST', json: { ...said, ...other } })).status, action).toBeGreaterThanOrEqual(400)
+    }
+    expect((await send(homeDevice, id, env(id, { kind: 'welcome', repair: 1, epoch: -1, body: framed('repair') }))).status).toBe(403)
+  }, 60_000)
+  crateStep('nothing written by a removed device is shown after its removal, whatever its epoch (probe 1)', ['tests::nothing_from_a_removed_device_is_shown', 'tests::a_message_from_a_kept_past_epoch_names_its_sender_even_if_its_leaf_moved'])
+  crateStep('a commit that changes the committer signature key or credential is refused (probe 2)', ['attack_tests::a_change_of_signature_key_is_refused'])
+  crateStep('only inline Adds or Removes of the committer own devices pass; a friend proposal carried in my commit is refused (probe 3)', ['attack_tests::a_proposal_of_the_friends_is_refused_alone_and_carried_in_a_commit'])
+  it('an Add or Remove without its own hub signed passkey confirmation is refused, also when disguised as a refresh (probe 4)', async () => {
+    const { own, id, a, b, c } = await threeDevices()
+    await a.call('removeOwnDevices', { dock: own, devices: [c.id] })
+    const out: Out = await a.call('removeOwnDevices', { dock: id, devices: [c.id] })
+    // Sent as if it were a refresh, which needs none. The hub cannot see what is sealed; the devices can.
+    expect(await posted(await send(homeDevice, id, env(id, { kind: 'commit', epoch: 2, body: out.commit })))).toMatchObject({ accepted: true })
+    expect(await hear(friendDevice, b, id)).toMatchObject([{ kind: 'out of step', sender: a.id, reason: "no confirmation from the committer's hub" }])
+    expect((await b.call('state', { dock: id })).members).toContain(c.id)
+    // Nor with the friend's own hub's word for it.
+    const said = { dock: id, repair: 0, epoch: 2, commit_hash: out.hash, action: 'remove', devices: [c.id] }
+    const signature = friend.hub.dockListener!.signConfirmation(out.statement)
+    expect((await b.call('receive', { dock: id, body: b64(out.commit), confirm: { ...said, signature } })).event.kind).not.toBe('commit')
+    expect((await b.call('state', { dock: id })).members).toContain(c.id)
+  }, 900_000)
+  it('a crash after "accepted" recovers by asking the hub for the hash (probe 5)', async () => {
+    await freshHubs()
+    const id = await link()
+    let a = await crateFor(home, 'home')
+    const b = await crateFor(friend, 'friend')
+    await codeAndGroup(id, a, b)
+    const out: Out = await a.call('refresh', { dock: id })
+    const change = env(id, { kind: 'commit', epoch: 1, body: out.commit })
+    expect(await posted(await send(homeDevice, id, change))).toMatchObject({ accepted: true })
+    a = await restart(a)
+    // Its change still waits, so it says nothing yet; the hub names the same hash again, and only then it merges.
+    expect((await a.call('state', { dock: id })).pendingHash).toBe(out.hash)
+    await expect(a.call('send', { dock: id, id: nonce(), text: 'x' })).rejects.toThrow('waits for the ordering hub')
+    expect(await posted(await send(homeDevice, id, change))).toEqual({ accepted: true, hash: out.hash })
+    await a.call('merge', { dock: id })
+    await say(homeDevice, a, id, 'after the crash', 2)
+    const events = await hear(friendDevice, b, id, (e) => e.length > 1)
+    expect(events.at(-1)).toMatchObject({ kind: 'message', text: 'after the crash' })
+  }, 900_000)
+  crateStep('no last-resort key package is ever published; a Welcome opens once (probe 6)', ['attack_tests::a_welcome_opens_once_and_no_key_package_is_a_last_resort', 'tests::rule_9_a_key_package_carries_only_the_device_id'])
+  it('two removals that throw out each other maker stop the dock until a new safety code', async () => {
+    const { own, id, a, b, c, phone } = await threeDevices()
+    // The phone was stolen. Both remove the other, each with the passkey, and the hub takes the thief's first.
+    const mine = await remove(homeDevice, a, own, id, c.id, 2)
+    const his = await remove(phone, c, own, id, a.id, 2)
+    expect(await posted(await send(phone, id, his.change))).toMatchObject({ accepted: true })
+    expect(await posted(await send(homeDevice, id, mine.change))).toEqual({ accepted: false, hash: his.hash })
+    await c.call('merge', { dock: id })
+    await a.call('drop', { dock: id })
+    expect(await hear(friendDevice, b, id)).toMatchObject([{ kind: 'commit', by: c.id, removed: [a.id] }])
+    // The laptop contests with its own confirmed removal, through both hubs.
+    const { contest } = await a.call('contest', { removal: JSON.parse(mine.change.confirm!) })
+    expect((await send(homeDevice, id, env(id, { kind: 'contest', epoch: 2, body: frame(Buffer.from(JSON.stringify(contest))) }))).status).toBe(200)
+    const [came] = (await take(friendDevice, id, (i) => i.some((x) => x.kind === 'contest'))).filter((i) => i.kind === 'contest')
+    expect(await b.call('applyContest', { contest: JSON.parse(unframe(came!.body).toString('utf8')) })).toEqual({ held: true })
+    // Nothing goes on, by message or by repair.
+    const thief = await c.call('send', { dock: id, id: nonce(), text: 'the thief writes' })
+    expect((await b.call('receive', { dock: id, body: thief.body })).event).toMatchObject({ kind: 'out of step', reason: 'stopped: compare the safety code again' })
+    await expect(b.call('send', { dock: id, id: nonce(), text: 'x' })).rejects.toThrow('stopped')
+    await expect(b.call('makeRepair', { dock: id, keyPackages: [(await a.call('keyPackage')).keyPackage] })).rejects.toThrow('stopped')
+  }, 900_000)
+  it('a repair with a repair number not above the highest seen is refused', async () => {
+    await freshHubs()
+    const id = await link()
+    const [a, b] = [await crateFor(home, 'home'), await crateFor(friend, 'friend')]
+    await codeAndGroup(id, a, b)
+    // Two repairs with the same number, both confirmed: the second to come is refused, as is the first one again.
+    const made: Array<{ out: Out; confirm: unknown }> = []
+    for (let i = 0; i < 2; i++) {
+      await a.call('dropRepair', { dock: id })
+      const out: Out = await a.call('makeRepair', { dock: id, keyPackages: [(await b.call('keyPackage')).keyPackage] })
+      await press(homeDevice, [id], 'repair', out.devices)
+      made.push({ out, confirm: JSON.parse(await confirmed(homeDevice, id, out, out.repair!, 0)) })
+    }
+    expect(made.map((m) => m.out.repair)).toEqual([1, 1])
+    await b.call('joinRepair', { dock: id, welcome: made[0]!.out.welcome, confirm: made[0]!.confirm })
+    for (const m of [made[1]!, made[0]!]) await expect(b.call('joinRepair', { dock: id, welcome: m.out.welcome, confirm: m.confirm })).rejects.toThrow('repair number not higher')
+  }, 900_000)
   it('a sequencer restored from a backup takes no commit until the epoch lists agree', async () => {
     const id = await dock()
     await send(homeDevice, id, env(id, { kind: 'commit', epoch: 1, body: framed('one') }))
@@ -335,9 +633,9 @@ describe('dock between two hubs', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   }, 60_000)
-  step('a stopped safety-code run stays as failed; three failures kill the link', ['hub', 'crate'])
-  step('docked text with a link, picture address and emoji causes no request from either hub or the web view', ['hub', 'crate'])
-  step('a Workspace page or site cannot call any dock_* command', ['crate'])
+  step('a stopped safety-code run stays as failed; three failures kill the link', ['app'])
+  step('docked text with a link, picture address and emoji causes no request from either hub or the web view', ['app'])
+  step('a Workspace page or site cannot call any dock_* command', ['app'])
   it('a dock.db made or restored gets a new run id; a device seeing another run reads from the start', async () => {
     const id = await dock()
     const m = env(id)
@@ -383,8 +681,8 @@ describe('dock between two hubs', () => {
     expect(await until(async () => Number((await home.hub.dock!.db.execute({ sql: 'SELECT out_tries FROM docks WHERE id = ?', args: [id] })).rows[0]!['out_tries']) > 0)).toBe(true)
     expect((await home.hub.dock!.db.execute({ sql: 'SELECT COUNT(*) AS n FROM dock_outbox WHERE dock = ? AND nonce = ?', args: [id, kept.nonce] })).rows[0]!['n']).toBe(1)
   }, 120_000)
-  step('the store stays shut until unlocked, and shuts on idle and screen lock', ['crate'])
-  step('a docked link opens nothing until the person confirms the sheet', ['crate'])
+  step('the store stays shut until unlocked, and shuts on idle and screen lock', ['app'])
+  step('a docked link opens nothing until the person confirms the sheet', ['app'])
   it('undock from either side drops queued mail at once and refuses anything later', async () => {
     const id = await dock()
     await send(friendDevice, id, env(id))
@@ -396,6 +694,48 @@ describe('dock between two hubs', () => {
     expect(await until(async () => (await home.hub.dock!.list()).every((d) => d.id !== id))).toBe(true)
     expect((await send(homeDevice, id, env(id))).status).toBe(410)
   }, 60_000)
-  step('a replayed envelope is shown once', ['hub', 'crate'])
-  step('no marker text, label or code appears in either hub folder, database, WAL, log or backup after a full run', ['hub', 'crate'])
+  it('a replayed envelope is shown once', async () => {
+    await freshHubs()
+    const id = await link()
+    const [a, b] = [await crateFor(home, 'home'), await crateFor(friend, 'friend')]
+    await codeAndGroup(id, a, b)
+    const { body } = await a.call('send', { dock: id, id: nonce(), text: 'once' })
+    // The same envelope, and the same body under another nonce, as a hub could make it.
+    const one = env(id, { body })
+    for (const e of [one, one, env(id, { body })]) expect((await send(homeDevice, id, e)).status).toBe(200)
+    const items = (await take(friendDevice, id, (i) => i.filter((x) => x.kind === 'app').length > 1)).filter((i) => i.kind === 'app')
+    const kinds: string[] = []
+    for (const i of items) kinds.push((await b.call('receive', { dock: id, body: b64(i.body) })).event.kind)
+    expect(kinds).toEqual(['message', 'duplicate'])
+    expect((await b.call('messages', { dock: id })).messages).toHaveLength(1)
+  }, 900_000)
+  it('no marker text, label or code appears in either hub folder, database, WAL, log or backup after a full run', async () => {
+    const marks = { text: `marker-${crypto.randomBytes(8).toString('hex')}`, label: 'home laptop' }
+    const logged: string[] = []
+    const spies = (['log', 'warn', 'error', 'info'] as const).map((k) => vi.spyOn(console, k).mockImplementation((...args) => void logged.push(args.map(String).join(' '))))
+    try {
+      const { id, a, b } = await threeDevices(async (dock, x, y) => {
+        await say(homeDevice, x, dock, marks.text, 1)
+        await hear(friendDevice, y, dock)
+      })
+      await say(friendDevice, b, id, `${marks.text} back`, 2)
+      await hear(homeDevice, a, id)
+      const rows = JSON.stringify([await home.hub.dock!.backupRows(), await friend.hub.dock!.backupRows()])
+      const files = [home, friend].flatMap((h) => fs.readdirSync(h.paths.root, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)))
+      expect(files.some((f) => f.endsWith('dock.db'))).toBe(true)
+      const forms = (t: string) => {
+        const base = [0, 1, 2].map((n) => Buffer.concat([Buffer.alloc(n), Buffer.from(t)]).toString('base64').slice(n ? 4 : 0, -4))
+        return [Buffer.from(t), Buffer.from(t, 'utf16le'), ...base.map((x) => Buffer.from(x))]
+      }
+      for (const [what, mark] of Object.entries(marks)) {
+        for (const form of forms(mark)) {
+          expect(Buffer.from(rows).includes(form), `${what} in a backup`).toBe(false)
+          expect(Buffer.from(logged.join('\n')).includes(form), `${what} in a log`).toBe(false)
+          for (const f of files) expect(fs.readFileSync(f).includes(form), `${what} in ${path.basename(f)}`).toBe(false)
+        }
+      }
+    } finally {
+      for (const x of spies) x.mockRestore()
+    }
+  }, 900_000)
 })
