@@ -51,7 +51,8 @@ impl Device {
 
     pub(super) fn send(&mut self, text: &str) -> Vec<u8> {
         let me = &self.me;
-        self.group.as_mut().unwrap().send(me, &format!("id-{text}"), text).unwrap()
+        let id = if text.len() < 100 { format!("id-{text}") } else { format!("id-{}-{}", text.len(), &text[..90]) };
+        self.group.as_mut().unwrap().send(me, &id, text).unwrap()
     }
 
     pub(super) fn receive(&mut self, body: &[u8], confirmation: Option<&Confirmation>) -> Event {

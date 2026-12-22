@@ -428,6 +428,10 @@ struct Payload {
     p: String,
 }
 
+fn is_message_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128
+}
+
 fn seal_payload(n: u64, b: u64, id: &str, text: &str, receipt: &[String], entry: Option<&Entry>) -> Result<Vec<u8>, DockError> {
     seal_with(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), s: entry.cloned(), c: None, p: String::new() })
 }
@@ -1035,6 +1039,9 @@ impl DockGroup {
         if self.pending.is_some() {
             return Err(DockError::Refused("a change of mine waits for the ordering hub"));
         }
+        if !is_message_id(id) {
+            return Err(DockError::Refused("not an id for a message"));
+        }
         self.sent += 1;
         let payload = seal_payload(self.sent, self.before, id, text, &[], None)?;
         let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
@@ -1126,6 +1133,11 @@ impl DockGroup {
                     let mine = trust.pins.get(me.id()).map(|p| &p.person);
                     let from_other_person = trust.pins.get(&claimed).map(|p| &p.person) != mine;
                     return Ok(Event::Receipt { from: claimed, n: payload.n, ids: payload.r, from_other_person, missing_before });
+                }
+                // What `send` would not make. Kept, one such line would later spoil the whole history copy, or stand
+                // before every late message for good.
+                if !is_message_id(&payload.id) || payload.n > i64::MAX as u64 || seal_payload(payload.n, payload.b, &payload.id, &payload.t, &[], None).is_err() {
+                    return Ok(Event::OutOfStep { sender: Some(claimed), reason: "no message of this version" });
                 }
                 Ok(Event::Message { from: claimed, n: payload.n, id: payload.id, text: payload.t, missing_before })
             }

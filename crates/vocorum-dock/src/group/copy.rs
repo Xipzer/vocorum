@@ -190,7 +190,7 @@ pub(super) fn owe(me: &Identity, trust: &Trust, dock: &str, repair: u64, cut: u6
 
 /// This device was added to a dock: it takes one copy, from the device that added it, up to the epoch before.
 pub(super) fn expect(me: &Identity, trust: &Trust, dock: &str, repair: u64, cut: u64, from: &str, people: &BTreeSet<String>) -> Result<(), DockError> {
-    me.provider.db().execute("INSERT OR REPLACE INTO dock_copies_in (dock, device, repair, epoch, state) VALUES (?1, ?2, ?3, ?4, 'open')", params![dock, from, repair as i64, cut as i64])?;
+    me.provider.db().execute("INSERT OR REPLACE INTO dock_copies_in (dock, device, repair, epoch, state, made) VALUES (?1, ?2, ?3, ?4, 'open', ?5)", params![dock, from, repair as i64, cut as i64, now_ms()])?;
     // What overtook the Welcome.
     let early: Vec<(String, String)> = {
         let mut stmt = me.provider.db().prepare("SELECT device, body FROM dock_early WHERE dock = ?1 ORDER BY seq")?;
@@ -297,7 +297,7 @@ pub(super) fn take_wire(me: &Identity, trust: &Trust, from: &str, wire: Wire, do
 /// this device, and of no other person than the one pinned. A device removed since is no reason to refuse it.
 fn check_line(me: &Identity, trust: &Trust, people: &BTreeSet<String>, cut: (u64, u64), line: &Line) -> Result<(), DockError> {
     let other = trust.pins.get(&line.sender).is_some_and(|p| p.person != line.person);
-    if line.id.is_empty() || line.id.len() > 128 || line.sender.len() > 64 || line.text.len() > BODY_MAX || line.sender == me.id() || other || !people.contains(&line.person) || (line.repair, line.epoch) > cut || line.n > i64::MAX as u64 || line.at < 0 {
+    if !is_message_id(&line.id) || line.sender.len() > 64 || line.text.len() > BODY_MAX || line.sender == me.id() || other || !people.contains(&line.person) || (line.repair, line.epoch) > cut || line.n > i64::MAX as u64 || line.at < 0 {
         return Err(DAMAGED);
     }
     Ok(())
@@ -352,18 +352,24 @@ pub(super) fn expire_before(me: &Identity, before: i64) -> Result<(), DockError>
         for table in ["dock_copies_out", "dock_copies_in"] {
             me.provider.db().execute(&format!("UPDATE {table} SET state = 'closed', manifest = NULL WHERE manifest IS NOT NULL AND made < ?1"), [before])?;
         }
+        // A copy that never came: this device no longer waits for it (`WAITS`).
+        me.provider.db().execute("UPDATE dock_copies_in SET state = 'closed' WHERE state = 'open' AND made < ?1", [before])?;
         me.provider.db().execute("DELETE FROM dock_early WHERE at < ?1", [before])?;
         Ok(())
     })?;
     sweep(me)
 }
 
-/// The copies this device still has to seal, the most recently used dock first.
+/// This device's own history of the dock is still to come: a copy sealed now would lack it, and all of it would follow
+/// as late messages, one by one.
+const WAITS: &str = "EXISTS (SELECT 1 FROM dock_copies_in i WHERE i.dock = c.dock AND i.state IN ('open', 'taking'))";
+
+/// The copies this device can seal now, the most recently used dock first.
 pub fn copies_due(me: &Identity) -> Result<Vec<Due>, DockError> {
-    let mut stmt = me.provider.db().prepare(
+    let mut stmt = me.provider.db().prepare(&format!(
         "SELECT c.dock, c.device, (SELECT coalesce(sum(length(CAST(text AS BLOB)) + 200), 0) FROM dock_messages m WHERE m.dock = c.dock) FROM dock_copies_out c
-         WHERE c.state = 'due' ORDER BY (SELECT max(at) FROM dock_messages m WHERE m.dock = c.dock) DESC",
-    )?;
+         WHERE c.state = 'due' AND NOT {WAITS} ORDER BY (SELECT max(at) FROM dock_messages m WHERE m.dock = c.dock) DESC",
+    ))?;
     let rows = stmt.query_map([], |r| Ok(Due { dock: r.get(0)?, device: r.get(1)?, bytes: r.get::<_, i64>(2)? as u64 }))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -381,7 +387,7 @@ pub fn seal_copy(me: &Identity, trust: &Trust, dock: &str, device: &str) -> Resu
     let path = file_of(me, &id, "out")?;
     let sealed = me.provider.atomic(|| {
         let db = me.provider.db();
-        let cut = db.query_row("SELECT repair, epoch FROM dock_copies_out WHERE dock = ?1 AND device = ?2 AND state = 'due'", params![dock, device], |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)));
+        let cut = db.query_row(&format!("SELECT repair, epoch FROM dock_copies_out c WHERE dock = ?1 AND device = ?2 AND state = 'due' AND NOT {WAITS}"), params![dock, device], |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)));
         let cut = cut.optional()?.ok_or(DockError::Refused("no copy is due"))?;
         let (mut bytes, mut hash) = (0u64, Sha256::new());
         each_line(me, dock, cut, |line| {
@@ -577,7 +583,7 @@ impl DockGroup {
     pub fn ask_copy_again(&mut self, me: &Identity, dock: &str) -> Result<Vec<u8>, DockError> {
         let body = me.provider.atomic(|| {
             let row = incoming(me, dock)?.ok_or(DockError::Refused("no device of mine added this one to the dock"))?;
-            me.provider.db().execute("UPDATE dock_copies_in SET state = 'open', id = NULL, manifest = NULL, got = 0 WHERE dock = ?1", [dock])?;
+            me.provider.db().execute("UPDATE dock_copies_in SET state = 'open', id = NULL, manifest = NULL, got = 0, made = ?2 WHERE dock = ?1", params![dock, now_ms()])?;
             self.seal_wire(me, Wire::Again { to: row.from, dock: dock.into() })
         })?;
         sweep(me)?;

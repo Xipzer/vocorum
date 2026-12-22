@@ -412,3 +412,55 @@ fn a_late_message_of_the_greatest_length_fits() {
     let body = r.own1.seal_wire(&r.a1.me, Wire::Late { to, dock: DOCK.into(), message }).unwrap();
     assert_eq!(r.to_phone(&body), "late");
 }
+
+/// What a changed app of the friend's can seal: `send` would refuse it.
+fn raw(b: &mut Device, n: u64, id: &str, text: &str) -> Vec<u8> {
+    let g = b.group.as_mut().unwrap();
+    let payload = serde_json::to_vec(&Payload { n, b: 0, id: id.into(), t: text.into(), r: vec![], s: None, c: None, p: String::new() }).unwrap();
+    frame(&g.group.create_message(&b.me.provider, &b.me.signer, &payload).unwrap().to_bytes().unwrap()).unwrap()
+}
+
+#[test]
+fn a_message_no_app_sends_neither_spoils_the_copy_nor_stops_the_late_ones() {
+    let (alice, bob, mut a1, mut b1, mut a2, own1, own2) = with_phone();
+    let first = b1.send("first");
+    a1.receive(&first, None);
+    let odd = [raw(&mut b1, 2, &"i".repeat(200), "a"), raw(&mut b1, 3, "", "b"), raw(&mut b1, u64::MAX, "c", "c")];
+    for body in &odd {
+        assert_eq!(out_of_step(&a1.receive(body, None)), "no message of this version");
+    }
+    let long = raw(&mut b1, 4, "long", &"x".repeat(63 * 1024));
+    let crossed = b1.send("crossed");
+    phone_in_the_dock(&alice, &mut a1, &mut a2, &mut b1);
+    let mut r = Run { alice, bob, a1, b1, a2, own1, own2 };
+    let m = r.offer();
+    assert_eq!(r.rest(&m), Progress::Landed);
+    assert_eq!(out_of_step(&r.a1.receive(&long, None)), "no message of this version");
+    r.a1.receive(&crossed, None);
+    let late = r.own1.next_late(&r.a1.me).unwrap().unwrap();
+    assert_eq!(r.to_phone(&late.body), "late");
+    assert_eq!(r.phone_texts(), ["first", "crossed"]);
+    assert!(r.b1.group.as_mut().unwrap().send(&r.b1.me, &"i".repeat(200), "a").is_err());
+}
+
+#[test]
+fn a_device_whose_own_history_is_still_coming_copies_after_it_landed() {
+    let mut r = talked(3);
+    // The phone has added a tablet of mine to the dock before its own copy landed.
+    let owed = |r: &Run| r.a2.me.provider.db().execute("INSERT OR REPLACE INTO dock_copies_out (dock, device, repair, epoch, state) VALUES (?1, 'tablet', 0, 2, 'due')", [DOCK]).unwrap();
+    owed(&r);
+    assert!(copies_due(&r.a2.me).unwrap().is_empty());
+    let m = r.offer();
+    assert!(copies_due(&r.a2.me).unwrap().is_empty());
+    assert_eq!(r.rest(&m), Progress::Landed);
+    assert_eq!(copies_due(&r.a2.me).unwrap().len(), 1);
+    assert_eq!(r.a2.me.provider.db().query_row("SELECT count(*) FROM dock_late", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    // One that never comes holds it up for seven days, no longer.
+    let mut r = talked(1);
+    owed(&r);
+    expire_before(&r.a2.me, now_ms() + 1).unwrap();
+    assert_eq!(copies_due(&r.a2.me).unwrap().len(), 1);
+    let m = seal_copy(&r.a1.me, &r.a1.trust, DOCK, r.a2.me.id()).unwrap();
+    let body = r.own1.send_copy(&r.a1.me, &m.id).unwrap();
+    assert_eq!(r.to_phone(&body), "refused");
+}
