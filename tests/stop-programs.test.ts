@@ -58,6 +58,16 @@ test('a service that is the bot is restarted and not stopped, before and after; 
   expect(keeps()).toEqual({ 'bot.service': true, 'shop.service': false })
   expect((await owner.fetch('/client/services/bot.service/stop', { method: 'POST' })).status).toBe(409)
   expect(services().list().find((s) => s.unit === 'bot.service')?.status).toBe('running')
+  // A script that becomes the bot after it was looked at, under the same number.
+  made(42, ['node', '/srv/x/kimaki/dist/cli.js'], 'shop.service', '')
+  await services().poll()
+  expect(keeps()['shop.service']).toBe(true)
+  made(43, ['node', '/srv/shop.js'], 'shop.service', '')
+  const again = JSON.parse(fs.readFileSync(file(), 'utf8'))
+  again.units[1].MainPID = 43
+  fs.writeFileSync(file(), JSON.stringify(again))
+  await services().poll()
+  expect(keeps()['shop.service']).toBe(false)
   // Between two runs, with no process to look at, it is still the bot.
   const state = JSON.parse(fs.readFileSync(file(), 'utf8'))
   Object.assign(state.units[0], { ActiveState: 'activating', SubState: 'auto-restart', MainPID: 0 })

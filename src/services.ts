@@ -298,9 +298,10 @@ export class Services {
       const invocation = u['InvocationID'] || null
       this.sampleCpu(unit, u['CPUUsageNSec'])
       const pid = Number(u['MainPID']) || null
-      // Looked at once for each process; between two runs what it was stands.
+      // Once it is one, it stays one for that process, and between two runs. One that is not is looked at again: a script
+      // that starts the bot becomes it later, under the same number.
       const was = this.running.get(unit)
-      const keeps = was && (pid === null || pid === was.pid) ? was.us : pid !== null && (unit === this.own || (await pidRunsUs(pid, process.env['VOCORUM_PROC'])))
+      const keeps = was && (pid === null || (was.us && pid === was.pid)) ? was.us : pid !== null && (unit === this.own || (await pidRunsUs(pid, process.env['VOCORUM_PROC'])))
       if (pid !== null) this.running.set(unit, { pid, us: keeps })
       const next: ServiceSummary & Private = {
         unit,

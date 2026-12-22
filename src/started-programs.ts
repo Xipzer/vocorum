@@ -30,11 +30,15 @@ const SWITCH = /^(?:-y|--yes|--bun|-s|--silent|--offline|--prefer-offline)$|=/
 
 // The hub, Kimaki and OpenCode by the file they run from.
 const OURS = /(?:^|\/)(?:kimaki|opencode|vocorum)(?:\.[cm]?js)?$|\/kimaki\/(?:dist|bin|src)\/[\w-]+\.[cm]?[jt]s$|(?:^|\/)hub\.m?[jt]s$/
-/** Whether a program is the hub, a Kimaki bot or OpenCode. */
+const KIMAKI = /(?:^|\/)kimaki(?:\.[cm]?js)?$|\/kimaki\/(?:dist|bin|src)\/[\w-]+\.[cm]?[jt]s$/
+/** Whether a program is the hub, a Kimaki bot or OpenCode. `kimaki` with the name of a command (tunnel, job run) is a tool
+ *  that an agent used: the bot has options only. */
 export function runsUs(args: string[], comm: string): boolean {
-  if (HOSTS.test(comm) || OURS.test(args[0]?.split(' ')[0] ?? '')) return true
-  const file = args.slice(1).find((arg) => !arg.startsWith('-') && SCRIPT.test(arg))
-  return RUNTIMES.test(base(args[0] ?? '').replace(/^python[\d.]*$/, 'python')) && file !== undefined && OURS.test(file)
+  const runtime = RUNTIMES.test(base(args[0] ?? '').replace(/^python[\d.]*$/, 'python'))
+  const at = runtime ? args.findIndex((arg, i) => i > 0 && !arg.startsWith('-') && SCRIPT.test(arg)) : 0
+  const file = args[at]?.split(' ')[0] ?? ''
+  if (KIMAKI.test(file) && /^[a-z]/.test(args[at + 1] ?? '')) return false
+  return HOSTS.test(comm) || OURS.test(file)
 }
 /** The same for a running one; one that cannot be read is not. */
 export const pidRunsUs = async (pid: number, root = '/proc') =>

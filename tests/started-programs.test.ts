@@ -149,5 +149,8 @@ test('the hub, a Kimaki bot and OpenCode are not stopped, nor what they run in',
   // Not by a folder's name, or a word further on.
   expect(runsUs(['node', '/src/vocorum/node_modules/vite/bin/vite.js', '--root', '/src/vocorum'], 'node')).toBe(false)
   expect(runsUs(['rg', 'x', '/src/kimaki'], 'rg')).toBe(false)
+  // A tool of Kimaki's that an agent used is not the bot.
+  for (const args of [['node', '/x/kimaki/dist/cli.js', 'tunnel', '-p', '3002'], ['kimaki', 'job', 'run', '--', 'sleep', '9']]) expect(runsUs(args, 'MainThread')).toBe(false)
+  for (const args of [['node', '/x/kimaki/dist/cli.js'], ['kimaki', '--data-dir', '/x'], ['opencode', 'serve'], ['node', '--optimize-for-size', '/x/dist/hub.mjs', 'start']]) expect(runsUs(args, 'MainThread')).toBe(true)
   fs.rmSync(path.join(root, '130'), { recursive: true })
 })
