@@ -272,13 +272,13 @@ impl Events {
     if kind == "UI_BUNDLE" || kind == "HELLO" {
       crate::bundles::check_now(app.clone());
     }
-    // What happened to the shell while the hub could not be reached is told now (reports.rs).
-    if kind == "HELLO" {
-      crate::reports::flush_soon(app.clone());
-    }
     #[cfg(feature = "dock")]
     if kind == "HELLO" || kind == "DOCK_MAIL" {
       crate::dock::look(app);
+    }
+    // What happened to the shell while the hub could not be reached is told now (reports.rs).
+    if kind == "HELLO" {
+      crate::reports::flush_soon(app.clone());
     }
     if kind == "NOTIFY" {
       let d = frame.get("d").cloned().unwrap_or(Value::Null);
