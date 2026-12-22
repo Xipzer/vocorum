@@ -155,11 +155,11 @@ test.skipIf(!ready)('let go, the row and its arrow go back together, a busy page
     expect(way.length, `on its way back: ${JSON.stringify(seen.slice(0, 12))}`).toBeGreaterThan(2)
     expect(way.some((s) => s.arrow > 0.1 && s.arrow < 0.7), `the arrow goes with it: ${JSON.stringify(seen.slice(0, 12))}`).toBe(true)
     await expect.poll(() => row.locator('.reply-swipe').count()).toBe(0)
-    // Caught half way back.
+    // Caught a quarter of its time into the way back, whatever that time is.
     await swipe(row, { dx: -60, lift: false })
     const half = await row.evaluate((r) => {
       (window as unknown as { __lift: () => void }).__lift()
-      for (const a of r.getAnimations({ subtree: true })) { a.pause(); a.currentTime = 60 }
+      for (const a of r.getAnimations({ subtree: true })) { a.pause(); a.currentTime = Number(a.effect!.getComputedTiming().duration) / 4 }
       return Math.round(r.getBoundingClientRect().left - r.parentElement!.getBoundingClientRect().left)
     })
     expect(half).toBeLessThan(rest - 8)
