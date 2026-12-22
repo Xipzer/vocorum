@@ -47,7 +47,7 @@ test.skipIf(!behaviour)('the first steps ask before copying, wait for the hub, a
   const p = await f.page('phone', {}, { ios: true })
   const answer = Promise.withResolvers<void>()
   try {
-    await rewriteState(p, s => ({ ...s, machines: [] }))
+    await rewriteState(p, s => ({ ...s, machines: [], agent: 'none' }))
     const writes: boolean[] = []
     await p.route('**/client/discord-copy', async route => {
       if (route.request().method() === 'GET') return route.fulfill({ json: { hub: false, channels: {} } })
@@ -132,7 +132,7 @@ test.skipIf(!behaviour)('a delayed first-steps read cannot undo a newer change m
   const release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>()
   let first = true
   try {
-    await rewriteState(p, s => ({ ...s, machines: [] }))
+    await rewriteState(p, s => ({ ...s, machines: [], agent: 'none' }))
     await p.route('**/client/discord-copy', async route => {
       if (first) {
         first = false
