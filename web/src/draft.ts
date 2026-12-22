@@ -354,7 +354,9 @@ export function createDraftFiles(deps: {
       deps.onLost?.(draft, k.name)
       return null
     }
-    const file = new File([blob], k.file.name, { type: k.file.type || blob.type, lastModified: k.file.lastModified })
+    // The kept file itself where it can be: a new one would be kept anew and the old one deleted, and what
+    // WebKit reads from storage cannot be read once its row is gone.
+    const file = blob instanceof File && blob.name === k.file.name && blob.type === (k.file.type || blob.type) ? blob : new File([blob], k.file.name, { type: k.file.type || blob.type, lastModified: k.file.lastModified })
     return { key: k.key, file, name: k.name, description: k.description, spoiler: k.spoiler, ...(visual(file.type) && { preview: URL.createObjectURL(file) }), ...(attachment && { attachment }) }
   }
 

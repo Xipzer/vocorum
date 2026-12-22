@@ -116,13 +116,27 @@ export async function targetDraft(box: string, action?: { keep: TargetDraft } | 
   }))
 }
 
+// A Blob WebKit reads from storage is only the way to its row's file, which goes when the row is moved, deleted or
+// written again: a note sent after a restart could not be read any more once it had its place in the chat. So a
+// recording is read whole as it leaves storage; it is a few megabytes at most.
+const whole = async (blob: Blob) => new Blob([await blob.arrayBuffer()], { type: blob.type })
+async function own(d: VoiceDraft): Promise<VoiceDraft> {
+  if (!(d.blob instanceof Blob)) return d
+  const db = await database(), identity = await keepsIdentity(db)
+  const blob = await whole(d.blob).catch(() => null)
+  if (!blob) return d
+  // Its revision still names these bytes, if it did.
+  return { ...d, blob, ...(d.revision && stamped(d, identity) && { revision: { ...d.revision, blob } }) }
+}
+
 export async function loadVoice(key: string) {
   if (memory.has(key)) return memory.get(key)
   const db = await database()
-  return new Promise<VoiceDraft | undefined>((resolve,reject) => {
+  const kept = await new Promise<VoiceDraft | undefined>((resolve,reject) => {
     const r = db.transaction('drafts').objectStore('drafts').get(key)
     r.onsuccess = () => resolve(fromStored(r.result)); r.onerror = () => reject(r.error)
   })
+  return kept && own(kept)
 }
 // A revision names the bytes it was stamped for, so an older writer copying the revision but
 // replacing the Blob is caught. Chromium gives back one Blob for a Blob stored twice in a record;
@@ -172,20 +186,24 @@ export async function listVoice(prepare?: (d: VoiceDraft) => boolean): Promise<V
   try {
     const db = await database()
     const identity = prepare ? await keepsIdentity(db) : true
-    return await new Promise<VoiceDraft[]>((resolve, reject) => {
-      const tx = db.transaction('drafts', prepare ? 'readwrite' : 'readonly'), table = tx.objectStore('drafts')
+    const rows = (check?: (d: VoiceDraft) => boolean) => new Promise<{ all: VoiceDraft[]; written: boolean }>((resolve, reject) => {
+      const tx = db.transaction('drafts', check ? 'readwrite' : 'readonly'), table = tx.objectStore('drafts')
       const r = table.getAll()
-      let rows: VoiceDraft[] = []
+      const out = { all: [] as VoiceDraft[], written: false }
       r.onsuccess = () => {
-        rows = (r.result as VoiceDraft[]).map((d) => fromStored(d)!)
+        out.all = (r.result as VoiceDraft[]).map((d) => fromStored(d)!)
         // Give installed notes an identity before offering their controls.
-        if (prepare) for (const d of rows) if (prepare(d) && !stamped(d, identity)) {
+        if (check) for (const d of out.all) if (check(d) && !stamped(d, identity)) {
           d.revision = revisionOf(d)
           table.put(stored(d))
+          out.written = true
         }
       }
-      tx.oncomplete = () => resolve(rows); tx.onabort = () => reject(tx.error)
+      tx.oncomplete = () => resolve(out); tx.onabort = () => reject(tx.error)
     })
+    const read = await rows(prepare)
+    // A row just written again is read again: the Blob it was read with is gone (own).
+    return await Promise.all((read.written ? await rows() : read).all.map(own))
   } catch {
     return [...memory.values()]
   }
@@ -302,7 +320,8 @@ export async function recoverVoice(box: string) {
         r.onsuccess = () => resolve((r.result as unknown[]).map(unpack).filter((b): b is Blob => Boolean(b))); r.onerror = () => reject(r.error)
       })
       if (!chunks.length || session !== generation || !current()) return
-      const blob = new Blob(chunks, { type: chunks[0]!.type || 'audio/webm' })
+      // Read whole (own): the pieces go as the recording is saved.
+      const blob = await whole(new Blob(chunks, { type: chunks[0]!.type || 'audio/webm' }))
       const d = { key: heldKey(box, nonce), nonce, blob, name: voiceFile(blob), reason: 'Recording was interrupted.' }
       await saveVoice(d.key, d, undefined, nonce)
       recovered.push(d)

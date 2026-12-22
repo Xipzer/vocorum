@@ -1,7 +1,9 @@
 // The first thing he attaches or records after the app starts is still itself when the app was ended and opened
 // again. As the app starts it asks its storage a question with a Blob of one byte (voiceDraft.ts, keepsIdentity),
 // and WebKit, the engine of the Mac, iPhone and iPad apps, gave that byte's file to the next Blob kept: nothing
-// showed until the app was ended, and then the picture or the note was a "?".
+// showed until the app was ended, and then the picture, the note or the recording's first piece was a "?".
+// And what is read back stays readable while he works with it: WebKit's Blob from storage is only the way to its
+// row's file, so a note sent, or a file saved again, after a restart could not be read or uploaded any more.
 // Real IndexedDB in a profile on disk, ended and opened again; Chromium as the control; synthetic bytes.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -22,15 +24,78 @@ beforeAll(async () => {
   profiles = fs.mkdtempSync(path.join(os.tmpdir(), 'kept-bytes-'))
   const bundle = await build({ bundle: true, write: false, format: 'iife', define: { 'process.env.NODE_ENV': '"production"' },
     stdin: { resolveDir: path.resolve(import.meta.dirname, '../web/src'), contents: `
+      import { store } from './store.ts'
+      import { api } from './api.ts'
+      import { deliverVoice } from './voice-outbox.ts'
+      import { createDraftFiles } from './draft.ts'
       import { bindInput, draftOf, inputHub } from './input-owner.ts'
-      import { listVoice, loadFiles, loadVoice, saveFiles, saveVoice, sentKey, targetDraft, voiceKey } from './voiceDraft.ts'
+      import { heldKey, listVoice, loadFiles, loadVoice, recordVoice, recoverVoice, saveFiles, saveVoice, sentKey, targetDraft, voiceKey } from './voiceDraft.ts'
       const me = { id: '31', username: 'Reader' }, channel = '71'
-      const state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: channel, type: 0 }], threads: [], features: [] }
-      bindInput(state)
+      const state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: channel, type: 0 }], threads: [], features: ['message-nonce'] }
+      bindInput(state); store.data.state = state; store.data.messages = { [channel]: { list: [], loading: false, hasMore: false } }
       const box = voiceKey(inputHub(state), me.id, channel), draft = draftOf(channel), nonce = '505'
       const audio = (words) => new Blob([words], { type: 'audio/mp4' })
       const text = async (blob) => blob ? await blob.text() : null
+      const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+      const held = heldKey(box, nonce), sent = (n) => sentKey(box, n)
+      const note = (key, words, more) => ({ key, nonce: key.split(':').pop(), name: 'voice-message.m4a', blob: audio(words), meta: { durationSecs: 2, waveform: '' }, ...more })
+      const listed = async (key) => (await listVoice()).find((d) => d.key === key)
+      // What the hub is sent: each upload's sound, then its message.
+      const hub = []; let id = 1000
+      api.upload = async (blob) => { hub.push(await text(blob)); return { id: String(++id) } }
+      api.send = async (_, b) => { hub.push(b.nonce); return { id: String(++id), channel_id: channel, nonce: b.nonce, content: '', author: me, attachments: [{ id: b.attachmentIds[0] }], timestamp: new Date().toISOString() } }
       window.scene = {
+        async send() { const how = await deliverVoice(await loadVoice(held)); return [how, ...hub, (await listVoice()).length] },
+        async online() { window.dispatchEvent(new Event('online')); while ((await listVoice()).length) await pause(50); return hub },
+        // Notes and files met again after a restart, each step as the app takes it.
+        again: {
+          // Send on one the microphone cut short: its place in the chat, its upload, its receipt.
+          held: {
+            keep: () => saveVoice(held, note(held, 'cut short')),
+            use: async () => {
+              let d = { ...await loadVoice(held), key: sent(nonce), wanted: true }
+              await saveVoice(d.key, d, held)
+              const heard = [await text(d.blob)], before = await listed(d.key)
+              d = { ...before, attachment: '9' }
+              heard.push(await saveVoice(d.key, d, undefined, undefined, { draft: before }))
+              const last = await listed(d.key)
+              return [...heard, last.attachment, await text(last.blob)]
+            },
+          },
+          // Two that waited for the hub go by themselves, the older one first.
+          waiting: {
+            keep: async () => { await saveVoice(sent('501'), note(sent('501'), 'older', { wanted: true })); await saveVoice(sent('502'), note(sent('502'), 'newer', { wanted: true })) },
+            use: async () => {
+              const heard = []
+              for (const key of [sent('501'), sent('502')]) {
+                const d = await listed(key)
+                heard.push(await saveVoice(key, { ...d, posted: ['9'] }, undefined, undefined, { draft: d }), await text(d.blob))
+              }
+              return heard
+            },
+          },
+          recovered: {
+            keep: async () => { const r = recordVoice(box, nonce, () => {}); r.append(audio('first piece, ')); r.append(audio('second piece')); await pause(300) },
+            use: async () => [await text((await recoverVoice(box))[0].blob), await text((await loadVoice(held)).blob)],
+          },
+          // A file that waits for the hub: its first try after the restart does not reach it, the second does.
+          file: {
+            keep: () => window.scene.keep.file(),
+            use: async () => {
+              const heard = []
+              const files = createDraftFiles({
+                unreached: (e) => e.message === 'away', fetchBack: async () => undefined,
+                keep: { load: loadFiles, save: (key, list, mine) => saveFiles(key, list, undefined, mine) },
+                upload: async (file, filename) => { heard.push(await text(file)); if (heard.length === 1) throw new Error('away'); return { id: '9', filename, size: file.size } },
+              })
+              await files.restore(draft)
+              await pause(300); await files.flushed()
+              files.resume()
+              await pause(300); await files.flushed()
+              return [...heard, files.list(draft)[0].attachment?.id, !!files.list(draft)[0].unsaved]
+            },
+          },
+        },
         // As voice-outbox.ts does when the app opens and at each try to send.
         start: () => listVoice(() => false),
         // What builds up to this one asked, and left.
@@ -46,11 +111,13 @@ beforeAll(async () => {
         keep: {
           file: () => saveFiles(draft, [{ key: 'f1', name: 'shot.txt', description: '', spoiler: false, file: { name: 'shot.txt', type: 'text/plain', lastModified: 1 }, blob: new File(['a file waiting'], 'shot.txt', { type: 'text/plain', lastModified: 1 }) }]),
           note: () => saveVoice(sentKey(box, nonce), { key: sentKey(box, nonce), nonce, name: 'voice-message.m4a', blob: audio('a note waiting'), wanted: true }),
+          recording: async () => { const r = recordVoice(box, nonce, () => {}); r.append(audio('first piece, ')); r.append(audio('second piece')); await new Promise((done) => setTimeout(done, 300)) },
           command: () => targetDraft(box, { keep: { id: 't1', text: '', body: '{}', files: [{ key: 'f1', name: 'plan.txt', bytes: new Blob(['a command\\'s file']), upload: '', description: '' }] } }),
         },
         read: {
           file: async () => text((await loadFiles(draft))?.[0].blob),
           note: async () => text((await loadVoice(sentKey(box, nonce)))?.blob),
+          recording: async () => { await recoverVoice(box); return text((await loadVoice(heldKey(box, nonce)))?.blob) },
           command: async () => text((await targetDraft(box))?.files[0].bytes),
         },
       }
@@ -73,7 +140,7 @@ async function opened<T>(engine: Engine, profile: string, run: (p: Page) => Prom
     return await run(p)
   } finally { await c.close() }
 }
-const kinds = { file: 'a file waiting', note: 'a note waiting', command: "a command's file" }
+const kinds = { file: 'a file waiting', note: 'a note waiting', recording: 'first piece, second piece', command: "a command's file" }
 
 for (const engine of ['chromium', 'webkit'] as const) {
   for (const [kind, words] of Object.entries(kinds)) test.skipIf(!engines[engine])(`the first ${kind} kept after a start is whole after the app was ended: ${engine}`, async () => {
@@ -81,7 +148,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
     await opened(engine, profile, async (p) => {
       await p.evaluate('scene.start()')
       await p.evaluate(`scene.keep.${kind}()`)
-      expect(await p.evaluate(`scene.read.${kind}()`)).toBe(words)
+      expect(await p.evaluate(`scene.read.${kind}()`)).toBe(kind === 'recording' ? null : words)
     })
     expect(await opened(engine, profile, (p) => p.evaluate(`scene.read.${kind}()`))).toBe(words)
   }, 60_000)
@@ -92,4 +159,21 @@ for (const engine of ['chromium', 'webkit'] as const) {
     await opened(engine, profile, (p) => p.evaluate('scene.keep.file()'))
     expect(await opened(engine, profile, (p) => p.evaluate('scene.read.file()'))).toBe(kinds.file)
   }, 60_000)
+
+  const whole = {
+    held: ['cut short', true, '9', 'cut short'], waiting: [true, 'older', true, 'newer'],
+    recovered: ['first piece, second piece', 'first piece, second piece'], file: ['a file waiting', 'a file waiting', '9', false],
+  }
+  for (const [kind, heard] of Object.entries(whole)) test.skipIf(!engines[engine])(`${kind}: used after a restart, it can be read at every step: ${engine}`, async () => {
+    const profile = fs.mkdtempSync(path.join(profiles, `${engine}-`))
+    await opened(engine, profile, async (p) => { await p.evaluate('scene.start()'); await p.evaluate(`scene.again.${kind}.keep()`) })
+    expect(await opened(engine, profile, async (p) => { await p.evaluate('scene.start()'); return await p.evaluate(`scene.again.${kind}.use()`) })).toEqual(heard)
+  }, 60_000)
+
+  // The same all the way: his press on the first, and the page's own try, as it finds the hub, for the two.
+  for (const [kind, how, sent] of [['held', 'send', ['sent', 'cut short', '505', 0]], ['waiting', 'online', ['older', '501', 'newer', '502']]] as const) test.skipIf(!engines[engine])(`${kind}: sent after a restart, the hub gets its sound: ${engine}`, async () => {
+    const profile = fs.mkdtempSync(path.join(profiles, `${engine}-`))
+    await opened(engine, profile, async (p) => { await p.evaluate('scene.start()'); await p.evaluate(`scene.again.${kind}.keep()`) })
+    expect(await opened(engine, profile, (p) => p.evaluate(`scene.${how}()`))).toEqual(sent)
+  }, 20_000)
 }
