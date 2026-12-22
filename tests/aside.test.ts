@@ -29,7 +29,7 @@ function readsHere() {
   const here: string[] = []
   const all = StatementSync.prototype.all
   vi.spyOn(StatementSync.prototype, 'all').mockImplementation(function (this: StatementSync, ...args) {
-    if (/message_fts.*MATCH|FROM message_index i WHERE/s.test(this.sourceSQL)) here.push(this.sourceSQL)
+    if (/message_fts.*MATCH|FROM message_index (i )?WHERE/s.test(this.sourceSQL)) here.push(this.sourceSQL)
     return all.apply(this, args)
   })
   return here

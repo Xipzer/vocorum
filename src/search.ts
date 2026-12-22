@@ -1,7 +1,7 @@
 // Code by ~Xipzer
 import { getMessageVisibleText } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
-import type { InStatement } from './sqlite.ts'
+import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 import { isVoice } from './mirror-voice.ts'
 import { displayText } from './secret-patterns.ts'
@@ -22,6 +22,10 @@ const SCHEMA = [
     pinned INTEGER NOT NULL
   )`,
   'CREATE INDEX IF NOT EXISTS message_index_channel ON message_index (channel_id, ts)',
+
+  'CREATE INDEX IF NOT EXISTS message_index_attached ON message_index (ts) WHERE has_image = 1 OR has_video = 1 OR has_file = 1 OR has_voice = 1',
+  'CREATE INDEX IF NOT EXISTS message_index_linked ON message_index (ts) WHERE has_link = 1',
+  'CREATE INDEX IF NOT EXISTS message_index_pinned ON message_index (ts) WHERE pinned = 1',
   `CREATE VIRTUAL TABLE IF NOT EXISTS message_fts USING fts5(body, content='', contentless_delete=1, tokenize = 'unicode61 remove_diacritics 2')`,
 
   `CREATE TABLE IF NOT EXISTS message_mentions (message_id TEXT NOT NULL, user_id TEXT NOT NULL, ts INTEGER NOT NULL, channel_id TEXT NOT NULL, PRIMARY KEY (message_id, user_id))`,
@@ -36,6 +40,21 @@ const DISMISSALS = 'CREATE TABLE IF NOT EXISTS mention_dismissals (user_id TEXT 
 const NOT_DISMISSED = 'NOT EXISTS (SELECT 1 FROM mention_dismissals d WHERE d.user_id = message_mentions.user_id AND d.message_id = message_mentions.message_id)'
 const META = `CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
 const TOTAL_CAP = 5000
+
+const HAS: Record<string, string> = {
+  file: 'i.has_file = 1',
+  image: 'i.has_image = 1',
+  video: 'i.has_video = 1',
+  media: '(i.has_image = 1 OR i.has_video = 1)',
+  attachment: '(i.has_image = 1 OR i.has_video = 1 OR i.has_file = 1 OR i.has_voice = 1)',
+  link: 'i.has_link = 1',
+  pin: 'i.pinned = 1',
+  pinned: 'i.pinned = 1',
+}
+
+const BOUND_CAP = 20_000
+
+const FEW = 5000
 
 const WRITE_AFTER_MS = 1000
 
@@ -385,10 +404,20 @@ export class SearchIndex {
   async search(input: string, { userId, channels, offset = 0, limit = 25, order = 'newest', context = false }: { userId: string; channels: Set<string>; offset?: number; limit?: number; order?: 'newest' | 'oldest' | 'relevance'; context?: boolean }) {
     await this.settle()
     const query = parseQuery(input)
-    const where: string[] = ['i.channel_id IN (SELECT value FROM json_each(?))']
-    const args: Array<string | number> = [JSON.stringify([...channels])]
-    const filters = where.length
     const fts = ftsExpression(query)
+    const scope = await this.channelScope(query.in)
+    const held = query.has.flatMap((has) => HAS[has] ?? [])
+    const places = JSON.stringify(scope ? scope.filter((id) => channels.has(id)) : [...channels])
+
+    const span = fts || scope ? (await this.db.executeAside({
+      sql: `SELECT count(*) AS n, CAST(min(id) AS TEXT) AS first, CAST(max(id) AS TEXT) AS last FROM (SELECT id FROM message_index WHERE channel_id IN (SELECT value FROM json_each(?)) AND ts >= ? AND ts < ? LIMIT ${BOUND_CAP})`,
+      args: [places, query.after ?? 0, query.before ?? Number.MAX_SAFE_INTEGER],
+    })).rows[0]! : undefined
+    if (span && !span['n']) return { total: 0, results: [] as Array<{ messageId: string; snippet: string | null }> }
+
+    const byChat = !fts && (!held.length || (scope && Number(span!['n']) < FEW))
+    const where: string[] = [`${byChat ? '' : '+'}i.channel_id IN (SELECT value FROM json_each(?))`, ...held]
+    const args: Array<string | number> = [places]
     if (query.author) where.push(query.author === 'bot' ? 'i.bot = 1' : 'i.bot = 0')
     if (query.from.length) {
       const users = await this.hub.twin.prisma.user.findMany()
@@ -397,15 +426,6 @@ export class SearchIndex {
         .map((u) => u.id)
       where.push(`i.author_id IN (${ids.map(() => '?').join(',') || "''"})`)
       args.push(...ids)
-    }
-    const scope = await this.channelScope(query.in)
-    if (scope) {
-      where.push(`i.channel_id IN (${scope.map(() => '?').join(',') || "''"})`)
-      args.push(...scope)
-    }
-    for (const has of query.has) {
-      const test = { file: 'i.has_file = 1', image: 'i.has_image = 1', video: 'i.has_video = 1', media: '(i.has_image = 1 OR i.has_video = 1)', attachment: '(i.has_file = 1 OR i.has_image = 1 OR i.has_video = 1 OR i.has_voice = 1)', link: 'i.has_link = 1', pin: 'i.pinned = 1', pinned: 'i.pinned = 1' }[has]
-      if (test) where.push(test)
     }
     if (query.mentionsMe) {
       where.push(`i.id IN (SELECT CAST(message_id AS INTEGER) FROM message_mentions WHERE user_id = ? AND ${NOT_DISMISSED})`)
@@ -419,23 +439,35 @@ export class SearchIndex {
       where.push('i.ts >= ?')
       args.push(query.after)
     }
-    if (where.length === filters && !fts) return { total: 0, results: [] as Array<{ messageId: string; snippet: string | null }> }
+    if (where.length === 1 && !scope && !fts) return { total: 0, results: [] as Array<{ messageId: string; snippet: string | null }> }
     const clause = where.join(' AND ')
     const direction = order === 'oldest' ? 'ASC' : 'DESC'
+    limit = Math.min(limit, 50)
 
-    const textOrder = order === 'relevance' ? 'f.rank, f.rowid DESC' : `f.rowid ${direction}`
+    const count = async (from: string, args: InValue[]) => Number((await this.db.executeAside({ sql: `SELECT count(*) n FROM (SELECT 1 FROM ${from} LIMIT ${TOTAL_CAP})`, args })).rows[0]!['n'])
+    const list = async (from: string, order: string, limit: number, offset: number, args: InValue[]) =>
+      (await this.db.executeAside({ sql: `SELECT CAST(i.id AS TEXT) AS message_id FROM ${from} ORDER BY ${order} LIMIT ? OFFSET ?`, args: [...args, limit, offset] })).rows.map((r) => String(r['message_id']))
+    let total: number, ids: string[]
+    if (fts) {
 
-    const from = fts ? 'message_fts f JOIN message_index i ON i.id = f.rowid' : 'message_index i'
-    const match = fts ? 'f.message_fts MATCH ? AND ' : ''
-    const matchArgs = fts ? [fts] : []
-    const total = Number((await this.db.executeAside({ sql: `SELECT count(*) n FROM (SELECT 1 FROM ${from} WHERE ${match}${clause} LIMIT ${TOTAL_CAP})`, args: [...matchArgs, ...args] })).rows[0]!['n'])
-    const rows = await this.db.executeAside({
-      sql: fts
-        ? `SELECT CAST(i.id AS TEXT) AS message_id FROM ${from} WHERE ${match}${clause} ORDER BY ${textOrder} LIMIT ? OFFSET ?`
-        : `SELECT CAST(i.id AS TEXT) AS message_id FROM ${from} WHERE ${clause} ORDER BY i.ts ${direction}, i.id ${direction} LIMIT ? OFFSET ?`,
-      args: [...matchArgs, ...args, Math.min(limit, 50), offset],
-    })
-    const ids = rows.rows.map((r) => String(r['message_id']))
+      const bounds = Number(span!['n']) < BOUND_CAP ? [BigInt(String(span!['first'])), BigInt(String(span!['last']))] : []
+      const from = `message_fts f JOIN message_index i ON i.id = f.rowid WHERE f.message_fts MATCH ? AND ${bounds.length ? 'f.rowid BETWEEN ? AND ? AND ' : ''}${clause}`
+      const all = [fts, ...bounds, ...args]
+      if (order === 'relevance') {
+
+        total = await count(from, all)
+        ids = await list(from, 'f.rank, f.rowid DESC', limit, offset, all)
+      } else {
+
+        const matches = await list(from, `f.rowid ${direction}`, Math.max(TOTAL_CAP, offset + limit), 0, all)
+        total = Math.min(matches.length, TOTAL_CAP)
+        ids = matches.slice(offset, offset + limit)
+      }
+    } else {
+      const from = `message_index i${byChat && held.length ? ' INDEXED BY message_index_channel' : ''} WHERE ${clause}`
+      total = await count(from, args)
+      ids = await list(from, `i.ts ${direction}, i.id ${direction}`, limit, offset, args)
+    }
     const texts = new Map(fts && ids.length ? (await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids } } })).map((m) => [m.id, bodyOf(m).shown]) : [])
     return { total, ...(total >= TOTAL_CAP && { total_capped: true }), results: ids.map((id) => ({ messageId: id, snippet: fts && texts.has(id) ? snippet(texts.get(id)!, query, context ? 72 : undefined) : null })) }
   }
