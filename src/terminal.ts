@@ -13,7 +13,7 @@
 //   both        TERMINAL_END {session, code?, error?}
 //   both        bytes as binary frames: 4 bytes session number (uint32 big-endian), then the bytes
 // The app's stream is a WebSocket, /client/terminal?session=&token=: binary frames are the bytes,
-// text frames {t: "resize", cols, rows} from the app and {t: "end", reason} from the hub.
+// text frames {t: "resize", cols, rows} and {t: "end"} from the app, and {t: "end", reason} from the hub.
 
 import crypto from 'node:crypto'
 import type http from 'node:http'
@@ -369,6 +369,8 @@ export class Terminal {
           try {
             const m = JSON.parse(String(raw)) as { t?: unknown; cols?: unknown; rows?: unknown }
             if (m.t === 'resize') this.toBot(s, 'TERMINAL_RESIZE', { cols: size(m.cols, 80), rows: size(m.rows, 24) })
+            // Before the stream's own close, which says only that the app went.
+            else if (m.t === 'end') void this.end(s, 'Ended from the app')
           } catch {}
         })
         // The app closing ends the session.

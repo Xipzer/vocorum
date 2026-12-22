@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { inShell } from './terminal-live.ts'
 
 // Tag only entries visited by this window. history.length also counts earlier pages and
 // forward entries, so it can't tell either button whether it can go anywhere.
@@ -24,7 +25,8 @@ export function HistoryButtons({ mac }: { mac: boolean }) {
       if (back ? cursor > 0 : cursor < last) history.go(back ? -1 : 1)
     }
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.shiftKey) return
+      // In a shell Alt with an arrow goes by words.
+      if (e.defaultPrevented || e.ctrlKey || e.shiftKey || inShell(e.target)) return
       const pair = mac && e.metaKey && !e.altKey ? ['[', ']'] : !e.metaKey && e.altKey ? ['ArrowLeft', 'ArrowRight'] : []
       if (!pair.includes(e.key)) return
       e.preventDefault()

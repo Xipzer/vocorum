@@ -1,0 +1,274 @@
+// Terminal: a shell on one of his machines, on a page of its own (docs/terminal.md). Until a machine is ready its card
+// says the one next step; a running shell has a red bar, and everywhere else in the app a red mark with End (ShellMark).
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { ApiError, call } from './api.ts'
+import { MachineFace } from './Accounts.tsx'
+import { useAskAgent } from './AskAgent.tsx'
+import { ChannelsButton } from './ChannelsButton.tsx'
+import { useCopyMark } from './clipboard.tsx'
+import { Icon, type IconName } from './icons.tsx'
+import { Empty } from './Panels.tsx'
+import { sessionActions } from './Sheet.tsx'
+import { canConfirm, confirmed } from './step-up.ts'
+import { store, useMachineName, useStore } from './store.ts'
+import { endShell, openShell, pickShell, pressKey, shellLeft, shellText, showShell, TERMINAL_FEATURE, TERMINAL_ROUTE, terminalUrl, usePicked, useShells, type Shell, type ShellKey } from './terminal-live.ts'
+import { dateTime } from './text.ts'
+import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
+
+type Status = { hub_on: boolean; machine_on: boolean; online: boolean; level_ok: boolean; session: { opened_at: number; device: string } | null }
+type Entry = { session: string; kind: 'open' | 'command' | 'close'; text: string | null; device: string; at: number }
+
+const ABSENT: Status = { hub_on: false, machine_on: false, online: false, level_ok: true, session: null }
+
+// The hub's refusal codes, in his words.
+const REASON: Record<string, string> = {
+  hub_off: 'The terminal is off for this machine on the hub.',
+  machine_off: 'The terminal is off on the machine itself.',
+  offline: 'The machine is offline.',
+  level: 'The terminal opens once every browser has to pair with this hub (security level 3).',
+  not_private: 'Open the app over your private network to use the terminal.',
+}
+// A passkey he put away himself is not a failure.
+const said = (e: unknown) => (e instanceof ApiError && e.reason && REASON[e.reason]) || (e instanceof Error ? (/^(NotAllowed|Abort)Error$/.test(e.name) ? null : e.message) : String(e))
+
+/** What a terminal event is about, whatever the case of the machine's name. */
+const about = (machine: string, data: unknown) => (data as { machine?: string } | undefined)?.machine?.toLowerCase() === machine.toLowerCase()
+
+function useStatus(machine: string) {
+  const [status, setStatus] = useState<Status | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false)
+  const read = useCallback(() => call<Status>(terminalUrl(machine)).then((s) => { setStatus(s) }, (e) => {
+    // It has a category here, but no bot of it has ever come.
+    if (e instanceof ApiError && e.status === 404) setStatus(ABSENT)
+    else setProblem(said(e))
+  }), [machine])
+  useEffect(() => {
+    void read()
+    const off = store.onEvent((type, data) => { if (type === 'TERMINAL_UPDATE' && about(machine, data)) void read() })
+    return () => void off()
+  }, [read, machine, online])
+  // The machine's own switch is turned on there: nothing tells the app, so it looks while it waits for it.
+  const waits = Boolean(status?.hub_on && (!status.machine_on || !status.online))
+  useEffect(() => {
+    if (!waits) return
+    const timer = window.setInterval(() => { if (!document.hidden) void read() }, 4000)
+    return () => window.clearInterval(timer)
+  }, [waits, read])
+  return { status, problem, setProblem, read }
+}
+
+function Command({ text }: { text: string }) {
+  const { copied, copy } = useCopyMark()
+  return (
+    <button type="button" className="tm-command" onClick={() => void copy(text)} aria-label={`Copy ${text}`}>
+      <code>{text}</code>
+      <Icon name={copied ? 'check' : 'copy'} size={18} />
+    </button>
+  )
+}
+
+/** One machine and its one next step. */
+function Setup({ machine, onLevel }: { machine: string; onLevel: (ok: boolean) => void }) {
+  const name = useMachineName()(machine)
+  const { status, problem, setProblem, read } = useStatus(machine)
+  const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false) && status?.online === true
+  const [busy, setBusy] = useState(false)
+  const level = status && status !== ABSENT ? status.level_ok : undefined
+  useEffect(() => { if (level !== undefined) onLevel(level) }, [level, onLevel])
+  const act = async (run: () => Promise<unknown>) => {
+    setBusy(true)
+    setProblem(null)
+    try { await run() } catch (e) { setProblem(said(e)) } finally { setBusy(false); void read() }
+  }
+  const url = terminalUrl(machine)
+  const turn = (on: boolean) => act(() => on
+    ? confirmed(`${url}/confirm`, { action: 'switch' }, { route: url, method: 'PUT', body: { on } })
+    : call(url, { method: 'PUT', json: { on } }))
+  const waits = status?.hub_on && online && !status.machine_on
+  const ready = status?.hub_on && online && status.machine_on
+  const words = !status ? '' : !online ? 'Offline' : !status.hub_on ? 'Off' : waits ? `On in the hub. Run this on ${name} too`
+    : status.session ? `Open on ${status.session.device} since ${dateTime(status.session.opened_at)}. Opening it here ends that one.` : 'Ready'
+  const off = busy || !canConfirm() || status?.level_ok === false
+  return (
+    <li className="tm-machine" aria-label={name}>
+      <MachineFace machine={machine} />
+      <span className="tm-machine-words">
+        <b>{name}</b>
+        <span>{words}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}>Turn off</button></>}</span>
+      </span>
+      {ready && <button type="button" className="button primary medium" disabled={off} aria-label={`Open on ${name}`} onClick={() => void act(() => openShell(machine).then(() => pickShell(machine)))}>Open</button>}
+      {online && !status.hub_on && <button type="button" className="button medium" disabled={off} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Icon name="key" size={18} /> Turn on</button>}
+      {waits && <Command text="kimaki terminal on" />}
+      {problem && <p className="tm-problem" role="alert">{problem}</p>}
+    </li>
+  )
+}
+
+/** What ran, the newest first: on one machine, or on them all. */
+function Record({ machines }: { machines: string[] }) {
+  const machineName = useMachineName()
+  const [entries, setEntries] = useState<Array<Entry & { machine: string }> | null>(null)
+  const key = machines.join('\n')
+  useEffect(() => {
+    let live = true
+    const read = () => void Promise.all(machines.map((machine) => call<{ entries: Entry[] }>(`${terminalUrl(machine)}/history`).then((r) => r.entries.map((e) => ({ ...e, machine })), () => [])))
+      .then((all) => { if (live) setEntries(all.flat().sort((a, b) => b.at - a.at)) })
+    read()
+    const off = store.onEvent((type, data) => { if (type === 'TERMINAL_UPDATE' && machines.some((m) => about(m, data))) read() })
+    return () => { live = false; void off() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  if (!entries) return null
+  if (!entries.length) return <Empty icon="clock" title="Nothing has run yet">Commands from the terminal are kept here, with secrets masked.</Empty>
+  return (
+    <ol className="tm-record" aria-label="What ran">
+      {entries.map((e, i) => (
+        <li key={i} className={e.kind}>
+          <span className="num">{dateTime(e.at)}</span>
+          {machines.length > 1 && <span className="tm-record-machine">{machineName(e.machine)}</span>}
+          <span>{e.kind === 'command' ? <code>{e.text}</code> : e.kind === 'open' ? `Opened from ${e.device}` : e.text ?? 'Ended'}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function Left({ shell }: { shell: Shell }) {
+  const [, turn] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => turn((n) => n + 1), 10_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return <span className="tm-left num">{shellLeft(shell)}</span>
+}
+
+function End({ shell }: { shell: Shell }) {
+  const name = useMachineName()(shell.machine)
+  return <button type="button" className="tm-end" aria-label={`End the shell on ${name}`} onClick={() => endShell(shell.machine)}>End</button>
+}
+
+function Screen({ shell }: { shell: Shell }) {
+  const box = useRef<HTMLDivElement>(null)
+  // A computer's keys go to it at once; on a phone the keyboard waits for a tap.
+  useLayoutEffect(() => showShell(shell.machine, box.current!, isDesktop()), [shell.machine, shell.startedAt])
+  return <div className="tm-screen" ref={box} />
+}
+
+const KEYS: Array<{ key: ShellKey; label?: string; icon?: IconName; name?: string; again?: true }> = [
+  { key: 'esc' }, { key: 'tab' }, { key: 'ctrl' }, { key: '|', name: 'Pipe' }, { key: '/', name: 'Slash' }, { key: '-', name: 'Dash' },
+  { key: 'left', label: '←', name: 'Left', again: true }, { key: 'up', label: '↑', name: 'Up', again: true }, { key: 'down', label: '↓', name: 'Down', again: true }, { key: 'right', label: '→', name: 'Right', again: true },
+  { key: 'paste' },
+]
+/** What a phone's keyboard has not. A press never takes the keyboard away; a held arrow goes on. */
+function Keys({ shell }: { shell: Shell }) {
+  const held = useRef(0)
+  const rest = () => window.clearTimeout(held.current)
+  useEffect(() => rest, [])
+  const hold = (key: ShellKey) => { pressKey(shell.machine, key); held.current = window.setTimeout(() => hold(key), 70) }
+  const down = (key: ShellKey, again?: true) => (e: PointerEvent) => {
+    e.preventDefault()
+    if (again) held.current = window.setTimeout(() => hold(key), 400)
+  }
+  return (
+    <div className="tm-keys" role="toolbar" aria-label="Terminal keys" data-swipe="off">
+      {KEYS.map(({ key, label, name, again }) => (
+        <button type="button" key={key} aria-label={name} aria-pressed={key === 'ctrl' ? shell.ctrl : undefined} onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={down(key, again)} onPointerUp={rest} onPointerCancel={rest} onPointerLeave={rest} onClick={() => pressKey(shell.machine, key)}>{label ?? key}</button>
+      ))}
+    </div>
+  )
+}
+
+export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id: string) => void }) {
+  const offered = useStore((d) => d.state?.features?.includes(TERMINAL_FEATURE) === true)
+  const machines = useStore((d) => d.machines)
+  const machineName = useMachineName()
+  const shells = useShells(), picked = usePicked()
+  const phone = useMediaQuery(PHONE)
+  const touch = useMediaQuery('(pointer: coarse)')
+  const [record, setRecord] = useState(false)
+  const [level, setLevel] = useState(true)
+  const asking = useAskAgent()
+  const shell = shells.find((s) => s.machine === picked) ?? (picked ? undefined : shells.at(-1))
+  const names = machines.map((m) => m.name)
+  const one = shells.length > 0 && !shell && picked ? [picked] : names
+  const ask = (from: Element) => shell && asking.ask({ threads: [], text: `From a shell on ${machineName(shell.machine)}:\n\`\`\`\n${shellText(shell.machine).slice(-3000).replaceAll('```', "'''")}\n\`\`\`\nWhat is wrong here?` }, from)
+  const tool = (icon: IconName, label: string, run: (from: Element) => void, pressed?: boolean): ReactNode => (
+    <button type="button" className="icon-button" aria-label={label} title={label} aria-pressed={pressed} onClick={(e) => run(e.currentTarget)}><Icon name={icon} size={20} /></button>
+  )
+  const live = shell && !shell.ended
+  const title = live ? `Live shell on ${machineName(shell.machine)}` : shell ? `Ended on ${machineName(shell.machine)}` : 'Terminal'
+  // A phone's header is the red bar.
+  const red = phone && live && !record
+  return (
+    <section className={`chat terminal-page${red ? ' live' : ''}`} aria-label="Terminal">
+      <header className="chat-header">
+        <ChannelsButton onMenu={onMenu} />
+        <div className="chat-titles">
+          <span className="chat-title">{!phone && <Icon name="code" size={20} className="title-icon" />}{phone && !record ? title : record ? 'What ran' : 'Terminal'}</span>
+          {red && <span className="chat-sub" role="status"><Left shell={shell} /></span>}
+          {phone && shell?.ended && !record && <span className="chat-sub" role="status">{shell.ended}</span>}
+        </div>
+        {!phone && shells.length > 0 && (
+          <span className="tm-tabs" role="group" aria-label="Machines">
+            {names.map((name) => {
+              const its = shells.find((s) => s.machine === name)
+              return <button type="button" key={name} aria-pressed={(shell?.machine ?? picked) === name} data-live={its && !its.ended ? '' : undefined} onClick={() => { setRecord(false); pickShell(name) }}><i />{machineName(name)}</button>
+            })}
+          </span>
+        )}
+        <span className="chat-actions">
+          {offered && !red && tool('clock', 'What ran', () => setRecord(!record), record)}
+          {live && !phone && !record && tool('robot', 'Ask an agent about this', ask)}
+          {red && <End shell={shell} />}
+          {phone && shell?.ended && !record && <button type="button" className="button medium" onClick={() => endShell(shell.machine)}>Close</button>}
+          {!phone && tool('close', 'Close', () => { if (history.length > 1) history.back(); else onOpen('overview') })}
+        </span>
+      </header>
+      {!phone && shell && !record && (
+        <div className={`tm-bar${live ? '' : ' ended'}`} role="status">
+          <Icon name={live ? 'bolt' : 'stop'} size={18} />
+          <b>{title}</b>
+          {live ? <Left shell={shell} /> : <span className="tm-left">{shell.ended}</span>}
+          {live ? <End shell={shell} /> : <button type="button" className="button small" onClick={() => endShell(shell.machine)}>Close</button>}
+        </div>
+      )}
+      {record ? <div className="tm-body"><Record machines={shell ? [shell.machine] : one} /></div>
+        : shell ? <><Screen shell={shell} />{touch && live && <Keys shell={shell} />}</>
+          : !offered || !names.length ? <Empty icon="code" title={offered ? 'No machines connected' : 'This hub has no terminal'} />
+            : (
+              <div className="tm-body">
+                <div className="tm-setup">
+                  {level ? <p className="tm-lead">Each machine is set up once.</p>
+                    : <p className="tm-lead">{REASON['level']} <button type="button" className="link-button" onClick={() => sessionActions.settings?.('health')}>Setup and health</button></p>}
+                  <ul>{one.map((name) => <Setup key={name} machine={name} onLevel={setLevel} />)}</ul>
+                  {!canConfirm() && <p className="tm-problem">Update the app to use the terminal here, or open it from a browser.</p>}
+                  <p className="tm-rules"><Icon name="shield" size={18} />Your passkey opens each session. It ends after 15 minutes without a key, or 2 hours in all. Commands are recorded with secrets masked.</p>
+                </div>
+              </div>
+            )}
+      {asking.card}
+    </section>
+  )
+}
+
+/** Anywhere else in the app: which shells are open, the way back, and End. In the channel list, and on a phone under
+ *  the header of the page he is on (as a call is). */
+export function ShellMark({ place, current, onOpen }: { place: 'list' | 'page'; current: string | null; onOpen: (id: string) => void }) {
+  const phone = useMediaQuery(PHONE)
+  const machineName = useMachineName()
+  const live = useShells().filter((s) => !s.ended)
+  const last = live.at(-1)
+  if (!last || (place === 'page' && !phone) || (current === TERMINAL_ROUTE && (place === 'page' || !phone))) return null
+  const words = live.length === 1 ? `Live shell on ${machineName(last.machine)}` : `${live.length} live shells`
+  return (
+    <div className={`shell-mark${place === 'page' ? ' on-page' : ''}`} role="group" aria-label="Terminal" data-swipe="off">
+      <button type="button" className="shell-mark-where" title={words} onClick={() => { pickShell(last.machine); onOpen(TERMINAL_ROUTE) }}>
+        <Icon name="bolt" size={18} /><span><b>{words}</b><Left shell={last} /></span>
+      </button>
+      <button type="button" className="tm-end" aria-label={live.length === 1 ? `End the shell on ${machineName(last.machine)}` : 'End all shells'} onClick={() => { for (const s of live) endShell(s.machine) }}>{live.length === 1 ? 'End' : 'End all'}</button>
+    </div>
+  )
+}

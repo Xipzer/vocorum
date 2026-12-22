@@ -29,6 +29,9 @@ import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
 import { keptTab } from './tab-memory.ts'
 import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
+import { pageAt } from './pages.tsx'
+import { ShellMark } from './TerminalPage.tsx'
+import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
 import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
@@ -1608,7 +1611,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         // and the bottom pill sits 6px above it (Discord). During a call the voice strip
         // floats above the panel, so it is the strip the pill has to clear; while rows are
         // picked the selection's bar stands under the list, above both, and it is the bar.
-        const panel = (document.querySelector('.side-main > .bulk-bar') ?? document.querySelector('.voice-strip') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
+        const panel = (document.querySelector('.side-main > .bulk-bar') ?? document.querySelector('.sidebar > .shell-mark') ?? document.querySelector('.voice-strip') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
         const floor = panel && panel.top < box.bottom ? panel.top : box.bottom
         floorRef.current = panel ? panel.top : box.bottom
         rightRef.current = panel && dockRef.current ? dockRef.current.getBoundingClientRect().right - panel.right : 0
@@ -2391,6 +2394,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       </>
       )}
       </div>
+      <ShellMark place="list" current={current} onOpen={onOpen} />
       <VoiceStrip state={state} onOpen={onOpen} />
       <UserPanel key={store.settingsViewer()} state={state} />
       <ColumnHandle id="side" label="Channel list" />
@@ -2891,7 +2895,7 @@ function Main() {
   }, [current, state])
   // A route Back can still go to: a chat he can see, Overview, an extension's page he may open.
   const reachable = (id: string) => id === 'overview' || (id.startsWith('x:')
-    ? extensions.some(e => id === `x:${e.id}` && e.Page && (!e.ownerOnly || state?.hub_owner))
+    ? Boolean(pageAt(id, state?.hub_owner === true))
     : Boolean(store.channel(id)))
   useLayoutEffect(() => {
     if (!state) return
@@ -3333,6 +3337,8 @@ function Main() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+      // In a shell Ctrl+F goes forward one letter.
+      if (e.ctrlKey && !e.shiftKey && inShell(e.target)) return
       if (e.key.toLowerCase() === 'f') {
         e.preventDefault()
         const field = document.querySelector<HTMLInputElement>('.search-panel .search-page-field input')
@@ -3482,7 +3488,7 @@ function Main() {
       </div>
     )
   const overview = current === 'overview'
-  const page = current?.startsWith('x:') ? extensions.find((e) => e.id === current.slice(2) && e.Page && (!e.ownerOnly || state.hub_owner === true)) : undefined
+  const page = pageAt(current, state.hub_owner === true)
   const jump = (channelId: string, messageId: string) => {
     if (panel && RETURNING.has(panel.kind)) leaving.current = { panel, route: current, entry: entries.at, same: channelId === current }
     setJumpTo({ channelId, messageId, nonce: Date.now() })
@@ -3672,6 +3678,7 @@ function Main() {
           run: () => setLinkSheet(profileSheet({ user }, roleSheet.at, roleSheet.channelId)),
         })) : [{ label: 'No members', disabled: true, run: () => {} }]],
       }} />}
+      <ShellMark place="page" current={current} onOpen={open} />
       <CallPill state={state} current={channel?.id ?? null} listed={drawer} onOpen={open} />
       <TalkCall state={state} onOpen={open} />
       <LogOutHost />

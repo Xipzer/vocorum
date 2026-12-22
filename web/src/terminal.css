@@ -1,0 +1,102 @@
+/* Terminal (TerminalPage.tsx): its page, the red bar of a running shell, a phone's keys, and the mark elsewhere. */
+.terminal-page { background: var(--bg-2); }
+.terminal-page > .empty { margin: auto; }
+.tm-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.terminal-page > .chat-header > .chat-titles:has(+ .tm-tabs) { flex: none; margin-right: 8px; }
+.terminal-page > .chat-header > .tm-tabs + .chat-actions { margin-left: auto; }
+.tm-tabs > button { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: var(--r-control); font: 500 14px/20px var(--font); color: var(--text-muted); }
+.tm-tabs > button > i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+.tm-tabs > button[data-live] > i { background: var(--danger); }
+.tm-tabs > button[aria-pressed='true'] { background: var(--fill-press); color: var(--text-strong); }
+@media (hover: hover) { .tm-tabs > button:hover { background: var(--fill-hover); color: var(--text-strong); } }
+
+.tm-bar { flex: none; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px 4px 16px; background: var(--shell-red); color: #fff; font: 400 13px/18px var(--font); }
+.tm-bar > b { font-weight: 600; }
+.tm-left { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-bar.ended { background: var(--fill-control); color: var(--text); }
+.tm-bar.ended > b { color: var(--text-strong); }
+:root { --shell-red: #d22d39; --shell-red-press: #96202a; }
+.tm-end { position: relative; flex: none; height: 28px; padding: 0 12px; border-radius: var(--r-control); background: var(--shell-red-press); color: #fff; font: 600 13px/18px var(--font); }
+@media (hover: hover) { .tm-end:hover { background: color-mix(in srgb, var(--shell-red-press) 80%, #000); } }
+.tm-end:focus-visible, .shell-mark-where:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+@media (pointer: coarse) { .tm-end::before { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; } }
+
+.tm-screen { flex: 1; min-height: 0; padding: 12px 4px 0 16px; background: var(--code-bg, var(--bg-3)); }
+.tm-host { width: 100%; height: 100%; }
+
+.tm-body { flex: 1; min-height: 0; overflow-y: auto; }
+.tm-setup { width: min(640px, 100%); margin: 0 auto; padding: 48px 24px 32px; }
+.tm-lead { margin: 0 0 12px; font: 400 14px/20px var(--font); color: var(--text-muted); }
+.tm-lead .link-button { font: inherit; color: var(--link); }
+.tm-setup > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tm-machine { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
+.tm-machine > .db-face { width: 36px; height: 36px; }
+.tm-machine > .db-face .avatar.inline { font-size: 14px; }
+.tm-machine-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tm-machine-words > b { font: 600 15px/20px var(--font); color: var(--text-strong); }
+.tm-machine-words > span { min-height: 18px; font: 400 13px/18px var(--font); color: var(--text-muted); }
+.tm-machine > .button { gap: 8px; }
+.tm-command { grid-column: 2 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 0 12px; border-radius: var(--r-control); background: var(--code-bg, var(--bg-3)); color: var(--text-muted); text-align: left; }
+.tm-command > code { min-width: 0; font: 400 14px/20px var(--mono); color: var(--text-strong); overflow-wrap: anywhere; }
+@media (hover: hover) { .tm-command:hover { color: var(--text-strong); } }
+.tm-problem { grid-column: 2 / -1; margin: 0; font: 400 13px/18px var(--font); color: var(--danger-text); }
+.tm-rules { display: flex; gap: 10px; margin: 16px 4px 0; font: 400 13px/18px var(--font); color: var(--text-faint); }
+.tm-rules > svg { flex: none; }
+
+.tm-record { list-style: none; width: min(960px, 100%); margin: 0 auto; padding: 16px 24px 32px; font: 400 13px/20px var(--font); color: var(--text-muted); }
+.tm-record > li { display: flex; gap: 16px; padding: 4px 0; }
+.tm-record > li.open:not(:last-child), .tm-record > li.open:last-child { padding-bottom: 12px; }
+.tm-record > li.open + li { padding-top: 12px; box-shadow: inset 0 1px 0 var(--line); }
+.tm-record .num { flex: none; width: 13ch; color: var(--text-faint); }
+.tm-record-machine { flex: none; width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-record > li > span:last-child { min-width: 0; }
+.tm-record code { font: 400 13px/20px var(--mono); color: var(--text-strong); overflow-wrap: anywhere; }
+
+/* Above a phone's keyboard, in one row that fits the narrowest. */
+.tm-keys { flex: none; display: flex; gap: 5px; padding: 6px; background: var(--bg-3); }
+.tm-keys > button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0; border-radius: 6px; background: var(--fill-control); color: var(--text-strong); font: 500 14px/20px var(--font); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.tm-keys > button:is(:nth-child(-n + 3)) { flex-grow: 1.15; font-size: 13px; }
+.tm-keys > button:last-child { flex-grow: 1.5; font-size: 13px; }
+.tm-keys > button:active { background: var(--fill-press); }
+.tm-keys > button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent, #fff); }
+
+/* Elsewhere: above his own bar in the channel list, and a call's strip under it. */
+.shell-mark { position: absolute; left: var(--float-edge); right: var(--float-edge); bottom: calc(var(--float-foot) + var(--panel-h) + 8px); z-index: 2; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px 0 12px; border-radius: var(--float-r); background: var(--shell-red); color: #fff; }
+.shell-mark:has(~ .voice-strip) { bottom: calc(var(--float-foot) + var(--panel-h) + 72px); }
+.shell-mark-where { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 10px; text-align: left; border-radius: var(--r-control); }
+.shell-mark-where > svg { flex: none; }
+.shell-mark-where > span { display: flex; flex-direction: column; min-width: 0; font: 400 12px/16px var(--font); }
+.shell-mark-where b { min-width: 0; font: 600 13px/18px var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-shell] .sidebar .rail,
+html[data-shell] .side-main { --dock-space: calc(var(--panel-h) + 72px + env(safe-area-inset-bottom)); }
+html[data-shell][data-voice='on'] .sidebar .rail,
+html[data-shell][data-voice='on'] .side-main { --dock-space: calc(var(--panel-h) + 136px + env(safe-area-inset-bottom)); }
+/* The list folded away: the mark over the rail, its End under it; with no rail either, at the window's edge. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  html[data-side-collapsed='true'] .sidebar > .shell-mark { right: auto; width: 56px; height: auto; flex-direction: column; gap: 4px; padding: 6px 4px; }
+  html[data-side-collapsed='true'] .sidebar > .shell-mark .shell-mark-where { align-self: stretch; justify-content: center; flex: none; height: 28px; }
+  html[data-side-collapsed='true'] .sidebar > .shell-mark .shell-mark-where > span { display: none; }
+  html[data-side-collapsed='true'] .sidebar > .shell-mark .tm-end { padding: 0 6px; font-size: 12px; }
+}
+
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .terminal-page.live > .chat-header { background: var(--shell-red); color: #fff; border-bottom-color: transparent; }
+  .terminal-page.live > .chat-header :is(.chat-title, .chat-sub, .icon-button, .tm-left) { color: #fff; }
+  .terminal-page.live > .chat-header .tm-end { height: 34px; padding: 0 14px; font-size: 14px; }
+  .tm-screen { padding: 8px 0 0 12px; }
+  .tm-setup { padding: 16px 16px 32px; }
+  .tm-machine { padding: 14px 12px; }
+  .tm-command, .tm-problem { grid-column: 1 / -1; }
+  .tm-record { padding: 12px 16px 32px; }
+  .tm-record > li { flex-wrap: wrap; gap: 0 12px; }
+  .tm-record > li > span:last-child { flex: 1 0 100%; }
+  .shell-mark.on-page { position: fixed; left: 8px; right: 8px; top: calc(env(safe-area-inset-top) + var(--header) + 8px); bottom: auto; height: var(--hit); z-index: 3; }
+  .shell-mark.on-page .shell-mark-where > span { flex-direction: row; align-items: baseline; gap: 8px; }
+  .shell-mark.on-page .tm-left { flex: none; }
+  .app:has(> .shell-mark) > .chat > .chat-header { margin-bottom: calc(var(--hit) + 16px); }
+  .app:has(> .shell-mark):has(> .call-pill) > .chat > .chat-header { margin-bottom: calc(2 * var(--hit) + 24px); }
+  .shell-mark.on-page ~ .call-pill { top: calc(env(safe-area-inset-top) + var(--header) + var(--hit) + 16px); }
+}
+/* The iPhone app lays its keyboard over the page (keyboard.ts): the screen and the keys end above it. */
+.terminal-page { padding-bottom: env(safe-area-inset-bottom); }
+html[data-kb-overlay][data-kb='open'] .terminal-page { padding-bottom: var(--kb-up, 0px); }

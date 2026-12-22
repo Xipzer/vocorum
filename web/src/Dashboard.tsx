@@ -10,7 +10,7 @@ import { Icon } from './icons.tsx'
 import { useStable } from './stable.ts'
 import { OverviewBody, useNeedsYou, useWaiting } from './Overview.tsx'
 import { liveRows } from './live-rows.ts'
-import { TerminalPanel } from './Terminal.tsx'
+import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './terminal-live.ts'
 import { HubCopies } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
@@ -26,7 +26,6 @@ export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
 
 // Hubs that send each machine's numbers and Kimaki log (docs/terminal.md) list these in
 // /client/state features. Until then those parts are not drawn at all.
-export const TERMINAL_FEATURE = 'terminal'
 const useFeature = (name: string) => useStore((d) => d.state?.features?.includes(name) === true)
 
 // ---- small parts ----
@@ -72,11 +71,12 @@ function Meter({ label, value, detail, children }: { label: string; value: numbe
 }
 
 // ---- machines ----
-function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<string, Machine>; log: string | null; onLog: (name: string) => void; terminal: string | null; onTerminal: (name: string | null) => void }) {
+function Machines({ live, log, onLog, onOpen }: { live: Record<string, Machine>; log: string | null; onLog: (name: string) => void; onOpen: Open }) {
   const machines = useStore((d) => d.machines)
   const liveOn = useFeature(MACHINE_LIVE_FEATURE)
   const logOn = useLogAccess()
   const terminalOn = useFeature(TERMINAL_FEATURE)
+  const shells = useShells()
   const state = useStore((d) => d.state)
   const machineName = useMachineName()
   const { dismissed } = useNeedsYou()
@@ -120,7 +120,7 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
                 {(logOn || terminalOn) && (
                   <span className="db-machine-acts">
                     {logOn && <button type="button" className="icon-button" onClick={() => onLog(m.name)} aria-pressed={log === m.name} aria-label={`Log of ${name}`} title="Log"><Icon name="feed" size={18} /></button>}
-                    {terminalOn && <button type="button" className="icon-button" onClick={() => onTerminal(terminal === m.name ? null : m.name)} aria-pressed={terminal === m.name} aria-label={`Terminal on ${name}`} title="Terminal"><Icon name="code" size={18} /></button>}
+                    {terminalOn && <button type="button" className="icon-button" data-live={shells.some((x) => x.machine === m.name && !x.ended) || undefined} onClick={() => { pickShell(m.name); onOpen(TERMINAL_ROUTE) }} aria-label={`Terminal on ${name}`} title="Terminal"><Icon name="code" size={18} /></button>}
                   </span>
                 )}
               </div>
@@ -192,16 +192,14 @@ type MachineTab = 'stats' | 'services' | 'logs' | 'usage'
 export const MACHINE_TABS: readonly MachineTab[] = ['stats', 'services', 'logs', 'usage']
 type Open = (id: string) => void
 
-function Stats({ onLog }: { onLog: Open }) {
+function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   const machines = useStore(d => d.machines)
   const live = useMachineLive()
-  const [terminal, setTerminal] = useState<string | null>(null)
   if (!machines.length) return <Empty icon="monitor" title="No machines connected" />
   const online = machines.filter(m => m.online !== false).length
   return <>
     <h3 className="db-h">{online} of {machines.length} online</h3>
-    <Machines live={live} log={null} onLog={onLog} terminal={terminal} onTerminal={setTerminal} />
-    {terminal && <TerminalPanel key={terminal} machine={terminal} onClose={() => setTerminal(null)} />}
+    <Machines live={live} log={null} onLog={onLog} onOpen={onOpen} />
   </>
 }
 
@@ -227,7 +225,7 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
     ]} /></div>
     {tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
       <div key={tab} className={`panel-body db${tab === 'logs' ? ' logs-tab' : ''}`}>
-        {tab === 'stats' && <Stats onLog={name => { selectLogs([name]); setTab('logs') }} />}
+        {tab === 'stats' && <Stats onOpen={onOpen} onLog={name => { selectLogs([name]); setTab('logs') }} />}
         {tab === 'logs' && (logs ? <Logs logs={logs} /> : <Empty icon="feed" title="No machine logs available" />)}
         {tab === 'usage' && <Usage onOpen={onOpen} />}
       </div>
@@ -283,7 +281,6 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
   const accounts = usePlans()
   const foot = useRef<HTMLDivElement>(null)
   const logs = useMachineLogs(true, foot)
-  const [terminal, setTerminal] = useState<string | null>(null)
   const needs = useNeedsYou()
   const counts = { waiting: needs.waiting.length, failed: needs.failed.length, busy: sessionCounts(sessions).busy }
   const online = machines.filter((m) => m.online !== false).length
@@ -306,8 +303,7 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
           {accounts && accounts.length > 0 && <Tile tone={accounts.some((a) => stateOf(a) === 'stopped' && a.active) ? 'warn' : 'ok'} value={accounts.filter(hasRoom).length} label={`of ${accounts.length} accounts with room`} />}
         </div>
       </header>
-      <Machines live={live} log={logs?.length === 1 ? logs[0]!.machine : null} onLog={(name) => { selectLogs([name]); document.querySelector('.chat.overview .db-log')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }} terminal={terminal} onTerminal={setTerminal} />
-      {terminal && <TerminalPanel key={terminal} machine={terminal} onClose={() => setTerminal(null)} />}
+      <Machines live={live} log={logs?.length === 1 ? logs[0]!.machine : null} onLog={(name) => { selectLogs([name]); document.querySelector('.chat.overview .db-log')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }} onOpen={onOpen} />
       <div className="db-columns">
         <div className="db-main" {...liveRows}>
           <OverviewBody onOpen={onOpen} />

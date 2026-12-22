@@ -1,7 +1,7 @@
-// The terminal on the Dashboard in a real browser, over the private listener with a passkey: the
-// hub switch turned on with a confirm, a session opened with another, bytes both ways through a
-// fake machine shell, the red bar, End, and the record of what ran. Its colours are the theme's
-// tokens and follow a theme change. Needs `pnpm build:web` and a Playwright Chromium.
+// Terminal, a page of its own, in a real browser over the private listener with a passkey: each machine's one next
+// step, a session opened with a passkey, bytes both ways through a fake machine shell, the red bar, a shell that goes
+// on while he looks elsewhere, End, what ran, and on a phone the keys its keyboard has not. The screen's colours are
+// the theme's tokens. Needs `pnpm build:web` and a Playwright Chromium.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -11,7 +11,7 @@ import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { chromium, type Browser, type Page } from 'playwright-core'
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { startTestHub, waitFor } from './helpers.ts'
@@ -33,6 +33,7 @@ let bot: Client<true>
 let relay: WebSocket | null = null
 let browser: Browser
 let page: Page
+let phone: Page
 const typed = new Map<number, string>()
 
 function openRelay() {
@@ -44,7 +45,7 @@ function openRelay() {
       const input = b.subarray(4).toString()
       typed.set(num, (typed.get(num) ?? '') + input)
       relay!.send(Buffer.concat([b.subarray(0, 4), Buffer.from(input === '\r' ? '\r\n$ ' : input)]))
-      if (input === '\r') relay!.send(JSON.stringify({ t: 'TERMINAL_COMMAND', d: { session: num, line: typed.get(num)!.split('\r').at(-2)!.trim() } }))
+      if (input === '\r') relay!.send(JSON.stringify({ t: 'TERMINAL_COMMAND', d: { session: num, line: typed.get(num)!.split('\r').at(-2)!.replace(/\x1b\[[\d;]*[A-Z]|[\x00-\x1f]/g, '').trim() } }))
       return
     }
     const m = JSON.parse(String(raw)) as { t: string; d: { session: number } }
@@ -75,23 +76,48 @@ beforeAll(async () => {
   await bot.login(botToken)
   await up
   // The machine's category, as Kimaki makes one: the Dashboard lists the machines that have one.
-  await (await bot.guilds.fetch(hub.options.config.guildId)).channels.create({ name: MACHINE, type: ChannelType.GuildCategory })
-  // The machine's own switch is on (`kimaki terminal on` there).
-  await fetch(`${hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ features: ['terminal'] }) })
+  const guild = await bot.guilds.fetch(hub.options.config.guildId)
+  await guild.channels.create({ name: MACHINE, type: ChannelType.GuildCategory })
+  await hub.store.addBot('attic')
+  await guild.channels.create({ name: 'attic', type: ChannelType.GuildCategory })
 
   const cert = new crypto.X509Certificate(fs.readFileSync(hub.privateListener!.files.cert))
   const spki = crypto.createHash('sha256').update(cert.publicKey.export({ type: 'spki', format: 'der' })).digest('base64')
   browser = await chromium.launch({ executablePath: chromiumPath, args: [`--host-resolver-rules=MAP ${NAME} 127.0.0.1`, `--ignore-certificate-errors-spki-list=${spki}`] })
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' })
-  page = await context.newPage()
-  const cdp = await context.newCDPSession(page)
+  page = await device({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+  phone = await device({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true })
+}, 90_000)
+
+async function device(options: Parameters<Browser['newContext']>[0]) {
+  const context = await browser.newContext(options)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const p = await context.newPage()
+  const cdp = await context.newCDPSession(p)
   await cdp.send('WebAuthn.enable')
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
-  await page.goto(origin)
-  await page.getByLabel('Pairing code').fill(await hub.store.createPairing('chromium'))
-  await page.getByText('Pair this device').click()
-  await page.locator('.sidebar').waitFor({ timeout: 15_000 })
-}, 90_000)
+  await p.goto(origin)
+  await p.getByLabel('Pairing code').fill(await hub.store.createPairing(options!.isMobile ? 'phone' : 'chromium'))
+  await p.getByText('Pair this device').click()
+  await p.locator('.app > .chat').waitFor({ timeout: 15_000 })
+  return p
+}
+// The machine's own switch (`kimaki terminal on` there).
+const machineSwitch = (on: boolean) => fetch(`${hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ features: on ? ['terminal'] : ['machine-log'] }) })
+const at = (p: Page) => p.locator('.terminal-page')
+const card = (p: Page, name: RegExp) => at(p).getByRole('listitem', { name })
+const words = async (l: Locator) => (await l.innerText()).replace(/\s+/g, ' ').trim()
+const go = (p: Page, hash: string) => p.evaluate((to) => { location.hash = to }, hash)
+const shot = async (p: Page, name: string) => {
+  const dir = process.env['FOLD_SHOTS'] && process.env['HUB_SCREENSHOTS']
+  if (!dir) return
+  for (const theme of ['vocorum', 'dark', 'light']) {
+    await p.evaluate((t) => (t === 'vocorum' ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', t)), theme)
+    await p.waitForTimeout(300)
+    await p.screenshot({ path: path.join(dir, `after-terminal-${name}-${theme}.png`) })
+  }
+  await p.evaluate(() => document.documentElement.removeAttribute('data-theme'))
+}
+const said = () => [...typed.values()].at(-1) ?? ''
 
 afterAll(async () => {
   if (!ready) return
@@ -102,48 +128,76 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-test.skipIf(!ready)('the hub switch with a passkey, a session with another, bytes both ways, End, and what ran', async () => {
-  await page.evaluate(() => (location.hash = '#/overview'))
-  const terminalButton = page.locator('.db-machine').getByRole('button', { name: 'Terminal' })
-  await terminalButton.click()
-  const panel = page.getByRole('region', { name: /^Terminal on / })
-  await panel.waitFor()
-  const open = panel.getByRole('button', { name: 'Open terminal' })
-  expect(await open.isDisabled()).toBe(true)
-  await panel.getByRole('switch').click()
-  await expect.poll(() => panel.getByRole('switch').getAttribute('aria-checked')).toBe('true')
-  await expect.poll(() => open.isDisabled()).toBe(false)
-  await open.click()
-  await panel.getByRole('status').filter({ hasText: /^Live shell on / }).waitFor()
-  await panel.locator('.xterm-rows', { hasText: '$' }).waitFor()
+test.skipIf(!ready)('each machine says its one next step, and a session opens with a passkey', async () => {
+  await go(page, '#/overview')
+  await page.locator('.db-machine').getByRole('button', { name: /^Terminal on desk$/i }).click()
+  await at(page).waitFor()
+  await expect.poll(() => words(card(page, /attic/i))).toMatch(/Offline/)
+  expect(await card(page, /attic/i).getByRole('button').count()).toBe(0)
+  const desk = card(page, /desk/i)
+  await expect.poll(() => words(desk)).toMatch(/Off Turn on$/)
+  await desk.getByRole('button', { name: /^Turn on/ }).click()
+  // On in the hub: the machine's own switch is left, and the page sees it turned on there.
+  await expect.poll(() => words(desk)).toMatch(/On in the hub\. Run this on Desk too · Turn off kimaki terminal on$/)
+  await desk.getByRole('button', { name: 'Copy kimaki terminal on' }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('kimaki terminal on')
+  await shot(page, 'setup-desktop')
+  await machineSwitch(true)
+  await expect.poll(() => words(desk), { timeout: 10_000 }).toMatch(/Ready · Turn off Open$/)
+  await desk.getByRole('button', { name: /^Open on/ }).click()
+  await at(page).getByRole('status').filter({ hasText: /^Live shell on desk\s*2 h left/i }).waitFor()
+  await at(page).locator('.xterm-rows', { hasText: '$' }).waitFor()
   await page.keyboard.type('ls')
   await page.keyboard.press('Enter')
-  await waitFor(() => [...typed.values()].some((v) => v.includes('ls\r')))
-  await panel.locator('.xterm-rows', { hasText: /\$\s+ls/ }).waitFor()
-  const shots = process.env['HUB_SCREENSHOTS']
-  if (shots) {
-    await page.mouse.move(0, 0)
-    await page.screenshot({ path: path.join(shots, 'terminal-live-vocorum.png') })
-    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-    await page.waitForTimeout(300)
-    await page.screenshot({ path: path.join(shots, 'terminal-live-dark.png') })
-    await page.evaluate(() => document.documentElement.removeAttribute('data-theme'))
-  }
-  // End: the shell goes, the switches come back, and the record shows what ran.
-  await panel.getByRole('button', { name: 'End' }).click()
-  await panel.getByRole('button', { name: 'Open terminal' }).waitFor()
-  expect(await panel.locator('.xterm').count()).toBe(0)
-  await panel.locator('.tm-history summary').click()
-  await panel.locator('.tm-history code', { hasText: /^ls$/ }).waitFor()
+  await waitFor(() => said().includes('ls\r'))
+}, 60_000)
+
+test.skipIf(!ready)("the shell's keys are the shell's: Ctrl+F, Ctrl+K, Escape and Alt with an arrow; copy and paste as in a terminal", async () => {
+  await page.keyboard.press('Control+f'); await page.keyboard.press('Control+k'); await page.keyboard.press('Escape'); await page.keyboard.press('Alt+ArrowLeft')
+  await waitFor(() => said().endsWith('\x06\x0b\x1b\x1b[1;3D') || said().endsWith('\x06\x0b\x1b\x1bb'))
+  expect(await page.locator('.search-panel, .switcher').count()).toBe(0)
+  expect(await page.evaluate(() => location.hash)).toBe('#/x/terminal')
+  await page.evaluate(() => navigator.clipboard.writeText('echo pasted'))
+  await page.keyboard.press('Control+v')
+  await waitFor(() => said().endsWith('echo pasted'))
+  await page.keyboard.press('Enter')
+}, 30_000)
+
+test.skipIf(!ready)('it goes on while he looks elsewhere: a red mark in the list with the way back and End', async () => {
+  const mark = page.locator('.sidebar').getByRole('group', { name: 'Terminal' })
+  expect(await mark.count()).toBe(0)
+  await go(page, '#/overview')
+  await mark.waitFor()
+  expect(await words(mark)).toMatch(/^Live shell on desk 2 h left End$/i)
+  // The channel list ends above it, and it stands clear of his own bar.
+  const [m, bar] = [(await mark.boundingBox())!, (await page.locator('.sidebar > .user-panel').boundingBox())!]
+  expect(m.y + m.height).toBeLessThanOrEqual(bar.y)
+  await shot(page, 'elsewhere-desktop')
+  // Bytes that come meanwhile are there when he is back.
+  const num = [...typed.keys()].at(-1)!, frame = Buffer.concat([Buffer.alloc(4), Buffer.from('\r\nbuild done\r\n$ ')])
+  frame.writeUInt32BE(num, 0)
+  relay!.send(frame)
+  await mark.getByRole('button', { name: /^Live shell/ }).click()
+  await at(page).locator('.xterm-rows', { hasText: 'build done' }).waitFor()
+  await page.keyboard.type('pwd')
+  await page.keyboard.press('Enter')
+  await waitFor(() => said().includes('pwd\r'))
+  await shot(page, 'live-desktop')
+  // The list folded away: the mark is still in sight, with its End.
+  await go(page, '#/overview')
+  await mark.waitFor()
+  await page.keyboard.press('Control+b')
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset['sideCollapsed'])).toBe('true')
+  await page.waitForTimeout(400)
+  for (const b of await mark.getByRole('button').all()) { const box = (await b.boundingBox())!; expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(72); expect(box.width).toBeGreaterThanOrEqual(24) }
+  await shot(page, 'folded-desktop')
+  await page.keyboard.press('Control+b')
+  await mark.getByRole('button', { name: /^Live shell/ }).click()
 }, 60_000)
 
 test.skipIf(!ready)("the screen's colours are the theme's tokens and follow a theme change", async () => {
-  await page.locator('.db-machine').getByRole('button', { name: 'Terminal' }).click({ trial: true }).catch(() => {})
-  const panel = page.getByRole('region', { name: /^Terminal on / })
-  if (!(await panel.isVisible())) await page.locator('.db-machine').getByRole('button', { name: 'Terminal' }).click()
-  await panel.getByRole('button', { name: 'Open terminal' }).click()
   // xterm paints its theme's background on its scrolling element.
-  const viewport = panel.locator('.xterm-scrollable-element')
+  const viewport = at(page).locator('.xterm-scrollable-element')
   await viewport.waitFor()
   const bg = () => viewport.evaluate((el) => getComputedStyle(el).backgroundColor)
   const token = (name: string) =>
@@ -159,5 +213,88 @@ test.skipIf(!ready)("the screen's colours are the theme's tokens and follow a th
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
   await expect.poll(bg).toBe(await token('--code-bg'))
   await page.evaluate(() => document.documentElement.removeAttribute('data-theme'))
-  await panel.getByRole('button', { name: 'End' }).click()
+}, 30_000)
+
+test.skipIf(!ready)('what the hub itself lacks is said once, not on every machine', async () => {
+  const p = await page.context().newPage()
+  await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ json: { hub_on: false, machine_on: false, online: true, level_ok: false, session: null } }))
+  await p.goto(`${origin}/#/x/terminal`)
+  await card(p, /desk/i).getByRole('button', { name: /^Turn on for/ }).waitFor()
+  await at(p).getByText('The terminal opens once every browser has to pair with this hub (security level 3).').waitFor()
+  expect(await at(p).getByText(/security level/).count()).toBe(1)
+  // The app knows a machine is away before the hub's own list of streams does.
+  expect(await words(card(p, /attic/i))).toMatch(/Offline$/)
+  await shot(p, 'level-desktop')
+  await at(p).getByRole('button', { name: 'Setup and health' }).click()
+  await p.locator('.settings-layer').getByRole('heading', { name: /health/i }).first().waitFor()
+  await p.close()
+}, 30_000)
+
+test.skipIf(!ready)('End ends it at once, and What ran keeps the commands', async () => {
+  await at(page).getByRole('button', { name: /^End the shell/ }).click()
+  await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).waitFor()
+  expect(await page.locator('.xterm').count()).toBe(0)
+  await at(page).getByRole('button', { name: 'What ran' }).click()
+  const record = at(page).getByRole('list', { name: 'What ran' })
+  await expect.poll(async () => (await record.locator('code').allTextContents()).includes('pwd')).toBe(true)
+  await expect.poll(() => record.innerText()).toContain('Ended from the app')
+  await shot(page, 'record-desktop')
+  await at(page).getByRole('button', { name: 'What ran' }).click()
+}, 30_000)
+
+test.skipIf(!ready)('phone: the header is the red bar, the row of keys types what its keyboard has not, and the mark is under other headers', async () => {
+  // A phone opens on the list of channels, over any page: a link opens the page itself.
+  await phone.goto(`${origin}/#/x/terminal`)
+  await phone.reload()
+  const desk = card(phone, /desk/i)
+  await desk.getByRole('button', { name: /^Open on/ }).waitFor()
+  expect(await at(phone).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await shot(phone, 'setup-phone')
+  await desk.getByRole('button', { name: /^Open on/ }).tap()
+  const keys = at(phone).getByRole('toolbar', { name: 'Terminal keys' })
+  await keys.waitFor()
+  const header = at(phone).locator('.chat-header')
+  expect(await words(header.locator('.chat-titles'))).toMatch(/^Live shell on desk 2 h left$/i)
+  await at(phone).locator('.xterm-rows', { hasText: '$' }).waitFor()
+  await at(phone).locator('.tm-screen').tap()
+  typed.clear()
+  for (const key of ['tab', 'esc', 'Pipe', 'Up']) await keys.getByRole('button', { name: key, exact: true }).tap()
+  await expect.poll(() => said()).toBe('\t\x1b|\x1b[A')
+  // Ctrl holds for one key.
+  await keys.getByRole('button', { name: 'ctrl', exact: true }).tap()
+  expect(await keys.getByRole('button', { name: 'ctrl', exact: true }).getAttribute('aria-pressed')).toBe('true')
+  await phone.keyboard.type('cd')
+  await expect.poll(() => said()).toBe('\t\x1b|\x1b[A\x03d')
+  expect(await keys.getByRole('button', { name: 'ctrl', exact: true }).getAttribute('aria-pressed')).toBe('false')
+  // The keys leave the field its focus, so the keyboard stays; all are in reach, and the screen ends above them.
+  expect(await phone.evaluate(() => document.activeElement?.closest('.tm-host') !== null)).toBe(true)
+  for (const b of await keys.getByRole('button').all()) { const box = (await b.boundingBox())!; expect(box.width).toBeGreaterThanOrEqual(26); expect(box.x + box.width).toBeLessThanOrEqual(390) }
+  const [s, k] = [(await at(phone).locator('.tm-screen').boundingBox())!, (await keys.boundingBox())!]
+  expect(s.y + s.height).toBeLessThanOrEqual(k.y + 1)
+  await shot(phone, 'live-phone')
+  await go(phone, '#/overview')
+  const mark = phone.locator('.app > .shell-mark')
+  await mark.waitFor()
+  const [m, h, body] = [(await mark.boundingBox())!, (await phone.locator('.app > .chat > .chat-header').boundingBox())!, (await phone.locator('.app > .chat > .messages').boundingBox())!]
+  expect(m.y).toBeGreaterThanOrEqual(h.y + h.height)
+  expect(body.y).toBeGreaterThanOrEqual(m.y + m.height)
+  await shot(phone, 'elsewhere-phone')
+  await mark.getByRole('button', { name: /^End the shell/ }).tap()
+  await mark.waitFor({ state: 'detached' })
 }, 60_000)
+
+test.skipIf(!ready)('a shell that ends by itself says why wherever he is, and its screen stays to be read', async () => {
+  await go(page, '#/x/terminal')
+  await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
+  await at(page).locator('.xterm-rows', { hasText: '$' }).waitFor()
+  await go(page, '#/overview')
+  await page.locator('.sidebar > .shell-mark').waitFor()
+  await hub.terminal.sweep(performance.now() + 16 * 60_000)
+  await page.getByText(/^The shell on desk ended\. Ended after 15 minutes without input\.$/i).waitFor()
+  await expect.poll(() => page.locator('.sidebar > .shell-mark').count()).toBe(0)
+  await go(page, '#/x/terminal')
+  await at(page).getByRole('status').filter({ hasText: /Ended on desk\s*Ended after 15 minutes without input/i }).waitFor()
+  await at(page).locator('.xterm-rows', { hasText: '$' }).waitFor()
+  await at(page).getByRole('button', { name: 'Close', exact: true }).last().click()
+  await card(page, /desk/i).waitFor()
+}, 30_000)

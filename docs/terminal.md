@@ -3,6 +3,16 @@
 A shell on each of the hub owner's machines, inside the app, and the Dashboard's live numbers and log
 per machine. All of it is for the hub's owner only.
 
+## The page
+
+Terminal is a page of its own (`#/x/terminal`), opened from a machine's card. Until a machine is ready its card
+says the one next step: Turn on (a passkey), then the command for the machine's own switch, then Open.
+A running shell has a red bar with the time left and End. It goes on while the owner looks at something
+else in the app, with a red mark and End in the channel list, and on a phone under the page's header. Closing or
+reloading the app ends it. What ran, with secrets masked, is one button away. On a touch screen a row of keys has
+Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with what is selected on the screen, or its last
+30 lines; nothing is sent before Send.
+
 ## The rules
 
 - **Two switches.** The hub's, per machine (Settings; turning it on needs a fresh passkey or app-key
