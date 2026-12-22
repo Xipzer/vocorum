@@ -68,7 +68,7 @@ import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { FormError, PanelError } from './ErrorNote.tsx'
-import { WaitLine, Waits } from './WaitRing.tsx'
+import { Waits } from './WaitRing.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -2042,6 +2042,8 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const routineCount = routines.reduce((n, m) => n + m.routines.length, 0)
   const cached = list.length + reminders.length > 0
   const status = checkingAccess ? 'loading' : read
+  const never = useStore((d) => d.reminders === null)
+  const first = never && !cached && status !== 'ready' && status !== 'failed'
   const where = (id: string) => {
     const c = store.channel(id)
     return c ? (isDm(c) ? `@${dmName(c, store.data.state?.me.id ?? '')}` : `#${plain(c.name ?? '')}`) : 'a channel you can no longer see'
@@ -2053,9 +2055,10 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
         {status === 'failed' ? <InboxRead
           error={`Could not load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
           retry={() => { if (store.data.inboxReads?.reminders === 'failed') refresh() }}
-        /> : status !== 'ready' && (cached
-          ? <div role="status" className="panel-note"><WaitLine>Updating scheduled messages and reminders</WaitLine></div>
-          : <Outlines of="card" label="Loading scheduled messages and reminders" />)}
+        /> : status !== 'ready' && (first || !cached && !routineCount
+          ? <Outlines of="card" label="Loading scheduled messages and reminders" />
+          // Read again under what stands: heard, and it takes no room that the rows would then give back.
+          : <span role="status" className="visually-hidden">{cached ? 'Updating' : 'Loading'} scheduled messages and reminders</span>)}
         {list.length > 0 && (
           <div className="panel-section">
             Messages <span className="num">{list.length}</span>
@@ -2118,7 +2121,8 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
         {reminders.map((r) => (
           <ReminderRow key={r.id} reminder={r} due={false} fullText onJump={onJump} onOpen={onOpen} />
         ))}
-        {routines.map((m) => (
+        {/* Below what is read for the first time, they would jump to where that ends. */}
+        {!first && routines.map((m) => (
           <Fragment key={m.machine}>
             <div className="panel-section">
               Routines on {machineName(m.machine)} <span className="num">{m.routines.length}</span>
@@ -2152,7 +2156,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
             })}
           </Fragment>
         ))}
-        {routineCount > 0 && <p className="panel-note">Routines are edited in Kimaki.</p>}
+        {!first && routineCount > 0 && <p className="panel-note">Routines are edited in Kimaki.</p>}
         {status === 'ready' && !cached && routineCount === 0 && (
           <Empty icon="clock" title="Nothing scheduled">
             Right-click Send, or hold it on a phone, to post a message later.

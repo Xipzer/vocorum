@@ -39,7 +39,7 @@ afterEach(async () => {
 afterAll(async () => { await browser?.close() })
 
 async function fixture(phone: boolean, initial: Result = [], cancel?: string, snooze = false,
-  reply?: (at: number, body: { expect?: unknown } | undefined) => { status: number; json: object }) {
+  reply?: (at: number, body: { expect?: unknown } | undefined) => { status: number; json: object }, routines: object[] = []) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', hasTouch: phone,
     viewport: phone ? { width: 390, height: 844 } : { width: 1340, height: 900 } })
   let ws: WebSocketRoute, seq = 0, viewer = me, reads = 0
@@ -102,6 +102,7 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string, sn
     if (key === `/client/channels/${home.id}/pins` || [home, other].some(c => key === `/client/channels/${c.id}/messages`)) return r.fulfill({ json: { messages: [] } })
     if ([home, other].some(c => key === `/client/threads/${c.id}/live`)) return r.fulfill({ json: { runs: [] } })
     if (key === '/client/discord-copy') return r.fulfill({ json: { hub: false, channels: {} } })
+    if (key === '/client/routines' && routines.length) return r.fulfill({ json: { machines: [{ machine: 'studio', routines }] } })
     if (!/^\/client\/(overview|inbox|bookmarks|routines|hub\/update|avatars\/51000[23])$/.test(key)) return reject()
     return r.fulfill({ json: { machines: [], sessions: [], bookmarks: [], mentions: [], items: [], links: [] } })
   })
@@ -598,4 +599,18 @@ check('Scheduled read: tab return while cancelling preserves the outstanding act
   f.deletion.resolve()
   await f.empty.waitFor()
   await f.verify(1, 1)
+}, 15000)
+
+for (const phone of [false, true]) check(`Scheduled read: ${phone ? 'phone' : 'desktop'} the routines do not move while messages and reminders are read`, async () => {
+  const f = await fixture(phone, [], undefined, false, undefined, [{ id: '1', prompt: 'Water the plants', schedule: '0 9 * * *', next_run: new Date(now + 3600000).toISOString(), status: null, channel_id: home.id, thread_id: null }])
+  await f.open()
+  await f.status.waitFor({ state: 'attached' })
+  const row = f.list.locator('.reminder-row.routine')
+  const top = async () => (await row.boundingBox())!.y
+  await row.waitFor()
+  const before = await top()
+  expect(await f.empty.count()).toBe(0)
+  await f.answer(1, [])
+  await expect.poll(() => f.status.count()).toBe(0)
+  expect(await top()).toBe(before)
 }, 15000)
