@@ -326,8 +326,8 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 .attach-quick[inert] { opacity: 0; pointer-events: none; }
 .attach-quick-guard { z-index: 2; width: 56px; height: 56px; }
-/* Gone with the second half of a double tap (Composer.tsx), not a motion. */
-.attach-quick[inert] + .attach-quick-guard { visibility: hidden; transition: visibility 0s 350ms; }
+/* Gone with the second half of a double tap (Composer.tsx). Not a motion: reduced motion must not cut the wait. */
+.attach-quick[inert] + .attach-quick-guard { visibility: hidden; transition: visibility 0s 350ms !important; }
 :where(html:not([data-motion='reduce'])) .attach-quick { transition: opacity var(--move) ease-out; }
 @starting-style { :where(html:not([data-motion='reduce'])) .attach-quick { opacity: 0; } }
 .attach-sheet:has(> .attach-quick:not([inert])) .attach-photos {
