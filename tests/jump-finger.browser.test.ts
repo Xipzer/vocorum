@@ -83,6 +83,10 @@ for (const [what, moves, stays] of [
     await p.waitForTimeout(900)
     if (stays) expect(Math.abs(await left(p) - held)).toBeLessThanOrEqual(1)
     else expect(await left(p)).toBeLessThanOrEqual(1)
+    // What his own phone tells of the press, a second after it.
+    const told = await p.evaluate(() => (window as unknown as { perfLog(): { feel: Array<{ kind: string; left?: number; out?: string }> } }).perfLog().feel.filter((r) => r.kind === 'jump-landing'))
+    expect(told).toMatchObject([{ out: stays ? 'his' : 'end' }])
+    expect(Math.abs(told[0]!.left! - (stays ? held : 0))).toBeLessThanOrEqual(1)
   } finally { await p.context().close() }
 }, 60_000)
 

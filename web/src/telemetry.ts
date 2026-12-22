@@ -14,7 +14,7 @@
 
 import { appReady } from './native.ts'
 import { displayTouches } from './show-touches.ts'
-import { feltSince, onFeel, type FeltRecord, type GestureKind, type NativeKind, type ReleaseKind } from './perf.ts'
+import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecord, type NativeKind, type ReleaseKind } from './perf.ts'
 
 // Each gesture perf.ts times (GESTURE_KINDS) is an event of its own kind: `ms` from the touch to the
 // first changed frame, `c` the frames lost while it moved, `t` and `m` when the touch was. A move the
@@ -22,7 +22,7 @@ import { feltSince, onFeel, type FeltRecord, type GestureKind, type NativeKind, 
 // A sheet let go of (RELEASE_KINDS) keeps what the page decided on: `s` what the sheet did, `dy` how
 // far it had come, `sp` the last move's speed (px/ms), `gap` the ms from that move to the end of the
 // touch, `moves` the moves it saw.
-export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | GestureKind | NativeKind | ReleaseKind
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind']
 export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number }
 
 /** What the namer reads of an element: nothing that holds content. */
@@ -119,6 +119,7 @@ const LAYERS = 'dialog[open], [role="dialog"], [role="menu"], [role="listbox"], 
 // What a "felt wrong" mark takes: the gestures of the seconds before it.
 export const FELT_MS = 10_000
 const felt = (r: FeltRecord): Omit<Ev, 'v'> =>
+  'left' in r ? { k: r.kind, t: r.at, m: r.m, s: r.out, dy: r.left } :
   'out' in r ? { k: r.kind, t: r.at, m: r.m, s: r.out, dy: r.dy, sp: r.v, gap: r.gap, moves: r.moves } :
   'lost' in r ? { k: r.kind, t: r.at, m: r.m, ...(r.ms !== undefined && { ms: r.ms }), c: r.lost } : { k: r.kind, t: r.at, m: r.m, ms: r.ms, frames: r.frames, late: r.late, longestMs: r.longestMs, hz: r.hz }
 

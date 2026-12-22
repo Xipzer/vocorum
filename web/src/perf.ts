@@ -465,7 +465,14 @@ export type ReleaseOutcome = (typeof RELEASE_OUTCOMES)[number]
  *  `gap`, the ms from that move to the end of the touch, is under 100. `moves`: the moves of the
  *  finger the page saw. `out`: what the sheet did. `at` and `m`: when the touch ended. */
 export type ReleaseRecord = { kind: ReleaseKind; at: number; m: number; dy: number; v: number; gap: number; moves: number; out: ReleaseOutcome }
-export type FeltRecord = GestureRecord | NativeRecord | ReleaseRecord
+// Jump to present, a second after his press: whether it did what it says, read from his own phone and
+// not from a film. Kept here beside the gestures and sent the same way.
+export const LANDING = ['jump-landing'] as const
+export const LANDING_OUTCOMES = ['end', 'his'] as const
+/** `left`: the px the list still is from its end. `out`: the list is kept at its end, or he has moved it
+ *  himself since the press. `at` and `m`: when it was read. */
+export type LandingRecord = { kind: (typeof LANDING)[number]; at: number; m: number; left: number; out: (typeof LANDING_OUTCOMES)[number] }
+export type FeltRecord = GestureRecord | NativeRecord | ReleaseRecord | LandingRecord
 type Feel = { kind: GestureKind; start: number; at: number; ms?: number; lost?: number; waiting: boolean; done: boolean; scroll: boolean }
 
 const FELT_KEPT = 60
@@ -513,6 +520,11 @@ if (typeof window !== 'undefined') window.addEventListener('vocorum:native-move'
 export function released(r: { dy: number; v: number; gap: number; moves: number; out: ReleaseOutcome }) {
   const n = (value: number) => (Number.isFinite(value) ? value : 0)
   kept({ kind: 'sheet-release', at: Date.now(), m: Math.max(0, Math.round(clock())), dy: Math.round(n(r.dy)), v: Math.round(n(r.v) * 1000) / 1000, gap: Math.max(0, Math.round(n(r.gap))), moves: Math.max(0, Math.round(n(r.moves))), out: r.out })
+}
+
+/** Jump to present, a second on (LandingRecord). */
+export function landed(left: number, atEnd: boolean) {
+  kept({ kind: 'jump-landing', at: Date.now(), m: Math.max(0, Math.round(clock())), left: Math.round(left), out: atEnd ? 'end' : 'his' })
 }
 
 // The first frame after a change: what was changed is drawn in it.

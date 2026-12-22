@@ -2,8 +2,8 @@
 // source calls it, a view by its kind, and raw touches sort into taps, holds and swipes. What the
 // hub keeps of it: tests/telemetry.test.ts.
 import { expect, test } from 'vitest'
-import { cleanEvent, cleanName, GESTURES, NATIVE, RELEASE, RELEASE_STATES } from '../src/telemetry.ts'
-import { GESTURE_KINDS, NATIVE_KINDS, onFeel, perfLog, RELEASE_KINDS, RELEASE_OUTCOMES, released, type FeltRecord } from '../web/src/perf.ts'
+import { cleanEvent, cleanName, GESTURES, LANDING as HUB_LANDING, LANDING_STATES, NATIVE, RELEASE, RELEASE_STATES } from '../src/telemetry.ts'
+import { GESTURE_KINDS, landed, LANDING, LANDING_OUTCOMES, NATIVE_KINDS, onFeel, perfLog, RELEASE_KINDS, RELEASE_OUTCOMES, released, type FeltRecord } from '../web/src/perf.ts'
 import { Gestures, nameOf, viewOf, type Named } from '../web/src/telemetry.ts'
 
 const el = (tagName: string, attrs: Record<string, string> = {}, parentElement: Named | null = null): Named => ({ tagName, className: attrs['class'] ?? '', getAttribute: (name) => attrs[name] ?? null, parentElement })
@@ -65,6 +65,26 @@ test("the gestures the page times are the hub's kinds, one list", () => {
   expect([...NATIVE_KINDS]).toEqual([...NATIVE])
   expect([...RELEASE_KINDS]).toEqual([...RELEASE])
   expect([...RELEASE_OUTCOMES]).toEqual([...RELEASE_STATES])
+  expect([...LANDING]).toEqual([...HUB_LANDING])
+  expect([...LANDING_OUTCOMES]).toEqual([...LANDING_STATES])
+})
+
+test('where a jump to the newest message had come is told as it is read, and is an event the hub keeps whole', () => {
+  const told: FeltRecord[] = []
+  const off = onFeel((r) => told.push(r))
+  landed(0.4, true)
+  landed(473.6, false)
+  off()
+  expect(told.map((r) => ({ ...r, at: 0, m: 0 }))).toEqual([
+    { kind: 'jump-landing', at: 0, m: 0, left: 0, out: 'end' },
+    { kind: 'jump-landing', at: 0, m: 0, left: 474, out: 'his' },
+  ])
+  const last = told[1]
+  if (last?.kind !== 'jump-landing') throw new Error('no record')
+  const sent = { k: last.kind, t: last.at, m: last.m, v: 'thread', s: last.out, dy: last.left }
+  expect(cleanEvent(sent)).toEqual(sent)
+  // Its word is its own, and nothing else is kept of it.
+  expect(cleanEvent({ ...sent, s: 'closed', n: 'div.messages', x: 0.5, ms: 9, sp: 1 })).toEqual({ k: last.kind, t: last.at, m: last.m, v: 'thread', dy: 474 })
 })
 
 test('a sheet let go of is kept as it was measured, rounded, told as it is done, and is an event the hub keeps whole', () => {

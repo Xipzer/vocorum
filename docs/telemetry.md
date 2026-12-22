@@ -55,6 +55,10 @@ and is never sent anywhere else.
   and sent the same way, felt-wrong marks included; the hub keeps that word and those four numbers,
   bounded, and nothing else of it. It is there so that a sheet that stays after a flick on a phone can be
   read from the phone's own record.
+- **Jump to present:** a second after each press, one event `jump-landing` (`web/src/perf.ts` `LANDING`)
+  with `dy`, the px the list still is from its end, and `s`: `end` when the list is kept there, `his` when he
+  has moved it himself since. It is kept and sent as the gestures are; the hub keeps that word and that number,
+  bounded, and nothing else of it. `end` with more than a few px is a press that did not do what it says.
 - **Felt wrong:** the app calls `feltWrong()` (`web/src/telemetry.ts`; window event `vocorum:felt-wrong`,
   sent when he shakes his phone) and the gestures of the last 10 s go at once as one batch flagged
   `felt: "wrong"`. Settings, Privacy, Felt wrong lists the latest marks.

@@ -76,7 +76,7 @@ import { bellSheet, effective, threadActions } from './notify.ts'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
 import { swipeToReply } from './swipe-reply.ts'
-import { drawn, handling, listen, mark, ownScroll, rendered, timed } from './perf.ts'
+import { drawn, handling, landed, listen, mark, ownScroll, rendered, timed } from './perf.ts'
 import { keptPage } from './message-cache.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from './steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
@@ -2688,6 +2688,7 @@ export function Chat({
     const view = el.getBoundingClientRect().top
     const top = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((n) => n.getBoundingClientRect().bottom > view)
     follow.toPresent(el)
+    window.setTimeout(() => { if (scroller.current) landed(fromEnd(scroller.current), follow.toEnd) }, 1000)
     if (!store.toPresent(channel.id, top?.id.slice(2))) return follow.glide(el, 'end')
     // Kept at the end from here: the render that draws the newest messages puts the view there before it is shown.
     follow.settle(el, 'end')
