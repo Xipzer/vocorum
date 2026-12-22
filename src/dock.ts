@@ -7,6 +7,7 @@
 // Not here yet: the passkey confirmation (3.2), the routes and the listener.
 
 import crypto from 'node:crypto'
+import { settled } from 'discord-digital-twin/src/log-sync'
 import { openSqlite, type ResultSet, type InStatement, type SqliteDb } from './sqlite.ts'
 
 export const DOCK_LIMITS = {
@@ -484,7 +485,7 @@ export class DockStore {
   // device back after a few days would be past the epochs those can still be read in. A cursor from another run reads
   // from the start.
   async mail(dock: string, device: string, cursor: { run?: string; after?: number } = {}, limit = 100): Promise<{ run: string; items: MailItem[]; more: boolean; seen: number; refused: Array<{ nonce: string; status: number; at: number }> }> {
-    return this.tx((run) => {
+    const read = await this.tx((run) => {
       this.state(run, dock)
       this.inDock(run, dock, device)
       const after = cursor.run === this.runId ? (cursor.after ?? 0) : 0
@@ -508,6 +509,10 @@ export class DockStore {
       const refused = run({ sql: 'SELECT nonce, status, at FROM dock_refused WHERE dock = ? ORDER BY at DESC LIMIT 100', args: [dock] }).rows.map((r) => ({ nonce: String(r['nonce']), status: Number(r['status']), at: Number(r['at']) }))
       return { run: this.runId, items, more, seen, refused }
     })
+    // Its cursor is a number of this file. Mail read before the disk has it, and lost in a power cut, gives its number to
+    // the next one, which the device would never ask for.
+    if (read.items.length) await settled()
+    return read
   }
 
   // Taken by the device up to seq. The blob goes at once; the nonce stays so a late second try is not delivered

@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DOCK_LIMITS, DockError, DockStore, bodyHash, type DockLimits, type Envelope } from '../src/dock.ts'
 
 const dirs: string[] = []
@@ -584,6 +584,27 @@ describe('dock mailbox', () => {
     await store.sweepDevices(new Set(['laptop']))
     expect(await left()).toBe(0)
     expect(await count(store, 'SELECT COUNT(*) AS n FROM dock_turns')).toBe(0)
+  })
+
+  it('a device gets its mail only once the disk has it: after a power cut its number goes to other mail', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    const real = fs.fdatasync
+    const held: Array<() => void> = []
+    const disk = vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => void held.push(() => real(fd, done))) as typeof fs.fdatasync)
+    try {
+      await store.deliver('d1', mail())
+      let answered = false
+      const reading = store.mail('d1', 'laptop').then((m) => { answered = true; return m.items.length })
+      await new Promise((r) => setTimeout(r, 150))
+      expect(answered).toBe(false)
+      disk.mockRestore()
+      for (const go of held.splice(0)) go()
+      expect(await reading).toBe(1)
+    } finally {
+      disk.mockRestore()
+      for (const go of held.splice(0)) go()
+    }
   })
 
   it('undock leaves no sealed body behind, in the file or its WAL, also with writes flushed together', async () => {
