@@ -22,6 +22,7 @@ import { Avatar, DmAvatar, dmStatus, machineIcon } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
+import { useCopyTrouble } from './Replicas.tsx'
 import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, waitKey, type DashboardView } from './Dashboard.tsx'
 import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
 import { keptTab } from './tab-memory.ts'
@@ -338,6 +339,8 @@ function useBarItems(): BarItem[] {
   const waits = useWaiting()
   const waiting = waits.length
   const services = useServiceCounts()
+  const oldCopies = useCopyTrouble()
+  const machines = [services.label, oldCopies && (oldCopies === 1 ? 'a hub backup needs you' : `${oldCopies} hub backups need you`)].filter(Boolean).join(', ')
   const inbox = useInboxCount().bell
   return [
     { kind: 'agents', name: 'Agents', icon: 'robot', label: waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents', count: waiting, open: () => {
@@ -345,7 +348,7 @@ function useBarItems(): BarItem[] {
       const tab = keptTab('agents', AGENT_TABS, waits.map(waitKey))
       show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false })
     } },
-    { kind: 'machines', name: 'Machines', icon: 'bolt', label: services.label ? `Machines: ${services.label}` : 'Machines', count: services.failed, open: () => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) }) },
+    { kind: 'machines', name: 'Machines', icon: 'bolt', label: machines ? `Machines: ${machines}` : 'Machines', count: services.failed + oldCopies, open: () => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) }) },
     { kind: 'inbox', name: 'Inbox', icon: 'bell', label: inbox ? `Inbox: ${inbox} waiting for you` : 'Inbox', count: inbox, open: () => sessionActions.inbox?.() },
   ]
 }

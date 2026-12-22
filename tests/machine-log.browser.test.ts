@@ -262,7 +262,7 @@ check('Stats keeps the log choice without polling a hidden log', async () => {
   await s.p.evaluate(() => { location.hash = '#/channels' })
   await s.page.waitFor({ state: 'detached' })
   await s.p.locator('.machines-button').first().click()
-  await s.panel.locator('.db-machine').filter({ hasText: 'Cedar' }).getByRole('button', { name: 'Log', exact: true }).click()
+  await s.panel.locator('.db-machine').filter({ hasText: 'Cedar' }).getByRole('button', { name: 'Log of Cedar' }).click()
   await s.panel.getByText(/^cedar .* row 0$/).waitFor()
   await s.panel.getByRole('tab', { name: 'Stats', exact: true }).click()
   await s.panel.getByRole('log').waitFor({ state: 'detached' })
@@ -319,7 +319,7 @@ check('a new viewer without owner access receives no log even when the hub adver
   await s.release(); await s.poll()
   expect(s.reads).toHaveLength(n)
   expect(await s.p.locator('.db-log').count()).toBe(0)
-  expect(await s.page.getByRole('button', { name: 'Log', exact: true }).count()).toBe(0)
+  expect(await s.page.getByRole('button', { name: /^Log of / }).count()).toBe(0)
 })
 
 check('a forbidden refresh removes the old log and stops polling it', async () => {

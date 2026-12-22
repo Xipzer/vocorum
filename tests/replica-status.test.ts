@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { replicaStatus } from '../src/replica-status.ts'
-import { replicaAge, sampleReplicas } from '../src/replica-health.ts'
+import { copyTrouble, replicaAge, sampleReplicas } from '../src/replica-health.ts'
 
 test('age continues advancing when a replica stops reporting and a failed restore overrides freshness', () => {
   const cutAt = 1700000000000
@@ -67,4 +67,25 @@ test('a copy that is switched off, over our limit or waiting for a disk says so,
   const again = sampleReplicas(off, { mac: status({ cutAt: days }) }, 1000)!['mac']!
   expect(again.level).toBe('red')
   expect(again.stopped).toBeUndefined()
+})
+
+test('a copy is old after an hour, after a day where its machine is off, and a failed restore counts at any age', () => {
+  const copy = (verify: { ok: boolean; at: number; seconds: number } | null) => ({ verify })
+  const passed = { ok: true, at: 1, seconds: 3 }, failed = { ok: false, at: 1, seconds: 3 }
+  expect([3600, 3601].map((age) => copyTrouble(copy(passed), age, true))).toEqual([null, 'old'])
+  expect([86_400, 86_401].map((age) => copyTrouble(copy(passed), age, false))).toEqual([null, 'old'])
+  expect(copyTrouble(copy(null), 5, true)).toBeNull()
+  expect(copyTrouble(copy(failed), 5, true)).toBe('unproven')
+  expect(copyTrouble(copy(null), null, true)).toBe('none')
+  // Off on purpose is no fault; our own limit is one at once; a full disk only once the copy is old.
+  expect(copyTrouble({ verify: failed, stopped: { why: 'off' } }, 9 * 86_400, true)).toBeNull()
+  expect(copyTrouble({ verify: passed, stopped: { why: 'limit', bytes: 1 } }, 5, true)).toBe('stopped')
+  expect([5, 3601].map((age) => copyTrouble({ verify: passed, stopped: { why: 'disk' } }, age, true))).toEqual([null, 'old'])
+})
+
+test('a sender names its service; nothing else it says is passed on', () => {
+  const cutAt = 1700000000000
+  const said = (point: object) => replicaStatus({ spare: { cutAt, ...point } }, cutAt)['spare']
+  expect(said({ unit: 'hub-copy@spare.service', note: 'mine' })).toEqual({ cutAt, ageSeconds: 0, level: 'green', verify: null, unit: 'hub-copy@spare.service' })
+  expect(said({ unit: '../x' })).toEqual({ cutAt, ageSeconds: 0, level: 'green', verify: null })
 })

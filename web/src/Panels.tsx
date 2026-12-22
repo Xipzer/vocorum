@@ -24,7 +24,6 @@ import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
 import { Avatar } from './Avatar.tsx'
-import { Replicas } from './Replicas.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
@@ -2592,7 +2591,6 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       )}
       <div ref={listBox} className="panel-body">
         {error && <div className="error panel-pad">{error}</div>}
-        {!narrowed && <Replicas details />}
         {sites && sites.length > 0 && (
           <>
             <div className="panel-section">

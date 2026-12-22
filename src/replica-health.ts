@@ -31,10 +31,23 @@ type Copy = {
   level: ReturnType<typeof replicaLevel>
   verify: Proof | null
   stopped?: Stopped
+  /** The service that makes it, whose threads look after it. */
+  unit?: string
 }
 type Sample = Copy & { received: number }
 export type ReplicaReports = Record<string, Copy>
 export type ReplicaSamples = Record<string, Sample>
+
+const HOUR = 3600, DAY = 86_400
+/** What is wrong with a copy, or null. One switched off on purpose is not a fault. A machine that is off cannot take a
+ *  copy: it has a day before its copy counts as old. */
+export function copyTrouble({ verify, stopped }: Pick<Copy, 'verify' | 'stopped'>, seconds: number | null, online: boolean): 'stopped' | 'old' | 'unproven' | 'none' | null {
+  if (stopped?.why === 'off') return null
+  if (stopped?.why === 'limit') return 'stopped'
+  if (seconds === null) return 'none'
+  if (seconds > (online ? HOUR : DAY)) return 'old'
+  return verify?.ok === false ? 'unproven' : null
+}
 
 // Start with the hub's age. Only elapsed time comes from the client, so changing
 // the device clock or reopening Services can't make a stopped copy look fresh.
@@ -48,7 +61,7 @@ export function sampleReplicas(previous: ReplicaSamples | undefined, reports: Re
   if (!reports) return undefined
   return Object.fromEntries(Object.entries(reports).map(([name, report]) => {
     const last = previous?.[name]
-    const { cutAt, ageSeconds, stopped } = report
+    const { cutAt, ageSeconds, stopped, unit } = report
     // Older hubs also round age down to seconds. The end of that second is
     // the latest credible proof time, regardless of the device wall clock.
     const observed = cutAt !== null && ageSeconds !== null ? cutAt + ageSeconds * 1000 + 999 : null
@@ -63,6 +76,6 @@ export function sampleReplicas(previous: ReplicaSamples | undefined, reports: Re
       elapsed !== null && ageSeconds !== null && elapsed >= ageSeconds
     const clock = keepClock ? last : { cutAt, ageSeconds: observed === null ? null : ageSeconds, received: now }
     const level = replicaLevel(keepClock ? elapsed : clock.ageSeconds, verify?.ok === false || (!verify && report.level === 'red'), stopped)
-    return [name, { ...clock, verify, level, stopped }]
+    return [name, { ...clock, verify, level, stopped, unit }]
   }))
 }

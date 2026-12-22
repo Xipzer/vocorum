@@ -1,152 +1,187 @@
-import { openDashboardTab } from './dashboard-tab.ts'
-import { expect, test } from 'vitest'
-import { behaviour, startFold } from './fold-kit.ts'
+// A hub's backup on another machine is one line on that machine's card (Replicas.tsx), never a tab: its age and last test
+// restore while it works, and red with Ask agent and a count on the Machines button once it needs him.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
-test.skipIf(!behaviour)('copies show age and failed verification in Dashboard and Services, and disappear without a monitor', async () => {
-  const f = await startFold()
+let f: Fold
+beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
+afterAll(async () => { await f?.stop() })
+
+const DAY = 86_400_000
+const copy = (age: number | null, more: object = {}) => ({ cutAt: age === null ? null : Date.now() - age * 1000, ageSeconds: age, level: 'green', verify: null, ...more })
+const passed = (daysAgo = 1) => ({ ok: true, at: Date.now() - daysAgo * DAY, seconds: 27 })
+const service = (threads: string[]) => [{ unit: 'hub-copy@laptop.service', kind: 'service', status: 'running', sub: 'running', description: 'Copies the hub', threads, since: new Date().toISOString(), restarts: 0, enabled: true, transient: false }]
+
+async function machines(p: Page, replicas: () => object | undefined, laptop = true) {
+  await p.route('**/client/overview', (r) => r.fulfill({ json: { machines: [{ name: 'Studio', online: true, running: 2, waiting: 0, failed: 0 }, { name: 'Laptop', online: laptop, running: 0, waiting: 0, failed: 0 }], sessions: [] } }))
+  await p.route('**/client/services', (r) => r.fulfill({ json: { available: true, services: service([f.demo.thread.id]), replicas: replicas() } }))
+}
+const line = (p: Page, name: string) => p.locator('.machines-panel .db-machine', { hasText: name }).locator('.db-copy')
+const button = (p: Page) => p.locator('.machines-button')
+const changed = (replicas?: object) => f.hub.events.send('SERVICES_CHANGED', { changed: [], removed: [], replicas }, { hubOwner: true })
+
+test.skipIf(!behaviour)('one line on the machine that holds it; old or unproven it counts on Machines, and clears itself', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
   try {
-    const p = await f.page()
-    const at = Date.now()
-    const replicas = {
-      primary: { ageSeconds: 75, cutAt: at - 75000, level: 'green', verify: { ok: true, at, seconds: 31 } },
-      spare: { ageSeconds: 5, cutAt: at - 5000, level: 'red', verify: { ok: false, at, seconds: 8 } },
-      remote: { ageSeconds: null, cutAt: null, level: 'red', verify: null },
-    }
-    let monitored = true
-    const services = [{ unit: 'worker.service', name: 'Worker', kind: 'service', status: 'running' }]
-    await p.route('**/client/services', route => route.fulfill({ json: { available: true, services, replicas: monitored ? replicas : undefined } }))
+    await machines(p, () => ({ laptop: copy(4, { verify: passed() }) }))
     await f.go(p, '#/overview')
-    const summary = p.locator('.db .replicas')
-    await summary.waitFor()
-    expect(await summary.innerText()).toContain('1m ago')
-    expect(await summary.innerText()).toContain('Verification failed')
-    expect(await summary.innerText()).toContain('No copy reported')
-    await openDashboardTab(p, 'Services')
-    const details = p.locator('.side-panel .replicas')
-    await details.waitFor()
-    expect(await details.innerText()).toContain('31s')
-    // A new verification is delivered even when not a single service changed.
-    const fresh = { primary: { ...replicas.primary, ageSeconds: 420, level: 'amber' } }
-    f.hub.events.send('SERVICES_CHANGED', { changed: [], removed: [], replicas: fresh }, { hubOwner: true })
-    await expect.poll(() => summary.innerText()).toContain('7m ago')
-    expect(await details.innerText()).toContain('7m ago')
-    expect(await details.innerText()).not.toContain('Verification failed')
-    f.hub.events.send('SERVICES', { services, replicas }, { hubOwner: true })
-    await expect.poll(() => details.innerText()).toContain('Verification failed')
-    f.hub.events.send('SERVICES_CHANGED', { changed: [], removed: [] }, { hubOwner: true })
-    await expect.poll(() => p.locator('.replicas').count()).toBe(0)
-    monitored = false
-    await p.keyboard.press('Escape')
-    await openDashboardTab(p, 'Services')
-    await expect.poll(() => p.locator('.replicas').count()).toBe(0)
-  } finally { await f.stop() }
-}, 60000)
+    await button(p).click()
+    expect((await p.locator('.machines-panel [role=tab]').allInnerTexts()).map((t) => t.trim())).toEqual(['Stats', 'Services', 'Logs', 'Usage'])
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup \d+ seconds? old, test restore passed yesterday$/)
+    expect(await line(p, 'Studio').count()).toBe(0)
+    expect(await button(p).getAttribute('aria-label')).toBe('Machines: 1 healthy')
+    // An hour is not old; a second more is.
+    changed({ laptop: copy(3500, { verify: passed() }) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toContain('58 minutes old')
+    expect(await button(p).locator('.count-badge').count()).toBe(0)
+    changed({ laptop: copy(9 * 86_400 + 60, { verify: passed(9), stopped: { why: 'limit', bytes: 11_500_000_000 } }) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup has stopped, over its 11\.5 GB limit, last copy 9 days old\s+Ask agent$/)
+    expect(await button(p).getAttribute('aria-label')).toBe('Machines: 1 healthy, a hub backup needs you')
+    expect(await button(p).locator('.count-badge').innerText()).toBe('1')
+    // Switched off on purpose is no fault; a disk without room is one only once the copy is old.
+    changed({ laptop: copy(9 * 86_400 + 60, { verify: passed(9), stopped: { why: 'off' } }) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup switched off, last copy 9 days old')
+    await expect.poll(() => button(p).locator('.count-badge').count()).toBe(0)
+    changed({ laptop: copy(1500, { verify: passed(), stopped: { why: 'disk' } }) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup 25 minutes old, waiting: the disk there is full')
+    changed({ laptop: copy(7300, { verify: passed(), stopped: { why: 'disk' } }) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup is 2 hours old\. The disk there is full\.\s+Ask agent$/)
+    changed({ laptop: copy(1500, { verify: passed(), stopped: { why: 'failed' } }) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup 25 minutes old, waiting: the last try failed')
+    changed({ laptop: copy(7300, { verify: passed(), stopped: { why: 'away' } }) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup is 2 hours old\. It does not answer\.\s+Ask agent$/)
+    changed({ laptop: copy(3, { verify: { ok: false, at: Date.now(), seconds: 8 } }) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup failed its test restore\. It is \d+ seconds? old\./)
+    changed({ laptop: copy(null) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup has not arrived yet\./)
+    // One on a machine that is not in the list is still said.
+    changed({ laptop: copy(2, { verify: { ok: true, at: Date.now() + 1000, seconds: 8 } }), attic: copy(2 * 86_400) })
+    await expect.poll(() => p.locator('.machines-panel .db-panel > .db-copy').innerText()).toMatch(/^Hub backup on Attic is 2 days old\./)
+    // Two of them keep their places, whichever the sender names first.
+    const order = () => p.locator('.machines-panel .db-panel > .db-copy').evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.copy))
+    changed({ shed: copy(5), attic: copy(6) })
+    await expect.poll(order).toEqual(['attic', 'shed'])
+    changed({ attic: copy(3), shed: copy(4) })
+    await p.waitForTimeout(200)
+    expect(await order()).toEqual(['attic', 'shed'])
+    changed()
+    await expect.poll(() => p.locator('.db-copy').count()).toBe(0)
+    await expect.poll(() => button(p).locator('.count-badge').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
 
-test.skipIf(!behaviour)('only a later restore can clear a failure, independently of new cuts and service updates', async () => {
-  const f = await startFold()
+test.skipIf(!behaviour)('a machine that is off has a day before its copy is called old', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
   try {
-    const p = await f.page()
-    const at = 1700000000000
-    const copy = (cutAt: number, ok: boolean, proofAt: number) => ({
-      cutAt, ageSeconds: 1, level: ok ? 'green' : 'red', verify: { ok, at: proofAt, seconds: 12 },
-    })
-    const services = [{ unit: 'worker.service', kind: 'service', status: 'running' }]
-    const failure = copy(at, false, at)
-    let replicas = { spare: failure }
-    await p.route('**/client/services', route => route.fulfill({ json: { available: true, services, replicas } }))
+    await machines(p, () => ({ laptop: copy(20 * 3600, { verify: passed() }) }), false)
     await f.go(p, '#/overview')
-    const summary = p.locator('.db .replicas')
-    await expect.poll(() => summary.innerText()).toContain('Verification failed')
-    // A later GET may still carry old proof. The cut itself did advance.
-    replicas = { spare: { ...copy(at + 1000, true, at - 1), ageSeconds: 75 } }
-    await openDashboardTab(p, 'Services')
-    const details = p.locator('.side-panel .replicas')
-    await expect.poll(() => details.innerText()).toContain('1m ago')
-    expect(await summary.innerText()).toContain('Verification failed')
-    expect(await details.locator('.replica.red').count()).toBe(1)
-    // The next full event and delta both advance the cut, but neither beats the failure.
-    const full = { spare: { ...copy(at + 2000, true, at), ageSeconds: 130 } }
-    f.hub.events.send('SERVICES', { services, replicas: full }, { hubOwner: true })
-    await expect.poll(() => details.innerText()).toContain('2m ago')
-    expect(await details.innerText()).toContain('Verification failed')
-    const delta = { spare: { ...copy(at + 3000, true, at - 1), ageSeconds: 185 } }
-    f.hub.events.send('SERVICES_CHANGED', { changed: [], removed: [], replicas: delta }, { hubOwner: true })
-    await expect.poll(() => summary.innerText()).toContain('3m ago')
-    expect(await details.innerText()).toContain('Verification failed')
-    const newer = { spare: copy(at + 4000, true, at + 4000) }
-    f.hub.events.send('SERVICES_CHANGED', { changed: [], removed: [], replicas: newer }, { hubOwner: true })
-    await expect.poll(() => details.innerText()).toContain('Verified')
-    expect(await summary.locator('.replica.green').count()).toBe(1)
-  } finally { await f.stop() }
-}, 60000)
+    await button(p).click()
+    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup 20 hours old, test restore passed yesterday')
+    expect(await button(p).locator('.count-badge').count()).toBe(0)
+    changed({ laptop: copy(25 * 3600, { verify: passed() }) })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toContain('Hub backup is 1 day old.')
+  } finally { await p.context().close() }
+}, 60_000)
 
-test.skipIf(!behaviour)('age advances across lost transport and ignores client wall clock changes', async () => {
-  const f = await startFold()
+test.skipIf(!behaviour)('only a later restore can clear a failure, independently of new cuts', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
   try {
-    const p = await f.page()
+    const at = Date.now() - 600_000
+    const made = (cutAt: number, ok: boolean, proofAt: number) => ({ laptop: { cutAt, ageSeconds: 1, level: ok ? 'green' : 'red', verify: { ok, at: proofAt, seconds: 12 } } })
+    await machines(p, () => made(at, false, at))
+    await f.go(p, '#/overview')
+    await button(p).click()
+    await expect.poll(() => line(p, 'Laptop').innerText()).toContain('failed its test restore')
+    changed({ laptop: { ...made(at + 1000, true, at - 1).laptop, ageSeconds: 75 } })
+    await expect.poll(() => line(p, 'Laptop').innerText()).toContain('It is 1 minute old')
+    expect(await line(p, 'Laptop').innerText()).toContain('failed its test restore')
+    changed(made(at + 4000, true, at + 4000))
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup \d+ seconds? old, test restore passed today$/)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('its age grows on by itself, whatever the clock says; while the app is offline it is not called old', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  try {
     await p.clock.install()
-    let offline = false
-    let close = async () => {}
-    await p.routeWebSocket('**/client/events', client => {
+    let offline = false, close = async () => {}
+    await p.routeWebSocket('**/client/events', (client) => {
       if (offline) return
       const server = client.connectToServer()
       close = async () => { offline = true; await Promise.all([client.close(), server.close()]) }
     })
-    const at = 1700000000000
-    const replicas = { spare: { cutAt: at, ageSeconds: 15, level: 'green', verify: { ok: true, at: at - 86400000, seconds: 12 } } }
-    await p.route('**/client/services', route => offline ? route.abort() : route.fulfill({ json: { available: true, services: [], replicas } }))
+    const replicas = { laptop: { ...copy(15), verify: passed() } }
+    await machines(p, () => replicas)
+    await p.route('**/client/services', (r) => offline ? r.abort() : r.fulfill({ json: { available: true, services: [], replicas } }))
     await f.go(p, '#/overview')
-    await openDashboardTab(p, 'Services')
-    const item = p.locator('.side-panel .replica')
-    await item.waitFor()
+    await button(p).click()
+    await line(p, 'Laptop').waitFor()
     await p.clock.setSystemTime(new Date('2044-01-01T00:00:00Z'))
-    expect(await item.getAttribute('class')).toContain('green')
+    await p.clock.fastForward(330_000)
+    await expect.poll(() => line(p, 'Laptop').innerText()).toContain('5 minutes old')
     await close()
-    await p.clock.fastForward(330000)
-    await expect.poll(() => item.innerText()).toContain('5m ago')
-    expect(await item.getAttribute('class')).toContain('amber')
-    expect(await item.innerText()).toContain('Last verified')
-    await p.clock.fastForward(3600000)
-    await expect.poll(() => item.innerText()).toContain('1h 5m ago')
-    expect(await item.getAttribute('class')).toContain('red')
-  } finally { await f.stop() }
-}, 60000)
+    await p.clock.fastForward(3_600_000)
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup 1 hour old when last seen/)
+    expect(await button(p).locator('.count-badge').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
 
-test.skipIf(!behaviour)('a copy that is not made says why, in the same line', async () => {
-  const f = await startFold()
+test.skipIf(!ready)('Ask agent opens a filled-in message to the thread that looks after it; nothing goes before Send', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
   try {
-    const p = await f.page()
-    const now = Date.now(), days = 9 * 86400 + 1800
-    const copy = (ageSeconds: number, level: string, stopped?: object) => ({ cutAt: now - ageSeconds * 1000, ageSeconds, level, verify: null, ...(stopped && { stopped }) })
-    let replicas: object = {
-      mac: copy(days, 'off', { why: 'off' }),
-      studio: copy(days, 'red', { why: 'limit', bytes: 11500000000 }),
-      basement: copy(1500, 'amber', { why: 'disk' }),
-      attic: copy(2 * 3600, 'red', { why: 'disk' }),
-      barn: copy(2 * 3600, 'red', { why: 'away' }),
-      loft: copy(1500, 'amber', { why: 'failed' }),
-      cellar: copy(47 * 3600 + 120, 'red'),
-      shed: copy(48 * 3600, 'red'),
-    }
-    await p.route('**/client/services', route => route.fulfill({ json: { available: true, services: [], replicas } }))
+    const sent: Array<{ channel: string; content: string }> = []
+    await p.route('**/channels/*/messages', async (r) => {
+      if (r.request().method() !== 'POST') return r.continue()
+      sent.push({ channel: new URL(r.request().url()).pathname.split('/').at(-2)!, content: r.request().postDataJSON().content })
+      await r.continue()
+    })
+    await machines(p, () => ({ laptop: copy(9 * 86_400 + 60, { unit: 'hub-copy@laptop.service', stopped: { why: 'limit', bytes: 11_500_000_000 } }) }))
     await f.go(p, '#/overview')
-    const lines = p.locator('.db .replicas .replica')
-    const said = () => lines.evaluateAll(all => all.map(el => `${el.className.replace('replica ', '')}${el.querySelector('i') ? ' *' : ''} ${el.querySelector('span')!.textContent}`))
-    await expect.poll(said).toEqual([
-      'off mac · Switched off · last copy 9d ago',
-      'red * studio · Stopped, over its 11.5 GB limit · last copy 9d ago',
-      'amber * basement · Waiting, its disk is full · last copy 25m ago',
-      'red * attic · Waiting, its disk is full · last copy 2h ago',
-      'red * barn · Waiting, it does not answer · last copy 2h ago',
-      'amber * loft · Failing, tried again · last copy 25m ago',
-      'red * cellar · 47h 2m ago',
-      'red * shed · 2d ago',
-    ])
-    const colour = (level: string) => p.locator(`.db .replica.${level} > span`).first().evaluate(el => getComputedStyle(el).color)
-    expect(await colour('off')).toBe(await p.locator('.db .replicas').evaluate(el => getComputedStyle(el).color))
-    // Started again, with no new copy yet.
-    replicas = { mac: copy(days, 'red') }
-    f.hub.events.send('SERVICES_CHANGED', { changed: [], removed: [], replicas }, { hubOwner: true })
-    await expect.poll(said).toEqual(['red * mac · 9d ago'])
-  } finally { await f.stop() }
-}, 60000)
+    await button(p).click()
+    const ask = line(p, 'Laptop').getByRole('button', { name: 'Ask agent' })
+    await ask.click()
+    const card = p.getByRole('dialog', { name: 'Ask an agent' })
+    const to = card.locator('.ask-to')
+    expect(await to.locator('b').innerText()).toBe(f.demo.thread.name)
+    const text = card.getByRole('textbox', { name: 'Message' })
+    expect(await text.inputValue()).toBe("The hub's backup on Laptop has stopped, over its 11.5 GB limit. Find the cause and fix it, then check that a new copy arrives and restores.")
+    // Escape puts it away and sends nothing; the keyboard is back on the button.
+    await p.keyboard.press('Escape')
+    await card.waitFor({ state: 'detached' })
+    expect(await ask.evaluate((el) => el === document.activeElement)).toBe(true)
+    await ask.click()
+    // Another thread can be chosen; the words stay.
+    await text.fill('Look at the laptop backup')
+    await to.click()
+    await card.getByRole('textbox', { name: 'Find a thread' }).fill(f.demo.thread.name.slice(0, 5))
+    await card.getByRole('option').first().click()
+    expect(await text.inputValue()).toBe('Look at the laptop backup')
+    expect(sent).toEqual([])
+    await card.getByRole('button', { name: 'Send' }).click()
+    await expect.poll(() => sent.length).toBe(1)
+    expect(sent[0]).toEqual({ channel: f.demo.thread.id, content: expect.stringMatching(/^Look at the laptop backup\nLook at hub-copy@laptop\.service, last copy /) })
+    await card.waitFor({ state: 'detached' })
+    expect(await p.locator('.machines-panel').isVisible()).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const theme of ['dark', 'vocorum'] as const) for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!stills)(`stills: backups, ${size}, ${theme}`, async () => {
+    const p = await f.page(size, theme === 'dark' ? { theme } : {})
+    try {
+      await machines(p, () => ({ studio: copy(4, { verify: passed() }), laptop: copy(9 * 86_400 + 60, { unit: 'hub-copy@laptop.service', stopped: { why: 'limit', bytes: 11_500_000_000 } }) }))
+      await f.go(p, '#/overview')
+      await p.locator('.db-machine .db-copy').first().waitFor()
+      await still(p, `copies-dashboard-${size}-${theme}`)
+      if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
+      await (size === 'phone' ? button(p).first().tap() : button(p).first().click())
+      await line(p, 'Laptop').waitFor()
+      await p.waitForTimeout(600)
+      await still(p, `copies-panel-${size}-${theme}`)
+      await line(p, 'Laptop').getByRole('button', { name: 'Ask agent' }).click()
+      await p.getByRole('dialog', { name: 'Ask an agent' }).waitFor()
+      await p.waitForTimeout(500)
+      await still(p, `ask-agent-${size}-${theme}`)
+    } finally { await p.context().close() }
+  }, 60_000)

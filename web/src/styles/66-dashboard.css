@@ -58,10 +58,8 @@
 .db-spark { width: 100%; height: 20px; overflow: visible; }
 .db-spark-line { fill: none; stroke: var(--state); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .db-spark-fill { fill: none; stroke: none; }
-.db-machine-acts { display: flex; gap: 8px; margin-top: auto; }
+.db-machine-acts { display: flex; flex: none; gap: 4px; margin-left: auto; }
 .button.db-small { height: 32px; min-height: 0; padding: 0 12px; font: 500 13px/18px var(--font); }
-.db-machine-acts .button.db-small { background: none; padding: 0 10px 0 0; color: var(--text-muted); }
-@media (hover: hover) { .db-machine-acts .button.db-small:hover:not(:disabled) { background: none; color: var(--text-strong); } }
 .button.db-small[aria-pressed='true'] { color: var(--text-strong); }
 /* Under a finger: 44pt tall round the same control, however tall it is drawn. A machine's Log and
    Terminal, and in the log its machine tabs and Expand log. */

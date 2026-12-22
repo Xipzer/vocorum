@@ -35,7 +35,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
     const { p, panel } = await open(size)
     try {
       const acts = panel.locator('.db-machine-acts').first()
-      for (const label of ['Log', 'Terminal']) expect([label, await reach(acts.getByRole('button', { name: label }))]).toEqual([label, [true, true, true]])
+      for (const label of ['Log', 'Terminal']) expect([label, await reach(acts.getByRole('button', { name: new RegExp(`^${label} `) }))]).toEqual([label, [true, true, true]])
       await panel.getByRole('tab', { name: 'Logs', exact: true }).tap()
       const log = panel.locator('.db-log')
       await log.waitFor()

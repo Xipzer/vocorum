@@ -39,8 +39,9 @@ If you run something that copies the hub's folder to another computer all the ti
 - `cutAt`: the moment the copy shows, in Unix milliseconds. Write it only once the other computer has confirmed all of it.
 - `stopped`: why none is made now, if you know: `off` (on purpose), `away` (it does not answer), `disk` (its disk is full), `limit` (your own size limit, with `"limit": <bytes>` beside it) or `failed`.
 - `verify`: the last test restore, if you make them.
+- `unit`: the systemd service that makes the copies, if there is one. Ask agent on that line then goes to the thread that looks after it.
 
-The app shows each copy and its age under Machines, Copies. To be told when one stops, name a thread, then restart the hub:
+The app shows each copy and its age on the card of its computer, under Machines, Stats. To be told when one stops, name a thread, then restart the hub:
 
 ```bash
 vocorum config set copyAlerts <thread id or link>

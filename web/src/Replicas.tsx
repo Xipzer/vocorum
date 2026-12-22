@@ -1,10 +1,17 @@
-import { useEffect, useReducer } from 'react'
-import { agoIn } from './message-age.ts'
-import { store, useStore } from './store.ts'
-import { whileSeen } from './while-seen.ts'
-import { replicaAge, replicaLevel, type ReplicaSamples, type Stopped } from '../../src/replica-health.ts'
+// The hub's backups on other machines (src/replica-status.ts). Each is one line on the card of the machine that holds
+// it, and counts on the Machines button while it is old or failed its test restore. One that works needs no page.
 
-// Age is computed on the hub clock. Share one refresh while either view is open.
+import { useEffect, useReducer } from 'react'
+import { AskAgent, type Ask } from './AskAgent.tsx'
+import { store, useMachineName, useStore } from './store.ts'
+import { dateTime } from './time-format.ts'
+import { whileSeen } from './while-seen.ts'
+import { copyTrouble, replicaAge, type ReplicaSamples, type Stopped } from '../../src/replica-health.ts'
+
+type Copy = ReplicaSamples[string]
+type Machine = { name: string; online?: boolean | null }
+
+// Age is computed on the hub clock. Share one refresh while any line is on screen.
 const watchers = new Set<() => void>()
 let unwatch: () => void
 const refresh = () => {
@@ -21,40 +28,77 @@ function watch(redraw: () => void) {
   }
 }
 
-function age(seconds: number | null) {
-  if (seconds === null) return 'No copy reported'
-  if (seconds < 60) return `${seconds}s ago`
-  if (seconds < 3600 || seconds >= 2 * 86_400) return agoIn(seconds * 1000)
-  return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds / 60) % 60}m ago`
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+const machineOf = (machines: readonly Machine[], name: string) => machines.find((m) => same(m.name, name))
+/** Copies on a machine that is not in the list of machines: they are said under it. */
+const elsewhere = (replicas: ReplicaSamples | undefined, machines: readonly Machine[]) => Object.keys(replicas ?? {}).filter((name) => !machineOf(machines, name)).sort()
+
+function span(seconds: number) {
+  const [n, word] = seconds < 60 ? [seconds, 'second'] : seconds < 3600 ? [Math.floor(seconds / 60), 'minute'] : seconds < 86_400 ? [Math.floor(seconds / 3600), 'hour'] : [Math.floor(seconds / 86_400), 'day']
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+function day(at: number) {
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000)
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
 }
 
-const why = (stopped: Stopped) => stopped.why === 'limit' ? `Stopped, over its ${Math.round(stopped.bytes / 1e8) / 10} GB limit`
-  : { off: 'Switched off', disk: 'Waiting, its disk is full', away: 'Waiting, it does not answer', failed: 'Failing, tried again' }[stopped.why]
-
-function CopyLine({ name, copy, now, offline, details }: { name: string; copy: ReplicaSamples[string]; now: number; offline?: boolean; details: boolean }) {
-  const { stopped, verify: proof } = copy
-  const seconds = replicaAge(copy, now)
-  const level = replicaLevel(seconds, copy.level === 'red', stopped)
-  const label = !proof?.ok ? 'Failed' : copy.cutAt && proof.at < copy.cutAt ? 'Last verified' : 'Verified'
-  const words = stopped ? [why(stopped), ...(seconds === null ? [] : [`last copy ${agoIn(seconds * 1000)}`])] : [age(seconds)]
-  if (offline) words.push('Offline')
-  if (proof?.ok === false) words.push('Verification failed')
-  return <div className={`replica ${level}`}>
-    <span title={copy.cutAt ? new Date(copy.cutAt).toLocaleString() : undefined}>{level !== 'off' && <i />}{[name, ...words].join(' · ')}</span>
-    {details && <small>{proof ? `${label} ${new Date(proof.at).toLocaleString()} · ${proof.seconds}s` : 'Not verified yet'}</small>}
-  </div>
-}
-
-export function Replicas({ details = false }: { details?: boolean }) {
-  const replicas = useStore(d => d.replicas)
-  const offline = useStore(d => d.eventsClosed && !d.online)
-  const [, redraw] = useReducer(n => n + 1, 0)
-  const active = !!replicas && Object.keys(replicas).length > 0
-  useEffect(() => active ? watch(redraw) : undefined, [active])
-  if (!active) return null
+/** How many copies need him now. While the app itself is offline nothing new can be known, so nothing is called old. */
+export function useCopyTrouble() {
+  const replicas = useStore((d) => d.replicas)
+  const machines = useStore((d) => d.machines)
+  const away = useStore((d) => Boolean(d.eventsClosed) && !d.online)
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  const some = !!replicas && Object.keys(replicas).length > 0
+  useEffect(() => some ? whileSeen(tick, 60_000) : undefined, [some])
+  if (!some || away) return 0
   const now = performance.now()
-  return <section className="replicas" aria-label="Hub copies">
-    <b>Hub copies</b>
-    {Object.entries(replicas).map(([name, copy]) => <CopyLine key={name} {...{ name, copy, now, offline, details }} />)}
-  </section>
+  return Object.entries(replicas).filter(([name, copy]) => copyTrouble(copy, replicaAge(copy, now), machineOf(machines, name)?.online !== false)).length
+}
+
+const limit = (s: Stopped) => (s.why === 'limit' ? `over its ${Math.round(s.bytes / 1e8) / 10} GB limit` : '')
+
+// Why none comes while its sender goes on trying.
+const WAITS: Partial<Record<Stopped['why'], string>> = { disk: 'the disk there is full', away: 'it does not answer', failed: 'the last try failed' }
+const sentence = (words: string) => `${words[0]!.toUpperCase()}${words.slice(1)}.`
+
+function CopyLine({ name, copy, online, away, named }: { name: string; copy: Copy; online: boolean; away: boolean; named?: boolean }) {
+  const machineName = useMachineName()
+  const seconds = replicaAge(copy, performance.now())
+  const trouble = away ? null : copyTrouble(copy, seconds, online)
+  const on = machineName(name)
+  const what = named ? `Hub backup on ${on}` : 'Hub backup'
+  const { stopped } = copy, off = stopped?.why === 'off', waits = stopped && WAITS[stopped.why]
+  const old = trouble === 'old', last = seconds === null ? '' : `last copy ${span(seconds)} old`
+  const bold = trouble === 'none' ? `${what} has not arrived yet.` : old ? `${what} is ${span(seconds!)} old.` : trouble === 'unproven' ? `${what} failed its test restore.` : trouble === 'stopped' ? `${what} has stopped,` : what
+  const proof = copy.verify
+  const rest = trouble === 'stopped' ? [limit(stopped!), last].filter(Boolean).join(', ')
+    : trouble ? (waits ? sentence(waits) : trouble === 'unproven' ? `It is ${span(seconds!)} old.` : '')
+    : off ? ['switched off', last].filter(Boolean).join(', ')
+    : waits && seconds !== null ? `${span(seconds)} old, waiting: ${waits}`
+    : `${seconds === null ? 'not seen yet' : `${span(seconds)} old`}${away ? ' when last seen' : ''}${proof?.ok ? `, test restore passed ${day(proof.at)}` : ', not tested yet'}`
+  const ask = (): Ask => ({
+    threads: store.data.services?.find((s) => s.unit === copy.unit)?.threads ?? [],
+    text: `The hub's backup on ${on} ${trouble === 'none' ? 'has never arrived' : trouble === 'stopped' ? `has stopped, ${limit(stopped!)}` : old ? `is ${span(seconds!)} old` : 'failed its last test restore'}${waits ? `: ${waits}` : ''}. Find the cause and fix it, then check that a new copy arrives and restores.`,
+    ...(copy.unit && { read: `Look at ${copy.unit}${copy.cutAt ? `, last copy ${dateTime(copy.cutAt)}` : ''}.` }),
+  })
+  return (
+    <div className={`db-copy${trouble ? ' bad' : ''}`} data-copy={name}>
+      <i className={`st ${trouble ? 'failed' : waits ? 'waiting' : away || off || !online ? 'idle' : 'ok'}`} aria-hidden="true" />
+      <span title={copy.cutAt ? dateTime(copy.cutAt) : undefined}><b>{bold}</b> {rest}</span>
+      {trouble && <AskAgent ask={ask} />}
+    </div>
+  )
+}
+
+/** The copy a machine holds, on its card; without `machine`, those on machines the list does not have. */
+export function HubCopies({ machine }: { machine?: string }) {
+  const replicas = useStore((d) => d.replicas)
+  const machines = useStore((d) => d.machines)
+  const away = useStore((d) => Boolean(d.eventsClosed) && !d.online)
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const names = machine ? Object.keys(replicas ?? {}).filter((name) => same(name, machine)) : elsewhere(replicas, machines)
+  const active = names.length > 0
+  useEffect(() => active ? watch(redraw) : undefined, [active])
+  if (!replicas || !active) return null
+  return <>{names.map((name) => <CopyLine key={name} name={name} copy={replicas[name]!} online={machineOf(machines, name)?.online !== false} away={away} named={!machine} />)}</>
 }

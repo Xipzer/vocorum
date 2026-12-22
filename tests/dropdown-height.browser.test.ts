@@ -36,7 +36,7 @@ const box = async (el: Locator) => (await el.boundingBox())!
 const panels = [
   ['inbox', 'Bookmarks', 'Mentions', '.mention-row'],
   ['agents', 'Failed', 'Scheduled', '.routine'],
-  ['machines', 'Copies', 'Services', '.service-row'],
+  ['machines', 'Usage', 'Services', '.service-row'],
 ] as const
 
 for (const windows of [true, false]) {

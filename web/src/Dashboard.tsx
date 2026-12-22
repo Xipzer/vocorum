@@ -11,7 +11,7 @@ import { useStable } from './stable.ts'
 import { OverviewBody, useNeedsYou, useWaiting } from './Overview.tsx'
 import { liveRows } from './live-rows.ts'
 import { TerminalPanel } from './Terminal.tsx'
-import { Replicas } from './Replicas.tsx'
+import { HubCopies } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { sessionCounts, useMachineName, useStore } from './store.ts'
@@ -117,6 +117,12 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
                     {failed > 0 && !off && <> · <span className="db-failed">{failed} failed</span></>}
                   </span>
                 </span>
+                {(logOn || terminalOn) && (
+                  <span className="db-machine-acts">
+                    {logOn && <button type="button" className="icon-button" onClick={() => onLog(m.name)} aria-pressed={log === m.name} aria-label={`Log of ${name}`} title="Log"><Icon name="feed" size={18} /></button>}
+                    {terminalOn && <button type="button" className="icon-button" onClick={() => onTerminal(terminal === m.name ? null : m.name)} aria-pressed={terminal === m.name} aria-label={`Terminal on ${name}`} title="Terminal"><Icon name="code" size={18} /></button>}
+                  </span>
+                )}
               </div>
               {s && !off ? (
                 <div className="db-meters">
@@ -135,24 +141,12 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
                   <Meter label="Disk" value={null} detail="" />
                 </div>
               ) : null}
-              {(logOn || terminalOn) && (
-                <div className="db-machine-acts">
-                  {logOn && (
-                    <button className="button db-small" onClick={() => onLog(m.name)} aria-pressed={log === m.name}>
-                      <Icon name="feed" size={16} /> Log
-                    </button>
-                  )}
-                  {terminalOn && (
-                    <button className="button db-small" onClick={() => onTerminal(terminal === m.name ? null : m.name)} aria-pressed={terminal === m.name}>
-                      <Icon name="code" size={16} /> Terminal
-                    </button>
-                  )}
-                </div>
-              )}
+              <HubCopies machine={m.name} />
             </div>
           )
         })}
       </div>
+      <HubCopies />
     </section>
   )
 }
@@ -223,8 +217,8 @@ export function useServiceCounts() {
   return { failed, healthy, label }
 }
 
-type MachineTab = 'stats' | 'logs' | 'services' | 'copies' | 'usage'
-export const MACHINE_TABS: readonly MachineTab[] = ['stats', 'logs', 'services', 'copies', 'usage']
+type MachineTab = 'stats' | 'services' | 'logs' | 'usage'
+export const MACHINE_TABS: readonly MachineTab[] = ['stats', 'services', 'logs', 'usage']
 type Open = (id: string) => void
 
 function Stats({ onLog }: { onLog: Open }) {
@@ -255,12 +249,11 @@ function Usage({ onOpen }: { onOpen: Open }) {
 function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {
   const counts = useServiceCounts()
   const log = useMachineLog(tab === 'logs')
-  const copies = useStore(d => Object.keys(d.replicas ?? {}).length)
   // Pressed again, Services goes back to its list from one that is open.
   const [again, setAgain] = useState(0)
   return <>
     <div className="panel-meta dashboard-tabs"><PanelTabs instant label="Machines" value={tab} onChange={next => { if (next === tab) setAgain(n => n + 1); setTab(next) }} tabs={[
-      { id: 'stats', label: 'Stats' }, { id: 'logs', label: 'Logs' }, { id: 'services', label: 'Services' }, { id: 'copies', label: 'Copies' }, { id: 'usage', label: 'Usage' },
+      { id: 'stats', label: 'Stats' }, { id: 'services', label: 'Services' }, { id: 'logs', label: 'Logs' }, { id: 'usage', label: 'Usage' },
     ]} /></div>
     {tab === 'services' ? <>
       {counts.label && <div className="service-counts" aria-label={`Services: ${counts.label}`}>
@@ -272,7 +265,6 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
       <div key={tab} className="panel-body db">
         {tab === 'stats' && <Stats onLog={name => { selectLog(name); setTab('logs') }} />}
         {tab === 'logs' && (log ? <Log {...log} /> : <Empty icon="feed" title="No machine logs available" />)}
-        {tab === 'copies' && (copies ? <Replicas details /> : <Empty icon="server" title="No hub copies reported" />)}
         {tab === 'usage' && <Usage onOpen={onOpen} />}
       </div>
     )}
@@ -350,7 +342,6 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
         </div>
       </header>
       <Machines live={live} log={log?.machine ?? null} onLog={selectLog} terminal={terminal} onTerminal={setTerminal} />
-      <Replicas />
       {terminal && <TerminalPanel key={terminal} machine={terminal} onClose={() => setTerminal(null)} />}
       <div className="db-columns">
         <div className="db-main" {...liveRows}>

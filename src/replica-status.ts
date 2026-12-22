@@ -2,6 +2,8 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { checkedProof, checkedStop, replicaLevel } from './replica-health.ts'
 
+const UNIT = /^[A-Za-z0-9@._:-]{1,200}\.service$/
+
 // The sender reports only completed copies. Compute age at request time so a
 // stopped sender cannot leave a permanently green card. Never forward raw JSON.
 export function replicaStatus(input: unknown, now: number) {
@@ -12,8 +14,9 @@ export function replicaStatus(input: unknown, now: number) {
     const v = point?.verify
     const verify = checkedProof(v, now, cutAt !== null)
     const stopped = checkedStop(point?.stopped, point?.limit)
+    const unit = typeof point?.unit === 'string' && UNIT.test(point.unit) ? point.unit : null
     const level = replicaLevel(ageSeconds, v?.ok === false, stopped)
-    return [machine, { cutAt, ageSeconds, level, verify, ...(stopped && { stopped }) }] as const
+    return [machine, { cutAt, ageSeconds, level, verify, ...(stopped && { stopped }), ...(unit && { unit }) }] as const
   }))
 }
 
