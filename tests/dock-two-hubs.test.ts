@@ -4,6 +4,7 @@
 // step is a todo; once it exists, the step fails until it is written, so nothing passes empty.
 
 import crypto from 'node:crypto'
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -23,6 +24,65 @@ function step(name: string, needs: Array<keyof typeof PARTS>) {
     throw new Error(`Not written yet, but ${present.map((part) => PARTS[part]).join(' and ')} exists: write this step before landing it`)
   })
 }
+
+// A device: the crate driven through its test binary (crates/vocorum-dock/src/bin/dock-device.rs), its store
+// in a temporary folder. It reaches its hub only through the hub's routes, as the app does.
+const crateDir = path.join(root, 'crates/vocorum-dock')
+let driver = ''
+function buildDriver() {
+  if (driver) return driver
+  const env = { ...process.env, PATH: `${os.homedir()}/.cargo/bin:${process.env['PATH']}` }
+  execFileSync('cargo', ['+1.100.0', 'build', '-q', '--bin', 'dock-device'], { cwd: crateDir, env, stdio: 'inherit', timeout: 900_000 })
+  driver = path.join(crateDir, 'target/debug/dock-device')
+  return driver
+}
+
+class Crate {
+  private proc: ChildProcessWithoutNullStreams
+  private waiting: Array<(line: string) => void> = []
+  private buffer = ''
+  id = ''
+  constructor(readonly dir: string) {
+    this.proc = spawn(buildDriver(), [], { stdio: 'pipe' })
+    this.proc.stdout.on('data', (chunk: Buffer) => {
+      this.buffer += chunk.toString('utf8')
+      let at: number
+      while ((at = this.buffer.indexOf('\n')) >= 0) {
+        const line = this.buffer.slice(0, at)
+        this.buffer = this.buffer.slice(at + 1)
+        this.waiting.shift()?.(line)
+      }
+    })
+  }
+  async call(cmd: string, args: Record<string, unknown> = {}): Promise<any> {
+    const line = await new Promise<string>((resolve) => {
+      this.waiting.push(resolve)
+      this.proc.stdin.write(JSON.stringify({ cmd, ...args }) + '\n')
+    })
+    const answer = JSON.parse(line) as { ok?: unknown; error?: string }
+    if (answer.error !== undefined) throw new Error(`${cmd}: ${answer.error}`)
+    return answer.ok
+  }
+  close() {
+    this.proc.stdin.end()
+    this.proc.kill()
+  }
+}
+
+// A step's message for the hub: a length, the bytes, zeros to the next power of two (at least 256).
+const frame = (bytes: Buffer) => {
+  let size = 256
+  while (size < bytes.length + 4) size *= 2
+  const out = Buffer.alloc(size)
+  out.writeUInt32BE(bytes.length, 0)
+  bytes.copy(out, 4)
+  return out.toString('base64')
+}
+const unframe = (body: string) => {
+  const b = Buffer.from(body, 'base64')
+  return b.subarray(4, 4 + b.readUInt32BE(0))
+}
+const b64 = (base64: string) => Buffer.from(base64, 'base64').toString('base64').replace(/=+$/, '')
 
 // A fresh passkey for one dock act of this device (step-up.ts).
 async function passkey(device: TestDevice, json: Record<string, unknown>) {
@@ -57,6 +117,77 @@ describe('dock between two hubs', () => {
   const send = (device: TestDevice, dock: string, envelope: Envelope) => device.fetch(`/client/docks/${dock}/mail`, { method: 'POST', json: { envelope, turn: ++turn } })
   const mail = async (device: TestDevice, dock: string) => (await device.json(`/client/docks/${dock}/mail`)) as { run: string; items: Array<{ seq: number; kind: string; nonce: string }>; seen: number }
 
+  const crates: Crate[] = []
+  const cursors = new Map<string, { run?: string; after: number }>()
+  // What came for this device in this dock since it last looked, in order, and taken (acked) at once.
+  async function take(device: TestDevice, id: string, want: (items: Array<{ kind: string; body: string }>) => boolean = (i) => i.length > 0) {
+    const key = `${device.origin}|${device.tailscaleLogin}|${id}`
+    const got: Array<{ seq: number; kind: string; body: string; epoch: number; confirm?: string }> = []
+    const ok = await until(async () => {
+      const c = cursors.get(key) ?? { after: 0 }
+      const answer = await device.json(`/client/docks/${id}/mail?after=${c.after}${c.run ? `&run=${c.run}` : ''}`)
+      for (const item of answer.items) got.push(item)
+      if (answer.items.length) {
+        const last = answer.items.at(-1).seq
+        cursors.set(key, { run: answer.run, after: last })
+        await device.fetch(`/client/docks/${id}/ack`, { method: 'POST', json: { run: answer.run, seq: last, turn: ++turn } })
+      }
+      return want(got)
+    })
+    expect(ok, `mail for ${id}`).toBe(true)
+    return got
+  }
+  async function crateFor(h: TestHub, person: string) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-dock-device-'))
+    const c = new Crate(dir)
+    crates.push(c)
+    const opened = await c.call('open', { path: path.join(dir, 'device.db'), key: crypto.randomBytes(32).toString('base64'), person, hubKey: h.hub.dockListener!['identity'].dockKey })
+    c.id = opened.id
+    return c
+  }
+  const sas = (dock: string, body: unknown) => env(dock, { kind: 'sas', body: frame(Buffer.from(JSON.stringify(body))) })
+  const sasOf = (items: Array<{ kind: string; body: string }>) => items.filter((i) => i.kind === 'sas').map((i) => JSON.parse(unframe(i.body).toString('utf8')))
+
+  // The safety code between the inviting device (a) and the accepting one (b), each step through both hubs; stops
+  // before "they match" when `match` is false. Then the key package, the first group and its Welcome.
+  async function codeAndGroup(id: string, a: Crate, b: Crate, match = true) {
+    const { start } = await a.call('sasStart', { dock: id, name: 'home laptop', kind: 'linux' })
+    await send(homeDevice, id, sas(id, { start }))
+    const [s1] = sasOf(await take(friendDevice, id))
+    const { accept } = await b.call('sasOnStart', { start: s1.start, name: 'friend laptop', kind: 'linux' })
+    await send(friendDevice, id, sas(id, { accept }))
+    const [s2] = sasOf(await take(homeDevice, id))
+    const { key } = await a.call('sasOnAccept', { dock: id, accept: s2.accept })
+    await send(homeDevice, id, sas(id, { key }))
+    const [s3] = sasOf(await take(friendDevice, id))
+    const bCodes = await b.call('sasOnKey', { dock: id, key: s3.key })
+    await send(friendDevice, id, sas(id, { key: bCodes.key }))
+    const [s4] = sasOf(await take(homeDevice, id))
+    const aCodes = await a.call('sasOnKey', { dock: id, key: s4.key })
+    if (!match) return { aCodes, bCodes }
+    expect(aCodes.emoji).toEqual(bCodes.emoji)
+    expect(aCodes.decimals).toEqual(bCodes.decimals)
+    const { mac: aMac } = await a.call('sasMatch', { dock: id })
+    const { mac: bMac } = await b.call('sasMatch', { dock: id })
+    await send(homeDevice, id, sas(id, { mac: aMac }))
+    const [s5] = sasOf(await take(friendDevice, id))
+    await b.call('sasOnMac', { dock: id, mac: s5.mac })
+    const { keyPackage } = await b.call('keyPackage')
+    await send(friendDevice, id, sas(id, { mac: bMac, keyPackage }))
+    const [s6] = sasOf(await take(homeDevice, id))
+    await a.call('sasOnMac', { dock: id, mac: s6.mac })
+    // Still waiting for the code on both hubs until the first Welcome.
+    expect((await home.hub.dock!.list()).find((d) => d.id === id)?.state).toBe('waiting for the code')
+    expect((await friend.hub.dock!.list()).find((d) => d.id === id)?.state).toBe('waiting for the code')
+    const out = await a.call('addFirstPeer', { dock: id, keyPackage: s6.keyPackage })
+    expect((await send(homeDevice, id, env(id, { kind: 'welcome', epoch: -1, body: out.welcome }))).status).toBe(200)
+    await a.call('merge', { dock: id })
+    const welcome = (await take(friendDevice, id, (i) => i.some((x) => x.kind === 'welcome'))).find((i) => i.kind === 'welcome')!
+    const joined = await b.call('joinFirst', { dock: id, welcome: b64(welcome.body) })
+    expect([...joined.members].sort()).toEqual([a.id, b.id].sort())
+    return { aCodes, bCodes }
+  }
+
   // Docking over the routes alone: an invite with a press, the link accepted with a press, and the inviting device's
   // first Welcome. (The safety code between the devices is the crate's, in the steps that need it.)
   async function dock() {
@@ -76,6 +207,7 @@ describe('dock between two hubs', () => {
 
   afterAll(async () => {
     delete process.env['VOCORUM_DOCK']
+    for (const c of crates) c.close()
     await Promise.all([home?.cleanup(), friend?.cleanup()])
   })
 
@@ -90,9 +222,58 @@ describe('dock between two hubs', () => {
     for (const id of ids(a)) expect(ids(b).has(id)).toBe(false)
   })
 
-  step('docks with a one-time link and stays unverified until both devices finish SAS', ['hub', 'crate'])
-  step('a mismatched SAS run leaves a lasting warning and no dock', ['crate'])
-  step('sends a text message each way; each hub stores only padded ciphertext and no label', ['hub', 'crate'])
+  // Docking and the link, without the first Welcome the routes' own step sends (the crate makes the real one).
+  async function link() {
+    const invite = await homeDevice.json('/client/docks', { method: 'POST', json: { attempt: nonce(), ...(await passkey(homeDevice, { for: 'invite' })) } })
+    const accepted = await friendDevice.json('/client/docks/accept', { method: 'POST', json: { link: invite.link, ...(await passkey(friendDevice, { for: 'accept', link: invite.link })) } })
+    return accepted.dock as string
+  }
+
+  it('docks with a one-time link and stays unverified until both devices finish SAS', async () => {
+    const id = await link()
+    const [a, b] = [await crateFor(home, 'home'), await crateFor(friend, 'friend')]
+    // Nothing but safety-code steps passes before the code.
+    expect((await send(homeDevice, id, env(id))).status).toBe(422)
+    await codeAndGroup(id, a, b)
+    expect((await home.hub.dock!.list()).find((d) => d.id === id)?.state).toBe('open')
+    expect((await friend.hub.dock!.list()).find((d) => d.id === id)?.state).toBe('open')
+  }, 900_000)
+
+  it('a mismatched SAS run leaves a lasting warning and no dock', async () => {
+    const id = await link()
+    const [a, b] = [await crateFor(home, 'home'), await crateFor(friend, 'friend')]
+    await codeAndGroup(id, a, b, false)
+    await a.call('sasMismatch', { dock: id })
+    await b.call('sasMismatch', { dock: id })
+    // No proof was sent, so nothing is pinned and no group can be made or joined.
+    await expect(a.call('sasMatch', { dock: id })).rejects.toThrow('no codes shown')
+    await expect(a.call('addFirstPeer', { dock: id, keyPackage: (await b.call('keyPackage')).keyPackage })).rejects.toThrow('the safety code is not done')
+    expect((await home.hub.dock!.list()).find((d) => d.id === id)?.state).toBe('waiting for the code')
+    // The lasting warning is the app's (failed runs counted, three kill the link): not in the crate yet.
+  }, 900_000)
+
+  it('sends a text message each way; each hub stores only padded ciphertext and no label', async () => {
+    const id = await link()
+    const [a, b] = [await crateFor(home, 'home'), await crateFor(friend, 'friend')]
+    await codeAndGroup(id, a, b)
+    const marker = `marker-${crypto.randomBytes(6).toString('hex')}`
+    const there = await a.call('send', { dock: id, id: nonce(), text: `hello ${marker}` })
+    expect((await send(homeDevice, id, env(id, { kind: 'app', epoch: 1, body: there.body }))).status).toBe(200)
+    const got = (await take(friendDevice, id, (i) => i.some((x) => x.kind === 'app'))).filter((i) => i.kind === 'app')
+    expect(Buffer.from(got[0]!.body, 'base64').length % 256).toBe(0)
+    expect((await b.call('receive', { dock: id, body: b64(got[0]!.body) })).event).toMatchObject({ kind: 'message', from: a.id, text: `hello ${marker}` })
+    const back = await b.call('send', { dock: id, id: nonce(), text: `back ${marker}` })
+    expect((await send(friendDevice, id, env(id, { kind: 'app', epoch: 1, body: back.body }))).status).toBe(200)
+    const gotBack = (await take(homeDevice, id, (i) => i.some((x) => x.kind === 'app'))).filter((i) => i.kind === 'app')
+    expect((await a.call('receive', { dock: id, body: b64(gotBack[0]!.body) })).event).toMatchObject({ kind: 'message', from: b.id, text: `back ${marker}` })
+    // Neither hub holds the words, nor the device names from the code.
+    for (const h of [home, friend]) {
+      const dir = h.hub['options'].paths.root
+      const files = fs.readdirSync(dir).filter((f) => f.startsWith('dock.db'))
+      expect(files.length).toBeGreaterThan(0)
+      for (const f of files) expect(fs.readFileSync(path.join(dir, f)).includes(marker), f).toBe(false)
+    }
+  }, 900_000)
   it('holds mail for an offline device and delivers it when it returns', async () => {
     const id = await dock()
     // The friend's app is away; three messages wait at his hub, in order, and go once taken.
