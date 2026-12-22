@@ -10,9 +10,10 @@ import { store } from './store.ts'
 const carriesFiles = (e: DragEvent) => Boolean(e.dataTransfer && [...e.dataTransfer.types].includes('Files'))
 /** The files of a drop or a paste. A folder comes as a file that cannot be read: it is left out, and that is said. */
 export function filesIn(data: DataTransfer): File[] {
-  const items = [...data.items].filter((i) => i.kind === 'file')
-  const files = items.flatMap((i) => (i.webkitGetAsEntry?.()?.isDirectory ? [] : i.getAsFile() ?? []))
-  if (files.length < items.length) store.fail('A folder can’t be attached. Zip it, or add its files.')
+  const all = [...data.files], items = [...data.items].filter((i) => i.kind === 'file')
+  // Only a list that matches the files one by one says which of them is a folder.
+  const files = items.length === all.length ? all.filter((_, n) => !items[n]!.webkitGetAsEntry?.()?.isDirectory) : all
+  if (files.length < all.length) store.fail('A folder can’t be attached. Zip it, or add its files.')
   return files
 }
 // A chat with a message box of its own: the main one, and the thread beside it in the split view.
