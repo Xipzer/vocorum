@@ -407,6 +407,7 @@ test.skipIf(!after)('phone: Threads, then a + that starts a thread at the end of
     await panel(p).locator('.panel-head .panel-action').tap()
     await p.waitForURL(new RegExp(`#/c/${kimaki.id}$`))
     await panel(p).waitFor({ state: 'detached' })
+    await expect.poll(() => p.evaluate(() => document.activeElement?.matches('.app > .chat .composer textarea') ?? false)).toBe(true)
   } finally {
     await context.close()
   }

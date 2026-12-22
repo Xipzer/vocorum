@@ -3105,19 +3105,21 @@ function Main() {
     })
   }, [current])
   // Create Thread: a message in the channel starts one, so open the channel at its message box.
+  const starting = useRef<{ to: string; from: string | null } | null>(null)
   const startThread = (channelId: string) => {
-    const before = current === channelId ? null : document.querySelector('.chat .composer textarea')
+    starting.current = { to: channelId, from: current }
     setCurrent(channelId)
     setDrawer(false)
     setPanel(null)
-    let frames = 0
-    const focus = () => {
-      const box = document.querySelector<HTMLTextAreaElement>('.chat:not(.split) .composer textarea')
-      if (box && (box !== before || frames > 30)) box.focus()
-      else if (frames++ < 60) requestAnimationFrame(focus)
-    }
-    requestAnimationFrame(focus)
   }
+  // The route changes once the panel's own step back has landed: the box is the one drawn with it.
+  useLayoutEffect(() => {
+    const start = starting.current
+    if (!start || panel || (current === start.from && current !== start.to)) return
+    starting.current = null
+    const box = current === start.to ? messageBox() : null
+    if (box) focusBox(box)
+  })
   const togglePanel = (next: { kind: 'pins' | 'links' | 'threads' | 'members' | 'workspace'; channelId: string }) => setPanel((p) => (p && p.kind === next.kind && 'channelId' in p && p.channelId === next.channelId ? null : next))
   sessionActions.links = (channelId) => setPanel({ kind: 'links', channelId })
   sessionActions.threads = (channelId) => setPanel({ kind: 'threads', channelId })

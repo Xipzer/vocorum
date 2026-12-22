@@ -88,7 +88,7 @@
    are), the parent channel under it, and Search alone at the right. */
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   .chat-header .desk-only {
-    display: none !important;
+    display: none;
   }
   .chat-header .phone-only-button {
     display: inline-grid;
