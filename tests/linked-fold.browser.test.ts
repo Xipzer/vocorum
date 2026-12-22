@@ -359,8 +359,8 @@ test.skipIf(!behaviour)('a resting pointer peeks at the linked sessions beside t
   expect(await moved(page, before)).toEqual([])
   // Beside the list, not over it.
   const side = (await page.locator('.sidebar').boundingBox())!
-  const pop = (await peek(page).boundingBox())!
-  expect(pop.x).toBe(side.x + side.width + 8)
+  // Its place once it has come in: on its way it is a part of a px off.
+  await expect.poll(async () => (await peek(page).boundingBox())!.x).toBe(side.x + side.width + 8)
   // It stays while the pointer is on it, and goes when the pointer leaves both.
   await peek(page).locator('.threads-popout-row').nth(3).hover()
   await page.waitForTimeout(500)
