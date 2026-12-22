@@ -116,6 +116,7 @@ describe('deriveState', () => {
     const ask = (words: string) => deriveState([owner('go'), bot(words), bot('', { components: buttons('Known, let it in', 'Post it here') })], OWNER, { now: NOW }).ask
     expect(ask('A login came from the new office.\n\n**Known** lets it in. Where should the link go?\n\nBoth are ready.')).toMatchObject({ text: '', before: 'Known lets it in. Where should the link go?' })
     expect(ask('One login is new.\n\nBoth are ready.')).toMatchObject({ text: '', before: 'Both are ready.' })
+    expect(ask('No hurry. Look at it first, then press **Known, let it in**.\n\nWhy now? It is new.\n\nI look again at nine.')).toMatchObject({ text: '', before: 'No hurry. Look at it first, then press Known, let it in.' })
     expect(ask('-# ┣ read *a.ts*')).not.toHaveProperty('before')
   })
 

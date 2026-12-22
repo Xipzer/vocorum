@@ -253,10 +253,11 @@ function answered(turn: LiteMessage[]): (m: LiteMessage) => boolean {
 }
 
 // Buttons that came with no words of their own, under a message that puts no question: the last of what it said.
-function before(turn: LiteMessage[], asking: LiteMessage) {
+function before(turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) {
   const said = turn.slice(0, turn.indexOf(asking)).findLast((m) => !isToolOnly(m) && !m.components.length)
   const parts = said?.content.replace(FOOTER, '').split(/\n\s*\n/).map(plainText).filter(Boolean) ?? []
-  return clip(parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? '', 160)
+  // Where it tells him about the button; else what it asks; else its last words.
+  return clip(parts.findLast((part) => choices.some((c) => part.includes(c.label))) ?? parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? '', 160)
 }
 
 // The rules, newest information first. `messages` is oldest first.
@@ -273,7 +274,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
     const said = saidIn(turn, asking, ownerId)
     const whole = asked(said, ownerId)
     const body = plainText(whole)
-    const choices = choicesOf(asking), above = !body && choices ? before(turn, asking) : ''
+    const choices = choicesOf(asking), above = !body && choices ? before(turn, asking, choices) : ''
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
     // A question too long to be read whole here is answered where it can be read.
     const openOnly = Boolean(choices && (draftInTurn || whole.length > PLAIN_MAX || /\bsudo\b/.test(body) || choices.some((c) => RISKY.test(c.label))))
