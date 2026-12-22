@@ -846,23 +846,21 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
   let built = BUILD_STAMP.map(|stamp| format!(" · {stamp}")).unwrap_or_default();
   let version = MenuItem::with_id(app, "version", format!("{name} {}{built}", app.package_info().version), false, None::<&str>)?;
   let check = MenuItem::with_id(app, "check", "Check for Updates…", true, None::<&str>)?;
-  let restart = MenuItem::with_id(app, "update", "Restart to update", false, None::<&str>)?;
-  let menu = Menu::with_items(app, &[&version, &open, &check, &restart, &login, &separator, &quit])?;
-  app.manage(UpdateMenu { restart });
+  let menu = Menu::with_items(app, &[&version, &open, &check, &login, &separator, &quit])?;
+  app.manage(UpdateMenu { check });
   Ok(menu)
 }
 
 #[cfg(desktop)]
 struct UpdateMenu {
-  restart: tauri::menu::MenuItem<tauri::Wry>,
+  // One row: it looks for an update, and once one waits it starts that.
+  check: tauri::menu::MenuItem<tauri::Wry>,
 }
 
 #[cfg(desktop)]
 pub fn set_update_item(app: &AppHandle, version: Option<&str>) {
   if let Some(menu) = app.try_state::<UpdateMenu>() {
-    let label = version.map_or_else(|| "Restart to update".into(), |v| format!("Restart to update ({v})"));
-    let _ = menu.restart.set_text(label);
-    let _ = menu.restart.set_enabled(version.is_some());
+    let _ = menu.check.set_text(version.map_or_else(|| "Check for Updates…".into(), |v| format!("Restart to update ({v})")));
   }
   // The page shows a waiting update in its title bar; it reads which from /app/info.
   if let Some(window) = app.get_webview_window(MAIN) {
@@ -893,8 +891,8 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         let on = !launcher.is_enabled().unwrap_or(false);
         let _ = if on { launcher.enable() } else { launcher.disable() };
       }
+      "check" if app.state::<State>().update.lock().is_ok_and(|u| u.is_some()) => updates::install_in_background(app, true),
       "check" => open_update_check(app),
-      "update" => updates::install_in_background(app, true),
       "quit" => app.exit(0),
       _ => {}
     })
