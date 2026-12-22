@@ -1071,16 +1071,19 @@ select.settings-input {
 }
 
 /* Profile and server identity */
+/* His own card, as Discord's My Account: a banner in the accent (as his card in the bar has), the picture over its edge, the name beside it. */
 .settings-profile {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 16px;
-  padding: 16px;
+  padding: 60px 16px 16px;
   margin-bottom: 24px;
   border-radius: var(--r-control);
-  background: var(--bg-3);
+  background: linear-gradient(var(--accent) 0 0) top / 100% 96px no-repeat, var(--bg-3);
   box-shadow: inset 0 0 0 1px var(--line-raised);
 }
+.settings-profile > .settings-profile-avatar { box-shadow: 0 0 0 6px var(--bg-3); }
+.settings-profile > .settings-profile-name { min-height: 40px; }
 .settings-profile-avatar,
 .settings-server-icon {
   flex: none;
