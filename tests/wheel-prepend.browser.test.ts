@@ -67,6 +67,8 @@ for (const kind of ['channel', 'thread'] as const)
     const chat = kind === 'channel' ? f.demo.website : await f.demo.kimaki.threads.create({ name: 'Reading history' })
     const ids: string[] = []
     for (let i = 0; i < 80; i++) ids.push((await chat.send(`Entry ${i}\nA second line.`)).id)
+    // Read to its end, so it opens there: one with new messages opens where he left off.
+    await f.hub.store.markRead(f.owner, [[chat.id, ids.at(-1)!]])
     const p = await f.page({ width: 1376, height: 1032 })
     const gate = Promise.withResolvers<void>()
     try {
