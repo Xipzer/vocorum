@@ -195,6 +195,19 @@ test.skipIf(!linux)('a hub that starts while the new versions are being got stil
   } finally { hub.close(); list.mockRestore(); fs.writeFileSync(at('agent-update.json'), kept) }
 }, 60_000)
 
+test.skipIf(!linux)('Try again gets the new versions first where they are not here: what the agent does goes on meanwhile', async () => {
+  const kept = fs.readFileSync(at('agent-update.json'), 'utf8')
+  const hub = new Noted(t.hub)
+  fs.renameSync(at('kimaki.next'), at('aside'))
+  try {
+    fs.writeFileSync(at('agent-update.json'), JSON.stringify({ version: saves().version, at: new Date().toISOString(), failed: 'download' }))
+    hub.start()
+    expect(hub.summary()).toEqual({ machine: 'desk', state: 'failed' })
+    await hub.now()
+    expect(hub.begun).toEqual([['--download']])
+  } finally { hub.close(); fs.renameSync(at('aside'), at('kimaki.next')); fs.writeFileSync(at('agent-update.json'), kept) }
+}, 60_000)
+
 test.skipIf(!linux)('a Kimaki and an OpenCode of his own are left alone', async () => {
   const env = fs.readFileSync(at('desk.env'), 'utf8')
   fs.writeFileSync(path.join(own, 'package-lock.json'), '{}')

@@ -274,12 +274,12 @@ export class AgentUpdate {
     return this.run([])
   }
 
-  /** The owner does not want to wait, or tries again: what the agent works on ends. */
+  /** The owner does not want to wait: what the agent works on ends. Or he tries again: new versions that are not here are got first, and wait like any. */
   async now(): Promise<void> {
     this.look()
     if (!this.machine) throw new HttpError(409, 'The agent has its new version.')
     if (agentUpdating(this.paths) || connecting(this.paths) || updating(this.paths)) throw new HttpError(409, 'An update is running already.')
-    await this.run([])
+    await this.run(downloaded(this.paths) || unseen(this.paths) ? [] : ['--download'])
     // The answer says what the job does: it writes that within moments.
     for (let i = 0; i < 40 && !agentUpdating(this.paths); i++) await new Promise((resolve) => setTimeout(resolve, 200))
   }
