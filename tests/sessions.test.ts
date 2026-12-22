@@ -32,18 +32,20 @@ describe('deriveState', () => {
     expect(deriveState([owner('do it', 10), failure], OWNER, { now: NOW })).not.toHaveProperty('retrying')
   })
 
-  test('a message sent to fork never makes this thread busy; a queued one only once its bot delivered it', () => {
+  test('a message sent to fork never makes this thread busy; one that waits only once its bot delivered it', () => {
     const done = bot(`Done. ${FOOTER}`, {}, 12)
     const sent = (delivery: string, outcome?: string) => ({ ...owner('do this next', 2), delivery, ...(outcome && { outcome }) })
     expect(deriveState([done, owner('do this', 2)], OWNER, { now: NOW }).state).toBe('busy')
     expect(deriveState([done, sent('fork')], OWNER, { now: NOW }).state).not.toBe('busy')
     expect(deriveState([done, sent('fork', 'delivered')], OWNER, { now: NOW }).state).not.toBe('busy')
-    expect(deriveState([done, sent('queue')], OWNER, { now: NOW }).state).not.toBe('busy')
-    expect(deriveState([done, sent('queue', 'removed')], OWNER, { now: NOW }).state).not.toBe('busy')
-    expect(deriveState([done, sent('queue', 'delivered')], OWNER, { now: NOW }).state).toBe('busy')
-    // Queued while the agent asks something: the question still stands.
     const ask = bot(`<@${OWNER}> **Question:** which branch?`, {}, 3)
-    expect(deriveState([owner('start', 20), ask, sent('queue')], OWNER, { now: NOW }).state).toBe('waiting')
+    for (const way of ['queue', 'add']) {
+      expect(deriveState([done, sent(way)], OWNER, { now: NOW }).state).not.toBe('busy')
+      expect(deriveState([done, sent(way, 'removed')], OWNER, { now: NOW }).state).not.toBe('busy')
+      expect(deriveState([done, sent(way, 'delivered')], OWNER, { now: NOW }).state).toBe('busy')
+      // Sent while the agent asks something: the question still stands.
+      expect(deriveState([owner('start', 20), ask, sent(way)], OWNER, { now: NOW }).state).toBe('waiting')
+    }
   })
 
   test('an alert card that mentions the owner, with nothing to answer, is a notice, not waiting', () => {

@@ -1,5 +1,6 @@
-// What an agent's runner holds back for a thread: messages sent to wait their turn ("queue") or
-// to start a thread of their own ("fork"), what it queued itself, and when it sleeps. The hub
+// What an agent's runner holds back for a thread: messages sent to wait their turn ("queue"), to
+// start a thread of their own ("fork") or to be read after the current step ("add"), what it queued
+// itself, and when it sleeps. The hub
 // runs none of it: each machine's bot reports its list per thread, and the hub keeps the last
 // report, shows it to the thread's readers and passes their actions back to that bot alone.
 //
@@ -30,6 +31,8 @@ import { ACTIVITY_FEATURE } from './thread-activity.ts'
 import { DELIVERY_FEATURE } from './inbox.ts'
 
 export const FEATURE = 'delivery'
+// A bot that can hand its agent a message without stopping it; a hub that can join messages (client-api.ts joined).
+export const ADD_FEATURE = 'delivery-add'
 const QUEUE_EPOCH = 'queue-epoch-v1'
 const QUEUE_ORDER = 'queue-order-v1'
 // A bot's own send with a nonce and enforce_nonce happens once (the twin's send-once.ts). A bot
@@ -37,7 +40,7 @@ const QUEUE_ORDER = 'queue-order-v1'
 export const SEND_ONCE_FEATURE = 'send-once'
 // A bot that asks is told which Discord ids are the hub owner (docs/mention-links.md).
 export const MENTION_LINKS_FEATURE = 'mention-links-v1'
-export const DELIVERIES = ['queue', 'fork'] as const
+export const DELIVERIES = ['queue', 'fork', 'add'] as const
 export type Delivery = (typeof DELIVERIES)[number]
 export const isDelivery = (v: unknown): v is Delivery => typeof v === 'string' && (DELIVERIES as readonly string[]).includes(v)
 export const OUTCOMES = ['delivered', 'removed', 'dropped'] as const
@@ -56,7 +59,7 @@ const SWEEP_LIMIT = 4 * JSON_LIMIT
 export type QueueFrom = { kind: (typeof FROM_KINDS)[number]; name: string; userId?: string }
 // A part of a merged item: one of the messages that went into it, in order.
 export type QueuePart = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number }
-export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string; parts?: QueuePart[] }
+export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string; parts?: QueuePart[]; add?: true }
 export type Sleep = { until: number; reason: string }
 type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null; reportedAt: number; mergeAuto?: boolean; connection?: symbol; revision?: string; mergeSource?: string }
 type Publication = { order: number; digest: string; answer?: unknown }
@@ -221,7 +224,7 @@ export class AgentQueues {
 
   /** The bot of this machine understands queued and forked sends on its current connection. */
   takes(machine: string | null | undefined) {
-    return Boolean(machine && this.hellos.get(machine.toLowerCase())?.features.has(FEATURE))
+    return this.hasFeature(machine, FEATURE)
   }
 
   private vouched(machine: string, row: Row) {
@@ -235,13 +238,13 @@ export class AgentQueues {
   }
 
   /** A session summary's part: whether the choice is offered, and while vouched for, the count and the sleep. */
-  summary(thread: string, machine: string | null, viaDiscord: boolean): { sendChoice?: true; queued?: number; sleep?: Sleep } {
+  summary(thread: string, machine: string | null, viaDiscord: boolean): { sendChoice?: true; sendAdd?: true; queued?: number; sleep?: Sleep } {
     if (!machine) return {}
     const m = machine.toLowerCase()
     const row = this.rows.get(thread)?.get(m)
     const vouched = row && this.vouched(m, row)
     return {
-      ...(!viaDiscord && this.takes(m) && { sendChoice: true as const }),
+      ...(!viaDiscord && this.takes(m) && { sendChoice: true as const, ...(this.hasFeature(m, ADD_FEATURE) && { sendAdd: true as const }) }),
       ...(vouched && row.total > 0 && { queued: row.total }),
       ...(vouched && row.sleep && row.sleep.until > Date.now() && { sleep: row.sleep }),
     }
@@ -274,10 +277,10 @@ export class AgentQueues {
     this.hub.sessions.queueChanged(ids)
   }
 
-  /** May a person's send in this thread ask for a delivery now: what the summary offers. */
-  async offered(thread: string) {
+  /** May a person's send in this thread ask for this delivery now: what the summary offers. */
+  async offered(thread: string, delivery: Delivery) {
     if (!this.hub.sessions.summaryOf(thread)) await this.hub.sessions.recompute(thread)
-    return this.hub.sessions.summaryOf(thread)?.sendChoice === true
+    return this.hub.sessions.summaryOf(thread)?.[delivery === 'add' ? 'sendAdd' : 'sendChoice'] === true
   }
 
   // --- the bot's side
@@ -407,7 +410,7 @@ export class AgentQueues {
     const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined
     if (!activityEpoch) this.hub.sessions.activity.forget(machine, true)
     const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
-    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
+    return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
   }
 
   // The owner's Discord ids, each with the hub user it stands for and that user's name now.
@@ -516,6 +519,7 @@ export class AgentQueues {
       const item: QueueItem = entry(v, '')
       if (ids.has(item.id)) bad('item ids must differ')
       ids.add(item.id)
+      if (v['add'] === true) item.add = true
       if (v['undelivered'] !== undefined && v['undelivered'] !== null) item.undelivered = shown(v['undelivered'], QUEUE_CAPS.undelivered, 'undelivered')
       // A merged item: the messages that went into it, in order. Their ids differ within the item,
       // as items' do in the list.

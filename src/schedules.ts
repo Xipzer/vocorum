@@ -14,7 +14,6 @@ import type { InStatement, ResultSet } from './sqlite.ts'
 import { JSON_LIMIT, match, readBody, readJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { messageText, type Viewer } from './client-api.ts'
-import { isDelivery } from './agent-queues.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 
@@ -22,6 +21,8 @@ import { knownZone, nextCron, parseCron, type ScheduleKind, type Schedule } from
 export { knownZone, nextCron, parseCron, type ScheduleKind, type Schedule } from './schedule-contract.ts'
 
 const MAX_PER_PERSON = 100
+// A message set for later can wait for the run or start a thread. There is no run yet to add it to.
+const deliveryOf = (v: unknown) => (v === 'queue' || v === 'fork' ? v : null)
 
 // The occurrence a device saw when it acted on a schedule. Another device can snooze, dismiss or
 // fire it first; then the write is refused, not redirected.
@@ -112,7 +113,7 @@ const toSchedules = (result: ResultSet): Schedule[] => result.rows.map((r) => ({
     message_id: r['message_id'] == null ? null : String(r['message_id']),
     content: String(r['content']),
     flags: Number(r['flags'] ?? 0),
-    delivery: isDelivery(r['delivery']) ? r['delivery'] : null,
+    delivery: deliveryOf(r['delivery']),
     cron: r['cron'] == null ? null : String(r['cron']),
     zone: r['zone'] == null ? null : String(r['zone']),
     next_at: r['next_at'] == null ? null : Number(r['next_at']),
@@ -449,7 +450,7 @@ export class Schedules {
     const content = kind === 'message' ? messageText(body['content']) : typeof body['content'] === 'string' ? body['content'] : ''
     const flags = kind === 'message' ? Number(body['flags']) & MessageFlags.SuppressNotifications : 0
     const messageId = typeof body['message_id'] === 'string' && /^\d{1,20}$/.test(body['message_id']) ? body['message_id'] : null
-    const delivery = body['delivery'] === undefined || body['delivery'] === null ? null : kind === 'message' && isDelivery(body['delivery']) ? body['delivery'] : null
+    const delivery = kind === 'message' ? deliveryOf(body['delivery']) : null
     if (body['delivery'] != null && !delivery) throw new HttpError(400, 'delivery must be queue or fork, on a message')
     // Only a thread can ever take one; whether its agent does is asked when it is sent.
     if (delivery && !THREAD_TYPES.has(channel.type)) throw new HttpError(409, 'Only a thread takes a queued or forked message')

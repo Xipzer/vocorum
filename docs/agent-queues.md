@@ -1,8 +1,9 @@
-# Queued and forked messages
+# Queued, forked and added messages
 
 While an agent works, a message sent to its thread interrupts it. A person can instead queue it (it
-waits its turn) or fork it (the agent takes it up in a thread of its own). Fork is offered when the
-agent is not working too; Queue then has nothing to wait behind and is shown off. The hub runs neither: the
+waits its turn), fork it (the agent takes it up in a thread of its own) or add it (the agent reads it
+after its current step, and nothing stops). Fork is offered when the agent is not working too; Queue
+then has nothing to wait behind and is shown off. The hub runs none of them: the
 bot that runs the thread's session holds the list and says what happened, and the hub keeps its last
 report, shows it, and passes actions back to that bot alone. Source: `src/agent-queues.ts`.
 
@@ -14,11 +15,25 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
   gateway connection only; a bot with no connection gets 409.
 - A session summary (`GET /client/overview`, `SESSION_STATE`) carries `sendChoice: true` while the
   thread's machine has said so and the thread's agent posts through the hub, not through Discord.
-- `POST /client/channels/{id}/messages` and `POST /client/schedules` (kind `message`) take
-  `delivery: "queue" | "fork"`. Without it a send is an interrupt, as before. Where the choice is not
+- A bot that can add says `delivery-add` beside it; its threads then carry `sendAdd: true` too.
+- `POST /client/channels/{id}/messages` takes `delivery: "queue" | "fork" | "add"`, and
+  `POST /client/schedules` (kind `message`) the first two. Without it a send is an interrupt, as before. Where the choice is not
   offered the send is refused with 409, never sent as an interrupt; a schedule is checked when it
   comes due and fails then. A forward takes none (400). It is fixed at send: an edit keeps it.
 - The message carries `delivery`, and so does the MESSAGE_CREATE its bot gets, beside the content.
+
+## Joining
+
+Someone who sends a text and a photo a few seconds later means one thing. A send with `join: true` and
+no `delivery` (the state's features name `delivery-add`) is joined to the person's last message in that
+thread when it came within 15 seconds: by the hub's clock, or by `join_after`, the milliseconds
+between the two presses, which outlives a slow upload and a time without a connection.
+
+- The last one still waits in the queue: this one is queued too.
+- Otherwise it is added. After a fork, after one that was removed or lost, or where the bot cannot
+  add, it goes as any other message. It is never refused: the person did not choose it.
+- The message carries the way it went as `delivery`, written with it, so a send that comes again
+  (`enforce_nonce`) keeps the way it had. A `. queue` or `. btw` typed at its end wins, at the bot.
 
 ## The bot's report
 
@@ -38,7 +53,7 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
 
 - `seq` only grows for a thread; a lower or equal one is refused (409). A clock in milliseconds that
   never repeats serves across restarts.
-- `items` in delivery order. `id` is the bot's own, 1 to 64 characters, unique in the list.
+- `items` in delivery order. One added to the run has `add: true` and stands before the queued ones. `id` is the bot's own, 1 to 64 characters, unique in the list.
   `messageId` when the item is a hub message of the thread: its author and text come from it, and
   `from` and `text` are ignored. A message not in the thread is not linked. Otherwise `from`
   (`kind` `person` with `userId`, `agent`, `routine` or `button`; `name`) and `text`. Text is masked
@@ -65,8 +80,8 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
 
 ## What the app gets
 
-- A message sent to fork does not make its thread busy (it is answered in the new thread), nor does a queued one
-  until its bot reports it delivered.
+- A message sent to fork does not make its thread busy (it is answered in the new thread), nor does one that
+  waits (queued or added) until its bot reports it delivered.
 - The summary: `queued` (how many) and `sleep`, only while the list is vouched for: the machine's bot
   is connected and has reported since it connected.
 - `GET /client/threads/{id}/queue` and `THREAD_QUEUE` on every change: `{channel_id, machine, items,

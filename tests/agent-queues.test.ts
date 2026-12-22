@@ -186,6 +186,109 @@ test("a sleep's reason reaches the app whole, while an undelivered note keeps it
   expect([...list.items[0].undelivered]).toHaveLength(QUEUE_CAPS.undelivered)
 })
 
+const ADDS = ['delivery', 'delivery-add']
+async function addingSession(name: string) {
+  const thread = await session(name)
+  await hello(token, ADDS)
+  await waitFor(() => summary(thread.id)?.sendAdd === true)
+  return thread
+}
+const sentAs = async (id: string, json: Record<string, unknown>, device = owner) => {
+  const res = await send(id, json, device)
+  expect(res.status).toBe(200)
+  return (await res.json()) as Sent
+}
+// As if he had last written there this long ago.
+const lastWrote = (channelId: string, ms: number) => t.hub.twin.prisma.message.updateMany({ where: { channelId }, data: { timestamp: new Date(Date.now() - ms) } })
+
+test('a message is added to the run only where the bot can, and stands first in its list until it is read', async () => {
+  const thread = await session('adding')
+  await hello()
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  expect(summary(thread.id)).not.toHaveProperty('sendAdd')
+  expect((await send(thread.id, { content: 'and this', delivery: 'add' })).status).toBe(409)
+  expect(await (await hello(token, ADDS)).json()).toEqual({ features: ADDS, limits: { message: null } })
+  await waitFor(() => summary(thread.id)?.sendAdd === true)
+  expect((await owner.json('/client/state')).features).toContain('delivery-add')
+  const sent = await sentAs(thread.id, { content: 'and this', delivery: 'add' })
+  expect(sent.delivery).toBe('add')
+  expect((await waitFor(() => raws.find((p) => p.d['id'] === sent.id))).d['delivery']).toBe('add')
+  const now = Date.now()
+  await report(thread.id, { seq: 1, items: [{ id: 'a', messageId: sent.id, queuedAt: now, add: true }, { id: 'q', text: 'later', queuedAt: now, add: 'yes' }] })
+  const { items } = await queue(thread.id)
+  expect(items[0]).toMatchObject({ id: 'a', messageId: sent.id, add: true, text: 'and this' })
+  expect(items[1]).not.toHaveProperty('add')
+  await report(thread.id, { seq: 2, items: [], left: [{ id: 'a', outcome: 'delivered' }] })
+  expect((await message(thread.id, sent.id)).extra).toMatchObject({ delivery: 'add', delivery_outcome: 'delivered' })
+  // Set for later there is no run to add it to.
+  expect((await owner.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: thread.id, content: 'x', at: now + 60_000, delivery: 'add' } })).status).toBe(400)
+})
+
+test('a message within 15 seconds of his last one joins it, by the hub\'s clock or by his own presses', async () => {
+  const thread = await addingSession('joining')
+  const join = async (extra: Record<string, unknown> = {}) => sentAs(thread.id, { content: 'the photo', join: true, ...extra })
+  // Nothing of his is there yet: the bot's words are not his.
+  expect(await join()).not.toHaveProperty('delivery')
+  await lastWrote(thread.id, 14_000)
+  const photo = await join()
+  expect(photo.delivery).toBe('add')
+  expect((await waitFor(() => raws.find((p) => p.d['id'] === photo.id))).d['delivery']).toBe('add')
+  await lastWrote(thread.id, 16_000)
+  expect(await join()).not.toHaveProperty('delivery')
+  // Pressed 3 s after, and 25 s on its way.
+  await lastWrote(thread.id, 25_000)
+  expect((await join({ join_after: 3_000 })).delivery).toBe('add')
+  // Written an hour apart without a connection, and sent in one go.
+  expect((await join({ join_after: 3_600_000 })).delivery).toBe('add')
+  for (const odd of [-1, 'soon', null, 16_000]) {
+    await lastWrote(thread.id, 60_000)
+    expect(await join({ join_after: odd })).not.toHaveProperty('delivery')
+  }
+  // What he picks himself is not touched, and without `join` nothing changes.
+  expect((await join({ delivery: 'fork' })).delivery).toBe('fork')
+  expect(await sentAs(thread.id, { content: 'plain' })).not.toHaveProperty('delivery')
+  expect(await sentAs(thread.id, { content: 'plain again' })).not.toHaveProperty('delivery')
+  // Where no agent works there is nothing to join.
+  await sentAs(parent.id, { content: 'one' })
+  expect(await sentAs(parent.id, { content: 'two', join: true })).not.toHaveProperty('delivery')
+})
+
+test('a message joins his last one where that went: behind a queued one, never into a fork, never after one he took back', async () => {
+  const thread = await addingSession('joining-ways')
+  const join = async () => (await sentAs(thread.id, { content: 'more', join: true })).delivery
+  const left = (seq: number, id: string, outcome: string) => report(thread.id, { seq, items: [], left: [{ id: `m${id}`, messageId: id, outcome }] })
+  await sentAs(thread.id, { content: 'after this', delivery: 'queue' })
+  expect(await join()).toBe('queue')
+  const second = await sentAs(thread.id, { content: 'after this too', delivery: 'queue' })
+  await left(1, second.id, 'delivered')
+  expect(await join()).toBe('add')
+  const gone = await sentAs(thread.id, { content: 'no, not this', delivery: 'queue' })
+  await left(2, gone.id, 'removed')
+  expect(await join()).toBeUndefined()
+  await sentAs(thread.id, { content: 'aside', delivery: 'fork' })
+  expect(await join()).toBeUndefined()
+  // A bot that cannot add: a joined message goes as it did before, and is never refused.
+  await hello()
+  await waitFor(() => summary(thread.id)?.sendAdd === undefined)
+  expect(await join()).toBeUndefined()
+  await sentAs(thread.id, { content: 'after this', delivery: 'queue' })
+  expect(await join()).toBe('queue')
+})
+
+test('a joined send that comes again is the same message, and goes the way it went', async () => {
+  const thread = await addingSession('joining-once')
+  await sentAs(thread.id, { content: 'look at this' })
+  const body = { content: 'the photo', join: true, join_after: 2_000, nonce: 'photo-1', enforce_nonce: true }
+  const first = await sentAs(thread.id, body)
+  expect(first.delivery).toBe('add')
+  await sentAs(thread.id, { content: 'aside', delivery: 'fork' })
+  await hello()
+  await waitFor(() => summary(thread.id)?.sendAdd === undefined)
+  const again = await sentAs(thread.id, body)
+  expect([again.id, again.delivery]).toEqual([first.id, 'add'])
+  expect(await t.hub.twin.prisma.message.count({ where: { channelId: thread.id, content: 'the photo' } })).toBe(1)
+})
+
 test('a fork records its thread once the bot reports it, only a thread of the same server', async () => {
   const thread = await session('fork-send')
   await waitFor(() => summary(thread.id)?.sendChoice === true)

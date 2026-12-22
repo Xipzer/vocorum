@@ -43,6 +43,7 @@ export type SessionSummary = {
   // From the machine's bot (agent-queues.ts): a send here may ask to queue or fork; and, while
   // its list is vouched for, how many wait and until when the agent sleeps.
   sendChoice?: true
+  sendAdd?: true
   queued?: number
   sleep?: { until: number; reason: string }
   // The model its agent runs on, from its bot's own lines (thread-model.ts).
@@ -207,10 +208,10 @@ function asks(m: LiteMessage, ownerId: string) {
 const asked = (m: LiteMessage, ownerId: string) => text(m).replace(new RegExp(`<@!?${ownerId}>`, 'g'), '')
 
 // What came after the owner's last message. A message he sent to fork is answered in another
-// thread, and a queued one waits its turn: neither starts a turn here until its bot says it was
-// delivered (a fork never does).
+// thread, and one that waits (queued, or added to the run) has not been read: neither starts a turn
+// here until its bot says it was delivered (a fork never does).
 function currentTurn(messages: LiteMessage[], ownerId: string) {
-  const lastOwner = messages.findLastIndex((m) => m.authorId === ownerId && (m.type === 0 || m.type === 19) && (!m.delivery || (m.delivery === 'queue' && m.outcome === 'delivered')))
+  const lastOwner = messages.findLastIndex((m) => m.authorId === ownerId && (m.type === 0 || m.type === 19) && (!m.delivery || (m.delivery !== 'fork' && m.outcome === 'delivered')))
   return { lastOwner, turn: messages.slice(lastOwner + 1).filter((m) => m.bot && (m.type === 0 || m.type === 19)) }
 }
 
@@ -455,7 +456,7 @@ export class Sessions {
 
   // A summary with the queue fields as the machine's bot last said them.
   private withQueue(summary: SessionSummary): SessionSummary {
-    const { sendChoice: _, queued: __, sleep: ___, ...rest } = summary
+    const { sendChoice: _, sendAdd: __, queued: ___, sleep: ____, ...rest } = summary
     return { ...rest, ...this.hub.queues.summary(summary.id, summary.machine, this.viaDiscord.has(summary.id)) }
   }
 

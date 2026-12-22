@@ -35,7 +35,7 @@ import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
 import { MayHaveSent, SCHEDULE_EDIT_FEATURE, ScheduleChanged } from './schedules.ts'
 import { ChoiceRefused } from './workspace-board.ts'
-import { FEATURE, isDelivery, queueAnswer, QueueRefused, type Delivery } from './agent-queues.ts'
+import { ADD_FEATURE, FEATURE, isDelivery, queueAnswer, QueueRefused, type Delivery, type Outcome } from './agent-queues.ts'
 import { DELIVERY_STATE_FEATURE } from './inbox.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
@@ -113,8 +113,10 @@ const SEARCH_SCOPE_FEATURE = 'search-scope'
 const SEARCH_TOOLS_FEATURE = 'search-tools'
 
 const badDelivery = (): never => {
-  throw new HttpError(400, 'delivery must be queue or fork')
+  throw new HttpError(400, 'delivery must be queue, fork or add')
 }
+// Messages of one person this close together in a thread belong together (ClientApi.joined).
+const JOIN_MS = 15_000
 
 // A message's text, whole: Vocorum sets no length limit and never cuts it short.
 export function messageText(value: unknown): string {
@@ -886,7 +888,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1413,10 +1415,10 @@ export class ClientApi {
     if (closed) throw new HttpError(409, closed)
     if (!(await this.hub.access.can(v.userId, channelId, thread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')
     if (thread) await this.notLocked(v, channel)
-    // Queue or fork instead of interrupting: only where the thread's agent takes it now, never
+    // Queue, fork or add instead of interrupting: only where the thread's agent takes it now, never
     // turned into an interrupt. A forward carries none.
-    const delivery = body['delivery'] === undefined || body['delivery'] === null ? null : isDelivery(body['delivery']) ? body['delivery'] : badDelivery()
-    if (delivery && !(await this.hub.queues.offered(channelId))) throw new HttpError(409, 'This thread does not take a queued or forked message now')
+    const chosen = body['delivery'] === undefined || body['delivery'] === null ? null : isDelivery(body['delivery']) ? body['delivery'] : badDelivery()
+    if (chosen && !(await this.hub.queues.offered(channelId, chosen))) throw new HttpError(409, chosen === 'add' ? 'This thread does not take an added message now' : 'This thread does not take a queued or forked message now')
     // Sending a message in a thread joins it, as on Discord.
     const sent = async <T>(message: T) => {
       if (thread) await this.hub.twin.simulateThreadMember({ channelId, userId: v.userId, joined: true })
@@ -1426,7 +1428,7 @@ export class ClientApi {
     const reference = body['message_reference'] as Body | undefined
     if (reference?.['type'] === 1) {
       const source = await this.messageIn(v, str(reference['channel_id'], 'message_reference.channel_id'), str(reference['message_id'], 'message_reference.message_id'), P.READ_MESSAGE_HISTORY)
-      if (body['content'] || delivery || (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length)) throw new HttpError(400, 'A forward carries only the forwarded message')
+      if (body['content'] || chosen || (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length)) throw new HttpError(400, 'A forward carries only the forwarded message')
       const from = await this.prisma.channel.findUnique({ where: { id: source.channelId } })
       if (grant !== this.hub.access.generation) throw new HttpError(409, 'Permissions changed. Check the source and destination again.')
       const forwarded = await this.hub.twin.simulateUserMessage({
@@ -1452,6 +1454,7 @@ export class ClientApi {
     const allowed = body['allowed_mentions'] as { replied_user?: unknown } | undefined
     const replied = replyTo ? await this.messageIn(v, channelId, replyTo) : null
     const pinged = replied && replied.authorId !== v.userId && (allowed ? allowed.replied_user === true : true) ? await this.prisma.user.findUnique({ where: { id: replied.authorId } }) : null
+    const delivery = chosen ?? (thread && body['join'] === true ? await this.joined(v, channelId, body['join_after']) : null)
     const message = await this.hub.twin.simulateUserMessage({
       channelId,
       userId: v.userId,
@@ -1466,6 +1469,25 @@ export class ClientApi {
       ...(nonce !== null && { nonce, once }),
     })
     return sent(message)
+  }
+
+  // How a message goes that belongs to the person's last one in the thread, sent moments before from
+  // any device: it is queued with one that still waits, else added to the run, so it stops nothing.
+  // Null: it goes as any other. `after`: the ms between the two presses, which outlives a slow
+  // upload or a time without a connection. The way is written with the message, so a send that
+  // comes again has the one it had.
+  private async joined(v: Viewer, channelId: string, after: unknown): Promise<Delivery | null> {
+    const pressed = typeof after === 'number' && after >= 0 && after <= JOIN_MS
+    const last = await this.prisma.message.findFirst({
+      where: { channelId, authorId: v.userId, type: { in: [MessageType.Default, MessageType.Reply] }, ...(!pressed && { timestamp: { gte: new Date(Date.now() - JOIN_MS) } }) },
+      orderBy: { id: 'desc' },
+      select: { extra: true },
+    })
+    if (!last) return null
+    const { delivery, delivery_outcome: outcome } = JSON.parse(last.extra || '{}') as { delivery?: Delivery; delivery_outcome?: Outcome }
+    if (delivery === 'fork' || outcome === 'removed' || outcome === 'dropped') return null
+    const way = delivery === 'queue' && !outcome ? 'queue' : 'add'
+    return (await this.hub.queues.offered(channelId, way)) ? way : null
   }
 
   // Files this device uploaded, as Discord attachment objects with signed URLs. Any number:
