@@ -1460,12 +1460,15 @@ function FeltWrong() {
   )
 }
 
+const setsPreviews = (state: HubState) => state.hub_owner === true && state.features?.includes('link-previews') === true
+const showsPreviews = (state: HubState) => setsPreviews(state) || previewInfoHidden()
+
 // Link previews the hub makes for messages sent here (its owner's switch), and the small notes on
 // previews from outside the hub that this device can bring back after "Don't show again".
 function LinkPreviews({ state }: { state: HubState }) {
   const feedback = useFeedback()
   const [notesHidden, setNotesHidden] = useState(previewInfoHidden)
-  const hubSide = state.hub_owner === true && state.features?.includes('link-previews') === true
+  const hubSide = setsPreviews(state)
   if (!hubSide && !notesHidden) return null
   return (
     <Group title="Link previews" note="A preview shows a link's title, text and picture. To make one, your hub visits the page itself, so the site sees a visit from your hub; your devices never contact it.">
@@ -1877,21 +1880,23 @@ function AdvancedPage() {
 }
 
 // Discord's two groups: what is about you (User Settings), and how this app behaves (App Settings).
+// `keywords`: the name of every section and setting on the page, then other words people use for them.
+// tests/settings-search.browser.test.ts opens every page and fails on a name its search does not find.
 const USER_SECTIONS: NavItem[] = [
-  { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name username avatar picture name colour color device name' },
-  { id: 'devices', label: 'Devices', icon: 'handset', keywords: 'sessions sign out rename pair pairing code qr new device' },
+  { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name username avatar picture name colour color this device name machines' },
+  { id: 'devices', label: 'Devices', icon: 'handset', keywords: 'add a device current device other devices sessions sign out rename pair pairing code qr new device' },
   { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
-  { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'vault password api key token secret agent environment' },
-  { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'setup health status doctor checks discord import migrate machines tailscale security level certificate service' },
+  { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'add a secret vault password api key token secret agent environment' },
+  { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'hub setup health status doctor checks discord import migrate machines tailscale security level certificate service' },
 ]
 const APP_SECTIONS: NavItem[] = [
-  { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink chat background dot pattern dots gradient app icon logo layout column widths reduced motion time format clock 12-hour 24-hour am pm' },
-  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links visual density chat message display default compact cozy avatars space between message groups spacing preview' },
-  { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push test custom mute' },
-  { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id send waiting messages retry automatically offline hold' },
-  { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'call microphone mute deafen noise suppression input audio output speaker playback' },
+  { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'default themes colour themes same as device theme vocorum og light ash dark onyx accent colour color cyan pink chat background dot pattern dots gradient wallpaper dim the picture app icon logo layout column widths linked sessions in the channel list time format clock 12-hour 24-hour am pm' },
+  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links reduce motion reduced animations visual density chat message display default compact cozy avatars space between message groups spacing preview' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push notifications this device test custom settings mute' },
+  { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'send unsent messages when the hub is back waiting retry automatically offline hold join messages sent within seconds developer mode copy message id' },
+  { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'voice calls mute microphone deafen noise suppression input audio output sound speaker headphones play videos when opened playback' },
   { id: 'keybinds', label: 'Keybinds', icon: 'keyboard', keywords: 'keyboard shortcuts keys hotkeys' },
-  { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update automatically version' },
+  { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update the hub automatically version' },
 ]
 const SERVER_SECTIONS: NavItem[] = [
   { id: 'server', label: 'Overview', icon: 'server', keywords: 'server name server icon' },
@@ -1938,9 +1943,9 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const section = phone && picked === 'keybinds' ? null : picked ?? (phone ? null : 'account')
   const guild = currentGuild(state)
   const user: NavGroup[] = [
-    // The owner's Privacy also holds his recording switch: only his search knows its words.
+    // Link previews and the owner's recording switch are not on everyone's Privacy: search knows their words only where they are.
     // Setup and health: the hub owner's alone, on a hub that has it.
-    { heading: 'User Settings', items: USER_SECTIONS.filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' && recordsUse(state) ? { ...i, keywords: `${i.keywords} record how i use the app recording show touches erase what was recorded` } : i)) },
+    { heading: 'User Settings', items: USER_SECTIONS.filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
     // Updates: this app's on desktop, the hub's own for its owner.
     { heading: 'App Settings', items: APP_SECTIONS.filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
