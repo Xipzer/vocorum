@@ -117,7 +117,7 @@ const pages = new Map<number, Page>()
 async function view(width: number, height: number, scene: string): Promise<Page> {
   let p = pages.get(width)
   if (!p) {
-    const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', viewport: { width, height }, reducedMotion: 'reduce' })
+    const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', viewport: { width, height }, hasTouch: width < 768, isMobile: width < 768, reducedMotion: 'reduce' })
     p = await context.newPage()
     p.setDefaultTimeout(8000)
     if (og) await p.addInitScript(() => localStorage.setItem('theme', 'dark'))
@@ -198,7 +198,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
             for (const r of boxes) expect(r.height).toBe(36)
             if (select) expect(Math.abs(select.width - actions!.width)).toBeLessThanOrEqual(1)
             expect(Math.abs(actions!.width - box!.width)).toBeLessThanOrEqual(1)
-            // 44pt to touch: 4pt over the first button and under the last still lands on it.
+            // 44pt to a finger (the page is opened as a phone, with touch): 4pt over the first button and under the last still lands on it.
             if (boxes.length) {
               const [first, last] = [boxes[0]!, boxes.at(-1)!]
               const hit = await buttons.evaluateAll((els, [x, y1, y2]) => [els[0]!.contains(document.elementFromPoint(x!, y1!)), els.at(-1)!.contains(document.elementFromPoint(x!, y2!))], [(first.left + first.right) / 2, first.top - 3.5, last.bottom + 3.5])
