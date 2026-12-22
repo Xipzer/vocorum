@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { hubPaths, initHub, loadConfig, readSecret, type HubPaths } from '../src/config.ts'
 import { loadVapidKeys } from '../src/push.ts'
 import { writeImage } from '../src/settings.ts'
-import { writeWhole } from '../src/whole-file.ts'
+import { flushTree, writeWhole } from '../src/whole-file.ts'
 
 let root: string, paths: HubPaths
 beforeEach(() => {
@@ -86,4 +86,19 @@ test('a hub whose config is gone or unreadable says so, and is never set up as a
   fs.rmSync(paths.config)
   expect(() => initHub(paths)).toThrow(/config\.json is missing.*backups/)
   expect(fs.existsSync(paths.config)).toBe(false)
+})
+
+test('a folder other programs wrote is flushed whole, also where the system cannot do it at once', async () => {
+  const dir = path.join(root, 'programs')
+  fs.mkdirSync(path.join(dir, 'a', 'b'), { recursive: true })
+  for (const file of ['one', 'a/two', 'a/b/three']) fs.writeFileSync(path.join(dir, file), file)
+  fs.symlinkSync('one', path.join(dir, 'link'))
+  await flushTree(dir)
+  const opened: string[] = []
+  const open = fs.promises.open.bind(fs.promises)
+  vi.spyOn(fs.promises, 'open').mockImplementation((at, ...rest) => { opened.push(path.relative(dir, String(at)).replaceAll(path.sep, '/')); return open(at, ...rest) })
+  const saved = process.env['PATH']
+  process.env['PATH'] = root
+  try { await flushTree(dir) } finally { process.env['PATH'] = saved }
+  expect(opened.sort()).toEqual(['a/b/three', 'a/two', 'one'])
 })

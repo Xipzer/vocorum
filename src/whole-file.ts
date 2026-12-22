@@ -2,8 +2,10 @@
 // disk with its name before this returns. Written beside its name and renamed, never in place, so a
 // full disk or a computer that stops leaves the earlier file as it was.
 
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
 // `made`: what the hub makes again by itself soon (a device's timings, a list of models). It is not
 // waited for until it is on the disk, which takes the hub's one thread several milliseconds.
@@ -23,12 +25,31 @@ export function writeWhole(file: string, data: string | Uint8Array, { made = fal
     fs.rmSync(temp, { force: true })
     throw error
   }
-  // The name too: a folder cannot be opened to be synced on Windows, where a rename is written through.
-  if (made || process.platform === 'win32') return
-  const dir = fs.openSync(path.dirname(file), 'r')
+  if (!made) flushNames(path.dirname(file))
+}
+
+/** What was renamed or removed in this folder is on the disk. It cannot be opened for that on Windows, where a rename is written through. */
+export function flushNames(dir: string) {
+  if (process.platform === 'win32') return
+  const fd = fs.openSync(dir, 'r')
   try {
-    fs.fsyncSync(dir)
+    fs.fsyncSync(fd)
   } finally {
-    fs.closeSync(dir)
+    fs.closeSync(fd)
   }
+}
+
+/** Every file in it, which other programs wrote, is on the disk: before the folder gets the name that says it is whole. */
+export async function flushTree(dir: string): Promise<void> {
+  // All at once (syncfs): for the 30,000 files of a downloaded Kimaki under a second, one by one minutes.
+  if (process.platform === 'linux' && await promisify(execFile)('sync', ['-f', dir]).then(() => true, () => false)) return
+  for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
+    const at = path.join(dir, entry.name)
+    if (entry.isDirectory()) await flushTree(at)
+    else if (entry.isFile()) {
+      const file = await fs.promises.open(at, process.platform === 'win32' ? 'r+' : 'r')
+      try { await file.sync() } finally { await file.close() }
+    }
+  }
+  flushNames(dir)
 }

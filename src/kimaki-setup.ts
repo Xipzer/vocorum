@@ -13,6 +13,7 @@ import { botEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { readEnv, startAgent, WINDOWS } from './platform.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
+import { flushNames, flushTree, writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
 
@@ -144,7 +145,9 @@ export async function installPrograms(paths: HubPaths, got: (mb: number) => void
     // Kept when it fails: the next try carries on with the files that have come in.
     fs.rmSync(cache, { recursive: true, force: true })
     fs.rmSync(ownPrograms(paths), { recursive: true, force: true })
+    await flushTree(dir)
     fs.renameSync(dir, ownPrograms(paths))
+    flushNames(paths.root)
     if (!(await hasPrograms(paths))) throw new Error(`Kimaki was downloaded to ${ownPrograms(paths)}, but does not run on this computer.`)
   } catch (error) {
     if (stop.signal.aborted) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
@@ -204,7 +207,7 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
       const opencode = (await findOpencode(paths))?.own
       // Last, so its login is written down right after it is made.
       const minted = await store.addBot(options.machine, options.guilds.length ? options.guilds : undefined)
-      fs.writeFileSync(envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}\n${opencode ? `OPENCODE_PATH=${opencode}\n` : ''}${keptLine(command)}\n`, { mode: 0o600 })
+      writeWhole(envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}\n${opencode ? `OPENCODE_PATH=${opencode}\n` : ''}${keptLine(command)}\n`)
     }
   } finally {
     store.close()
