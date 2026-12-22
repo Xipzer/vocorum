@@ -2612,6 +2612,30 @@ test.skipIf(!after)('join: a send with no way of its own may be joined, one with
   }
 }, 120_000)
 
+// Each row sets out a little after the one below it. Add made them four, and the fourth had no turn of its own: the top
+// one came up with the lowest.
+test.skipIf(!after)('hold: the ways come up one after another from the thumb, Add with them', async () => {
+  fields.adding.add(ids.spoken)
+  const { context, page } = await open('phone')
+  try {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await go(page, 'spoken')
+    await page.locator('.composer textarea').fill('Use the blue header')
+    const cdp = await context.newCDPSession(page), at = await box(page.locator('.composer .send'))
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x + at.width / 2, y: at.y + at.height / 2 }] })
+    const rows = page.locator('.hold-ways .hold-way')
+    await rows.nth(3).waitFor()
+    expect(await rows.locator('.hold-way-label').allTextContents()).toEqual(['Fork', 'Queue', 'Add', 'Interrupt'])
+    const turns = (await rows.locator('.hold-way-face').evaluateAll((all) => all.map((el) => parseFloat(getComputedStyle(el).animationDelay)))).reverse()
+    expect(turns).toEqual([...new Set(turns)].sort((a, b) => a - b))
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 60, y: 200 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally {
+    fields.adding.delete(ids.spoken)
+    await context.close()
+  }
+}, 60_000)
+
 for (const theme of ['vocorum', 'dark']) for (const view of ['phone', 'desktop'] as const) test.skipIf(!after || !shots)(`stills: adding, ${view}, ${theme}`, async () => {
   fields.adding.add(ids.spoken)
   fields.queues.delete(ids.spoken)

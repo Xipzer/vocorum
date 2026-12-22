@@ -61,6 +61,7 @@
   }
   .hold-way:nth-last-child(2) .hold-way-face { animation-delay: 24ms; }
   .hold-way:nth-last-child(3) .hold-way-face { animation-delay: 48ms; }
+  .hold-way:nth-last-child(4) .hold-way-face { animation-delay: 72ms; }
   @keyframes hold-rise {
     from { opacity: .35; transform: translateY(5px) scale(.78); }
     70% { opacity: 1; transform: scale(1.015); }
