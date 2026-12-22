@@ -14,7 +14,7 @@ import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
-import { Sheet, sessionActions, usePress, type SheetSpec } from './Sheet.tsx'
+import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
 import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback } from './SettingsKit.tsx'
@@ -850,6 +850,11 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       store.apply('GUILD_MEMBER_REMOVE', { guild_id: ctx.guild.id, user })
     })
   if (removing && (!canRemove || !removing.current())) setRemoving(null)
+  // What ends a membership is behind the row, as Discord's: never a red button in the open beside every name.
+  const [menu, setMenu] = useState<SheetAt | null>(null)
+  if (menu && !canRemove) setMenu(null)
+  const more = (at: SheetAt) => canRemove && !removing && setMenu(at)
+  const press = usePress(more)
   // Someone imported from Discord who has no device yet: the owner sends them a first code.
   const [welcome, setWelcome] = useState<{ code: string; expires_at: number; current: () => boolean } | null>(null)
   const [welcoming, setWelcoming] = useState(false)
@@ -876,7 +881,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   }
   return (
     <div className="settings-member">
-      <div className="settings-member-main">
+      <div className="settings-member-main" {...(canRemove && press)}>
         <span className="member-avatar">
           <Avatar id={member.user_id} name={nameOf(user)} size="panel" version={user?.avatar} />
           <i className={`presence ${status}`} aria-label={status} />
@@ -896,11 +901,20 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           </button>
         )}
         {canRemove && !removing && (
-          <button className="button small soft-danger" onClick={() => setRemoving({ current: stillAllowed })}>
-            {me ? 'Leave' : 'Remove'}
+          <button className="icon-button" aria-haspopup="menu" aria-label={`More for ${nameOf(user)}`} title="More" onClick={(e) => more(below(e.currentTarget))}>
+            <Icon name="more" size={20} />
           </button>
         )}
       </div>
+      {menu && (
+        <Sheet
+          spec={{ at: menu, title: nameOf(user), groups: [
+            [{ label: me ? W.leaveServer : W.removeFromServer, icon: me ? 'signout' : 'close', red: true, run: () => setRemoving({ current: stillAllowed }) }],
+            idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyText(member.user_id) }),
+          ] }}
+          onClose={() => setMenu(null)}
+        />
+      )}
       {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} qr note={`Send it to ${nameOf(user)}. They open Vocorum on their device and enter it under New device.`} />}
       {removing && (
         <Confirm

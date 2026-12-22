@@ -80,6 +80,11 @@ async function scene(theme: string, page = 'Roles') {
     await layer.locator('.settings-channel', { hasText: 'Orchard' }).click({ button: 'right' })
     await p.getByRole('menuitem', { name: action, exact: true }).click()
   }
+  // Remove is in the member's own menu.
+  const remove = async () => {
+    await button('More for Sample').click()
+    await p.getByRole('menuitem', { name: 'Remove from Server', exact: true }).click()
+  }
   const capture = async (name: string) => {
     await settle()
     if (stage) await p.screenshot({ path: `${shots}/${stage}-${theme}-${name}.png` })
@@ -92,7 +97,7 @@ async function scene(theme: string, page = 'Roles') {
     await settle()
   }
   const move = () => p.evaluate(id => localStorage.setItem(Object.keys(localStorage).find(k => k.startsWith('guild:'))!, id), second)
-  return { p, guild, a, b, person, state, writes, button, layer, refresh, reload, menu, finish, capture, send, move,
+  return { p, guild, a, b, person, state, writes, button, layer, refresh, reload, menu, remove, finish, capture, send, move,
     sent: () => expect.poll(() => writes.length).toBe(1),
     close: async () => { read.resolve(); gate.resolve(); await p.context().close() } }
 }
@@ -132,7 +137,7 @@ for (const theme of ['vocorum', 'dark']) {
         const row = x.layer.locator('.settings-member', { hasText: 'Sample' })
         const confirm = row.getByRole('alertdialog', { name: 'Remove' })
         if (change === 'owner') { x.state.owner = true; await x.refresh() }
-        await row.getByRole('button', { name: 'Remove', exact: true }).click()
+        await x.remove()
         await confirm.waitFor()
         if (change === 'member') {
           f.hub.events.send('GUILD_MEMBER_UPDATE', { guild_id: x.guild, user: x.person, roles: [x.b.id] })
@@ -164,7 +169,7 @@ for (const theme of ['vocorum', 'dark']) {
         x.state.refuse = true
         if (action === 'change role') await x.layer.getByLabel('Add a role to Sample').selectOption(x.a.id)
         else {
-          await row.getByRole('button', { name: 'Remove', exact: true }).click()
+          await x.remove()
           await row.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
         }
         await x.sent()
@@ -198,7 +203,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       const row = x.layer.locator('.settings-member', { hasText: 'Sample' })
       x.state.result = { removed: x.person.id }
-      await row.getByRole('button', { name: 'Remove', exact: true }).click()
+      await x.remove()
       await row.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
       await x.sent()
       f.hub.events.send('GUILD_MEMBER_UPDATE', { guild_id: x.guild, user: x.person, roles: [x.b.id] })

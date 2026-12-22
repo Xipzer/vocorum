@@ -37,6 +37,9 @@ export const W = {
   leaveThread: 'Leave Thread',
   joinThread: 'Join Thread',
   serverSettings: 'Server Settings',
+  leaveServer: 'Leave Server',
+  // Discord says Kick; who is removed here can be invited again.
+  removeFromServer: 'Remove from Server',
   privacySettings: 'Privacy Settings',
   hideMutedChannels: 'Hide Muted Channels',
   collapseCategory: 'Collapse Category',

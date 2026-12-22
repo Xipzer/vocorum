@@ -1582,15 +1582,18 @@ select.settings-input {
 .settings-layer.phone .settings-row-tools {
   opacity: 1;
 }
-.settings-layer.phone .settings-row-tools .icon-button {
+.settings-layer.phone .settings-row-tools .icon-button,
+.settings-layer.phone .settings-member-main > .icon-button {
   width: 40px;
   height: 40px;
 }
 /* A finger's 44pt: each button reaches into the 4pt gap and the row's padding; it looks the same. */
-.settings-layer.phone .settings-row-tools .icon-button {
+.settings-layer.phone .settings-row-tools .icon-button,
+.settings-layer.phone .settings-member-main > .icon-button {
   position: relative;
 }
-.settings-layer.phone .settings-row-tools .icon-button::before {
+.settings-layer.phone .settings-row-tools .icon-button::before,
+.settings-layer.phone .settings-member-main > .icon-button::before {
   content: '';
   position: absolute;
   inset: -2px;
@@ -1678,9 +1681,10 @@ select.settings-input {
   row-gap: 8px;
 }
 .settings-layer.phone .settings-member-main:has(> .button) > .settings-item-text {
-  flex-basis: calc(100% - 44px);
+  flex-basis: calc(100% - 88px);
 }
-.settings-layer.phone .settings-member-main > .settings-item-text + .button {
+.settings-layer.phone .settings-member-main > .button {
+  order: 1;
   margin-left: 44px;
 }
 .settings-chips {

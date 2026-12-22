@@ -332,7 +332,9 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     expect.soft(await layer.getByLabel('Add a role to Unknown').count()).toBe(0)
     expect.soft(await layer.getByLabel('Add a role to Junior').locator('option[value="204"]').count()).toBe(0)
     const junior = layer.locator('.settings-member', { hasText: 'Junior' })
-    await junior.getByRole('button', { name: 'Remove', exact: true }).click()
+    expect.soft(await layer.locator('.settings-member .danger, .settings-member .soft-danger').count()).toBe(0)
+    await junior.getByRole('button', { name: 'More for Junior' }).click()
+    await p.getByRole('menuitem', { name: 'Remove from Server', exact: true }).click()
     await junior.getByRole('alertdialog').waitFor()
     const oldRemove = await junior.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).elementHandle()
     manage = false

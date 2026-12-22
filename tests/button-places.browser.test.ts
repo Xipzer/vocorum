@@ -90,13 +90,6 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
     crop: (p) => p.locator('.settings-server'),
   },
   {
-    name: 'member-row',
-    open: (p, size) => settings(p, size, 'Members', true),
-    buttons: (p) => p.locator('.settings-member-main > .button', { hasText: 'Remove' }),
-    text: (p) => p.locator('.settings-member-main', { has: p.locator(':scope > .button', { hasText: 'Remove' }) }).locator('.settings-label'),
-    crop: (p) => p.locator('.settings-member-main', { has: p.locator(':scope > .button', { hasText: 'Remove' }) }),
-  },
-  {
     name: 'avatar-row',
     open: (p, size) => settings(p, size, 'My Account'),
     buttons: (p) => p.getByRole('button', { name: /Upload avatar|Change avatar/ }),
