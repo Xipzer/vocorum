@@ -397,7 +397,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
         {rows && (output.kind === 'table' || !source) && <Table key={attachment.id} rows={rows}/>}
         {text !== null && output.kind === 'code' && (!rows || source) && (
           <pre className="look-code">
-            <code>{highlight(ext === 'log' || ext === 'txt' ? '' : ext, text)}</code>
+            <code>{highlight(ext === 'txt' ? '' : ext, text)}</code>
           </pre>
         )}
       </div>

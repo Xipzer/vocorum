@@ -125,6 +125,36 @@ function diff(code: string): ReactNode[] {
   })
 }
 
+// A log: the time at a line's start faint, a problem's line in its colour, as the Logs view has them.
+// Only a level written as one counts ("ERROR", "[warn]", "level=error", "TypeError:"), not the word in a sentence
+// ("0 errors", "no error found"). Lines without either stay one piece of text, so a long log is few elements.
+const LOG_TIME = /^\[?(?:\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?(?:Z| ?[+-]\d\d:?\d\d)?|(?:[A-Z][a-z]{2} +\d{1,2} )?\d\d:\d\d:\d\d(?:[.,]\d+)?)\]?/
+const LOG_BAD = /\b(?:ERROR|ERR!|FATAL|CRITICAL|PANIC)(?![\w=])|\[(?:error|fatal|err)\]|\blevel=(?:error|fatal)\b|(?:^|\s)(?:error|fatal|panic|[A-Z]\w*(?:Error|Exception)):/
+const LOG_WARN = /\bWARN(?:ING)?\b|\[warn(?:ing)?\]|\blevel=warn(?:ing)?\b|(?:^|\s)[Ww]arn(?:ing)?:/
+function log(code: string): ReactNode[] {
+  const out: ReactNode[] = []
+  let plain = ''
+  const flush = () => { if (plain) out.push(plain); plain = '' }
+  const lines = code.split('\n')
+  for (const [i, line] of lines.entries()) {
+    const nl = i < lines.length - 1 ? '\n' : ''
+    const time = LOG_TIME.exec(line)?.[0] ?? ''
+    const rest = line.slice(time.length), start = rest.slice(0, 400)
+    const kind = LOG_BAD.test(start) ? 'tk-bad' : LOG_WARN.test(start) ? 'tk-warn' : ''
+    if (time) {
+      flush()
+      out.push(<span key={`t${i}`} className="tk-time">{time}</span>)
+    }
+    if (kind) {
+      flush()
+      out.push(<span key={i} className={kind}>{rest}</span>)
+      plain = nl
+    } else plain += rest + nl
+  }
+  flush()
+  return out
+}
+
 // Markdown source styled the way JetBrains' editor shows a .md file: the text keeps every
 // character (so copying gives back the exact markdown), markers are faint, and what they
 // mean is drawn: headings bold, **bold** bold, *italic* italic, code tinted, links coloured,
@@ -204,6 +234,7 @@ export function highlight(lang: string, code: string): ReactNode {
   if (l === 'md' || l === 'markdown' || l === 'mdx') return markdownSource(code)
   if (l === 'ansi' || /\x1b\[/.test(code)) return ansi(code)
   if (l === 'diff' || l === 'patch') return diff(code)
+  if (l === 'log' || l === 'logs') return code.length > 1_000_000 ? code : log(code)
   const rules = LANGS[ALIAS[l] ?? l]
   if (!rules || code.length > 60_000) return code
   return tokenize(code, rules)

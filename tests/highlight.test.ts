@@ -249,3 +249,21 @@ test('an attachment that a component shows is not listed again', async () => {
   expect(unshown([logo, gone, notes] as never, elsewhere).map((a) => a.id)).toEqual(['45'])
   expect(unshown(all as never, [])).toBe(all)
 })
+
+test('a log: times faint, problems in their colour, and the words of a sentence are no level', () => {
+  const out = html('log', ['2026-12-22T07:11:02.120Z hub up in 1.1 s', '[07:11:03] [warn] slow read, 412 ms', 'Dec 22 07:11:04 ERROR cannot open twin.db', 'TypeError: x is undefined', 'level=error msg="gone"', '0 errors, no error found', 'the panic is over', 'exitCode ERROR=0'].join('\n'))
+  expect(out).toContain('<span class="tk-time">2026-12-22T07:11:02.120Z</span> hub up in 1.1 s\n')
+  expect(out).toContain('<span class="tk-time">[07:11:03]</span><span class="tk-warn"> [warn] slow read, 412 ms</span>')
+  expect(out).toContain('<span class="tk-time">Dec 22 07:11:04</span><span class="tk-bad"> ERROR cannot open twin.db</span>')
+  expect(out).toContain('<span class="tk-bad">TypeError: x is undefined</span>')
+  expect(out).toContain('<span class="tk-bad">level=error msg=&quot;gone&quot;</span>')
+  expect(out).toContain('0 errors, no error found\nthe panic is over\nexitCode ERROR=0')
+  // Every character is kept, so what he copies is the log.
+  const text = 'a\n\n07:11:03 x\r\nWARN y\n'
+  expect(html('log', text).replace(/<[^>]+>/g, '')).toBe(text)
+  // A terminal's own colours win.
+  expect(html('log', '\x1b[31mred\x1b[0m')).toContain('#dc322f')
+  const long = Array.from({ length: 12_000 }, (_, i) => `line ${i} is fine and says nothing of note`).join('\n'), at = performance.now()
+  expect((highlight('log', long) as unknown[]).length).toBe(1)
+  expect(performance.now() - at).toBeLessThan(400)
+})

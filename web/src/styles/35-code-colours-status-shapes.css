@@ -5,6 +5,9 @@
 .tk-str { color: var(--code-str); }
 .tk-num { color: var(--code-num); }
 .tk-com { color: var(--code-com); font-style: italic; }
+.tk-time { color: var(--code-com); }
+.tk-bad { color: var(--danger-text); }
+.tk-warn { color: var(--warn-text); }
 .tk-fn { color: var(--code-fn); }
 .tk-type { color: var(--code-type); }
 .tk-prop { color: var(--code-prop); }
