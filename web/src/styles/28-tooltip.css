@@ -30,6 +30,23 @@
 }
 /* A rail label keeps its own lines even if there is no room beside the control. */
 .tip.beside { white-space: pre-line; }
+.tip-call {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  color: var(--text-muted);
+}
+.tip-call > svg {
+  flex: none;
+  margin-right: 2px;
+}
+.tip-call > .avatar {
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
 /* A sentence (a sleep's reason), not a label: as wide as reads well, inside the screen. */
 .tip.wide {
   max-width: min(360px, var(--tip-room, 100vw) - 2 * var(--page-inset));

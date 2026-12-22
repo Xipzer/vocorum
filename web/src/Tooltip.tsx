@@ -9,6 +9,9 @@ import { motion } from './text.ts'
 import { listen } from './perf.ts'
 import { raises, ringed } from './last-input.ts'
 import { placeTip } from './place.ts'
+import { Avatar } from './Avatar.tsx'
+import { Icon } from './icons.tsx'
+import { callersIn, nameOfUser, useStore } from './store.ts'
 
 const SCOPE = '.icon-button, .user-audio button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .swatches > .settings-theme, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
 // Beside the control, as Discord does: server icons and sidebar rows, whose tooltip
@@ -48,6 +51,21 @@ const EXPLAIN = 'vocorum-explain'
 const SAID_MS = 3000
 export function explain(el: HTMLElement | null) {
   if (el) window.dispatchEvent(new CustomEvent(EXPLAIN, { detail: el }))
+}
+
+// Under a server's name, as Discord's: who is in a call there. As they come and go while it is up, too.
+const FACES = 4
+function InCall({ guild }: { guild: string }) {
+  const people = useStore((d) => (d.state ? callersIn(d.state, guild).join(' ') : '')).split(' ').filter(Boolean)
+  if (!people.length) return null
+  const shown = people.length > FACES + 1 ? people.slice(0, FACES) : people
+  return (
+    <span className="tip-call">
+      <Icon name="speaker" size={16} />
+      {shown.map((id) => <Avatar key={id} id={id} name={nameOfUser(id) ?? ''} size="inline" immediate />)}
+      {shown.length < people.length && <span>+{people.length - shown.length}</span>}
+    </span>
+  )
 }
 
 export function Tooltips() {
@@ -209,6 +227,7 @@ export function Tooltips() {
       <div ref={ref} className={`tip${tip.beside ? ' beside' : ''}${tip.wide ? ' wide' : ''}${tip.out ? ' out' : ''}`} role="tooltip">
         {main}
         {keys && <span className="tip-keys">{keys.split(/\s*\+\s*|\s+/).map((key, i) => <kbd key={i}>{key}</kbd>)}</span>}
+        {tip.anchor.dataset['server'] && <InCall guild={tip.anchor.dataset['server']} />}
       </div>
     </div>,
     document.body,

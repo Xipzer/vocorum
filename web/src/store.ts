@@ -3968,6 +3968,8 @@ export const nameOfUser = (raw: string) => {
   const state = store.data.state, user = state && userById(state.users, state.user_aliases?.[raw] ?? raw)
   return user ? displayName(user) : null
 }
+/** Who is in a voice channel of this server, each once. */
+export const callersIn = (state: HubState, guild: string) => [...new Set((state.voice_states ?? []).filter((v) => v.channel_id && (v.guild_id ?? byId(state.channels, v.channel_id)?.guild_id ?? state.guild.id) === guild).map((v) => v.user_id))]
 /** A channel or thread an id in a message's words names, or null when he cannot see it. By the index:
  *  a long message can mention hundreds, and each search of the lists passed over every chat. */
 export const nameOfChannel = (id: string) => {

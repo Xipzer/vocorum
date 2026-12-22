@@ -18,7 +18,7 @@ import { usePicture } from './picture.ts'
 import { markOf, useRailDrag } from './rail-drag.ts'
 import { hex } from './SettingsKit.tsx'
 import { usePress } from './Sheet.tsx'
-import { snowflakeGt, store, useLasts, useStore } from './store.ts'
+import { callersIn, nameOfUser, snowflakeGt, store, useLasts, useStore } from './store.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { useCallChannel } from './voice.ts'
 
@@ -160,6 +160,7 @@ export function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, 
   const server = (g: Guild) => {
     const { unread, count, inVoice } = news(g)
     const muted = (state.notifications?.settings[g.id]?.muted_until ?? 0) > Date.now()
+    const callers = callersIn(state, g.id).map(nameOfUser).filter(Boolean)
     return (
       <RailTile
         key={g.id}
@@ -167,7 +168,7 @@ export function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, 
         className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${g === admin ? ' admin' : ''}`}
         onClick={() => onGuild(g.id)}
         title={g === admin ? `${g.name}: only you and your admin agent` : g.name}
-        aria-label={tell(g.name, count, muted, inVoice)}
+        aria-label={`${tell(g.name, count, muted, inVoice)}${callers.length ? `, in a call: ${callers.join(', ')}` : ''}`}
         data-muted={muted || undefined}
         aria-current={g.id === open}
         {...(g !== admin && { 'data-server': g.id, ...moved(g.id), ...movable(g.id) })}
