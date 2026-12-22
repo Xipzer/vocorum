@@ -17,6 +17,7 @@ import { createClient } from '@libsql/client'
 import type { HubConfig, HubPaths } from '../config.ts'
 import { findSecrets, jobDir, openHubDb, openTwin, readJson, writeJson } from './local.ts'
 import { componentFiles } from '../mirror-files.ts'
+import { isVoice, type MirrorFile } from '../mirror-voice.ts'
 import { DISCORD_API, DiscordRest, snowflakeTime, THREAD_TYPES } from './rest.ts'
 
 // Closed on 22 December 2026: 552 voice notes on the owner's hub had no audio, and a plan took them for lost already. No
@@ -85,6 +86,28 @@ async function kimakiKeptThreads(): Promise<Set<string>> {
 
 const CDN = /^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net)\//
 
+// Whether deleting a message on Discord loses nothing: each of its files stands here whole (its row, and on disk with that
+// size), or Discord itself said that it has it no more (`gone`, written by the import). Anything else keeps the message:
+// a file only said to be missing, one shown through a component that is not listed, a voice note with no recording.
+type FileRow = Record<string, unknown>
+async function holdsFiles(hubDb: ReturnType<typeof openHubDb>, paths: HubPaths) {
+  const copies = new Map((await hubDb.execute('SELECT id, filename, size FROM attachments')).rows.map((r) => [String(r['id']), r]))
+  const whole = (id: string) => {
+    const row = copies.get(id)
+    if (!row) return false
+    const disk = fs.statSync(path.join(paths.attachments, id, String(row['filename'])), { throwIfNoEntry: false })
+    return disk?.isFile() === true && disk.size === Number(row['size'])
+  }
+  return (row: FileRow) => {
+    const files = JSON.parse(String(row['attachments'] ?? '[]')) as MirrorFile[]
+    if (!files.every((f) => f.gone === true || (!f.missing && !CDN.test(f.url ?? '') && whole(String(f.id))))) return false
+    if (isVoice(Number(row['flags'])) && !files.some((f) => f.mirror_voice_source !== undefined || f.content_type?.startsWith('audio/'))) return false
+    const shown = String(row['components'] ?? '').includes('discordapp') ? componentFiles(JSON.parse(String(row['components']))) : []
+    return shown.every((s) => files.some((f) => f.id === s.id))
+  }
+}
+const FILE_COLUMNS = 'flags, components, attachments'
+
 export async function makePlan(rest: DiscordRest, config: HubConfig, paths: HubPaths, options: PurgeOptions): Promise<Plan> {
   refuseWhileClosed(rest.base ?? '')
   const me = await rest.get<{ id: string }>('/users/@me')
@@ -107,7 +130,7 @@ export async function makePlan(rest: DiscordRest, config: HubConfig, paths: HubP
     const channels = (await twin.execute({ sql: 'SELECT id, type, parentId FROM Channel WHERE guildId = ?', args: [options.guild] })).rows.filter((c) => !only || only.has(String(c['id'])) || (THREAD_TYPES.has(Number(c['type'])) && only.has(String(c['parentId']))))
     if (only && !channels.length) throw new Error(`The hub has none of ${[...only].join(', ')} in this server. Import them first.`)
     const isThread = new Map(channels.map((c) => [String(c['id']), THREAD_TYPES.has(Number(c['type']))]))
-    const copies = new Set((await hubDb.execute('SELECT id FROM attachments')).rows.map((r) => String(r['id'])))
+    const holds = await holdsFiles(hubDb, paths)
     const fromDiscord = new Set((await hubDb.execute("SELECT CAST(message_id AS TEXT) AS message_id FROM message_origins WHERE origin = 'discord'")).rows.map((r) => String(r['message_id'])))
     const cutoff = Date.now() - options.olderThanDays * DAY
     const skipped = { not_copied: 0, other_authors: 0, recent: 0, kept: 0, not_from_discord: 0 }
@@ -117,7 +140,7 @@ export async function makePlan(rest: DiscordRest, config: HubConfig, paths: HubP
     const threadState = new Map<string, { last: number; others: boolean; unsafe: boolean; planned: number; total: number }>()
     for (const c of channels) {
       const channelId = String(c['id'])
-      const rows = (await twin.execute({ sql: 'SELECT id, authorId, type, content, embeds, components, attachments FROM Message WHERE channelId = ?', args: [channelId] })).rows
+      const rows = (await twin.execute({ sql: `SELECT id, authorId, type, content, embeds, ${FILE_COLUMNS} FROM Message WHERE channelId = ?`, args: [channelId] })).rows
       const last = rows.reduce((max, r) => Math.max(max, snowflakeTime(String(r['id']))), 0)
       const state = { last, others: false, unsafe: false, planned: 0, total: rows.length }
       if (isThread.get(channelId)) threadState.set(channelId, state)
@@ -148,18 +171,14 @@ export async function makePlan(rest: DiscordRest, config: HubConfig, paths: HubP
           skipped.recent++
           continue
         }
-        // Safe only when the hub holds a copy of every file, or Discord had already lost it.
-        const files = JSON.parse(String(r['attachments'] ?? '[]')) as Array<{ id?: string; url?: string; missing?: boolean }>
-        // A file shown only through components counts too (mirror-files.ts): one the hub has not listed yet is not copied.
-        const shown = String(r['components'] ?? '').includes('discordapp') ? componentFiles(JSON.parse(String(r['components']))) : []
-        if (files.some((f) => !f.missing && (CDN.test(f.url ?? '') || !copies.has(String(f.id)))) || shown.some((s) => !files.some((f) => f.id === s.id))) {
+        if (!holds(r)) {
           state.unsafe = true
           skipped.not_copied++
           continue
         }
         if (system) continue
         const secret = findSecrets({ content: String(r['content'] ?? ''), embeds: JSON.parse(String(r['embeds'] ?? '[]')), components: JSON.parse(String(r['components'] ?? '[]')) }).length > 0
-        const priority = secret ? 0 : author === config.ownerUserId || files.length ? 1 : 2
+        const priority = secret ? 0 : author === config.ownerUserId || String(r['attachments'] ?? '[]') !== '[]' ? 1 : 2
         messages.push([channelId, id, priority])
         state.planned++
       }
@@ -218,7 +237,7 @@ export function loadPlan(paths: HubPaths, id: string): Plan {
   return plan
 }
 
-export type PurgeProgress = { plan: string; started: string; finished: string | null; deleted: number; already_gone?: number; system: number; failed: number; threads_deleted: number; failures_by_code: Record<string, number> }
+export type PurgeProgress = { plan: string; started: string; finished: string | null; deleted: number; already_gone?: number; not_copied?: number; system: number; failed: number; threads_deleted: number; failures_by_code: Record<string, number> }
 
 // Message ids still in a channel on Discord, null when the channel itself is gone,
 // undefined when the bot cannot list it (then every planned delete is tried).
@@ -245,6 +264,7 @@ export async function executePlan(rest: DiscordRest, paths: HubPaths, plan: Plan
   const progress = readJson<PurgeProgress>(progressFile, { plan: plan.id, started: new Date().toISOString(), finished: null, deleted: 0, system: 0, failed: 0, threads_deleted: 0, failures_by_code: {} })
   progress.finished = null
   progress.failed = 0
+  progress.not_copied = 0
   progress.failures_by_code = {}
   const mark = (ids: string[]) => {
     for (const id of ids) done.add(id)
@@ -277,6 +297,9 @@ export async function executePlan(rest: DiscordRest, paths: HubPaths, plan: Plan
     const echoes = (await hubDb.execute({ sql: 'SELECT CAST(message_id AS TEXT) AS message_id FROM message_origins WHERE echo_of IN (SELECT CAST(value AS INTEGER) FROM json_each(?))', args: [JSON.stringify(ids)] })).rows.map((r) => String(r['message_id']))
     return new Set([...ids, ...echoes])
   }
+  // Read again at each channel: a file can be lost here between the plan and its run.
+  const holds = await holdsFiles(hubDb, paths)
+  const notHeld = async (channel: string) => new Set((await twin.execute({ sql: `SELECT id, ${FILE_COLUMNS} FROM Message WHERE channelId = ?`, args: [channel] })).rows.filter((r) => !holds(r)).map((r) => String(r['id'])))
   const whole = new Set(plan.threads.filter((t) => !done.has(`thread:${t}`)))
   const deleteThread = async (thread: string, planned: string[]) => {
     const result = await rest.call('DELETE', `/channels/${thread}`, undefined, reason)
@@ -301,7 +324,14 @@ export async function executePlan(rest: DiscordRest, paths: HubPaths, plan: Plan
     for (;;) {
       const next = queue.shift()
       if (!next) return
-      const [channel, planned] = next
+      const [channel, listed] = next
+      const unsafe = await notHeld(channel)
+      const planned = listed.filter((id) => !unsafe.has(id))
+      if (unsafe.size) {
+        progress.not_copied = (progress.not_copied ?? 0) + listed.length - planned.length
+        act({ op: 'kept', channel, reason: 'files the hub does not have', count: unsafe.size })
+        whole.delete(channel)
+      }
       // Listing what is still there costs one request per 100 messages; deleting what is
       // already gone costs one each. Earlier runs and people deleting by hand make this common.
       const present = await stillOnDiscord(rest, channel)

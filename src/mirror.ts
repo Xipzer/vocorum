@@ -440,25 +440,29 @@ export class Mirror {
 
   // What an import still has to fetch for a channel it has read: the files of its mirrored
   // messages whose link is still Discord's (a failed download, or a file shown only through
-  // components that an older copy did not keep; those become attachments here first). Voice
-  // messages are not listed: their audio has its own path.
+  // components that an older copy did not keep; those become attachments here first), and,
+  // without a link, those that are not here though Discord never said it lost them.
   async filesLeft(channelId: string) {
     const prisma = this.prisma
-    const rows = await prisma.message.findMany({ where: { channelId, OR: [{ attachments: { contains: 'discordapp' } }, { components: { contains: 'discordapp' } }] }, select: { id: true, flags: true } })
+    const rows = await prisma.message.findMany({ where: { channelId, OR: [{ attachments: { contains: 'discordapp' } }, { attachments: { contains: '"missing":true' } }, { components: { contains: 'discordapp' } }] }, select: { id: true } })
     const mirrored = new Set(rows.length ? (await this.hub.store.db.execute({ sql: "SELECT CAST(message_id AS TEXT) AS id FROM message_origins WHERE origin = 'discord' AND message_id IN (SELECT value FROM json_each(?))", args: [JSON.stringify(rows.map((r) => r.id))] })).rows.map((r) => String(r['id'])) : [])
     const files: Array<{ message_id: string; id: string; url: string; size: number | null }> = []
-    for (const { id, flags } of rows) {
-      if (!mirrored.has(id) || isVoice(flags)) continue
+    for (const { id } of rows) {
+      if (!mirrored.has(id)) continue
       await this.withMessage(id, async () => {
         const message = await prisma.message.findUnique({ where: { id }, select: { attachments: true, components: true } })
         if (!message) return
-        const stored: DiscordAttachment[] = JSON.parse(message.attachments)
+        const stored: MirrorFile[] = JSON.parse(message.attachments)
         const all = withComponentFiles({ attachments: stored, components: JSON.parse(message.components) })
         if (all.length !== stored.length) {
           await prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(all) } })
           this.hub.events.importedHistory(channelId)
         }
-        for (const a of all) if (!a.missing && isDiscordCdn(a.url)) files.push({ message_id: id, id: a.id, url: a.url!, size: a.size ?? null })
+        for (const a of all) {
+          if (a.gone) continue
+          if (a.missing) files.push({ message_id: id, id: a.mirror_voice_source ?? a.id, url: '', size: null })
+          else if (isDiscordCdn(a.url)) files.push({ message_id: id, id: a.id, url: a.url!, size: a.size ?? null })
+        }
       })
     }
     return { files }
@@ -673,6 +677,7 @@ export class Mirror {
           const input = { id, flags: message.flags, voice_note: { ...extra.voice_note, attachment_id: sourceId }, attachments: [{ ...original, id: sourceId }] }
           const voice = await projectVoice(this.hub, input, message, data ? new Map([[sourceId, data]]) : new Map())
           if (!voice?.file) throw new HttpError(400, 'Invalid voice attachment')
+          if (missing && !voice.note.attachment_id) voice.file.gone = true
           list[index] = voice.file
           await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list), extra: JSON.stringify({ ...extra, voice_note: voice.note }) } })
           this.hub.events.importedHistory(message.channelId)
@@ -685,7 +690,8 @@ export class Mirror {
           const saved = await this.hub.attachments.saveStream(req, { id: sourceId, filename: original.filename, contentType: came ?? original.content_type ?? 'application/octet-stream', uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null, expectedSize: original.size, whole: (size) => !!came && (size > (original.size ?? 0) || (original.content_type === 'image/webp' && came !== 'image/webp')) })
           list[index] = { ...original, url: saved.url, proxy_url: saved.url, size: saved.size, ...(came && { content_type: came }) }
           delete list[index]!.missing
-        } else list[index] = { ...original, url: '', proxy_url: '', missing: true }
+          delete list[index]!.gone
+        } else list[index] = { ...original, url: '', proxy_url: '', missing: true, gone: true }
         await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list), components: JSON.stringify(pointAtCopies(JSON.parse(message.components), list)) } })
         this.hub.events.importedHistory(message.channelId)
         return missing ? { missing: true } : { url: list[index]!.url }

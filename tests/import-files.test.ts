@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { startTestHub } from './helpers.ts'
 
 const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(900, 7)])
 const served: Record<string, { type: string; data: Buffer; length?: number; status?: number }> = {
@@ -52,7 +53,8 @@ test('one file the hub refuses or that comes cut off is counted, and the rest is
       return {}
     },
   }
-  const rest = { call: async (_m: string, _r: string, body: { attachment_urls: string[] }) => ({ data: { refreshed_urls: body.attachment_urls.map((url) => ({ original: url, refreshed: `${url}?ex=1` })) } }) }
+  // Asked for a message whose link said "not found": it is gone.
+  const rest = { call: async (_m: string, _r: string, body?: { attachment_urls: string[] }) => (!body ? { status: 404, code: 10008, data: null } : { data: { refreshed_urls: body.attachment_urls.map((url) => ({ original: url, refreshed: `${url}?ex=1` })) } }) }
   const messages = [{ id: '100', attachments: Object.keys(served).map((route) => ({ id: route.split('/')[1]!, filename: route.split('/')[2]!, url: origin + route })) }]
   expect(await copyFiles(rest as never, hub as never, '9', messages as never, dir)).toEqual({ copied: 3, missing: 2, failed: 2 })
   expect(got).toEqual([['1', 'text/plain; charset=utf-8', 5], ['3', 'image/png', png.length], ['5', 'text/plain', 4]])
@@ -70,3 +72,115 @@ test('a hub that is gone, or an error that is not about one file, still ends the
     expect(fs.readdirSync(dir)).toEqual([])
   }
 })
+
+test('a thread on Discord that only shows a thread of the hub gets no messages, but its files from an earlier import are copied too', async () => {
+  const { importDiscord } = await import('../src/discord/import.ts')
+  const t = await startTestHub()
+  try {
+    const [server, room, copy] = ['123456789012345000', '123456789012345001', '123456789012345101']
+    const base = { guild_id: server, position: 0 }
+    const channels = [{ ...base, id: room, type: 0, name: 'room' }], thread = { ...base, id: copy, type: 11, name: 'shown', parent_id: room }
+    const admin = async (route: string, body: unknown) => expect((await fetch(`${t.hub.localUrl}/admin/mirror/${route}`, { method: 'POST', headers: { authorization: `Bearer ${fs.readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status).toBe(200)
+    await admin('guild', { id: server, name: 'Room' })
+    await admin('channels', [...channels, thread])
+    const message = { id: '123456789012345999', channel_id: copy, author: { id: '123456789012345111', username: 'bot', bot: true }, content: 'the picture', timestamp: new Date(1_500_000_000_000).toISOString(), type: 0, attachments: [{ id: '3', filename: 'picture.png', content_type: 'image/webp', size: 6, url: 'https://cdn.discordapp.com/attachments/1/3/picture.png', proxy_url: '' }] }
+    await admin('messages', [message])
+    // The machine's bot told of the link later.
+    await t.hub.store.db.execute({ sql: 'INSERT INTO thread_copies (copy, thread, at) VALUES (?, ?, 0)', args: [copy, '123456789012345102'] })
+    const origin = `http://127.0.0.1:${(cdn.address() as AddressInfo).port}`
+    const read: string[] = []
+    const pages: Record<string, unknown> = { [`/guilds/${server}`]: { id: server, name: 'Room' }, [`/guilds/${server}/channels`]: channels, [`/guilds/${server}/threads/active`]: { threads: [thread] } }
+    const rest = {
+      get: async (route: string) => pages[route] ?? [],
+      maybe: async (route: string) => pages[route] ?? null,
+      call: async (_m: string, route: string, body?: { attachment_urls: string[] }) => (read.push(route), { status: 200, data: body?.attachment_urls ? { refreshed_urls: body.attachment_urls.map((url) => ({ original: url, refreshed: `${origin}/3/picture.png` })) } : [] }),
+    }
+    const report = await importDiscord(rest as never, { ...t.config, port: t.hub.port }, t.paths, { guilds: [server], log: () => {} })
+    expect(report.guilds[server]).toMatchObject({ files_copied: 1, files_failed: 0, messages_created: 0 })
+    expect(read.filter((route) => route.includes(copy))).toEqual([])
+    const [file] = JSON.parse((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: message.id } })).attachments)
+    expect(file).toMatchObject({ content_type: 'image/png', size: png.length, url: expect.not.stringContaining('discordapp') })
+  } finally { await t.cleanup() }
+}, 60_000)
+
+test('a file is gone only when its message says so: voice notes, old marks and dead links are asked for again, and a purge keeps what is not proven', async () => {
+  const { importDiscord } = await import('../src/discord/import.ts')
+  const { executePlan, makePlan } = await import('../src/discord/purge.ts')
+  const t = await startTestHub()
+  try {
+    const n = (i: number) => `1234567890123450${String(i).padStart(2, '0')}`
+    const origin = `http://127.0.0.1:${(cdn.address() as AddressInfo).port}`
+    const [server, room, thread, closed, deleted] = [n(0), n(1), n(2), n(3), n(4)] as const
+    const base = { guild_id: server, position: 0 }
+    const admin = async (route: string, body: unknown) => expect((await fetch(`${t.hub.localUrl}/admin/mirror/${route}`, { method: 'POST', headers: { authorization: `Bearer ${fs.readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status).toBe(200)
+    const channel = { ...base, id: room, type: 0, name: 'room' }
+    const threads = [{ ...base, id: thread, type: 11, name: 'open', parent_id: room }, { ...base, id: closed, type: 11, name: 'no access', parent_id: room }, { ...base, id: deleted, type: 11, name: 'deleted', parent_id: room }]
+    await admin('guild', { id: server, name: 'Room' })
+    await admin('channels', [channel, ...threads])
+    const picture = (file: string) => ({ id: file, filename: 'picture.png', content_type: 'image/png', size: png.length, url: `https://cdn.discordapp.com/attachments/1/${file}/picture.png`, proxy_url: '' })
+    const audio = (file: string) => ({ ...picture(file), filename: 'voice-message.ogg', content_type: 'audio/ogg', duration_secs: 3, waveform: 'AAAA' })
+    const message = (id: string, channel_id: string, file: Record<string, unknown>, flags = 0) => ({ id, channel_id, flags, author: { id: n(90), username: 'bot', bot: true }, content: '', timestamp: new Date(1_500_000_000_000).toISOString(), type: 0, attachments: [file] })
+    const all = {
+      voice: message(n(10), room, audio('21'), 8192), stale: message(n(11), room, picture('22')), marked: message(n(12), room, picture('23')), gone: message(n(13), room, audio('24'), 8192), cut: message(n(14), room, picture('25')),
+      // The message a thread started from: in the thread here, in the channel above on Discord.
+      starter: message(thread, thread, audio('26'), 8192),
+      shut: message(n(15), closed, audio('27'), 8192), dead: message(n(16), deleted, picture('28')), deadVoice: message(n(17), deleted, audio('29'), 8192),
+    }
+    await admin('messages', Object.values(all))
+    // As earlier imports wrote it for every link that answered "not found".
+    const prisma = t.hub.twin.prisma.message
+    await prisma.update({ where: { id: all.marked.id }, data: { attachments: JSON.stringify([{ ...picture('23'), url: '', missing: true }]) } })
+    const file = async (m: { id: string }) => JSON.parse((await prisma.findUniqueOrThrow({ where: { id: m.id } })).attachments)[0]
+    const paths = t.paths, config = { ...t.config, port: t.hub.port }
+    const deletes: string[] = [], asked: string[] = []
+    const listed = new Set([...threads.slice(0, 2), channel].map((c) => c.id))
+    const there = (m: { id: string; attachments: Array<Record<string, unknown>> }) => ({ ...m, attachments: m.attachments.map((a) => ({ ...a, url: `${origin}/3/picture.png` })) })
+    const answers: Record<string, unknown> = {
+      [`/channels/${room}/messages/${all.voice.id}`]: there(all.voice), [`/channels/${room}/messages/${all.stale.id}`]: there(all.stale), [`/channels/${room}/messages/${all.marked.id}`]: there(all.marked),
+      [`/channels/${room}/messages/${thread}`]: there(all.starter),
+    }
+    const pages: Record<string, unknown> = { '/users/@me': { id: n(90) }, [`/guilds/${server}`]: { id: server, name: 'Room' }, [`/guilds/${server}/channels`]: [channel], [`/guilds/${server}/threads/active`]: { threads: threads.slice(0, 2) } }
+    const rest = {
+      base: origin,
+      get: async (route: string) => pages[route] ?? [],
+      maybe: async (route: string) => pages[route] ?? null,
+      call: async (method: string, route: string, body?: { attachment_urls?: string[]; messages?: string[] }) => {
+        if (route.endsWith('/refresh-urls')) return { status: 200, code: null, data: { refreshed_urls: body!.attachment_urls!.map((url) => ({ original: url, refreshed: `${origin}/${url.includes('/25/') ? '4/cut.png' : '7/gone.txt'}` })) } }
+        if (method !== 'GET') { deletes.push(`${method} ${route}`, ...(body?.messages ?? [])); return { status: 204, code: null, data: null } }
+        asked.push(route)
+        const at = route.split('/')[2]!
+        if (/messages\?/.test(route)) return { status: 200, code: null, data: route.includes('after=') ? [] : Object.values(all).filter((m) => (m.id === thread ? room : m.channel_id) === at) }
+        if (at === closed) return { status: 403, code: 50001, data: null }
+        if (!listed.has(at)) return { status: 404, code: 10003, data: null }
+        return answers[route] ? { status: 200, code: null, data: answers[route] } : { status: 404, code: 10008, data: null }
+      },
+    }
+    const plan = () => makePlan(rest as never, config, paths, { guild: server, olderThanDays: 0, authors: ['all'], keep: [], threads: true, kimakiKeep: false })
+    const planned = async () => new Set((await plan()).messages.map((m) => m[1]))
+    expect(await planned()).toEqual(new Set())
+
+    const run = async () => (await importDiscord(rest as never, config, paths, { guilds: [server], log: () => {} })).guilds[server]
+    expect(await run()).toMatchObject({ files_copied: 4, files_missing: 3, files_failed: 2 })
+    for (const m of [all.voice, all.stale, all.marked, all.starter]) expect(await file(m)).toEqual(expect.objectContaining({ size: png.length, url: expect.stringContaining('/attachments/') }))
+    for (const m of [all.voice, all.stale, all.marked, all.starter]) expect(await file(m)).not.toHaveProperty('missing')
+    for (const m of [all.gone, all.dead, all.deadVoice]) expect(await file(m)).toMatchObject({ missing: true, gone: true, url: '' })
+    expect(await file(all.shut)).toMatchObject({ missing: true, url: '' })
+    expect(await file(all.shut)).not.toHaveProperty('gone')
+    // A deleted thread is asked about once, not once for each of its messages.
+    expect(asked.filter((route) => route.includes(`/${deleted}/`))).toHaveLength(1)
+    // Said once, it is not asked again; only what is open still is.
+    asked.length = 0
+    expect(await run()).toMatchObject({ files_copied: 0, files_missing: 0, files_failed: 2 })
+    expect(asked.filter((route) => /messages\/\d/.test(route)).sort()).toEqual([`/channels/${closed}/messages/${all.shut.id}`])
+
+    // Now a plan holds all but the two; a copy lost here before it runs keeps its message, and so its thread.
+    const reviewed = await plan()
+    expect(new Set(reviewed.messages.map((m) => m[1]))).toEqual(new Set(Object.values(all).filter((m) => m !== all.shut && m !== all.cut).map((m) => m.id)))
+    expect(reviewed.threads.sort()).toEqual([thread, deleted].sort())
+    const lost = await file(all.starter)
+    fs.truncateSync(path.join(paths.attachments, lost.id, lost.filename), 5)
+    expect(await executePlan(rest as never, paths, reviewed, { log: () => {} })).toMatchObject({ failed: 0, not_copied: 1 })
+    expect(deletes.join(' ')).not.toMatch(new RegExp(`${thread}|${all.shut.id}|${all.cut.id}`))
+    expect(deletes.join(' ')).toContain(all.voice.id)
+  } finally { await t.cleanup() }
+}, 60_000)

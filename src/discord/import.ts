@@ -238,7 +238,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         community.stickers += messages.filter((m) => m.sticker_items?.length).length
         let filesFailed = 0
         if (options.files !== false) {
-          const files = await copyFiles(rest, hub, c.id, messages, dir)
+          const files = await copyFiles(rest, hub, c.id, messages, dir, c.parent_id)
           stats.files_copied += files.copied
           stats.files_missing += files.missing
           stats.files_failed += files.failed
@@ -261,6 +261,18 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         } else if (missing) stats.gaps[c.id] = { name: c.name ?? c.id, missing, expected: messages.length }
         if (index % 25 === 0) log(`${guild.name}: ${index} of ${containers.length} channels and threads`)
         writeJson(reportFile, report)
+      }
+      // And the files of what the hub holds of this server and the run did not read: a thread that only shows one of the
+      // hub's and came across before its link was known, and one that is gone from Discord, whose files are proven gone.
+      const read = new Set(containers.map((c) => c.id))
+      const unread = options.files === false ? [] : (await twin.execute({ sql: `SELECT id, parentId, type FROM Channel c WHERE guildId = ? AND EXISTS (SELECT 1 FROM Message m WHERE m.channelId = c.id AND m.attachments != '[]' AND (m.attachments LIKE '%discordapp%' OR m.attachments LIKE '%"missing":true%'))`, args: [guildId] })).rows
+        .map((c) => ({ id: String(c['id']), parent: c['parentId'] === null ? null : String(c['parentId']), type: Number(c['type']) }))
+        .filter((c) => !read.has(c.id) && (!only || only.has(c.id) || (c.parent !== null && only.has(c.parent))) && !(c.type === 12 && left.has(guildId)))
+      for (const { id, parent } of unread) {
+        const files = await copyFiles(rest, hub, id, [], dir, parent)
+        stats.files_copied += files.copied
+        stats.files_missing += files.missing
+        stats.files_failed += files.failed
       }
       community.private_thread_members = await copyThreadMembers(rest, hub, threads)
       community.emoji = await copyEmoji(rest, hub, guildId)
@@ -377,31 +389,54 @@ async function downloadFile(url: string, into: string): Promise<{ file: string; 
   }
 }
 
-export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, messages: Message[], into: string) {
+// `parent`: the channel a thread is in. The message a thread started from is there on Discord, and in the thread here.
+export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, messages: Message[], into: string, parent?: string | null) {
   const all = messages.flatMap((m) => (m.attachments ?? []).map((a) => ({ message: m.id, a })))
-  // And what earlier runs left on Discord in messages not read again this time.
+  // And what earlier runs left on Discord in messages not read again this time; no url: only the message can say.
   const tried = new Set(all.map(({ message, a }) => `${message}/${a.id}`))
   const left = (await hub.call<{ files: Array<{ message_id: string; id: string; url: string; size: number | null }> }>('POST', '/admin/mirror/files-left', { channel_id: channelId })).files ?? []
   for (const f of left) if (!tried.has(`${f.message_id}/${f.id}`)) all.push({ message: f.message_id, a: { id: f.id, filename: '', url: f.url, ...(f.size !== null && { size: f.size }) } })
-  const todo = all.filter(({ a }) => isCdn(a.url))
+  const todo = all.filter(({ a }) => !a.url || isCdn(a.url))
   let copied = 0
   let missing = 0
   // A file that is not on Discord's file servers cannot be fetched: never silently skipped,
   // so the channel is not done and the purge keeps its message.
-  let failed = all.filter(({ a }) => !isCdn(a.url)).length
+  let failed = all.length - todo.length
+  // A file counts as gone only when its message says so: gone with its channel, gone itself, or without that file. A link
+  // that answers "not found" may just be an old one. null: Discord did not say.
+  const said = new Map<string, Message | 'gone' | null>()
+  const noChannel = new Set<string>()
+  const asked = async (message: string) => {
+    const at = message === channelId && parent ? parent : channelId
+    if (noChannel.has(at)) return 'gone'
+    if (!said.has(message)) {
+      const answer = await rest.call<Message>('GET', `/channels/${at}/messages/${message}`)
+      if (answer.code === 10003) noChannel.add(at)
+      said.set(message, answer.data ?? (answer.code === 10003 || answer.code === 10008 ? 'gone' : null))
+    }
+    return said.get(message)!
+  }
+  const again = async (message: string, id: string) => {
+    const now = await asked(message)
+    if (now === null || now === 'gone') return now
+    const file = withComponentFiles(now, { isCdn }).find((f) => f.id === id)
+    return file ? downloadFile(file.url ?? '', into) : 'gone'
+  }
   for (let i = 0; i < todo.length; i += 50) {
     const batch = todo.slice(i, i + 50)
     // Stored links expire; Discord hands out fresh ones for files it still has.
-    const refreshed = await rest.call<{ refreshed_urls: Array<{ original: string; refreshed: string }> }>('POST', '/attachments/refresh-urls', { attachment_urls: batch.map((b) => b.a.url) })
-    const fresh = new Map((refreshed.data?.refreshed_urls ?? []).map((r) => [r.original, r.refreshed]))
+    const links = batch.flatMap(({ a }) => (a.url ? [a.url] : []))
+    const refreshed = links.length ? await rest.call<{ refreshed_urls: Array<{ original: string; refreshed: string }> }>('POST', '/attachments/refresh-urls', { attachment_urls: links }) : null
+    const fresh = new Map((refreshed?.data?.refreshed_urls ?? []).map((r) => [r.original, r.refreshed]))
     for (const { message, a } of batch) {
-      const got = await downloadFile(fresh.get(a.url!) ?? a.url!, into)
+      let got = a.url ? await downloadFile(fresh.get(a.url) ?? a.url, into) : 'gone'
+      if (got === 'gone') got = await again(message, a.id)
       if (!got) { failed++; continue }
       const route = `/admin/mirror/attachments/${message}/${a.id}`
       try {
-        if (got === 'gone') await hub.call('POST', `${route}/missing`, {})
-        else await hub.call('POST', route, undefined, got)
+        const kept = await hub.call<{ missing?: boolean } | undefined>('POST', got === 'gone' ? `${route}/missing` : route, got === 'gone' ? {} : undefined, got === 'gone' ? {} : got)
         if (got === 'gone') missing++
+        else if (kept?.missing) failed++
         else copied++
       } catch (error) {
         // 422: this file is not what its message says, so it stays on Discord. 404: its message was deleted meanwhile.

@@ -97,6 +97,8 @@ export function securityLevel(config: HubConfig): string {
 // How many files of the history still live only on Discord, and how many it had already deleted. Every
 // message is looked at, on the hub's own thread when the app asks: a slice at a time, with a turn for
 // everything else between them.
+// A voice note whose recording has not come over yet; Discord never said it lost it (mirror-voice.ts).
+const PENDING = "coalesce(json_extract(j.value, '$.missing'), 0) = 1 AND coalesce(json_extract(j.value, '$.gone'), 0) = 0 AND json_extract(j.value, '$.mirror_voice_source') IS NOT NULL"
 export async function filesLeft(twinDb: string, slice = 40_000): Promise<{ gone: number; left: number }> {
   const twin = openSqlite(twinDb)
   const total = { gone: 0, left: 0 }
@@ -104,7 +106,7 @@ export async function filesLeft(twinDb: string, slice = 40_000): Promise<{ gone:
     const last = Number((await twin.execute('SELECT max(rowid) AS n FROM Message')).rows[0]?.['n'] ?? 0)
     for (let after = 0; after < last; after += slice) {
       const row = (await twin.execute({
-        sql: `SELECT sum(coalesce(json_extract(j.value, '$.missing'), 0) = 1) AS gone, sum(coalesce(json_extract(j.value, '$.missing'), 0) = 0 AND (json_extract(j.value, '$.url') LIKE 'https://cdn.discordapp.com/%' OR json_extract(j.value, '$.url') LIKE 'https://media.discordapp.net/%')) AS left FROM Message m, json_each(m.attachments) j WHERE m.rowid > ? AND m.rowid <= ? AND m.attachments != '[]'`,
+        sql: `SELECT sum(coalesce(json_extract(j.value, '$.missing'), 0) = 1 AND NOT (${PENDING})) AS gone, sum((${PENDING}) OR coalesce(json_extract(j.value, '$.missing'), 0) = 0 AND (json_extract(j.value, '$.url') LIKE 'https://cdn.discordapp.com/%' OR json_extract(j.value, '$.url') LIKE 'https://media.discordapp.net/%')) AS left FROM Message m, json_each(m.attachments) j WHERE m.rowid > ? AND m.rowid <= ? AND m.attachments != '[]'`,
         args: [after, after + slice],
       })).rows[0]
       total.gone += Number(row?.['gone'] ?? 0)

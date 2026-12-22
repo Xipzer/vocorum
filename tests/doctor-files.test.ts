@@ -31,3 +31,13 @@ test('the hub answers others while the files of a long history are counted', asy
   expect(counted).toEqual({ gone: 8, left: 16 })
   expect(turns).toBeGreaterThanOrEqual(9)
 })
+
+test('a voice note whose recording has not come over yet is still to copy; one Discord lost is not', async () => {
+  const file = path.join(dir, 'voice.db')
+  const db = openSqlite(file)
+  await db.execute(`CREATE TABLE "Message" ("id" TEXT NOT NULL PRIMARY KEY, "attachments" TEXT NOT NULL DEFAULT '[]')`)
+  const voice = { url: '', missing: true, mirror_voice_source: '5' }
+  await db.batch([[voice], [{ ...voice, gone: true }], [{ url: '', missing: true }]].map((files, i) => ({ sql: 'INSERT INTO Message (id, attachments) VALUES (?, ?)', args: [String(i), JSON.stringify(files)] })))
+  db.close()
+  expect(await filesLeft(file)).toEqual({ gone: 2, left: 1 })
+})

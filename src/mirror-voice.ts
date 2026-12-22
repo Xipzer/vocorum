@@ -9,7 +9,9 @@ import { MAX_POINTS, waveformBytes } from './waveform.ts'
 import { waveformOfFile } from './voice-waveforms.ts'
 import type { Hub } from './hub.ts'
 
-export type MirrorFile = { id: string; filename: string; size?: number; url?: string; proxy_url?: string; content_type?: string; width?: number | null; height?: number | null; duration_secs?: number; waveform?: string; missing?: boolean; mirror_voice_source?: string }
+// missing: there is no copy here. gone beside it: Discord itself said that it has none any more. Without gone it is not
+// here yet, and may be all there is: a purge keeps its message, the import asks for it again.
+export type MirrorFile = { id: string; filename: string; size?: number; url?: string; proxy_url?: string; content_type?: string; width?: number | null; height?: number | null; duration_secs?: number; waveform?: string; missing?: boolean; gone?: boolean; mirror_voice_source?: string }
 export type MirrorVoiceNote = { duration_secs?: number; attachment_id?: string }
 type Input = { id: string; flags?: number; content?: string; attachments?: MirrorFile[]; voice_note?: MirrorVoiceNote }
 type Stored = { flags: number; content: string; attachments: string; extra: string | null }
@@ -109,7 +111,7 @@ export async function projectVoice(hub: Hub, m: Input, before: Stored | undefine
   // for that route, with no playable URL. A transcript-only prompt needs no placeholder.
   const pending = old ?? source
   const file: MirrorFile | undefined = copy ? { ...copy, ...timing, mirror_voice_source: sourceId ?? copy.id } : pending && /^\d{1,20}$/.test(pending.id) && audioType(pending)
-    ? { id: pending.id, filename: safeFilename(pending.filename), content_type: audioType(pending), url: '', proxy_url: '', missing: true, size: 0, ...timing,
+    ? { id: pending.id, filename: safeFilename(pending.filename), content_type: audioType(pending), url: '', proxy_url: '', missing: true, ...(old?.gone && { gone: true }), size: 0, ...timing,
         ...(waveform && { waveform }), mirror_voice_source: sourceId ?? pending.id } : undefined
   const others = m.attachments === undefined ? previous.filter((a) => a !== old) : incoming.filter((a) => a.id !== sourceId && a.id !== old?.id && (!audioType(a) || files.has(a.id)))
   return {
