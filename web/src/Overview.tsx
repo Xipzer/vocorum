@@ -8,6 +8,7 @@ import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { runKey } from './run-actions.tsx'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useOffer } from './offer.ts'
 import { api, type SessionSummary } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
@@ -184,11 +185,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onl
   // Waiting row may be a question he still owes. Dismissals in a row add up; one Undo brings them all back.
   // A question answered from its row goes without one.
   const [undo, setUndo] = useState<Dismissal[]>([])
-  useEffect(() => {
-    if (!undo.length) return
-    const timer = window.setTimeout(() => setUndo([]), 8000)
-    return () => window.clearTimeout(timer)
-  }, [undo])
+  const offer = useOffer(undo.length > 0 && undo, () => setUndo([]))
   const { onOpen, onDismiss } = useStable({ onOpen: openLatest, onDismiss: (session: SessionSummary, offer?: boolean) => {
     const done = dismiss(session)
     if (offer) setUndo((was) => [...was, done])
@@ -239,7 +236,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onl
   })
   return (
     <div className="ov" {...hold}>
-      {undo.length > 0 && <div className="panel-meta inbox-feedback ov-feedback" role="status">
+      {undo.length > 0 && <div className="panel-meta inbox-feedback ov-feedback" role="status" {...offer}>
         {undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`}
         <button className="link-button" onClick={() => { for (const done of [...undo].reverse()) undismiss(done); setUndo([]) }}>Undo</button>
       </div>}

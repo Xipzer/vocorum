@@ -64,6 +64,23 @@ test.skipIf(!behaviour)('a desktop: Dismiss offers Undo, which brings every row 
   } finally { await p.context().close() }
 }, 90_000)
 
+test.skipIf(!behaviour)('a desktop: Undo stays while the pointer is on it, and goes once it has left', async () => {
+  const p = await open({ width: 1440, height: 900 }, false)
+  try {
+    const panel = p.locator('.agents-panel')
+    await panel.getByRole('tab', { name: /^Waiting/ }).click()
+    const row = panel.locator('.ov-item', { hasText: 'Pick the cover art' })
+    await row.hover()
+    await row.getByRole('button', { name: 'Dismiss' }).click()
+    await undo(p).hover()
+    await p.waitForTimeout(9000)
+    expect(await undo(p).count()).toBe(1)
+    await p.mouse.move(2, 2)
+    await undo(p).waitFor({ state: 'detached', timeout: 10_000 })
+    expect(await row.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad', { width: 820, height: 1180 }]] as const)
   test.skipIf(!behaviour)(`${name}: Dismiss offers Undo, from the quick button and from the hold menu`, async () => {
     const p = await open(size, true)

@@ -22,6 +22,7 @@ import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
 import { AuthorAvatar, Avatar } from './Avatar.tsx'
+import { useOffer } from './offer.ts'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
@@ -1083,11 +1084,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
   // Reads every old FYI in the servers shown. Undo (on the toast for 8 s, then on the bar until he
   // leaves the page) puts each chat back where it was.
   const [undo, setUndo] = useState<{ before: Record<string, string | undefined>; count: number; toast: boolean } | null>(null)
-  useEffect(() => {
-    if (!undo?.toast) return
-    const t = window.setTimeout(() => setUndo((u) => (u ? { ...u, toast: false } : u)), 8000)
-    return () => window.clearTimeout(t)
-  }, [undo])
+  const undoOffer = useOffer(undo?.toast && undo, () => setUndo((u) => (u ? { ...u, toast: false } : u)))
   const clearOld = () => {
     const before = Object.fromEntries(Object.keys(plan.to).map((id) => [id, store.data.seen[id]]))
     for (const [id, to] of Object.entries(plan.to)) store.markSeen(id, to)
@@ -1117,11 +1114,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
   }, [every])
   useLayoutEffect(() => { undoPlace.current = null }, [only])
   const gone = batch?.filter(source.canUndo)
-  useEffect(() => {
-    if (!batch) return
-    const t = window.setTimeout(() => { source.forget(batch); setGone(null) }, 8000)
-    return () => window.clearTimeout(t)
-  }, [batch])
+  const goneOffer = useOffer(batch, () => { if (batch) source.forget(batch); setGone(null) })
   const onDismiss = canDismiss
     ? (ms: Mention[]) => {
         if (batch) source.forget(batch)
@@ -1229,7 +1222,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
         </div>
       </div>
       {undo?.toast && (
-        <div className="snackbar ok cm-toast" {...focusHome} data-row-action="" role="status">
+        <div className="snackbar ok cm-toast" {...focusHome} {...undoOffer} data-row-action="" role="status">
           <Icon name="check" size={18} />
           <span>{`Cleared ${undo.count} old FYI ${undo.count === 1 ? 'mention' : 'mentions'}`}</span>
           <button className="link-button snackbar-action" onClick={back}>
@@ -1238,7 +1231,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
         </div>
       )}
       {gone && gone.length > 0 && (
-        <div className="snackbar ok cm-toast" role="status">
+        <div className="snackbar ok cm-toast" {...goneOffer} role="status">
           <Icon name="check" size={18} />
           <span>{`Dismissed ${gone.length} ${gone.length === 1 ? 'mention' : 'mentions'}`}</span>
           <button className="link-button snackbar-action" onClick={takeBack}>
@@ -1422,11 +1415,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const { needs } = alerts
   const [marking, setMarking] = useState(false)
   const [feedback, setFeedback] = useState<{ viewer: string; text: string; undo?: () => void; error?: boolean } | null>(null)
-  useEffect(() => {
-    if (!feedback) return
-    const timer = window.setTimeout(() => setFeedback(null), 8000)
-    return () => window.clearTimeout(timer)
-  }, [feedback])
+  const feedbackOffer = useOffer(feedback, () => setFeedback(null))
   // `row`: the phone's notification row these keys remove, which takes focus when Undo brings it back.
   // `mention`: the mention that same row stands for, removed and brought back with it.
   const write = async (keys: string[], undo?: number, row?: string, mention?: Mention) => {
@@ -1797,7 +1786,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           ...(desktop || tab === 'reminders' ? [{ id: 'reminders' as const, label: 'Reminders' }] : []),
         ]} />
       </div>}
-      {tab === 'you' && feedback?.viewer === alerts.viewer && <div className="panel-meta inbox-feedback" {...focusHome} data-row-action="" role={feedback.error ? 'alert' : 'status'}>
+      {tab === 'you' && feedback?.viewer === alerts.viewer && <div className="panel-meta inbox-feedback" {...focusHome} {...feedbackOffer} data-row-action="" role={feedback.error ? 'alert' : 'status'}>
         {feedback.text}
         {feedback.undo && <button className="link-button" disabled={marking} onClick={feedback.undo}>Undo</button>}
       </div>}
