@@ -668,10 +668,16 @@ const useWaits = (message: Message) => useAwaySaid(Boolean(message.local) && !go
 // squeezed at that width. A computer also says why on one line that never wraps (the reason is
 // cut short, the actions are whole). A refusal that stands however often it is tried has no Retry
 // (its sender gives none), and says so. One for every kind of message and every width.
-const unsentWords = (message: Message, actions: UnsentActions) => ({
-  title: message.local_failed === undefined ? 'Waiting to send' : actions.retry ? 'Message failed to send' : 'This message cannot be sent',
-  why: message.local_failed && message.local_failed !== 'Message failed to send' ? message.local_failed : undefined,
-})
+function unsentWords(message: Message, actions: UnsentActions) {
+  const raw = message.local_failed && message.local_failed !== 'Message failed to send' ? message.local_failed : undefined
+  const known = raw && /check the chat/i.test(raw) ? 'Not confirmed. Check the chat first.' : reasonFor(raw)
+  return {
+    title: message.local_failed === undefined ? 'Waiting to send' : actions.retry ? 'Message failed to send' : 'This message cannot be sent',
+    known, raw,
+    // One that can go again needs no more than a cause we know; one that never can says all there is to say.
+    why: known ?? (actions.retry ? undefined : raw),
+  }
+}
 /** What an unsent row offers, as a sheet: Retry where it can work, what its sender adds (Save audio), Copy Text, and Delete. */
 function unsentSheet(message: Message, actions: UnsentActions, at?: SheetAt): SheetSpec {
   const { title, why } = unsentWords(message, actions)
@@ -806,16 +812,16 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
       </div>
     )
   }
-  const { title, why } = unsentWords(message, actions)
+  const { title, why, known, raw } = unsentWords(message, actions)
   // A wide screen: the shared error under the message, Retry first (ErrorNote). It says what failed and,
   // when the reason is about him (no access here), why; the machinery's own words are its title only
   // (reasonFor). A phone, as Discord's: the mark alone beside the message, its sheet holding all.
   return (
     <div className="send-failed" role="alert">
       <button className="failed-mark send-failed-mark" aria-label={`${title}${why ? `: ${why}` : ''}. Options`} aria-haspopup="menu" onClick={(e) => onSheet(unsentSheet(message, actions, below(e.currentTarget, 'start')))}>!</button>
-      <ErrorNote className="send-failed-note" role="none" retry={actions.retry} detail={why}
+      <ErrorNote className="send-failed-note" role="none" retry={actions.retry} detail={raw}
         actions={[...(actions.more ?? []).map((a) => ({ label: a.label, run: a.run })), { label: 'Delete', run: actions.discard, danger: true }]}>
-        {why && /check the chat/i.test(why) ? 'Not confirmed. Check the chat first.' : reasonFor(why) ? `${actions.retry ? 'Not sent' : 'Can’t be sent'}: ${reasonFor(why)}` : actions.retry ? 'Message not sent.' : 'Message can’t be sent.'}
+        {known?.startsWith('Not confirmed') ? known : known ? `${actions.retry ? 'Not sent' : 'Can’t be sent'}: ${known}` : actions.retry ? 'Message not sent.' : 'Message can’t be sent.'}
       </ErrorNote>
     </div>
   )

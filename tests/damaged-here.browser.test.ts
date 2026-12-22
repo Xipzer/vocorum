@@ -56,7 +56,7 @@ test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a note says it was 
     } else {
       await row.locator('.failed-mark').click()
       const sheet = p.locator('.sheet')
-      await sheet.getByText('This voice note was damaged on this device and can’t be sent.').waitFor()
+      await sheet.getByText('It was damaged on this device.').waitFor()
       expect(await sheet.getByText('Retry').count() + await sheet.getByText('Save audio').count()).toBe(0)
       await sheet.getByText('Delete').click()
     }
