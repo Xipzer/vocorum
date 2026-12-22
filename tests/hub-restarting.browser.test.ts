@@ -71,6 +71,12 @@ for (const notifications of [false, true]) test.skipIf(!behaviour || Boolean(sta
       return [bar.bottom, el.getBoundingClientRect().top - bar.bottom]
     }, header)
     expect(await position()).toEqual([56, 8])
+    // The ring stands clear of the words, which are bare text beside it.
+    expect(await notice.locator('.wait-line').evaluate((el) => {
+      const words = document.createRange()
+      words.selectNodeContents([...el.childNodes].find((n) => n.nodeType === 3)!)
+      return Math.round(words.getBoundingClientRect().left - el.querySelector('.send-mark')!.getBoundingClientRect().right)
+    })).toBe(6)
     if (engine === 'chromium') {
       await safeArea(p, { top: 62, bottom: 34 })
       await expect.poll(position).toEqual([118, 8])

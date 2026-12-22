@@ -48,5 +48,5 @@ export function Waits({ on, failed, part, icon, size = 16, children }: { on: boo
 
 /** A line that says what is under way, with the ring before its words; `done` or `failed`, with how it ended. */
 export function WaitLine({ done = false, failed = false, part, children }: { done?: boolean; failed?: boolean; part?: number; children?: ReactNode }) {
-  return <span className="wait-line"><span className="wait-line-ring"><SendMark size={14} done={done} failed={failed} progress={part} /></span>{children}</span>
+  return <span className="wait-line"><span className={`wait-line-ring${children ? ' worded' : ''}`}><SendMark size={14} done={done} failed={failed} progress={part} /></span>{children}</span>
 }

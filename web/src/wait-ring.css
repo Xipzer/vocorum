@@ -23,4 +23,4 @@ button:has(> .waits) { position: relative; }
 /* A line has the ring's place from its first moment, and its words do not move when it shows. */
 :where(html:not([data-motion='reduce'])) .wait-line-ring { animation: wait-ring var(--fast) ease-out var(--move) backwards; }
 .wait-line-ring { display: inline-grid; vertical-align: -2px; }
-.wait-line-ring:not(:only-child, :last-child) { margin-right: 6px; }
+.wait-line-ring.worded { margin-right: 6px; }
