@@ -330,8 +330,17 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour || engine === 'w
     await frames(p, 3)
     expect.soft(await read()).toEqual({ top: start.top, writes: [] })
     await appKeyboard(p, 0)
-    await send('touchMove', 55)
-    await frames(p, 3)
+    // Let go without having moved the list, he is still at the newest message, and is shown it.
+    await send('touchEnd')
+    await expect.poll(() => target.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1)
+    // So long a hold has opened the message's sheet. The drag is another finger's, away from the scroll bar.
+    await p.keyboard.press('Escape')
+    await p.locator('.sheet').waitFor({ state: 'detached' })
+    start.x -= 200
+    const from = await target.evaluate((el) => { (window as unknown as { writes: number[] }).writes.length = 0; return el.scrollTop })
+    await send('touchStart')
+    for (const dy of [8, 17, 30, 55]) { await p.waitForTimeout(20); await send('touchMove', dy) }
+    await expect.poll(() => target.evaluate((el) => el.scrollTop)).toBeLessThan(from - 10)
     await long.send('-# ┣ read src/example.ts')
     await send('touchMove', 105)
     await send('touchEnd')

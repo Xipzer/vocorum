@@ -2644,7 +2644,7 @@ export function Chat({
   useLayoutEffect(() => () => {
     const el = scroller.current
     places.delete(channel.id)
-    if (!el || follow.state === 'end' || glidingToEnd() || isEnd(el)) return
+    if (!el || follow.toEnd || isEnd(el)) return
     const view = el.getBoundingClientRect(), saved: ReadingRow[] = []
     for (const row of el.querySelectorAll<HTMLElement>('[id^="m-"]')) {
       const box = row.getBoundingClientRect()
@@ -2654,10 +2654,9 @@ export function Chat({
     if (saved.length) places.set(channel.id, saved)
   }, [])
 
-  const glidingToEnd = () => typeof follow.state === 'object' && follow.state.glide === 'end'
   const measure = (el: HTMLDivElement) => {
-    // On the way to the end by a glide the reader has already asked for the present: no bar offers it again.
-    setAway(!glidingToEnd() && fromEnd(el) > Math.max(el.clientHeight, 400))
+    // On the way to the end the reader has already asked for the present: no bar offers it again.
+    setAway(!follow.toEnd && fromEnd(el) > Math.max(el.clientHeight, 400))
   }
   // Jump to present, as Discord's: straight to the newest message. From far back, or above a stretch
   // that is not loaded, the list becomes its newest messages and is drawn at its end in the same frame
@@ -2715,7 +2714,7 @@ export function Chat({
     waitingJump.current = null
     jumping.current++
     place.current = undefined
-    const el = scroller.current, toEnd = glidingToEnd()
+    const el = scroller.current, toEnd = follow.toEnd
     follow.stop(el)
     if (toEnd && el) measure(el)
   }
@@ -3319,7 +3318,7 @@ export function Chat({
         })}
         onTouchStartCapture={handling('touchstart', (e) => { hold(e); stopGlide(e.target) })}
         onTouchMoveCapture={handling('touchmove', (e) => dragged(e.currentTarget, follow.moved(e.currentTarget, e.nativeEvent)))}
-        onPointerDownCapture={(e) => { if (e.pointerType === 'mouse') hold(); stopGlide(e.target) }}
+        onPointerDownCapture={(e) => { if (e.pointerType === 'mouse') hold(); if (e.pointerType !== 'touch') stopGlide(e.target) }}
         onTouchStart={handling('touchstart', history.onTouchStart)}
         onTouchMove={handling('touchmove', history.onTouchMove)}
         onPointerDown={history.onPointerDown}

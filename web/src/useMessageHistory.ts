@@ -134,7 +134,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     armed.current = 0
     // A native upward scroll can precede its scroll event. Give the reader
     // that move before the skeleton correction records a new scrollTop.
-    if (button || (!fill && !isEnd(el))) follow.release()
+    if (button) follow.release()
+    else if (!fill) follow.leave(el)
     const mine = ++asked.current
     // The store ends a failed load, and the hold lets go, before the failure reaches the catch
     // below: a fill page is not asked again meanwhile, so a failure shows its line to try again.

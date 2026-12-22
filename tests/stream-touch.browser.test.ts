@@ -47,8 +47,10 @@ for (const ios of [false, true]) test.skipIf(!run)(`phone ${ios ? 'app' : 'brows
     // A passive start must still let the long press take the rest of this finger.
     expect(await p.evaluate(() => !!document.querySelector('.sheet-layer.phone'))).toBe(true)
     for (const dy of [30, 60, 90]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, y: point.y + dy }] })
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     expect(await p.evaluate(() => document.querySelector('.chat-history')!.scrollTop)).toBe(sample.top)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    // The finger never moved the list: lifted, it is at the newest line again.
+    await expect.poll(() => p.evaluate(() => { const el = document.querySelector('.chat-history')!; return el.scrollHeight - el.clientHeight - el.scrollTop })).toBeLessThanOrEqual(1)
     console.log({ ios, ...sample })
     expect(sample.shift).toBe(0)
     expect(sample.blocking).toBe(false)

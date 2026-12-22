@@ -1,0 +1,121 @@
+// Jump to present, and the newest message, under a finger: he is at the end, or on his way there, until his finger
+// moves the list up or down. A tap, a swipe back or a page that lands meanwhile does not leave the list short of it.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import type { ThreadChannel } from 'discord.js'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+
+type Hand = { down(): void; move(dx: number, dy: number, scroll?: number): void; up(): void }
+type Held = Window & { hand: Hand }
+
+let f: Fold
+let elsewhere: ThreadChannel
+let away = ''
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  elsewhere = await f.demo.kimaki.threads.create({ name: 'Somewhere else' })
+  away = (await elsewhere.send('Elsewhere.')).id
+}, 120_000)
+afterAll(async () => { await f?.stop() })
+
+const pane = (p: Page) => p.locator('.app > .chat .chat-history')
+const left = (p: Page) => pane(p).evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))
+const records = async (name: string, n: number) => {
+  const thread = await f.demo.kimaki.threads.create({ name })
+  for (let i = 0; i < n; i++) await thread.send(`Record ${i}\nThe second line of record ${i}.`)
+  return thread
+}
+const open = async (thread: ThreadChannel) => {
+  const p = await f.page({ width: 440, height: 956 }, {}, { touch: true, ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  await f.go(p, `#/c/${thread.id}`)
+  await pane(p).locator('[id^="m-"]').last().waitFor()
+  await p.waitForTimeout(1200)
+  // One finger on the message at the middle of the list. `scroll` is what the system moves the list by under it.
+  await pane(p).evaluate((el) => {
+    const doc = document as unknown as { createTouch?: (...a: unknown[]) => Touch; createTouchList?: (...t: Touch[]) => TouchList }
+    const old = (() => { try { new Touch({ identifier: 7, target: el, clientX: 0, clientY: 0 }); return false } catch { return true } })()
+    const view = el.getBoundingClientRect(), x = 60, y = view.top + view.height * 0.55
+    let row: Element = el, last: Touch
+    const list = (t: Touch[]) => (old ? doc.createTouchList!(...t) : t) as unknown as Touch[]
+    const fire = (type: string, dx: number, dy: number) => {
+      last = old ? doc.createTouch!(window, row, 7, x + dx, y + dy, x + dx, y + dy) : new Touch({ identifier: 7, target: row, clientX: x + dx, clientY: y + dy })
+      const on = type === 'touchend' ? [] : [last]
+      row.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: list(on), targetTouches: list(on), changedTouches: list([last]) }))
+    }
+    let at = [0, 0]
+    ;(window as unknown as Held).hand = {
+      down() { row = document.elementFromPoint(x, y)!.closest('.message') ?? el; at = [0, 0]; fire('touchstart', 0, 0) },
+      move(dx, dy, scroll = 0) { at = [dx, dy]; fire('touchmove', dx, dy); if (scroll) el.scrollTop -= scroll },
+      up() { fire('touchend', at[0]!, at[1]!) },
+    }
+  })
+  return p
+}
+
+for (const [what, moves, stays] of [
+  ['rests', [], false],
+  ['swipes back', [[20, 4], [50, 10], [90, 20]], false],
+  ['swipes back at a slant that scrolls the list a little', [[20, 9, 4], [50, 20, 4], [90, 34, 4]], false],
+  ['drags the list', [[1, 20, 20], [1, 45, 25], [2, 80, 35]], true],
+] as const) test.skipIf(!behaviour)(`a finger that ${what} during the glide to the newest message ${stays ? 'keeps the list where it is' : 'only holds it up'}`, async () => {
+  const p = await open(await records(`Glide ${what}`.slice(0, 40), 48))
+  try {
+    await pane(p).evaluate((el) => { el.scrollTop -= 1500 })
+    await p.locator('.present-button').waitFor()
+    await p.waitForTimeout(400)
+    const [stopped, held] = await p.evaluate(async (moves) => {
+      const { hand } = window as unknown as Held, el = document.querySelector('.app > .chat .chat-history')!
+      const left = () => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+      document.querySelector<HTMLElement>('.present-button')!.click()
+      while (left() > 1000) await new Promise(requestAnimationFrame)
+      hand.down()
+      const stopped = left()
+      for (const [dx, dy, scroll] of moves) { await wait(16); hand.move(dx, dy, scroll) }
+      await wait(60)
+      const held = left()
+      hand.up()
+      return [stopped, held] as const
+    }, moves)
+    expect(stopped, 'the glide was under way').toBeGreaterThan(40)
+    expect(held - stopped, 'and stands still under the finger').toBe(moves.reduce((sum, m) => sum + ((m as readonly number[])[2] ?? 0), 0))
+    await p.waitForTimeout(900)
+    if (stays) expect(Math.abs(await left(p) - held)).toBeLessThanOrEqual(1)
+    else expect(await left(p)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const what of ['rests', 'swipes back'] as const) test.skipIf(!behaviour)(`an answer that lands as a finger ${what} at the newest message is shown once it lifts`, async () => {
+  const thread = await records(`Answer ${what}`, 40)
+  const p = await open(thread)
+  try {
+    expect(await left(p)).toBeLessThanOrEqual(1)
+    await p.evaluate((back) => { const { hand } = window as unknown as Held; hand.down(); if (back) { hand.move(20, 4); hand.move(50, 10) } }, what === 'swipes back')
+    const answer = await thread.send('An answer.\nOf three lines.\nThat lands under the finger.')
+    await pane(p).locator(`#m-${answer.id}`).waitFor()
+    await p.waitForTimeout(150)
+    expect(await left(p), 'nothing moves under the finger').toBeGreaterThan(20)
+    await p.evaluate(() => (window as unknown as Held).hand.up())
+    await expect.poll(() => left(p), { timeout: 3000 }).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a message taken back under a finger does not leave the list held', async () => {
+  const thread = await records('Taken back', 40)
+  const p = await open(thread)
+  try {
+    const id = await p.evaluate(() => {
+      const { hand } = window as unknown as Held
+      const at = new Promise<string>((done) => addEventListener('touchstart', (e) => done((e.target as Element).closest('.message')!.id), { once: true, capture: true }))
+      hand.down()
+      return at
+    })
+    await (await thread.messages.fetch(id.slice(2))).delete()
+    await pane(p).locator(`#${id}`).waitFor({ state: 'detached' })
+    await p.evaluate(() => (window as unknown as Held).hand.up())
+    const answer = await thread.send('An answer.\nOf three lines.\nAfter it was taken back.')
+    await pane(p).locator(`#m-${answer.id}`).waitFor()
+    await expect.poll(() => left(p), { timeout: 3000 }).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)

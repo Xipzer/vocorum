@@ -113,7 +113,15 @@ export class Following {
     this.finger = down && finger ? { x: finger.clientX, y: finger.clientY, dx: 0, dy: 0 } : null
     this.nudge()
     if (!down) this.pending?.check()
-    if (!down && this.pane && fromEnd(this.pane) < -1) this.correctAfterLift(this.pane)
+    if (!down && this.pane) this.lifted(this.pane)
+  }
+  // A finger that stopped the glide to the newest message, or lay on the list as an answer landed, and
+  // lifts without having moved the list up or down (a tap, a swipe back to the channels) has not left
+  // the end: the list goes the rest of the way (Xipz, 21 Dec: the arrow was "sometimes landing short
+  // of latest"; his swipe back came down as the glide ended).
+  private lifted(el: HTMLElement) {
+    if (fromEnd(el) < -1) this.correctAfterLift(el)
+    else if (this.state === 'end' && fromEnd(el) > 1 && !this.reading(el)) this.glide(el, 'end')
   }
   // WebKit can leave the viewport past a shortened list without another resize.
   // Wait for the last momentum scroll, then correct only an actual overrun.
@@ -141,6 +149,9 @@ export class Following {
     return f.moved
   }
   private upright = () => Boolean(this.finger && Math.abs(this.finger.dy) > Math.abs(this.finger.dx))
+  // The hand on the list has not moved it: it rests, or goes sideways (an iPhone scrolls the list a few px
+  // under a slanted swipe back).
+  private resting = (el: HTMLElement) => this.held && (el.scrollTop === this.at || Boolean(this.finger && Math.abs(this.finger.dx) > Math.abs(this.finger.dy)))
   // His hand on the list now: a finger down, or a wheel, a trackpad's two fingers or a key within the
   // moment (a trackpad's own glide goes on sending its wheel events, each a nudge). On iOS a write of the
   // offset by script ends the native glide there, so no automatic write is made meanwhile.
@@ -215,21 +226,29 @@ export class Following {
   // A wheel also stops following, but a row that changes above the reader
   // during a wheel can still be accounted for once the wheel has stopped.
   holding(el: HTMLElement) {
+    return this.held || this.keeping(el)
+  }
+  private keeping(el: HTMLElement) {
     const selection = el.ownerDocument?.getSelection()
-    return this.held || (this.coasting && this.handOn()) ||
+    return (this.coasting && this.handOn()) ||
       Boolean(selection && !selection.isCollapsed && el.contains(selection.anchorNode)) || Boolean(el.parentElement?.classList.contains('picking'))
   }
 
   // A stream can grow without a scroll event. Yield before the first automatic
   // write, including a footer resize in the same frame. An ordinary tap with no
   // growth leaves follow intact. A selection can outlive the finger that made it.
+  // Under a hand that has not moved the list nothing is written, and the end stays its place (lifted).
   reading(el: HTMLElement) {
     // A wheel can have moved before its scroll event arrives. A wheel at the lower
     // limit that did not move this list leaves it following the newest message.
     const wheeled = this.wheel && (this.state === 'free' || el.scrollTop < this.at)
-    const busy = this.holding(el) || (wheeled && this.handOn())
-    if (busy && fromEnd(el) > (wheeled ? 0 : 1)) this.release()
-    return busy
+    const left = (this.held && !this.resting(el)) || this.keeping(el) || (wheeled && this.handOn())
+    if (left && fromEnd(el) > (wheeled ? 0 : 1)) this.release()
+    return left || this.held
+  }
+  /** At the newest message, or on the way there: until his hand moves the list. */
+  get toEnd() {
+    return this.state === 'end' || (typeof this.state === 'object' && this.state.glide === 'end')
   }
 
   // Every scroll the list makes itself goes through here.
@@ -253,6 +272,10 @@ export class Following {
   // a jump is on its way. A glide goes on.
   release() {
     if (this.state === 'end') this.state = 'free'
+  }
+  // His move toward older messages asked for them. It can be ahead of its scroll event.
+  leave(el: HTMLElement) {
+    if (!isEnd(el) && !this.resting(el)) this.release()
   }
 
   // A row has updated on its own. ResizeObserver runs after frame callbacks. Close
@@ -329,7 +352,9 @@ export class Following {
     // place. It cannot turn a wheel stopped just short of the end into an arrival.
     const end = this.atEnd(fromEnd(el), hand)
     if (this.state === 'end') {
-      if (his && !taken && el.scrollTop < this.at && !end) this.state = 'free'
+      // Under his finger a move toward the end is his too: the list was still short of it (lifted).
+      const moved = this.held ? !this.resting(el) : el.scrollTop < this.at
+      if (his && !taken && moved && !end) this.state = 'free'
       else if (!his || taken) this.keep(el)
     } else if ((this.state === 'free' || this.state.glide === 'end') && end && !(this.leaving && el.scrollTop <= this.at)) this.state = 'end'
     if (!end || this.state === 'end') this.leaving = false
@@ -395,10 +420,11 @@ export class Following {
     })
   }
 
-  // Input stops a glide, and the view is by where that left it.
+  // Input stops a glide, and the view is by where that left it. Under a hand on the list one to the end
+  // only waits: what the hand does decides (scrolled, lifted).
   stop(el: HTMLElement | null) {
     cancelAnimationFrame(this.motion.frame)
     this.motion.frame = 0
-    if (el && typeof this.state === 'object') this.settle(el)
+    if (el && typeof this.state === 'object') this.settle(el, this.held && this.toEnd ? 'end' : undefined)
   }
 }

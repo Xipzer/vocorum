@@ -92,7 +92,7 @@ test.skipIf(!behaviour)('the channel list: rows that come above him while he dra
     let n = 0
     const add = async () => {
       const name = `head-${n++}`
-      await f.hub.twin.simulateChannelCreate({ guildId, type: 0, name, position: -100 + n })
+      await f.hub.twin.simulateChannelCreate({ guildId, type: 0, name, position: -100 - n })
       await pane.locator('.channel', { hasText: name }).waitFor({ state: 'attached' })
     }
     let done = false

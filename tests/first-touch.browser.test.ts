@@ -110,7 +110,7 @@ for (const kind of ['channel', 'thread']) for (const contact of ['tap', 'swipe',
       if (!tap) await touch.move()
       await expect.poll(() => asked).toBe(true)
       // A growing reply below the held row must leave that row in place
-      // through the prepend and the later removal of the opening placeholder.
+      // while the finger is on it, also as older rows arrive.
       if (contact === 'stream') {
         await grow()
         await expect.poll(distance).toBeGreaterThan(40)
@@ -129,7 +129,8 @@ for (const kind of ['channel', 'thread']) for (const contact of ['tap', 'swipe',
       const lifted = await distance()
       if (contact === 'stream') {
         expect.soft(Math.abs(landed - pending)).toBeLessThanOrEqual(2)
-        expect.soft(Math.abs(lifted - pending)).toBeLessThanOrEqual(2)
+        // The finger never moved the list: lifted, it is shown the whole answer.
+        await expect.poll(distance).toBeLessThanOrEqual(1)
       } else expect.soft(Math.max(...[pending, landed, lifted].map(Math.abs))).toBeLessThanOrEqual(tap ? 2 : 25)
       if (!tap && engine === 'chromium') expect.soft(lifted).toBeGreaterThan(3)
       expect.soft(await arrow.count()).toBe(0)
