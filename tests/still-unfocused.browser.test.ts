@@ -72,9 +72,9 @@ test.skipIf(!behaviour)('endless motion holds still while the window is not in u
   await p.evaluate(() => { Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false }); window.dispatchEvent(new Event('blur')) })
   await expect.poll(() => p.evaluate(() => document.documentElement.hasAttribute('data-still'))).toBe(true)
   expect(await states(p)).toEqual(['paused'])
-  // The frame that shows them held is the last one.
+  // The frame that shows them held is the last one, but for the working time beside them: one frame a second.
   await p.waitForTimeout(200)
-  expect(await frames(p)).toBe(0)
+  expect(await frames(p)).toBeLessThanOrEqual(1)
   // Back to the app: the same motion runs on from where it held.
   await p.evaluate(() => { Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true }); window.dispatchEvent(new Event('focus')) })
   await expect.poll(() => p.evaluate(() => document.documentElement.hasAttribute('data-still'))).toBe(false)
@@ -99,7 +99,7 @@ test.skipIf(!behaviour)('on a display faster than 120 Hz endless motion moves at
   await focus(p, false)
   await p.waitForTimeout(200)
   const held = await ran(p)
-  expect(await frames(p)).toBe(0)
+  expect(await frames(p)).toBeLessThanOrEqual(1)
   expect(await ran(p)).toBe(held)
   // In use again: on from where it held.
   await focus(p, true)
