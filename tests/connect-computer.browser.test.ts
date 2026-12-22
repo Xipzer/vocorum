@@ -130,6 +130,25 @@ test.skipIf(!behaviour)('the chat does not move when the hub has answered: the l
   fs.rmSync(path.join(f.hub.options.paths.root, 'promised.json'), { force: true })
 }, 90_000)
 
+test.skipIf(!behaviour)('the line under a first message starts with what the welcome card was told, at the hub computer in a narrow window too', async () => {
+  const p = await f.page('phone')
+  try {
+    await machine(p, { here: true })
+    let silent = false
+    await p.route('**/client/setup/machine', async (r) => { if (!silent) await r.fallback() })
+    await f.go(p, `#/c/${home}`)
+    await p.locator('.welcome-connect').getByRole('button', { name: 'Connect this computer' }).waitFor()
+    silent = true
+    await p.locator('.composer textarea').fill('Is it you?')
+    await p.getByRole('button', { name: 'Send' }).tap()
+    const line = p.locator('.nobody-answers')
+    await expect.poll(() => line.innerText()).toContain('Your message is answered once an agent is connected.')
+    expect(await line.getByRole('button', { name: 'Connect this computer' }).count()).toBe(1)
+  } finally { await p.context().close() }
+  await f.hub.twin.prisma.message.deleteMany({ where: { channelId: home } })
+  fs.rmSync(path.join(f.hub.options.paths.root, 'promised.json'), { force: true })
+}, 60_000)
+
 test.skipIf(!behaviour)('away from that computer it says where to go; a first message says why nothing answers', async () => {
   const p = await f.page('phone')
   try {

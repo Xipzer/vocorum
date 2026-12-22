@@ -36,18 +36,27 @@ export const nobodyAnswers = (guildId?: string) => (d: typeof store.data) => non
 /** The app can connect the hub's computer: its owner, on a hub that has it. */
 export const connectOffered = (d: typeof store.data) => d.state?.hub_owner === true && d.state.features?.includes('machine-setup') === true
 
+// What the hub said last, to this viewer: the line under a first message starts with what the welcome
+// card above it was told already, and is read again.
+let heard: { local: LocalMachine; viewer: () => boolean } | null = null
+
 /** Null: not offered (connectOffered). */
 export function useConnectComputer(): Connecting | null {
   const offered = useStore(connectOffered)
   const online = useStore((d) => d.online)
-  const [local, setLocal] = useState<LocalMachine | null>(null)
+  const [local, setLocal] = useState(() => heard?.viewer() ? heard.local : null)
+  const hear = useCallback((next: LocalMachine, viewer: () => boolean) => {
+    if (!viewer()) return
+    heard = { local: next, viewer }
+    setLocal(next)
+  }, [])
   const [failed, setFailed] = useState(false)
   const [asking, setAsking] = useState(false)
   const working = local?.stage != null && WORKING.has(local.stage)
   const read = useCallback(() => {
     const viewer = store.viewerGuard()
-    return api.localMachine().then((next) => { if (viewer()) setLocal(next) }, () => {})
-  }, [])
+    return api.localMachine().then((next) => hear(next, viewer), () => {})
+  }, [hear])
   // Read again when this computer's agent, or the hub's first one, comes or goes.
   const change = useStore((d) => `${d.state?.agent} ${d.machines.find((m) => m.name === local?.machine)?.online}`)
   useEffect(() => { if (offered && online) void read() }, [offered, online, change, read])
@@ -67,7 +76,7 @@ export function useConnectComputer(): Connecting | null {
   const tell = (request: () => Promise<LocalMachine>) => {
     const viewer = store.viewerGuard()
     setFailed(false)
-    void request().then((next) => { if (viewer()) setLocal(next) }, () => { if (viewer()) setFailed(true) })
+    void request().then((next) => hear(next, viewer), () => { if (viewer()) setFailed(true) })
   }
   const there = theirs ? ' Start Kimaki the way you set it up there.' : local.here ? '' : ` Open Vocorum on ${local.machine ?? local.computer} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
   const line = failed ? 'The hub could not start this. Try again.'
