@@ -79,6 +79,9 @@ test('search finds text, phrases, components and files, with filters, and follow
   const covered = await search('hunter2')
   expect(covered.results.map((r: { snippet: string }) => r.snippet)).toEqual(['The gate\nSpoiler'])
 
+  await general.send({ flags: 1 << 15, files: [new AttachmentBuilder(Buffer.from('x'), { name: 'zebra.txt' })], components: [{ type: 10, content: 'Look at this' }, { type: 13, file: { url: 'attachment://zebra.txt' } }] } as never)
+  expect((await search('zebra')).results.map((r: { snippet: string }) => r.snippet)).toEqual(['Look at this\n**zebra**.txt'])
+
   await answer.edit('Rewritten answer about the reducer only.')
   expect((await search('"no text"')).total).toBe(0)
   expect((await search('rewritten')).total).toBe(1)

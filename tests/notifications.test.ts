@@ -192,6 +192,9 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await general.send({ content: 'a silent status line', flags: MessageFlags.SuppressNotifications })
   await general.send('now every message counts')
   expect((await expectPush('message')).payload.body).toBe('now every message counts')
+  await laterOn()
+  await general.send({ flags: 1 << 15, files: [{ attachment: Buffer.from('x'), name: 'zebra.png' }], components: [{ type: 12, items: [{ media: { url: 'attachment://zebra.png' } }] }] } as never)
+  expect((await expectPush('message')).payload.body).toBe('(attachment)')
   await settle()
   expect(received).toEqual([])
 
@@ -210,6 +213,12 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await laterOn()
   await general.send({ flags: 1 << 15, components: [{ type: 10, content: 'The gate' }, { type: 17, spoiler: true, components: [{ type: 10, content: `<@${t.config.ownerUserId}> hunter2` }] }] } as never)
   expect((await expectPush('mention')).payload.body).toBe('The gate Spoiler')
+  // Nor the signed address of a file or a picture in it, which has the name in it, covered or not.
+  const files = ['zebra-a.txt', 'zebra-b.png', 'zebra-c.txt'].map((name) => ({ attachment: Buffer.from('x'), name }))
+  const shown = [{ type: 13, spoiler: true, file: { url: 'attachment://zebra-a.txt' } }, { type: 12, items: [{ spoiler: true, media: { url: 'attachment://zebra-b.png' } }] }, { type: 17, components: [{ type: 13, file: { url: 'attachment://zebra-c.txt' } }] }]
+  await laterOn()
+  await general.send({ flags: 1 << 15, files, components: [{ type: 10, content: `<@${t.config.ownerUserId}> look` }, ...shown] } as never)
+  expect((await expectPush('mention')).payload.body).toBe('@you look')
 
   // A deferred reply notifies once, when the answer replaces "is thinking…".
   await bot.application!.commands.create({ name: 'slow', description: 'deferred' }, t.config.guildId)
